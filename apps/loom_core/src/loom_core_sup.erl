@@ -31,7 +31,16 @@ init([]) ->
         intensity => 0,
         period => 1
     },
-    ChildSpecs = [],
+    ChildSpecs = [
+        #{
+            id => loom_capacity_manager,
+            start => {loom_capacity_manager, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [loom_capacity_manager]
+        }
+    ],
     {ok, {SupFlags, ChildSpecs}}.
 
 %% internal functions

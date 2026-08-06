@@ -31,6 +31,7 @@
     mark_ready/1,
     mark_ready_async/1,
     start_running/1,
+    set_workspace/2,
     complete_running/2,
     fail_running/2,
     cancel/1,
@@ -72,6 +73,8 @@ mark_ready(Pid) -> gen_statem:call(Pid, mark_ready).
 mark_ready_async(Pid) -> gen_statem:cast(Pid, mark_ready).
 
 start_running(Pid) -> gen_statem:call(Pid, start_running).
+
+set_workspace(Pid, PreparedTask) -> gen_statem:call(Pid, {set_workspace, PreparedTask}).
 
 complete_running(Pid, ExecutionResult) -> gen_statem:call(Pid, {complete_running, ExecutionResult}).
 
@@ -124,6 +127,14 @@ ready(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, ready)};
 ready({call, From}, start_running, Data) ->
     {next_state, running, Data, [{reply, From, ok}]};
+ready({call, From}, {set_workspace, PreparedTask}, Data = #tstate{task = Task}) ->
+    Task1 = Task#task{
+        base_commit = PreparedTask#task.base_commit,
+        branch = PreparedTask#task.branch,
+        worktree = PreparedTask#task.worktree
+    },
+    ok = loom_store:put(tasks, Task1),
+    {keep_state, Data#tstate{task = Task1}, [{reply, From, ok}]};
 ready({call, From}, cancel, Data) ->
     {next_state, cancelled, Data, [{reply, From, ok}]};
 ready(EventType, EventContent, Data) ->

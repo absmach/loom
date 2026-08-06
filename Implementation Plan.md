@@ -90,9 +90,14 @@ packages. `loom_worker_sup` dynamically owns cancellable workers, which report c
 scheduler. The concrete adapter is tested through its configurable command boundary; installing and
 authenticating the external `opencode` executable remains part of the Phase 13 live-run setup.
 
-**Phase 5 — Scheduler & Capacity Manager (§15, §16)**
-`loom_scheduler` (per project: runnable-set evaluation, submits to runtime). `loom_capacity_manager`
-(global: concurrency cap, fair-share, cost-ledger stub, backpressure queue).
+**Phase 5 — Scheduler & Capacity Manager (§15, §16) — DONE**
+`loom_scheduler` subscribes to per-project task-state events, deduplicates runnable notifications,
+requests global capacity, prepares worktrees, launches supervised adapter workers, records execution
+results, advances Task state, and releases leases. `loom_capacity_manager` enforces the global worker
+cap, priority ordering within a project, round-robin fairness across projects, backpressure queues,
+queued-request cancellation, owner monitoring, and project/global cost-budget admission checks. The
+scheduler is present under each ProjectSupervisor and is explicitly enabled when project execution is
+configured, keeping construction-phase coordinator tests deterministic.
 
 **Phase 6 — Planner (§10, §12)**
 Objective Document parser (semi-structured Markdown → struct). `loom_planner_adapter` behaviour +
@@ -143,6 +148,9 @@ in isolation per phase.
   `loom_repo_manager`.
 - After Phase 4: `rebar3 eunit` passes with 30 tests, covering runtime output streaming, timeout and
   process results, adapter task packages, worker result collection, and cancellation.
+- After Phase 5: `rebar3 eunit` passes with 36 tests, including capacity fairness/budgets, scheduler
+  queueing, duplicate-ready suppression, worker-result lifecycle, and capacity release.
+- `rebar3 release` successfully assembles all five OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without
   further human input beyond the one Supervised approval click.

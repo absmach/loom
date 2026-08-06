@@ -12,14 +12,15 @@
 
 -include_lib("loom_store/include/loom_store.hrl").
 
--export([start_link/3, get_status/1, get_task_pid/2]).
+-export([start_link/3, get_status/1, get_task_pid/2, subscribe/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
     project :: #project{},
     task_pids :: #{term() => pid()},
     task_status :: #{term() => atom()},
-    task_deps :: #{term() => [term()]}
+    task_deps :: #{term() => [term()]},
+    subscribers = [] :: [pid()]
 }).
 
 start_link(ProjectSupPid, Project, Tasks) ->
@@ -31,6 +32,9 @@ get_status(Pid) -> gen_server:call(Pid, get_status).
 get_task_pid(Pid, TaskId) ->
     #{task_pids := Pids} = get_status(Pid),
     maps:get(TaskId, Pids).
+
+subscribe(Pid, Subscriber) ->
+    gen_server:call(Pid, {subscribe, Subscriber}).
 
 init({ProjectSupPid, Project, Tasks}) ->
     ok = loom_store:put(projects, Project),
@@ -47,6 +51,9 @@ init({ProjectSupPid, Project, Tasks}) ->
 
 handle_call(get_status, _From, State = #state{project = Project, task_status = Statuses, task_pids = Pids}) ->
     {reply, #{project => Project, task_status => Statuses, task_pids => Pids}, State};
+handle_call({subscribe, Subscriber}, _From, State) ->
+    _ = monitor(process, Subscriber),
+    {reply, ok, State#state{subscribers = lists:usort([Subscriber | State#state.subscribers])}};
 handle_call(_Msg, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
@@ -66,10 +73,13 @@ handle_info({bootstrap, ProjectSupPid, Tasks}, State) ->
     self() ! evaluate_readiness,
     {noreply, State#state{task_pids = TaskPids, task_deps = TaskDeps}};
 handle_info({task_status, TaskId, Status}, State) ->
+    lists:foreach(fun(Pid) -> Pid ! {task_status, TaskId, Status} end, State#state.subscribers),
     State1 = State#state{task_status = maps:put(TaskId, Status, State#state.task_status)},
     State2 = maybe_complete_project(State1),
     State3 = evaluate_readiness(State2),
     {noreply, State3};
+handle_info({'DOWN', _Ref, process, Pid, _Reason}, State) ->
+    {noreply, State#state{subscribers = lists:delete(Pid, State#state.subscribers)}};
 handle_info(evaluate_readiness, State) ->
     {noreply, evaluate_readiness(State)};
 handle_info(_Msg, State) ->

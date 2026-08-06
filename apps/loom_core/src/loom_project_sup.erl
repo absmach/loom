@@ -6,13 +6,16 @@
 
 -behaviour(supervisor).
 
--export([start_link/2]).
+-export([start_link/2, start_link/3]).
 -export([init/1]).
 
 start_link(Project, Tasks) ->
-    supervisor:start_link(?MODULE, {Project, Tasks}).
+    start_link(Project, Tasks, #{}).
 
-init({Project, Tasks}) ->
+start_link(Project, Tasks, Options) ->
+    supervisor:start_link(?MODULE, {Project, Tasks, Options}).
+
+init({Project, Tasks, Options}) ->
     SupFlags = #{strategy => one_for_all, intensity => 5, period => 10},
     TaskSupSpec = #{
         id => loom_task_sup,
@@ -30,4 +33,12 @@ init({Project, Tasks}) ->
         type => worker,
         modules => [loom_project_coordinator]
     },
-    {ok, {SupFlags, [TaskSupSpec, CoordinatorSpec]}}.
+    SchedulerSpec = #{
+        id => loom_scheduler,
+        start => {loom_scheduler, start_link, [self(), Project, Options]},
+        restart => permanent,
+        shutdown => 5000,
+        type => worker,
+        modules => [loom_scheduler]
+    },
+    {ok, {SupFlags, [TaskSupSpec, CoordinatorSpec, SchedulerSpec]}}.

@@ -1,0 +1,212 @@
+-module(loom_capacity_manager).
+
+-behaviour(gen_server).
+
+-include_lib("loom_store/include/loom_store.hrl").
+
+-export([
+    start_link/0,
+    start_link/1,
+    request/5,
+    release/1,
+    cancel/1,
+    report_cost/2,
+    set_limit/1,
+    status/0
+]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+
+-record(state, {
+    max_workers = 4,
+    active = #{},
+    queues = #{},
+    rotation = [],
+    costs = #{},
+    global_budget = infinity,
+    project_budgets = #{}
+}).
+
+start_link() ->
+    start_link(application:get_env(loom_core, capacity, #{})).
+
+start_link(Options) ->
+    gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
+
+request(ProjectId, TaskId, Requester, Priority, Owner) ->
+    gen_server:call(?MODULE, {request, ProjectId, TaskId, Requester, Priority, Owner}).
+
+release(Ref) ->
+    gen_server:call(?MODULE, {release, Ref}).
+
+cancel(Ref) ->
+    gen_server:call(?MODULE, {cancel, Ref}).
+
+report_cost(ProjectId, Amount) ->
+    gen_server:call(?MODULE, {report_cost, ProjectId, Amount}).
+
+set_limit(MaxWorkers) ->
+    gen_server:call(?MODULE, {set_limit, MaxWorkers}).
+
+status() ->
+    gen_server:call(?MODULE, status).
+
+init(Options) ->
+    {ok, #state{
+        max_workers = maps:get(max_workers, Options, 4),
+        global_budget = maps:get(global_budget, Options, infinity),
+        project_budgets = maps:get(project_budgets, Options, #{})
+    }}.
+
+handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, State) ->
+    case budget_available(ProjectId, State) of
+        false ->
+            {reply, {denied, budget_exhausted}, State};
+        true ->
+            Ref = make_ref(),
+            Request = #{
+                ref => Ref,
+                project_id => ProjectId,
+                task_id => TaskId,
+                requester => Requester,
+                priority => Priority,
+                owner => Owner
+            },
+            case map_size(State#state.active) < State#state.max_workers of
+                true ->
+                    State1 = grant(Request, State),
+                    {reply, {granted, Ref}, State1};
+                false ->
+                    State1 = enqueue(Request, State),
+                    log_event(Request, capacity_queued),
+                    {reply, {queued, Ref}, State1}
+            end
+    end;
+handle_call({release, Ref}, _From, State) ->
+    case maps:take(Ref, State#state.active) of
+        error ->
+            {reply, {error, not_found}, State};
+        {Request, Active1} ->
+            demonitor_request(Request),
+            State1 = dispatch(State#state{active = Active1}),
+            {reply, ok, State1}
+    end;
+handle_call({cancel, Ref}, _From, State) ->
+    {Found, State1} = cancel_queued(Ref, State),
+    Reply = case Found of true -> ok; false -> {error, not_found} end,
+    {reply, Reply, State1};
+handle_call({report_cost, ProjectId, Amount}, _From, State) when is_number(Amount), Amount >= 0 ->
+    Current = maps:get(ProjectId, State#state.costs, 0),
+    Costs1 = maps:put(ProjectId, Current + Amount, State#state.costs),
+    {reply, ok, State#state{costs = Costs1}};
+handle_call({set_limit, MaxWorkers}, _From, State) when is_integer(MaxWorkers), MaxWorkers > 0 ->
+    State1 = dispatch_all(State#state{max_workers = MaxWorkers}),
+    {reply, ok, State1};
+handle_call(status, _From, State) ->
+    Reply = #{
+        max_workers => State#state.max_workers,
+        active => State#state.active,
+        queued => lists:sum([length(Q) || Q <- maps:values(State#state.queues)]),
+        costs => State#state.costs
+    },
+    {reply, Reply, State};
+handle_call(_Message, _From, State) ->
+    {reply, {error, unknown_call}, State}.
+
+handle_cast(_Message, State) ->
+    {noreply, State}.
+
+handle_info({'DOWN', Monitor, process, _Owner, _Reason}, State) ->
+    Refs = [Ref || {Ref, #{monitor := RequestMonitor}} <- maps:to_list(State#state.active), RequestMonitor =:= Monitor],
+    State1 = lists:foldl(fun release_without_reply/2, State, Refs),
+    {noreply, State1};
+handle_info(_Message, State) ->
+    {noreply, State}.
+
+grant(Request = #{ref := Ref, owner := Owner}, State) ->
+    Request1 = Request#{monitor => monitor(process, Owner)},
+    log_event(Request, capacity_granted),
+    State#state{active = maps:put(Ref, Request1, State#state.active)}.
+
+enqueue(Request = #{project_id := ProjectId}, State) ->
+    Existing = maps:get(ProjectId, State#state.queues, []),
+    Queue1 = insert_by_priority(Request, Existing),
+    Rotation1 = case Existing of [] -> State#state.rotation ++ [ProjectId]; _ -> State#state.rotation end,
+    State#state{queues = maps:put(ProjectId, Queue1, State#state.queues), rotation = Rotation1}.
+
+insert_by_priority(Request, Queue) ->
+    {Before, After} = lists:splitwith(
+        fun(Queued) -> priority_rank(maps:get(priority, Queued)) >= priority_rank(maps:get(priority, Request)) end,
+        Queue
+    ),
+    Before ++ [Request | After].
+
+priority_rank(critical) -> 3;
+priority_rank(high) -> 2;
+priority_rank(normal) -> 1;
+priority_rank(low) -> 0;
+priority_rank(_) -> 1.
+
+dispatch(State = #state{rotation = []}) ->
+    State;
+dispatch(State = #state{rotation = [ProjectId | Rest], queues = Queues}) ->
+    [Request | Remaining] = maps:get(ProjectId, Queues),
+    Queues1 = case Remaining of
+        [] -> maps:remove(ProjectId, Queues);
+        _ -> maps:put(ProjectId, Remaining, Queues)
+    end,
+    Rotation1 = case Remaining of [] -> Rest; _ -> Rest ++ [ProjectId] end,
+    maps:get(owner, Request) ! {capacity_granted, maps:get(ref, Request), maps:get(task_id, Request)},
+    grant(Request, State#state{queues = Queues1, rotation = Rotation1}).
+
+dispatch_all(State) when map_size(State#state.active) >= State#state.max_workers ->
+    State;
+dispatch_all(State = #state{rotation = []}) ->
+    State;
+dispatch_all(State) ->
+    dispatch_all(dispatch(State)).
+
+release_without_reply(Ref, State) ->
+    case maps:take(Ref, State#state.active) of
+        error -> State;
+        {_Request, Active1} -> dispatch(State#state{active = Active1})
+    end.
+
+demonitor_request(#{monitor := Monitor}) ->
+    _ = erlang:demonitor(Monitor, [flush]),
+    ok;
+demonitor_request(_) ->
+    ok.
+
+cancel_queued(Ref, State) ->
+    {Found, Queues1} = maps:fold(
+        fun(ProjectId, Queue, {Found0, Acc}) ->
+            Filtered = [Request || Request <- Queue, maps:get(ref, Request) =/= Ref],
+            Removed = length(Filtered) =/= length(Queue),
+            Acc1 = case Filtered of [] -> Acc; _ -> maps:put(ProjectId, Filtered, Acc) end,
+            {Found0 orelse Removed, Acc1}
+        end,
+        {false, #{}},
+        State#state.queues
+    ),
+    Rotation1 = [ProjectId || ProjectId <- State#state.rotation, maps:is_key(ProjectId, Queues1)],
+    {Found, State#state{queues = Queues1, rotation = Rotation1}}.
+
+budget_available(ProjectId, State) ->
+    Total = lists:sum(maps:values(State#state.costs)),
+    ProjectCost = maps:get(ProjectId, State#state.costs, 0),
+    below(Total, State#state.global_budget) andalso
+        below(ProjectCost, maps:get(ProjectId, State#state.project_budgets, infinity)).
+
+below(_Cost, infinity) -> true;
+below(Cost, Budget) -> Cost < Budget.
+
+log_event(Request, Type) ->
+    _ = loom_store:append_event(#event{
+        id = loom_store:next_event_id(),
+        project_id = maps:get(project_id, Request),
+        task_id = maps:get(task_id, Request),
+        type = Type,
+        payload = #{requester => maps:get(requester, Request)},
+        at = erlang:system_time(second)
+    }),
+    ok.
