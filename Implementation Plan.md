@@ -118,10 +118,15 @@ advances to Reviewing while failure applies the existing retry/escalation policy
 project, `loom_scheduler` launches validation in monitored processes after worker completion so long
 validation runs do not block scheduling other tasks.
 
-**Phase 8 — Review (§6, §23)**
-`loom_review_adapter` behaviour + Claude-Code-backed implementation (distinct prompt/persona from the
-coding adapter). `loom_review_coordinator`: verdict → state transition, Autonomy Level gating
-(Supervised holds for approval; Trusted proceeds), Retry Policy → EscalatedForHumanReview.
+**Phase 8 — Review (§6, §23) — DONE**
+`loom_review_adapter` + `loom_review_adapter_claude` provide an independent, read-only Claude reviewer
+with structured Accept / Reject / Revision Required output. `loom_review_coordinator` runs reviews in
+monitored processes, supplies task/validation/diff/commit context, validates adapter output again inside
+the control plane, persists Review records and Task review history, and maps verdicts into Task state.
+Revision cycles use the shared Retry Policy and escalate when exhausted; adapter failures become
+revision requests rather than silent acceptance. Review acceptance completes a Task under both autonomy
+levels: per PRD §6/§24, the Supervised human approval gate belongs to Merge Coordinator and is implemented
+in Phase 9, while Trusted merge proceeds automatically.
 
 **Phase 9 — Merge Coordinator (§24)**
 `loom_merge_coordinator`: merge ordering, rebase, conflict detection, Supervised approval gate vs
@@ -167,6 +172,9 @@ in isolation per phase.
 - After Phase 7: `rebar3 eunit` passes with 58 tests, covering validation ordering, fail-fast and
   collect-all modes, structured history/events, retry transitions, and asynchronous scheduler
   integration.
+- After Phase 8: `rebar3 eunit` passes with 68 tests, covering Claude review envelopes/prompts,
+  core-side review schema checks, persistent review records/history, all three verdict transitions,
+  and retry exhaustion into human escalation. The suite passes twice consecutively.
 - `rebar3 release` successfully assembles all five OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without

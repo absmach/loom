@@ -45,9 +45,23 @@
     worktree,
     execution_history = [],
     validation_history = [],
+    review_history = [],
     status = created,
     requested_by,
     autonomy_level = supervised
+}).
+
+-record(review, {
+    id,
+    project_id,
+    task_id,
+    verdict,
+    feedback = <<>>,
+    findings = [],
+    reviewer_type = ai,
+    autonomy_level = supervised,
+    runtime = #{},
+    at
 }).
 
 %% Event.type: e.g. objective_intake_submitted, project_created, plan_validated,

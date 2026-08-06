@@ -65,6 +65,19 @@ review_revision_required_test() ->
     ok = loom_task:review_result(Pid, revision_required),
     ?assertEqual(ready, status(Pid)).
 
+review_retry_escalates_test() ->
+    setup(),
+    Task = #task{id = <<"t3b">>, project_id = <<"p1">>, retry_policy = #{max_attempts => 1, attempts => 0}},
+    {ok, Pid} = loom_task:start_link(Task, undefined),
+    ok = loom_task:mark_ready(Pid),
+    ok = loom_task:start_running(Pid),
+    ok = loom_task:complete_running(Pid, #{}),
+    ok = loom_task:validation_result(Pid, succeeded),
+    ok = loom_task:review_result(Pid, revision_required, #{feedback => <<"needs work">>}),
+    ?assertEqual(escalated_for_human_review, status(Pid)),
+    [History] = (loom_task:get_task(Pid))#task.review_history,
+    ?assertEqual(revision_required, maps:get(verdict, History)).
+
 cancel_test() ->
     setup(),
     Task = #task{id = <<"t4">>, project_id = <<"p1">>},

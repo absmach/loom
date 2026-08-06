@@ -38,6 +38,7 @@
     validation_result/2,
     validation_result/3,
     review_result/2,
+    review_result/3,
     resolve_escalation/2,
     get_task/1
 ]).
@@ -89,7 +90,9 @@ validation_result(Pid, Result) -> validation_result(Pid, Result, #{}).
 validation_result(Pid, Result, Details) -> gen_statem:call(Pid, {validation_result, Result, Details}).
 
 %% Verdict :: accept | reject | revision_required
-review_result(Pid, Verdict) -> gen_statem:call(Pid, {review_result, Verdict}).
+review_result(Pid, Verdict) -> review_result(Pid, Verdict, #{}).
+
+review_result(Pid, Verdict, Details) -> gen_statem:call(Pid, {review_result, Verdict, Details}).
 
 %% Resolution :: retry | abandon
 resolve_escalation(Pid, Resolution) -> gen_statem:call(Pid, {resolve, Resolution}).
@@ -175,11 +178,19 @@ validating(EventType, EventContent, Data) ->
 reviewing(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, reviewing)};
 reviewing({call, From}, {review_result, accept}, Data) ->
-    {next_state, completed, Data, [{reply, From, ok}]};
+    reviewing({call, From}, {review_result, accept, #{}}, Data);
 reviewing({call, From}, {review_result, reject}, Data) ->
-    {next_state, failed, Data, [{reply, From, ok}]};
+    reviewing({call, From}, {review_result, reject, #{}}, Data);
 reviewing({call, From}, {review_result, revision_required}, Data) ->
-    Data1 = log_only(Data, revision_required),
+    reviewing({call, From}, {review_result, revision_required, #{}}, Data);
+reviewing({call, From}, {review_result, accept, Details}, Data) ->
+    Data1 = record_review(Data, accept, Details),
+    {next_state, completed, Data1, [{reply, From, ok}]};
+reviewing({call, From}, {review_result, reject, Details}, Data) ->
+    Data1 = record_review(Data, reject, Details),
+    {next_state, failed, Data1, [{reply, From, ok}]};
+reviewing({call, From}, {review_result, revision_required, Details}, Data) ->
+    Data1 = record_review(Data, revision_required, Details),
     {NextState, Data2} = retry_or_escalate(Data1),
     {next_state, NextState, Data2, [{reply, From, ok}]};
 reviewing(EventType, EventContent, Data) ->
@@ -232,25 +243,28 @@ retry_or_escalate(Data = #tstate{task = Task = #task{retry_policy = RP}}) ->
 reset_attempts(Data = #tstate{task = Task = #task{retry_policy = RP}}) ->
     Data#tstate{task = Task#task{retry_policy = RP#{attempts => 0}}}.
 
-%% Appends an audit event for a pseudo-state that is never actually
-%% entered by the gen_statem (see module doc), without touching the
-%% persisted task status — the caller immediately decides the real
-%% next_state via retry_or_escalate/1.
-log_only(Data = #tstate{task = Task}, Label) ->
-    ok = loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
-        project_id = Task#task.project_id,
-        task_id = Task#task.id,
-        type = Label,
-        payload = #{},
-        at = erlang:system_time(second)
-    }),
-    Data.
-
 record_validation(Data = #tstate{task = Task}, Status, Details) ->
     Entry = #{status => Status, result => Details, at => erlang:system_time(second)},
     Task1 = Task#task{validation_history = Task#task.validation_history ++ [Entry]},
     EventType = case Status of succeeded -> validation_succeeded; failed -> validation_failed end,
+    ok = loom_store:append_event(#event{
+        id = loom_store:next_event_id(),
+        project_id = Task1#task.project_id,
+        task_id = Task1#task.id,
+        type = EventType,
+        payload = #{result => Details},
+        at = erlang:system_time(second)
+    }),
+    Data#tstate{task = Task1}.
+
+record_review(Data = #tstate{task = Task}, Verdict, Details) ->
+    Entry = #{verdict => Verdict, result => Details, at => erlang:system_time(second)},
+    Task1 = Task#task{review_history = Task#task.review_history ++ [Entry]},
+    EventType = case Verdict of
+        accept -> review_accepted;
+        reject -> review_rejected;
+        revision_required -> revision_required
+    end,
     ok = loom_store:append_event(#event{
         id = loom_store:next_event_id(),
         project_id = Task1#task.project_id,

@@ -41,4 +41,12 @@ init({Project, Tasks, Options}) ->
         type => worker,
         modules => [loom_scheduler]
     },
-    {ok, {SupFlags, [TaskSupSpec, CoordinatorSpec, SchedulerSpec]}}.
+    ReviewSpec = #{
+        id => loom_review_coordinator,
+        start => {loom_review_coordinator, start_link, [self(), Project, Options]},
+        restart => permanent,
+        shutdown => 5000,
+        type => worker,
+        modules => [loom_review_coordinator]
+    },
+    {ok, {SupFlags, [TaskSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec]}}.
