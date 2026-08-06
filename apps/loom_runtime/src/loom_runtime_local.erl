@@ -1,0 +1,99 @@
+%% Local execution runtime backed by open_port/2. It captures combined
+%% stdout/stderr and returns structured process metadata for validation,
+%% workers, and review adapters.
+-module(loom_runtime_local).
+
+-behaviour(loom_runtime_backend).
+
+-export([run/3]).
+
+-define(DEFAULT_TIMEOUT_MS, infinity).
+
+run(Command, Args, Options) when is_list(Args), is_map(Options) ->
+    case os:find_executable(to_list(Command)) of
+        false ->
+            {error, #{reason => executable_not_found, command => to_list(Command)}};
+        Executable ->
+            run_executable(Executable, [to_list(Arg) || Arg <- Args], Options)
+    end.
+
+run_executable(Executable, Args, Options) ->
+    StartedAt = erlang:monotonic_time(millisecond),
+    ExecutionId = integer_to_binary(erlang:unique_integer([positive, monotonic])),
+    PortOptions = port_options(Args, Options),
+    Port = open_port({spawn_executable, Executable}, PortOptions),
+    TimeoutMs = maps:get(timeout_ms, Options, ?DEFAULT_TIMEOUT_MS),
+    Timer = start_timer(TimeoutMs, Port),
+    LogFun = maps:get(log_fun, Options, undefined),
+    collect(Port, Timer, StartedAt, ExecutionId, LogFun, []).
+
+port_options(Args, Options) ->
+    Base = [binary, exit_status, stderr_to_stdout, use_stdio, {args, Args}],
+    WithCwd =
+        case maps:get(cwd, Options, undefined) of
+            undefined -> Base;
+            Cwd -> [{cd, to_list(Cwd)} | Base]
+        end,
+    case maps:get(env, Options, undefined) of
+        undefined -> WithCwd;
+        Env -> [{env, normalize_env(Env)} | WithCwd]
+    end.
+
+normalize_env(Env) when is_map(Env) ->
+    maps:fold(fun(K, V, Acc) -> [{to_list(K), to_list(V)} | Acc] end, [], Env);
+normalize_env(Env) when is_list(Env) ->
+    [{to_list(K), to_list(V)} || {K, V} <- Env].
+
+start_timer(infinity, _Port) ->
+    undefined;
+start_timer(TimeoutMs, Port) when is_integer(TimeoutMs), TimeoutMs > 0 ->
+    erlang:send_after(TimeoutMs, self(), {runtime_timeout, Port}).
+
+collect(Port, Timer, StartedAt, ExecutionId, LogFun, Acc) ->
+    receive
+        {Port, {data, Data}} ->
+            emit_log(LogFun, Data),
+            collect(Port, Timer, StartedAt, ExecutionId, LogFun, [Acc, Data]);
+        {Port, {exit_status, Status}} ->
+            cancel_timer(Timer),
+            Result = result(Status, StartedAt, ExecutionId, Acc),
+            case Status of
+                0 -> {ok, Result};
+                _ -> {error, Result#{reason => nonzero_exit}}
+            end;
+        {runtime_timeout, Port} ->
+            catch port_close(Port),
+            {error, (result(timeout, StartedAt, ExecutionId, Acc))#{
+                reason => timeout,
+                timed_out => true
+            }}
+    end.
+
+emit_log(undefined, _Data) ->
+    ok;
+emit_log(LogFun, Data) when is_function(LogFun, 1) ->
+    _ = catch LogFun(Data),
+    ok.
+
+cancel_timer(undefined) ->
+    ok;
+cancel_timer(Timer) ->
+    _ = erlang:cancel_timer(Timer),
+    ok.
+
+result(ExitStatus, StartedAt, ExecutionId, Acc) ->
+    FinishedAt = erlang:monotonic_time(millisecond),
+    #{
+        execution_id => ExecutionId,
+        exit_status => ExitStatus,
+        output => unicode:characters_to_list(iolist_to_binary(Acc)),
+        duration_ms => FinishedAt - StartedAt,
+        timed_out => false
+    }.
+
+to_list(Value) when is_binary(Value) ->
+    unicode:characters_to_list(Value);
+to_list(Value) when is_atom(Value) ->
+    atom_to_list(Value);
+to_list(Value) when is_list(Value) ->
+    Value.

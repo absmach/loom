@@ -82,11 +82,13 @@ shellouts. Exercised by EUnit against real scratch repositories created dynamica
 instead of a checked-in fixture repo; this keeps the tests hermetic while still driving actual Git
 worktree operations.
 
-**Phase 4 — Execution Runtime & Worker Adapter (§17–20)**
-`loom_runtime` behaviour + `loom_runtime_local`. `loom_worker_adapter` behaviour +
-`loom_adapter_opencode` (headless `opencode` invocation, log streaming, timeout/cancel, result
-collection) — Workers run OpenCode agents, not Claude Code. Requires installing the `opencode` CLI.
-`loom_worker_sup`.
+**Phase 4 — Execution Runtime & Worker Adapter (§17–20) — DONE**
+`loom_runtime` behaviour + `loom_runtime_local` provide local OS-process execution with unique execution
+IDs, combined stdout/stderr capture, incremental log callbacks, cwd/environment control, structured exit
+results, and timeouts. `loom_worker_adapter` + `loom_adapter_opencode` build and run headless OpenCode task
+packages. `loom_worker_sup` dynamically owns cancellable workers, which report completion back to their
+scheduler. The concrete adapter is tested through its configurable command boundary; installing and
+authenticating the external `opencode` executable remains part of the Phase 13 live-run setup.
 
 **Phase 5 — Scheduler & Capacity Manager (§15, §16)**
 `loom_scheduler` (per project: runnable-set evaluation, submits to runtime). `loom_capacity_manager`
@@ -139,6 +141,8 @@ in isolation per phase.
   dependency resolution, DAG validation logic.
 - After Phase 3: `rebar3 eunit` passes with 18 tests, including real Git worktree coverage for
   `loom_repo_manager`.
+- After Phase 4: `rebar3 eunit` passes with 30 tests, covering runtime output streaming, timeout and
+  process results, adapter task packages, worker result collection, and cancellation.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without
   further human input beyond the one Supervised approval click.

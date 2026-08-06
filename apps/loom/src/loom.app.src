@@ -6,7 +6,10 @@
     {applications, [
         kernel,
         stdlib,
-        loom_store
+        loom_store,
+        loom_core,
+        loom_runtime,
+        loom_adapters
     ]},
     {env, []},
     {modules, []},

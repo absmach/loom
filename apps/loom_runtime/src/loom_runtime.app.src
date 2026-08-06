@@ -1,0 +1,16 @@
+{application, loom_runtime, [
+    {description, "Loom execution runtime behaviours and local process runtime"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {mod, {loom_runtime_app, []}},
+    {applications, [
+        kernel,
+        stdlib
+    ]},
+    {env, [
+        {backend, loom_runtime_local}
+    ]},
+    {modules, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+ ]}.
