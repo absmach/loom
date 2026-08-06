@@ -57,7 +57,9 @@ cleanup_removes_worktree_test() ->
     ?assertNot(filelib:is_dir(Prepared#task.worktree)).
 
 make_repo() ->
-    Root = filename:join("/tmp", "loom-repo-manager-" ++ integer_to_list(erlang:unique_integer([positive]))),
+    Suffix = integer_to_list(erlang:system_time(nanosecond)) ++ "-" ++
+        integer_to_list(erlang:unique_integer([positive])),
+    Root = filename:join("/tmp", "loom-repo-manager-" ++ Suffix),
     Repo = filename:join(Root, "repo"),
     WorktreesRoot = filename:join(Root, "worktrees"),
     ok = filelib:ensure_dir(filename:join(Repo, ".keep")),

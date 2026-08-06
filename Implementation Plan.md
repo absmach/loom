@@ -99,10 +99,15 @@ queued-request cancellation, owner monitoring, and project/global cost-budget ad
 scheduler is present under each ProjectSupervisor and is explicitly enabled when project execution is
 configured, keeping construction-phase coordinator tests deterministic.
 
-**Phase 6 — Planner (§10, §12)**
-Objective Document parser (semi-structured Markdown → struct). `loom_planner_adapter` behaviour +
-Claude-Code-backed implementation that proposes/refines a DAG; `loom_core` validates acyclicity/schema
-and materializes Task processes.
+**Phase 6 — Planner (§10, §12) — DONE**
+`loom_objective` parses and validates the semi-structured Markdown Objective Document, including
+constraints, non-goals, optional suggested decomposition, project acceptance criteria, requester, and
+autonomy level. `loom_planner_adapter` + `loom_planner_adapter_claude` invoke Claude Code non-interactively
+with an OTP-native JSON Schema contract and no code-execution tools. `loom_planner` validates task schema,
+IDs, dependency references, acyclicity, priorities, and task-count feasibility; creates globally qualified
+Task IDs with inherited project policy; emits intake/plan audit events; and materializes the graph as live
+Task processes under a ProjectSupervisor. The adapter command boundary is unit-tested without spending a
+live model call; authenticated Claude execution remains part of the Phase 13 end-to-end run.
 
 **Phase 7 — Validation (§22)**
 `loom_validation`: runs configured build/test/lint commands via the runtime, emits
@@ -150,6 +155,10 @@ in isolation per phase.
   process results, adapter task packages, worker result collection, and cancellation.
 - After Phase 5: `rebar3 eunit` passes with 36 tests, including capacity fairness/budgets, scheduler
   queueing, duplicate-ready suppression, worker-result lifecycle, and capacity release.
+- After Phase 6: `rebar3 eunit` passes with 52 tests, covering Objective Document parsing, Claude
+  structured-output decoding, DAG/schema validation, resource limits, policy inheritance, audit events,
+  and live Task-process materialization. The suite also passes twice consecutively with hermetic Git
+  fixture paths.
 - `rebar3 release` successfully assembles all five OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without

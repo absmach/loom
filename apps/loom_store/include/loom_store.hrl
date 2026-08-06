@@ -12,6 +12,17 @@
     created_at
 }).
 
+-record(objective_document, {
+    objective,
+    constraints = [],
+    non_goals = [],
+    suggested_decomposition = [],
+    acceptance_criteria = [],
+    requested_by,
+    autonomy_level = supervised,
+    raw
+}).
+
 %% Task.status: created | waiting_dependencies | ready | running |
 %%              validating | reviewing | revision_required |
 %%              escalated_for_human_review | completed | failed | cancelled
