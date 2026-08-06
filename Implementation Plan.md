@@ -76,9 +76,11 @@ while building this:
   wedged the coordinator under certain message interleavings — consistent with the "message passing,
   not synchronous callbacks between owned processes" principle already in PRD §33.
 
-**Phase 3 — Repository Manager (§9, §14)**
-`loom_repo_manager`: branch/worktree create, checkout, diff, cleanup, via git CLI shellouts. Exercised
-against `test/fixtures/toy_repo`.
+**Phase 3 — Repository Manager (§9, §14) — DONE**
+`loom_repo_manager`: branch/worktree create, checkout, diff, commit collection, cleanup, via git CLI
+shellouts. Exercised by EUnit against real scratch repositories created dynamically under `/tmp`
+instead of a checked-in fixture repo; this keeps the tests hermetic while still driving actual Git
+worktree operations.
 
 **Phase 4 — Execution Runtime & Worker Adapter (§17–20)**
 `loom_runtime` behaviour + `loom_runtime_local`. `loom_worker_adapter` behaviour +
@@ -135,6 +137,8 @@ in isolation per phase.
 
 - `rebar3 eunit` across all apps after each phase — state machine transitions, capacity arbitration,
   dependency resolution, DAG validation logic.
+- After Phase 3: `rebar3 eunit` passes with 18 tests, including real Git worktree coverage for
+  `loom_repo_manager`.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without
   further human input beyond the one Supervised approval click.
