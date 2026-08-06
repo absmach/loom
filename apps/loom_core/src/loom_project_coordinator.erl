@@ -1,18 +1,25 @@
 %% Owns a Project's task graph (PRD §11 lifecycle, §21 OTP tree). Spawns one
 %% loom_task per task under the sibling TaskSupervisor, tracks each task's
 %% latest status via async {task_status, TaskId, Status} messages, and
-%% resolves dependencies: once every dependency of a WaitingDependencies task
-%% is `completed`, it marks that task Ready. When every task in the project
-%% is `completed`, the project itself is marked completed and a
-%% `project_completed` event is emitted (later phases hand this off to
-%% Notification, §25).
+%% resolves dependencies. Projects without merging gate on completed tasks;
+%% merge-enabled projects gate on integrated tasks so dependent work starts
+%% from the updated target branch. Project completion can likewise be owned
+%% by this process or explicitly handed off to the Merge Coordinator.
 -module(loom_project_coordinator).
 
 -behaviour(gen_server).
 
 -include_lib("loom_store/include/loom_store.hrl").
 
--export([start_link/3, get_status/1, get_task_pid/2, subscribe/2]).
+-export([
+    start_link/3,
+    start_link/4,
+    get_status/1,
+    get_task_pid/2,
+    subscribe/2,
+    complete_project/1,
+    mark_task_integrated/2
+]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
@@ -20,11 +27,17 @@
     task_pids :: #{term() => pid()},
     task_status :: #{term() => atom()},
     task_deps :: #{term() => [term()]},
-    subscribers = [] :: [pid()]
+    subscribers = [] :: [pid()],
+    auto_complete = true :: boolean(),
+    dependency_gate = completed :: completed | integrated,
+    integrated = #{} :: map()
 }).
 
 start_link(ProjectSupPid, Project, Tasks) ->
-    gen_server:start_link(?MODULE, {ProjectSupPid, Project, Tasks}, []).
+    start_link(ProjectSupPid, Project, Tasks, #{}).
+
+start_link(ProjectSupPid, Project, Tasks, Options) ->
+    gen_server:start_link(?MODULE, {ProjectSupPid, Project, Tasks, Options}, []).
 
 %% Returns #{project => #project{}, task_status => #{TaskId => Status}, task_pids => #{TaskId => pid()}}
 get_status(Pid) -> gen_server:call(Pid, get_status).
@@ -36,7 +49,13 @@ get_task_pid(Pid, TaskId) ->
 subscribe(Pid, Subscriber) ->
     gen_server:call(Pid, {subscribe, Subscriber}).
 
-init({ProjectSupPid, Project, Tasks}) ->
+complete_project(Pid) ->
+    gen_server:call(Pid, complete_project).
+
+mark_task_integrated(Pid, TaskId) ->
+    gen_server:call(Pid, {task_integrated, TaskId}).
+
+init({ProjectSupPid, Project, Tasks, Options}) ->
     ok = loom_store:put(projects, Project),
     log_event(Project#project.id, undefined, project_created, #{}),
     %% Deferred: looking up the sibling TaskSupervisor via
@@ -46,7 +65,14 @@ init({ProjectSupPid, Project, Tasks}) ->
     %% calling back into it here would deadlock. Ack first (return from
     %% init/1), then bootstrap once we're in the normal message loop.
     self() ! {bootstrap, ProjectSupPid, Tasks},
-    State = #state{project = Project, task_pids = #{}, task_status = #{}, task_deps = #{}},
+    State = #state{
+        project = Project,
+        task_pids = #{},
+        task_status = #{},
+        task_deps = #{},
+        auto_complete = maps:get(auto_complete, Options, true),
+        dependency_gate = maps:get(dependency_gate, Options, completed)
+    },
     {ok, State}.
 
 handle_call(get_status, _From, State = #state{project = Project, task_status = Statuses, task_pids = Pids}) ->
@@ -54,6 +80,11 @@ handle_call(get_status, _From, State = #state{project = Project, task_status = S
 handle_call({subscribe, Subscriber}, _From, State) ->
     _ = monitor(process, Subscriber),
     {reply, ok, State#state{subscribers = lists:usort([Subscriber | State#state.subscribers])}};
+handle_call(complete_project, _From, State) ->
+    {reply, ok, mark_project_completed(State)};
+handle_call({task_integrated, TaskId}, _From, State) ->
+    State1 = State#state{integrated = maps:put(TaskId, true, State#state.integrated)},
+    {reply, ok, evaluate_readiness(State1)};
 handle_call(_Msg, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
@@ -107,7 +138,7 @@ evaluate_readiness(State = #state{task_pids = Pids, task_status = Statuses, task
             case maps:get(TaskId, Statuses, undefined) of
                 waiting_dependencies ->
                     TaskDeps = maps:get(TaskId, Deps, []),
-                    case lists:all(fun(Dep) -> maps:get(Dep, Statuses, undefined) =:= completed end, TaskDeps) of
+                    case dependencies_satisfied(TaskDeps, State) of
                         true -> loom_task:mark_ready_async(Pid);
                         false -> ok
                     end;
@@ -119,19 +150,31 @@ evaluate_readiness(State = #state{task_pids = Pids, task_status = Statuses, task
     ),
     State.
 
+dependencies_satisfied(TaskDeps, #state{dependency_gate = completed, task_status = Statuses}) ->
+    lists:all(fun(Dep) -> maps:get(Dep, Statuses, undefined) =:= completed end, TaskDeps);
+dependencies_satisfied(TaskDeps, #state{dependency_gate = integrated, integrated = Integrated}) ->
+    lists:all(fun(Dep) -> maps:is_key(Dep, Integrated) end, TaskDeps).
+
+maybe_complete_project(State = #state{auto_complete = false}) ->
+    State;
 maybe_complete_project(State = #state{project = Project, task_pids = Pids, task_status = Statuses}) ->
     AllCompleted =
         map_size(Pids) > 0 andalso
             lists:all(fun(TaskId) -> maps:get(TaskId, Statuses, undefined) =:= completed end, maps:keys(Pids)),
     case AllCompleted andalso Project#project.status =/= completed of
         true ->
-            Project1 = Project#project{status = completed},
-            ok = loom_store:put(projects, Project1),
-            log_event(Project1#project.id, undefined, project_completed, #{}),
-            State#state{project = Project1};
+            mark_project_completed(State);
         false ->
             State
     end.
+
+mark_project_completed(State = #state{project = #project{status = completed}}) ->
+    State;
+mark_project_completed(State = #state{project = Project}) ->
+    Project1 = Project#project{status = completed},
+    ok = loom_store:put(projects, Project1),
+    log_event(Project1#project.id, undefined, project_completed, #{}),
+    State#state{project = Project1}.
 
 log_event(ProjectId, TaskId, Type, Payload) ->
     Event = #event{

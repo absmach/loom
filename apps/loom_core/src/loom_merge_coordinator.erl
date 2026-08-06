@@ -1,0 +1,209 @@
+-module(loom_merge_coordinator).
+
+-behaviour(gen_server).
+
+-include_lib("loom_store/include/loom_store.hrl").
+
+-export([start_link/3, start_link/4, approve/3, retry/2, status/1]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+
+-record(state, {
+    project_sup,
+    project,
+    coordinator,
+    options = #{},
+    expected = [],
+    dependencies = #{},
+    candidates = #{},
+    pending_approval = #{},
+    merged = #{},
+    failed = #{}
+}).
+
+start_link(ProjectSup, Project, Options) ->
+    start_link(ProjectSup, Project, [], Options).
+
+start_link(ProjectSup, Project, Tasks, Options) ->
+    gen_server:start_link(?MODULE, {ProjectSup, Project, Tasks, Options}, []).
+
+approve(Pid, TaskId, ApprovedBy) ->
+    gen_server:call(Pid, {approve, TaskId, ApprovedBy}, infinity).
+
+retry(Pid, TaskId) ->
+    gen_server:call(Pid, {retry, TaskId}, infinity).
+
+status(Pid) ->
+    gen_server:call(Pid, status).
+
+init({ProjectSup, Project, Tasks, Options}) ->
+    self() ! bootstrap,
+    {ok, #state{
+        project_sup = ProjectSup,
+        project = Project,
+        options = Options,
+        expected = lists:sort([Task#task.id || Task <- Tasks]),
+        dependencies = maps:from_list([
+            {Task#task.id, Task#task.dependencies} || Task <- Tasks
+        ])
+    }}.
+
+handle_call(status, _From, State) ->
+    {reply, status_map(State), State};
+handle_call({approve, TaskId, ApprovedBy}, _From, State) ->
+    case maps:get(TaskId, State#state.pending_approval, undefined) of
+        undefined ->
+            {reply, {error, not_pending_approval}, State};
+        TaskPid ->
+            case dependencies_merged(TaskId, State) of
+                false -> {reply, {error, dependencies_not_merged}, State};
+                true ->
+                    {Reply, State1} = merge_candidate(TaskId, TaskPid, ApprovedBy, State),
+                    {reply, Reply, State1}
+            end
+    end;
+handle_call({retry, TaskId}, _From, State) ->
+    case maps:take(TaskId, State#state.failed) of
+        error ->
+            {reply, {error, not_failed}, State};
+        {#{task_pid := TaskPid}, Failed1} ->
+            State1 = State#state{
+                failed = Failed1,
+                candidates = maps:put(TaskId, TaskPid, State#state.candidates)
+            },
+            {reply, ok, process_candidates(State1)}
+    end;
+handle_call(_Message, _From, State) ->
+    {reply, {error, unknown_call}, State}.
+
+handle_cast(_Message, State) ->
+    {noreply, State}.
+
+handle_info(bootstrap, State = #state{project_sup = ProjectSup, options = Options}) ->
+    Coordinator = find_sibling(ProjectSup, loom_project_coordinator),
+    State1 = State#state{coordinator = Coordinator},
+    case maps:get(merge_enabled, Options, false) of
+        true ->
+            ok = loom_project_coordinator:subscribe(Coordinator, self()),
+            #{task_status := Statuses} = loom_project_coordinator:get_status(Coordinator),
+            maps:foreach(fun(TaskId, completed) -> self() ! {task_status, TaskId, completed}; (_, _) -> ok end, Statuses),
+            {noreply, State1};
+        false ->
+            {noreply, State1}
+    end;
+handle_info({task_status, TaskId, completed}, State) ->
+    TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
+    Candidates1 = maps:put(TaskId, TaskPid, State#state.candidates),
+    {noreply, process_candidates(State#state{candidates = Candidates1})};
+handle_info(_Message, State) ->
+    {noreply, State}.
+
+process_candidates(State = #state{project = #project{autonomy_level = supervised}}) ->
+    NewPending = maps:without(maps:keys(State#state.pending_approval), State#state.candidates),
+    maps:foreach(fun(TaskId, _TaskPid) -> log_event(State, TaskId, merge_approval_required, #{}) end, NewPending),
+    State#state{pending_approval = maps:merge(State#state.pending_approval, NewPending)};
+process_candidates(State = #state{project = #project{autonomy_level = trusted}}) ->
+    case runnable_candidate(State) of
+        none -> maybe_complete_project(State);
+        {TaskId, TaskPid} ->
+            {_Reply, State1} = merge_candidate(TaskId, TaskPid, automatic, State),
+            process_candidates(State1)
+    end.
+
+runnable_candidate(State) ->
+    Runnable = [
+        {TaskId, TaskPid}
+     || {TaskId, TaskPid} <- maps:to_list(State#state.candidates),
+        dependencies_merged(TaskId, State)
+    ],
+    case lists:sort(Runnable) of
+        [] -> none;
+        [Candidate | _] -> Candidate
+    end.
+
+dependencies_merged(TaskId, State) ->
+    Dependencies = maps:get(TaskId, State#state.dependencies, []),
+    lists:all(fun(Dependency) -> maps:is_key(Dependency, State#state.merged) end, Dependencies).
+
+merge_candidate(TaskId, TaskPid, ApprovedBy, State) ->
+    Task = loom_task:get_task(TaskPid),
+    Backend = maps:get(merge_backend, State#state.options, loom_merge_git),
+    case Backend:merge(Task, State#state.options) of
+        {ok, Result} ->
+            persist_merge(State, Task, completed, ApprovedBy, Result),
+            log_event(State, TaskId, merge_completed, Result),
+            ok = loom_project_coordinator:mark_task_integrated(State#state.coordinator, TaskId),
+            State1 = State#state{
+                candidates = maps:remove(TaskId, State#state.candidates),
+                pending_approval = maps:remove(TaskId, State#state.pending_approval),
+                merged = maps:put(TaskId, Result, State#state.merged),
+                failed = maps:remove(TaskId, State#state.failed)
+            },
+            {ok, maybe_complete_project(State1)};
+        {error, Reason} ->
+            Result = #{reason => Reason},
+            persist_merge(State, Task, failed, ApprovedBy, Result),
+            Event = case is_conflict(Reason) of true -> merge_conflict_detected; false -> merge_failed end,
+            log_event(State, TaskId, Event, Result),
+            Failure = #{task_pid => TaskPid, reason => Reason, approved_by => ApprovedBy},
+            State1 = State#state{
+                candidates = maps:remove(TaskId, State#state.candidates),
+                pending_approval = maps:remove(TaskId, State#state.pending_approval),
+                failed = maps:put(TaskId, Failure, State#state.failed)
+            },
+            {{error, Reason}, State1}
+    end.
+
+maybe_complete_project(State = #state{expected = []}) ->
+    State;
+maybe_complete_project(State) ->
+    case lists:all(fun(TaskId) -> maps:is_key(TaskId, State#state.merged) end, State#state.expected) of
+        true ->
+            ok = loom_project_coordinator:complete_project(State#state.coordinator),
+            State;
+        false -> State
+    end.
+
+persist_merge(State, Task, Status, ApprovedBy, Result) ->
+    Merge = #merge{
+        id = loom_store:next_id("merge"),
+        project_id = Task#task.project_id,
+        task_id = Task#task.id,
+        source_branch = Task#task.branch,
+        target_branch = maps:get(target_branch, State#state.options, "main"),
+        commit_sha = maps:get(commit_sha, Result, undefined),
+        status = Status,
+        approved_by = ApprovedBy,
+        result = Result,
+        at = erlang:system_time(second)
+    },
+    loom_store:put(merges, Merge).
+
+is_conflict({rebase_conflict, _, _}) -> true;
+is_conflict({merge_conflict, _, _}) -> true;
+is_conflict(_) -> false.
+
+log_event(State, TaskId, Type, Payload) ->
+    loom_store:append_event(#event{
+        id = loom_store:next_event_id(),
+        project_id = (State#state.project)#project.id,
+        task_id = TaskId,
+        type = Type,
+        payload = Payload,
+        at = erlang:system_time(second)
+    }).
+
+status_map(State) ->
+    #{
+        expected => State#state.expected,
+        candidates => State#state.candidates,
+        pending_approval => State#state.pending_approval,
+        merged => State#state.merged,
+        failed => State#state.failed
+    }.
+
+find_sibling(SupPid, ChildId) ->
+    {value, {_, Pid, _, _}} = lists:search(
+        fun({Id, _, _, _}) -> Id =:= ChildId end,
+        supervisor:which_children(SupPid)
+    ),
+    Pid.

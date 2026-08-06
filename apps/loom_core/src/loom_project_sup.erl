@@ -1,7 +1,5 @@
-%% Per-project supervisor (PRD §21 ProjectSupervisor, partial — Scheduler,
-%% RepositoryManager, WorkerSupervisor, ReviewCoordinator, MergeCoordinator
-%% are added by later phases). one_for_all: if the TaskSupervisor dies, the
-%% Coordinator's in-memory task_pids map is stale and must be rebuilt too.
+%% Per-project supervisor. one_for_all ensures every coordinator rebuilds its
+%% in-memory view when any project service restarts.
 -module(loom_project_sup).
 
 -behaviour(supervisor).
@@ -27,7 +25,13 @@ init({Project, Tasks, Options}) ->
     },
     CoordinatorSpec = #{
         id => loom_project_coordinator,
-        start => {loom_project_coordinator, start_link, [self(), Project, Tasks]},
+        start => {loom_project_coordinator, start_link, [self(), Project, Tasks, #{
+            auto_complete => not maps:get(merge_enabled, Options, false),
+            dependency_gate => case maps:get(merge_enabled, Options, false) of
+                true -> integrated;
+                false -> completed
+            end
+        }]},
         restart => permanent,
         shutdown => 5000,
         type => worker,
@@ -49,4 +53,12 @@ init({Project, Tasks, Options}) ->
         type => worker,
         modules => [loom_review_coordinator]
     },
-    {ok, {SupFlags, [TaskSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec]}}.
+    MergeSpec = #{
+        id => loom_merge_coordinator,
+        start => {loom_merge_coordinator, start_link, [self(), Project, Tasks, Options]},
+        restart => permanent,
+        shutdown => 5000,
+        type => worker,
+        modules => [loom_merge_coordinator]
+    },
+    {ok, {SupFlags, [TaskSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec]}}.

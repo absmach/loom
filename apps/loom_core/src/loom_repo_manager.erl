@@ -13,6 +13,9 @@
     diff/1,
     diff/2,
     commits_since/2,
+    rebase_onto/2,
+    merge_branch/3,
+    current_commit/1,
     cleanup_worktree/2
 ]).
 
@@ -58,6 +61,30 @@ commits_since(WorktreePath, BaseRef) ->
             Error
     end.
 
+rebase_onto(WorktreePath, TargetRef) ->
+    case git(WorktreePath, ["rebase", to_list(TargetRef)]) of
+        {ok, Output} -> {ok, #{output => Output}};
+        {error, {ExitStatus, Output}} ->
+            _ = git(WorktreePath, ["rebase", "--abort"]),
+            {error, {classify_conflict(rebase, Output), ExitStatus, Output}}
+    end.
+
+merge_branch(RepoPath, TargetBranch, SourceBranch) ->
+    case ensure_clean(RepoPath) of
+        ok ->
+            case git(RepoPath, ["checkout", to_list(TargetBranch)]) of
+                {ok, _} -> do_merge(RepoPath, SourceBranch);
+                {error, {ExitStatus, Output}} -> {error, {checkout_failed, ExitStatus, Output}}
+            end;
+        Error -> Error
+    end.
+
+current_commit(RepoPath) ->
+    case git(RepoPath, ["rev-parse", "HEAD"]) of
+        {ok, Output} -> {ok, trim(Output)};
+        {error, {ExitStatus, Output}} -> {error, {git_failed, ExitStatus, Output}}
+    end.
+
 cleanup_worktree(RepoPath, WorktreePath) ->
     case git(RepoPath, ["worktree", "remove", "--force", WorktreePath]) of
         {ok, _} ->
@@ -79,6 +106,35 @@ prune_worktrees(RepoPath) ->
     case git(RepoPath, ["worktree", "prune"]) of
         {ok, _} -> ok;
         {error, {ExitStatus, Output}} -> {error, {git_failed, ExitStatus, Output}}
+    end.
+
+ensure_clean(RepoPath) ->
+    case git(RepoPath, ["status", "--porcelain"]) of
+        {ok, Output} ->
+            case trim(Output) of
+                "" -> ok;
+                Changes -> {error, {dirty_repository, Changes}}
+            end;
+        {error, {ExitStatus, Output}} -> {error, {git_failed, ExitStatus, Output}}
+    end.
+
+do_merge(RepoPath, SourceBranch) ->
+    case git(RepoPath, ["merge", "--no-ff", "--no-edit", to_list(SourceBranch)]) of
+        {ok, Output} ->
+            {ok, Commit} = current_commit(RepoPath),
+            {ok, #{commit_sha => Commit, output => Output}};
+        {error, {ExitStatus, Output}} ->
+            _ = git(RepoPath, ["merge", "--abort"]),
+            {error, {classify_conflict(merge, Output), ExitStatus, Output}}
+    end.
+
+classify_conflict(Operation, Output) ->
+    Conflict = string:find(string:uppercase(Output), "CONFLICT") =/= nomatch,
+    case {Operation, Conflict} of
+        {rebase, true} -> rebase_conflict;
+        {rebase, false} -> rebase_failed;
+        {merge, true} -> merge_conflict;
+        {merge, false} -> merge_failed
     end.
 
 task_branch(#task{branch = undefined, id = Id}) ->

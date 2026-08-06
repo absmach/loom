@@ -128,9 +128,15 @@ revision requests rather than silent acceptance. Review acceptance completes a T
 levels: per PRD §6/§24, the Supervised human approval gate belongs to Merge Coordinator and is implemented
 in Phase 9, while Trusted merge proceeds automatically.
 
-**Phase 9 — Merge Coordinator (§24)**
-`loom_merge_coordinator`: merge ordering, rebase, conflict detection, Supervised approval gate vs
-Trusted auto-merge.
+**Phase 9 — Merge Coordinator (§24) — DONE**
+`loom_merge_coordinator` owns deterministic dependency-aware integration after accepted review. Trusted
+projects merge automatically; Supervised projects persist the candidate and emit an approval-required
+event until an identified human approves it. Merge-enabled projects gate dependent tasks on successful
+integration, preventing work from starting against a stale target branch, and only complete after every
+task is merged. `loom_merge_git` rebases candidate worktrees, performs no-fast-forward integration into
+the configured target branch, records the resulting commit, and classifies and aborts rebase/merge
+conflicts. Every attempt persists a Merge record and audit event; failed attempts remain explicitly
+retryable.
 
 **Phase 10 — Notification (§25)**
 `loom_notification_adapter` behaviour + CLI/log implementation. `loom_notification_service`: fires on
@@ -175,6 +181,9 @@ in isolation per phase.
 - After Phase 8: `rebar3 eunit` passes with 68 tests, covering Claude review envelopes/prompts,
   core-side review schema checks, persistent review records/history, all three verdict transitions,
   and retry exhaustion into human escalation. The suite passes twice consecutively.
+- After Phase 9: `rebar3 eunit` passes with 74 tests, covering Trusted automatic integration,
+  Supervised approval, dependency-aware ordering, persistent conflict/retry state, real Git merge
+  commits, and rebase-conflict cleanup.
 - `rebar3 release` successfully assembles all five OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without

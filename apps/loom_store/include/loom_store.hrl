@@ -64,12 +64,26 @@
     at
 }).
 
+-record(merge, {
+    id,
+    project_id,
+    task_id,
+    source_branch,
+    target_branch,
+    commit_sha,
+    status,
+    approved_by,
+    result = #{},
+    at
+}).
+
 %% Event.type: e.g. objective_intake_submitted, project_created, plan_validated,
 %% task_created, task_ready, capacity_granted, capacity_queued, task_started,
 %% task_completed, task_failed, validation_succeeded, validation_failed,
 %% review_accepted, review_rejected, revision_required,
-%% escalated_for_human_review, merge_completed, notification_sent,
-%% project_completed
+%% escalated_for_human_review, merge_approval_required,
+%% merge_conflict_detected, merge_failed, merge_completed,
+%% notification_sent, project_completed
 -record(event, {
     id,
     project_id,
