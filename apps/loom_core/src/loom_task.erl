@@ -287,9 +287,15 @@ persist_and_log(Data = #tstate{task = Task}, State) ->
         at = erlang:system_time(second)
     },
     ok = loom_store:append_event(Event),
+    maybe_notify(Task1, State),
     Data1 = Data#tstate{task = Task1},
     notify_owner(Data1, State),
     Data1.
+
+maybe_notify(Task, escalated_for_human_review) ->
+    loom_notification_service:publish(escalated_for_human_review, Task#task.project_id, Task#task.id);
+maybe_notify(_Task, _State) ->
+    ok.
 
 notify_owner(#tstate{owner = undefined}, _State) ->
     ok;

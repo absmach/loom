@@ -77,13 +77,25 @@
     at
 }).
 
+-record(notification, {
+    id,
+    project_id,
+    task_id,
+    type,
+    recipient,
+    status = pending,
+    content = #{},
+    delivery = #{},
+    at
+}).
+
 %% Event.type: e.g. objective_intake_submitted, project_created, plan_validated,
 %% task_created, task_ready, capacity_granted, capacity_queued, task_started,
 %% task_completed, task_failed, validation_succeeded, validation_failed,
 %% review_accepted, review_rejected, revision_required,
 %% escalated_for_human_review, merge_approval_required,
 %% merge_conflict_detected, merge_failed, merge_completed,
-%% notification_sent, project_completed
+%% notification_sent, notification_failed, project_completed
 -record(event, {
     id,
     project_id,

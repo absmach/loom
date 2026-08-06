@@ -174,6 +174,7 @@ mark_project_completed(State = #state{project = Project}) ->
     Project1 = Project#project{status = completed},
     ok = loom_store:put(projects, Project1),
     log_event(Project1#project.id, undefined, project_completed, #{}),
+    ok = loom_notification_service:publish(project_completed, Project1#project.id, undefined),
     State#state{project = Project1}.
 
 log_event(ProjectId, TaskId, Type, Payload) ->

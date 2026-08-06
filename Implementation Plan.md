@@ -138,9 +138,15 @@ the configured target branch, records the resulting commit, and classifies and a
 conflicts. Every attempt persists a Merge record and audit event; failed attempts remain explicitly
 retryable.
 
-**Phase 10 — Notification (§25)**
-`loom_notification_adapter` behaviour + CLI/log implementation. `loom_notification_service`: fires on
-ProjectCompleted / EscalatedForHumanReview.
+**Phase 10 — Notification (§25) — DONE**
+`loom_notification_adapter` defines the delivery boundary and `loom_notification_adapter_log` provides
+the MVP CLI/log destination. `loom_notification_service` receives ProjectCompleted and
+EscalatedForHumanReview publications, builds a durable report from project, task, merge, and event
+history, routes it to the requesting team, and persists delivered or failed Notification records with
+matching audit events. Reports include the objective, integrated branches, task execution/validation/
+review histories, elapsed time, explicit cost-data availability, and escalation resolution state.
+Adapter crashes and invalid responses are contained as failed deliveries. Event publishers remain safe
+before the service is placed in the final top-level supervision tree in Phase 12.
 
 **Phase 11 — CLI (§31)**
 `loom_cli` escript: `submit <objective.md>`, `status <project-id>`, `approve <task-id>`, `projects`.
@@ -184,6 +190,8 @@ in isolation per phase.
 - After Phase 9: `rebar3 eunit` passes with 74 tests, covering Trusted automatic integration,
   Supervised approval, dependency-aware ordering, persistent conflict/retry state, real Git merge
   commits, and rebase-conflict cleanup.
+- After Phase 10: `rebar3 eunit` passes with 80 tests, covering completion and escalation triggers,
+  report assembly and routing, durable delivery failure auditing, and CLI/log summary formatting.
 - `rebar3 release` successfully assembles all five OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without
