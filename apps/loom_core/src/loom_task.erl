@@ -1,0 +1,258 @@
+%% Task state machine (PRD §27):
+%%
+%%   Created -> WaitingDependencies -> Ready -> Running -> Validating -> Reviewing -> Completed
+%%   Running -> Failed | Cancelled
+%%   Reviewing -(revision_required)-> Ready (or, retry policy exhausted, EscalatedForHumanReview)
+%%   Validating -(failed)-> Ready (or, exhausted, EscalatedForHumanReview)
+%%   EscalatedForHumanReview -> Ready (retry) | Failed (abandon)
+%%
+%% Created, ValidationFailed and RevisionRequired are logged as events
+%% (audit trail, PRD §28) but not visited as gen_statem states: a
+%% state_enter callback is only allowed to keep the current state (no
+%% next_state, no next_event) — see loom_task_tests.erl / Implementation
+%% Plan Phase 2 notes. So the "created" moment is logged directly in
+%% init/1 before the machine starts in WaitingDependencies, and
+%% ValidationFailed/RevisionRequired are logged inline by the transition
+%% that decides, via the retry policy, whether the task goes back to Ready
+%% or on to EscalatedForHumanReview.
+%%
+%% Every real state entry is persisted to loom_store and appended to the
+%% project's event log, then fanned out asynchronously to the owning
+%% ProjectCoordinator (message passing, not a synchronous callback — PRD
+%% §28/§33: event-driven, no shared mutable state between processes).
+-module(loom_task).
+
+-behaviour(gen_statem).
+
+-include_lib("loom_store/include/loom_store.hrl").
+
+-export([
+    start_link/2,
+    mark_ready/1,
+    mark_ready_async/1,
+    start_running/1,
+    complete_running/2,
+    fail_running/2,
+    cancel/1,
+    validation_result/2,
+    review_result/2,
+    resolve_escalation/2,
+    get_task/1
+]).
+
+-export([init/1, callback_mode/0, terminate/3]).
+
+-export([
+    waiting_dependencies/3,
+    ready/3,
+    running/3,
+    validating/3,
+    reviewing/3,
+    escalated_for_human_review/3,
+    completed/3,
+    failed/3,
+    cancelled/3
+]).
+
+-record(tstate, {task :: #task{}, owner :: pid() | undefined}).
+
+%% ---------------------------------------------------------------------
+%% API
+%% ---------------------------------------------------------------------
+
+start_link(Task = #task{}, Owner) ->
+    gen_statem:start_link(?MODULE, {Task, Owner}, []).
+
+mark_ready(Pid) -> gen_statem:call(Pid, mark_ready).
+
+%% Fire-and-forget variant for the owning ProjectCoordinator: it evaluates
+%% readiness from inside its own handle_info, so a blocking call back into
+%% a task it owns risks wedging its single process. Status is observed via
+%% the existing async {task_status, TaskId, Status} notification instead.
+mark_ready_async(Pid) -> gen_statem:cast(Pid, mark_ready).
+
+start_running(Pid) -> gen_statem:call(Pid, start_running).
+
+complete_running(Pid, ExecutionResult) -> gen_statem:call(Pid, {complete_running, ExecutionResult}).
+
+fail_running(Pid, Reason) -> gen_statem:call(Pid, {fail_running, Reason}).
+
+cancel(Pid) -> gen_statem:call(Pid, cancel).
+
+%% Result :: succeeded | failed
+validation_result(Pid, Result) -> gen_statem:call(Pid, {validation_result, Result}).
+
+%% Verdict :: accept | reject | revision_required
+review_result(Pid, Verdict) -> gen_statem:call(Pid, {review_result, Verdict}).
+
+%% Resolution :: retry | abandon
+resolve_escalation(Pid, Resolution) -> gen_statem:call(Pid, {resolve, Resolution}).
+
+get_task(Pid) -> gen_statem:call(Pid, get_task).
+
+%% ---------------------------------------------------------------------
+%% gen_statem callbacks
+%% ---------------------------------------------------------------------
+
+callback_mode() -> [state_functions, state_enter].
+
+init({Task, Owner}) ->
+    Task0 = Task#task{status = created},
+    ok = loom_store:put(tasks, Task0),
+    ok = loom_store:append_event(#event{
+        id = loom_store:next_event_id(),
+        project_id = Task0#task.project_id,
+        task_id = Task0#task.id,
+        type = task_created,
+        payload = #{status => created},
+        at = erlang:system_time(second)
+    }),
+    {ok, waiting_dependencies, #tstate{task = Task0, owner = Owner}}.
+
+terminate(_Reason, _State, _Data) -> ok.
+
+waiting_dependencies(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, waiting_dependencies)};
+waiting_dependencies({call, From}, mark_ready, Data) ->
+    {next_state, ready, Data, [{reply, From, ok}]};
+waiting_dependencies(cast, mark_ready, Data) ->
+    {next_state, ready, Data};
+waiting_dependencies(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+ready(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, ready)};
+ready({call, From}, start_running, Data) ->
+    {next_state, running, Data, [{reply, From, ok}]};
+ready({call, From}, cancel, Data) ->
+    {next_state, cancelled, Data, [{reply, From, ok}]};
+ready(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+running(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, running)};
+running({call, From}, {complete_running, ExecResult}, Data = #tstate{task = Task}) ->
+    Task1 = Task#task{execution_history = Task#task.execution_history ++ [ExecResult]},
+    {next_state, validating, Data#tstate{task = Task1}, [{reply, From, ok}]};
+running({call, From}, {fail_running, Reason}, Data = #tstate{task = Task}) ->
+    Task1 = Task#task{execution_history = Task#task.execution_history ++ [{failed, Reason}]},
+    {next_state, failed, Data#tstate{task = Task1}, [{reply, From, ok}]};
+running({call, From}, cancel, Data) ->
+    {next_state, cancelled, Data, [{reply, From, ok}]};
+running(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+validating(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, validating)};
+validating({call, From}, {validation_result, succeeded}, Data) ->
+    {next_state, reviewing, Data, [{reply, From, ok}]};
+validating({call, From}, {validation_result, failed}, Data) ->
+    Data1 = log_only(Data, validation_failed),
+    {NextState, Data2} = retry_or_escalate(Data1),
+    {next_state, NextState, Data2, [{reply, From, ok}]};
+validating(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+reviewing(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, reviewing)};
+reviewing({call, From}, {review_result, accept}, Data) ->
+    {next_state, completed, Data, [{reply, From, ok}]};
+reviewing({call, From}, {review_result, reject}, Data) ->
+    {next_state, failed, Data, [{reply, From, ok}]};
+reviewing({call, From}, {review_result, revision_required}, Data) ->
+    Data1 = log_only(Data, revision_required),
+    {NextState, Data2} = retry_or_escalate(Data1),
+    {next_state, NextState, Data2, [{reply, From, ok}]};
+reviewing(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+escalated_for_human_review(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, escalated_for_human_review)};
+escalated_for_human_review({call, From}, {resolve, retry}, Data) ->
+    {next_state, ready, reset_attempts(Data), [{reply, From, ok}]};
+escalated_for_human_review({call, From}, {resolve, abandon}, Data) ->
+    {next_state, failed, Data, [{reply, From, ok}]};
+escalated_for_human_review(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+completed(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, completed)};
+completed(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+failed(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, failed)};
+failed(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+cancelled(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, cancelled)};
+cancelled(EventType, EventContent, Data) ->
+    common(EventType, EventContent, Data).
+
+%% ---------------------------------------------------------------------
+%% Internal
+%% ---------------------------------------------------------------------
+
+common({call, From}, get_task, Data = #tstate{task = Task}) ->
+    {keep_state, Data, [{reply, From, Task}]};
+common(_EventType, _EventContent, Data) ->
+    {keep_state, Data}.
+
+retry_or_escalate(Data = #tstate{task = Task = #task{retry_policy = RP}}) ->
+    Attempts = maps:get(attempts, RP, 0) + 1,
+    Max = maps:get(max_attempts, RP, 3),
+    RP1 = RP#{attempts => Attempts},
+    Task1 = Task#task{retry_policy = RP1},
+    Data1 = Data#tstate{task = Task1},
+    case Attempts >= Max of
+        true -> {escalated_for_human_review, Data1};
+        false -> {ready, Data1}
+    end.
+
+reset_attempts(Data = #tstate{task = Task = #task{retry_policy = RP}}) ->
+    Data#tstate{task = Task#task{retry_policy = RP#{attempts => 0}}}.
+
+%% Appends an audit event for a pseudo-state that is never actually
+%% entered by the gen_statem (see module doc), without touching the
+%% persisted task status — the caller immediately decides the real
+%% next_state via retry_or_escalate/1.
+log_only(Data = #tstate{task = Task}, Label) ->
+    ok = loom_store:append_event(#event{
+        id = loom_store:next_event_id(),
+        project_id = Task#task.project_id,
+        task_id = Task#task.id,
+        type = Label,
+        payload = #{},
+        at = erlang:system_time(second)
+    }),
+    Data.
+
+persist_and_log(Data = #tstate{task = Task}, State) ->
+    Task1 = Task#task{status = State},
+    ok = loom_store:put(tasks, Task1),
+    Event = #event{
+        id = loom_store:next_event_id(),
+        project_id = Task1#task.project_id,
+        task_id = Task1#task.id,
+        type = event_type_for(State),
+        payload = #{status => State},
+        at = erlang:system_time(second)
+    },
+    ok = loom_store:append_event(Event),
+    Data1 = Data#tstate{task = Task1},
+    notify_owner(Data1, State),
+    Data1.
+
+notify_owner(#tstate{owner = undefined}, _State) ->
+    ok;
+notify_owner(#tstate{task = Task, owner = Owner}, State) ->
+    Owner ! {task_status, Task#task.id, State},
+    ok.
+
+event_type_for(ready) -> task_ready;
+event_type_for(running) -> task_started;
+event_type_for(completed) -> task_completed;
+event_type_for(failed) -> task_failed;
+event_type_for(escalated_for_human_review) -> escalated_for_human_review;
+event_type_for(_) -> task_status_changed.

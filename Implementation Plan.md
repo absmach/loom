@@ -1,0 +1,140 @@
+# Loom — Implementation Plan (Bootstrap: MVP construction)
+
+## Context
+
+The PRD (`Product Requirements Document (PRD).md`, v0.2) defines Loom, an Erlang/OTP orchestrator that
+coordinates many parallel coding-agent workers against dependency-aware task graphs, with human
+involvement bookended to Objective Intake, Escalation, and Completion. The repo currently contains only
+the PRD — no code, no git history, no build tooling.
+
+There is a bootstrap problem: Loom cannot orchestrate its own construction, because Loom doesn't exist
+yet. This plan builds the MVP (§31) directly, by hand, in this session — the last piece of work this team
+does the "old way" before Loom exists to take over.
+
+Two scope decisions were confirmed with the user:
+- **Build the full MVP stack before attempting a first end-to-end run** (not an incremental walking
+  skeleton) — components are implemented in dependency order, but nothing is expected to run live until
+  the final wiring phase.
+- **Defer PostgreSQL.** It is not installed on this machine. Persistence is built behind a `loom_store`
+  behaviour with an in-memory (ETS) implementation for the MVP construction; a Postgres-backed
+  implementation and real crash recovery (§30) become their own follow-up milestone.
+
+Environment already confirmed: Erlang/OTP 28 installed (`erl`), git installed, Claude Code CLI installed
+(`/home/user/.local/bin/claude`, v2.1.126) — used for the Planner and Review adapters, not the Worker
+adapter. Postgres, Docker, Codex, Aider, and `opencode` are not installed (`opencode` install is part of
+Phase 4). `rebar3` was bootstrapped into `~/.local/bin/rebar3` via the self-contained escript (no sudo
+required).
+
+## Architecture / Tech Choices
+
+- **Build tool:** rebar3, bootstrapped via the self-contained escript rather than a system package, so
+  it doesn't depend on distro package availability.
+- **Layout:** rebar3 umbrella (`apps/*`), mirroring the PRD's layer/adapter boundaries so each is
+  independently replaceable (§7, §19, §33):
+  - `loom_core` — control plane: supervisors, Task state machine, ProjectCoordinator, Scheduler,
+    Planner, ReviewCoordinator, MergeCoordinator, NotificationService, GlobalCapacityManager
+  - `loom_store` — persistence behaviour + `loom_store_ets` implementation (Postgres later)
+  - `loom_runtime` — execution runtime behaviour + `loom_runtime_local` (OS process via `open_port`)
+  - `loom_adapters` — Worker/Planner/Review/Notification adapter behaviours + a concrete OpenCode
+    Worker adapter (headless `opencode` CLI invocation) and Claude-Code-backed Planner/Review adapters
+  - `loom_cli` — escript entrypoint (`loom submit`, `loom status`, `loom approve`)
+- **Test target:** a small scratch git repo under `test/fixtures/toy_repo` is created for exercising
+  Repository Manager / Worker Execution — not Loom's own repo, to avoid meta-complexity on the first run.
+- Every module gets unit tests (EUnit) as it's built, even though full live integration is deferred to
+  the final phase — this is cheap and catches state-machine/logic bugs early without violating the
+  "don't run end-to-end yet" preference.
+
+## Phases
+
+**Phase 0 — Scaffolding — DONE**
+`git init`; bootstrap rebar3; `rebar3 new release loom` umbrella layout; `.gitignore`; base
+`loom_sup` top-level supervisor stub (§26).
+
+**Phase 1 — Domain model & store (§13, §28, §29) — DONE**
+Records/types for Project, Task, Dependency, Execution, Review, Notification, Objective Document,
+Event. `loom_store` behaviour (put/get/list/update, append_event) + `loom_store_ets`. 4 EUnit tests
+passing (`apps/loom_store/test`).
+
+**Phase 2 — Task state machine & project supervision (§26, §27) — DONE**
+`loom_task` as `gen_statem` (WaitingDependencies → Ready → Running → Validating → Reviewing →
+Completed, plus Failed/Cancelled/EscalatedForHumanReview). `loom_task_sup` (dynamic, unnamed — one per
+project). `loom_project_coordinator` (dependency resolution → Ready, project completion). `loom_project_sup`.
+10 EUnit tests passing (`apps/loom_core/test`).
+
+Two implementation deviations worth knowing about, both driven by real `gen_statem` constraints hit
+while building this:
+- `Created`, `ValidationFailed`, and `RevisionRequired` are logged as audit events but are **not**
+  visited as actual gen_statem states — a `state_enter` callback in OTP is only allowed to keep the
+  current state (no `next_state`, no `next_event` action), so a state that exists purely to decide
+  "which state next" doesn't fit that model. `Created` is logged inline in `init/1` before the machine
+  starts in `WaitingDependencies`; `ValidationFailed`/`RevisionRequired` are logged inline by the
+  transition that computes retry-vs-escalate, immediately before landing on `Ready` or
+  `EscalatedForHumanReview`.
+- `loom_project_coordinator`'s internal nudge to mark a task Ready (`loom_task:mark_ready_async/1`)
+  is a cast, not the synchronous `loom_task:mark_ready/1` call external callers use. A coordinator
+  calling synchronously back into a task process it owns, from inside its own `handle_info`, reliably
+  wedged the coordinator under certain message interleavings — consistent with the "message passing,
+  not synchronous callbacks between owned processes" principle already in PRD §33.
+
+**Phase 3 — Repository Manager (§9, §14)**
+`loom_repo_manager`: branch/worktree create, checkout, diff, cleanup, via git CLI shellouts. Exercised
+against `test/fixtures/toy_repo`.
+
+**Phase 4 — Execution Runtime & Worker Adapter (§17–20)**
+`loom_runtime` behaviour + `loom_runtime_local`. `loom_worker_adapter` behaviour +
+`loom_adapter_opencode` (headless `opencode` invocation, log streaming, timeout/cancel, result
+collection) — Workers run OpenCode agents, not Claude Code. Requires installing the `opencode` CLI.
+`loom_worker_sup`.
+
+**Phase 5 — Scheduler & Capacity Manager (§15, §16)**
+`loom_scheduler` (per project: runnable-set evaluation, submits to runtime). `loom_capacity_manager`
+(global: concurrency cap, fair-share, cost-ledger stub, backpressure queue).
+
+**Phase 6 — Planner (§10, §12)**
+Objective Document parser (semi-structured Markdown → struct). `loom_planner_adapter` behaviour +
+Claude-Code-backed implementation that proposes/refines a DAG; `loom_core` validates acyclicity/schema
+and materializes Task processes.
+
+**Phase 7 — Validation (§22)**
+`loom_validation`: runs configured build/test/lint commands via the runtime, emits
+ValidationSucceeded/Failed.
+
+**Phase 8 — Review (§6, §23)**
+`loom_review_adapter` behaviour + Claude-Code-backed implementation (distinct prompt/persona from the
+coding adapter). `loom_review_coordinator`: verdict → state transition, Autonomy Level gating
+(Supervised holds for approval; Trusted proceeds), Retry Policy → EscalatedForHumanReview.
+
+**Phase 9 — Merge Coordinator (§24)**
+`loom_merge_coordinator`: merge ordering, rebase, conflict detection, Supervised approval gate vs
+Trusted auto-merge.
+
+**Phase 10 — Notification (§25)**
+`loom_notification_adapter` behaviour + CLI/log implementation. `loom_notification_service`: fires on
+ProjectCompleted / EscalatedForHumanReview.
+
+**Phase 11 — CLI (§31)**
+`loom_cli` escript: `submit <objective.md>`, `status <project-id>`, `approve <task-id>`, `projects`.
+
+**Phase 12 — Top-level wiring (§26)**
+Assemble `loom_sup`: GlobalCapacityManager, NotificationService, dynamic ProjectSupervisors — matching
+the OTP tree in the PRD exactly.
+
+**Phase 13 — First end-to-end run (verification)**
+Write a small Objective Document against `test/fixtures/toy_repo`, run `loom submit`, and walk it
+through Planner → Scheduler → Worker → Validation → Review → (Supervised) manual approve → Merge →
+Notification. This is the first and only live run in this plan — everything before it is unit-tested
+in isolation per phase.
+
+## Deferred (explicitly out of scope for this plan)
+
+- PostgreSQL-backed `loom_store` implementation and crash recovery reconciliation (§29–30)
+- Codex/Aider adapters, Trusted-by-default autonomy, Slack/email notifications (§32)
+- Docker/K8s/Propeller execution runtimes (§20, §32)
+
+## Verification
+
+- `rebar3 eunit` across all apps after each phase — state machine transitions, capacity arbitration,
+  dependency resolution, DAG validation logic.
+- Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
+  a real Objective Document should produce a merged branch and a completion notification without
+  further human input beyond the one Supervised approval click.

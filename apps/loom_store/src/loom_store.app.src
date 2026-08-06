@@ -1,0 +1,16 @@
+{application, loom_store, [
+    {description, "Loom persistence layer: store behaviour + in-memory (ETS) backend"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {mod, {loom_store_app, []}},
+    {applications, [
+        kernel,
+        stdlib
+    ]},
+    {env, [
+        {backend, loom_store_ets}
+    ]},
+    {modules, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+ ]}.

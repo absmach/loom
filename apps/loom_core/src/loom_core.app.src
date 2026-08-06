@@ -1,0 +1,15 @@
+{application, loom_core, [
+    {description, "Loom control plane: task state machine, project supervision, scheduling"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {mod, {loom_core_app, []}},
+    {applications, [
+        kernel,
+        stdlib,
+        loom_store
+    ]},
+    {env, []},
+    {modules, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+ ]}.

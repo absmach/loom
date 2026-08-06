@@ -1,0 +1,56 @@
+-ifndef(LOOM_STORE_HRL).
+-define(LOOM_STORE_HRL, true).
+
+%% Project.autonomy_level: supervised | trusted   (PRD §6)
+%% Project.status: active | completed | failed
+-record(project, {
+    id,
+    objective_document,
+    requested_by,
+    autonomy_level = supervised,
+    status = active,
+    created_at
+}).
+
+%% Task.status: created | waiting_dependencies | ready | running |
+%%              validating | reviewing | revision_required |
+%%              escalated_for_human_review | completed | failed | cancelled
+%% Task.retry_policy: #{max_attempts => integer(), attempts => integer()}
+%% Task.worker_type: claude_code | codex | ...
+-record(task, {
+    id,
+    project_id,
+    title,
+    description,
+    acceptance_criteria = [],
+    dependencies = [],
+    priority = normal,
+    expected_files = [],
+    worker_type,
+    timeout,
+    retry_policy = #{max_attempts => 3, attempts => 0},
+    base_commit,
+    branch,
+    worktree,
+    execution_history = [],
+    status = created,
+    requested_by,
+    autonomy_level = supervised
+}).
+
+%% Event.type: e.g. objective_intake_submitted, project_created, plan_validated,
+%% task_created, task_ready, capacity_granted, capacity_queued, task_started,
+%% task_completed, task_failed, validation_succeeded, validation_failed,
+%% review_accepted, review_rejected, revision_required,
+%% escalated_for_human_review, merge_completed, notification_sent,
+%% project_completed
+-record(event, {
+    id,
+    project_id,
+    task_id,
+    type,
+    payload = #{},
+    at
+}).
+
+-endif.
