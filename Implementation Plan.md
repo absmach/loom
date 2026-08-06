@@ -109,9 +109,14 @@ Task IDs with inherited project policy; emits intake/plan audit events; and mate
 Task processes under a ProjectSupervisor. The adapter command boundary is unit-tested without spending a
 live model call; authenticated Claude execution remains part of the Phase 13 end-to-end run.
 
-**Phase 7 — Validation (§22)**
-`loom_validation`: runs configured build/test/lint commands via the runtime, emits
-ValidationSucceeded/Failed.
+**Phase 7 — Validation (§22) — DONE**
+`loom_validation` executes ordered build/test/lint/static-analysis command specifications through the
+configured runtime in the task worktree. It supports per-command timeout/environment settings,
+fail-fast or collect-all behavior, and structured command/output/duration results. Task records retain
+validation history; `ValidationSucceeded` / `ValidationFailed` events include result details; success
+advances to Reviewing while failure applies the existing retry/escalation policy. When enabled per
+project, `loom_scheduler` launches validation in monitored processes after worker completion so long
+validation runs do not block scheduling other tasks.
 
 **Phase 8 — Review (§6, §23)**
 `loom_review_adapter` behaviour + Claude-Code-backed implementation (distinct prompt/persona from the
@@ -159,6 +164,9 @@ in isolation per phase.
   structured-output decoding, DAG/schema validation, resource limits, policy inheritance, audit events,
   and live Task-process materialization. The suite also passes twice consecutively with hermetic Git
   fixture paths.
+- After Phase 7: `rebar3 eunit` passes with 58 tests, covering validation ordering, fail-fast and
+  collect-all modes, structured history/events, retry transitions, and asynchronous scheduler
+  integration.
 - `rebar3 release` successfully assembles all five OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without

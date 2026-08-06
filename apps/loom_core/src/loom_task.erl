@@ -36,6 +36,7 @@
     fail_running/2,
     cancel/1,
     validation_result/2,
+    validation_result/3,
     review_result/2,
     resolve_escalation/2,
     get_task/1
@@ -83,7 +84,9 @@ fail_running(Pid, Reason) -> gen_statem:call(Pid, {fail_running, Reason}).
 cancel(Pid) -> gen_statem:call(Pid, cancel).
 
 %% Result :: succeeded | failed
-validation_result(Pid, Result) -> gen_statem:call(Pid, {validation_result, Result}).
+validation_result(Pid, Result) -> validation_result(Pid, Result, #{}).
+
+validation_result(Pid, Result, Details) -> gen_statem:call(Pid, {validation_result, Result, Details}).
 
 %% Verdict :: accept | reject | revision_required
 review_result(Pid, Verdict) -> gen_statem:call(Pid, {review_result, Verdict}).
@@ -156,9 +159,14 @@ running(EventType, EventContent, Data) ->
 validating(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, validating)};
 validating({call, From}, {validation_result, succeeded}, Data) ->
-    {next_state, reviewing, Data, [{reply, From, ok}]};
+    validating({call, From}, {validation_result, succeeded, #{}}, Data);
 validating({call, From}, {validation_result, failed}, Data) ->
-    Data1 = log_only(Data, validation_failed),
+    validating({call, From}, {validation_result, failed, #{}}, Data);
+validating({call, From}, {validation_result, succeeded, Details}, Data) ->
+    Data1 = record_validation(Data, succeeded, Details),
+    {next_state, reviewing, Data1, [{reply, From, ok}]};
+validating({call, From}, {validation_result, failed, Details}, Data) ->
+    Data1 = record_validation(Data, failed, Details),
     {NextState, Data2} = retry_or_escalate(Data1),
     {next_state, NextState, Data2, [{reply, From, ok}]};
 validating(EventType, EventContent, Data) ->
@@ -238,6 +246,20 @@ log_only(Data = #tstate{task = Task}, Label) ->
         at = erlang:system_time(second)
     }),
     Data.
+
+record_validation(Data = #tstate{task = Task}, Status, Details) ->
+    Entry = #{status => Status, result => Details, at => erlang:system_time(second)},
+    Task1 = Task#task{validation_history = Task#task.validation_history ++ [Entry]},
+    EventType = case Status of succeeded -> validation_succeeded; failed -> validation_failed end,
+    ok = loom_store:append_event(#event{
+        id = loom_store:next_event_id(),
+        project_id = Task1#task.project_id,
+        task_id = Task1#task.id,
+        type = EventType,
+        payload = #{result => Details},
+        at = erlang:system_time(second)
+    }),
+    Data#tstate{task = Task1}.
 
 persist_and_log(Data = #tstate{task = Task}, State) ->
     Task1 = Task#task{status = State},

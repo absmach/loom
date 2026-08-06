@@ -13,7 +13,8 @@
     coordinator,
     options = #{},
     pending = #{},
-    workers = #{}
+    workers = #{},
+    validations = #{}
 }).
 
 start_link(ProjectSup, Project, Options) ->
@@ -27,7 +28,7 @@ init({ProjectSup, Project, Options}) ->
     {ok, #state{project_sup = ProjectSup, project = Project, options = Options}}.
 
 handle_call(status, _From, State) ->
-    {reply, #{pending => State#state.pending, workers => State#state.workers}, State};
+    {reply, #{pending => State#state.pending, workers => State#state.workers, validations => State#state.validations}, State};
 handle_call(_Message, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
@@ -48,10 +49,16 @@ handle_info(bootstrap, State = #state{project_sup = ProjectSup, options = Option
     end;
 handle_info({task_status, TaskId, ready}, State) ->
     {noreply, maybe_request_capacity(TaskId, State)};
+handle_info({task_status, TaskId, validating}, State) ->
+    {noreply, maybe_start_validation(TaskId, State)};
 handle_info({capacity_granted, Ref, TaskId}, State) ->
     {noreply, dispatch(TaskId, Ref, State)};
 handle_info({worker_completed, WorkerPid, Result}, State) ->
     {noreply, finish_worker(WorkerPid, Result, State)};
+handle_info({validation_completed, ValidatorPid, Result}, State) ->
+    {noreply, finish_validation(ValidatorPid, Result, State)};
+handle_info({'DOWN', Monitor, process, ValidatorPid, Reason}, State) ->
+    {noreply, validator_down(Monitor, ValidatorPid, Reason, State)};
 handle_info(_Message, State) ->
     {noreply, State}.
 
@@ -136,6 +143,53 @@ finish_worker(WorkerPid, Result, State = #state{workers = Workers}) ->
             WorkerSup = maps:get(worker_sup, State#state.options, loom_worker_sup),
             _ = WorkerSup:stop_worker(WorkerPid),
             State#state{workers = Workers1}
+    end.
+
+maybe_start_validation(TaskId, State = #state{options = Options, validations = Validations}) ->
+    Enabled = maps:get(validation_enabled, Options, false),
+    AlreadyRunning = lists:any(
+        fun(#{task_id := ValidatingTaskId}) -> ValidatingTaskId =:= TaskId end,
+        maps:values(Validations)
+    ),
+    case Enabled andalso not AlreadyRunning of
+        false -> State;
+        true ->
+            TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
+            Commands = maps:get(validation_commands, Options, []),
+            ValidationOptions = maps:get(validation_options, Options, #{}),
+            Scheduler = self(),
+            {ValidatorPid, Monitor} = spawn_monitor(fun() ->
+                Result = loom_validation:run(loom_task:get_task(TaskPid), Commands, ValidationOptions),
+                Scheduler ! {validation_completed, self(), Result}
+            end),
+            Entry = #{task_id => TaskId, task_pid => TaskPid, monitor => Monitor},
+            State#state{validations = maps:put(ValidatorPid, Entry, Validations)}
+    end.
+
+finish_validation(ValidatorPid, Result, State = #state{validations = Validations}) ->
+    case maps:take(ValidatorPid, Validations) of
+        error -> State;
+        {#{task_pid := TaskPid, monitor := Monitor}, Validations1} ->
+            _ = erlang:demonitor(Monitor, [flush]),
+            case Result of
+                {ok, Details} -> ok = loom_task:validation_result(TaskPid, succeeded, Details);
+                {error, Details} -> ok = loom_task:validation_result(TaskPid, failed, Details)
+            end,
+            State#state{validations = Validations1}
+    end.
+
+validator_down(Monitor, ValidatorPid, normal, State) ->
+    case maps:get(ValidatorPid, State#state.validations, undefined) of
+        #{monitor := Monitor} -> State;
+        _ -> State
+    end;
+validator_down(Monitor, ValidatorPid, Reason, State = #state{validations = Validations}) ->
+    case maps:take(ValidatorPid, Validations) of
+        {#{task_pid := TaskPid, monitor := Monitor}, Validations1} ->
+            Details = #{status => failed, source => local, reason => {validator_crashed, Reason}, commands => []},
+            ok = loom_task:validation_result(TaskPid, failed, Details),
+            State#state{validations = Validations1};
+        _ -> State
     end.
 
 release_capacity(Ref, State) ->

@@ -44,6 +44,7 @@
     branch,
     worktree,
     execution_history = [],
+    validation_history = [],
     status = created,
     requested_by,
     autonomy_level = supervised

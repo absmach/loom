@@ -43,6 +43,27 @@ scheduler_waits_for_queued_capacity_test() ->
         exit(ProjSup, shutdown)
     end).
 
+scheduler_runs_validation_after_worker_test() ->
+    with_runtime(fun() ->
+        ProjectId = <<"sched-validation">>,
+        Project = #project{id = ProjectId, requested_by = <<"scheduler-test">>},
+        Task = #task{id = <<"task-validation">>, project_id = ProjectId, dependencies = []},
+        Options = #{
+            scheduler_enabled => true,
+            worker_adapter => ?MODULE,
+            validation_enabled => true,
+            validation_commands => [#{name => test, command => "sh", args => ["-c", "exit 0"]}]
+        },
+        {ok, ProjSup} = loom_project_sup:start_link(Project, [Task], Options),
+        Coord = find_child(ProjSup, loom_project_coordinator),
+        TaskPid = wait_for_task(Coord, <<"task-validation">>),
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= reviewing end),
+        [Validation] = (loom_task:get_task(TaskPid))#task.validation_history,
+        ?assertEqual(succeeded, maps:get(status, Validation)),
+        unlink(ProjSup),
+        exit(ProjSup, shutdown)
+    end).
+
 run(_TaskPackage, _Options) ->
     {ok, #{summary => "worker complete"}}.
 
