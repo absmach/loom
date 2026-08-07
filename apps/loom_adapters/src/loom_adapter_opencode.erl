@@ -21,7 +21,7 @@ run(TaskPackage, Options) when is_map(TaskPackage), is_map(Options) ->
     end.
 
 default_args(TaskPackage) ->
-    ["run", "--prompt", build_prompt(TaskPackage)].
+    ["run", build_prompt(TaskPackage)].
 
 build_prompt(TaskPackage) ->
     Lines = [

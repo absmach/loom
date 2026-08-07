@@ -60,11 +60,24 @@ schema() ->
     }))).
 
 decode_output(Output) ->
-    try
-        Decoded = json:decode(unicode:characters_to_binary(Output)),
-        extract_review(Decoded)
-    catch
-        error:Reason -> {error, {invalid_review_output, Reason}}
+    Binary = unicode:characters_to_binary(Output),
+    case decode_json(Binary) of
+        {ok, Decoded} -> extract_review(Decoded);
+        {error, Reason} -> decode_json_lines(string:split(Binary, <<"\n">>, all), Reason)
+    end.
+
+decode_json_lines([], OriginalReason) ->
+    {error, {invalid_review_output, OriginalReason}};
+decode_json_lines(Lines, OriginalReason) ->
+    [Line | Rest] = lists:reverse(Lines),
+    case decode_json(string:trim(Line)) of
+        {ok, Decoded} -> extract_review(Decoded);
+        {error, _} -> decode_json_lines(lists:reverse(Rest), OriginalReason)
+    end.
+
+decode_json(Binary) ->
+    try {ok, json:decode(Binary)}
+    catch error:Reason -> {error, Reason}
     end.
 
 extract_review(#{<<"structured_output">> := Review}) when is_map(Review) -> {ok, Review};

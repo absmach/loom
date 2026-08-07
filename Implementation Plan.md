@@ -4,8 +4,7 @@
 
 The PRD (`Product Requirements Document (PRD).md`, v0.2) defines Loom, an Erlang/OTP orchestrator that
 coordinates many parallel coding-agent workers against dependency-aware task graphs, with human
-involvement bookended to Objective Intake, Escalation, and Completion. The repo currently contains only
-the PRD — no code, no git history, no build tooling.
+involvement bookended to Objective Intake, Escalation, and Completion.
 
 There is a bootstrap problem: Loom cannot orchestrate its own construction, because Loom doesn't exist
 yet. This plan builds the MVP (§31) directly, by hand, in this session — the last piece of work this team

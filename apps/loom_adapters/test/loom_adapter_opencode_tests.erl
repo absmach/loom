@@ -13,6 +13,11 @@ build_prompt_includes_task_package_test() ->
     ?assert(string:find(Prompt, "GET /health returns 200") =/= nomatch),
     ?assert(string:find(Prompt, "src/health.erl") =/= nomatch).
 
+default_args_match_headless_cli_test() ->
+    Package = #{title => <<"Update fixture">>},
+    ["run", Prompt] = loom_adapter_opencode:default_args(Package),
+    ?assert(string:find(Prompt, "Update fixture") =/= nomatch).
+
 run_delegates_to_runtime_test() ->
     Worktree = make_tmp_dir(),
     Package = #{task_id => <<"task-1">>, branch => <<"loom/task-1">>, worktree => Worktree},

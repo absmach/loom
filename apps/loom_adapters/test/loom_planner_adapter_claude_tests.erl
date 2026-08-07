@@ -12,6 +12,12 @@ decodes_claude_structured_envelope_test() ->
     {ok, Graph} = loom_planner_adapter_claude:decode_output(Json),
     ?assertMatch(#{<<"tasks">> := [_]}, Graph).
 
+decodes_envelope_after_diagnostics_test() ->
+    Output = <<"Warning: optional integration unavailable\n"
+        "{\"structured_output\":{\"tasks\":[]}}\n">>,
+    {ok, Graph} = loom_planner_adapter_claude:decode_output(Output),
+    ?assertEqual([], maps:get(<<"tasks">>, Graph)).
+
 returns_decode_error_test() ->
     ?assertMatch({error, {invalid_planner_output, _}}, loom_planner_adapter_claude:decode_output("not json")).
 

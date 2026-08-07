@@ -12,6 +12,12 @@ decodes_structured_envelope_test() ->
     {ok, Review} = loom_review_adapter_claude:decode_output(Json),
     ?assertEqual(<<"revision_required">>, maps:get(<<"verdict">>, Review)).
 
+decodes_envelope_after_diagnostics_test() ->
+    Output = <<"Warning: optional integration unavailable\n"
+        "{\"structured_output\":{\"verdict\":\"accept\",\"feedback\":\"ok\",\"findings\":[]}}\n">>,
+    {ok, Review} = loom_review_adapter_claude:decode_output(Output),
+    ?assertEqual(<<"accept">>, maps:get(<<"verdict">>, Review)).
+
 rejects_invalid_json_test() ->
     ?assertMatch({error, {invalid_review_output, _}}, loom_review_adapter_claude:decode_output("not-json")).
 
