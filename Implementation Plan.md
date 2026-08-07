@@ -148,8 +148,14 @@ review histories, elapsed time, explicit cost-data availability, and escalation 
 Adapter crashes and invalid responses are contained as failed deliveries. Event publishers remain safe
 before the service is placed in the final top-level supervision tree in Phase 12.
 
-**Phase 11 — CLI (§31)**
-`loom_cli` escript: `submit <objective.md>`, `status <project-id>`, `approve <task-id>`, `projects`.
+**Phase 11 — CLI (§31) — DONE**
+The `loom_cli` umbrella application builds `_build/default/bin/loom` with `submit <objective.md>`,
+`status <project-id>`, `approve <task-id>`, and `projects` commands, concise human-readable output,
+operator identity on approvals, usage/help text, and conventional exit codes. Its backend behaviour keeps
+command handling independently testable; the production backend uses distributed Erlang RPC so each
+invocation talks to the long-running Loom node rather than creating disposable in-memory state. Local
+node/cookie defaults match the release and can be overridden with `LOOM_NODE`, `LOOM_COOKIE`, and
+`LOOM_APPROVED_BY`. Phase 12 supplies and supervises the server-side `loom_api` endpoint.
 
 **Phase 12 — Top-level wiring (§26)**
 Assemble `loom_sup`: GlobalCapacityManager, NotificationService, dynamic ProjectSupervisors — matching
@@ -192,7 +198,10 @@ in isolation per phase.
   commits, and rebase-conflict cleanup.
 - After Phase 10: `rebar3 eunit` passes with 80 tests, covering completion and escalation triggers,
   report assembly and routing, durable delivery failure auditing, and CLI/log summary formatting.
-- `rebar3 release` successfully assembles all five OTP applications into the `loom-0.1.0` release.
+- After Phase 11: `rebar3 eunit` passes with 86 tests, covering all commands, objective-file intake,
+  formatting, approval identity, usage errors, and missing-file handling. `rebar3 escriptize` produces
+  an executable whose packaged help and unavailable-service paths are smoke-tested directly.
+- `rebar3 release` successfully assembles all six OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without
   further human input beyond the one Supervised approval click.

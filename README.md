@@ -24,4 +24,15 @@ Requires Erlang/OTP and [rebar3](https://rebar3.org).
 ```
 rebar3 compile
 rebar3 eunit
+rebar3 escriptize
+```
+
+The CLI is built at `_build/default/bin/loom` and connects to the running `loom` release node. Use
+`LOOM_NODE` and `LOOM_COOKIE` to override the default local node and cookie.
+
+```
+_build/default/bin/loom submit objective.md
+_build/default/bin/loom status <project-id>
+_build/default/bin/loom approve <task-id>
+_build/default/bin/loom projects
 ```
