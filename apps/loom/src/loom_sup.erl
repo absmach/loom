@@ -27,11 +27,47 @@ start_link() ->
 %%                  modules => modules()}   % optional
 init([]) ->
     SupFlags = #{
-        strategy => one_for_all,
-        intensity => 0,
-        period => 1
+        strategy => one_for_one,
+        intensity => 5,
+        period => 10
     },
-    ChildSpecs = [],
+    CapacityOptions = application:get_env(loom, capacity, #{}),
+    NotificationOptions = application:get_env(loom, notification, #{}),
+    PlannerOptions = application:get_env(loom, planner, #{}),
+    ChildSpecs = [
+        #{
+            id => loom_capacity_manager,
+            start => {loom_capacity_manager, start_link, [CapacityOptions]},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [loom_capacity_manager]
+        },
+        #{
+            id => loom_notification_service,
+            start => {loom_notification_service, start_link, [NotificationOptions]},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [loom_notification_service]
+        },
+        #{
+            id => loom_project_sup_sup,
+            start => {loom_project_sup_sup, start_link, []},
+            restart => permanent,
+            shutdown => infinity,
+            type => supervisor,
+            modules => [loom_project_sup_sup]
+        },
+        #{
+            id => loom_planner,
+            start => {loom_planner, start_link, [loom_planner, PlannerOptions#{project_manager => loom_project_sup_sup}]},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [loom_planner]
+        }
+    ],
     {ok, {SupFlags, ChildSpecs}}.
 
 %% internal functions

@@ -4,11 +4,14 @@
 
 -include_lib("loom_store/include/loom_store.hrl").
 
--export([start_link/1, plan/2, plan_and_start/2, validate_graph/1]).
+-export([start_link/1, start_link/2, plan/2, plan_and_start/2, validate_graph/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 start_link(Options) ->
     gen_server:start_link(?MODULE, Options, []).
+
+start_link(Name, Options) ->
+    gen_server:start_link({local, Name}, ?MODULE, Options, []).
 
 plan(Pid, Markdown) ->
     gen_server:call(Pid, {plan, Markdown}, infinity).
@@ -26,11 +29,13 @@ handle_call({plan_and_start, Markdown}, _From, State) ->
     Options = maps:get(options, State),
     case do_plan(Markdown, Options) of
         {ok, Plan = #{project := Project, tasks := Tasks}} ->
-            ProjectOptions = maps:get(project_options, Options, #{}),
             log_planning_events(Project, length(Tasks)),
-            case loom_project_sup:start_link(Project, Tasks, ProjectOptions) of
+            case start_project(Project, Tasks, Options) of
                 {ok, ProjectSup} ->
-                    Projects1 = [ProjectSup | maps:get(projects, State)],
+                    Projects1 = case maps:get(project_manager, Options, undefined) of
+                        undefined -> [ProjectSup | maps:get(projects, State)];
+                        _ -> maps:get(projects, State)
+                    end,
                     {reply, {ok, Plan#{project_sup => ProjectSup}}, State#{projects => Projects1}};
                 Error ->
                     {reply, {error, {project_start_failed, Error}}, State}
@@ -55,6 +60,13 @@ terminate(_Reason, State) ->
         maps:get(projects, State)
     ),
     ok.
+
+start_project(Project, Tasks, Options) ->
+    ProjectOptions = maps:get(project_options, Options, #{}),
+    case maps:get(project_manager, Options, undefined) of
+        undefined -> loom_project_sup:start_link(Project, Tasks, ProjectOptions);
+        Manager -> Manager:start_project(Project, Tasks, ProjectOptions)
+    end.
 
 log_planning_events(Project, TaskCount) ->
     append_event(Project#project.id, objective_intake_submitted, #{}),

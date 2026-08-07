@@ -23,6 +23,22 @@ init({Project, Tasks, Options}) ->
         type => supervisor,
         modules => [loom_task_sup]
     },
+    RepositorySpec = #{
+        id => loom_repo_manager,
+        start => {loom_repo_manager, start_link, [Options]},
+        restart => permanent,
+        shutdown => 5000,
+        type => worker,
+        modules => [loom_repo_manager]
+    },
+    WorkerSupSpec = #{
+        id => loom_worker_sup,
+        start => {loom_worker_sup, start_link, [unregistered]},
+        restart => permanent,
+        shutdown => infinity,
+        type => supervisor,
+        modules => [loom_worker_sup]
+    },
     CoordinatorSpec = #{
         id => loom_project_coordinator,
         start => {loom_project_coordinator, start_link, [self(), Project, Tasks, #{
@@ -61,4 +77,5 @@ init({Project, Tasks, Options}) ->
         type => worker,
         modules => [loom_merge_coordinator]
     },
-    {ok, {SupFlags, [TaskSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec]}}.
+    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec],
+    {ok, {SupFlags, Children}}.

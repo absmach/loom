@@ -91,7 +91,7 @@ maybe_request_capacity(TaskId, State = #state{pending = Pending}) ->
 dispatch(TaskId, Ref, State) ->
     TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
     Task = loom_task:get_task(TaskPid),
-    case prepare_task(Task, State#state.options) of
+    case prepare_task(Task, State) of
         {ok, PreparedTask} ->
             ok = loom_task:set_workspace(TaskPid, PreparedTask),
             ok = loom_task:start_running(TaskPid),
@@ -99,8 +99,8 @@ dispatch(TaskId, Ref, State) ->
             Adapter = maps:get(worker_adapter, State#state.options, loom_adapter_opencode),
             WorkerOptions0 = maps:get(worker_options, State#state.options, #{}),
             WorkerOptions = WorkerOptions0#{completion_owner => self()},
-            WorkerSup = maps:get(worker_sup, State#state.options, loom_worker_sup),
-            case WorkerSup:start_worker(Adapter, Package, WorkerOptions) of
+            WorkerSup = worker_sup(State),
+            case start_worker(WorkerSup, Adapter, Package, WorkerOptions) of
                 {ok, WorkerPid} ->
                     Entry = #{ref => Ref, task_id => TaskId, task_pid => TaskPid},
                     Pending1 = maps:remove(TaskId, State#state.pending),
@@ -113,17 +113,11 @@ dispatch(TaskId, Ref, State) ->
             fail_dispatch(TaskPid, Ref, {workspace_failed, Reason}, State)
     end.
 
-prepare_task(Task = #task{worktree = Worktree}, _Options) when Worktree =/= undefined ->
+prepare_task(Task = #task{worktree = Worktree}, _State) when Worktree =/= undefined ->
     {ok, Task};
-prepare_task(Task, Options) ->
-    case maps:get(repo_path, Options, undefined) of
-        undefined ->
-            {ok, Task};
-        RepoPath ->
-            Root = maps:get(worktrees_root, Options, filename:join(filename:dirname(RepoPath), ".loom-worktrees")),
-            BaseRef = maps:get(base_ref, Options, "HEAD"),
-            loom_repo_manager:prepare_workspace(RepoPath, Root, Task, BaseRef)
-    end.
+prepare_task(Task, State) ->
+    RepoManager = find_sibling(State#state.project_sup, loom_repo_manager),
+    loom_repo_manager:prepare_workspace(RepoManager, Task).
 
 fail_dispatch(TaskPid, Ref, Reason, State) ->
     ok = loom_task:fail_running(TaskPid, Reason),
@@ -140,8 +134,8 @@ finish_worker(WorkerPid, Result, State = #state{workers = Workers}) ->
                 {error, Reason} -> ok = loom_task:fail_running(TaskPid, Reason)
             end,
             release_capacity(Ref, State),
-            WorkerSup = maps:get(worker_sup, State#state.options, loom_worker_sup),
-            _ = WorkerSup:stop_worker(WorkerPid),
+            WorkerSup = worker_sup(State),
+            _ = stop_worker(WorkerSup, WorkerPid),
             State#state{workers = Workers1}
     end.
 
@@ -196,6 +190,22 @@ release_capacity(Ref, State) ->
     Capacity = maps:get(capacity_manager, State#state.options, loom_capacity_manager),
     _ = Capacity:release(Ref),
     ok.
+
+worker_sup(State) ->
+    case maps:get(worker_sup, State#state.options, undefined) of
+        undefined -> find_sibling(State#state.project_sup, loom_worker_sup);
+        WorkerSup -> WorkerSup
+    end.
+
+start_worker(Supervisor, Adapter, Package, Options) when is_pid(Supervisor) ->
+    loom_worker_sup:start_worker(Supervisor, Adapter, Package, Options);
+start_worker(Module, Adapter, Package, Options) ->
+    Module:start_worker(Adapter, Package, Options).
+
+stop_worker(Supervisor, WorkerPid) when is_pid(Supervisor) ->
+    loom_worker_sup:stop_worker(Supervisor, WorkerPid);
+stop_worker(Module, WorkerPid) ->
+    Module:stop_worker(WorkerPid).
 
 task_package(Task) ->
     #{

@@ -157,9 +157,13 @@ invocation talks to the long-running Loom node rather than creating disposable i
 node/cookie defaults match the release and can be overridden with `LOOM_NODE`, `LOOM_COOKIE`, and
 `LOOM_APPROVED_BY`. Phase 12 supplies and supervises the server-side `loom_api` endpoint.
 
-**Phase 12 — Top-level wiring (§26)**
-Assemble `loom_sup`: GlobalCapacityManager, NotificationService, dynamic ProjectSupervisors — matching
-the OTP tree in the PRD exactly.
+**Phase 12 — Top-level wiring (§26) — DONE**
+`loom_sup` now owns the global CapacityManager, NotificationService, registered Planner, and dynamic
+ProjectSupervisor supervisor. Each submitted project runs under its own seven-child supervision tree:
+TaskSupervisor, RepositoryManager, WorkerSupervisor, ProjectCoordinator, Scheduler, ReviewCoordinator,
+and MergeCoordinator. The server-side `loom_api` connects CLI RPC calls to objective submission, durable
+status/project queries, and supervised approvals. An integrated test exercises the assembled tree from
+submission through completion notification and verifies the exact global and per-project topology.
 
 **Phase 13 — First end-to-end run (verification)**
 Write a small Objective Document against `test/fixtures/toy_repo`, run `loom submit`, and walk it
@@ -201,6 +205,9 @@ in isolation per phase.
 - After Phase 11: `rebar3 eunit` passes with 86 tests, covering all commands, objective-file intake,
   formatting, approval identity, usage errors, and missing-file handling. `rebar3 escriptize` produces
   an executable whose packaged help and unavailable-service paths are smoke-tested directly.
+- After Phase 12: `rebar3 eunit` passes twice consecutively with 88 tests. The added integration coverage
+  verifies the exact top-level and per-project supervision trees, API submission and status queries,
+  Supervised approval, merge completion, notification delivery, project listing, and missing entities.
 - `rebar3 release` successfully assembles all six OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without

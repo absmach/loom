@@ -3,9 +3,13 @@
 %% diff inspection, commit collection, and cleanup.
 -module(loom_repo_manager).
 
+-behaviour(gen_server).
+
 -include_lib("loom_store/include/loom_store.hrl").
 
 -export([
+    start_link/1,
+    prepare_workspace/2,
     prepare_workspace/3,
     prepare_workspace/4,
     create_worktree/4,
@@ -18,8 +22,38 @@
     current_commit/1,
     cleanup_worktree/2
 ]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(DEFAULT_BASE_REF, "HEAD").
+
+start_link(Options) ->
+    gen_server:start_link(?MODULE, Options, []).
+
+prepare_workspace(Pid, Task) when is_pid(Pid) ->
+    gen_server:call(Pid, {prepare_workspace, Task}, infinity).
+
+init(Options) ->
+    {ok, Options}.
+
+handle_call({prepare_workspace, Task}, _From, Options) ->
+    Reply = case maps:get(repo_path, Options, undefined) of
+        undefined -> {ok, Task};
+        RepoPath ->
+            Root = maps:get(worktrees_root, Options, filename:join(filename:dirname(RepoPath), ".loom-worktrees")),
+            BaseRef = maps:get(base_ref, Options, ?DEFAULT_BASE_REF),
+            prepare_workspace(RepoPath, Root, Task, BaseRef)
+    end,
+    {reply, Reply, Options};
+handle_call(status, _From, Options) ->
+    {reply, Options, Options};
+handle_call(_Message, _From, State) ->
+    {reply, {error, unknown_call}, State}.
+
+handle_cast(_Message, State) ->
+    {noreply, State}.
+
+handle_info(_Message, State) ->
+    {noreply, State}.
 
 prepare_workspace(RepoPath, WorktreesRoot, Task) ->
     prepare_workspace(RepoPath, WorktreesRoot, Task, ?DEFAULT_BASE_REF).
