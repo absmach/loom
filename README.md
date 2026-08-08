@@ -39,10 +39,12 @@ _build/default/bin/loom projects
 _build/default/bin/loom tui
 ```
 
-`loom tui` opens the optional single-user operations view. It puts attention items first, then exposes
-project/task state, capacity, active execution placement, retained log tails, validation/review history,
-and confirmation-gated approve, cancel, retry, and abandon actions. Use `j`/`k` to move, `Enter` to
-inspect, `b` to go back, and `q` to quit. When stdout is not a terminal it prints a one-shot overview.
+`loom tui` opens the optional single-user operations view, implemented as the separate `loom_tui` OTP
+application inside this umbrella. The `loom_cli` application remains its command and RPC entrypoint. The
+view puts attention items first, then exposes project/task state, capacity, active execution placement,
+retained log tails, validation/review history, and confirmation-gated approve, cancel, retry, and abandon
+actions. Use `j`/`k` to move, `Enter` to inspect, `b` to go back, and `q` to quit. When stdout is not a
+terminal it prints a one-shot overview.
 
 ## Small OpenCode/Ollama smoke test
 

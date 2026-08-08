@@ -1,10 +1,11 @@
 {application, loom_cli, [
-    {description, "Loom command-line and terminal client"},
+    {description, "Loom command-line client and escript entrypoint"},
     {vsn, "0.1.0"},
     {registered, []},
     {applications, [
         kernel,
-        stdlib
+        stdlib,
+        loom_tui
     ]},
     {env, []},
     {modules, []},

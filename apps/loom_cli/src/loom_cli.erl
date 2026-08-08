@@ -3,7 +3,7 @@
 -export([main/1, run/2, usage/0]).
 
 main(["tui"]) ->
-    case loom_tui:run(loom_cli_rpc) of
+    case loom_tui:run(loom_tui_rpc) of
         ok -> ok;
         {ok, <<>>} -> ok;
         {ok, Output} -> io:put_chars([Output, "\n"]);
