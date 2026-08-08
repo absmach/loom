@@ -1,0 +1,112 @@
+# Core concepts
+
+Loom is a control plane around coding agents. The main unit visible to a user is a project; the unit of
+work is a task; the concrete attempt to run an agent is an execution.
+
+## Objective document
+
+An objective document captures the requested outcome, constraints, non-goals, acceptance criteria,
+requester, and autonomy level. Loom parses the Markdown into structured data before invoking a planner.
+Malformed documents are rejected before a project starts.
+
+The planner converts the objective into a directed acyclic graph (DAG). Loom rejects empty graphs,
+duplicate task IDs, unknown or self-dependencies, cycles, and malformed task fields.
+
+## Project
+
+A project owns one objective and its task graph. Project IDs are generated as `project-N`. A project is
+`active`, `completed`, or `failed`.
+
+Each running project has its own supervision subtree. A failure in one project does not directly tear
+down another project, while the project's `one_for_all` subtree restarts its mutually dependent
+coordinators together.
+
+## Task
+
+A task contains a title, description, acceptance criteria, dependencies, priority, expected files,
+worker type, timeout, retry policy, and Git workspace metadata. Planner task IDs are qualified with the
+project ID, for example `project-1/add-health-endpoint`.
+
+The task lifecycle is:
+
+```text
+created
+  -> waiting_dependencies
+  -> ready
+  -> running
+  -> validating
+  -> reviewing
+  -> completed
+```
+
+Failure paths can return a task to `ready`, escalate it for human review, or terminate it as `failed` or
+`cancelled`. A review may request revision, consuming the same retry policy. Once retry attempts reach
+the configured maximum, the task becomes `escalated_for_human_review`.
+
+Dependencies normally unblock after completion. When merging is enabled, downstream tasks wait until
+their dependencies are integrated into the target branch.
+
+## Execution
+
+An execution is one attempt to run one task. Its status is `queued`, `running`, `completed`, `failed`,
+`denied`, or `cancelled`.
+
+Execution records include, when available:
+
+- adapter, model, runtime, node, and OS process ID;
+- queue, start, heartbeat, finish, and duration timestamps;
+- branch, worktree, base commit, resulting commit, and changed files;
+- bounded output, exit status, timeout and cancellation details;
+- token usage and cost reported by the adapter.
+
+The ETS implementation retains at most a bounded log tail in the execution record. A future durable
+store may put log bytes elsewhere while preserving `log_ref`.
+
+## Capacity
+
+The global capacity manager limits concurrent workers. Requests are priority-ordered within a project
+and dispatched round-robin across projects. It also tracks reported costs and can deny work when a
+global or project budget is exhausted.
+
+Capacity denial and queuing are operational states, not task failures. The TUI explains these states and
+shows active worker placement.
+
+## Repository and worktree
+
+When `repo_path` is configured, the repository manager creates a task branch and Git worktree from the
+configured base reference. Workers run inside that worktree. Validation and review inspect the same
+isolated result, and the merge coordinator integrates accepted branches into the target branch.
+
+The repository manager is the only component intended to mutate repository topology. It refuses to
+merge into a dirty target checkout and aborts failed rebases or merges.
+
+## Validation, review, and merge
+
+These are independent gates and are opt-in:
+
+- Validation runs configured local commands and records each result.
+- Review asks a review adapter for `accept`, `revision_required`, or `reject`.
+- Merge rebases and merges the task branch, then marks the dependency as integrated.
+
+With `supervised` autonomy, every merge candidate waits for operator approval. With `trusted` autonomy,
+eligible candidates merge automatically. Escalations still require an operator.
+
+## Events and attention
+
+Domain changes append immutable events such as task transitions, capacity decisions, validation and
+review results, merge approvals, cancellations, and notifications. The API derives recent activity and
+the attention queue from stored records plus live coordinator state.
+
+Attention currently includes:
+
+- tasks escalated after retries are exhausted;
+- failed tasks;
+- supervised merge candidates awaiting approval.
+
+Operator actions are recorded with the supplied identity and, for cancellation, a reason.
+
+## Identity and trust
+
+Loom is currently a local, single-user system. `Requested By` labels a project and `LOOM_APPROVED_BY`
+labels operator actions, but neither is an authenticated account. Distributed Erlang's cookie protects
+node connectivity; anyone with access to that cookie and network surface should be treated as trusted.

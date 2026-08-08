@@ -1,8 +1,11 @@
 # Loom — Implementation Plan (Bootstrap: MVP construction)
 
+> This records bootstrap scope, sequencing, and implementation status. It is not an operator guide. For
+> current behavior, start with the [documentation index](../README.md).
+
 ## Context
 
-The PRD (`Product Requirements Document (PRD).md`, v0.3) defines Loom, an Erlang/OTP orchestrator that
+The [PRD](prd.md) (v0.3) defines Loom, an Erlang/OTP orchestrator that
 coordinates many parallel coding-agent workers against dependency-aware task graphs, with human
 involvement bookended to Objective Intake, Escalation, and Completion.
 

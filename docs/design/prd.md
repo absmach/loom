@@ -1,5 +1,9 @@
 # Product Requirements Document (PRD)
 
+> This is a target-product design document. Some described capabilities are not implemented yet. For
+> current behavior, start with the [documentation index](../README.md) and
+> [architecture guide](../architecture.md).
+
 # Loom
 
 **Version:** 0.3
