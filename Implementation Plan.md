@@ -175,10 +175,10 @@ through Planner → Scheduler → Worker → Validation → Review → (Supervis
 Notification. This is the first and only live run in this plan — everything before it is unit-tested
 in isolation per phase.
 
-**Phase 14 — Terminal UI (`loom tui`) — PLANNED**
-Add the optional, single-user operations interface to the existing `loom_cli` Erlang application. This
-phase starts only after the control-plane lifecycle has been verified end to end, so the TUI exposes an
-observed workflow rather than defining one.
+**Phase 14 — Terminal UI (`loom tui`) — IMPLEMENTED; live objective acceptance follows Phase 13**
+The optional, single-user operations interface is implemented in the existing `loom_cli` Erlang
+application. It exposes the tested control-plane lifecycle rather than defining one; its final live
+objective acceptance remains coupled to the deliberately deferred Phase 13 run.
 
 1. **Operational API boundary** — extend `loom_api`, `loom_cli_backend`, and `loom_cli_rpc` with stable,
    presentation-neutral snapshots for overview, project, task, execution, attention, capacity, and recent
@@ -246,6 +246,10 @@ design a separate UI repository against Loom's public API and event model.
 - After Phase 12: `rebar3 eunit` passes twice consecutively with 88 tests. The added integration coverage
   verifies the exact top-level and per-project supervision trees, API submission and status queries,
   Supervised approval, merge completion, notification delivery, project listing, and missing entities.
+- After Phase 14 implementation: `rebar3 eunit` passes with 101 tests. New coverage verifies durable
+  execution identity/timing/placement, completion and crash cleanup, capacity-safe cancellation, API
+  attention and escalation actions, non-TTY snapshots, terminal-output sanitization, view navigation,
+  and confirmation-gated actions.
 - `rebar3 release` successfully assembles all six OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without

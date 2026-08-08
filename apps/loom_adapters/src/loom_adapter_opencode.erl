@@ -37,14 +37,21 @@ build_prompt(TaskPackage) ->
 
 runtime_options(TaskPackage, Options) ->
     RuntimeOptions0 = maps:get(runtime_options, Options, #{}),
-    RuntimeOptions1 =
+    RuntimeOptions1 = maybe_put(execution_id, Options, RuntimeOptions0),
+    RuntimeOptions2 =
         case maps:get(worktree, TaskPackage, undefined) of
-            undefined -> RuntimeOptions0;
-            Worktree -> RuntimeOptions0#{cwd => Worktree}
+            undefined -> RuntimeOptions1;
+            Worktree -> RuntimeOptions1#{cwd => Worktree}
         end,
     case maps:get(timeout_ms, Options, undefined) of
-        undefined -> RuntimeOptions1;
-        TimeoutMs -> RuntimeOptions1#{timeout_ms => TimeoutMs}
+        undefined -> RuntimeOptions2;
+        TimeoutMs -> RuntimeOptions2#{timeout_ms => TimeoutMs}
+    end.
+
+maybe_put(Key, Source, Target) ->
+    case maps:get(Key, Source, undefined) of
+        undefined -> Target;
+        Value -> Target#{Key => Value}
     end.
 
 enrich_result(Result, TaskPackage) ->

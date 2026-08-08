@@ -51,6 +51,39 @@
     autonomy_level = supervised
 }).
 
+%% Execution.status: queued | running | completed | failed | denied | cancelled
+%% Logs are retained here for the ETS MVP. A durable backend may move the
+%% bytes to separate log storage while preserving log_ref.
+-record(execution, {
+    id,
+    project_id,
+    task_id,
+    attempt = 1,
+    status = running,
+    adapter,
+    model,
+    runtime = local,
+    location = #{},
+    queued_at,
+    started_at,
+    heartbeat_at,
+    finished_at,
+    duration_ms,
+    exit_status,
+    timed_out = false,
+    cancellation = #{},
+    branch,
+    worktree,
+    base_commit,
+    commit_sha,
+    changed_files = [],
+    log_ref,
+    output = <<>>,
+    token_usage = #{},
+    cost,
+    result = #{}
+}).
+
 -record(review, {
     id,
     project_id,
@@ -93,7 +126,8 @@
 %% task_created, task_ready, capacity_granted, capacity_queued, task_started,
 %% task_completed, task_failed, validation_succeeded, validation_failed,
 %% review_accepted, review_rejected, revision_required,
-%% escalated_for_human_review, merge_approval_required,
+%% escalated_for_human_review, escalation_resolved, execution_cancelled,
+%% task_cancelled_by_operator, merge_approval_required,
 %% merge_conflict_detected, merge_failed, merge_completed,
 %% notification_sent, notification_failed, project_completed
 -record(event, {

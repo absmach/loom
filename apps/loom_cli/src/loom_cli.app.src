@@ -1,5 +1,5 @@
 {application, loom_cli, [
-    {description, "Loom command-line client"},
+    {description, "Loom command-line and terminal client"},
     {vsn, "0.1.0"},
     {registered, []},
     {applications, [

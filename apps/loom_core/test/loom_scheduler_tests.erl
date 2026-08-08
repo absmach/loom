@@ -16,11 +16,102 @@ scheduler_runs_ready_task_and_releases_capacity_test() ->
         end),
         Task = loom_task:get_task(TaskPid),
         ?assertEqual([#{summary => "worker complete"}], Task#task.execution_history),
+        [Execution] = loom_store:list_by(executions, fun(Item) ->
+            Item#execution.project_id =:= <<"sched-1">> andalso Item#execution.task_id =:= <<"task-1">>
+        end),
+        ?assertEqual(completed, Execution#execution.status),
+        ?assertEqual(?MODULE, Execution#execution.adapter),
+        ?assert(is_integer(Execution#execution.started_at)),
+        ?assert(is_integer(Execution#execution.finished_at)),
         #{active := Active, queued := 0} = loom_capacity_manager:status(),
         ?assertEqual(0, map_size(Active)),
         #{pending := Pending, workers := Workers} = loom_scheduler:status(Scheduler),
         ?assertEqual(0, map_size(Pending)),
         ?assertEqual(0, map_size(Workers)),
+        unlink(ProjSup),
+        exit(ProjSup, shutdown)
+    end).
+
+scheduler_cancels_worker_and_execution_test() ->
+    with_runtime(fun() ->
+        ProjectId = <<"sched-cancel">>,
+        Project = #project{id = ProjectId, requested_by = <<"scheduler-test">>},
+        Task = #task{id = <<"task-cancel">>, project_id = ProjectId, dependencies = []},
+        Options = #{
+            scheduler_enabled => true,
+            worker_adapter => ?MODULE,
+            worker_options => #{delay_ms => 5000}
+        },
+        {ok, ProjSup} = loom_project_sup:start_link(Project, [Task], Options),
+        Coord = find_child(ProjSup, loom_project_coordinator),
+        Scheduler = find_child(ProjSup, loom_scheduler),
+        TaskPid = wait_for_task(Coord, <<"task-cancel">>),
+        wait_until(fun() ->
+            #{workers := Workers} = loom_scheduler:status(Scheduler),
+            map_size(Workers) =:= 1
+        end),
+        ok = loom_scheduler:cancel(Scheduler, <<"task-cancel">>, <<"alice">>, <<"operator stop">>),
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= cancelled end),
+        [Execution] = loom_store:list_by(executions, fun(Item) ->
+            Item#execution.project_id =:= ProjectId andalso Item#execution.task_id =:= <<"task-cancel">>
+        end),
+        ?assertEqual(cancelled, Execution#execution.status),
+        ?assertEqual(<<"alice">>, maps:get(actor, Execution#execution.cancellation)),
+        #{active := Active} = loom_capacity_manager:status(),
+        ?assertEqual(0, map_size(Active)),
+        Events = loom_store:list_events(ProjectId),
+        ?assert(lists:any(fun(Event) -> Event#event.type =:= execution_cancelled end, Events)),
+        unlink(ProjSup),
+        exit(ProjSup, shutdown)
+    end).
+
+scheduler_cancels_queued_task_test() ->
+    with_runtime(fun() ->
+        {granted, Blocker} = loom_capacity_manager:request(
+            <<"other">>, <<"busy">>, <<"other-user">>, normal, self()
+        ),
+        {ProjSup, Coord, Scheduler} = start_project(<<"sched-cancel-queued">>),
+        TaskPid = wait_for_task(Coord, <<"task-1">>),
+        wait_until(fun() ->
+            #{pending := Pending} = loom_scheduler:status(Scheduler),
+            maps:is_key(<<"task-1">>, Pending)
+        end),
+        ok = loom_scheduler:cancel(Scheduler, <<"task-1">>, <<"alice">>, <<"no longer needed">>),
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= cancelled end),
+        [Execution] = loom_store:list_by(executions, fun(Item) ->
+            Item#execution.project_id =:= <<"sched-cancel-queued">> andalso Item#execution.task_id =:= <<"task-1">>
+        end),
+        ?assertEqual(cancelled, Execution#execution.status),
+        ok = loom_capacity_manager:release(Blocker),
+        timer:sleep(20),
+        #{workers := Workers, pending := Pending} = loom_scheduler:status(Scheduler),
+        ?assertEqual(0, map_size(Workers)),
+        ?assertEqual(0, map_size(Pending)),
+        unlink(ProjSup),
+        exit(ProjSup, shutdown)
+    end).
+
+scheduler_releases_capacity_when_worker_crashes_test() ->
+    with_runtime(fun() ->
+        ProjectId = <<"sched-crash">>,
+        Project = #project{id = ProjectId, requested_by = <<"scheduler-test">>},
+        Task = #task{id = <<"task-crash">>, project_id = ProjectId, dependencies = []},
+        Options = #{
+            scheduler_enabled => true,
+            worker_adapter => ?MODULE,
+            worker_options => #{crash => true}
+        },
+        {ok, ProjSup} = loom_project_sup:start_link(Project, [Task], Options),
+        Coord = find_child(ProjSup, loom_project_coordinator),
+        TaskPid = wait_for_task(Coord, <<"task-crash">>),
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= failed end),
+        [Execution] = loom_store:list_by(executions, fun(Item) ->
+            Item#execution.project_id =:= ProjectId andalso Item#execution.task_id =:= <<"task-crash">>
+        end),
+        ?assertEqual(failed, Execution#execution.status),
+        ?assertMatch({worker_crashed, _}, maps:get(reason, Execution#execution.result)),
+        #{active := Active} = loom_capacity_manager:status(),
+        ?assertEqual(0, map_size(Active)),
         unlink(ProjSup),
         exit(ProjSup, shutdown)
     end).
@@ -64,7 +155,15 @@ scheduler_runs_validation_after_worker_test() ->
         exit(ProjSup, shutdown)
     end).
 
-run(_TaskPackage, _Options) ->
+run(_TaskPackage, Options) ->
+    case maps:get(crash, Options, false) of
+        true -> erlang:error(forced_worker_crash);
+        false ->
+            case maps:get(delay_ms, Options, undefined) of
+                undefined -> ok;
+                Delay -> timer:sleep(Delay)
+            end
+    end,
     {ok, #{summary => "worker complete"}}.
 
 start_project(ProjectId) ->

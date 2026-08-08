@@ -2,6 +2,15 @@
 
 -export([main/1, run/2, usage/0]).
 
+main(["tui"]) ->
+    case loom_tui:run(loom_cli_rpc) of
+        ok -> ok;
+        {ok, <<>>} -> ok;
+        {ok, Output} -> io:put_chars([Output, "\n"]);
+        {error, Reason} ->
+            io:put_chars(standard_error, ["Error: ", format_error(Reason), "\n"]),
+            halt(1)
+    end;
 main(Arguments) ->
     case run(Arguments, loom_cli_rpc) of
         {ok, Output} ->
@@ -26,6 +35,8 @@ run(["approve", TaskId], Backend) ->
     format_approval(Backend:approve(to_binary(TaskId), ApprovedBy), to_binary(TaskId), ApprovedBy);
 run(["projects"], Backend) ->
     format_projects(Backend:projects());
+run(["tui"], Backend) ->
+    loom_tui:snapshot(Backend);
 run(["help"], _Backend) ->
     {ok, usage()};
 run(["--help"], _Backend) ->
@@ -40,7 +51,8 @@ usage() ->
     "  loom submit <objective.md>\n"
     "  loom status <project-id>\n"
     "  loom approve <task-id>\n"
-    "  loom projects".
+    "  loom projects\n"
+    "  loom tui".
 
 format_submit({ok, Result}) ->
     ProjectId = get(Result, project_id, unknown),

@@ -106,7 +106,9 @@ handle_call(status, _From, State) ->
         max_workers => State#state.max_workers,
         active => State#state.active,
         queued => lists:sum([length(Q) || Q <- maps:values(State#state.queues)]),
-        costs => State#state.costs
+        costs => State#state.costs,
+        global_budget => State#state.global_budget,
+        project_budgets => State#state.project_budgets
     },
     {reply, Reply, State};
 handle_call(_Message, _From, State) ->

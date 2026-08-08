@@ -41,6 +41,13 @@ top_level_api_and_supervision_flow_test() ->
         ?assertEqual(active, maps:get(status, maps:get(project, BeforeApproval))),
         [TaskStatus] = maps:get(tasks, BeforeApproval),
         ?assertEqual(completed, maps:get(status, TaskStatus)),
+        ?assertEqual([approve], maps:get(available_actions, TaskStatus)),
+        {ok, TaskDetail} = loom_api:task(TaskId),
+        ?assertEqual([approve], maps:get(available_actions, maps:get(task, TaskDetail))),
+        {ok, Overview} = loom_api:overview(),
+        ?assert(lists:any(fun(Item) ->
+            maps:get(type, Item) =:= merge_approval andalso maps:get(task_id, Item) =:= TaskId
+        end, maps:get(attention, Overview))),
 
         {ok, #{approved_by := <<"alice">>}} = loom_api:approve(TaskId, <<"alice">>),
         wait_until(fun() ->
@@ -62,7 +69,26 @@ top_level_api_and_supervision_flow_test() ->
 api_reports_missing_entities_test() ->
     with_loom(fun(_Sup) ->
         ?assertEqual({error, project_not_found}, loom_api:status(<<"missing-project">>)),
-        ?assertEqual({error, task_not_found}, loom_api:approve(<<"missing-task">>, <<"alice">>))
+        ?assertEqual({error, task_not_found}, loom_api:approve(<<"missing-task">>, <<"alice">>)),
+        ?assertEqual({error, task_not_found}, loom_api:task(<<"missing-task">>)),
+        ?assertEqual({error, task_not_found}, loom_api:cancel(<<"missing-task">>, <<"alice">>, <<"stop">>)),
+        ?assertEqual({error, task_not_found}, loom_api:resolve(<<"missing-task">>, retry, <<"alice">>))
+    end).
+
+api_resolves_escalated_task_test() ->
+    with_loom(fun(_Sup) ->
+        {ok, #{project_id := ProjectId}} = loom_api:submit(objective_document()),
+        {ok, ProjectSup} = loom_project_sup_sup:project_pid(ProjectId),
+        Coordinator = find_child(ProjectSup, loom_project_coordinator),
+        TaskId = <<ProjectId/binary, "/root">>,
+        TaskPid = wait_for_task(Coordinator, TaskId),
+        exhaust_retries(TaskPid, 3),
+        {ok, Detail} = loom_api:task(TaskId),
+        ?assertEqual([retry, abandon], maps:get(available_actions, maps:get(task, Detail))),
+        {ok, #{resolution := retry, resolved_by := <<"alice">>}} = loom_api:resolve(TaskId, retry, <<"alice">>),
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= ready end),
+        Events = loom_store:list_events(ProjectId),
+        ?assert(lists:any(fun(Event) -> Event#event.type =:= escalation_resolved end, Events))
     end).
 
 plan(_Objective, _Options) ->
@@ -114,6 +140,14 @@ complete_task(TaskPid) ->
     ok = loom_task:complete_running(TaskPid, #{exit_status => 0}),
     ok = loom_task:validation_result(TaskPid, succeeded, #{}),
     ok = loom_task:review_result(TaskPid, accept, #{}).
+
+exhaust_retries(_TaskPid, 0) -> ok;
+exhaust_retries(TaskPid, Remaining) ->
+    wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= ready end),
+    ok = loom_task:start_running(TaskPid),
+    ok = loom_task:complete_running(TaskPid, #{exit_status => 0}),
+    ok = loom_task:validation_result(TaskPid, failed, #{reason => forced_failure}),
+    exhaust_retries(TaskPid, Remaining - 1).
 
 wait_for_task(Coordinator, TaskId) ->
     wait_until(fun() ->

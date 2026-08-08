@@ -36,7 +36,13 @@ _build/default/bin/loom submit objective.md
 _build/default/bin/loom status <project-id>
 _build/default/bin/loom approve <task-id>
 _build/default/bin/loom projects
+_build/default/bin/loom tui
 ```
+
+`loom tui` opens the optional single-user operations view. It puts attention items first, then exposes
+project/task state, capacity, active execution placement, retained log tails, validation/review history,
+and confirmation-gated approve, cancel, retry, and abandon actions. Use `j`/`k` to move, `Enter` to
+inspect, `b` to go back, and `q` to quit. When stdout is not a terminal it prints a one-shot overview.
 
 ## Small OpenCode/Ollama smoke test
 

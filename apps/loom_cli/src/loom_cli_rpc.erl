@@ -2,7 +2,7 @@
 
 -behaviour(loom_cli_backend).
 
--export([submit/1, status/1, approve/2, projects/0]).
+-export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3]).
 
 -define(DEFAULT_TIMEOUT, 30000).
 
@@ -17,6 +17,18 @@ approve(TaskId, ApprovedBy) ->
 
 projects() ->
     call(projects, [], ?DEFAULT_TIMEOUT).
+
+overview() ->
+    call(overview, [], ?DEFAULT_TIMEOUT).
+
+task(TaskId) ->
+    call(task, [TaskId], ?DEFAULT_TIMEOUT).
+
+cancel(TaskId, Actor, Reason) ->
+    call(cancel, [TaskId, Actor, Reason], infinity).
+
+resolve(TaskId, Resolution, Actor) ->
+    call(resolve, [TaskId, Resolution, Actor], infinity).
 
 call(Function, Arguments, Timeout) ->
     case ensure_distribution() of

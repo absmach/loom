@@ -2,7 +2,7 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--export([submit/1, status/1, approve/2, projects/0]).
+-export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3]).
 
 submit_reads_objective_and_formats_result_test() ->
     Path = temp_path(),
@@ -37,6 +37,12 @@ projects_formats_rows_test() ->
     {ok, Output} = loom_cli:run(["projects"], ?MODULE),
     ?assertEqual(<<"project-1  active  team-a\nproject-2  completed  team-b">>, Output).
 
+tui_command_emits_snapshot_without_a_terminal_test() ->
+    {ok, Output} = loom_cli:run(["tui"], ?MODULE),
+    ?assert(binary:match(Output, <<"Loom TUI">>) =/= nomatch),
+    ?assert(binary:match(Output, <<"PROJECTS">>) =/= nomatch),
+    ?assert(binary:match(Output, <<"project-1">>) =/= nomatch).
+
 invalid_arguments_return_usage_test() ->
     ?assertEqual({error, usage}, loom_cli:run(["status"], ?MODULE)),
     {ok, Help} = loom_cli:run(["--help"], ?MODULE),
@@ -67,6 +73,26 @@ projects() ->
         #{id => <<"project-1">>, status => active, requested_by => <<"team-a">>},
         #{id => <<"project-2">>, status => completed, requested_by => <<"team-b">>}
     ]}.
+
+overview() ->
+    {ok, #{
+        system => #{status => healthy},
+        capacity => #{active_count => 1, max_workers => 4, queued => 0},
+        attention => [],
+        projects => [#{
+            id => <<"project-1">>, status => active, requested_by => <<"team-a">>,
+            progress => 50, completed_count => 1, task_count => 2,
+            state_counts => #{running => 1, completed => 1}
+        }],
+        executions => [],
+        events => []
+    }}.
+
+task(TaskId) -> {ok, #{task => #{id => TaskId, available_actions => []}, executions => []}}.
+
+cancel(TaskId, Actor, Reason) -> {ok, #{task_id => TaskId, actor => Actor, reason => Reason}}.
+
+resolve(TaskId, Resolution, Actor) -> {ok, #{task_id => TaskId, resolution => Resolution, actor => Actor}}.
 
 temp_path() ->
     filename:join("/tmp", "loom-cli-" ++ integer_to_list(erlang:unique_integer([positive])) ++ ".md").

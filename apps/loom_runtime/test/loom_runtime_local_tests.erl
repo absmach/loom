@@ -7,7 +7,15 @@ captures_successful_output_test() ->
     ?assert(is_binary(maps:get(execution_id, Result))),
     ?assertEqual(0, maps:get(exit_status, Result)),
     ?assertEqual("hello", maps:get(output, Result)),
-    ?assertEqual(false, maps:get(timed_out, Result)).
+    ?assertEqual(false, maps:get(timed_out, Result)),
+    ?assert(is_integer(maps:get(started_at, Result))),
+    ?assert(is_integer(maps:get(finished_at, Result))),
+    ?assertEqual(node(), maps:get(node, Result)),
+    ?assert(is_integer(maps:get(os_pid, Result))).
+
+uses_supplied_execution_identity_test() ->
+    {ok, Result} = loom_runtime_local:run("sh", ["-c", "true"], #{execution_id => <<"exec-known">>}),
+    ?assertEqual(<<"exec-known">>, maps:get(execution_id, Result)).
 
 returns_structured_nonzero_error_test() ->
     {error, Result} = loom_runtime_local:run("sh", ["-c", "printf nope; exit 7"], #{}),
