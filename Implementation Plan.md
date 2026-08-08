@@ -2,7 +2,7 @@
 
 ## Context
 
-The PRD (`Product Requirements Document (PRD).md`, v0.2) defines Loom, an Erlang/OTP orchestrator that
+The PRD (`Product Requirements Document (PRD).md`, v0.3) defines Loom, an Erlang/OTP orchestrator that
 coordinates many parallel coding-agent workers against dependency-aware task graphs, with human
 involvement bookended to Objective Intake, Escalation, and Completion.
 
@@ -17,6 +17,10 @@ Two scope decisions were confirmed with the user:
 - **Defer PostgreSQL.** It is not installed on this machine. Persistence is built behind a `loom_store`
   behaviour with an in-memory (ETS) implementation for the MVP construction; a Postgres-backed
   implementation and real crash recovery (§30) become their own follow-up milestone.
+- **Keep the operator interface terminal-native and bounded.** The initial `loom tui` experience belongs
+  to the existing Erlang `loom_cli` application and uses Loom's public API/event boundary. If operator
+  needs later require a full multi-user or browser UI, that becomes a separate application and repository
+  rather than growing the TUI into a second platform inside Loom.
 
 Environment already confirmed: Erlang/OTP 28 installed (`erl`), git installed, Claude Code CLI installed
 (`/home/user/.local/bin/claude`, v2.1.126) — used for the Planner and Review adapters, not the Worker
@@ -36,7 +40,8 @@ required).
   - `loom_runtime` — execution runtime behaviour + `loom_runtime_local` (OS process via `open_port`)
   - `loom_adapters` — Worker/Planner/Review/Notification adapter behaviours + a concrete OpenCode
     Worker adapter (headless `opencode` CLI invocation) and Claude-Code-backed Planner/Review adapters
-  - `loom_cli` — escript entrypoint (`loom submit`, `loom status`, `loom approve`)
+  - `loom_cli` — escript entrypoint (`loom submit`, `loom status`, `loom approve`, `loom tui`); the TUI
+    remains a presentation client of public Loom APIs and does not inspect private ETS/process state
 - **Test target:** a small scratch git repo under `test/fixtures/toy_repo` is created for exercising
   Repository Manager / Worker Execution — not Loom's own repo, to avoid meta-complexity on the first run.
 - Every module gets unit tests (EUnit) as it's built, even though full live integration is deferred to
@@ -170,11 +175,45 @@ through Planner → Scheduler → Worker → Validation → Review → (Supervis
 Notification. This is the first and only live run in this plan — everything before it is unit-tested
 in isolation per phase.
 
+**Phase 14 — Terminal UI (`loom tui`) — PLANNED**
+Add the optional, single-user operations interface to the existing `loom_cli` Erlang application. This
+phase starts only after the control-plane lifecycle has been verified end to end, so the TUI exposes an
+observed workflow rather than defining one.
+
+1. **Operational API boundary** — extend `loom_api`, `loom_cli_backend`, and `loom_cli_rpc` with stable,
+   presentation-neutral snapshots for overview, project, task, execution, attention, capacity, and recent
+   events. Add state-dependent actions for cancellation and escalation resolution alongside the existing
+   merge approval. The TUI must not query `loom_store` directly or inspect private OTP process state.
+2. **Execution observability** — persist or expose execution identity, attempt, adapter/model, runtime
+   placement, lifecycle timestamps, transition/queue reason, branch/worktree/commit metadata, log
+   reference, outcome, and usage/cost when available. Keep durable events, potentially large logs,
+   aggregate metrics, and ephemeral heartbeats as distinct data classes.
+3. **Terminal foundation** — add `loom_tui` with a small pure state/update/render core, terminal setup and
+   restoration, keyboard input, refresh scheduling, resize handling, bounded output, and a one-shot
+   overview fallback for non-TTY output. Avoid introducing a second application, service, runtime, or
+   authentication layer.
+4. **Operator views** — implement Overview, Project, and Task/Execution Inspector views. Put the attention
+   queue first; render task dependencies as an indented list; show active execution placement and elapsed
+   time; and explain every waiting, denied, retrying, or failed state in plain language. Add log tailing and
+   execution-history inspection without loading unbounded output into the renderer.
+5. **Guarded actions** — support approve merge, cancel execution, retry escalation, and abandon escalation
+   only where the state machine permits them. Show the target and consequences before destructive or
+   irreversible actions, and record operator identity/reason through the existing audit event model.
+6. **Verification** — unit-test update/render logic at fixed terminal sizes, API/RPC failure states,
+   reconnect/refresh behavior, action availability, dependency rendering, log truncation, resize, terminal
+   restoration, and non-TTY behavior. Exercise `loom tui` against the toy-repository end-to-end fixture.
+
+The explicit stopping rule for this phase is important: no login/user administration, browser delivery,
+graphical DAG editor, general settings console, or project-management suite. If those become necessary,
+design a separate UI repository against Loom's public API and event model.
+
 ## Deferred (explicitly out of scope for this plan)
 
 - PostgreSQL-backed `loom_store` implementation and crash recovery reconciliation (§29–30)
 - Codex/Aider adapters, Trusted-by-default autonomy, Slack/email notifications (§32)
 - Docker/K8s/Propeller execution runtimes (§20, §32)
+- Multi-user/browser operations UI; if required, it is a separate repository rather than an extension of
+  `loom tui`
 
 ## Verification
 
@@ -210,4 +249,8 @@ in isolation per phase.
 - `rebar3 release` successfully assembles all six OTP applications into the `loom-0.1.0` release.
 - Phase 13's manual end-to-end run against the toy fixture repo is the acceptance check for this plan:
   a real Objective Document should produce a merged branch and a completion notification without
-  further human input beyond the one Supervised approval click.
+  further human input beyond the one Supervised approval action.
+- Phase 14 acceptance: `loom tui` presents the same project lifecycle through public APIs, identifies all
+  operator attention items and active execution locations, explains non-running states, safely performs
+  the four scoped actions, survives disconnect/resize/exit without leaving the terminal corrupted, and
+  does not alter the autonomous workflow when it is not running.

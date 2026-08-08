@@ -2,7 +2,7 @@
 
 # Loom
 
-**Version:** 0.2
+**Version:** 0.3
 
 **Status:** Draft — architecture deepened for multi-team autonomous use
 
@@ -83,6 +83,8 @@ Loom shall:
 - scale concurrent agent count independently of team headcount, bounded only by task graph width and capacity budget (§16)
 - notify stakeholders automatically on completion or escalation
 - attribute work and cost to the requesting team member
+- give an operator an optional terminal view of attention items, active work, execution placement, and
+  failure causes without requiring continuous supervision
 
 ---
 
@@ -98,6 +100,8 @@ Loom is NOT:
 - a replacement for CI/CD
 - a replacement for human product or business decisions
 - an authentication / access-control platform (see Future Roadmap, §32)
+- a general-purpose project-management interface
+- a multi-user web administration console
 
 Loom orchestrates work.
 
@@ -119,7 +123,7 @@ Everything between touchpoint 1 and touchpoint 3 runs without human involvement,
 
 A Project (or the system default) carries an Autonomy Level:
 
-- **Supervised** — Review may run automatically, but Merge always waits for one human approval click. Safe default while trust in the Review Adapter is being established.
+- **Supervised** — Review may run automatically, but Merge always waits for one human approval action. Safe default while trust in the Review Adapter is being established.
 - **Trusted** — Review and Merge both run automatically. Humans are notified only at Completion or Escalation.
 
 Default for MVP: **Supervised**. Roadmap: flip the default to **Trusted** once the Review Adapter's accuracy is proven out (§32).
@@ -180,6 +184,22 @@ Examples:
 - Future coding agents
 
 Workers are interchangeable.
+
+## Operator Interface
+
+The three execution layers remain operable without a user interface. Loom additionally provides an
+optional, single-user terminal interface through `loom tui` for observation and the existing human
+touchpoints.
+
+The TUI is part of the `loom_cli` Erlang application. It is a client of Loom's public query, action, and
+event interfaces; it must not read ETS tables, inspect private process state, or participate in workflow
+decisions. This preserves the same boundary used by non-interactive CLI commands and leaves the control
+plane independently operable.
+
+The TUI is deliberately bounded. If operator needs grow into a multi-user interface, browser access,
+rich graphical analysis, identity administration, or a broader management product, that interface will
+be designed as a separate application in a separate repository. Loom will expose the same stable API and
+event model to it rather than expanding the Erlang TUI into a web platform.
 
 ---
 
@@ -658,7 +678,7 @@ Responsibilities:
 
 At Autonomy Level **Trusted**, merge proceeds automatically once Review accepts.
 
-At Autonomy Level **Supervised**, Merge Coordinator holds the candidate and waits for one human approval click.
+At Autonomy Level **Supervised**, Merge Coordinator holds the candidate and waits for one human approval action.
 
 Workers only produce candidate branches.
 
@@ -862,6 +882,62 @@ No engineering work should be lost because the orchestrator restarted.
 
 # 31. Initial MVP
 
+## Terminal UI (`loom tui`)
+
+The MVP includes an optional terminal operations view for the single operator running Loom. It does not
+change Loom's bookended human-involvement model (§5): its primary job is to surface the few situations
+that need attention and make autonomous activity explainable when the operator chooses to inspect it.
+
+The TUI must answer four questions quickly:
+
+1. Does Loom need operator attention?
+2. What work is running now?
+3. Why is a project or task waiting, retrying, or failing?
+4. Which worker is executing each task, where is it running, and what has it produced?
+
+The initial interaction model has three primary views:
+
+- **Overview** — system health, attention queue, active projects, global capacity, queued work, active
+  executions, and recent events.
+- **Project** — objective summary, progress by state, dependency-aware task list, elapsed time, capacity
+  and cost when available, and project event history. A waiting task always shows a reason, such as an
+  unmet dependency, capacity queue, budget denial, retry delay, or pending merge approval.
+- **Task / Execution Inspector** — task package, current state and attempt, worker adapter and model,
+  runtime location, execution ID, start time and duration, branch/worktree/commit, live or retained logs,
+  changed-file summary, validation results, review feedback, merge state, and prior attempts.
+
+The dependency graph is represented initially as a compact indented list. A graphical DAG editor or
+general project-planning surface is not part of the TUI.
+
+Operator actions are state-dependent and intentionally narrow:
+
+- approve a supervised merge
+- cancel an active execution
+- retry or abandon an escalated task
+- inspect the evidence supporting those decisions
+
+The TUI refreshes live while connected, restores the terminal on normal exit or failure, handles terminal
+resize, and emits a one-shot overview using ordinary CLI output when no TTY is available. Status is never
+communicated by color alone.
+
+To support both the TUI and future operational clients, Loom gathers the following for each execution
+where the runtime or adapter can provide it:
+
+- project ID, task ID, execution ID, and attempt number
+- worker adapter, model, runtime backend, host/node, and process/container identifier
+- queued, started, heartbeat, and finished timestamps
+- current state, transition reason, exit status, timeout, and cancellation reason
+- branch, worktree, base commit, result commit, and changed-file summary
+- log reference, validation results, review result, and merge result
+- token usage, estimated cost, and resource usage when available
+
+Durable domain events remain the source of workflow history. Execution logs are retained separately from
+events, metrics are derived as aggregates, and heartbeats represent ephemeral live presence. In
+particular, transition timestamps and reasons, attempt numbers, execution identity, placement, and cost
+must be captured when they occur because they cannot be reconstructed reliably later.
+
+## MVP scope
+
 The MVP includes:
 
 - Erlang/OTP control plane, including GlobalCapacityManager and NotificationService
@@ -877,9 +953,9 @@ The MVP includes:
 - Autonomy Level: **Supervised only** for MVP — merge approval stays manual; Trusted is roadmap
 - Notification: CLI/log summary at completion and escalation (Slack/email are roadmap)
 - PostgreSQL
-- CLI interface
+- CLI interface, including the optional `loom tui` terminal operations view
 
-No web UI is required.
+No web UI, authentication flow, or separate UI service is required.
 
 ---
 
@@ -900,7 +976,7 @@ No web UI is required.
 - Automatic replanning
 - OpenTelemetry
 - Metrics
-- Dashboard
+- Multi-user web operations interface in a separate repository, if the TUI is outgrown
 - Plugin system
 - Multi-repository projects
 
@@ -942,7 +1018,7 @@ agreed on collaboratively by the team and an LLM in one shared session, Loom sho
 4. Launch multiple coding agents in parallel, across as many tasks as capacity allows.
 5. Track execution through the Erlang control plane.
 6. Validate and review each result automatically, looping back on failure up to the Retry Policy.
-7. Merge accepted branches automatically (Trusted) or behind one approval click (Supervised), in dependency order.
+7. Merge accepted branches automatically (Trusted) or behind one approval action (Supervised), in dependency order.
 8. Notify the requesting team once, with a complete execution history and summary, when the project reaches Completed — or immediately, if something required human judgment (Escalation, Human Touchpoint #2).
 
 No engineer should need to run or babysit their own coding session for this objective.
