@@ -2,8 +2,15 @@
 
 This directory is the canonical guide to the implementation currently in the repository. The
 [product requirements](design/prd.md) describe the intended product, while the
-[implementation plan](design/implementation-plan.md) records bootstrap scope and progress. When they
+[implementation plan](design/implementation-plan.md) sequences the external-planner and Propeller migration. When they
 differ, the current-system guides and code describe what Loom does today.
+
+The accepted target separates Tito (external Rust AI Marshal), Loom (durable agent control plane), and
+Propeller/Proplets (workload placement and execution), using Atom and FluxMQ as platform services. See
+[ADR 0002](decisions/0002-external-planning-and-propeller-execution.md). The current code accepts JSON plans without an internal planner and still uses the local runtime and
+ETS store. [Expanded contracts](../contracts/README.md) have schemas and pure semantic checks; their
+durable execution path remains pending. The [bootstrap record](design/archive/bootstrap-implementation-plan.md)
+is retained as history.
 
 ## Choose a path
 

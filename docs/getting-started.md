@@ -68,61 +68,26 @@ LOOM_NODE=loom@host LOOM_COOKIE=another_cookie _build/default/bin/loom projects
 
 The cookie is an Erlang node credential. It is not an operator login and does not create user identities.
 
-## Prepare an objective
+## Prepare a JSON plan
 
-Objective documents are Markdown. These sections are required:
+Planning is external to Loom. Use [the smoke plan](../examples/plans/smoke.json) and the
+[experimental admission schema](../contracts/plan-admission.v1.schema.json). The initial subset accepts revision 1,
+an objective, requester, plan ID and a task DAG. It rejects unsupported fields and duplicate JSON keys.
+Identical `(requested_by, plan_id)` submissions replay the existing run; changed content conflicts.
+This replay protection currently lasts only as long as the in-memory store.
 
-- `Objective`
-- `Constraints`
-- `Non-Goals`
-- `Acceptance Criteria`
-- `Requested By`
-
-`Suggested Decomposition` is optional. `Autonomy Level` is optional and defaults to `supervised`; valid
-values are `supervised` and `trusted`.
-
-```markdown
-# Objective
-
-Add a machine-readable health endpoint.
-
-## Constraints
-
-- Preserve the existing public API.
-- Add automated tests.
-
-## Non-Goals
-
-- Do not add authentication.
-
-## Acceptance Criteria
-
-- The endpoint reports healthy and degraded states.
-- All tests pass.
-
-## Requested By
-
-alice
-
-## Autonomy Level
-
-supervised
-```
-
-Unknown headings are ignored. List sections accept Markdown bullets or numbered items.
-The repository's [toy objective](../test/fixtures/toy_objective.md) is a complete example.
+The full target contract (roles, artifacts and plan deltas) is still being implemented.
 
 ## Before submitting
 
-The checked-in `config/sys.config` starts the control plane with defaults. A submission will invoke the
-configured planner, but task scheduling, repository worktrees, validation, review, and merging remain
+The checked-in `config/sys.config` starts the control plane with defaults. A submission validates and materializes the supplied graph without model calls, but task scheduling, repository worktrees, validation, review, and merging remain
 disabled unless their project options are configured. For a real workflow, first configure the target
 repository and enabled stages as described in [Running Loom](operators/running-loom.md).
 
 Then rebuild/restart the release and submit:
 
 ```sh
-_build/default/bin/loom submit path/to/objective.md
+_build/default/bin/loom submit examples/plans/smoke.json
 ```
 
 The command returns a generated project ID. Use it to inspect the project:

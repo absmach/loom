@@ -41,7 +41,7 @@ The checked-in configuration intentionally contains only `{loom, []}`. Code defa
 
 - capacity with four worker slots and unlimited budgets;
 - the log notification adapter;
-- the Claude planner adapter;
+- model-free JSON plan admission;
 - ETS storage and the local process runtime.
 
 Task scheduling, validation, review, and merging are false by default. The current state machine does not
@@ -62,12 +62,7 @@ commands for the target repository:
       adapter => loom_notification_adapter_log,
       adapter_options => #{}
     }},
-    {planner, #{
-      adapter => loom_planner_adapter_claude,
-      adapter_options => #{
-        command => "claude",
-        runtime_options => #{timeout_ms => 300000}
-      },
+    {admission, #{
       max_tasks => 20,
       worker_type => opencode,
       task_timeout => 1800000,
@@ -125,10 +120,9 @@ target references must exist, and its main checkout must be clean when Loom merg
 | `capacity.max_workers` | `4` | Maximum concurrent worker executions |
 | `capacity.global_budget` | `infinity` | Deny new work after reported total cost reaches this value |
 | `capacity.project_budgets` | `#{}` | Map of project ID to budget |
-| `planner.adapter` | `loom_planner_adapter_claude` | Objective-to-task-graph adapter |
-| `planner.max_tasks` | `100` | Maximum accepted tasks in one plan |
-| `planner.task_timeout` | `1800000` | Timeout stored on each task; not yet forwarded automatically |
-| `planner.max_attempts` | `3` | Failed validation/review attempts before escalation |
+| `admission.max_tasks` | `100` | Maximum accepted tasks in one plan |
+| `admission.task_timeout` | `1800000` | Timeout stored on each task; not yet forwarded automatically |
+| `admission.max_attempts` | `3` | Failed validation/review attempts before escalation |
 | `project_options.repo_path` | unset | Target Git checkout; unset means no worktree is created |
 | `project_options.worktrees_root` | sibling `.loom-worktrees` | Root for task worktrees |
 | `project_options.base_ref` | `HEAD` | Commit/reference from which task worktrees start |
@@ -146,7 +140,7 @@ the current implementation.
 ## Submit and monitor
 
 ```sh
-_build/default/bin/loom submit objective.md
+_build/default/bin/loom submit examples/plans/smoke.json
 _build/default/bin/loom projects
 _build/default/bin/loom status project-1
 _build/default/bin/loom tui

@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "tenant_id": "demo",
+  "job_id": "job-1",
+  "expected_revision": 1,
+  "idempotency_key": "repair-and-retest",
+  "reason": "Repair failed tests and explicitly retarget downstream work",
+  "operations": [
+    {
+      "op": "add",
+      "task": {
+        "id": "repair",
+        "role": "coder",
+        "title": "Repair failed tests",
+        "description": "Perform code",
+        "acceptance_criteria": [
+          "Return a validated result"
+        ],
+        "dependencies": [
+          {
+            "task_id": "code"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "source",
+            "task_id": "code",
+            "output": "change"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "change",
+            "type": "git-commit"
+          }
+        ],
+        "result_schema": "code-result.v1",
+        "execution": {
+          "runtime": "native",
+          "harness": "command",
+          "limits": {
+            "timeout_ms": 60000
+          }
+        }
+      }
+    },
+    {
+      "op": "add",
+      "task": {
+        "id": "retest",
+        "role": "tester",
+        "title": "Test the repaired change",
+        "description": "Perform test",
+        "acceptance_criteria": [
+          "Return a validated result"
+        ],
+        "dependencies": [
+          {
+            "task_id": "repair"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "source",
+            "task_id": "repair",
+            "output": "change"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "report",
+            "type": "test-report"
+          }
+        ],
+        "result_schema": "test-result.v1",
+        "execution": {
+          "runtime": "native",
+          "harness": "command",
+          "limits": {
+            "timeout_ms": 60000
+          }
+        },
+        "supersedes": [
+          "test"
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "task": {
+        "id": "review",
+        "role": "reviewer",
+        "title": "review",
+        "description": "Perform review",
+        "acceptance_criteria": [
+          "Return a validated result"
+        ],
+        "dependencies": [
+          {
+            "task_id": "retest",
+            "when": "tests_passed"
+          },
+          {
+            "task_id": "repair"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "source",
+            "task_id": "repair",
+            "output": "change"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "review",
+            "type": "review-result"
+          }
+        ],
+        "result_schema": "review-result.v1",
+        "execution": {
+          "runtime": "native",
+          "harness": "command",
+          "limits": {
+            "timeout_ms": 60000
+          }
+        }
+      }
+    },
+    {
+      "op": "replace",
+      "task": {
+        "id": "publish",
+        "role": "integrator",
+        "title": "publish",
+        "description": "Perform publish",
+        "acceptance_criteria": [
+          "Return a validated result"
+        ],
+        "dependencies": [
+          {
+            "task_id": "review",
+            "when": "review_accepted"
+          },
+          {
+            "task_id": "repair"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "source",
+            "task_id": "repair",
+            "output": "change"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "final",
+            "type": "git-commit"
+          }
+        ],
+        "result_schema": "integration-result.v1",
+        "execution": {
+          "runtime": "native",
+          "harness": "command",
+          "limits": {
+            "timeout_ms": 60000
+          }
+        }
+      }
+    }
+  ],
+  "completion": {
+    "required_tasks": [
+      "code",
+      "repair",
+      "retest",
+      "review",
+      "publish"
+    ]
+  }
+}

@@ -1,1030 +1,402 @@
-# Product Requirements Document (PRD)
-
-> This is a target-product design document. Some described capabilities are not implemented yet. For
-> current behavior, start with the [documentation index](../README.md) and
-> [architecture guide](../architecture.md).
-
-# Loom
-
-**Version:** 0.3
-
-**Status:** Draft — architecture deepened for multi-team autonomous use
-
----
-
-# 1. Vision
-
-Loom is an **Erlang/OTP orchestration engine for collaborative software engineering** — an **AI Coding Agent Factory**.
-
-It coordinates multiple independent coding agents to solve a single software engineering objective by decomposing it into dependency-aware tasks that can execute safely in parallel.
-
-Loom does **not** generate code.
-
-Loom manages work.
-
-The coding agents generate code.
-
-Think of Loom as an engineering manager coordinating a team of AI software engineers — one a small human team can point at a problem and walk away from until it's done.
-
-**Human involvement is bookended, not continuous.** Humans define the objective once, and are notified once at completion (or on escalation). Everything in between runs unattended.
-
-**Engineering throughput is decoupled from headcount.** This is not "8 employees now share 1 coding session instead of 8." A task graph with 40 independent tasks can run 40 agents in parallel — bounded by the graph's width and the capacity budget (§16), not by the number of people in the room. The team's role shifts from *writing code* to *defining objectives and reviewing outcomes*. A team of 8 that used to run 8 agents can run 80, or 8, or 1 — whatever the objective and budget justify.
-
----
-
-# 2. Problem Statement
-
-Current coding agents are excellent individual developers but poor engineering organizations.
-
-Today, an 8-person engineering team each runs their own isolated Claude Code session against the same codebase. This does not scale with headcount:
-
-- no coordination between sessions
-- duplicated or conflicting work
-- no shared dependency graph
-- no shared review or integration discipline
-- adding more engineers adds more manual coordination overhead, not more throughput
-- execution parallelism is capped at one agent per person, when the real constraint should be the task graph's width and the infrastructure/cost budget — not headcount
-
-When given a large objective, individual agents typically:
-
-- work sequentially
-- modify many unrelated files
-- lack explicit dependency management
-- cannot coordinate with other agents
-- have no understanding of project-wide scheduling
-- cannot safely parallelize work
-- cannot supervise long-running engineering workflows
-
-Human engineering teams solve these problems through:
-
-- task decomposition
-- ownership
-- dependency management
-- code reviews
-- integration
-- project management
-
-Loom brings these engineering practices to AI-driven software development — replacing "8 people, 8 isolated coding sessions" with one coordinated factory whose agent count scales independently of team size.
-
----
-
-# 3. Goals
-
-Loom shall:
-
-- decompose large engineering objectives into tasks
-- build a dependency graph (DAG)
-- execute independent tasks in parallel
-- isolate every worker
-- coordinate heterogeneous coding agents
-- validate results
-- review results
-- integrate accepted changes
-- recover from failures
-- resume after restart
-- minimize human involvement to defined touchpoints (§5)
-- support multiple concurrent objectives from multiple requesters sharing one worker pool
-- scale concurrent agent count independently of team headcount, bounded only by task graph width and capacity budget (§16)
-- notify stakeholders automatically on completion or escalation
-- attribute work and cost to the requesting team member
-- give an operator an optional terminal view of attention items, active work, execution placement, and
-  failure causes without requiring continuous supervision
-
----
-
-# 4. Non-Goals
-
-Loom is NOT:
-
-- a coding assistant
-- an LLM framework
-- a prompt library
-- a model provider
-- a replacement for Git
-- a replacement for CI/CD
-- a replacement for human product or business decisions
-- an authentication / access-control platform (see Future Roadmap, §32)
-- a general-purpose project-management interface
-- a multi-user web administration console
-
-Loom orchestrates work.
-
----
-
-# 5. Human Touchpoints
-
-Loom defines exactly three points where humans are expected to be involved:
-
-1. **Objective Intake** — the team and an LLM converge on an Objective Document together (§10). One shared session, not eight individual ones.
-2. **Escalation** *(rare)* — only when the autonomous loop cannot resolve a task within its Retry Policy (§13, §23).
-3. **Completion Verification** — Loom notifies the requester(s) once a Project reaches `Completed`, with a full summary for sign-off (§25).
-
-Everything between touchpoint 1 and touchpoint 3 runs without human involvement, subject to the project's Autonomy Level (§6).
-
----
-
-# 6. Autonomy Levels
-
-A Project (or the system default) carries an Autonomy Level:
-
-- **Supervised** — Review may run automatically, but Merge always waits for one human approval action. Safe default while trust in the Review Adapter is being established.
-- **Trusted** — Review and Merge both run automatically. Humans are notified only at Completion or Escalation.
-
-Default for MVP: **Supervised**. Roadmap: flip the default to **Trusted** once the Review Adapter's accuracy is proven out (§32).
-
-Escalation (touchpoint 2) fires regardless of Autonomy Level whenever a task's Retry Policy is exhausted — autonomy affects how much a human has to *approve*, never whether they get *alerted* to something broken.
-
----
-
-# 7. Architectural Philosophy
-
-Loom consists of three independent layers.
-
-## Layer 1 — Control Plane
-
-Implemented in Erlang/OTP.
-
-Responsible for:
-
-- planning
-- scheduling
-- orchestration
-- supervision
-- workflow
-- state machines
-
-## Layer 2 — Execution Runtime
-
-Responsible for:
-
-- launching workers
-- process lifecycle
-- resource allocation
-- workspace preparation
-- log streaming
-- cancellation
-- execution monitoring
-
-The runtime is replaceable.
-
-Examples:
-
-- Local process execution
-- Docker
-- Propeller
-- Kubernetes
-- Remote execution
-
-## Layer 3 — Workers
-
-Workers perform implementation.
-
-Examples:
-
-- OpenCode
-- Codex CLI
-- Aider
-- OpenHands
-- Future coding agents
-
-Workers are interchangeable.
-
-## Operator Interface
-
-The three execution layers remain operable without a user interface. Loom additionally provides an
-optional, single-user terminal interface through `loom tui` for observation and the existing human
-touchpoints.
-
-The TUI is part of the `loom_cli` Erlang application. It is a client of Loom's public query, action, and
-event interfaces; it must not read ETS tables, inspect private process state, or participate in workflow
-decisions. This preserves the same boundary used by non-interactive CLI commands and leaves the control
-plane independently operable.
-
-The TUI is deliberately bounded. If operator needs grow into a multi-user interface, browser access,
-rich graphical analysis, identity administration, or a broader management product, that interface will
-be designed as a separate application in a separate repository. Loom will expose the same stable API and
-event model to it rather than expanding the Erlang TUI into a web platform.
-
----
-
-# 8. Fundamental Execution Model
-
-The fundamental execution unit is **NOT the coding agent.**
-
-The fundamental execution unit is:
-
-**Task → Git Worktree → Worker Execution**
-
-A worker never owns the repository.
-
-A worker owns a temporary isolated Git worktree.
-
----
-
-# 9. Git Worktree Architecture
-
-Parallel software engineering is impossible without filesystem isolation.
-
-Every task receives:
-
-- dedicated Git branch
-- dedicated Git worktree
-- dedicated execution directory
-
-Example:
-
-repository/
-
-.git/
-
-worktrees/
-
-task-auth/
-
-task-tests/
-
-task-ui/
-
-task-docs/
-
-Every worker edits only its own worktree.
-
-Workers never share writable files.
-
-This allows multiple coding agents to work safely in parallel.
-
----
-
-# 10. Objective Intake (Collaborative Drafting)
-
-Before Loom's autonomous loop begins, the human team and an LLM (e.g. Claude) collaborate synchronously — one shared session, replacing the status quo of each engineer running an individual coding session — to converge on a well-specified engineering objective.
-
-This phase is **outside Loom's OTP control plane.** Loom does not manage the conversation; it consumes its output.
-
-**Input:** team discussion, requirements, constraints.
-
-**Output:** an **Objective Document** — semi-structured Markdown, human-authored in feel but parseable by the Planner. Minimum contents:
-
-- Objective statement
-- Constraints (tech stack, performance, security)
-- Non-goals
-- Suggested decomposition *(optional — Planner may revise or discard)*
-- Acceptance criteria at the project level
-- Requested By (individual or team — drives Notification routing and cost attribution)
-- Autonomy Level *(optional override of the system default, §6)*
-
-**Handoff:** the Objective Document is submitted to Loom as a new Project via CLI (§31). This is Human Touchpoint #1. No further human authoring of the objective itself is required afterward.
-
----
-
-# 11. Project Lifecycle
-
-Objective Intake
-
-↓
-
-Planner
-
-↓
-
-Task Graph
-
-↓
-
-Scheduler
-
-↓
-
-Repository Manager
-
-↓
-
-Worker Execution
-
-↓
-
-Validation
-
-↓
-
-Review
-
-↓
-
-Merge
-
-↓
-
-Notification
-
-↓
-
-Project Completed
-
----
-
-# 12. Planner
-
-Input:
-
-Objective Document (§10).
-
-Output:
-
-Dependency-aware task graph.
-
-Example:
-
-Task A
-
-Database schema
-
-Task B
-
-Authentication API
-
-Task C
-
-Frontend
-
-Task D
-
-Tests
-
-Task E
-
-Documentation
-
-Dependencies:
-
-A → B
-
-B → C
-
-B → D
-
-E independent
-
-The Planner is a thin, Loom-owned (OTP) process wrapping a **Planner Adapter** — the same adapter pattern as Workers (§19). The LLM proposes or refines the DAG; Loom validates structure (acyclicity, schema conformance, resource feasibility), persists it, and materializes live Task processes.
-
-If the Objective Document already contains a "Suggested decomposition," the Planner Adapter refines it rather than generating from scratch.
-
-Planner never executes code.
-
-Planner only creates work.
-
----
-
-# 13. Task Graph
-
-Tasks form a DAG.
-
-Each task contains:
-
-Task ID
-
-Title
-
-Description
-
-Acceptance Criteria
-
-Dependencies
-
-Priority
-
-Expected Files
-
-Worker Type
-
-Timeout
-
-Retry Policy
-
-Base Commit
-
-Branch
-
-Worktree
-
-Execution History
-
-Status
-
-Requested By *(inherited from Project)*
-
-Autonomy Level *(inherited from Project unless overridden)*
-
----
-
-# 14. Repository Manager
-
-Repository Manager owns all Git operations.
-
-Responsibilities:
-
-- create branches
-- create worktrees
-- checkout commits
-- prepare workspace
-- inspect diffs
-- collect commits
-- cleanup worktrees
-- prepare merge candidates
-
-Workers never manipulate repository topology.
-
----
-
-# 15. Scheduler
-
-Scheduler continuously evaluates:
-
-Which tasks are runnable?
-
-Runnable means:
-
-- dependencies satisfied
-- worker available
-- resources available
-- project active
-- no scheduling restrictions
-- capacity granted by the GlobalCapacityManager (§16)
-
-Scheduler submits runnable tasks to the execution runtime.
-
-Scheduler never executes code itself.
-
-Scheduler operates per-project; it defers admission control to the system-wide GlobalCapacityManager (§16) when multiple projects are active simultaneously.
-
----
-
-# 16. Capacity Management (Multi-Project)
-
-With up to 8 engineers potentially submitting objectives concurrently, Loom arbitrates one shared worker pool across many simultaneous Projects.
-
-Worker pool size is **not** headcount-bound. A single Objective Document with a wide task graph can legitimately demand dozens of concurrent agents; a team of 8 is not a ceiling of 8 workers. The only real limits are:
-
-- task graph width (how many tasks are simultaneously runnable — a structural property of the DAG, not of the team)
-- execution runtime capacity (how many workers the current Layer 2 backend can actually launch — local process limits today, elastic under Docker/K8s/Propeller later, §32)
-- cost budget (token / API spend ceilings)
-
-**GlobalCapacityManager** responsibilities:
-
-- enforce max concurrent workers system-wide, sized to infrastructure and budget — not to team size
-- fair-share or priority allocation across projects/requesters
-- enforce cost budgets (token / API spend ceilings), per-project and system-wide
-- backpressure: queue tasks when capacity is exhausted rather than overcommitting
-
-Project-level Schedulers request capacity from the GlobalCapacityManager; it grants, denies, or queues each request.
-
----
-
-# 17. Worker Execution
-
-Workers are external operating system processes.
-
-Loom never embeds an LLM.
-
-Execution lifecycle:
-
-Task Ready
-
-↓
-
-Create Worktree
-
-↓
-
-Prepare Task Package
-
-↓
-
-Launch Worker
-
-↓
-
-Stream Logs
-
-↓
-
-Worker Exits
-
-↓
-
-Collect Results
-
-↓
-
-Validation
-
-↓
-
-Review
-
----
-
-# 18. Worker Package
-
-Before execution Loom prepares a complete task package.
-
-It contains:
-
-- task description
-- project context
-- acceptance criteria
-- repository path
-- worktree path
-- branch
-- base commit
-- expected files
-- coding guidelines
-- validation commands
-- completion requirements
-
-Workers should never need to infer project structure from scratch.
-
----
-
-# 19. Worker Adapter
-
-Every coding system is hidden behind an adapter.
-
-Responsibilities:
-
-- build prompts
-- launch process
-- stream logs
-- enforce timeout
-- cancel execution
-- collect Git metadata
-- produce execution result
-
-Supported adapters:
-
-OpenCode
-
-Codex
-
-Aider
-
-Additional adapters must require no changes to Loom core.
-
-Planner (§12), Review (§23), and Notification (§25) each follow this same adapter pattern. Loom core is agent-agnostic on every axis — not just for coding.
-
----
-
-# 20. Execution Runtime
-
-Execution is intentionally abstract.
-
-Initially:
-
-Local OS process.
-
-Future:
-
-Docker
-
-Propeller
-
-Kubernetes
-
-Remote workers
-
-Cloud execution
-
-Loom submits an execution request.
-
-Runtime executes it.
-
-Runtime returns an Execution ID.
-
----
-
-# 21. Execution Result
-
-Minimum execution output:
-
-Execution ID
-
-Exit Status
-
-Commit SHA
-
-Changed Files
-
-Created Files
-
-Deleted Files
-
-Execution Logs
-
-Summary
-
-Errors
-
-Warnings
-
-Validation Commands
-
-Execution Duration
-
----
-
-# 22. Validation
-
-Validation is deterministic.
-
-Typical steps:
-
-- build
-- tests
-- lint
-- formatting
-- static analysis
-
-By default, Loom triggers validation itself, running these commands through the execution runtime immediately after a worker's branch is pushed. Teams that already run external CI (GitHub Actions, etc.) may instead point Loom at it — Loom polls or receives a webhook for the result. Either path produces the same `ValidationSucceeded` / `ValidationFailed` event; the Task State Machine (§27) does not distinguish the source.
-
-Failure returns the task to `Ready` (retry) or to Replanning if repeated failures suggest the task itself is misscoped.
-
----
-
-# 23. Review
-
-Review decides: **Accept / Reject / Revision Required.**
-
-1. Validation (§22) succeeds, triggered automatically.
-2. **ReviewCoordinator** dispatches the diff to a **Review Adapter** — structurally identical to a Worker Adapter (§19), but its output is a verdict and structured feedback, not code. Default configuration uses a different model/persona than the Worker that authored the code, to reduce self-grading bias; this is configurable.
-3. Verdict maps onto the Task State Machine (§27):
-   - Accept → `Reviewing → Completed` (Supervised: still waits for human approval before Merge; Trusted: proceeds straight to Merge Coordinator)
-   - Revision Required → `Reviewing → RevisionRequired → Ready`, with feedback attached to the task package for the next run
-   - Reject → `Reviewing → Failed`
-4. **Escalation:** each task's Retry Policy (§13) caps autonomous revision cycles. After N failed validation/review cycles, the task transitions to `EscalatedForHumanReview` (§27) instead of retrying indefinitely — surfaced via Notification (§25), never silently retried forever.
-
-Review may be AI, Human, or Hybrid; the default autonomous path above is AI with a human safety valve via Autonomy Level and Escalation.
-
----
-
-# 24. Merge Coordinator
-
-Workers never merge.
-
-Merge Coordinator owns integration.
-
-Responsibilities:
-
-- merge ordering
-- rebasing
-- conflict detection
-- integration
-- merge history
-
-At Autonomy Level **Trusted**, merge proceeds automatically once Review accepts.
-
-At Autonomy Level **Supervised**, Merge Coordinator holds the candidate and waits for one human approval action.
-
-Workers only produce candidate branches.
-
----
-
-# 25. Notification & Reporting
-
-Loom notifies the requesting team, not just logs and moves on.
-
-Fires on:
-
-- `ProjectCompleted` (Human Touchpoint #3)
-- `EscalatedForHumanReview` (Human Touchpoint #2)
-- `ProjectFailed` *(optional, unrecoverable failure)*
-
-Content:
-
-- objective summary
-- list of merged branches / PRs
-- execution history per task
-- cost and time spent
-- any escalations raised and how they were resolved
-
-Delivery goes through a **Notification Adapter** — same pattern as Worker/Planner/Review adapters. MVP ships a CLI/log adapter; Slack and email are roadmap (§32).
-
----
-
-# 26. OTP Architecture
-
-LoomSupervisor
-
-├── GlobalCapacityManager
-
-├── NotificationService
-
-├── ProjectSupervisor *(one per active Project)*
-
-│   ├── ProjectCoordinator
-
-│   ├── Scheduler
-
-│   ├── RepositoryManager
-
-│   ├── WorkerSupervisor
-
-│   ├── ReviewCoordinator
-
-│   ├── MergeCoordinator
-
-│   └── TaskSupervisor
-
-TaskSupervisor dynamically owns one Task process for every task.
-
----
-
-# 27. Task State Machine
-
-Created
-
-↓
-
-WaitingDependencies
-
-↓
-
-Ready
-
-↓
-
-Running
-
-↓
-
-Validating
-
-↓
-
-Reviewing
-
-↓
-
-Completed
-
-Alternative transitions:
-
-Running → Failed
-
-Running → Cancelled
-
-Reviewing → RevisionRequired → Ready
-
-ValidationFailed → Ready
-
-RevisionRequired/ValidationFailed, after Retry Policy exhausted → **EscalatedForHumanReview**
-
-EscalatedForHumanReview → Ready *(human resolves, retry)* or Failed *(human abandons)*
-
----
-
-# 28. Event Model
-
-Everything is event-driven.
-
-Examples:
-
-ObjectiveIntakeSubmitted
-
-ProjectCreated
-
-PlanValidated
-
-TaskCreated
-
-TaskReady
-
-CapacityGranted
-
-CapacityQueued
-
-TaskStarted
-
-TaskCompleted
-
-TaskFailed
-
-ValidationSucceeded
-
-ValidationFailed
-
-ReviewAccepted
-
-ReviewRejected
-
-RevisionRequired
-
-EscalatedForHumanReview
-
-MergeCompleted
-
-NotificationSent
-
-ProjectCompleted
-
-Events are immutable.
-
----
-
-# 29. Persistence
-
-OTP processes are not durable storage.
-
-Database stores:
-
-Projects
-
-Objective Documents
-
-Tasks
-
-Dependencies
-
-Executions
-
-Reviews
-
-Validation Results
-
-Merge History
-
-Notifications
-
-Cost / Capacity Ledger
-
-Events
-
-OTP reconstructs runtime state from persistence after restart.
-
----
-
-# 30. Recovery
-
-If Loom crashes:
-
-restart supervisors
-
-restore projects
-
-restore task graph
-
-query execution runtime
-
-reconcile running executions
-
-resume scheduling
-
-restore capacity ledger and in-flight notifications
-
-No engineering work should be lost because the orchestrator restarted.
-
----
-
-# 31. Initial MVP
-
-## Terminal UI (`loom tui`)
-
-The MVP includes an optional terminal operations view for the single operator running Loom. It does not
-change Loom's bookended human-involvement model (§5): its primary job is to surface the few situations
-that need attention and make autonomous activity explainable when the operator chooses to inspect it.
-
-The TUI must answer four questions quickly:
-
-1. Does Loom need operator attention?
-2. What work is running now?
-3. Why is a project or task waiting, retrying, or failing?
-4. Which worker is executing each task, where is it running, and what has it produced?
-
-The initial interaction model has three primary views:
-
-- **Overview** — system health, attention queue, active projects, global capacity, queued work, active
-  executions, and recent events.
-- **Project** — objective summary, progress by state, dependency-aware task list, elapsed time, capacity
-  and cost when available, and project event history. A waiting task always shows a reason, such as an
-  unmet dependency, capacity queue, budget denial, retry delay, or pending merge approval.
-- **Task / Execution Inspector** — task package, current state and attempt, worker adapter and model,
-  runtime location, execution ID, start time and duration, branch/worktree/commit, live or retained logs,
-  changed-file summary, validation results, review feedback, merge state, and prior attempts.
-
-The dependency graph is represented initially as a compact indented list. A graphical DAG editor or
-general project-planning surface is not part of the TUI.
-
-Operator actions are state-dependent and intentionally narrow:
-
-- approve a supervised merge
-- cancel an active execution
-- retry or abandon an escalated task
-- inspect the evidence supporting those decisions
-
-The TUI refreshes live while connected, restores the terminal on normal exit or failure, handles terminal
-resize, and emits a one-shot overview using ordinary CLI output when no TTY is available. Status is never
-communicated by color alone.
-
-To support both the TUI and future operational clients, Loom gathers the following for each execution
-where the runtime or adapter can provide it:
-
-- project ID, task ID, execution ID, and attempt number
-- worker adapter, model, runtime backend, host/node, and process/container identifier
-- queued, started, heartbeat, and finished timestamps
-- current state, transition reason, exit status, timeout, and cancellation reason
-- branch, worktree, base commit, result commit, and changed-file summary
-- log reference, validation results, review result, and merge result
-- token usage, estimated cost, and resource usage when available
-
-Durable domain events remain the source of workflow history. Execution logs are retained separately from
-events, metrics are derived as aggregates, and heartbeats represent ephemeral live presence. In
-particular, transition timestamps and reasons, attempt numbers, execution identity, placement, and cost
-must be captured when they occur because they cannot be reconstructed reliably later.
-
-## MVP scope
-
-The MVP includes:
-
-- Erlang/OTP control plane, including GlobalCapacityManager and NotificationService
-- Local execution runtime
-- Git worktree management
-- Objective Intake flow (CLI-submitted, semi-structured Markdown)
-- Planner (LLM-backed, adapter pattern)
-- DAG scheduler
-- OpenCode adapter
-- Codex adapter
-- Validation pipeline (local commands)
-- Review Adapter (AI, single default model)
-- Autonomy Level: **Supervised only** for MVP — merge approval stays manual; Trusted is roadmap
-- Notification: CLI/log summary at completion and escalation (Slack/email are roadmap)
-- PostgreSQL
-- CLI interface, including the optional `loom tui` terminal operations view
-
-No web UI, authentication flow, or separate UI service is required.
-
----
-
-# 32. Future Roadmap
-
-- Trusted Autonomy Level as default, once Review Adapter accuracy is proven out
-- Slack / email Notification adapters
-- Multi-tenant authentication and access control
-- Per-requester cost dashboards
-- Review Adapter model diversity (avoid self-grading bias by construction, not just configuration)
-- Propeller execution runtime
-- Kubernetes execution runtime
-- Distributed workers
-- Priority scheduling
-- Cost-aware scheduling
-- GPU-aware scheduling
-- Human collaboration
-- Automatic replanning
-- OpenTelemetry
-- Metrics
-- Multi-user web operations interface in a separate repository, if the TUI is outgrown
-- Plugin system
-- Multi-repository projects
-
----
-
-# 33. Engineering Principles
-
-- OTP behaviours throughout the control plane.
-- No shared mutable state between processes.
-- Explicit ownership of every long-lived entity.
-- Message passing for coordination.
-- Workers are replaceable.
-- Execution runtime is replaceable.
-- Git worktrees provide execution isolation.
-- Every execution is reproducible.
-- Every state transition is explicit.
-- Every failure is recoverable.
-- Orchestration must be deterministic even if workers are not.
-- Human involvement is bookended, not continuous.
-- Every agent role — planning, coding, review, notification — sits behind an adapter; Loom core is agent-agnostic throughout.
-- Capacity is a shared, finite, arbitrated resource across concurrent projects.
-- Parallelism is bounded by the task graph and the capacity budget, never by headcount.
-
----
-
-# 34. Definition of Success
-
-Today: 8 engineers, 8 isolated Claude Code sessions, no coordination.
-
-Given a request such as:
-
-> "Implement JWT authentication with refresh tokens and integration tests."
-
-agreed on collaboratively by the team and an LLM in one shared session, Loom should:
-
-1. Capture the team + LLM's Objective Document (Human Touchpoint #1).
-2. Decompose the objective into a task DAG via the Planner.
-3. Create isolated Git worktrees for runnable tasks.
-4. Launch multiple coding agents in parallel, across as many tasks as capacity allows.
-5. Track execution through the Erlang control plane.
-6. Validate and review each result automatically, looping back on failure up to the Retry Policy.
-7. Merge accepted branches automatically (Trusted) or behind one approval action (Supervised), in dependency order.
-8. Notify the requesting team once, with a complete execution history and summary, when the project reaches Completed — or immediately, if something required human judgment (Escalation, Human Touchpoint #2).
-
-No engineer should need to run or babysit their own coding session for this objective.
-
-The team should perceive Loom as a coordinated **AI engineering organization** they hand objectives to — not eight individual assistants they each have to drive themselves.
+# Loom — Product requirements
+
+**Version:** 0.4
+**Updated:** 2026-09-08
+**Status:** Accepted architectural direction; implementation pending
+
+This document defines the target product. The [architecture guide](../architecture.md) describes the
+code that exists today. The [implementation plan](implementation-plan.md) sequences the migration.
+The [previous PRD](archive/prd-v0.3.md) is historical.
+
+## 1. Product and responsibility boundary
+
+Loom is an Erlang/OTP control plane that turns externally supplied agent plans into reliable,
+observable execution. Its first use case is collaborative software engineering.
+
+Loom accepts plans; it does not reason about objectives or generate task decompositions.
+
+| Component | Responsibility |
+| --- | --- |
+| Tito — AI Marshal | Understand objectives, inspect context, produce plans, observe results, propose revisions, explain decisions |
+| Loom | Validate plans, own Jobs and task state, resolve dependencies, admit executions, enforce policy/budgets, expose results |
+| Propeller | Place workloads on compatible Proplets, allocate infrastructure resources, track workload lifecycle |
+| Proplet | Launch, monitor and stop workloads through runtime adapters; manage physical execution environments |
+| FluxMQ | Transport commands, observations, results and events; not the workflow database |
+| Atom | Supply identities and authorization used by the platform and its broker/API boundaries |
+
+Tito will be a separate Rust service in its own `tito` repository, with its own reasoning/tool harness.
+Its implementation is outside this repository and is not a prerequisite for Loom completion. A model library such as Rig may support that harness;
+Loom must not depend on its implementation, language, model or reasoning framework.
+
+```text
+Human / Tito / another planner
+          | versioned JSON over HTTP
+          v
+        Loom <----> PostgreSQL
+          |              authoritative Job state
+          +----> Propeller ----> Proplets ----> workload / coding harness
+          |                          |
+          +<--------- FluxMQ <-------+  observations, logs, results
+          |
+          +----> JSON snapshots and replayable events ----> Tito / operator UI
+
+Atom supplies identities and authorization to the relevant API and messaging boundaries.
+```
+
+These services do not have to join an Erlang cluster. Browsers and external planners use public APIs.
+Loom alone owns agent-task eligibility and semantic retry decisions. Propeller owns workload placement;
+its existing workflow/DAG features must not independently execute the same Loom graph.
+
+## 2. Goals and non-goals
+
+The first release of this architecture must:
+
+- Accept a complete JSON task graph from a remote client without invoking a model.
+- Execute independent tasks concurrently through Propeller, under explicit limits.
+- Treat coding, testing, review and integration as task roles using common harness contracts.
+- Preserve task identity across execution attempts and durable recovery.
+- Expose bounded logs, immutable/versioned artifacts, structured outcomes and attention requests.
+- Apply authorized plan revisions safely while other work may be running.
+- Support cancellation, bounded retries, budget admission and human approval gates.
+- Operate before Tito exists, using checked-in JSON fixtures and a deterministic test client.
+
+Loom does not implement the Tito harness, a general compute scheduler, sandbox technology, message
+broker or model-hosting service. Persistent organizational agents, learned model routing, multi-region
+HA and arbitrary hierarchical agent organizations are later work. The model should allow future
+non-coding tasks without making a general autonomous organization simulator an MVP requirement.
+
+## 3. Domain model
+
+| Resource | Meaning and ownership |
+| --- | --- |
+| Goal | User intent interpreted externally; Loom records the submitted objective and constraints |
+| Plan | A proposed versioned task graph; not execution state |
+| Job | Loom's durable accepted plan, graph revisions, task state, policy, budget and event history |
+| Task | Logical work with stable planner-supplied ID, instructions, prerequisites and expected outputs |
+| Execution | One attempt of a Task, with a unique Loom ID and an immutable task-specification snapshot |
+| Agent definition | Role/capability requirements and configuration for a logical worker |
+| Agent instance | The concrete identity/configuration assigned to an execution; ephemeral in the first release |
+| Workload | Propeller's infrastructure resource, correlated with a Loom execution |
+| Artifact | Immutable or versioned output with producer execution and content/location metadata |
+| Approval | Authorized decision bound to a specific action, revision, artifacts and policy scope |
+
+A repository/project is reusable context; a Job is one accepted plan/run against that context. Existing
+`#project{}` records currently represent runs. Migration must explicitly map those to Jobs; renaming
+records does not implement the new semantics.
+
+The planner supplies logical task IDs. Loom assigns Job, Execution, Agent Instance and event IDs.
+Physical nodes, PIDs, workload IDs, current statuses and retry counters are not planner input.
+
+## 4. JSON plan contract
+
+JSON is the sole initial plan interchange format. The [versioned contracts](../../contracts/README.md)
+and valid/invalid fixtures now define the expanded wire format and executable semantic checks. The live
+endpoint still accepts only the initial admission profile. The abbreviated illustration below omits
+required identity, execution and completion fields; use the [complete fixture](../../test/fixtures/contracts/plan-valid.json)
+for the full contract. Publishing contracts does not implement durable acceptance or execution.
+
+```json
+{
+  "schema_version": 1,
+  "plan_id": "add-task-cancellation",
+  "revision": 1,
+  "objective": "Allow operators to cancel running tasks.",
+  "constraints": ["Preserve existing successful execution behavior."],
+  "context": {"repository_ref": "repo-1", "base_commit": "commit-ref"},
+  "tasks": [
+    {
+      "id": "implement",
+      "role": "coder",
+      "title": "Implement cancellation",
+      "description": "Terminate the agent and release its resources exactly once.",
+      "dependencies": [],
+      "acceptance_criteria": ["Cancellation stops the execution and releases capacity."],
+      "outputs": [{"name": "change", "type": "git-commit"}]
+    },
+    {
+      "id": "review",
+      "role": "reviewer",
+      "title": "Review cancellation behavior",
+      "description": "Inspect the change and report a structured review verdict.",
+      "dependencies": ["implement"],
+      "inputs": [{"task_id": "implement", "output": "change"}],
+      "acceptance_criteria": ["Report findings and an accept, reject or revision_required verdict."],
+      "result_schema": "review-result.v1",
+      "outputs": [{"name": "review", "type": "review-result"}]
+    }
+  ]
+}
+```
+
+Task contracts also support policy-controlled harness/model preferences, required capabilities,
+execution requirements, priority, limits and retry policy. Use explicit numeric units for durations,
+tokens and money (currency plus integer minor units); avoid ambiguous strings such as `5EUR` or `60m`.
+Credentials are scoped references, never embedded secrets in plans or prompts.
+
+Loom validates schema/version, duplicate IDs/JSON keys, references, acyclicity, task count, required
+outputs, capability feasibility and policy before accepting a plan. Unknown executable capabilities
+must produce a useful rejection or explicit waiting reason, not silently weakened isolation.
+Acceptance creates a Job and graph revision atomically. Idempotent resubmission returns the same Job;
+reusing an idempotency key with different content is a conflict.
+
+## 5. Plan revisions and planner recovery
+
+An initial Plan creates a Job. A PlanDelta proposes an atomic batch of graph/specification mutations.
+Every delta carries a schema version, Job ID, expected current graph revision, idempotency key and
+reason. Loom validates the complete resulting graph and policy, then commits all mutations or none.
+Concurrent stale revisions return a conflict and current revision for the planner to reconsider.
+
+- Pending tasks may be changed or removed only if references and graph validity remain satisfied.
+- Starting/running executions retain the exact specification and input artifacts they started with.
+  A revision must explicitly cancel/supersede work or add replacement tasks; it cannot rewrite it silently.
+- Completed executions and artifacts remain historical facts. Replacement work identifies what it
+  supersedes, and the delta explicitly invalidates or replaces affected downstream work.
+- New dependencies cannot retroactively justify results produced from different inputs.
+- Terminal Jobs do not reopen implicitly. Recovery within an active Job and creation of a new Job
+  are explicit operations with distinct semantics.
+
+Fine-grained editing tools may stage proposals, but graph-changing actions share this atomic delta path.
+Tito cannot bypass policy by calling a lower-level task endpoint.
+
+Tito may restart without stopping accepted work. Loom retains accepted plans, artifact references,
+user constraints, supplied decision summaries and replayable events. Tito's own persistence or exported
+session checkpoints retain any additional context required to resume reasoning. Execution authority
+remains with Loom; planner clients checkpoint their event cursor and re-read Job state after gaps.
+
+## 6. Lifecycle and dependency semantics
+
+Target Job states: `created`, `running`, `waiting_attention`, `paused`, `completed`, `failed`, `cancelled`.
+A recoverable semantic failure puts affected work in attention; it must not immediately make the Job
+terminal while a planner or operator can still apply an authorized recovery. Independent work may
+continue if policy permits. A paused Job stops new admission; pausing does not imply freezing arbitrary
+OS processes. Cancel requests stop admission and initiate cancellation of active executions.
+
+Target Task lifecycle:
+
+```text
+created -> blocked -> ready -> starting -> running -> completed
+                       |          |           |
+                       +----------+-----------+--> waiting_approval
+                                  |           |
+                                  +-----------+--> failed / cancelled
+```
+
+`waiting_approval` may be an admission gate or a requested action gate; the implementation must record
+which continuation it authorizes. Execution suspension/resumption is capability-dependent. A harness
+without safe suspension must gate the action before launch or use a separate gated task.
+Retries create new Executions after policy authorization; history is retained. Cancellation is requested
+first and confirmed only after the substrate reports termination or reconciliation establishes it.
+Unknown workload status remains uncertain and consumes its reservation until reconciled.
+
+Execution success means the harness finished and its result/artifact contract was satisfied; it is not
+proof that the whole Job objective is correct. A completed review can report `revision_required`, and
+a completed test task can report failed tests. These semantic outcomes gate dependent tasks or create
+attention for replanning; they are distinct from a harness crash.
+
+Dependencies require both an eligible predecessor outcome and resolvable declared artifacts. The default
+requires successful prerequisites. Contract v1 must define typed predicates for review acceptance and
+test success; arbitrary planner-supplied code is not evaluated as a dependency condition. Unmatched
+conditions have explicit blocked/skipped outcomes so Jobs cannot hang or complete accidentally.
+
+A Job completes only when all required active tasks, final acceptance conditions and publication gates
+are satisfied. Auxiliary/optional tasks and superseded tasks have explicit completion accounting.
+Failure propagation, bounded retry and operator/planner recovery must be visible in snapshots/events.
+
+## 7. Worker roles, harnesses and result contracts
+
+A reviewer is a worker. Role, harness, runtime and result schema are separate dimensions:
+
+| Dimension | Examples |
+| --- | --- |
+| Role | coder, reviewer, tester, integrator, writer, analyst |
+| Harness adapter | OpenCode, Claude Code, custom agent |
+| Runtime requirement | native process, OCI, Wasm; supported by an advertised Proplet capability |
+| Result contract | code artifacts, review verdict, test report, integrated commit |
+
+Harness adapters prepare invocation and normalize output. They must not be duplicated for each role.
+Role configuration supplies instructions, permissions, context and output schema. A role labelled
+`reviewer` does not itself enforce read-only access; substrate/tool authorization must enforce it.
+
+The common contract covers start, observe, cancel/terminate and result. Interactive input, pause/resume
+and context injection are optional advertised capabilities, not universal requirements. Deterministic
+build/test commands may use a command harness without an LLM. Result validation and policy stay in Loom.
+
+Raw stdout is a log, not an authoritative completion message. Structured results identify schema,
+Execution, task specification revision, outcome, artifacts, usage and error classification. A zero exit
+status alone cannot approve code or authorize publication.
+
+## 8. Workspaces, context, artifacts and integration
+
+Each coding Execution gets an isolated writable workspace based on immutable repository/artifact inputs.
+Loom owns logical workspace relationships and access policy; Proplets/runtime adapters implement checkout,
+mounting, cleanup and filesystem isolation. A local path or Git worktree alone is not a sandbox.
+Context is role-specific and referenced by identity/version; do not copy the full Job history into every
+prompt. Keep execution, Job and project memory scopes explicit; long-lived agent memory is deferred.
+
+Parallel coding tasks normally converge through an explicit integration task:
+
+```text
+coder-a --commit-a--+
+                   +--> integrate --commit-c--> test --> review --> publish
+coder-b --commit-b--+
+```
+
+Dependencies consume pinned artifacts. A coder's output need not already be merged into the target
+branch before the integrator can start. The integrator resolves semantic conflicts and produces a new
+artifact. Testing and review are explicit tasks. Loom enforces final approval and publication policy,
+including the expected target-branch head, so a plan cannot bypass a required gate.
+
+This replaces the mandatory per-task `validation -> review -> merge` pipeline. Existing Git utilities
+and result validators may be reused by harnesses and policy enforcement; coordinators must not run a
+second implicit workflow alongside the explicit graph.
+
+Artifact metadata includes tenant, Job, Task, Execution, content identity/version, type, producer and
+scoped retrieval location. Credentials expire with their authorized use. Task outputs are published only
+once accepted for the current execution; late results from superseded attempts remain audit evidence.
+
+## 9. Propeller and Proplet execution contract
+
+Propeller is the primary production execution backend. Loom submits one workload per execution attempt
+for the initial implementation and keeps a durable mapping from Execution ID to Propeller workload ID.
+Loom's worker process monitors an execution; it is not itself the coding agent or a Proplet.
+
+Extend Propeller/Proplets to support arbitrary workload types through explicit runtime adapters while
+preserving existing Wasm behavior. Replace the Wasm-only launch assumptions with a discriminated
+workload specification. Implement one coding-harness-capable runtime first; choose native-process or OCI
+based on a concrete workspace/isolation/cancellation demonstration. Broader sandbox support is deferred.
+
+Required workload contract:
+
+- Executable/image/module identity and version, arguments, scoped environment/credential references.
+- Working directory, immutable inputs, workspace/mount requirements and output locations.
+- Runtime capabilities, resource limits, network/filesystem policy and placement requirements.
+- Idempotent create/start correlation, query/list by execution identity, stop and terminal status.
+- Incremental log delivery with stream identity/sequence, bounded buffering and artifact upload.
+- Exit status and normalized result metadata, plus reconciliation after reconnect or service restart.
+- Cancellation of the workload's process tree and cleanup of reservations/workspaces.
+
+Proplets advertise capabilities; Propeller places only on compatible nodes. Proplets do not interpret
+agent roles. A generic launcher must enforce its advertised limits; unsupported limits are reported.
+Propeller may recover internal transport operations, but it must not independently retry semantic agent
+work and create untracked attempts. A placement retry must not become duplicate execution.
+
+The current local runtime may remain a development/test backend. It is not the acceptance substitute
+for Propeller execution. Production behavior must not silently fall back to local execution.
+
+## 10. Messaging, logs and events
+
+FluxMQ transports workload observations and agent communication. Loom commits authoritative lifecycle
+transitions after validating identity, execution attempt and current state. Agent messages are claims;
+only Loom publishes accepted Job/task lifecycle events.
+
+Use a versioned JSON envelope containing event/message ID, tenant, Job, Task, Execution, Agent Instance,
+source, timestamp, correlation/causation IDs and payload. Committed Job events additionally carry a
+monotonic per-Job sequence and graph revision. Provide cursor-based replay and a snapshot plus cursor
+recovery path. Broker delivery order across topics is not a state-ordering guarantee.
+
+Use at-least-once handling with deduplication for commands/results/lifecycle events; do not promise
+end-to-end exactly-once execution. Do not retain actionable commands as current state. Separate logs
+from lifecycle events and allow lossy telemetry only when explicitly acceptable. Persist lifecycle
+changes and event-outbox entries together; publish/retry from the outbox. Record inbound identities
+before applying effects so duplicates cannot complete a task or charge its budget twice.
+
+Namespace and ACLs must be tenant/Job/Execution scoped. Define the physical topic mapping against Atom's
+configured FluxMQ authorization scheme during integration; a logical `loom/{tenant}/...` namespace is
+not assumed to work with Propeller's existing `m/{tenant}/c/{resource}/...` mapping without provisioning.
+Agents receive narrow publish/subscribe rights, never unrestricted lifecycle authority.
+
+Store bounded log tails in API snapshots and full logs in a bounded/rotated durable log or artifact
+store. Distinguish stdout/stderr where the harness permits; identify merged streams explicitly. Tito
+receives semantic events and log/artifact references, fetching details when needed rather than consuming
+every stdout chunk as planning context. Direct agent-to-agent messaging is policy-controlled later work;
+commands/results and operator/planner event delivery are the initial required paths.
+
+## 11. Durability, retries, budgets and authority
+
+PostgreSQL-backed storage and recovery are required for this architecture's acceptance. ETS remains a
+test/development implementation, not a durable production store. Persist Jobs, plan revisions, task and
+execution histories, workload correlations, artifacts, approvals, reservations and audit events.
+
+After Loom restarts, rebuild active coordination and reconcile Propeller workloads before resubmission.
+An ambiguous create response is resolved using the same execution/idempotency identity; never blindly
+launch another workload. Fence stale attempts and competing controllers with durable ownership/version
+checks. Preserve uncertainty during network partitions. A broker outage must not destroy Job state.
+
+Classify infrastructure, harness, model, tool, timeout, invalid-result, policy, budget, dependency,
+context and artifact failures. Automatic retries are bounded and limited to policy-approved classes.
+Semantic changes to the plan belong to Tito or an authorized operator. Task specifications do not mutate
+as a side effect of an infrastructure retry.
+
+Loom controls concurrency and budget admission; Propeller controls physical allocation. Reserve budget
+and capacity before submission and settle/release them idempotently when execution is reconciled.
+Distinguish hard limits enforced by a substrate/provider from estimated cost admission. Missing token or
+cost telemetry is `unknown`, not zero. Tito may request a budget increase, but cannot grant itself one.
+
+All API actions have authenticated identities and authorized scopes. Atom supplies platform identities;
+Loom checks domain permissions and approvals. Approval is bound to concrete action/artifact/revision
+and expires or is invalidated when those change. Persist who requested and authorized it.
+
+## 12. API and operator interface
+
+The external boundary is HTTP/JSON plus SSE or WebSocket events. Initial operations include submit plan,
+get/list Jobs, inspect graph/task/execution/artifacts/logs, replay events, apply PlanDelta, request retry,
+cancel/pause/resume a Job, cancel a task, and approve/reject gated actions. Standardize validation,
+conflict, authorization and unavailable-substrate error responses. Domain mutation semantics must match
+whether called by Tito, a CLI, a browser or a test client.
+
+Tito is developed subsequently. A fixture client must exercise the entire API first. Free-text objective
+submission and conversational planning belong to Tito; Loom's UI can accept JSON plans and observe Jobs
+without Tito. Direct operator controls must remain usable when Tito is unavailable.
+
+Retain CLI/TUI as clients of the public control-plane boundary during migration. A browser operations UI
+should expose Job graph/status, active executions, placement, log tails, artifacts, budgets and attention.
+Cowboy with server-side templates and HTMX and Arizona were prototyped separately; selecting the browser
+framework is a later implementation decision, not a prerequisite for the Propeller integration. UI code
+must not bypass API/policy or introduce a second scheduler.
+
+## 13. Development deployment
+
+Docker Compose is the initial reproducible development/integration deployment. Reuse Propeller's existing
+`docker/compose.yaml` base stack (Atom, its PostgreSQL database, FluxMQ and supporting services) and
+`docker/compose.propeller.yaml` workload stack (Manager, Proplet, proxy). The latter expects the shared
+`propeller-base-net` network to exist. Pin compatible upstream revisions and image versions.
+
+Add Loom and a dedicated Loom PostgreSQL database/credentials with persistent volumes. Reuse upstream
+service configuration through a documented composition/override strategy rather than maintaining a
+second divergent Atom/FluxMQ stack. Account for relative config/certificate paths, health readiness,
+tenant/channel/identity provisioning and broker ACLs. Do not assume starting containers provisions usable
+application identities. Keep secrets out of committed examples.
+
+Compose deploys the services; it does not by itself give Proplets arbitrary-workload or per-task sandbox
+support. The extended Proplet runtime must be packaged into a compatible image with its required coding
+harness and tooling. Preserve data on normal shutdown; destructive reset is explicit. Tito is an optional
+later service and must not gate this stack's startup or integration tests.
+
+## 14. Acceptance and later scope
+
+Loom acceptance is independent of Tito. A checked-in JSON plan and a small deterministic command client
+stand in for any remote planner and must demonstrate:
+
+1. Start the Compose foundation and provision scoped access; register compatible Proplet capabilities.
+2. Submit a plan without invoking any planner/model inside Loom; return a durable Job ID.
+3. Run two independent coding tasks concurrently through Propeller in isolated workspaces.
+4. Integrate pinned outputs, run tests/review through common role-configured harnesses, and expose artifacts.
+5. Apply one authorized PlanDelta after a semantic failure; reject duplicate/stale/invalid deltas.
+6. Enforce configured concurrency, supported budget limits and final publication approval.
+7. Cancel a running execution and confirm termination/cleanup; reject stale completion messages.
+8. Restart Loom and interrupt broker connectivity; reconcile existing workloads without duplicate starts,
+   recover events/results, and complete the required graph with an auditable outcome.
+
+Use deterministic harness fixtures for control-plane failure tests and at least one real coding harness
+for end-to-end substrate acceptance. Do not label the integration complete based only on mocks.
+
+The test client also pauses/restarts and resumes from an event cursor while Loom continues accepted work.
+It uses public APIs only and supplies predetermined plans/revisions, never simulated successful Propeller
+results. This repository does not implement Tito, an LLM planning harness or a separate mock planner service.
+Full Loom functionality and actual Propeller integration are the immediate delivery objective.
+
+Tito development and its goal-to-plan acceptance belong to the external Tito repository.
+Later Loom platform scope includes additional sandbox
+runtimes (OCI if not first, Kata, Firecracker), persistent agents, richer project memory, model routing,
+controlled agent collaboration, hierarchical delegation distinct from dependency graphs, and wider
+multi-tenant governance. No layer acquires another layer's authority implicitly.

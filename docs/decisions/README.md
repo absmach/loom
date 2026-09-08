@@ -8,6 +8,8 @@ guides.
 
 - [ADR 0001: Keep the terminal UI as a separate umbrella application](0001-terminal-ui-application.md)
 
+- [ADR 0002: External planning and Propeller-backed execution](0002-external-planning-and-propeller-execution.md)
+
 ## Format
 
 New records should use the next four-digit number and contain:

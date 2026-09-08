@@ -29,17 +29,17 @@ LOOM_NODE=loom@host LOOM_COOKIE=loom_cookie _build/default/bin/loom projects
 
 The hostname part must use the short hostname because the supplied VM configuration uses `-sname`.
 
-## Submission reports `executable_not_found`
+## Submission is rejected
 
-The default planner runs `claude`. Install the configured planner command and make it visible in the
-release process's `PATH`, or select another module/command in `planner.adapter` and
-`planner.adapter_options`.
+Submit a JSON plan matching `contracts/plan-admission.v1.schema.json`. Markdown intake and the internal
+planner have been removed. Duplicate JSON keys, unknown fields, invalid graphs and unsupported schema
+versions are rejected. Reusing a requester/plan ID with changed content returns `plan_identity_conflict`.
 
-Loom does not install, authenticate, or configure external agent CLIs.
+Agent executables are needed when executing work, not when admitting a plan.
 
 ## Tasks remain `ready`
 
-`scheduler_enabled` defaults to `false`. Set it under `loom.planner.project_options`, rebuild/restart the
+`scheduler_enabled` defaults to `false`. Set it under `loom.admission.project_options`, rebuild/restart the
 release, and submit a new project.
 
 If scheduling is enabled, inspect capacity in the TUI. The task may be queued because all worker slots

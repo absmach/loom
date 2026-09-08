@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "tenant_id": "demo",
+  "job_id": "job-1",
+  "task_id": "review",
+  "execution_id": "execution-1",
+  "task_revision": 1,
+  "attempt": 1,
+  "fence_token": 1,
+  "status": "succeeded",
+  "result_schema": "review-result.v1",
+  "result": {
+    "verdict": "revision_required",
+    "summary": "Fix the race",
+    "findings": []
+  },
+  "artifacts": [
+    {
+      "schema_version": 1,
+      "artifact_id": "artifact-1",
+      "tenant_id": "demo",
+      "job_id": "job-1",
+      "task_id": "review",
+      "execution_id": "execution-1",
+      "task_revision": 1,
+      "name": "review",
+      "type": "review-result",
+      "content": {
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "size_bytes": 100,
+        "version": "1"
+      },
+      "location": {
+        "store_ref": "artifacts",
+        "object_key": "demo/job-1/execution-1/review.json"
+      }
+    }
+  ],
+  "usage": {
+    "duration_ms": 500
+  }
+}

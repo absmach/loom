@@ -25,8 +25,8 @@ main(Arguments) ->
 
 run(["submit", Path], Backend) ->
     case file:read_file(Path) of
-        {ok, Markdown} -> format_submit(Backend:submit(Markdown));
-        {error, Reason} -> {error, {objective_read_failed, Path, Reason}}
+        {ok, Json} -> format_submit(Backend:submit(Json));
+        {error, Reason} -> {error, {plan_read_failed, Path, Reason}}
     end;
 run(["status", ProjectId], Backend) ->
     format_status(Backend:status(to_binary(ProjectId)));
@@ -48,7 +48,7 @@ run(_Arguments, _Backend) ->
 
 usage() ->
     "Usage:\n"
-    "  loom submit <objective.md>\n"
+    "  loom submit <plan.json>\n"
     "  loom status <project-id>\n"
     "  loom approve <task-id>\n"
     "  loom projects\n"
@@ -108,7 +108,7 @@ format_task(Task) ->
         printable(get(Task, title, <<>>))
     ]).
 
-format_error({objective_read_failed, Path, Reason}) ->
+format_error({plan_read_failed, Path, Reason}) ->
     iolist_to_binary(io_lib:format("cannot read ~ts: ~ts", [Path, file:format_error(Reason)]));
 format_error({service_unavailable, Reason}) ->
     iolist_to_binary(io_lib:format("Loom service is unavailable (~p)", [Reason]));

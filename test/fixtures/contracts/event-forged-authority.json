@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "event_id": "event-1",
+  "tenant_id": "demo",
+  "job_id": "job-1",
+  "source": "harness",
+  "kind": "committed",
+  "type": "task.completed",
+  "occurred_at_ms": 1788825600000,
+  "correlation_id": "execution-1",
+  "sequence": 1,
+  "graph_revision": 1,
+  "payload": {
+    "task_id": "review"
+  }
+}

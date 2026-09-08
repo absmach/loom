@@ -1,0 +1,25 @@
+{
+  "id": "code",
+  "role": "coder",
+  "title": "code",
+  "description": "Perform code",
+  "acceptance_criteria": [
+    "Return a validated result"
+  ],
+  "dependencies": [],
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "change",
+      "type": "git-commit"
+    }
+  ],
+  "result_schema": "code-result.v1",
+  "execution": {
+    "runtime": "native",
+    "harness": "command",
+    "limits": {
+      "timeout_ms": 60000
+    }
+  }
+}

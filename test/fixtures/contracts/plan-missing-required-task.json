@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "plan_id": "feature",
+  "revision": 1,
+  "tenant_id": "demo",
+  "requested_by": "fixture-driver",
+  "objective": "Ship a reviewed change",
+  "constraints": [
+    "Publication requires deployment approval"
+  ],
+  "context": {
+    "project_id": "repo-project",
+    "repository_ref": "repo-1",
+    "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "tasks": [
+    {
+      "id": "code",
+      "role": "coder",
+      "title": "code",
+      "description": "Perform code",
+      "acceptance_criteria": [
+        "Return a validated result"
+      ],
+      "dependencies": [],
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "change",
+          "type": "git-commit"
+        }
+      ],
+      "result_schema": "code-result.v1",
+      "execution": {
+        "runtime": "native",
+        "harness": "command",
+        "limits": {
+          "timeout_ms": 60000
+        }
+      }
+    },
+    {
+      "id": "test",
+      "role": "tester",
+      "title": "test",
+      "description": "Perform test",
+      "acceptance_criteria": [
+        "Return a validated result"
+      ],
+      "dependencies": [
+        {
+          "task_id": "code"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "source",
+          "task_id": "code",
+          "output": "change"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "report",
+          "type": "test-report"
+        }
+      ],
+      "result_schema": "test-result.v1",
+      "execution": {
+        "runtime": "native",
+        "harness": "command",
+        "limits": {
+          "timeout_ms": 60000
+        }
+      }
+    },
+    {
+      "id": "review",
+      "role": "reviewer",
+      "title": "review",
+      "description": "Perform review",
+      "acceptance_criteria": [
+        "Return a validated result"
+      ],
+      "dependencies": [
+        {
+          "task_id": "test",
+          "when": "tests_passed"
+        },
+        {
+          "task_id": "code"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "source",
+          "task_id": "code",
+          "output": "change"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "review",
+          "type": "review-result"
+        }
+      ],
+      "result_schema": "review-result.v1",
+      "execution": {
+        "runtime": "native",
+        "harness": "command",
+        "limits": {
+          "timeout_ms": 60000
+        }
+      }
+    },
+    {
+      "id": "publish",
+      "role": "integrator",
+      "title": "publish",
+      "description": "Perform publish",
+      "acceptance_criteria": [
+        "Return a validated result"
+      ],
+      "dependencies": [
+        {
+          "task_id": "review",
+          "when": "review_accepted"
+        },
+        {
+          "task_id": "code"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "source",
+          "task_id": "code",
+          "output": "change"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "final",
+          "type": "git-commit"
+        }
+      ],
+      "result_schema": "integration-result.v1",
+      "execution": {
+        "runtime": "native",
+        "harness": "command",
+        "limits": {
+          "timeout_ms": 60000
+        }
+      }
+    }
+  ],
+  "completion": {
+    "required_tasks": [
+      "test",
+      "review",
+      "publish"
+    ]
+  }
+}

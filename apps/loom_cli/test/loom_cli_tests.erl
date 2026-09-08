@@ -4,9 +4,9 @@
 
 -export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3]).
 
-submit_reads_objective_and_formats_result_test() ->
+submit_reads_plan_and_formats_result_test() ->
     Path = temp_path(),
-    ok = file:write_file(Path, <<"# Objective\nShip it.\n">>),
+    ok = file:write_file(Path, <<"{\"objective\":\"Ship it\"}">>),
     try
         {ok, Output} = loom_cli:run(["submit", Path], ?MODULE),
         ?assertEqual(<<"Submitted project project-1 (2 tasks).">>, Output)
@@ -48,14 +48,14 @@ invalid_arguments_return_usage_test() ->
     {ok, Help} = loom_cli:run(["--help"], ?MODULE),
     ?assert(string:find(Help, "loom submit") =/= nomatch).
 
-missing_objective_returns_read_error_test() ->
+missing_plan_returns_read_error_test() ->
     ?assertMatch(
-        {error, {objective_read_failed, _, enoent}},
+        {error, {plan_read_failed, _, enoent}},
         loom_cli:run(["submit", "/tmp/loom-objective-that-does-not-exist.md"], ?MODULE)
     ).
 
-submit(Markdown) ->
-    ?assert(binary:match(Markdown, <<"Ship it">>) =/= nomatch),
+submit(Json) ->
+    ?assert(binary:match(Json, <<"Ship it">>) =/= nomatch),
     {ok, #{project_id => <<"project-1">>, task_count => 2}}.
 
 status(<<"project-1">>) ->

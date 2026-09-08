@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "plan_id": "smoke-test",
+  "revision": 1,
+  "objective": "Exercise external plan admission",
+  "requested_by": "test-driver",
+  "tasks": [
+    {
+      "id": "first",
+      "title": "First task",
+      "description": "Run first",
+      "dependencies": [],
+      "acceptance_criteria": [
+        "First completes"
+      ]
+    },
+    {
+      "id": "second",
+      "title": "Dependent task",
+      "description": "Run after first",
+      "dependencies": [
+        "first"
+      ],
+      "acceptance_criteria": [
+        "Second completes"
+      ]
+    }
+  ]
+}

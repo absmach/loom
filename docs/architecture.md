@@ -1,5 +1,10 @@
 # Architecture
 
+> This describes the current bootstrap implementation. The accepted
+> [target architecture](design/prd.md) moves planning to Tito and execution to Propeller/Proplets;
+> the [implementation plan](design/implementation-plan.md) tracks that migration. Those changes are not
+> implemented by updating these documents.
+
 Loom is a rebar3 umbrella composed of seven small OTP applications. The application boundaries separate
 domain control, persistence, process execution, external agents, command transport, and terminal
 presentation without turning them into separate services.
@@ -14,7 +19,7 @@ loom CLI / loom TUI
      loom_api
         |
         v
-     Planner -> per-project supervision tree
+     JSON admission -> per-project supervision tree
                     |
                     v
           Scheduler -> Worker adapter -> Runtime -> OS process
@@ -25,7 +30,7 @@ loom CLI / loom TUI
 ```
 
 The CLI and TUI are clients of `loom_api`. They do not query ETS or inspect private OTP process state.
-The API combines durable records with live coordinator status into presentation-neutral maps.
+The API combines stored records with live coordinator status into presentation-neutral maps.
 
 ## OTP applications
 
@@ -34,7 +39,7 @@ The API combines durable records with live coordinator status into presentation-
 | `loom_store` | Store facade, backend behaviour, ETS implementation, records | none |
 | `loom_core` | Tasks, projects, scheduling, capacity, Git, validation, review, merge, notifications | `loom_store` |
 | `loom_runtime` | Runtime facade and local OS-process backend | none |
-| `loom_adapters` | Planner, worker, review, and notification behaviours and implementations | `loom_runtime`, `loom_store` |
+| `loom_adapters` | Worker, review, and notification behaviours and implementations | `loom_runtime`, `loom_store` |
 | `loom` | Top-level application, supervision, and public API | store, core, runtime, adapters |
 | `loom_tui` | Terminal state/update/render loop and TUI backend contract | none |
 | `loom_cli` | Escript entrypoint and distributed Erlang RPC adapters | `loom_tui` |
@@ -59,7 +64,8 @@ loom_sup (one_for_one)
 │       ├── loom_scheduler
 │       ├── loom_review_coordinator
 │       └── loom_merge_coordinator
-└── loom_planner
+├── loom_plan_admission
+└── loom_http (optional loopback listener)
 ```
 
 Global services use `one_for_one`: one failing service can restart independently. Each project uses
@@ -68,6 +74,13 @@ Worker children are temporary; the scheduler monitors them, records unexpected e
 and transitions the associated task.
 
 ## Public API and transport
+
+The internal planner has been removed. `loom_plan` decodes the experimental JSON contract,
+`loom_graph` validates its DAG, and `loom_plan_admission` serializes acceptance and replay checks.
+An optional Cowboy listener exposes `POST /v1/jobs`, `GET /v1/jobs` and `GET /v1/jobs/:id` on loopback.
+These endpoints currently return legacy project/run IDs. They do not yet implement authenticated remote
+admission, durable job storage, plan revisions or Propeller execution.
+
 
 `loom_api` exposes submission, project/task queries, overview snapshots, approval, cancellation, and
 escalation resolution. The CLI's `loom_cli_rpc` invokes that module on the configured release node.
