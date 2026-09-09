@@ -9,7 +9,7 @@ top_level_api_and_supervision_flow_test() ->
     with_loom(fun(Sup) ->
         TopChildren = child_ids(Sup),
         ?assertEqual(
-            lists:sort([loom_capacity_manager, loom_notification_service, loom_planner, loom_project_sup_sup]),
+            lists:sort([loom_context, loom_capacity_manager, loom_notification_service, loom_planner, loom_project_sup_sup]),
             lists:sort(TopChildren)
         ),
 

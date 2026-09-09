@@ -20,7 +20,7 @@
     next_event_id/0
 ]).
 
--define(TABLES, [projects, tasks, reviews, notifications, executions, merges, cost_ledger]).
+-define(TABLES, [projects, tasks, reviews, notifications, executions, merges, cost_ledger, context_items]).
 -define(EVENTS_TABLE, events).
 
 init() ->

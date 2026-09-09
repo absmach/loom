@@ -2,6 +2,7 @@
 %%
 %%   Created -> WaitingDependencies -> Ready -> Running -> Validating -> Reviewing -> Completed
 %%   Running -> Failed | Cancelled
+%%   Running -> WaitingForContext (blocking request) -> Ready (resolved, bounded retry)
 %%   Reviewing -(revision_required)-> Ready (or, retry policy exhausted, EscalatedForHumanReview)
 %%   Validating -(failed)-> Ready (or, exhausted, EscalatedForHumanReview)
 %%   EscalatedForHumanReview -> Ready (retry) | Failed (abandon)
@@ -40,6 +41,7 @@
     review_result/2,
     review_result/3,
     resolve_escalation/2,
+    context_resolved/1,
     get_task/1
 ]).
 
@@ -49,6 +51,7 @@
     waiting_dependencies/3,
     ready/3,
     running/3,
+    waiting_for_context/3,
     validating/3,
     reviewing/3,
     escalated_for_human_review/3,
@@ -98,6 +101,7 @@ review_result(Pid, Verdict, Details) -> gen_statem:call(Pid, {review_result, Ver
 resolve_escalation(Pid, Resolution) -> gen_statem:call(Pid, {resolve, Resolution}).
 
 get_task(Pid) -> gen_statem:call(Pid, get_task).
+context_resolved(Pid) -> gen_statem:cast(Pid, context_resolved).
 
 %% ---------------------------------------------------------------------
 %% gen_statem callbacks
@@ -150,7 +154,8 @@ running(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, running)};
 running({call, From}, {complete_running, ExecResult}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{execution_history = Task#task.execution_history ++ [ExecResult]},
-    {next_state, validating, Data#tstate{task = Task1}, [{reply, From, ok}]};
+    Next = case loom_context:pending(Task#task.id) of [] -> validating; _ -> waiting_for_context end,
+    {next_state, Next, Data#tstate{task = Task1}, [{reply, From, ok}]};
 running({call, From}, {fail_running, Reason}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{execution_history = Task#task.execution_history ++ [{failed, Reason}]},
     {next_state, failed, Data#tstate{task = Task1}, [{reply, From, ok}]};
@@ -158,6 +163,21 @@ running({call, From}, cancel, Data) ->
     {next_state, cancelled, Data, [{reply, From, ok}]};
 running(EventType, EventContent, Data) ->
     common(EventType, EventContent, Data).
+
+waiting_for_context(enter, _Old, Data) ->
+    %% Recheck after entry to close the race with operator resolution.
+    self() ! context_resolved,
+    {keep_state, persist_and_log(Data, waiting_for_context)};
+waiting_for_context({call, From}, cancel, Data) ->
+    {next_state, cancelled, Data, [{reply, From, ok}]};
+waiting_for_context(Type, context_resolved, Data = #tstate{task = Task}) when Type =:= cast; Type =:= info ->
+    case loom_context:pending(Task#task.id) of
+        [] ->
+            {Next, Data1} = retry_or_escalate(Data),
+            {next_state, Next, Data1};
+        _ -> {keep_state, Data}
+    end;
+waiting_for_context(Type, Content, Data) -> common(Type, Content, Data).
 
 validating(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, validating)};

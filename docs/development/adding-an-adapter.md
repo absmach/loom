@@ -6,8 +6,8 @@ contracts. They belong in `apps/loom_adapters`; command execution itself should 
 
 For the current adapters' exact flags, option precedence, permission boundaries and result handling,
 see [Agent integrations](agent-integrations.md). For future agent-to-Loom tools, see the
-[MCP server design](../design/mcp-servers.md); adding a coding CLI adapter does not automatically add
-MCP discovery, a server, or scoped communication.
+[MCP server guide](../design/mcp-servers.md). OpenCode and Claude use `loom_worker_mcp` for opt-in
+connection injection; adding another coding adapter does not automatically add tested MCP support.
 
 ## Available behaviours
 

@@ -2,6 +2,7 @@
 
 -export([main/1, run/2, usage/0]).
 
+main(["mcp"]) -> loom_mcp_stdio:run();
 main(["tui"]) ->
     case loom_tui:run(loom_tui_rpc) of
         ok -> ok;
@@ -35,6 +36,11 @@ run(["approve", TaskId], Backend) ->
     format_approval(Backend:approve(to_binary(TaskId), ApprovedBy), to_binary(TaskId), ApprovedBy);
 run(["projects"], Backend) ->
     format_projects(Backend:projects());
+run(["requests", ProjectId], Backend) ->
+    format_json(Backend:context_requests(to_binary(ProjectId)));
+run(["answer", Id, Answer], Backend) ->
+    Actor = to_binary(os:getenv("LOOM_APPROVED_BY", os:getenv("USER", "unknown"))),
+    format_json(Backend:answer(to_binary(Id), to_binary(Answer), Actor));
 run(["tui"], Backend) ->
     loom_tui:snapshot(Backend);
 run(["help"], _Backend) ->
@@ -52,7 +58,13 @@ usage() ->
     "  loom status <project-id>\n"
     "  loom approve <task-id>\n"
     "  loom projects\n"
-    "  loom tui".
+    "  loom tui\n"
+    "  loom requests <project-id>\n"
+    "  loom answer <request-id> <answer>\n"
+    "  loom mcp  (stdio; execution scope supplied by worker launcher)".
+
+format_json({ok, Value}) -> {ok, iolist_to_binary(json:encode(Value))};
+format_json(Error) -> Error.
 
 format_submit({ok, Result}) ->
     ProjectId = get(Result, project_id, unknown),

@@ -25,7 +25,7 @@
 
 %% Task.status: created | waiting_dependencies | ready | running |
 %%              validating | reviewing | revision_required |
-%%              escalated_for_human_review | completed | failed | cancelled
+%%              waiting_for_context | escalated_for_human_review | completed | failed | cancelled
 %% Task.retry_policy: #{max_attempts => integer(), attempts => integer()}
 %% Task.worker_type: claude_code | codex | ...
 -record(task, {
@@ -137,6 +137,13 @@
     type,
     payload = #{},
     at
+}).
+
+%% Shared, revision-tagged agent findings and clarification requests.
+-record(context_item, {
+    id, project_id, task_id, execution_id, kind, data = #{},
+    status = recorded, blocking = false, answer = undefined,
+    resolved_by = undefined, at, event_id, idempotency_key
 }).
 
 -endif.

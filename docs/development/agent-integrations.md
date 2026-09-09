@@ -1,7 +1,7 @@
 # Coding agents, local models and live acceptance
 
-This guide describes the integration work introduced in commit `c2df6d4`, checked against the source
-on 2026-09-10. It explains the implementation and its limits. The
+This guide describes the coding integration introduced in commit `c2df6d4` and the first Phase 3 MCP
+worker slice, checked against the source on 2026-09-10. It explains the implementation and its limits. The
 [live acceptance report](live-acceptance-2026-09-09.md) contains measured results and local evidence;
 [Running Loom](../operators/running-loom.md) contains the complete release configuration.
 
@@ -17,12 +17,13 @@ on 2026-09-10. It explains the implementation and its limits. The
 | TUI | Unicode-safe rendering and truncation, including task titles | Covered by regression tests |
 | Acceptance tooling | Real objective, worker commit, validation, review, approval, merge and notification checks | One disposable toy task; no crash recovery or replanning proof |
 | Minimal Phi-4 | Opt-in resource-limited test profile with compact tools and a custom model template | Native tool invocation demonstrated; coding acceptance still fails |
-| MCP | Communication requirements and design documentation | No Loom MCP server or adapter-managed discovery implemented |
+| MCP | Four scoped stdio tools, OpenCode/Claude launch configuration, shared records and operator resolution | Native wire/OpenCode discovery and live Claude communication pass; planner integration remains |
 
 Adding several worker adapters does not automatically create a collaborative conversation between
-agents. Loom currently coordinates workers through task packages, repository branches and workflow
-state. [MCP servers and agent communication](../design/mcp-servers.md) describes the next communication
-layer, including the work still needed before an agent can query Loom during execution.
+agents. Loom coordinates workers through task packages, repository branches and workflow state. The
+opt-in [MCP connection](../design/mcp-servers.md) now lets a running OpenCode/Claude worker query shared
+records, publish findings and request clarification. It does not yet provide planner-side repository
+investigation or project-level replanning.
 
 ## Three separate agent roles
 
@@ -225,10 +226,11 @@ does not solve the production runtime's descendant-termination limitation.
 | Mistral Vibe | Pass, 93 seconds |
 | OpenCode + Phi-4 Mini | Response probe passes; coding fails despite a successful native `pwd` call |
 
-The recorded EUnit run passed 129 tests. Contract tests cover argument literals, model selection,
+The current EUnit run passed 136 tests (129 before the MCP slice). Contract tests cover argument literals, model selection,
 environment preservation, worktree/timeout propagation, error envelopes and Ollama response handling.
-Live tests add provider evidence; neither test category establishes MCP support, general coding quality,
-replanning or crash recovery.
+Live coding tests add provider evidence but do not establish general coding quality, replanning or
+crash recovery. MCP has its own [acceptance evidence](mcp-acceptance-2026-09-10.md), including scope and
+configuration tests and an actual producer/consumer clarification flow.
 
 ### Minimal local diagnostic
 

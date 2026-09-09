@@ -1,10 +1,15 @@
 -module(loom_cli_rpc).
 
 -behaviour(loom_cli_backend).
-
--export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3]).
-
 -define(DEFAULT_TIMEOUT, 30000).
+
+-export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3,
+         mcp_call/3, context_requests/1, answer/3]).
+
+mcp_call(Token, Name, Args) -> call(mcp_call, [Token, Name, Args], 10000).
+context_requests(ProjectId) -> call(context_requests, [ProjectId], ?DEFAULT_TIMEOUT).
+answer(Id, Answer, Actor) -> call(answer, [Id, Answer, Actor], ?DEFAULT_TIMEOUT).
+
 
 submit(Markdown) ->
     call(submit, [Markdown], infinity).

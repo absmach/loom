@@ -35,6 +35,8 @@ init([]) ->
     NotificationOptions = application:get_env(loom, notification, #{}),
     PlannerOptions = application:get_env(loom, planner, #{}),
     ChildSpecs = [
+        #{id => loom_context, start => {loom_context, start_link, []},
+          restart => permanent, shutdown => 5000, type => worker, modules => [loom_context]},
         #{
             id => loom_capacity_manager,
             start => {loom_capacity_manager, start_link, [CapacityOptions]},

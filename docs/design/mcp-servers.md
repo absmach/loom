@@ -1,274 +1,223 @@
 # MCP servers and agent communication
 
-**Status on 2026-09-10: design only. Loom does not implement or launch an MCP server.**
+**Status on 2026-09-10: the first local MCP communication slice is implemented.**
 
-The accepted product direction is to expose Loom context, findings, questions and blockers to coding
-agents through MCP. The [PRD](prd.md#agent-communication-through-mcp) establishes that direction;
-[Phase 3](implementation-plan.md#phase-3--close-the-loop-with-the-built-in-planner-not-done) tracks delivery.
-This document develops the design and its acceptance criteria. Proposed tool names, payloads and
-deployment arrangements below are not existing APIs or configuration keys.
+Loom now exposes four execution-scoped tools through `loom mcp`, a stdio bridge to the existing
+Erlang node. OpenCode discovery and a live Claude producer/consumer workflow have passed. Repository
+investigation for planning, planner-side tool sessions and project-level replanning remain unfinished.
+This is the first milestone within [Phase 3](implementation-plan.md#phase-3--close-the-loop-with-the-built-in-planner-not-done),
+not completion of that phase.
 
-## What exists today
-
-| Component | Current behavior | Is it a Loom MCP server? |
-| --- | --- | --- |
-| `loom_api` | Erlang functions for submission, queries and operator actions | No |
-| CLI/TUI transport | Distributed Erlang RPC to the release node | No |
-| Coding adapters | Launch an external coding CLI with a task prompt and runtime settings | No |
-| Claude planner/reviewer | One structured generation with tools disabled by default | No |
-| Ollama integration | HTTP model generation, without an agent tool loop | No |
-| Live snapshot observer | Test-only Erlang process that writes JSON snapshots | No |
-| Findings/questions/blockers interface | Requirements in the PRD | Not implemented |
-
-There is no `loom mcp` command, MCP endpoint, registered Loom tool catalog, release listener or
-configuration block to enable. `rebar.config` contains no MCP dependency. The existing store has no
-dedicated shared-finding or clarification-request API. Review findings in a review result are not yet
-a shared knowledge interface for other agents.
-
-An external coding CLI may support MCP independently or inherit the operator's own configuration.
-Loom does not currently discover, provision, scope or verify those connections. The Claude live fixture
-uses `--strict-mcp-config` with no supplied server configuration and limits tools to native
-Read/Edit/Write/Bash. Its successful run is not MCP evidence. The Phi-4 Bash call was also a native
-OpenCode tool invocation, not an MCP call.
-
-## What an MCP server means here
-
-MCP connects an agent application (the **host**) through an MCP **client** to a **server** that exposes
-context and operations. For this design, OpenCode or another coding CLI is the host; the planned Loom
-interface is the server. The model proposes tool calls, and the host handles protocol exchange and
-tool execution. One host can connect to several servers. See the official
-[MCP architecture](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture).
-
-Three roles must stay distinguishable:
-
-| Role | Example | Ownership in the proposed system |
-| --- | --- | --- |
-| Loom communication server | Task context, findings, questions, blockers | Loom owns the records, authorization and routing |
-| External integration server | Repository hosting, issue tracker or documentation service | The external service owns its data and credentials; use is separately configured |
-| Model inference service | Ollama or a cloud generation API | Produces model responses; it is not the communication server |
-
-The accepted requirement concerns the first role. It does not require installing a collection of
-third-party servers, another LLM, or one independent control plane per worker. Workers should exchange
-information through Loom's records so the planner and operator can observe the same history.
-
-## Proposed placement in the standalone architecture
+## Implemented architecture
 
 ```mermaid
 flowchart LR
-    Operator[Operator CLI / TUI] -->|Existing Erlang RPC| API[loom_api]
-    Worker[Coding CLI host] --> Client[MCP client in host]
-    Client -. Proposed MCP transport .-> Boundary[Loom MCP boundary]
-    Boundary -. Scoped operations .-> Core[Loom context and request services]
-    Core -. Records and events .-> Store[loom_store]
-    Core -. Findings and outcomes .-> Planner[Built-in Erlang planner]
-    API --> Coordinators[Existing workflow coordinators]
-    Core -. Questions and blockers .-> Coordinators
+    Host[OpenCode or Claude coding CLI] -->|MCP stdio| Bridge[loom mcp bridge]
+    Bridge -->|Existing Erlang RPC| API[loom_api]
+    API --> Context[Supervised loom_context service]
+    Context --> Store[loom_store context_items and events]
+    Operator[loom requests / loom answer] --> API
+    Task[Task state machine] -->|Check pending blocking requests| Store
+    API -->|Resolution notification| Task
 ```
 
-Dashed edges are future work. The MCP boundary should translate protocol requests into Loom-owned
-operations. Scheduling, graph repair, retries, approval and merge remain responsibilities of the
-existing control plane. Calling a tool must not let a worker directly rewrite ETS or approve its own
-merge. New domain operations and storage contracts are needed; the current `loom_api` alone does not
-provide the four communication operations.
+`loom_context` is a new child of the top-level supervisor. It serializes scoped tool calls, mutations
+and resolutions. Records use the store facade; the current ETS backend still loses them on VM restart.
+A bridge holds protocol lifecycle state, while project state remains in Loom. There is no separate
+model, HTTP listener, service deployment, or external MCP dependency.
 
-### Transport and packaging choices
+A coding CLI is the MCP **host**, its client discovers and invokes tools, and `loom mcp` serves the
+protocol. Ollama remains a model inference endpoint, not this communication service. Existing CLI/TUI
+RPC also remains separate from MCP. See the official
+[MCP architecture](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture).
 
-MCP defines stdio and Streamable HTTP transports. A stdio server reads requests on stdin and writes
-protocol responses on stdout; diagnostics belong on stderr. Streamable HTTP uses an HTTP endpoint.
-These are protocol choices, not evidence that Loom already supports either one.
-Sources: [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio),
-[Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+### Protocol and transport
 
-| Candidate | How it could work in Loom | Work and tradeoffs |
-| --- | --- | --- |
-| Local stdio bridge per agent host | The coding CLI launches a small bridge that forwards scoped operations to the running Loom node | Fits subprocess discovery; requires bridge lifecycle, scope binding and a protocol-clean stdout |
-| Loopback Streamable HTTP | The release supervises a listener serving several hosts | Shared endpoint; requires listener lifecycle, per-request authorization, transport validation and cleanup |
+The bridge implements **MCP 2025-11-25 over stdio**, the revision exercised by the installed clients.
+It supports `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`. It advertises
+only tools; resources, prompts, subscriptions, sampling and HTTP transport are not implemented.
+It returns both text and structured tool results. Protocol/envelope errors use JSON-RPC errors;
+domain failures return tool results with `isError: true`.
 
-**Neither candidate is selected yet.** A local stdio bridge is a reasonable first experiment, provided
-the selected CLIs support it. A separate bridge process would still be part of the standalone Loom
-deployment; it should not own a second copy of project state.
+Requests are newline-delimited UTF-8 JSON with a 65,536-byte line limit. Oversized input receives an
+error and closes the bridge. Standard output contains protocol messages; diagnostics go to stderr.
+The bridge exits on stdin EOF. Individual RPC calls have a 10-second timeout; mutations use idempotency
+keys so a client can retry an uncertain result. Context calls are synchronous and short-lived; this is
+not an implementation of long-running MCP tasks or interactive request cancellation.
 
-The existing `loom_runtime_local` cannot be reused unchanged as an MCP stdio connection manager. It
-closes child stdin and combines stderr with stdout for one-shot commands. A long-running protocol
-connection needs bidirectional I/O and separate diagnostics. If the coding CLI owns the MCP client and
-bridge lifecycle, Loom can keep using its one-shot worker launcher, but must still inject connection
-configuration and verify shutdown behavior.
+This bridge does not reuse `loom_runtime_local` for its input stream. That runtime continues to give
+one-shot coding processes EOF on stdin and combine their diagnostic output. The coding client owns the
+bridge subprocess and its bidirectional connection. Protocol reference:
+[MCP 2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
+Newer protocol revisions require separate compatibility work; a pass for this revision is not a claim
+of support for 2026-07-28 discovery or HTTP semantics.
 
-### Protocol compatibility
+## Enable a worker connection
 
-The implementation must choose and document the MCP revisions supported by the tested coding CLIs.
-The published 2026-07-28 documentation describes discovery and request metadata differently from older
-initialization-based revisions. Do not mix their lifecycle envelopes or assume that a CLI supports the
-newest revision. Check actual discovery, tools and results against the selected version. The
-[current architecture reference](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture)
-and the [2025-11-25 protocol overview](https://modelcontextprotocol.io/specification/2025-11-25/basic)
-are versioned references; Loom currently claims compliance with neither.
+Build the escript and release, and configure the worker's project options:
 
-## Proposed initial tool catalog
+```erlang
+worker_adapter => loom_adapter_claude,
+worker_options => #{
+  timeout_ms => 300000,
+  mcp => #{command => "/absolute/path/to/loom/_build/default/bin/loom"}
+}
+```
 
-MCP tools have names, descriptions and JSON input schemas; clients discover and invoke them using
-`tools/list` and `tools/call`. Structured output schemas can describe results. The following names and
-fields are Loom design proposals, not names mandated by MCP. Source:
-[MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
+`loom_adapter_opencode` accepts the same `mcp` option. MCP is disabled by default. The command must be
+an absolute path to the built escript. The worker requires a scheduler-issued execution ID and a
+positive timeout no greater than one hour. Explicit `args` overrides are rejected in MCP mode because
+they can discard the task prompt. Other worker adapters currently reject MCP configuration; their
+ordinary coding modes continue to work.
 
-| Proposed tool | Required behavior | Example input fields | Example result fields |
+The launcher injects the server definition and a short prompt explaining shared context and blocking
+requests. OpenCode receives a `loom` local server in `OPENCODE_CONFIG_CONTENT`; existing content fields
+and other server entries are preserved. A conflicting `loom` entry in that content is rejected.
+Other configuration files retain OpenCode's normal precedence and are not rewritten. Claude receives
+`--mcp-config` and permission entries for the four Loom tools. Existing provider restrictions can still
+prevent access; tool startup alone is not proof of a successful call. Registration format reference:
+[OpenCode local MCP servers](https://opencode.ai/docs/mcp-servers/#local).
+
+There are no global settings edits or generated credential files. Credentials and the actual node/cookie
+are supplied in the process environment. `ERL_FLAGS` is preserved when present; otherwise the bridge
+uses two schedulers. Scope expires with the configured timeout, is revoked when the adapter finishes,
+and is removed if its owning worker process dies. A context-service restart invalidates all scopes.
+
+## Implemented tools and contracts
+
+Names below are actual server tool names. Hosts may display their own prefix, such as
+`mcp__loom__loom_read_context` in Claude. All input objects reject unknown fields. Text limits are
+conservatively enforced in UTF-8 bytes; the published schemas also describe string limits.
+Source revisions accept 40- or 64-character hexadecimal Git object IDs. The revision is recorded as
+agent-supplied evidence, not independently verified against Git by the communication service.
+
+| Tool | Required arguments | Optional arguments | Behavior |
 | --- | --- | --- | --- |
-| `loom_read_context` | Read relevant task/project context, predecessor results, findings and resolved requests within a bounded response | `topics`, `after_event_id`, `request_ids`, `limit` | `baseline_revision`, `items`, `next_cursor`, `truncated` |
-| `loom_publish_finding` | Record a discovery, its source and the revision to which it applies | `summary`, `details`, `source_revision`, `paths`, `idempotency_key` | `finding_id`, `event_id`, `recorded_revision` |
-| `loom_ask_question` | Create a clarification request routed to the planner or operator | `question`, `blocking`, `recipient`, `idempotency_key` | `request_id`, `status`, `event_id` |
-| `loom_report_blocker` | Record a reason the assigned task cannot proceed and arrange resolution | `summary`, `evidence`, `source_revision`, `idempotency_key` | `blocker_id`, `status`, `event_id` |
+| `loom_read_context` | None | `after_id` (nonnegative event ID), `limit` (1–20, default 10) | Assigned task metadata, baseline, up to 20 predecessor summaries, paginated project findings/requests |
+| `loom_publish_finding` | `summary` (512), `source_revision`, `idempotency_key` (128) | `details` (4096) | Append a revision-tagged finding; return the recorded item |
+| `loom_ask_question` | `question` (2048), `blocking` (boolean), `idempotency_key` (128) | None | Route a pending clarification to the operator |
+| `loom_report_blocker` | `summary` (512), `source_revision`, `idempotency_key` (128) | `evidence` (4096) | Record a pending request that always blocks task completion |
 
-Scope should come from the authorization bound to the execution, not from a model choosing a
-`project_id` in tool arguments. If identifiers are exposed as selectors, the server must check them
-against that scope. A planning run before project creation needs its own objective/planning identity;
-it must not gain unrestricted access merely because no task ID exists yet.
+Numbers in parentheses are maximum text lengths. Empty text is rejected. Context responses bound task
+title/description and predecessor counts, return `truncated` and `next_cursor`, and include item IDs,
+originating project/task/execution, kind, status, payload, answer, actor and event ID. Pass `next_cursor`
+as `after_id` for the next page. Resolving a request assigns a new event ID, so a later incremental read
+can observe the resolution. This is an event-ordered current view, not a historical snapshot query.
 
-Schema design should specify required fields, maximum sizes, allowed values, pagination, revision
-format and error results. Unknown fields and invalid input should fail before any record changes.
-The final limits remain an implementation choice; they must be enforced on the server, not only
-described to the model. A minimal tool list also matters for small models: the Phi-4 investigation
-showed that tool descriptions alone can consume a substantial part of the context budget.
+Each project can hold at most 1,000 context items. An identical mutation retry with the same key and
+execution returns the existing item; different content or a different operation with that key returns
+`idempotency_conflict`. A new execution has a new key namespace. Known errors include `unauthorized`,
+`expired_scope`, `stale_execution`, `invalid_arguments`, `unknown_tool`, `context_limit_reached`,
+`request_not_found` and `request_not_pending`.
 
-### Illustrative question and result
+Tool schemas are served by the domain boundary after scope validation. Workers cannot supply a project
+or task selector to change their authority. Reads share findings/requests within the assigned project;
+predecessor summaries are restricted to that task's dependencies. Context reads append an audit event
+with the execution and returned item IDs. Mutations and resolutions also append events. No credential
+is deliberately included in those events or tool results.
 
-These are **proposed tool arguments and application data**, not a complete JSON-RPC wire example and
-not executable configuration. The eventual MCP envelope must follow the chosen protocol revision.
+## Questions, blockers and resumption
+
+An agent can call `loom_ask_question` with these tool arguments (not a full JSON-RPC envelope):
 
 ```json
 {
-  "question": "Should the parser preserve unknown fields or reject them?",
+  "question": "Should the parser reject unknown fields?",
   "blocking": true,
-  "recipient": "planner",
-  "idempotency_key": "clarify-parser-policy-1"
+  "idempotency_key": "parser-policy-1"
 }
 ```
 
-```json
-{
-  "request_id": "question-42",
-  "status": "pending",
-  "event_id": "event-117"
-}
+The result is a context item with an `id`, `kind: "question"`, `status: "pending"` and `blocking: true`.
+Pending means the question was recorded. It is not an answer, permission to proceed, or merge approval.
+The existing notification service emits `context_requested` to the project's operator through its
+configured adapter. The default adapter logs locally; it does not send email or chat messages.
+
+Inspect and resolve requests from the operator CLI:
+
+```sh
+_build/default/bin/loom requests <project-id>
+_build/default/bin/loom answer <request-id> "Reject unknown fields."
 ```
 
-`pending` means Loom recorded the question. It does not mean a human answered, an approval was granted,
-or execution should continue through the uncertainty. Later context retrieval could return:
+Both commands return JSON. Actor identity follows the existing single-user convention:
+`LOOM_APPROVED_BY`, then `USER`. Resolution records the answer and actor, emits an event and notifies
+the affected task. Repeating the identical answer and actor is idempotent; changing an already resolved
+answer returns an error. A nonblocking question does not hold completion.
 
-```json
-{
-  "request_id": "question-42",
-  "status": "resolved",
-  "answer": "Reject unknown fields and include their names in the error.",
-  "resolved_by": "operator",
-  "event_id": "event-124"
-}
+If a worker exits successfully with unresolved blocking requests, the task enters the new
+`waiting_for_context` state instead of validation. Capacity is released when the execution finishes.
+The public task view exposes pending request IDs; the overview/TUI attention view identifies the wait.
+The operator can cancel the waiting task through the existing cancellation API/TUI.
+
+Once all blocking requests are resolved, Loom schedules a **new execution** on the task worktree. It
+preserves the previous execution history and consumes the existing retry policy; exhausting that
+policy escalates to the operator. It does not resume the old CLI conversation. If an answer arrives
+while the original execution is still running, the worker can retrieve it; a task with no pending
+blockers follows the normal validation/review path on completion.
+
+The guard prevents validation and merge from advancing past an unresolved blocker. It does not
+immediately suspend the OS process or stop all file operations when a question is recorded. The prompt
+instructs the worker to finish its turn; runtime timeout/cancellation remain responsible for runaway
+processes. Model adherence is not relied upon for the completion gate.
+
+## Trust, lifecycle and storage limits
+
+Execution capabilities use random 256-bit tokens. Only hashes are retained in the context service;
+each call checks expiry plus current execution, task and project status. Only running executions in
+running tasks and active projects can call tools. Tokens cannot select another project, approve merges,
+resolve questions or mutate the task graph through the MCP catalog.
+
+This is still a **trusted local, single-user deployment**. The bridge uses the existing distributed
+Erlang cookie, which grants node-level trust. Task capabilities narrow the exposed MCP operations;
+they are not a sandbox against a malicious same-user process that steals environment credentials or
+uses Erlang RPC directly. No HTTP authorization layer, multi-user identity system or untrusted network
+service is introduced.
+
+Records remain in ETS. A context-service restart loses scopes but retains records while the store lives;
+a VM/store restart loses history. Provider descendants may outlive a closed runtime port; capability
+revocation prevents further MCP calls, while reliable general descendant termination remains Phase 4
+work. Test runners perform additional scratch-workspace cleanup. Findings include claimed source
+revisions; automatic staleness evaluation across rebases is not implemented.
+
+## Acceptance and current evidence
+
+```sh
+rebar3 eunit
+rebar3 escriptize
+rebar3 release
+python3 scripts/run_mcp_acceptance.py
+python3 scripts/run_mcp_acceptance.py --live --timeout 300
 ```
 
-These are proposed Loom request states; they are not existing task-state atoms or an implementation
-of MCP's optional long-running task facilities. The first implementation can use short tool calls
-that return request identifiers and bounded context reads for later resolution.
+The default test creates a disposable Loom node, opens two actual escript stdio clients, discovers the
+catalog, publishes a finding/question, resolves it through the operator CLI and verifies retrieval by
+the second execution. It also runs real `opencode mcp list` without generation. The live test uses
+Claude workers: producer publication and question, enforced wait, an exact fixture answer, a new
+producer execution, then a dependent consumer reading the records and publishing an acknowledgement.
 
-### Tools, resources and prompts
+The live fixture has deterministic communication-evidence review and no coding/merge requirement.
+It does not claim autonomous planning, cloud review quality or a new objective-to-merge coding pass.
+The runner answers only its fixed test question after verifying that the task is waiting and capacity
+has been released. It never answers arbitrary agent questions automatically.
 
-Start by making the four operations usable from the tested agent hosts. Read-only project or task
-snapshots could additionally become MCP resources; reusable guidance could become MCP prompts.
-Those are optional extensions to this design, not prerequisites for the initial four tools. Resource
-identifiers, subscription support and prompt templates have not been chosen. The protocol distinguishes
-resources for context from executable tools; see [MCP resources](https://modelcontextprotocol.io/specification/2025-11-25/server/resources).
+Evidence is retained in private `/tmp/loom-mcp-*` directories: snapshots, blocked-state capture, worker
+logs, OpenCode discovery output, wire results and successful `result.json`. Temporary scope files in
+the wire fixture are removed during cleanup. See
+[the Phase 3 acceptance record](../development/mcp-acceptance-2026-09-10.md) for measured results.
 
-## Questions, blockers and agent-to-agent communication
+## Remaining Phase 3 work
 
-The planned lifecycle is:
+- Supply bounded repository code, tests and project instructions to initial planning; the new context
+  tool currently serves task metadata and shared records, not a repository search/read interface.
+- Add authorized objective/planning scopes before project creation and a bounded planner tool loop.
+  The current Claude planner disables tools; Ollama planning/review is still direct generation.
+- Demonstrate a live OpenCode model consuming and publishing through MCP. Discovery passes, and the
+  native protocol clients exercise tools, but the live model-based communication proof uses Claude.
+- Route requests to the planner where appropriate, rather than only to the operator.
+- Observe outcomes and propose bounded graph repairs without rewriting started/completed history.
+- Verify objective-level acceptance criteria before declaring the overall objective satisfied.
+- Add revision applicability rules, durable history and restart reconciliation as the workflow matures.
 
-1. An authorized worker records a finding, question or blocker through its Loom connection.
-2. Loom records the originating objective/project/task/execution, source revision and event identity.
-3. Loom routes the request to the responsible planner or operator and exposes it in the public view.
-4. Blocking requests affect scheduling/execution policy through a coordinator. A prompt saying
-   “stop” is not sufficient enforcement.
-5. The responsible actor records a resolution. Loom makes it retrievable and decides whether to
-   continue independent work, resume via a supported host mechanism, or start a subsequent execution.
-6. The next eligible worker/planner receives relevant resolved context, including revision applicability.
-
-Example: worker A discovers that an interface cannot support worker B's planned change. A publishes
-the relevant source paths and revision, then reports the dependency problem. Loom makes the evidence
-available to the planner and to B when permitted. The planner may propose repair work, but only Loom's
-graph validation and workflow policy can admit that change. The MCP response itself does not edit the DAG.
-
-MCP notifications do not guarantee that an LLM consumes an unsolicited update or resumes a stopped
-coding session. Host behavior must be tested. The initial requirement can be met by retrieving a
-resolution through context reads or including it in a subsequent session, as specified in the PRD.
-The current worker runtime has no generic interactive “resume” mechanism.
-
-## Scope, history and failure semantics
-
-The following are required properties of the future Loom boundary, not current access controls:
-
-- Bind every operation to a permitted execution or planning identity and role. Revalidate active scope
-  for requests arriving after cancellation, completion or restart; stale credentials must not remain valid.
-- Permit workers to publish their own evidence and read relevant shared context. Limit planner/reviewer
-  operations by role. Operator approval, arbitrary shell execution and direct graph mutation are outside
-  the proposed initial worker catalog.
-- Store source revisions and relevant paths with findings. Retain old records when the base changes and
-  mark their applicability; do not silently treat a stale discovery as current repository truth.
-- Make mutating retries idempotent within their authorized scope. Reject reuse of an idempotency key
-  with different content. Audit attempts and resolutions without creating duplicate questions.
-- Treat a timeout as uncertain delivery until a retry or lookup establishes the result. Return distinct
-  structured outcomes for invalid input, denied scope, unavailable Loom, stale execution and capacity limits.
-- Bound tool payloads, context responses, request lifetimes and retry counts. Report truncation and
-  pagination so missing context is visible rather than silently discarded.
-- Route mutations through domain services and `loom_store`. Existing ETS persistence does not survive
-  a VM restart; a first ETS-backed prototype must state that limitation and invalidate orphaned requests.
-
-For a bridge using Erlang RPC, the node cookie authenticates the bridge to the node; it does not identify
-or authorize a worker task. A trusted boundary must enforce the narrower task capability. For HTTP,
-the selected transport's authorization and origin requirements must be implemented before exposing
-the endpoint. Do not place credentials in generated prompts, tool results or evidence logs.
-
-Repository context and external tool responses are evidence supplied to an agent, not authority to
-change Loom's approvals or scope. A finding cannot approve a merge or cancel another project. This
-boundary preserves the existing separation between agent tool permissions and supervised integration.
-
-## Adapter configuration and discovery work
-
-No provider-specific MCP configuration example is runnable today. Each adapter integration must:
-
-1. Resolve the selected CLI version's supported protocol/transport and server registration format.
-2. Create per-execution connection configuration with the correct scope, role and lifetime.
-3. Preserve unrelated operator configuration and remove only the temporary entries/files it created.
-4. Expose the permitted Loom tools with concise descriptions and session instructions about when to use them.
-5. Verify actual discovery and one real invocation; process startup or authentication alone is insufficient.
-6. Record call outcomes, disconnection and cleanup without leaking credentials.
-
-OpenCode workers and planning sessions are the initial targets in the implementation plan. Claude's
-planner currently disables tools, so adding a server entry without changing its bounded planning
-contract would not supply usable repository investigation. Ollama's current planner/reviewer modules
-have no host-side tool loop at all. Other coding CLIs need their own discovery and authorization tests;
-a pass for one provider cannot establish support for the others.
-
-The existing `extra_args` and `runtime_options.env` hooks can carry launch configuration in a future
-implementation. Their existence does not mean Loom manages server lifetimes or validates scope today.
-No general server registry, installer or external-service connection manager is part of this change.
-
-## Delivery and acceptance checklist
-
-| Stage | Evidence required before calling it implemented |
-| --- | --- |
-| Domain contract | Validated context/finding/request APIs, scoped identities, idempotency, revision tracking and events |
-| Protocol boundary | Chosen revision and transport; compliant discovery, schemas, results and error behavior |
-| Lifecycle | Startup, cancellation, disconnect, expiry and cleanup without orphan servers or reusable stale scope |
-| OpenCode integration | Real worker discovers Loom tools and publishes a finding through MCP |
-| Context propagation | A dependent worker and/or planner retrieves that finding with the correct source revision |
-| Clarification | A question or blocker receives a visible, retrievable resolution; waiting never counts as approval |
-| Workflow enforcement | Blocked work cannot bypass validation, review, capacity or supervised merge rules |
-| Recovery boundary | Restart behavior is explicit; eventual durable implementation preserves requests and deduplicates retries |
-
-Deterministic tests should exercise malformed inputs, cross-project access, role restrictions, stale
-execution, duplicate mutations, unavailable server, pagination and oversized results. Transport tests
-must cover protocol framing and version compatibility. A separate live fixture should require an MCP
-finding and a resolved clarification, not merely file edits or a native Bash call. Keep the existing
-coding acceptance fixture so failures in coding and communication remain distinguishable.
-
-Outstanding decisions are transport/packaging, supported protocol revisions, domain storage shape,
-operator resolution commands/UI, payload limits, credential issuance and revocation, and a tested
-resume/restart strategy. Documentation of those choices is preparatory work; Phase 3 remains incomplete
-until the live communication and bounded replanning criteria pass.
+Optional future extensions include MCP resources/prompts, HTTP transport and other coding hosts.
+No external MCP server installer or registry is required for the implemented local communication flow.

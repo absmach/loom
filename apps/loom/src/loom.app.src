@@ -1,7 +1,7 @@
 {application, loom, [
     {description, "Loom control plane"},
     {vsn, "0.1.0"},
-    {registered, [loom_sup, loom_capacity_manager, loom_notification_service, loom_project_sup_sup, loom_planner]},
+    {registered, [loom_sup, loom_context, loom_capacity_manager, loom_notification_service, loom_project_sup_sup, loom_planner]},
     {mod, {loom_app, []}},
     {applications, [
         kernel,

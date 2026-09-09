@@ -1,7 +1,8 @@
 # CLI reference
 
-The client executable is created by `rebar3 escriptize` at `_build/default/bin/loom`. Every invocation is
-short-lived and talks to the running Loom node over distributed Erlang RPC.
+The client executable is created by `rebar3 escriptize` at `_build/default/bin/loom`. Operator commands
+talk to the running Loom node over distributed Erlang RPC. `loom mcp` remains connected for an agent's
+stdio session; the TUI remains connected while interactive.
 
 ## Commands
 
@@ -11,6 +12,9 @@ loom status <project-id>
 loom approve <task-id>
 loom projects
 loom tui
+loom requests <project-id>
+loom answer <request-id> <answer>
+loom mcp
 ```
 
 Use `_build/default/bin/loom --help` to print the same list.
@@ -72,11 +76,29 @@ the [TUI guide](tui.md).
 
 ## Connection environment
 
+### Clarification commands
+
+`loom requests <project-id>` returns the project's questions and blockers as JSON, including their
+status, originating execution and answer. `loom answer <request-id> "answer"` records an operator
+resolution. Actor identity follows `LOOM_APPROVED_BY`/`USER`. This is not merge approval: the task still
+passes validation, review and its integration gate. Resolved blocking requests can schedule a new
+worker execution under retry policy. See [MCP clarification lifecycle](../design/mcp-servers.md#questions-blockers-and-resumption).
+
+### MCP stdio command
+
+`loom mcp` is launched by an enabled worker's agent client. It requires `LOOM_MCP_TOKEN`, `LOOM_NODE`
+and the node cookie supplied by Loom's launcher. It reads MCP requests from stdin and emits only JSON
+protocol responses to stdout until EOF. Do not copy a previous execution's environment to create a new
+session; scopes expire and are revoked. See [MCP setup](../design/mcp-servers.md#enable-a-worker-connection).
+
+### Environment reference
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `LOOM_NODE` | `loom@<short-hostname>` | Target distributed Erlang node |
 | `LOOM_COOKIE` | `loom_cookie` | Distribution cookie used by the client |
 | `LOOM_APPROVED_BY` | `USER`, then `unknown` | Operator label for approvals and TUI actions |
+| `LOOM_MCP_TOKEN` | supplied by worker launcher | Short-lived scope for MCP calls; not used by ordinary operator commands |
 
 Example:
 

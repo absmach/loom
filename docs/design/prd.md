@@ -395,14 +395,13 @@ tracks these requirements and their acceptance checks. They remain part of the b
 
 ## Agent communication through MCP
 
-**Decision:** Use MCP as the agent-facing communication interface to Loom. **Status: not implemented.**
-Loom will provide the interface as part of its standalone local deployment. The transport and packaging
-details remain implementation choices.
+**Decision:** Use MCP as the agent-facing communication interface to Loom. **Status: first worker slice implemented.**
+The standalone deployment provides an MCP 2025-11-25 stdio bridge, four scoped tools, shared ETS records
+and operator question/blocker resolution. OpenCode discovery and live Claude communication passed.
+Planner-side context investigation and bounded replanning remain unfinished.
 
-The [MCP server design](mcp-servers.md) expands this requirement into proposed tool contracts,
-transport/packaging options, per-execution scope, finding provenance, clarification lifecycle and
-acceptance tests. It also records the absence of a current MCP server or launch configuration. Proposed
-interfaces in that document are not implemented product behavior.
+The [MCP server guide](mcp-servers.md) documents the implemented contracts, per-execution scope,
+finding provenance, clarification lifecycle and acceptance tests, and separates remaining work.
 
 Initial operations:
 
@@ -415,7 +414,8 @@ Initial operations:
 
 The agent adapter must configure the MCP connection and permitted tools at launch. Tool definitions
 provide names, descriptions and argument schemas; session instructions explain when agents should use
-them. Apply this to OpenCode workers and planning sessions that need shared context.
+them. This now exists for OpenCode and Claude workers; planning sessions that need shared context
+still require their own authorized scope and bounded tool loop.
 
 Loom associates requests with the authorized project, task and execution and validates their scope.
 It owns the shared records and routes findings, questions and blockers. Requests requiring later input

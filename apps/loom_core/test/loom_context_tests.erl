@@ -1,0 +1,105 @@
+-module(loom_context_tests).
+-include_lib("eunit/include/eunit.hrl").
+-include_lib("loom_store/include/loom_store.hrl").
+
+scope_and_shared_context_test() -> with_context(fun() ->
+    A = execution(<<"ctx-a">>, <<"ctx-project">>),
+    B = execution(<<"ctx-b">>, <<"ctx-project">>),
+    Other = execution(<<"ctx-other">>, <<"ctx-private">>),
+    {ok, TokenA} = loom_context:issue(A#execution.id, self(), 10000),
+    {ok, TokenB} = loom_context:issue(B#execution.id, self(), 10000),
+    {ok, TokenOther} = loom_context:issue(Other#execution.id, self(), 10000),
+    Args = finding(),
+    {ok, First = #{id := Id}} = loom_context:call(TokenA, <<"loom_publish_finding">>, Args),
+    ?assertEqual({ok, First}, loom_context:call(TokenA, <<"loom_publish_finding">>, Args)),
+    ?assertEqual({error, idempotency_conflict}, loom_context:call(TokenA, <<"loom_publish_finding">>, Args#{<<"summary">> => <<"different">>})),
+    {ok, #{items := [#{id := Id}]}} = loom_context:call(TokenB, <<"loom_read_context">>, #{}),
+    {ok, #{items := []}} = loom_context:call(TokenOther, <<"loom_read_context">>, #{}),
+    ?assertEqual({error, invalid_arguments}, loom_context:call(TokenOther, <<"loom_read_context">>, #{<<"project_id">> => <<"ctx-project">>})),
+    ?assertEqual({error, unknown_tool}, loom_context:call(TokenA, <<"approve">>, #{})),
+    ?assertEqual({error, unauthorized}, loom_context:call(<<"wrong">>, <<"tools/list">>, #{})),
+    ok = loom_context:revoke(TokenA),
+    ?assertEqual({error, unauthorized}, loom_context:call(TokenA, <<"tools/list">>, #{}))
+end).
+
+scope_lifecycle_test() -> with_context(fun() ->
+    E = execution(<<"ctx-life">>, <<"ctx-life-project">>),
+    Owner = spawn(fun() -> receive stop -> ok end end),
+    {ok, Token} = loom_context:issue(E#execution.id, Owner, 10000),
+    Owner ! stop,
+    wait(fun() -> loom_context:call(Token, <<"tools/list">>, #{}) =:= {error, unauthorized} end),
+    {ok, Expiring} = loom_context:issue(E#execution.id, self(), 1),
+    timer:sleep(3),
+    ?assertEqual({error, expired_scope}, loom_context:call(Expiring, <<"tools/list">>, #{})),
+    {ok, Cancelled} = loom_context:issue(E#execution.id, self(), 10000),
+    ok = loom_store:put(executions, E#execution{status = cancelled}),
+    ?assertEqual({error, stale_execution}, loom_context:call(Cancelled, <<"tools/list">>, #{})),
+    ok = loom_store:put(executions, E),
+    gen_server:stop(loom_context), {ok, _} = loom_context:start_link(),
+    ?assertEqual({error, unauthorized}, loom_context:call(Cancelled, <<"tools/list">>, #{}))
+end).
+
+blocking_request_and_resolution_test() -> with_context(fun() ->
+    E = execution(<<"ctx-block">>, <<"ctx-block-project">>),
+    {ok, Stored} = loom_store:get(tasks, E#execution.task_id),
+    {ok, TaskPid} = loom_task:start_link(Stored, undefined),
+    try
+        ok = loom_task:mark_ready(TaskPid), ok = loom_task:start_running(TaskPid),
+        {ok, Token} = loom_context:issue(E#execution.id, self(), 10000),
+        {ok, #{id := Id, event_id := Before}} = loom_context:call(Token, <<"loom_ask_question">>, question()),
+        ?assertEqual([Id], loom_context:pending(E#execution.task_id)),
+        ok = loom_task:complete_running(TaskPid, #{summary => <<"waiting for answer">>}),
+        ?assertEqual(waiting_for_context, (loom_task:get_task(TaskPid))#task.status),
+        ?assertEqual({error, stale_execution}, loom_context:call(Token, <<"loom_read_context">>, #{})),
+        {ok, #{status := resolved}} = loom_context:resolve(Id, <<"Reject unknown fields">>, <<"operator">>),
+        ?assertEqual([], loom_context:pending(E#execution.task_id)),
+        loom_task:context_resolved(TaskPid),
+        wait(fun() -> (loom_task:get_task(TaskPid))#task.status =:= ready end),
+        ?assertEqual(1, maps:get(attempts, (loom_task:get_task(TaskPid))#task.retry_policy)),
+        ok = loom_task:start_running(TaskPid),
+        {ok, #{items := [#{id := Id, answer := <<"Reject unknown fields">>}]}} =
+            loom_context:call(Token, <<"loom_read_context">>, #{<<"after_id">> => Before}),
+        ok = loom_task:complete_running(TaskPid, #{summary => <<"answer applied">>}),
+        ?assertEqual(validating, (loom_task:get_task(TaskPid))#task.status)
+    after gen_statem:stop(TaskPid) end
+end).
+
+input_bounds_and_pagination_test() -> with_context(fun() ->
+    E = execution(<<"ctx-bounds">>, <<"ctx-bounds-project">>),
+    {ok, Token} = loom_context:issue(E#execution.id, self(), 10000),
+    Invalid = [finding_without_key, #{<<"idempotency_key">> => <<"x">>},
+        (finding())#{<<"summary">> => binary:copy(<<"x">>, 513)},
+        (finding())#{<<"source_revision">> => <<"main">>},
+        (finding())#{<<"task_id">> => <<"someone-else">>}],
+    lists:foreach(fun(A) -> ?assertEqual({error, invalid_arguments},
+        loom_context:call(Token, <<"loom_publish_finding">>, A)) end, Invalid),
+    {ok, #{id := A}} = loom_context:call(Token, <<"loom_publish_finding">>, finding()),
+    {ok, #{id := B}} = loom_context:call(Token, <<"loom_ask_question">>, question()),
+    {ok, #{items := [#{id := A}], next_cursor := Cursor, truncated := true}} =
+        loom_context:call(Token, <<"loom_read_context">>, #{<<"limit">> => 1}),
+    {ok, #{items := [#{id := B}], next_cursor := null}} =
+        loom_context:call(Token, <<"loom_read_context">>, #{<<"after_id">> => Cursor}),
+    ?assertEqual({error, invalid_arguments}, loom_context:call(Token, <<"loom_read_context">>, #{<<"limit">> => 21})),
+    ?assertEqual({error, request_not_pending}, loom_context:resolve(A, <<"x">>, <<"operator">>))
+end).
+
+finding() -> #{<<"summary">> => <<"Parser rejects unknown fields">>,
+    <<"source_revision">> => binary:copy(<<"a">>, 40), <<"idempotency_key">> => <<"finding-1">>}.
+question() -> #{<<"question">> => <<"Reject unknown fields?">>, <<"blocking">> => true,
+                <<"idempotency_key">> => <<"question-1">>}.
+execution(Id, Project) ->
+    ok = loom_store:put(projects, #project{id = Project, status = active}),
+    ok = loom_store:put(tasks, #task{id = Id, project_id = Project, status = running,
+        title = <<"Fixture">>, description = <<"Inspect parser">>, base_commit = binary:copy(<<"a">>, 40)}),
+    E = #execution{id = Id, task_id = Id, project_id = Project, status = running},
+    ok = loom_store:put(executions, E), E.
+with_context(Fun) ->
+    ok = loom_store:init(), {ok, Pid} = loom_context:start_link(),
+    try Fun() after
+        try gen_server:stop(Pid) catch _:_ -> ok end,
+        case whereis(loom_context) of undefined -> ok; Current -> gen_server:stop(Current) end,
+        ets:delete_all_objects(context_items)
+    end.
+wait(Fun) -> wait(Fun, 100).
+wait(_, 0) -> error(wait_timeout);
+wait(Fun, N) -> case Fun() of true -> ok; false -> timer:sleep(5), wait(Fun, N-1) end.

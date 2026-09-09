@@ -3,6 +3,10 @@
 -export([run/5, model_args/1, model_env/2]).
 
 run(Adapter, DefaultCommand, DefaultArgs, Package, Options) ->
+    Execute = fun(Args, Opts) -> execute(Adapter, DefaultCommand, Args, Package, Opts) end,
+    loom_worker_mcp:run(Adapter, DefaultArgs, Options, Execute, maps:get(mcp, Options, false)).
+
+execute(Adapter, DefaultCommand, DefaultArgs, Package, Options) ->
     Runtime = maps:get(runtime, Options, loom_runtime),
     Result = Runtime:run(maps:get(command, Options, DefaultCommand),
         maps:get(args, Options, DefaultArgs), runtime_options(Package, Options)),

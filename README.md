@@ -15,8 +15,10 @@ a native tool call but still fails coding acceptance. Optional Ollama planner/re
 contract tests. See the [integration guide](docs/development/agent-integrations.md) and
 [live evidence](docs/development/live-acceptance-2026-09-09.md).
 
-The default store is in-memory ETS. Durable history, restart recovery, project-level replanning and
-Loom's MCP server remain unimplemented.
+The first MCP communication slice is implemented: scoped context/findings/questions/blockers over
+stdio, with OpenCode discovery and a live Claude producer/consumer test. The default store is in-memory
+ETS. Durable history, restart recovery, repository-aware planning and project-level replanning remain
+unimplemented.
 
 The current interface is single-user. The Erlang distribution cookie authenticates nodes, not people;
 there is no login or user-management system.
@@ -26,7 +28,7 @@ there is no login or user-management system.
 Build one standalone Loom with its own Erlang planner and local process execution. The original planner
 is restored and uses the configured agent adapter, Claude by default. It performs initial decomposition;
 continuous replanning and durable recovery are still unfinished. Next work supplies repository context,
-implements [MCP communication](docs/design/mcp-servers.md) for agent findings/questions/blockers, and
+extends [MCP communication](docs/design/mcp-servers.md) into planning sessions, and
 closes the bounded plan–execute–observe–replan loop.
 
 See the [progress checklist](docs/design/implementation-plan.md#progress-checklist). Sandboxing and
@@ -67,7 +69,7 @@ and merging are opt-in. See [Getting started](docs/getting-started.md) before su
 - [Operator guides](docs/operators/running-loom.md)—configuration and daily operation
 - [Development guides](docs/development/setup.md)—local setup, tests, and adapter development
 - [Agent integrations](docs/development/agent-integrations.md)—new workers, model configuration, permissions, runtime fixes and acceptance tooling
-- [MCP servers](docs/design/mcp-servers.md)—planned communication architecture, proposed tools, lifecycle and acceptance criteria
+- [MCP servers](docs/design/mcp-servers.md)—stdio setup, implemented tools, clarification lifecycle and remaining Phase 3 work
 - [Product requirements](docs/design/prd.md)—target product and longer-term scope
 - [Implementation plan](docs/design/implementation-plan.md)—current progress and remaining standalone work
 

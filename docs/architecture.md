@@ -37,9 +37,9 @@ The API combines stored records with live coordinator status into presentation-n
 | Application | Responsibility | Direct Loom dependencies |
 | --- | --- | --- |
 | `loom_store` | Store facade, backend behaviour, ETS implementation, records | none |
-| `loom_core` | Tasks, projects, scheduling, capacity, Git, validation, review, merge, notifications | `loom_store` |
+| `loom_core` | Tasks, projects, scheduling, capacity, Git, validation, review, merge, notifications, scoped context | `loom_store` |
 | `loom_runtime` | Runtime facade and local OS-process backend | none |
-| `loom_adapters` | Planner, worker, review, and notification behaviours and implementations | `loom_runtime`, `loom_store` |
+| `loom_adapters` | Planner, worker, review, notification and opt-in MCP launch integration | `loom_runtime`, `loom_store`, `loom_core` |
 | `loom` | Top-level application, supervision, and public API | store, core, runtime, adapters |
 | `loom_tui` | Terminal state/update/render loop and TUI backend contract | none |
 | `loom_cli` | Escript entrypoint and distributed Erlang RPC adapters | `loom_tui` |
@@ -51,6 +51,7 @@ intentional: core orchestration depends on contracts, while concrete adapters ar
 
 ```text
 loom_sup (one_for_one)
+├── loom_context
 ├── loom_capacity_manager
 ├── loom_notification_service
 ├── loom_project_sup_sup (dynamic one_for_one)
@@ -113,17 +114,19 @@ share launch/result handling while retaining provider-specific flags and permiss
 planner/reviewer adapters call structured HTTP generation without a tool loop. See
 [Agent integrations](development/agent-integrations.md) for defaults, result contracts and test evidence.
 
-## Planned MCP boundary
+## MCP communication boundary
 
-Loom does not currently expose MCP. Existing distributed Erlang RPC, the Ollama inference endpoint and
-the test snapshot observer are separate mechanisms. The planned MCP server will let agent hosts read
-context, publish findings, ask questions and report blockers through scoped Loom operations.
+`loom mcp` is an MCP 2025-11-25 stdio bridge that calls `loom_api` over the existing Erlang RPC transport.
+The supervised `loom_context` service validates execution scope and stores findings/requests through
+`loom_store`. OpenCode and Claude workers can opt into automatic connection configuration. The Ollama
+inference endpoint and test snapshot observer remain separate mechanisms.
 
-Transport and packaging remain undecided. A local stdio bridge and a supervised loopback HTTP endpoint
-are candidates. The present output-only process runtime cannot directly manage a bidirectional MCP
-stdio session. Domain operations, record storage, scope enforcement, adapter discovery and resolution
-routing must be implemented before this becomes a supported interface. The
-[MCP design](design/mcp-servers.md) details those requirements and proposed tool contracts.
+The coding client owns the bridge's bidirectional stdio connection; the one-shot worker runtime is
+unchanged. Capabilities expire, are revoked after execution and disappear on service restart. Blocking
+requests hold successful task results in `waiting_for_context` before validation, release execution
+capacity and resume through a new execution after an operator answer. Context records remain ephemeral
+with ETS. No HTTP listener or planner tool loop is implemented. The
+[MCP guide](design/mcp-servers.md) details the contracts, trust boundary and live evidence.
 
 ## Presentation boundary
 

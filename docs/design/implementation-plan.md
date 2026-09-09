@@ -28,7 +28,7 @@ work described in the PRD but not yet demonstrated. Component tests do not count
 | **DONE** | Cleanup | Remove the external-plan HTTP API, migration contracts/fixtures and migration-only dependencies |
 | **DONE** | Live acceptance | Run a real objective through planner, worker, validation, review, approval, merge and notification |
 | **NOT DONE** | Planning | Supply relevant repository context to ground initial plans and follow-up decisions |
-| **NOT DONE** | Agent communication | Expose Loom context, findings, questions and blockers through MCP and configure agent tool discovery |
+| **PARTIAL** | Agent communication | Worker MCP stdio tools, scope, records and operator resolution implemented; OpenCode discovery and live Claude flow pass; planner integration remains |
 | **NOT DONE** | Replanning | Feed outcomes back to the built-in planner and safely apply bounded follow-up work |
 | **NOT DONE** | Completion | Evaluate objective acceptance criteria against results and identify missing work before declaring success |
 | **NOT DONE** | Reliability | Verify termination of worker descendants and capacity release on cancellation and timeout |
@@ -36,7 +36,14 @@ work described in the PRD but not yet demonstrated. Component tests do not count
 | **NOT DONE** | Reliability | Persist workflow state and recover local executions without losing history or duplicating work |
 | **NOT DONE** | Final acceptance | Demonstrate the standalone loop, including recovery and replanning, on a scratch repository |
 
-**Latest verification (2026-09-09):** 129 EUnit tests passed, including the five coding-bot contracts, explicit worktree/branch prompts, Antigravity worktree arguments, local Ollama planning/review adapters, runtime regressions and Unicode TUI rendering. All five installed CLIs accepted the adapters' default arguments in help mode.
+**Latest verification (2026-09-10):** 136 EUnit tests passed, including scoped context, expiry/revocation,
+idempotency, blocking/resumption, MCP protocol errors and configuration preservation. Escript/release
+builds pass. Actual MCP stdio/RPC and OpenCode discovery passed in 3.72 seconds; the live Claude
+producer/question/resumed-producer/dependent-consumer flow passed in 30.05 seconds. See the
+[MCP acceptance record](../development/mcp-acceptance-2026-09-10.md).
+Earlier verification covered the five coding-bot contracts, explicit worktree/branch prompts,
+Antigravity worktree arguments, local Ollama adapters, runtime regressions and Unicode TUI rendering.
+All five installed CLIs accepted the adapters' default arguments in help mode.
 Packaged CLI help confirms `loom submit <objective.md>`. Fresh and default release builds and standalone startup
 checks passed: the built-in planner is running, the runtime is local and no HTTP service is started.
 Live Claude Code acceptance passed through planning, coding, validation, review, TUI, approval, merge
@@ -50,8 +57,8 @@ Coding acceptance still fails: no edits, commits or merge. The experimental
 `scripts/run_phi4_acceptance.py` reproduces this with a private server, a 4 GiB cap and two CPU cores;
 the final memory peak was 3.87 GiB. No global configuration changes remain.
 
-**Next:** Implement repository context, MCP communication and bounded
-replanning within Loom (Phase 3).
+**Next:** Supply repository context, add planning-side MCP/tool use, and implement bounded replanning
+and objective-level acceptance within Loom (Phase 3). The first worker communication slice is complete.
 
 Keep this table, the detailed checklist and verification evidence current after each implementation
 change. Mark work complete only after the relevant acceptance checks pass. Record blockers explicitly.
@@ -115,16 +122,19 @@ exist; they do not amount to project-level replanning. Loom does not currently g
 for planning, and the default Claude planner invocation disables tools. Graph validation checks structure;
 it does not establish that the proposed work is technically sound or covers the objective.
 
-Design reference: [MCP servers and agent communication](mcp-servers.md) documents proposed operations,
-transport choices, scope, question/blocker lifecycle and staged acceptance. Documenting those contracts
-does not complete the implementation items below. The [integration guide](../development/agent-integrations.md)
+Implementation reference: [MCP servers and agent communication](mcp-servers.md) documents stdio tools,
+scope, question/blocker lifecycle and staged acceptance. The worker slice has live evidence; the
+planning and replanning work below remains incomplete. The [integration guide](../development/agent-integrations.md)
 describes the already implemented workers, local model adapters and runtime fixes.
 
 - [ ] Supply bounded repository context: baseline revision, relevant code/interfaces, tests and project instructions.
-- [ ] Implement Loom's local MCP interface for reading context, publishing findings, asking questions and reporting blockers; define tool descriptions, argument schemas and structured results.
-- [ ] Configure MCP discovery and permitted tools when launching OpenCode and planning sessions, and include instructions explaining when to use them.
-- [ ] Bind MCP requests to the authorized project/task/execution, record findings with source revisions, and route questions/blockers through Loom; return pending request identifiers when an answer requires later action.
-- [ ] Demonstrate an OpenCode worker discovering and calling Loom tools, a published finding reaching a dependent worker/planner, and a question or blocker receiving a retrievable resolution.
+- [x] Implement Loom's local MCP interface for reading task/shared context, publishing findings, asking questions and reporting blockers; define tool descriptions, argument schemas and structured results.
+- [x] Configure opt-in MCP discovery, permitted tools and instructions for OpenCode and Claude workers without global settings changes.
+- [x] Bind worker requests to the authorized project/task/execution, record source revisions and route questions/blockers to the operator; return retrievable pending request identifiers.
+- [x] Demonstrate actual stdio calls and OpenCode discovery, plus a live Claude finding reaching a dependent worker after a blocking question is resolved through the CLI.
+- [x] Hold successful worker results before validation while blocking requests remain; release capacity and preserve history across a bounded new execution after resolution.
+- [ ] Add planning scopes and configure discovery/tool use for planning sessions; route appropriate requests to the planner.
+- [ ] Demonstrate a live OpenCode model calling Loom tools and publishing/consuming shared findings (discovery already passes).
 - [ ] Give the built-in planner structured task outcomes and relevant review/validation feedback.
 - [ ] Define bounded repair/continuation decisions and explicit human escalation conditions.
 - [ ] Evaluate the objective's acceptance criteria against accumulated validation/review evidence and repository state; identify missing work or escalate when completion cannot be established.

@@ -10,8 +10,31 @@
     overview/0,
     task/1,
     cancel/3,
-    resolve/3
+    resolve/3,
+    mcp_call/3,
+    context_requests/1,
+    answer/3
 ]).
+
+mcp_call(Token, Name, Args) -> loom_context:call(Token, Name, Args).
+context_requests(ProjectId) ->
+    case loom_store:get(projects, ProjectId) of
+        {ok, _} -> {ok, loom_context:requests(ProjectId)};
+        _ -> {error, project_not_found}
+    end.
+answer(Id, Answer, Actor) ->
+    case loom_context:resolve(Id, Answer, Actor) of
+        {ok, #{task_id := TaskId}} = Result ->
+            case loom_store:get(tasks, TaskId) of
+                {ok, Task} -> case find_task_pid(Task) of
+                    {ok, Pid} -> loom_task:context_resolved(Pid);
+                    _ -> ok
+                end;
+                _ -> ok
+            end,
+            Result;
+        Error -> Error
+    end.
 
 submit(Markdown) ->
     case loom_planner:plan_and_start(loom_planner, Markdown) of
@@ -32,6 +55,7 @@ status(ProjectId) ->
                 executions => [execution_map(Execution) || Execution <- project_executions(ProjectId)],
                 merges => [merge_map(Merge) || Merge <- project_merges(ProjectId)],
                 events => recent_events(ProjectId, 50),
+                context_requests => loom_context:requests(ProjectId),
                 attention => attention(Tasks, Runtime),
                 capacity => capacity_map()
             }};
@@ -226,6 +250,7 @@ task_map(Task, Tasks, Runtime) ->
         execution_history => Task#task.execution_history,
         validation_history => Task#task.validation_history,
         review_history => Task#task.review_history,
+        pending_context_requests => loom_context:pending(Task#task.id),
         waiting_reason => Reason,
         pending_approval => PendingApproval,
         available_actions => available_actions(Task, PendingApproval)
@@ -242,6 +267,8 @@ task_reason(#task{id = TaskId, status = ready}, _Tasks, Runtime, _Pending) ->
     maps:get(TaskId, maps:get(pending, Runtime, #{}), #{kind => ready});
 task_reason(#task{status = escalated_for_human_review}, _Tasks, _Runtime, _Pending) ->
     #{kind => retry_policy_exhausted};
+task_reason(#task{id = Id, status = waiting_for_context}, _Tasks, _Runtime, _Pending) ->
+    #{kind => context_required, requests => loom_context:pending(Id)};
 task_reason(#task{status = completed}, _Tasks, _Runtime, true) ->
     #{kind => awaiting_merge_approval};
 task_reason(#task{status = failed, execution_history = History}, _Tasks, _Runtime, _Pending) ->
@@ -250,6 +277,7 @@ task_reason(_Task, _Tasks, _Runtime, _Pending) -> undefined.
 
 available_actions(#task{status = escalated_for_human_review}, _Pending) -> [retry, abandon];
 available_actions(#task{status = running}, _Pending) -> [cancel];
+available_actions(#task{status = waiting_for_context}, _Pending) -> [cancel];
 available_actions(#task{status = ready}, _Pending) -> [cancel];
 available_actions(_Task, true) -> [approve];
 available_actions(_Task, false) -> [].
@@ -377,6 +405,9 @@ attention(Tasks, Runtime) ->
 attention_item(Task = #task{id = TaskId, project_id = ProjectId}, Runtime) ->
     PendingApproval = lists:member(TaskId, maps:get(pending_approval, Runtime, [])),
     case {Task#task.status, PendingApproval} of
+        {waiting_for_context, _} ->
+            {true, #{severity => warning, type => context_required, project_id => ProjectId, task_id => TaskId,
+                title => Task#task.title, message => <<"Clarification required: use loom requests and loom answer">>, actions => [cancel]}};
         {escalated_for_human_review, _} ->
             {true, #{severity => critical, type => escalation, project_id => ProjectId, task_id => TaskId,
                 title => Task#task.title, message => <<"Retry policy exhausted">>, actions => [retry, abandon]}};

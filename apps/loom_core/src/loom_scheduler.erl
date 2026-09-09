@@ -415,7 +415,7 @@ cancel_unscheduled_ready(TaskId, Actor, Reason, State) ->
     try loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId) of
         TaskPid ->
             case (loom_task:get_task(TaskPid))#task.status of
-                ready ->
+                Status when Status =:= ready; Status =:= waiting_for_context ->
                     ok = loom_task:cancel(TaskPid),
                     log_operator_event(State, TaskId, task_cancelled_by_operator, #{actor => Actor, reason => Reason}),
                     {ok, State};

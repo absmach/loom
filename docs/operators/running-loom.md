@@ -227,15 +227,19 @@ unloading after generation. Worker model context is configured separately in Ope
 
 ### MCP server availability
 
-There is no Loom MCP server to start or enable in `sys.config` yet. External coding CLIs may have their
-own MCP configuration, but Loom does not provision or verify it. The default Claude planner/reviewer
-disable tools, and the Ollama adapters perform direct generation without tool execution. Cloud coding
-acceptance therefore does not establish MCP communication.
+OpenCode and Claude workers support an opt-in local MCP connection. In their `worker_options`, set
+`mcp => #{command => "/absolute/path/to/_build/default/bin/loom"}` and an explicit `timeout_ms` of at
+most one hour. The launcher injects per-execution environment/configuration and revokes scope afterward;
+no global settings are changed. The server is the `loom mcp` stdio bridge, not an HTTP listener.
 
-See [MCP servers and agent communication](../design/mcp-servers.md) for the proposed server roles,
-transports, tool catalog, request scoping, cleanup and acceptance criteria. Its example payloads are
-design material, not operational configuration. Shared clarification history and operator resolution
-through that interface remain future work.
+Use `loom requests <project-id>` to list clarification requests and
+`loom answer <request-id> "answer"` to resolve one. Successful worker results with pending blocking
+requests enter `waiting_for_context`; after resolution a new execution resumes under the retry policy.
+Requests and findings are shared through ETS and do not survive a VM restart.
+
+See [MCP servers and agent communication](../design/mcp-servers.md) for the tools, schemas, permission
+scope, trust boundary, lifecycle and acceptance evidence. Default Claude planning/review still disables
+tools, and Ollama adapters still perform direct generation; planner-side MCP remains future work.
 
 ### Workflow options
 

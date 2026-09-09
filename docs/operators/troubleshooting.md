@@ -2,14 +2,24 @@
 
 ## An agent cannot discover Loom MCP tools
 
-Loom does not implement an MCP server yet. There is no server command, endpoint or `sys.config` option
-to enable, and the coding adapters do not provision Loom tool discovery. Successful CLI authentication,
-native Bash execution or a completed cloud coding fixture does not establish MCP support.
+Check that the escript and release were rebuilt and that an OpenCode or Claude worker has
+`worker_options.mcp.command` pointing at the absolute path of the built escript. The launcher provides
+the execution scope; invoking `loom mcp` directly without it reports `Missing execution scope`.
+Unsupported adapters and explicit `args` overrides are rejected in MCP mode.
 
-Do not point an MCP client at the Erlang RPC node or Ollama generation endpoint; they use different
-protocols. See [MCP servers and agent communication](../design/mcp-servers.md) for the design and
-implementation checklist. An external server already configured inside a coding CLI is managed by
-that CLI's configuration, not by Loom.
+The agent launches a stdio server command; do not configure an HTTP URL pointing at Erlang distribution
+or Ollama. `unauthorized`, `expired_scope` and `stale_execution` indicate a revoked/expired connection or
+an execution that is no longer running. Start the next authorized execution instead of reusing old
+credentials. Verify discovery with the [MCP acceptance runner](../design/mcp-servers.md#acceptance-and-current-evidence).
+External servers already configured in a coding CLI retain that CLI's configuration.
+
+## A task is waiting for context
+
+Run `loom requests <project-id>`, then `loom answer <request-id> "answer"` for each blocking request.
+The wait is a workflow gate before validation; it is not a hung shell or merge approval prompt. Once all
+blocking requests are resolved, Loom starts a new worker execution and preserves prior execution history.
+Resumption consumes retry policy, so repeated waits can eventually escalate. Cancelling a waiting task
+through the TUI/API prevents its resumption.
 
 ## The client cannot start distributed Erlang
 
