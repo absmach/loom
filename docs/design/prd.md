@@ -368,16 +368,54 @@ B → D
 
 E independent
 
-The Planner is a thin, Loom-owned (OTP) process wrapping a **Planner Adapter** — the same adapter pattern as Workers (§19). The LLM proposes or refines the DAG; Loom validates structure (acyclicity, schema conformance, resource feasibility), persists it, and materializes live Task processes.
+The Planner is a Loom-owned OTP process wrapping a **Planner Adapter** — the same adapter pattern as Workers (§19). The LLM proposes or refines the DAG. The current implementation validates task fields, unique identifiers, dependency references, acyclicity and the task-count limit, then materializes project/task state. Durable persistence remains unfinished. The scheduler controls when eligible tasks can execute within available capacity.
 
 If the Objective Document already contains a "Suggested decomposition," the Planner Adapter refines it rather than generating from scratch.
 
-Planner never executes code.
-
-Planner only creates work.
+The planner decides what work is needed and how tasks depend on one another. Workers perform the
+implementation; the scheduler dispatches eligible tasks.
 
 The current implementation performs one initial decomposition. A bounded plan–execute–observe–replan
 loop inside Loom is required follow-up work; task-level retries do not implement that loop.
+
+Loom currently supplies the objective to the planner without gathering repository context, and the
+default Claude planner invocation disables tools. Structural graph validation does not establish
+technical soundness or coverage of the objective. Task outcomes do not currently trigger replanning.
+
+Required follow-up work, **not yet implemented**:
+
+- Supply bounded repository context, including the baseline revision, relevant code/interfaces, tests and project instructions, for initial planning and subsequent decisions.
+- Observe structured task outcomes and validation/review feedback; decide whether the plan remains valid, needs repair or needs additional work.
+- Evaluate objective-level acceptance criteria against results and repository state. Successful individual tasks alone do not establish that the objective is satisfied; missing evidence or unmet criteria require follow-up work or explicit escalation.
+- Bound planning and repair attempts, preserve started executions and completed history, and validate graph changes while enforcing budget, capacity and approval rules. Planner completion decisions cannot bypass required validation, review or operator approval.
+
+The [implementation plan](implementation-plan.md#phase-3--close-the-loop-with-the-built-in-planner-not-done)
+tracks these requirements and their acceptance checks. They remain part of the built-in Erlang planner.
+
+## Agent communication through MCP
+
+**Decision:** Use MCP as the agent-facing communication interface to Loom. **Status: not implemented.**
+Loom will provide the interface as part of its standalone local deployment. The transport and packaging
+details remain implementation choices.
+
+Initial operations:
+
+| Operation | Purpose |
+| --- | --- |
+| Read context | Retrieve relevant decisions, findings, predecessor results and resolved clarification requests |
+| Publish finding | Record a discovery with its source and applicable repository revision |
+| Ask a question | Request clarification from the planner or operator |
+| Report a blocker | Record why a task cannot proceed and route it for resolution |
+
+The agent adapter must configure the MCP connection and permitted tools at launch. Tool definitions
+provide names, descriptions and argument schemas; session instructions explain when agents should use
+them. Apply this to OpenCode workers and planning sessions that need shared context.
+
+Loom associates requests with the authorized project, task and execution and validates their scope.
+It owns the shared records and routes findings, questions and blockers. Requests requiring later input
+return a pending identifier whose resolution can be retrieved through context reads or supplied in a
+subsequent session. MCP tool availability alone does not deliver unsolicited messages to a running agent.
+Loom must enforce blocking states and approval rules independently of model adherence to instructions.
 
 ---
 

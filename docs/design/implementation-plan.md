@@ -25,7 +25,10 @@ work described in the PRD but not yet demonstrated. Component tests do not count
 | **DONE** | Operations | Expose CLI/TUI project, task, execution, attention and operator-action views |
 | **DONE** | Cleanup | Remove the external-plan HTTP API, migration contracts/fixtures and migration-only dependencies |
 | **NOT DONE** | Live acceptance | Run a real objective through planner, worker, validation, review, approval, merge and notification |
+| **NOT DONE** | Planning | Supply relevant repository context to ground initial plans and follow-up decisions |
+| **NOT DONE** | Agent communication | Expose Loom context, findings, questions and blockers through MCP and configure agent tool discovery |
 | **NOT DONE** | Replanning | Feed outcomes back to the built-in planner and safely apply bounded follow-up work |
+| **NOT DONE** | Completion | Evaluate objective acceptance criteria against results and identify missing work before declaring success |
 | **NOT DONE** | Reliability | Verify termination of worker descendants and capacity release on cancellation and timeout |
 | **NOT DONE** | Reliability | Bound output accumulation and retained logs throughout execution |
 | **NOT DONE** | Reliability | Persist workflow state and recover local executions without losing history or duplicating work |
@@ -97,16 +100,26 @@ probe does not satisfy this phase. Fix failures in this workflow before broadeni
 ## Phase 3 — Close the loop with the built-in planner (not done)
 
 The restored planner performs one initial decomposition. Task-level validation/review retries already
-exist; they do not amount to project-level replanning.
+exist; they do not amount to project-level replanning. Loom does not currently gather repository context
+for planning, and the default Claude planner invocation disables tools. Graph validation checks structure;
+it does not establish that the proposed work is technically sound or covers the objective.
 
+- [ ] Supply bounded repository context: baseline revision, relevant code/interfaces, tests and project instructions.
+- [ ] Implement Loom's local MCP interface for reading context, publishing findings, asking questions and reporting blockers; define tool descriptions, argument schemas and structured results.
+- [ ] Configure MCP discovery and permitted tools when launching OpenCode and planning sessions, and include instructions explaining when to use them.
+- [ ] Bind MCP requests to the authorized project/task/execution, record findings with source revisions, and route questions/blockers through Loom; return pending request identifiers when an answer requires later action.
+- [ ] Demonstrate an OpenCode worker discovering and calling Loom tools, a published finding reaching a dependent worker/planner, and a question or blocker receiving a retrievable resolution.
 - [ ] Give the built-in planner structured task outcomes and relevant review/validation feedback.
 - [ ] Define bounded repair/continuation decisions and explicit human escalation conditions.
+- [ ] Evaluate the objective's acceptance criteria against accumulated validation/review evidence and repository state; identify missing work or escalate when completion cannot be established.
 - [ ] Preserve started executions and completed history when adding or changing pending work.
 - [ ] Revalidate dependencies and enforce capacity, budget and approval rules for follow-up work.
 - [ ] Demonstrate a failed validation/review followed by planned repair, successful retest and completion.
+- [ ] Demonstrate completed tasks with an unmet objective criterion producing follow-up work or escalation, without declaring success or bypassing approval.
 
 Acceptance: Loom's own planner can respond to a recoverable failure and finish the objective without a
-separate planning service. Repeated failures reach a bounded, visible escalation rather than an infinite loop.
+separate planning service. Completion is supported by evidence for the objective's acceptance criteria.
+Repeated failures reach a bounded, visible escalation rather than an infinite loop.
 
 ## Phase 4 — Make the standalone workflow reliable (not done)
 
