@@ -115,6 +115,11 @@ exist; they do not amount to project-level replanning. Loom does not currently g
 for planning, and the default Claude planner invocation disables tools. Graph validation checks structure;
 it does not establish that the proposed work is technically sound or covers the objective.
 
+Design reference: [MCP servers and agent communication](mcp-servers.md) documents proposed operations,
+transport choices, scope, question/blocker lifecycle and staged acceptance. Documenting those contracts
+does not complete the implementation items below. The [integration guide](../development/agent-integrations.md)
+describes the already implemented workers, local model adapters and runtime fixes.
+
 - [ ] Supply bounded repository context: baseline revision, relevant code/interfaces, tests and project instructions.
 - [ ] Implement Loom's local MCP interface for reading context, publishing findings, asking questions and reporting blockers; define tool descriptions, argument schemas and structured results.
 - [ ] Configure MCP discovery and permitted tools when launching OpenCode and planning sessions, and include instructions explaining when to use them.

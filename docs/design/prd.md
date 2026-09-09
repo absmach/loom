@@ -399,6 +399,11 @@ tracks these requirements and their acceptance checks. They remain part of the b
 Loom will provide the interface as part of its standalone local deployment. The transport and packaging
 details remain implementation choices.
 
+The [MCP server design](mcp-servers.md) expands this requirement into proposed tool contracts,
+transport/packaging options, per-execution scope, finding provenance, clarification lifecycle and
+acceptance tests. It also records the absence of a current MCP server or launch configuration. Proposed
+interfaces in that document are not implemented product behavior.
+
 Initial operations:
 
 | Operation | Purpose |

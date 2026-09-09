@@ -20,6 +20,8 @@ If you want to understand Loom:
 2. [Architecture](architecture.md)
 3. [Product requirements](design/prd.md)
 4. [Architecture decisions](decisions/README.md)
+5. [Agent integrations](development/agent-integrations.md)—implemented worker/model support and live results
+6. [MCP servers and agent communication](design/mcp-servers.md)—design, proposed contracts and remaining work
 
 If you want to change Loom:
 
@@ -36,6 +38,10 @@ If you want to change Loom:
 - The CLI and TUI connect to the running release over distributed Erlang RPC.
 - Scheduling, validation, review, and merging are disabled unless enabled in project options.
 - `scripts/run_e2e.sh` tests only OpenCode-to-Ollama connectivity; it does not run a Loom project.
+- Four cloud workers passed the toy objective-to-merge test; local Phi-4 coding still fails. See the
+  [integration guide](development/agent-integrations.md) and [live report](development/live-acceptance-2026-09-09.md).
+- Loom has no MCP server, MCP endpoint or automatic agent tool discovery yet. The
+  [MCP document](design/mcp-servers.md) distinguishes the accepted direction from proposed interfaces.
 
 Documentation should describe implemented behavior in the present tense and planned behavior as future
 work. Avoid copying the PRD into operational guides.

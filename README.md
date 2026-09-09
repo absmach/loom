@@ -8,10 +8,15 @@ Loom manages coding agents; it does not generate code itself.
 
 ## Status
 
-Loom is pre-MVP. The control plane, local execution runtime, OpenCode/Claude adapters, CLI, and terminal
-operations UI are implemented and covered by unit and integration tests. The default store is in-memory
-ETS, restart recovery is not implemented, and the full live objective run remains an explicit acceptance
-milestone.
+Loom is pre-MVP. The control plane, local execution runtime, five coding-worker adapters, CLI and terminal
+operations UI are implemented. Claude Code, Codex, Antigravity CLI and Mistral Vibe passed the real toy
+objective through validation, review, approval, merge and notification. OpenCode/Phi-4 Mini can execute
+a native tool call but still fails coding acceptance. Optional Ollama planner/reviewer adapters have
+contract tests. See the [integration guide](docs/development/agent-integrations.md) and
+[live evidence](docs/development/live-acceptance-2026-09-09.md).
+
+The default store is in-memory ETS. Durable history, restart recovery, project-level replanning and
+Loom's MCP server remain unimplemented.
 
 The current interface is single-user. The Erlang distribution cookie authenticates nodes, not people;
 there is no login or user-management system.
@@ -20,8 +25,9 @@ there is no login or user-management system.
 
 Build one standalone Loom with its own Erlang planner and local process execution. The original planner
 is restored and uses the configured agent adapter, Claude by default. It performs initial decomposition;
-continuous replanning and durable recovery are still unfinished. The next acceptance step is a real
-objective through the local worker, validation, review, approval and merge workflow.
+continuous replanning and durable recovery are still unfinished. Next work supplies repository context,
+implements [MCP communication](docs/design/mcp-servers.md) for agent findings/questions/blockers, and
+closes the bounded plan–execute–observe–replan loop.
 
 See the [progress checklist](docs/design/implementation-plan.md#progress-checklist). Sandboxing and
 additional machines are considered only when needed; there is no external-service migration to complete.
@@ -60,6 +66,8 @@ and merging are opt-in. See [Getting started](docs/getting-started.md) before su
 - [Architecture](docs/architecture.md)—OTP applications, supervision, APIs, and data flow
 - [Operator guides](docs/operators/running-loom.md)—configuration and daily operation
 - [Development guides](docs/development/setup.md)—local setup, tests, and adapter development
+- [Agent integrations](docs/development/agent-integrations.md)—new workers, model configuration, permissions, runtime fixes and acceptance tooling
+- [MCP servers](docs/design/mcp-servers.md)—planned communication architecture, proposed tools, lifecycle and acceptance criteria
 - [Product requirements](docs/design/prd.md)—target product and longer-term scope
 - [Implementation plan](docs/design/implementation-plan.md)—current progress and remaining standalone work
 

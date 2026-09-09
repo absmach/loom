@@ -145,9 +145,11 @@ worker_options => #{
 }
 ```
 
-Use Claude Code or Codex for full coding tests on a resource-constrained PC. OpenCode/Ollama is an
-optional connectivity probe with an explicitly chosen super-light model; no local model is selected
-or downloaded by default. Qwen is excluded from this test setup.
+Claude Code, Codex, Antigravity and Mistral Vibe have passed the full toy workflow with cloud models.
+OpenCode/Ollama remains opt-in: a connectivity probe passed, but the bounded Phi-4 coding retest still
+failed after native tool execution. No local model is selected or downloaded by default. Qwen is
+excluded from this test setup. The [integration guide](../development/agent-integrations.md) describes
+the exact worker contracts, test profile and limitations.
 
 All five adapters use the same task instructions and preserve worktree, branch, execution ID, timeout,
 output and failure metadata. `extra_args` adds CLI options while retaining the generated task prompt.
@@ -222,6 +224,18 @@ The `model` option is required; omitted or empty models return `ollama_model_req
 request. Other values above are defaults. Use an HTTP endpoint for the local Ollama server. A truncated generation, missing
 model, malformed response or connection failure is returned as an error. `keep_alive => 0` requests
 unloading after generation. Worker model context is configured separately in OpenCode/Ollama.
+
+### MCP server availability
+
+There is no Loom MCP server to start or enable in `sys.config` yet. External coding CLIs may have their
+own MCP configuration, but Loom does not provision or verify it. The default Claude planner/reviewer
+disable tools, and the Ollama adapters perform direct generation without tool execution. Cloud coding
+acceptance therefore does not establish MCP communication.
+
+See [MCP servers and agent communication](../design/mcp-servers.md) for the proposed server roles,
+transports, tool catalog, request scoping, cleanup and acceptance criteria. Its example payloads are
+design material, not operational configuration. Shared clarification history and operator resolution
+through that interface remain future work.
 
 ### Workflow options
 

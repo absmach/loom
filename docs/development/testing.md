@@ -111,6 +111,10 @@ see the [live test report](live-acceptance-2026-09-09.md#opencodephi-4-timeout-i
 
 ## Live objective acceptance
 
+The [integration guide](agent-integrations.md) maps the new adapters and runtime fixes to their tests.
+[MCP acceptance](../design/mcp-servers.md#delivery-and-acceptance-checklist) is a separate future check:
+none of the current coding passes proves discovery or invocation of a Loom MCP server.
+
 `scripts/run_live_acceptance.py` runs the actual workflow with Claude for planning/review and a
 selectable coding bot. Claude Code is the default worker; Codex is the other primary acceptance target.
 The packaged Loom CLI submits the objective, captures a TUI snapshot and approves the verified change.

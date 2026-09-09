@@ -24,7 +24,7 @@ loom CLI / loom TUI
                     v
           Scheduler -> Worker adapter -> Runtime -> OS process
                     |                         |
-                    +-> Validation            +-> OpenCode / Claude
+                    +-> Validation            +-> Coding CLI (five adapters)
                     +-> Review
                     +-> Merge
 ```
@@ -104,7 +104,26 @@ the adapter delegates command execution to `loom_runtime`.
 
 `loom_runtime_local` uses `open_port` with an executable plus argument list, optional working directory,
 environment, timeout, and output callback. It records wall-clock and monotonic timing, node, and OS PID.
-Cancellation terminates the worker process, cleans capacity state, and persists task/execution audit data.
+One-shot commands receive EOF on stdin, and `PWD` is set to the supplied working directory. The shared
+worker prompt names the task worktree and branch. Cancellation cleans workflow/capacity state and records
+audit data, but reliable termination of all external process descendants remains unfinished.
+
+The five worker adapters support OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe. They
+share launch/result handling while retaining provider-specific flags and permissions. Optional Ollama
+planner/reviewer adapters call structured HTTP generation without a tool loop. See
+[Agent integrations](development/agent-integrations.md) for defaults, result contracts and test evidence.
+
+## Planned MCP boundary
+
+Loom does not currently expose MCP. Existing distributed Erlang RPC, the Ollama inference endpoint and
+the test snapshot observer are separate mechanisms. The planned MCP server will let agent hosts read
+context, publish findings, ask questions and report blockers through scoped Loom operations.
+
+Transport and packaging remain undecided. A local stdio bridge and a supervised loopback HTTP endpoint
+are candidates. The present output-only process runtime cannot directly manage a bidirectional MCP
+stdio session. Domain operations, record storage, scope enforcement, adapter discovery and resolution
+routing must be implemented before this becomes a supported interface. The
+[MCP design](design/mcp-servers.md) details those requirements and proposed tool contracts.
 
 ## Presentation boundary
 

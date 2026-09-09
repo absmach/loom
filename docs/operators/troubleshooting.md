@@ -1,5 +1,16 @@
 # Troubleshooting
 
+## An agent cannot discover Loom MCP tools
+
+Loom does not implement an MCP server yet. There is no server command, endpoint or `sys.config` option
+to enable, and the coding adapters do not provision Loom tool discovery. Successful CLI authentication,
+native Bash execution or a completed cloud coding fixture does not establish MCP support.
+
+Do not point an MCP client at the Erlang RPC node or Ollama generation endpoint; they use different
+protocols. See [MCP servers and agent communication](../design/mcp-servers.md) for the design and
+implementation checklist. An external server already configured inside a coding CLI is managed by
+that CLI's configuration, not by Loom.
+
 ## The client cannot start distributed Erlang
 
 Typical message:

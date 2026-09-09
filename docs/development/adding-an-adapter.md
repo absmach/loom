@@ -4,6 +4,11 @@ Adapters translate Loom's stable maps into external tool calls and normalize res
 contracts. They belong in `apps/loom_adapters`; command execution itself should normally go through
 `loom_runtime`.
 
+For the current adapters' exact flags, option precedence, permission boundaries and result handling,
+see [Agent integrations](agent-integrations.md). For future agent-to-Loom tools, see the
+[MCP server design](../design/mcp-servers.md); adding a coding CLI adapter does not automatically add
+MCP discovery, a server, or scoped communication.
+
 ## Available behaviours
 
 | Behaviour | Callback | Current implementation |
