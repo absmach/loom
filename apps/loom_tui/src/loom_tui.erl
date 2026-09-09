@@ -72,7 +72,7 @@ render(State, Width0, Height0) ->
     Lines0 = [header(State, Width) | view_lines(State, Width, Height)],
     Lines1 = add_message_and_confirmation(State, Lines0),
     Lines = lists:sublist([fit(Line, Width) || Line <- Lines1], Height),
-    iolist_to_binary(lists:join("\n", Lines)).
+    unicode:characters_to_binary(lists:join("\n", Lines)).
 
 run_terminal(Backend, Width, Height) ->
     case terminal_setup() of
@@ -493,7 +493,7 @@ fit(Text, Width) ->
     end.
 
 sanitize(Text) ->
-    Codepoints = case unicode:characters_to_list(iolist_to_binary(Text)) of
+    Codepoints = case unicode:characters_to_list(Text) of
         List when is_list(List) -> List;
         {error, Converted, _Rest} -> Converted;
         {incomplete, Converted, _Rest} -> Converted

@@ -17,6 +17,14 @@ uses_supplied_execution_identity_test() ->
     {ok, Result} = loom_runtime_local:run("sh", ["-c", "true"], #{execution_id => <<"exec-known">>}),
     ?assertEqual(<<"exec-known">>, maps:get(execution_id, Result)).
 
+headless_command_receives_stdin_eof_test() ->
+    %% OpenCode/Codex consume piped stdin even when a prompt is in argv.
+    %% Keeping the input pipe open used to stall them until timeout.
+    {ok, Result} = loom_runtime_local:run("sh", ["-c", "cat; printf stdin_closed"],
+        #{timeout_ms => 1000}),
+    ?assertEqual("stdin_closed", maps:get(output, Result)),
+    ?assertEqual(false, maps:get(timed_out, Result)).
+
 returns_structured_nonzero_error_test() ->
     {error, Result} = loom_runtime_local:run("sh", ["-c", "printf nope; exit 7"], #{}),
     ?assertEqual(7, maps:get(exit_status, Result)),
@@ -35,6 +43,16 @@ passes_environment_test() ->
         env => #{"LOOM_RUNTIME_TEST" => "present"}
     }),
     ?assertEqual("present", maps:get(output, Result)).
+
+working_directory_overrides_inherited_pwd_test() ->
+    Cwd = make_tmp_dir(),
+    %% Unlike a shell, env does not repair PWD itself.
+    {ok, Result} = loom_runtime_local:run("env", [], #{cwd => Cwd,
+        env => #{"PWD" => "/wrong", "LOOM_RUNTIME_TEST" => "preserved"}}),
+    Lines = string:split(maps:get(output, Result), "\n", all),
+    ?assert(lists:member("PWD=" ++ Cwd, Lines)),
+    ?assert(lists:member("LOOM_RUNTIME_TEST=preserved", Lines)),
+    ?assertNot(lists:member("PWD=/wrong", Lines)).
 
 streams_output_test() ->
     TestPid = self(),

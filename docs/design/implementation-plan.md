@@ -1,13 +1,13 @@
 # Loom — Standalone Erlang implementation plan
 
 **Updated:** 2026-09-09
-**Status:** Built-in planning and local process execution restored. Complete and verify the standalone workflow next.
+**Status:** Initial standalone workflow verified with four cloud coding bots. Add context and bounded replanning next.
 
 ## Progress checklist
 
 **Standalone Loom is the product.** It includes its own planner, scheduler, workers, validation, review,
-merge coordination and operator interface. The live objective-to-merge acceptance run and continuous
-replanning are still unfinished.
+merge coordination and operator interface. The initial objective-to-merge workflow has passed live acceptance with Claude Code, Codex, Antigravity and Mistral Vibe. Continuous
+replanning is still unfinished.
 
 **DONE** means implemented and covered by the stated checks. **NOT DONE** means unfinished, including
 work described in the PRD but not yet demonstrated. Component tests do not count as full live acceptance.
@@ -18,13 +18,15 @@ work described in the PRD but not yet demonstrated. Component tests do not count
 | **DONE** | Planning | Parse Markdown objectives and invoke the configured planner adapter, Claude by default |
 | **DONE** | Planning | Validate generated task graphs, enforce the task-count limit and create project/task processes |
 | **DONE** | Execution | Launch local OS processes with arguments, environment, working directory, output capture and timeouts |
+| **DONE** | Coding bots | Add OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe worker adapters with model selection and shared runtime contracts |
+| **DONE** | Local models | Add optional Ollama structured planning/review adapters requiring explicit model selection |
 | **DONE** | Scheduling | Resolve dependencies and admit workers through the shared capacity manager |
 | **DONE** | Repository | Create Git branches/worktrees and collect changes and commits |
 | **DONE** | Validation and review | Run configured validation commands, request reviews and handle bounded retries/escalation |
 | **DONE** | Integration | Coordinate merges and require operator approval in supervised mode |
 | **DONE** | Operations | Expose CLI/TUI project, task, execution, attention and operator-action views |
 | **DONE** | Cleanup | Remove the external-plan HTTP API, migration contracts/fixtures and migration-only dependencies |
-| **NOT DONE** | Live acceptance | Run a real objective through planner, worker, validation, review, approval, merge and notification |
+| **DONE** | Live acceptance | Run a real objective through planner, worker, validation, review, approval, merge and notification |
 | **NOT DONE** | Planning | Supply relevant repository context to ground initial plans and follow-up decisions |
 | **NOT DONE** | Agent communication | Expose Loom context, findings, questions and blockers through MCP and configure agent tool discovery |
 | **NOT DONE** | Replanning | Feed outcomes back to the built-in planner and safely apply bounded follow-up work |
@@ -34,13 +36,22 @@ work described in the PRD but not yet demonstrated. Component tests do not count
 | **NOT DONE** | Reliability | Persist workflow state and recover local executions without losing history or duplicating work |
 | **NOT DONE** | Final acceptance | Demonstrate the standalone loop, including recovery and replanning, on a scratch repository |
 
-**Latest verification (2026-09-09):** 101 EUnit tests passed after restoring the original planning path.
+**Latest verification (2026-09-09):** 129 EUnit tests passed, including the five coding-bot contracts, explicit worktree/branch prompts, Antigravity worktree arguments, local Ollama planning/review adapters, runtime regressions and Unicode TUI rendering. All five installed CLIs accepted the adapters' default arguments in help mode.
 Packaged CLI help confirms `loom submit <objective.md>`. Fresh and default release builds and standalone startup
 checks passed: the built-in planner is running, the runtime is local and no HTTP service is started.
-No live model-driven objective run is claimed.
+Live Claude Code acceptance passed through planning, coding, validation, review, TUI, approval, merge
+and notification. Codex and Mistral Vibe passed the same workflow. Antigravity passed in 94 seconds after
+worktree/tool guidance fixes and two explicitly approved command rules. Both rules were removed after the
+test and the original CLI settings restored exactly. See the [acceptance report](../development/live-acceptance-2026-09-09.md).
+Local inference is opt-in; the acceptance runner never starts Ollama itself. A bounded OpenCode/Phi-4 Mini
+probe passed. Retesting with a compact tool prompt and corrected Phi-4 template enabled native Bash
+execution within the original 180-second deadline, but Phi-4 then generated malformed tool calls.
+Coding acceptance still fails: no edits, commits or merge. The experimental
+`scripts/run_phi4_acceptance.py` reproduces this with a private server, a 4 GiB cap and two CPU cores;
+the final memory peak was 3.87 GiB. No global configuration changes remain.
 
-**Next:** Configure and run the original local workflow against the toy repository, record the result,
-and resolve concrete gaps before adding the built-in replanning loop.
+**Next:** Implement repository context, MCP communication and bounded
+replanning within Loom (Phase 3).
 
 Keep this table, the detailed checklist and verification evidence current after each implementation
 change. Mark work complete only after the relevant acceptance checks pass. Record blockers explicitly.
@@ -84,14 +95,14 @@ supplies repository paths and enables the stages. Follow [Running Loom](../opera
 - [x] Replace the migration roadmap with this standalone progress checklist.
 - [x] Pass restored parser, planner, graph, CLI, runtime and application wiring tests.
 
-## Phase 2 — Demonstrate the original standalone workflow (not done)
+## Phase 2 — Demonstrate the original standalone workflow (complete)
 
-- [ ] Prepare a scratch copy of `test/fixtures/toy_repo` and its Markdown objective.
-- [ ] Configure the built-in planner, local OpenCode worker, validation commands and review adapter.
-- [ ] Submit the objective through the packaged CLI and observe its tasks through CLI/TUI.
-- [ ] Verify local execution, captured output, validation/review results and the supervised merge gate.
-- [ ] Approve the concrete change and verify the target commit and completion notification.
-- [ ] Record commands, model/adapter configuration, outcomes and any failures.
+- [x] Prepare a repeatable scratch copy of `test/fixtures/toy_repo` and its Markdown objective.
+- [x] Configure the built-in Claude planner/reviewer, selectable cloud-backed worker and validation commands in the scratch acceptance runner.
+- [x] Submit the objective through the packaged CLI and observe its tasks through CLI/TUI.
+- [x] Verify local execution, captured output, validation/review results and the supervised merge gate.
+- [x] Approve the concrete change and verify the target commit and completion notification.
+- [x] Record commands, model/adapter configuration, outcomes and any failures.
 
 Acceptance: one real objective becomes a reviewed, validated and approved change in the scratch
 repository through Loom's own planner and local workers. A fake adapter test or the provider connectivity
@@ -123,7 +134,7 @@ Repeated failures reach a bounded, visible escalation rather than an infinite lo
 
 ## Phase 4 — Make the standalone workflow reliable (not done)
 
-- [ ] Confirm cancellation/timeout terminates worker descendants and releases resources once.
+- [ ] Confirm cancellation/timeout terminates worker descendants and releases resources once. The live acceptance run confirmed that closing a port can leave OpenCode alive; the test runner performs its own cleanup, while the runtime fix remains outstanding.
 - [ ] Bound streaming buffers and stored output; retain useful log references and execution history.
 - [ ] Define durable local workflow ownership, identifiers and persistence.
 - [ ] Reconstruct coordination after restart and reconcile existing local processes before retrying work.

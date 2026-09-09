@@ -29,6 +29,19 @@ navigates_from_overview_to_task_and_back_test() ->
     State4 = loom_tui:refresh(State3),
     ?assertMatch(#{view := {project, <<"project-1">>}}, State4).
 
+long_unicode_title_renders_and_truncates_test() ->
+    {ok, Data} = overview(),
+    Title = unicode:characters_to_binary([16#2713, $ , 16#03BB | lists:duplicate(100, $x)]),
+    [Attention] = maps:get(attention, Data),
+    State = loom_tui:new(?MODULE, Data#{attention => [Attention#{title => Title}]}),
+    Output = loom_tui:render(State, 60, 30),
+    ?assert(is_list(unicode:characters_to_list(Output))),
+    ?assertNotEqual(nomatch, binary:match(Output, unicode:characters_to_binary([16#2713]))),
+    ?assertNotEqual(nomatch, binary:match(Output, unicode:characters_to_binary([16#2026]))),
+    lists:foreach(fun(Line) ->
+        ?assert(length(unicode:characters_to_list(Line)) =< 60)
+    end, binary:split(Output, <<"\n">>, [global])).
+
 actions_require_confirmation_test() ->
     {ok, TaskData} = task(<<"project-1/root">>),
     State0 = (loom_tui:new(?MODULE, TaskData))#{view => {task, <<"project-1/root">>}},

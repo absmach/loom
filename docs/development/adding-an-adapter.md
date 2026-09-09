@@ -8,9 +8,9 @@ contracts. They belong in `apps/loom_adapters`; command execution itself should 
 
 | Behaviour | Callback | Current implementation |
 | --- | --- | --- |
-| `loom_planner_adapter` | `plan(Objective, Options)` | `loom_planner_adapter_claude` |
-| `loom_worker_adapter` | `run(TaskPackage, Options)` | `loom_adapter_opencode` |
-| `loom_review_adapter` | `review(Package, Options)` | `loom_review_adapter_claude` |
+| `loom_planner_adapter` | `plan(Objective, Options)` | `loom_planner_adapter_claude`, `loom_planner_adapter_ollama` |
+| `loom_worker_adapter` | `run(TaskPackage, Options)` | `loom_adapter_opencode`, `loom_adapter_claude`, `loom_adapter_codex`, `loom_adapter_antigravity`, `loom_adapter_mistral` |
+| `loom_review_adapter` | `review(Package, Options)` | `loom_review_adapter_claude`, `loom_review_adapter_ollama` |
 | `loom_notification_adapter` | `notify(Notification, Options)` | `loom_notification_adapter_log` |
 
 Return `{ok, Map}` on success and `{error, Reason}` on failure. The worker behaviour specifically expects
@@ -54,9 +54,17 @@ The task package contains task ID, title, description, acceptance criteria, expe
 branch, and worktree. The adapter should run only the bounded task in the supplied worktree and return
 the runtime result plus any available commit, changed-file, token, model, and cost metadata.
 
-Options may include `command`, explicit `args`, `runtime`, `runtime_options`, `timeout_ms`, `model`, and
+Options may include `command`, explicit `args`, `extra_args`, `runtime`, `runtime_options`, `timeout_ms`, `model`, and
 the scheduler-supplied `execution_id`. Do not build commands by concatenating untrusted shell strings;
 the local runtime accepts an executable and argument list.
+
+Local coding adapters share `loom_worker_prompt` and `loom_worker_cli`. Keep provider flags in the
+individual adapters and reuse the common runtime/metadata handling. Add contract coverage to
+`loom_coding_adapters_tests`, including model selection, literal prompt arguments, environment handling,
+failure output and worktree/timeout propagation.
+The shared prompt explicitly includes the assigned worktree and branch. Antigravity also registers
+that worktree with `--add-dir` before other directories; its native tools may otherwise select the main
+checkout from Git metadata despite the process working directory.
 
 ## Review contract
 

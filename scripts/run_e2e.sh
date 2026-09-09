@@ -1,13 +1,15 @@
 #!/bin/sh
 set -eu
 
+: "${LOOM_OLLAMA_MODEL:?Set LOOM_OLLAMA_MODEL to an explicitly chosen super-light model; no default model is loaded}"
+
 TMP_ROOT=$(mktemp -d /tmp/loom-opencode-smoke.XXXXXX)
 OPENCODE_CONFIG="$TMP_ROOT/opencode.json"
 OLLAMA_LOG="$TMP_ROOT/ollama.log"
 OPENCODE_LOG="$TMP_ROOT/opencode.log"
 OLLAMA_PID=
 
-MODEL=${LOOM_OLLAMA_MODEL:-qwen2.5-coder:0.5b}
+MODEL=$LOOM_OLLAMA_MODEL
 OLLAMA_HOST=${LOOM_OLLAMA_HOST:-127.0.0.1:11435}
 TIMEOUT_SECONDS=${LOOM_E2E_TIMEOUT_SECONDS:-60}
 
@@ -46,6 +48,7 @@ if [ -z "${LOOM_OLLAMA_HOST:-}" ]; then
     OLLAMA_HOST=$OLLAMA_HOST \
     OLLAMA_CONTEXT_LENGTH=2048 \
     OLLAMA_KEEP_ALIVE=0 \
+    OLLAMA_FLASH_ATTENTION=1 \
     OLLAMA_KV_CACHE_TYPE=q8_0 \
     OLLAMA_MAX_LOADED_MODELS=1 \
     OLLAMA_MAX_QUEUE=1 \
@@ -71,7 +74,7 @@ if ! OLLAMA_HOST=$OLLAMA_HOST ollama show "$MODEL" >/dev/null 2>&1; then
         printf 'Pulling %s...\n' "$MODEL"
         OLLAMA_HOST=$OLLAMA_HOST ollama pull "$MODEL"
     else
-        printf 'Missing model %s (about 398 MB). Install it once with:\n' "$MODEL" >&2
+        printf 'Missing model %s. Install it once with:\n' "$MODEL" >&2
         printf '  ollama pull %s\n' "$MODEL" >&2
         printf 'Or rerun with LOOM_E2E_PULL=1 to pull it automatically.\n' >&2
         exit 1
@@ -118,7 +121,7 @@ if ! OPENCODE_CONFIG="$OPENCODE_CONFIG" \
     timeout "$TIMEOUT_SECONDS" \
     opencode run --pure --agent smoke --model "ollama/$MODEL" \
     "Reply with exactly LOOM_OK and nothing else." \
-    >"$OPENCODE_LOG" 2>&1; then
+    </dev/null >"$OPENCODE_LOG" 2>&1; then
     printf 'OpenCode did not complete the connectivity probe. Output:\n' >&2
     cat "$OPENCODE_LOG" >&2
     exit 1

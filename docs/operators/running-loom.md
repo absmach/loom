@@ -120,6 +120,111 @@ target references must exist, and its main checkout must be clean when Loom merg
 
 ## Important options
 
+### Coding bot selection
+
+Select one worker adapter per project through `planner.project_options.worker_adapter` and set
+`planner.worker_type` to the matching label for task metadata. The model used by the worker is independent
+of the planner/reviewer model.
+
+| Coding bot | Worker adapter | Executable / unattended mode | Model option |
+| --- | --- | --- | --- |
+| OpenCode | `loom_adapter_opencode` | `opencode run` | `model => "provider/model"` |
+| Claude Code | `loom_adapter_claude` | `claude -p` | `model => "sonnet"`, or an available model ID |
+| Codex | `loom_adapter_codex` | `codex exec --sandbox workspace-write` | `model => "available-model-id"` |
+| Antigravity CLI | `loom_adapter_antigravity` | `agy -p` (the CLI, not the desktop launcher) | `model => "available-model-slug"` |
+| Mistral Vibe | `loom_adapter_mistral` | `vibe -p --trust` | `model` sets `VIBE_ACTIVE_MODEL` to a configured alias |
+
+For example, cloud-backed Claude Code coding for the toy fixture uses:
+
+```erlang
+worker_adapter => loom_adapter_claude,
+worker_options => #{
+  model => "sonnet",
+  extra_args => ["--allowedTools", "Bash(git *)", "Bash(sh verify.sh)"],
+  timeout_ms => 300000
+}
+```
+
+Use Claude Code or Codex for full coding tests on a resource-constrained PC. OpenCode/Ollama is an
+optional connectivity probe with an explicitly chosen super-light model; no local model is selected
+or downloaded by default. Qwen is excluded from this test setup.
+
+All five adapters use the same task instructions and preserve worktree, branch, execution ID, timeout,
+output and failure metadata. `extra_args` adds CLI options while retaining the generated task prompt.
+`command` overrides the executable; `args` replaces the entire argument list, including the prompt.
+Model metadata records the requested selection; it does not independently verify which model a wrapper ran.
+Provider-specific token/cost accounting is not yet extracted from coding CLI output; raw output remains
+available for inspection. Loom's reported-cost budget accounting cannot substitute for provider-side
+spending limits when a worker does not report cost.
+
+Each CLI must already be installed and configured for its provider. No adapter silently bypasses all
+tool permissions. Claude defaults to `acceptEdits`; allow the task's verification/commit commands with
+scoped `--allowedTools` entries in `extra_args`. Antigravity shell commands need allow rules in its CLI
+settings. Vibe uses the configured agent's tool policy; select an appropriate agent with `extra_args`.
+Codex uses its own workspace sandbox and may require additional writable directories for Git worktree
+metadata. Protected Git writes can still require approval: the acceptance runner also sets
+`--approve-for-me` on the installed Codex CLI to route those requests through automatic review. This
+flag is a runner choice, not an adapter default. These policies are separate from Loom's supervised
+merge approval.
+
+For the Antigravity toy acceptance test, the following entries were temporarily configured in
+`~/.gemini/antigravity-cli/settings.json` (merge them into any existing permission rules):
+
+```json
+{
+  "permissions": {
+    "allow": ["command(git)", "command(sh verify.sh)"]
+  }
+}
+```
+
+`--mode accept-edits` approves file edits; shell commands still need their own permission rules in
+headless mode. These entries apply to other CLI sessions while installed. They allow Git commands and the
+fixture's verification command, without enabling all shell commands. The acceptance runner consumes
+the existing settings and does not modify them.
+Both test entries were removed afterward and the original settings restored; future unattended runs
+must configure the command permissions they require.
+The adapter registers the assigned worktree before additional directories and supplies its path and
+branch in the task prompt. It tells the agent to inspect/edit with native file tools and run Git and
+verification commands separately, so an otherwise permitted command is not denied because it also
+chains an unapproved command such as `ls`.
+
+Antigravity and other agents can finish a response without completing denied actions. Process exit zero
+is therefore not proof of task completion: keep validation, review and commit checks enabled. Structured
+Claude, Codex, Antigravity and OpenCode error output is also recognized by the worker adapters.
+Antigravity `denied_actions` and Mistral Vibe approval-denial callbacks are treated as failures.
+
+The adapter contracts are tested with deterministic runtimes. Live acceptance runs are separate
+checks; each verifies only the selected providers and configuration. Claude Code, Codex, Antigravity and
+Mistral Vibe passed the toy workflow. Antigravity's pass used the temporary command rules above. See the
+[acceptance report](../development/live-acceptance-2026-09-09.md).
+
+CLI references: [Claude Code](https://code.claude.com/docs/en/headless),
+[Codex](https://learn.chatgpt.com/docs/non-interactive-mode),
+[Antigravity](https://antigravity.google/docs/cli/headless/),
+[Mistral Vibe](https://github.com/mistralai/mistral-vibe),
+[OpenCode](https://opencode.ai/docs/cli/).
+
+### Local planning and review
+
+Use `loom_planner_adapter_ollama` and `loom_review_adapter_ollama` to run these two stages locally too.
+They call Ollama's structured generation API through OTP `httpc`; graph and review validation still run
+inside Loom. They perform one generation each and do not implement repository investigation or replanning.
+
+Both accept:
+
+```erlang
+#{model => "explicitly-selected-model", base_url => "http://127.0.0.1:11434",
+  context_length => 8192, max_tokens => 2048, timeout_ms => 300000, keep_alive => 0}
+```
+
+The `model` option is required; omitted or empty models return `ollama_model_required` before any
+request. Other values above are defaults. Use an HTTP endpoint for the local Ollama server. A truncated generation, missing
+model, malformed response or connection failure is returned as an error. `keep_alive => 0` requests
+unloading after generation. Worker model context is configured separately in OpenCode/Ollama.
+
+### Workflow options
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `capacity.max_workers` | `4` | Maximum concurrent worker executions |
@@ -142,6 +247,9 @@ target references must exist, and its main checkout must be clean when Loom merg
 Adapter `runtime_options` may contain `cwd`, `timeout_ms`, and `env`. The scheduler supplies each worker's
 worktree and execution ID automatically. Set `worker_options.timeout_ms` to enforce a worker timeout in
 the current implementation.
+
+The local runner closes child stdin for one-shot commands and sets `PWD` to the supplied working
+directory. Prompts are passed in arguments; an interactive stdin conversation is not implemented.
 
 ## Submit and monitor
 

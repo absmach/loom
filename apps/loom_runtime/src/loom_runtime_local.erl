@@ -37,16 +37,23 @@ run_executable(Executable, Args, Options) ->
     collect(Port, Timer, StartedMono, StartedAt, ExecutionId, OsPid, LogFun, []).
 
 port_options(Args, Options) ->
-    Base = [binary, exit_status, stderr_to_stdout, use_stdio, {args, Args}],
+    %% These are one-shot commands whose input is supplied in argv/environment.
+    %% An output-only port gives the child EOF on stdin. Bidirectional stdio
+    %% leaves CLIs that read piped prompts waiting until the runtime timeout.
+    Base = [in, binary, exit_status, stderr_to_stdout, use_stdio, {args, Args}],
     WithCwd =
         case maps:get(cwd, Options, undefined) of
             undefined -> Base;
             Cwd -> [{cd, to_list(Cwd)} | Base]
         end,
-    case maps:get(env, Options, undefined) of
-        undefined -> WithCwd;
-        Env -> [{env, normalize_env(Env)} | WithCwd]
-    end.
+    Env0 = normalize_env(maps:get(env, Options, #{})),
+    %% Some coding CLIs use PWD to select their workspace before consulting cwd.
+    %% Do not let the Loom server's inherited PWD select a different repository.
+    Env = case maps:get(cwd, Options, undefined) of
+        undefined -> Env0;
+        Directory -> [{"PWD", filename:absname(to_list(Directory))} | proplists:delete("PWD", Env0)]
+    end,
+    [{env, Env} | WithCwd].
 
 normalize_env(Env) when is_map(Env) ->
     maps:fold(fun(K, V, Acc) -> [{to_list(K), to_list(V)} | Acc] end, [], Env);

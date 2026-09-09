@@ -185,9 +185,10 @@ Workers perform implementation.
 Examples:
 
 - OpenCode
-- Codex CLI
-- Aider
-- OpenHands
+- Claude Code
+- Codex
+- Antigravity CLI
+- Mistral Vibe
 - Future coding agents
 
 Workers are interchangeable.
@@ -604,13 +605,15 @@ Responsibilities:
 - collect Git metadata
 - produce execution result
 
-Supported adapters:
+Implemented worker adapters: OpenCode, Claude Code, Codex, Antigravity CLI (`agy`) and Mistral Vibe
+(`vibe`). Select the adapter and model in project configuration. They share task prompts and local runtime
+handling; CLI-specific arguments and tool permissions remain adapter/provider concerns. Adapter contract
+tests are distinct from live provider acceptance.
 
-OpenCode
-
-Codex
-
-Aider
+Planning and review use Claude by default; optional Ollama structured generation requires an explicit
+model selection. Full coding acceptance uses cloud-backed Claude Code and Codex on scratch repositories.
+Local inference is limited to optional super-light connectivity probes for this PC; no Qwen tests.
+See [Running Loom](../operators/running-loom.md#coding-bot-selection) for configuration.
 
 Additional adapters must require no changes to Loom core.
 
@@ -978,7 +981,7 @@ The MVP includes:
 - Objective Intake flow (CLI-submitted, semi-structured Markdown)
 - Planner (LLM-backed, adapter pattern)
 - DAG scheduler
-- OpenCode adapter
+- Coding worker adapters for OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe
 - Validation pipeline (local commands)
 - Review Adapter (AI, single default model)
 - Autonomy Level: **Supervised only** for MVP — merge approval stays manual; Trusted is roadmap
