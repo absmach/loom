@@ -9,7 +9,7 @@ top_level_api_and_supervision_flow_test() ->
     with_loom(fun(Sup) ->
         TopChildren = child_ids(Sup),
         ?assertEqual(
-            lists:sort([loom_capacity_manager, loom_notification_service, loom_plan_admission, loom_project_sup_sup]),
+            lists:sort([loom_capacity_manager, loom_notification_service, loom_planner, loom_project_sup_sup]),
             lists:sort(TopChildren)
         ),
 
@@ -83,7 +83,7 @@ api_resolves_escalated_task_test() ->
         TaskId = <<ProjectId/binary, "/root">>,
         TaskPid = wait_for_task(Coordinator, TaskId),
         exhaust_retries(TaskPid, 3),
-        %% gen_statem may reply before state_enter persists the new state.
+        %% Wait for state_enter to persist escalation before querying the API.
         wait_until(fun() ->
             (loom_task:get_task(TaskPid))#task.status =:= escalated_for_human_review
         end),
@@ -116,7 +116,7 @@ with_loom(Test) ->
     application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     stop_runtime(),
-    PreviousPlanner = application:get_env(loom, admission),
+    PreviousPlanner = application:get_env(loom, planner),
     PreviousCapacity = application:get_env(loom, capacity),
     PreviousNotification = application:get_env(loom, notification),
     application:set_env(loom, capacity, #{max_workers => 2}),
@@ -124,7 +124,7 @@ with_loom(Test) ->
         adapter => ?MODULE,
         adapter_options => #{test_pid => self()}
     }),
-    application:set_env(loom, admission, #{
+    application:set_env(loom, planner, #{
         adapter => ?MODULE,
         project_options => #{merge_enabled => true, merge_backend => ?MODULE}
     }),
@@ -133,7 +133,7 @@ with_loom(Test) ->
     after
         unlink(Sup),
         ok = gen_server:stop(Sup, shutdown, 5000),
-        restore_env(admission, PreviousPlanner),
+        restore_env(planner, PreviousPlanner),
         restore_env(capacity, PreviousCapacity),
         restore_env(notification, PreviousNotification)
     end.
@@ -170,7 +170,7 @@ find_child(Sup, Id) ->
 stop_runtime() ->
     lists:foreach(fun stop_registered/1, [
         loom_sup,
-        loom_plan_admission,
+        loom_planner,
         loom_project_sup_sup,
         loom_notification_service,
         loom_capacity_manager
@@ -189,10 +189,12 @@ restore_env(Key, undefined) -> application:unset_env(loom, Key);
 restore_env(Key, {ok, Value}) -> application:set_env(loom, Key, Value).
 
 objective_document() ->
-    {ok, Graph} = plan(undefined, #{}),
-    iolist_to_binary(json:encode(Graph#{schema_version => 1, revision => 1,
-        plan_id => loom_store:next_id("plan"), objective => <<"Assemble Loom">>,
-        requested_by => <<"platform-team">>})).
+    <<"## Objective\nAssemble Loom.\n\n"
+      "## Acceptance Criteria\n- The API works.\n\n"
+      "## Constraints\n- Erlang/OTP.\n\n"
+      "## Non-Goals\n- External deployment.\n\n"
+      "## Requested By\nplatform-team\n\n"
+      "## Autonomy Level\nsupervised\n">>.
 
 wait_until(Fun) -> wait_until(Fun, 200).
 wait_until(_Fun, 0) -> erlang:error(wait_until_timeout);

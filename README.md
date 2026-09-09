@@ -1,7 +1,7 @@
 # Loom
 
 Loom is an Erlang/OTP orchestration engine for collaborative software engineering—an AI coding-agent
-factory. It accepts externally planned JSON task graphs, schedules isolated workers, validates
+factory. It turns an objective into a dependency-aware task graph, schedules workers in Git worktrees, validates
 and reviews their work, coordinates Git merges, and brings exceptional cases back to an operator.
 
 Loom manages coding agents; it does not generate code itself.
@@ -16,21 +16,15 @@ milestone.
 The current interface is single-user. The Erlang distribution cookie authenticates nodes, not people;
 there is no login or user-management system.
 
-## Architectural direction
+## Product direction
 
-The accepted next architecture makes Loom consume external JSON task graphs. Tito, a separate Rust AI
-Marshal developed outside this repository, owns planning and replanning. Loom will execute through Propeller and
-extended Proplets, using Atom and FluxMQ, with Docker Compose as the development deployment foundation
-and PostgreSQL for durable state. Review, testing and integration become ordinary role-configured tasks.
+Build one standalone Loom with its own Erlang planner and local process execution. The original planner
+is restored and uses the configured agent adapter, Claude by default. It performs initial decomposition;
+continuous replanning and durable recovery are still unfinished. The next acceptance step is a real
+objective through the local worker, validation, review, approval and merge workflow.
 
-The immediate target is full Loom functionality and real Propeller integration, tested with JSON plans
-and a small scripted external client. Tito implementation is outside this repository’s scope.
-
-JSON admission has replaced the internal planner. Propeller execution, durable storage and the expanded
-job/revision/artifact implementation remain in progress. Expanded [JSON contracts](contracts/README.md)
-and semantic checks are available; live submission still uses the initial admission profile. The execution pipeline still uses the bootstrap architecture.
-See the [PRD](docs/design/prd.md), [migration plan](docs/design/implementation-plan.md), and
-[decision record](docs/decisions/0002-external-planning-and-propeller-execution.md).
+See the [progress checklist](docs/design/implementation-plan.md#progress-checklist). Sandboxing and
+additional machines are considered only when needed; there is no external-service migration to complete.
 
 ## Quick start
 
@@ -67,7 +61,7 @@ and merging are opt-in. See [Getting started](docs/getting-started.md) before su
 - [Operator guides](docs/operators/running-loom.md)—configuration and daily operation
 - [Development guides](docs/development/setup.md)—local setup, tests, and adapter development
 - [Product requirements](docs/design/prd.md)—target product and longer-term scope
-- [Implementation plan](docs/design/implementation-plan.md)—migration milestones and acceptance checks
+- [Implementation plan](docs/design/implementation-plan.md)—current progress and remaining standalone work
 
 ## Repository layout
 
@@ -78,16 +72,3 @@ docs/       user, operator, architecture, and development documentation
 scripts/    bounded development and connectivity probes
 test/       cross-application fixtures
 ```
-
-## External plan smoke test
-
-Enable the optional loopback HTTP listener with `{http, #{enabled => true, port => 8080}}` in the
-`loom` application configuration, rebuild and start the release, then run:
-
-```sh
-python3 scripts/plan_smoke.py
-```
-
-This exercises JSON submission, replay, conflict rejection, invalid graph rejection and status queries.
-It tests admission only; it does not launch a coding harness or validate Propeller execution.
-See [getting started](docs/getting-started.md) for CLI submission.

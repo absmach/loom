@@ -13,12 +13,10 @@
     resolve/3
 ]).
 
-submit(Json) ->
-    case loom_plan_admission:submit(loom_plan_admission, Json) of
-        {ok, #{project := Project, plan := Plan} = Result} ->
-            {ok, #{project_id => Project#project.id,
-                   task_count => length(maps:get(<<"tasks">>, Plan)),
-                   replayed => maps:get(replayed, Result, false)}};
+submit(Markdown) ->
+    case loom_planner:plan_and_start(loom_planner, Markdown) of
+        {ok, #{project := Project, tasks := Tasks}} ->
+            {ok, #{project_id => Project#project.id, task_count => length(Tasks)}};
         {error, Reason} ->
             {error, Reason}
     end.
@@ -201,13 +199,7 @@ project_map(Project, Tasks) ->
     }.
 
 objective_map(#objective_document{} = Document) ->
-    #{objective => Document#objective_document.objective,
-      constraints => Document#objective_document.constraints,
-      non_goals => Document#objective_document.non_goals,
-      acceptance_criteria => Document#objective_document.acceptance_criteria,
-      requested_by => Document#objective_document.requested_by,
-      autonomy_level => Document#objective_document.autonomy_level,
-      raw => Document#objective_document.raw};
+    loom_objective:to_map(Document);
 objective_map(undefined) -> #{};
 objective_map(Value) when is_map(Value) -> Value;
 objective_map(Value) -> #{raw => Value}.

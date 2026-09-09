@@ -1,5 +1,0 @@
-{
-  "verdict": "revision_required",
-  "summary": "Fix the race",
-  "findings": []
-}

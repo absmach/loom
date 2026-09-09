@@ -8,7 +8,10 @@ guides.
 
 - [ADR 0001: Keep the terminal UI as a separate umbrella application](0001-terminal-ui-application.md)
 
-- [ADR 0002: External planning and Propeller-backed execution](0002-external-planning-and-propeller-execution.md)
+- [ADR 0003: Build standalone Loom first](0003-standalone-erlang-first.md)
+
+ADR 0002 was withdrawn with the external-service migration. Its proposal remains in Git history;
+ADR 0003 records the replacement decision.
 
 ## Format
 

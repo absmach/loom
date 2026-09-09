@@ -8,6 +8,7 @@ contracts. They belong in `apps/loom_adapters`; command execution itself should 
 
 | Behaviour | Callback | Current implementation |
 | --- | --- | --- |
+| `loom_planner_adapter` | `plan(Objective, Options)` | `loom_planner_adapter_claude` |
 | `loom_worker_adapter` | `run(TaskPackage, Options)` | `loom_adapter_opencode` |
 | `loom_review_adapter` | `review(Package, Options)` | `loom_review_adapter_claude` |
 | `loom_notification_adapter` | `notify(Notification, Options)` | `loom_notification_adapter_log` |
@@ -25,10 +26,27 @@ an error map so execution metadata can be retained.
 6. Configure the module in `config/sys.config` and verify the application/release build.
 7. Document any required executable, credential, model, or result limitation.
 
-## External planning
+## Planner contract
 
-Loom no longer provides a planner adapter. An external planner submits JSON matching the supported
-admission contract. See [the initial schema](../../contracts/plan-admission.v1.schema.json).
+The objective map contains `objective`, `constraints`, `non_goals`, `suggested_decomposition`,
+`acceptance_criteria`, `requested_by`, `autonomy_level`, and `raw`.
+
+A planner returns a graph with a non-empty `tasks` list. Each task requires:
+
+```erlang
+#{
+  id => <<"short-stable-id">>,
+  title => <<"Human title">>,
+  description => <<"Bounded task package">>,
+  acceptance_criteria => [<<"Observable outcome">>],
+  dependencies => [<<"another-task-id">>],
+  expected_files => [<<"optional/path">>],
+  priority => normal
+}
+```
+
+Priority may be `critical`, `high`, `normal`, or `low`. Loom validates IDs, dependencies, and cycles
+after the adapter returns.
 
 ## Worker contract
 

@@ -3,12 +3,14 @@
 Loom is a control plane around coding agents. The main unit visible to a user is a project; the unit of
 work is a task; the concrete attempt to run an agent is an execution.
 
-## External plan
+## Objective document
 
-An external planner supplies an objective and task DAG as JSON. Loom validates and materializes the
-plan without invoking a model. It rejects empty graphs, duplicate IDs or JSON keys, unknown or
-self-dependencies, cycles, unsupported fields and malformed envelopes. The experimental admission
-contract currently supports initial revision 1; full revision and artifact semantics remain pending.
+An objective document captures the requested outcome, constraints, non-goals, acceptance criteria,
+requester, and autonomy level. Loom parses the Markdown into structured data before invoking a planner.
+Malformed documents are rejected before a project starts.
+
+The planner converts the objective into a directed acyclic graph (DAG). Loom rejects empty graphs,
+duplicate task IDs, unknown or self-dependencies, cycles, and malformed task fields.
 
 ## Project
 

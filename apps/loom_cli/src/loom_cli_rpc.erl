@@ -6,8 +6,8 @@
 
 -define(DEFAULT_TIMEOUT, 30000).
 
-submit(Json) ->
-    call(submit, [Json], infinity).
+submit(Markdown) ->
+    call(submit, [Markdown], infinity).
 
 status(ProjectId) ->
     call(status, [ProjectId], ?DEFAULT_TIMEOUT).

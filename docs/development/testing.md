@@ -33,18 +33,6 @@ error, crash, and supervisor report for that test; the suite should still end wi
 Tests use fake adapter modules and temporary repositories where possible. Normal `rebar3 eunit` should
 not call Claude, OpenCode, Ollama, or the network.
 
-## Versioned contract checks
-
-```sh
-python3 scripts/check_contracts.py
-rebar3 eunit
-```
-
-The offline Python check requires `jsonschema` version 4 and validates all bundled schemas and fixture
-expectations. The Erlang suite checks graph references, typed outcomes, revision previews, immutable
-history and result identity/fencing using the same fixtures. See [contract definitions](../../contracts/README.md).
-These checks do not run Propeller or commit revisions to a database.
-
 ## Client smoke checks
 
 After `rebar3 escriptize`:
@@ -89,12 +77,14 @@ loaded model, one queued/parallel request, quantized KV cache, cloud disabled, a
 
 Do not treat success here as proof that a 0.5B model can perform coding work.
 
-## Full workflow acceptance
+## Live objective acceptance
 
-Full acceptance remains pending: submit a fixed JSON plan through Loom and execute it on Propeller/
-Proplets with a real coding harness, verify artifacts/publication, then exercise restart, cancellation,
-duplicate delivery and broker interruption. Follow the [implementation plan](../design/implementation-plan.md).
-The Markdown toy objective is a historical bootstrap fixture, not a supported submission format.
+The full acceptance run is deliberately distinct: start a configured Loom release, submit
+`test/fixtures/toy_objective.md`, let the real planner/worker/validation/review pipeline operate on a
+fresh copy of `test/fixtures/toy_repo`, approve the supervised merge, and verify the target branch.
+
+That run has not yet been accepted and should not be represented as passing documentation. It requires
+careful adapter configuration and should remain bounded to the toy repository—not Loom's own checkout.
 
 ## Before committing
 

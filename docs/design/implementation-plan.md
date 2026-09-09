@@ -1,250 +1,139 @@
-# Loom — Propeller integration implementation plan
+# Loom — Standalone Erlang implementation plan
 
-**Updated:** 2026-09-08
-**Status:** Milestone 1 in progress — initial admission and expanded contract checks complete; durable Jobs and remote authorization pending.
+**Updated:** 2026-09-09
+**Status:** Built-in planning and local process execution restored. Complete and verify the standalone workflow next.
 
 ## Progress checklist
 
-**Full Loom–Propeller integration: NOT DONE.** Architecture documentation, initial JSON admission,
-expanded schemas and pure semantic checks are complete. Milestone 1 is still incomplete.
+**Standalone Loom is the product.** It includes its own planner, scheduler, workers, validation, review,
+merge coordination and operator interface. The live objective-to-merge acceptance run and continuous
+replanning are still unfinished.
 
-Each row tracks a deliverable. **DONE** means implemented and verified for the stated scope.
-**NOT DONE** includes work that is only designed, inspected or partially implemented.
+**DONE** means implemented and covered by the stated checks. **NOT DONE** means unfinished, including
+work described in the PRD but not yet demonstrated. Component tests do not count as full live acceptance.
 
-| Status | Milestone | Deliverable |
+| Status | Area | Deliverable |
 | --- | --- | --- |
-| **DONE** | 0 | Update the PRD and implementation plan for external Tito planning and Propeller execution |
-| **DONE** | 0 | Archive superseded requirements and remove the temporary Tito–Loom PRD |
-| **DONE** | 1 | Remove Loom's internal planner, Claude planner adapter and Markdown intake |
-| **DONE** | 1 | Publish the initial JSON Plan schema and valid/invalid fixtures |
-| **DONE** | 1 | Validate task graphs and create task processes without calling a model |
-| **DONE** | 1 | Accept JSON plans through the CLI |
-| **DONE** | 1 | Expose local HTTP plan submission and status queries |
-| **DONE** | 1 | Reject malformed plans, duplicate JSON keys, invalid graphs and unsupported fields |
-| **DONE** | 1 | Replay identical submissions and reject conflicting reuse while the in-memory store survives |
-| **DONE** | 1 | Run the HTTP admission smoke client; pass regression tests and build the release |
-| **DONE** | 1 | Publish expanded v1 schemas and valid/invalid fixtures for Plans, PlanDelta, results, artifacts and events |
-| **DONE** | 1 | Define dependency outcomes, artifact references, units and terminal-state rules in the contract guide |
-| **DONE** | 1 | Test pure graph/result checks and revision previews, including stale revisions and immutable history |
-| **NOT DONE** | 1 | Separate repository/project context from Jobs; add execution snapshots and durable IDs |
-| **NOT DONE** | 1 | Implement revision checks and idempotency that survives a Loom restart |
-| **NOT DONE** | 1 | Authenticate remote submissions and enforce admission permissions |
-| **NOT DONE** | 2 | Extend Proplets to run a coding harness with workspace isolation and process-tree cancellation |
-| **NOT DONE** | 2 | Assemble and provision Loom, PostgreSQL, Propeller, Atom and FluxMQ in Compose |
-| **NOT DONE** | 3 | Persist Jobs, executions, artifacts, approvals and events in PostgreSQL |
-| **NOT DONE** | 3 | Recover execution ownership and reconcile ambiguous workload starts after failures |
-| **NOT DONE** | 3 | Store bounded log tails with durable full-log references |
-| **NOT DONE** | 4 | Submit, monitor and cancel Loom executions through Propeller |
-| **NOT DONE** | 4 | Use common harness contracts across coding, testing, review and integration roles |
-| **NOT DONE** | 4 | Authenticate execution observations and reject duplicate or stale results |
-| **NOT DONE** | 5 | Replace the mandatory validation/review/merge pipeline with explicit graph tasks |
-| **NOT DONE** | 5 | Resolve immutable artifacts and apply plan changes safely |
-| **NOT DONE** | 5 | Bind publication approvals to exact revisions and artifacts |
-| **NOT DONE** | 6 | Complete operational APIs, CLI/TUI controls, budgets and deployment runbooks |
-| **NOT DONE** | 6 | Pass a real coding-harness workflow through the full Compose stack |
-| **NOT DONE** | 6 | Pass restart, broker interruption, duplicate delivery, cancellation and budget tests on that stack |
+| **DONE** | Architecture | Restore one standalone Erlang application with built-in planning and local execution |
+| **DONE** | Planning | Parse Markdown objectives and invoke the configured planner adapter, Claude by default |
+| **DONE** | Planning | Validate generated task graphs, enforce the task-count limit and create project/task processes |
+| **DONE** | Execution | Launch local OS processes with arguments, environment, working directory, output capture and timeouts |
+| **DONE** | Scheduling | Resolve dependencies and admit workers through the shared capacity manager |
+| **DONE** | Repository | Create Git branches/worktrees and collect changes and commits |
+| **DONE** | Validation and review | Run configured validation commands, request reviews and handle bounded retries/escalation |
+| **DONE** | Integration | Coordinate merges and require operator approval in supervised mode |
+| **DONE** | Operations | Expose CLI/TUI project, task, execution, attention and operator-action views |
+| **DONE** | Cleanup | Remove the external-plan HTTP API, migration contracts/fixtures and migration-only dependencies |
+| **NOT DONE** | Live acceptance | Run a real objective through planner, worker, validation, review, approval, merge and notification |
+| **NOT DONE** | Replanning | Feed outcomes back to the built-in planner and safely apply bounded follow-up work |
+| **NOT DONE** | Reliability | Verify termination of worker descendants and capacity release on cancellation and timeout |
+| **NOT DONE** | Reliability | Bound output accumulation and retained logs throughout execution |
+| **NOT DONE** | Reliability | Persist workflow state and recover local executions without losing history or duplicating work |
+| **NOT DONE** | Final acceptance | Demonstrate the standalone loop, including recovery and replanning, on a scratch repository |
 
-**Latest verification (2026-09-08):** 128 EUnit tests passed; 12 JSON Schemas and 34 fixtures passed
-offline structural validation. Escript and a fresh release build passed; retired planner beams were removed from generated artifacts. The earlier live HTTP admission smoke
-passed; this contract phase adds no new HTTP execution support. Full Propeller execution remains untested.
+**Latest verification (2026-09-09):** 101 EUnit tests passed after restoring the original planning path.
+Packaged CLI help confirms `loom submit <objective.md>`. Fresh and default release builds and standalone startup
+checks passed: the built-in planner is running, the runtime is local and no HTTP service is started.
+No live model-driven objective run is claimed.
 
-**Next:** Implement durable Job/specification identity and transactional revision/idempotency storage,
-then authenticated remote admission. Use the contract checks as prerequisites to acceptance; pure previews
-do not commit revisions or allocate durable execution ownership.
+**Next:** Configure and run the original local workflow against the toy repository, record the result,
+and resolve concrete gaps before adding the built-in replanning loop.
 
-Update this checklist, the detailed milestone checklist and verification evidence with every implementation
-change. Change a row to **DONE** only after its stated scope is implemented and verified. Record blockers
-explicitly; do not count investigation or design as completed implementation.
+Keep this table, the detailed checklist and verification evidence current after each implementation
+change. Mark work complete only after the relevant acceptance checks pass. Record blockers explicitly.
 
-The [PRD v0.4](prd.md) defines Loom as a control plane for externally supplied JSON plans. Tito is developed entirely outside this repository in a separate Rust `tito` repository.
-This plan ends with full Loom functionality and real Propeller integration; it does not include building Tito. This plan replaces the
-[historical bootstrap plan](archive/bootstrap-implementation-plan.md).
+## Scope and restored architecture
 
-## Existing implementation and disposition
+The [PRD](prd.md) describes the standalone product. The earlier external-planner/distributed-execution
+migration has been withdrawn; [ADR 0003](../decisions/0003-standalone-erlang-first.md) records the correction.
 
-The current repository is a working bootstrap, not the target architecture. It now accepts an initial JSON plan subset without a model call, runs agents locally, stores state in ETS, and automatically
-runs validation/review/merge stages. The CLI/TUI uses distributed Erlang RPC. Historical test counts are
-recorded in the archived plan and are not evidence that the new architecture is implemented.
+```text
+Markdown objective
+    -> loom_api
+    -> built-in loom_planner
+    -> configured planner adapter
+    -> graph validation and project/task creation
+    -> scheduler and local workers
+    -> validation, review, supervised approval and merge
+    -> completion notification or escalation
+```
 
-| Existing area | Migration |
-| --- | --- |
-| `loom_planner`, `loom_objective`, planner behaviour/Claude adapter | Remove planning/intake; move structural graph validation into a model-free plan module |
-| `loom_api:submit`, CLI objective submission | Replace primary contract with versioned JSON plan submission; explicitly retire old invocation |
-| Task state machine, project coordinator/supervisors | Reuse coordination mechanisms; migrate run model to Job and add revision/outcome/artifact semantics |
-| Scheduler and capacity manager | Keep dependency eligibility and admission; dispatch execution attempts through Propeller |
-| `loom_runtime_local` | Retain only as an explicit development/test backend; production acceptance uses Propeller |
-| Worker and OpenCode adapter | Separate harness invocation/result normalization from placement and execution monitoring |
-| Dedicated review behaviour/Claude adapter/coordinator | Consolidate into common harness adapters, review role config and structured result validation |
-| Built-in validation and merge coordinators | Replace mandatory pipeline with explicit test/integration/review/publish tasks and policy gates |
-| Git/repository helpers | Reuse where appropriate; move physical workspace operations to execution environment |
-| Store facade and ETS | Add durable transactions/queries and PostgreSQL; keep ETS for suitable tests |
-| CLI, TUI, notifications and API snapshots | Adapt to Job/execution/event contracts without bypassing policy |
+The planner is an Erlang/OTP process in Loom. It invokes an agent/model through the existing adapter
+behaviour and validates the resulting graph. Model output remains structured JSON internally; users
+submit Markdown objectives through the original CLI/API. Graph validation is retained in `loom_graph`
+and called by `loom_planner:validate_graph/1`.
 
-No source modules are deleted in the documentation milestone. Subsequent deletion follows replacement
-of needed behavior and relevant regression tests; keeping obsolete code indefinitely is not the goal.
+The execution backend is `loom_runtime_local`, using Erlang's `open_port`. Git worktrees separate changes;
+processes run on the host without sandboxing. Existing behaviours and adapter options remain ordinary
+implementation boundaries. There is no external planner mode or external execution service to deploy.
 
-## Milestone 0 — Architecture and documentation (complete)
+The checked-in configuration keeps scheduling, validation, review and merge disabled until the operator
+supplies repository paths and enables the stages. Follow [Running Loom](../operators/running-loom.md).
 
-- [x] Adopt the Tito / Loom / Propeller / Proplet / FluxMQ / Atom responsibility boundary.
-- [x] Specify JSON-only external plans, plan revisions and role-independent harnesses.
-- [x] Bring Proplet workload extension, Compose, durable storage and recovery into the active plan.
-- [x] Archive superseded bootstrap requirements and record the architectural decision.
-- [x] Absorb the temporary `tito-loom-prd.md` into Loom's canonical requirements and remove that draft.
+## Phase 1 — Restore the original local implementation (complete)
 
-## Milestone 1 — Contracts and model-free submission (in progress)
+- [x] Restore `loom_objective`, `loom_planner` and the planner adapter behaviour/Claude implementation.
+- [x] Restore planner supervision and the original `loom_api:submit(Markdown)` and CLI submission path.
+- [x] Keep the extracted DAG validation helper and the test synchronization fix.
+- [x] Remove the JSON admission service and loopback HTTP listener.
+- [x] Remove the expanded external contracts, revision-preview module and migration-only fixtures/clients.
+- [x] Remove the HTTP dependency and restore original configuration and operator instructions.
+- [x] Replace the migration roadmap with this standalone progress checklist.
+- [x] Pass restored parser, planner, graph, CLI, runtime and application wiring tests.
 
-Milestone 1 is partially implemented. JSON admission works; the full contract milestone is not complete.
+## Phase 2 — Demonstrate the original standalone workflow (not done)
 
-Completed:
+- [ ] Prepare a scratch copy of `test/fixtures/toy_repo` and its Markdown objective.
+- [ ] Configure the built-in planner, local OpenCode worker, validation commands and review adapter.
+- [ ] Submit the objective through the packaged CLI and observe its tasks through CLI/TUI.
+- [ ] Verify local execution, captured output, validation/review results and the supervised merge gate.
+- [ ] Approve the concrete change and verify the target commit and completion notification.
+- [ ] Record commands, model/adapter configuration, outcomes and any failures.
 
-- [x] Publish an experimental initial Plan schema and valid/invalid graph fixtures.
-- [x] Extract structural graph validation and materialize accepted plans without model calls.
-- [x] Replace CLI Markdown submission with JSON input.
-- [x] Add optional loopback HTTP submit/query endpoints and a deterministic admission smoke client.
-- [x] Reject duplicate JSON keys, invalid graphs, unsupported fields/versions and conflicting plan identity reuse.
-- [x] Replay identical submissions without duplicate runs while the in-memory store survives.
-- [x] Remove internal planner supervision, Markdown intake and planner-specific adapters; migrate regression tests and operator instructions.
+Acceptance: one real objective becomes a reviewed, validated and approved change in the scratch
+repository through Loom's own planner and local workers. A fake adapter test or the provider connectivity
+probe does not satisfy this phase. Fix failures in this workflow before broadening the architecture.
 
-- [x] Publish full experimental Plan, PlanDelta, execution result, artifact and event-envelope schemas and fixtures.
-- [x] Define dependency outcome predicates, input/output references, units and terminal-state rules in [the contract guide](../../contracts/README.md).
-- [x] Add pure Erlang semantic checks for graph references, outcomes, result identities, complete outputs and revision previews; preserve historical specifications and require explicit downstream repair.
+## Phase 3 — Close the loop with the built-in planner (not done)
 
-Remaining:
+The restored planner performs one initial decomposition. Task-level validation/review retries already
+exist; they do not amount to project-level replanning.
 
-- [ ] Integrate revision checks into transactional acceptance and implement durable idempotency semantics.
-- [ ] Separate Project/repository context from Job/run; add execution specification snapshots and durable IDs.
-- [ ] Add authenticated remote admission and authorization checks for requested capabilities and policy.
+- [ ] Give the built-in planner structured task outcomes and relevant review/validation feedback.
+- [ ] Define bounded repair/continuation decisions and explicit human escalation conditions.
+- [ ] Preserve started executions and completed history when adding or changing pending work.
+- [ ] Revalidate dependencies and enforce capacity, budget and approval rules for follow-up work.
+- [ ] Demonstrate a failed validation/review followed by planned repair, successful retest and completion.
 
-The live [initial admission profile](../../contracts/plan-admission.v1.schema.json) still rejects
-role/artifact/delta fields. The expanded contracts and pure checks do not yet upgrade its execution path. The current
-HTTP listener is a loopback development interface. Admission smoke coverage does not establish full
-execution or Propeller integration.
+Acceptance: Loom's own planner can respond to a recoverable failure and finish the objective without a
+separate planning service. Repeated failures reach a bounded, visible escalation rather than an infinite loop.
 
-Acceptance: submit a valid JSON plan without Claude installed; receive Job/task identities; reject cycles,
-unknown references, duplicate IDs/keys, unsupported schemas, unauthorized requirements and conflicting
-idempotency reuse. Repeated identical submissions do not create duplicate Jobs.
+## Phase 4 — Make the standalone workflow reliable (not done)
 
-## Milestone 2 — Propeller workload capability and Compose foundation (pending)
+- [ ] Confirm cancellation/timeout terminates worker descendants and releases resources once.
+- [ ] Bound streaming buffers and stored output; retain useful log references and execution history.
+- [ ] Define durable local workflow ownership, identifiers and persistence.
+- [ ] Reconstruct coordination after restart and reconcile existing local processes before retrying work.
+- [ ] Exercise crashes, uncertain execution outcomes, exhausted budgets and failed approvals.
 
-Cross-repository work belongs in `propeller` and `proplet` code, with an explicitly versioned contract.
-Loom tracks the dependency; do not implement a second Proplet inside Loom.
+Acceptance: a restarted Loom preserves task and execution history and does not silently duplicate work.
+Cancellation, resource accounting and escalation remain correct under the tested failure cases.
+Implementation choices follow this local workflow; an external platform is not a prerequisite.
 
-- Inspect/pin compatible upstream revisions and existing Compose bootstrap/provisioning flow.
-- Reuse `propeller/docker/compose.yaml` for Atom/FluxMQ and supporting services and
-  `compose.propeller.yaml` for Manager/Proplet/proxy; document the external shared network and config paths.
-- Add the Loom service and separate persistent Loom PostgreSQL database, health readiness, scoped identity
-  provisioning, credential delivery, and actual broker topic/ACL mapping. Tito remains optional and absent.
-- Extend the Wasm-oriented `StartConfig`/wire API to an explicit workload-kind contract. Preserve existing
-  Wasm launch and tests. Advertise compatible runtime/resource capabilities for placement.
-- Choose and implement one native-process or OCI runtime based on a demonstrated coding harness launch,
-  writable workspace, output collection, enforceable isolation/limits and process-tree cancellation.
-- Package the required agent/toolchain and workspace/artifact access in a reproducible Proplet image.
-- Establish create/query/stop correlation, ambiguous-start reconciliation and log/result transport.
+## Later, only when required
 
-Acceptance: Compose config resolves; provisioned identities connect; a Proplet launches one real coding
-harness against a scratch repository, returns artifacts, and stops all descendants on cancellation.
-An unsupported workload capability is rejected. Existing Wasm execution still passes its required tests.
-Starting stock Compose alone is not sufficient evidence for this milestone.
+Sandboxing and additional execution machines are outside the current implementation phases. Revisit them
+when a concrete isolation or capacity requirement appears. Standalone Loom must remain useful and complete
+without either. There is no scheduled migration to another planner or execution platform.
 
-## Milestone 3 — Durable execution ownership and recovery (pending)
+## Verification
 
-- Extend the store contract for transactions, compare-and-set versions, idempotency records, queries,
-  event sequence/cursors and outbox/inbox processing; a generic ETS-style `put` interface is insufficient.
-- Implement PostgreSQL schema/migrations for Jobs, revisions, task specs, executions, workload mappings,
-  artifacts, reservations, approvals and events. Define mapping/import or explicit handling of legacy runs.
-- Reconstruct active OTP coordination from durable state; make ownership and stale-result fencing explicit.
-- Persist execution intent before submission; reconcile accepted-but-unrecorded Propeller starts using
-  execution identity. Do not release uncertain reservations or resubmit blindly after transport timeouts.
-- Persist bounded log tails plus references to full rotated/durable logs; eliminate unbounded full-output
-  accumulation/result duplication in the production path.
+```sh
+rebar3 eunit
+rebar3 escriptize
+rebar3 release
+```
 
-Acceptance: inject crashes before/after workload submission and DB/event publication. Recovery finds the
-same workload, duplicates produce no extra attempts or budget charges, and event replay is complete.
-No claim of recovery based solely on restarting supervisors or using persistent broker sessions.
-
-## Milestone 4 — Propeller execution backend and common harnesses (pending)
-
-- Implement asynchronous submit/observe/query/cancel/result integration. The current blocking
-  `run(Command, Args, Options)` alone is not an adequate remote lifecycle contract.
-- Retain lightweight Erlang execution controllers correlated to durable records; agents run on Proplets.
-- Separate role config, harness adapter and execution backend. Port OpenCode invocation/result support;
-  consolidate Claude coding/review support through a common harness contract when added.
-- Define code, test, review and integration result validators and permission templates; distinguish
-  harness failure from a successful harness returning an adverse semantic verdict.
-- Route authenticated observations through deduplicated state transitions. Publish authoritative events
-  after commit. Preserve physical status separately from logical task acceptance.
-- Keep Propeller workflow dependency evaluation and semantic retries out of the submitted Loom graph.
-
-Acceptance: a deterministic fixture exercises all roles through one common harness contract; two tasks
-run concurrently on compatible Proplets; real harness output/logs are observable; repeated/stale results
-cannot overwrite newer attempts. The local backend is never selected as a silent fallback.
-
-## Milestone 5 — Explicit DAG execution, artifacts and plan changes (pending)
-
-- Replace mandatory per-task validation/review/merge transitions with role-neutral lifecycle and explicit
-  integration/test/review/publication tasks. Preserve reusable Git and validation utilities.
-- Resolve predecessor output references to immutable accepted artifact versions before dispatch.
-- Implement success/semantic-outcome dependency predicates, skipped/blocked accounting, failure propagation,
-  attention, bounded infrastructure retries and overall Job completion conditions.
-- Apply PlanDelta transactionally with expected revisions, idempotency and task-state checks; record
-  supersession/invalidation explicitly. Completed history remains immutable.
-- Enforce artifact/revision-bound approval and expected target-head checks for publication. A planner's
-  omission of a gate cannot override deployment policy.
-- Retire dedicated planner/review pipeline remnants and update affected CLI/TUI/operator documentation.
-
-Acceptance: fixture plan fans out, integrates exact outputs, reports failed tests, accepts a scripted
-repair/retest delta and finishes. Reject a stale delta, cycle, modification of a running attempt and
-unapproved publication. A recoverable task failure does not prematurely terminate the Job.
-
-## Milestone 6 — Operations, budgets and full acceptance (pending)
-
-- Expose JSON snapshots, paginated/cursor event replay, bounded log retrieval, artifact references and
-  attention with typed reasons; update CLI/TUI clients.
-- Enforce reservation-based concurrency and available budget controls; surface unknown usage and distinguish
-  estimated admission from enforceable hard limits. Budget escalation is authorized separately from Tito.
-- Implement pause admission, confirmed cancellation, approval expiry/invalidation and notification outcomes.
-- Add operator deployment/runbooks: Compose startup and readiness, provisioning, backups/migrations,
-  reconnect/reconciliation, explicit data reset and teardown without routine volume deletion.
-- Select browser implementation separately when needed. The HTMX/Arizona prototypes were exploratory;
-  their simulated screens do not demonstrate production integration or settle framework choice.
-
-Acceptance: run the PRD's full fixture-driven workflow on Compose with a real coding harness. Exercise
-Loom restart, broker interruption, duplicate delivery, cancellation, denied capability and exhausted
-budget. Show no duplicate workload starts after ambiguous responses; ensure artifacts and replay survive.
-Record commands, versions, failures and results. No production readiness claim based only on unit tests.
-
-## External planner test driver (part of Loom acceptance)
-
-This repository contains only the planner-facing contract, JSON fixtures and a small deterministic
-command/script client. It does not contain a Tito implementation, reasoning harness or mock AI service.
-The client submits a fixed plan, observes/replays events, submits a predefined repair delta, and issues
-approval/cancellation commands through the same public interface a remote planner would use.
-
-Build only enough of this client to exercise Loom. It must not implement its own scheduler, manufacture
-successful workload results, or bypass Loom's API to mutate the database. Pausing/restarting the client
-must demonstrate that Loom continues accepted work independently and that observations can resume.
-
-Full acceptance uses actual Propeller, compatible extended Proplets, Atom and FluxMQ. Fakes remain useful
-for focused fault-injection tests, but a mocked execution backend does not satisfy integration acceptance.
-Tito can later replace this client from its own repository without changes to Loom's authority boundary.
-
-## Sequencing and verification
-
-Contracts precede integration. The Compose/runtime capability spike can proceed after the workload
-contract is agreed; durable ownership must be in place before claiming reliable remote execution.
-Do not wait for Tito to prove Loom. Use scratch repositories and deterministic harnesses for failure
-injection, then one real harness for substrate acceptance.
-
-Run relevant EUnit/integration checks for each source change, Propeller/Proplet tests in their repositories
-for runtime extensions, JSON Schema fixture validation, Compose configuration/readiness checks, and the
-end-to-end recovery scenarios above. Preserve useful bootstrap regression coverage while replacing tests
-that encode retired architecture. Documentation-only work requires link/example/consistency checks,
-not a claim that runtime tests prove features that have not yet been built.
-
-## Deferred scope
-
-Tito implementation is outside this repository’s scope, not a deferred Loom milestone.
-
-Additional sandbox runtimes, persistent agents, rich memory,
-arbitrary conditional expression languages, direct agent collaboration policy, learned model routing,
-long-lived organizational hierarchy, multi-region HA and enterprise governance remain follow-up work.
+Use [Testing](../development/testing.md) for component and packaged-client checks, and
+[Running Loom](../operators/running-loom.md) for actual workflow configuration. Keep tests hermetic except
+for the explicitly configured live acceptance run. A release build verifies packaging, not agent behavior.

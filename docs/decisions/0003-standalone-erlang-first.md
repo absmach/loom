@@ -1,0 +1,32 @@
+# ADR 0003: Build standalone Loom first
+
+**Status:** Accepted
+**Date:** 2026-09-09
+**Supersedes:** ADR 0002's external-planner and distributed-execution migration, withdrawn from the active docs.
+
+## Context
+
+The migration introduced external service boundaries and contract work before Loom's original local
+objective-to-merge workflow had passed live acceptance. The user explicitly withdrew that direction and
+requested a return to the original Erlang implementation. The withdrawn proposal remains in Git history
+at commit `18110a3`; it is not a deployment requirement or future destination.
+
+## Decision
+
+Restore Loom as one standalone application: built-in Erlang planner, local process execution, scheduler,
+validation, review, merge coordination, state and CLI/TUI operations. Restore Markdown objective intake
+and the existing configurable planner adapter. Retain the extracted structural graph validator as a
+shared internal helper.
+
+Remove migration-only external admission, contract schemas/fixtures, revision-preview machinery and
+HTTP dependencies. Complete the local workflow, then implement bounded replanning within Loom and
+reliable persistence/recovery. Update the visible progress checklist as work is verified.
+
+## Consequences
+
+- The original planner performs one initial decomposition; project-level replanning remains unfinished.
+- Local workers run as host processes; Git worktrees do not provide a security sandbox.
+- ETS remains ephemeral until durability is implemented and verified.
+- Existing internal behaviours remain, without introducing a new plugin or external-service framework.
+- Sandboxing or more execution machines can be considered when requirements justify them; neither is a
+  prerequisite for the standalone product.
