@@ -1,0 +1,126 @@
+# Troubleshooting
+
+Start with `loom status <project-id>` and the [TUI task inspector](tui.md) to find the
+state, waiting reason, and latest execution output. The sections below separate
+connection, agent, and workflow problems.
+
+## Cannot connect to Loom
+
+Check that the release is running:
+
+```sh
+_build/default/rel/loom/bin/loom ping
+```
+
+A failed ping usually means the node is stopped or the connection settings differ.
+Start it with `foreground` as described in [Getting started](getting-started.md).
+Check that `LOOM_NODE` and `LOOM_COOKIE` match the node name and cookie in
+`config/vm.args`. The default node uses a short hostname; mixing short and fully
+qualified names can prevent connection. Erlang distribution and EPMD must also be
+reachable in your local environment.
+
+The release manager and client are different executables: use
+`_build/default/rel/loom/bin/loom` to start or stop the node, and
+`_build/default/bin/loom` for project commands.
+
+## Submission fails
+
+Check the [required objective sections](getting-started.md#prepare-an-objective).
+Loom rejects malformed objectives before invoking the planner, and rejects invalid
+or cyclic task graphs returned by the planner.
+
+If the planner executable is missing or unauthenticated, check its installation,
+credentials, and the `PATH` inherited by the Loom release. The default planner uses
+`claude`, even if you selected a different coding worker. Planner and reviewer
+settings are independent of worker settings.
+
+## Agents and local models
+
+Authentication can succeed while coding tools remain blocked. Look for denied
+commands or approval prompts in the execution output, then configure the selected
+agent's [headless permissions](agents.md#headless-tool-permissions) for the assigned
+repository. Antigravity edit permission, in particular, does not grant shell access.
+Git worktrees may refer to repository metadata outside the worktree directory, which
+must also be accessible to the agent.
+
+If a worker exits successfully without useful changes, inspect the actual tool
+results and repository state. An agent's final text or zero exit status does not
+prove that it edited, verified, or committed the task. Keep validation and review
+enabled to check the result.
+
+For OpenCode with local inference:
+
+- Confirm that the selected provider/model works with OpenCode's native tools, not
+  just chat. Tool-like text is not an executed tool call.
+- Check the provider's model capabilities, tool template, and tool-call parser when
+  calls are missing or malformed. Those settings belong to OpenCode and its provider.
+- Check effective context and output limits. Truncated calls or output spent entirely
+  on reasoning can prevent useful commands.
+- If the inference server refuses to load the model, check currently available
+  memory, context size, and concurrency. Total installed RAM and model file size
+  alone do not describe the memory available for that request.
+- Set `worker_options.timeout_ms` explicitly. Increasing a timeout helps a slow
+  working model; it does not repair malformed calls or denied tools.
+
+Changing models does not require a new Loom adapter. See [Coding agents](agents.md).
+
+## Tasks remain ready or queued
+
+Check `scheduler_enabled`, active worker capacity, and reported budget limits in
+[Configuration](configuration.md). A ready task may be queued for a worker slot.
+Dependent tasks wait for predecessors; when merging is enabled, they wait for those
+predecessors to be integrated into the target branch.
+
+## Tasks remain validating or reviewing
+
+The state machine still enters these states when their coordinators are disabled.
+Enable both `validation_enabled` and `review_enabled` for a complete workflow.
+Configuration is captured when a project starts; editing the file does not update
+that running project.
+
+Validation runs in the task worktree. Check executable paths, arguments, dependencies,
+and the command timeout. Shell operators such as `&&` require an explicit shell.
+For review failures, inspect reviewer authentication, output, and retry limits.
+
+## Merge is waiting or failing
+
+A supervised objective waits for operator approval after validation and review.
+Use `loom approve <task-id>` or the TUI's approve action. Dependencies must already
+be integrated before approval can proceed.
+
+For failed integration, check that the worker created the expected commit, the
+configured target branch exists, and the target checkout is clean. Resolve repository
+problems before retrying; Loom aborts unsuccessful rebase or merge operations.
+
+## MCP and clarifications
+
+If no Loom tools appear, check that the worker is OpenCode or Claude, `mcp.command`
+is the absolute path to the built escript, and `timeout_ms` is positive and no more
+than one hour. Remove complete `args` overrides and conflicting injected `loom`
+server entries. Existing agent policy can still prevent a tool call after discovery.
+See [MCP setup](mcp.md#enable-mcp).
+
+An `unauthorized`, `expired_scope`, or `stale_execution` result can mean the execution
+has ended, timed out, or lost its scope after a context-service restart. Do not copy
+an old worker's token into a new session. The bridge connects to the existing node
+through stdio and Erlang RPC, not an HTTP MCP URL.
+
+For `waiting_for_context`, list requests with `loom requests <project-id>` and resolve
+them with `loom answer <request-id> "answer"`. All blocking requests must be answered.
+Resumption creates a new execution and consumes retry policy; exhausted attempts
+require the TUI's escalation action. Answering a question does not approve a merge.
+
+## Terminal display problems
+
+Run `loom tui` in a terminal with a valid `TERM` and terminal dimensions. Redirected
+output or unavailable terminal geometry produces a single snapshot. In a restricted
+pseudo-terminal, keys may require Enter.
+
+If a forced termination leaves the terminal in an unusual state, use your terminal's
+reset command or `reset` in the shell, then restart the client.
+
+## Projects disappeared after restart
+
+The current ETS store is in memory. Stopping the node loses project, task, execution,
+and context history. Existing files and Git commits do not reconstruct the project.
+There is no supported durable recovery procedure yet.

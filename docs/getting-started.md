@@ -117,7 +117,7 @@ The repository's [toy objective](../test/fixtures/toy_objective.md) is a complet
 The checked-in `config/sys.config` starts the control plane with defaults. A submission will invoke the
 configured planner, but task scheduling, repository worktrees, validation, review, and merging remain
 disabled unless their project options are configured. For a real workflow, first configure the target
-repository and enabled stages as described in [Running Loom](operators/running-loom.md).
+repository and enabled stages as described in [Configuration](configuration.md).
 
 Then rebuild/restart the release and submit:
 
@@ -138,6 +138,6 @@ history.
 ## Next steps
 
 - Learn the lifecycle in [Core concepts](concepts.md).
-- Configure a repository in [Running Loom](operators/running-loom.md).
-- Learn operator actions in the [TUI guide](operators/tui.md).
-- Run development checks from [Testing](development/testing.md).
+- Configure a repository in [Configuration](configuration.md).
+- Learn operator actions in the [TUI guide](tui.md).
+- Enable shared findings and questions with [MCP](mcp.md).

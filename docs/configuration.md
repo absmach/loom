@@ -1,0 +1,134 @@
+# Configuration
+
+Set application options in [`config/sys.config`](../config/sys.config) and node name
+and cookie in [`config/vm.args`](../config/vm.args). Rebuild the release after editing
+these files and restart it to apply changes. Existing projects retain their submitted
+options; restarting the current in-memory store discards those projects.
+
+The checked-in configuration starts an empty control plane. Planning uses Claude,
+but task scheduling, validation, review, and merging are disabled until configured.
+
+## Configure a repository workflow
+
+The following example enables all stages, uses OpenCode for coding, and runs
+`sh verify.sh` in each task's worktree. Replace the repository paths and verification
+command with values for your project. Install and configure the selected
+[coding agents](agents.md) before submitting an objective.
+
+```erlang
+[
+ {loom, [
+   {capacity, #{max_workers => 2,
+                global_budget => infinity,
+                project_budgets => #{}}},
+   {notification, #{adapter => loom_notification_adapter_log,
+                    adapter_options => #{}}},
+   {planner, #{
+     adapter => loom_planner_adapter_claude,
+     adapter_options => #{command => "claude",
+                          runtime_options => #{timeout_ms => 300000}},
+     max_tasks => 20,
+     worker_type => opencode,
+     task_timeout => 1800000,
+     max_attempts => 3,
+     project_options => #{
+       repo_path => "/absolute/path/to/target-repository",
+       worktrees_root => "/absolute/path/to/.loom-worktrees",
+       base_ref => "main",
+       target_branch => "main",
+       scheduler_enabled => true,
+       worker_adapter => loom_adapter_opencode,
+       worker_options => #{command => "opencode", timeout_ms => 1800000},
+       validation_enabled => true,
+       validation_commands => [#{name => "tests", command => "sh",
+                                 args => ["verify.sh"], timeout_ms => 300000}],
+       validation_options => #{fail_fast => true},
+       review_enabled => true,
+       review_adapter => loom_review_adapter_claude,
+       review_options => #{command => "claude",
+                           runtime_options => #{timeout_ms => 300000}},
+       merge_enabled => true,
+       merge_backend => loom_merge_git,
+       rebase => true
+     }
+   }}
+ ]},
+ {loom_store, [{backend, loom_store_ets}]},
+ {loom_runtime, [{backend, loom_runtime_local}]}
+].
+```
+
+The repository must already exist, and its base reference and target branch must be
+valid. Use absolute paths. Keep the target checkout clean so accepted branches can
+be merged. Loom creates a separate branch and worktree for each task.
+
+## Planning and execution limits
+
+These settings are entries in the `planner` map unless otherwise noted.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `adapter` | `loom_planner_adapter_claude` | Produces the initial task graph |
+| `adapter_options` | `#{}` | Planner command, model, and runtime options |
+| `max_tasks` | `100` | Maximum accepted tasks in a plan |
+| `worker_type` | `opencode` | Default worker label on planned tasks |
+| `task_timeout` | `1800000` | Timeout recorded on tasks, in milliseconds |
+| `max_attempts` | `3` | Retry limit before escalation |
+| `project_options` | `#{}` | Repository and workflow settings below |
+
+Set `project_options.worker_options.timeout_ms` explicitly to bound the worker
+process. The task's `task_timeout` metadata is not automatically forwarded as a
+runtime timeout. Planner, worker, validation, and reviewer timeouts are independent.
+
+## Workflow stages
+
+These settings belong in `planner.project_options`.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `repo_path` | unset | Target repository; required for managed worktrees |
+| `worktrees_root` | sibling `.loom-worktrees` directory | Parent directory for task worktrees |
+| `base_ref` | `HEAD` | Reference used to create task branches |
+| `target_branch` | `main` | Integration branch |
+| `scheduler_enabled` | `false` | Launch ready tasks when capacity is available |
+| `worker_adapter` | `loom_adapter_opencode` | Coding agent implementation |
+| `worker_options` | `#{}` | Agent command, model, and timeout |
+| `validation_enabled` | `false` | Run configured verification commands |
+| `validation_commands` | `[]` | Commands executed in the task worktree |
+| `validation_options` | `#{}` | Validation behavior, including `fail_fast` |
+| `review_enabled` | `false` | Request a structured review after validation |
+| `review_adapter` | `loom_review_adapter_claude` | Reviewer implementation |
+| `review_options` | `#{}` | Reviewer command, model, and timeout |
+| `merge_enabled` | `false` | Integrate accepted tasks into the target branch |
+| `merge_backend` | `loom_merge_git` | Git integration implementation |
+| `rebase` | `true` | Rebase the task branch before merging |
+
+Enable both validation and review for an automated workflow. Disabling their
+coordinators does not skip those task states: work can remain in `validating` or
+`reviewing` without a coordinator to advance it.
+
+Validation commands use an executable and argument list. Shell syntax requires an
+explicit shell, for example `command => "sh", args => ["-c", "make test && make lint"]`.
+
+The objective's autonomy level controls merge approval. `supervised` is the default
+and waits for an operator; `trusted` merges eligible tasks automatically. See
+[Core concepts](concepts.md#validation-review-and-merge).
+
+## Capacity and budgets
+
+The top-level `capacity` map defaults to four workers and unlimited budgets.
+`max_workers` limits concurrent executions across all projects. Requests are ordered
+by priority within a project and shared round-robin across projects.
+
+`global_budget` and `project_budgets` limit costs reported to Loom. They are not a
+provider billing cap: coding CLI token and cost reporting is not consistently
+normalized. Use provider controls when you need a hard spending limit.
+
+## Notifications and shared context
+
+The default notification adapter writes completion and escalation notifications to
+the Loom log. Select a notification adapter through the top-level `notification` map.
+
+For worker access to shared findings and operator questions, enable the optional
+[MCP connection](mcp.md#enable-mcp). Agent and model settings are documented in
+[Coding agents](agents.md).

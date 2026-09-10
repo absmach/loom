@@ -17,10 +17,6 @@ duplicate task IDs, unknown or self-dependencies, cycles, and malformed task fie
 A project owns one objective and its task graph. Project IDs are generated as `project-N`. A project is
 `active`, `completed`, or `failed`.
 
-Each running project has its own supervision subtree. A failure in one project does not directly tear
-down another project, while the project's `one_for_all` subtree restarts its mutually dependent
-coordinators together.
-
 ## Task
 
 A task contains a title, description, acceptance criteria, dependencies, priority, expected files,
@@ -38,6 +34,10 @@ created
   -> reviewing
   -> completed
 ```
+
+A worker that finishes with unresolved blocking questions enters `waiting_for_context`
+before validation. Answering those requests schedules a new execution under retry policy.
+See [MCP questions and blockers](mcp.md#answer-questions-and-blockers).
 
 Failure paths can return a task to `ready`, escalate it for human review, or terminate it as `failed` or
 `cancelled`. A review may request revision, consuming the same retry policy. Once retry attempts reach
@@ -59,8 +59,7 @@ Execution records include, when available:
 - bounded output, exit status, timeout and cancellation details;
 - token usage and cost reported by the adapter.
 
-The ETS implementation retains at most a bounded log tail in the execution record. A future durable
-store may put log bytes elsewhere while preserving `log_ref`.
+The task inspector shows the latest execution and a bounded tail of its output.
 
 ## Capacity
 
@@ -77,8 +76,8 @@ When `repo_path` is configured, the repository manager creates a task branch and
 configured base reference. Workers run inside that worktree. Validation and review inspect the same
 isolated result, and the merge coordinator integrates accepted branches into the target branch.
 
-The repository manager is the only component intended to mutate repository topology. It refuses to
-merge into a dirty target checkout and aborts failed rebases or merges.
+Loom refuses to merge into a dirty target checkout and aborts failed rebases or merges.
+Worktrees separate Git changes; they do not sandbox the agent from the host operating system.
 
 ## Validation, review, and merge
 
@@ -93,15 +92,15 @@ eligible candidates merge automatically. Escalations still require an operator.
 
 ## Events and attention
 
-Domain changes append immutable events such as task transitions, capacity decisions, validation and
-review results, merge approvals, cancellations, and notifications. The API derives recent activity and
-the attention queue from stored records plus live coordinator state.
+Loom records task transitions, capacity decisions, validation and review results, merge approvals,
+cancellations, and notifications. The TUI presents recent activity and tasks needing attention.
 
 Attention currently includes:
 
 - tasks escalated after retries are exhausted;
 - failed tasks;
-- supervised merge candidates awaiting approval.
+- supervised merge candidates awaiting approval;
+- tasks waiting for answers to blocking questions or blockers.
 
 Operator actions are recorded with the supplied identity and, for cancellation, a reason.
 

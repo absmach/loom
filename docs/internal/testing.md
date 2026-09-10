@@ -1,0 +1,199 @@
+# Testing
+
+Run commands from the repository root. Deterministic checks require no live agents;
+live fixtures require their explicitly selected CLIs and credentials. Results and
+previous investigations belong in [Validation history](validation.md).
+
+## Build and deterministic checks
+
+```sh
+rebar3 compile
+rebar3 eunit
+rebar3 xref
+rebar3 escriptize
+rebar3 release
+```
+
+| Check | Coverage |
+| --- | --- |
+| `compile` | Seven umbrella applications and dependency ordering |
+| `eunit` | Deterministic application contracts and top-level wiring |
+| `xref` | Undefined calls; public/callback/dynamic exports also produce expected unused-export warnings |
+| `escriptize` | Client packaging, including `loom_cli` and `loom_tui` |
+| `release` | All Loom applications and required OTP dependencies |
+
+Tests live in `apps/*/test`. Cross-application wiring is covered by
+[`loom_wiring_tests.erl`](../../apps/loom/test/loom_wiring_tests.erl). Git behavior uses
+[`toy_repo`](../../test/fixtures/toy_repo); the live objective is
+[`toy_objective.md`](../../test/fixtures/toy_objective.md).
+
+EUnit uses fake adapters and temporary repositories and should not call cloud agents,
+Ollama, or the network. The scheduler crash test deliberately terminates a supervised
+worker and prints crash/supervisor reports; the suite should still end with zero failures.
+
+After packaging, check `_build/default/bin/loom --help`. With the release running,
+check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected
+TUI output should produce one snapshot. Startup commands are in
+[Getting started](../getting-started.md).
+
+## Full workflow acceptance
+
+[`run_live_acceptance.py`](../../scripts/run_live_acceptance.py) creates a disposable
+copy of the toy repository and starts a separately named Loom node from release
+artifacts. It uses real Claude planning and review with a selectable coding worker.
+
+```sh
+rebar3 escriptize
+rebar3 release
+python3 scripts/run_live_acceptance.py --worker claude --approve-fixture
+```
+
+`--worker` accepts `claude`, `codex`, `opencode`, `antigravity`, or `mistral`.
+`--model` changes only the worker model; planner/reviewer selection remains Claude.
+`--timeout` sets the overall deadline, defaulting to 600 seconds. This runner does
+not start Ollama or download models.
+
+`--approve-fixture` authorizes the fixture's operator action after it checks exact
+counter/changelog contents, changed files, regular file modes, clean worktree, agent
+commit, and the pending supervised gate. It checks that the target has not advanced
+before approval, then verifies integration and completion notification. A full pass
+requires `result.json` with `status: passed`.
+
+Without that flag, the runner stops at the approval gate and does not report a full
+pass. It cleans up the test node; this is not a persistent session for later approval.
+
+Install and authenticate selected CLIs first. Fixture permissions are scoped to
+its commands and workspace. Claude receives Git/verification tool allowances; Codex
+receives the scratch Git metadata path and `--approve-for-me` for automatic approval
+review. Antigravity uses existing command rules and the runner does not edit global
+settings. Vibe uses its configured fixture agent/tools and a bounded turn limit.
+These fixture choices do not change the adapters' production defaults.
+
+Evidence is retained under a unique `/tmp/loom-live-*` directory, including configuration,
+logs, agent selection, API snapshots, and Git state. Cleanup terminates test process
+groups and, on Linux, remaining processes whose working directory is inside the
+unique fixture workspace. This cleanup does not prove general Loom runtime recovery.
+
+## MCP acceptance
+
+[`run_mcp_acceptance.py`](../../scripts/run_mcp_acceptance.py) uses built escript and
+release artifacts:
+
+```sh
+python3 scripts/run_mcp_acceptance.py
+python3 scripts/run_mcp_acceptance.py --live --timeout 300
+```
+
+The default mode opens two real stdio clients against a disposable node, exercises
+scoped tools and operator resolution, and runs `opencode mcp list`. It requires
+OpenCode but no model generation or download.
+
+Live mode requires authenticated Claude. A producer publishes a finding and blocking
+question, finishes into `waiting_for_context`, and releases capacity. The fixture
+checks its exact expected question before answering it through the operator CLI.
+A new producer execution reads the answer, and a dependent consumer retrieves and
+acknowledges shared context.
+
+This fixture supplies its graph, uses deterministic communication-evidence review,
+and requires no coding changes or merge. It answers only its fixed test question.
+Evidence is retained under `/tmp/loom-mcp-*`; temporary scope files, bridges, workers,
+and the test node are cleaned up. See [MCP design](design/mcp.md) for the contract.
+
+## Local OpenCode coding check
+
+The bounded [`run_small_model_acceptance.py`](../../scripts/run_small_model_acceptance.py)
+requires Linux with a systemd user session, installed OpenCode/Ollama/Git, and existing
+model weights. It downloads no weights and changes no global model configuration.
+
+```sh
+python3 scripts/run_small_model_acceptance.py --model qwen3.5:0.8b --task coding --threads 2 --batch 16 --timeout 300
+```
+
+Use `--models-dir /path/to/ollama/models` for another local store. Available profile
+names are shown by `--help`; they are diagnostic fixtures, not the models supported
+by Loom's generic OpenCode adapter.
+
+| Option | Default | Limits or purpose |
+| --- | --- | --- |
+| `--model` | required | Installed model with a diagnostic profile |
+| `--task` | required | `read` checks a native read; `coding` checks edit/verify/commit |
+| `--timeout` | 60 seconds | Whole-run deadline, 1–300 seconds |
+| `--threads` | 1 | One or two pinned cores and inference threads |
+| `--context` | 4096 tokens | 1024, 2048, or 4096 |
+| `--batch` | 64 | 1, 16, or 64 |
+
+The runner enforces a 16 GiB ceiling, no swap, CPU-only inference, low priority,
+one loaded model, and one inference slot. Output is limited to 512 tokens. Model
+admission failures stop before OpenCode starts; a ceiling does not guarantee that
+much memory is currently available on the host.
+
+The runner captures tool schemas, rendered prompts, HTTP streams, and native tool
+events, and independently checks files and Git history. Task text goes through stdin.
+The compact plugin in [`opencode_phi4_compact.mjs`](../../scripts/opencode_phi4_compact.mjs)
+reduces tool descriptions and exposes native Bash exit status to the model. Native
+Bash is allowed inside the disposable fixture.
+
+A failed command may be repaired; passing still requires correct committed contents,
+the expected branch, a clean worktree, independent verification, and an observed
+successful standalone `sh verify.sh` call. Text that resembles a tool invocation is
+not executed as a fallback. Read checks require an actual native file read and the
+correct reported value. Neither task mode runs Loom's planner, reviewer, merge gate,
+or MCP.
+
+Advanced flags isolate tool formatting: `--constrained-tools` applies to Phi coding;
+`--bare-tool-calls` and `--fenced-tool-calls` are mutually exclusive alternate Qwen
+profiles. `--tool-format-hint` adds a native-call example. Qwen3.5 retains its native
+renderer/parser and rejects these alternate-format options. These are experiments,
+not production configuration recommendations.
+
+Per-run evidence lives under `/tmp/loom-small-*`: `result.json`, model profiles,
+rendered prompt, wire captures, logs, and repository. Test processes and regenerable
+dependency caches are removed afterward.
+
+## Provider and Phi diagnostics
+
+The lightweight [`run_e2e.sh`](../../scripts/run_e2e.sh) checks only one no-tools
+OpenCode response containing `LOOM_OK`:
+
+```sh
+LOOM_OLLAMA_MODEL=already-installed-model scripts/run_e2e.sh
+```
+
+It starts no Loom project and performs no coding. By default it creates a private
+Ollama endpoint at `127.0.0.1:11435` with 2048 context tokens, one loaded model and
+inference slot, flash attention, quantized KV cache, cloud disabled, and immediate
+unload. It does not impose the small-model runner's systemd resource ceiling.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `LOOM_OLLAMA_MODEL` | required | Explicit model selection |
+| `LOOM_OLLAMA_HOST` | private endpoint | Use an existing endpoint instead |
+| `LOOM_E2E_TIMEOUT_SECONDS` | `60` | OpenCode timeout |
+| `LOOM_E2E_PULL` | `0` | Explicitly set `1` to permit pulling missing weights |
+| `LOOM_E2E_KEEP` | `0` | Set `1` to retain temporary logs/configuration |
+
+To inspect the outgoing Phi request without loading any model:
+
+```sh
+python3 scripts/check_phi4_request.py
+```
+
+This requires OpenCode and Git. A loopback HTTP capture server deliberately returns
+HTTP 400; success means the request has the intended model, temperature, output
+limit, and Bash tool. It stops its processes and retains evidence in a private
+`/tmp/loom-phi4-request-*` directory.
+
+The historical full-workflow diagnostic remains available as
+`python3 scripts/run_phi4_acceptance.py --timeout 180 --approve-fixture`. It requires
+installed Phi-4 Mini weights, Linux/systemd, OpenCode/Ollama, and cloud Claude planning
+and review. Its private profile uses a 4 GiB/no-swap/two-core ceiling, 2048 context
+tokens, and 128 output tokens. That ceiling describes this test profile, not the
+host's installed RAM. It has not passed complete coding acceptance.
+
+## Checks for a change
+
+Run focused EUnit coverage and `git diff --check` for code changes. Add escript and
+release builds for wiring, CLI/TUI, configuration, or packaging changes. Run live
+acceptance when the affected external integration needs verification, keeping each
+claim within the fixture's scope. Documentation-only changes need local link/anchor
+and example checks rather than model runs.

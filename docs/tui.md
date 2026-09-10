@@ -1,14 +1,12 @@
 # Terminal UI
 
-`loom tui` is Loom's single-user operations view. It is implemented by the separate `loom_tui` OTP
-application but launched and connected by `loom_cli`:
+`loom tui` is Loom's single-user operations view:
 
 ```sh
 _build/default/bin/loom tui
 ```
 
-The TUI refreshes the current view every second through public Loom API/RPC calls. It never reads ETS or
-private process state directly.
+The TUI refreshes the current view every second.
 
 ## Views
 
@@ -21,7 +19,9 @@ The overview puts operational attention first and then shows:
 - recent domain activity;
 - capacity health and worker usage in the header.
 
-Attention includes retry-exhausted escalations, failed tasks, and supervised merges awaiting approval.
+Attention includes retry-exhausted escalations, failed tasks, supervised merges awaiting approval,
+and tasks waiting for context. Use the [clarification commands](cli.md#resolve-a-clarification)
+to read and answer questions or blockers.
 
 ### Project
 
@@ -49,7 +49,7 @@ The task inspector shows:
 | `1` | any view | Return to overview |
 | `r` | any view | Refresh immediately |
 | `a` | task | Approve a pending supervised merge |
-| `c` | task | Cancel a ready, queued, or running task |
+| `c` | task | Cancel a ready, queued, or running task, or one waiting for context |
 | `t` | task | Retry an escalated task and reset its attempts |
 | `x` | task | Abandon an escalated task as failed |
 | `q`, `Ctrl-C` | any view | Quit |
@@ -71,9 +71,3 @@ stored content before drawing it.
 If terminal geometry or `TERM` is unavailable, the TUI returns a 100-by-40 one-shot snapshot. On a
 restricted pseudo-terminal where `/dev/tty` cannot be configured, it falls back to cooked input; keys may
 then require Enter.
-
-## Scope
-
-The TUI is not a multi-user console, settings editor, DAG editor, or general project-management UI. If a
-browser or multi-user interface becomes necessary, it should consume the same public API/event model as
-a separate frontend.

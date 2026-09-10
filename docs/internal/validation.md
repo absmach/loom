@@ -1,0 +1,130 @@
+# Validation history
+
+Consolidated evidence from the September 9–10, 2026 acceptance and model investigations.
+This is a historical record, not a current benchmark or compatibility matrix.
+[Testing](testing.md) contains the reproducible commands and current runner options.
+
+## Evidence boundaries
+
+| Check | What a pass establishes |
+| --- | --- |
+| Component tests and packaging | Internal contracts, deterministic behavior, and build wiring |
+| Response probe | One provider request returned the expected text |
+| Direct OpenCode coding fixture | Native tools edited, verified, and committed the required files |
+| Full Loom coding fixture | Planning through reviewed, approved integration and notification |
+| MCP fixture | Scoped communication, operator resolution, and worker resumption |
+
+These checks cover different behavior. A process exiting zero, a single native tool
+call, or successful MCP discovery does not establish the complete coding workflow.
+
+## Full coding workflow
+
+On September 9, the disposable toy objective passed with Claude planning and review
+and each of these coding workers:
+
+| Worker | Result | Elapsed time |
+| --- | --- | ---: |
+| Claude Code | Pass | 71 seconds |
+| Codex | Pass | 121 seconds |
+| Antigravity CLI | Pass | 94 seconds |
+| Mistral Vibe | Pass | 93 seconds |
+
+The runner checked actual edits and commits, validation, independent review, the
+supervised merge gate, an unchanged target before approval, final integration, and
+completion notification. This was one toy task, not recovery or replanning acceptance.
+
+Antigravity authentication had worked while headless Git and verification commands
+were denied. The approved test temporarily added `command(git)` and
+`command(sh verify.sh)` to its CLI policy. Both entries were removed afterward, and
+the original settings were verified byte-for-byte. Worktree-first `--add-dir` and
+clear native-tool instructions were also needed. No global permission change shipped.
+
+## Local OpenCode tools
+
+Later September 10 direct worker checks established a working native tool path:
+
+| Model | Weights | Coding result | Time | Measured peak memory |
+| --- | --- | --- | ---: | ---: |
+| Qwen3.5 0.8B | Q8_0, about 1.0 GB | Pass | 137.79 seconds | 3.00 GiB |
+| Qwen3.5 2B | Q4_K_M, about 1.9 GB | Pass | 211.43 seconds | 4.12 GiB |
+| Phi-4 Mini | 3.8B Q4_K_M, about 2.5 GB | Native calls demonstrated; full coding failed | — | — |
+| Qwen2.5-Coder 0.5B and 1.5B | Q4_K_M | Earlier read/coding profiles failed to produce usable native calls | — | — |
+
+The passing Qwen checks independently inspected native command results, exact file
+contents, successful verification, Git history, branch, and a clean worktree. They
+did not run Loom planning, review, merge approval, or MCP. Measured memory covers
+the test scope on that host; it is not a required or available-RAM claim for other PCs.
+
+The Phi model was **Phi-4 Mini Instruct**, not full-size Phi-4. It reached OpenCode
+and executed a real `cat counter.txt` round trip after configuration repair. Complete
+coding attempts still produced malformed calls or incorrect/incomplete changes.
+A constrained single-call array improved protocol compliance but did not establish
+task correctness. The full-size Phi-4 model was not tested.
+
+Early Qwen2.5-Coder failures were not demonstrated context overflow or memory pressure:
+the requests remained below the configured limits and completed without OOM events.
+A later Qwen3.5 4B load rejection was a model-admission/resource failure, not evidence
+about its tool capability. The installed Qwen3 4B variant produced reasoning-only
+output in the tested profile; the runner now rejects unsupported variants early.
+
+Loom supports OpenCode through one configurable adapter. The diagnostic runner's
+named profiles are not a model support list, and every model need not be retested to
+add another provider/model selection to an existing OpenCode configuration.
+
+## Confirmed defects and fixes
+
+| Finding | Resolution and evidence |
+| --- | --- |
+| One-shot CLI processes waited on inherited stdin | Local runtime supplies EOF; contract tests cover execution behavior. |
+| Inherited `PWD` could disagree with the worktree | Runtime sets absolute `PWD`; prompt and launch tests cover assigned paths. |
+| Custom OpenCode model omitted requested temperature | Declare model capability `temperature: true` so numeric agent temperature reaches the wire; capture and negative control verified the difference. |
+| Ollama 0.21.0 legacy Qwen template rendered tool definitions as Go structs | Private diagnostic profile uses `json .Function` and preserves mixed content/tool history; rendered-prompt capture verified JSON schema. Qwen3.5 retains its native renderer/parser. |
+| Tested OpenCode 1.18.14 positional task handling altered quoted text | Diagnostic runner sends exact task text through stdin. |
+| Native Bash kept exit status in metadata but omitted it from model feedback | Compact test plugin appends an exit-status marker; real OpenCode capture with a silent exit-7 command verified before/after feedback. |
+| Headless fixture policy could deny required native Bash calls | Disposable fixture explicitly allows its native tool; no global permission relaxation. |
+| Unicode task output could break terminal rendering | Unicode-safe rendering/truncation has regression coverage. |
+
+The compact plugin and model-template repairs above belong to diagnostic scripts;
+they are not silently installed into a user's OpenCode configuration by Loom.
+
+An isolated Ollama 0.21.0 parser reproduction also found dropped later array calls
+when tiny stream chunks contained brackets inside command strings, and failed
+detection when prose preceded a bare tool array. A single-call profile avoids that
+specific multiple-call case; it does not fix general model reliability or establish
+an upstream parser repair.
+
+## MCP communication
+
+On September 10, 136 EUnit tests passed; escript/release packaging passed. Xref found
+expected unused-export warnings, including callbacks, with no undefined calls.
+
+| Check | Result | Time |
+| --- | --- | ---: |
+| Two actual stdio clients, operator CLI resolution, real OpenCode discovery | Pass | 3.72 seconds |
+| Live Claude producer, blocking question, resumed producer, dependent consumer | Pass | 30.05 seconds |
+
+The wire fixture exercised initialization, discovery, publication, resolution,
+consumer reads, and rejection of a cross-project selector. OpenCode discovery used
+`opencode mcp list` without model generation.
+
+The live fixture verified a producer's finding and exact blocking question, enforced
+`waiting_for_context`, released capacity, an operator answer, a new producer execution,
+and a dependent consumer's read and acknowledgement. There were two completed
+producer executions and one completed consumer execution.
+
+Its task graph was supplied by the fixture. Review checked communication records
+deterministically; native coding tools and merge were disabled. It did not prove
+initial planning, independent code review quality, or live OpenCode model use of MCP.
+
+## Cleanup and retained evidence
+
+The recorded test nodes, bridges, workers, and temporary scopes were cleaned up.
+Antigravity settings were restored; local model experiments used private profiles.
+Regenerable dependency caches are removed after bounded local tests, since `/tmp`
+may consume RAM through tmpfs. General runtime descendant cleanup remains unfinished.
+
+Runners retain `result.json`, logs, relevant snapshots/wire captures, and scratch
+repositories in per-run temporary directories. Those paths are machine-local and
+may disappear. Superseded reports and per-attempt descriptions remain in Git history;
+this record retains the conclusions and evidence limits without relying on volatile
+individual run paths.

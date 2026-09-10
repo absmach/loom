@@ -88,11 +88,11 @@ name and cookie are configurable through `LOOM_NODE` and `LOOM_COOKIE`.
 ## Storage and state
 
 `loom_store` is a facade over a configured `loom_store_backend`. The current `loom_store_ets` backend
-stores projects, tasks, executions, reviews, merges, notifications, and events in ETS.
+stores projects, tasks, executions, reviews, merges, context items, notifications, and events in ETS.
 
 Records and events are the durable-data model, but the current backend is not durable. Restarting the VM
 loses all state, and the top-level application does not reconstruct project supervisors after restart.
-PostgreSQL and crash recovery remain deferred work.
+Durable storage and crash recovery remain deferred work.
 
 Events capture audit/history facts. Live process state—such as queued capacity references and pending
 merge candidates—stays in the responsible process. API snapshots deliberately combine the two.
@@ -112,7 +112,8 @@ audit data, but reliable termination of all external process descendants remains
 The five worker adapters support OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe. They
 share launch/result handling while retaining provider-specific flags and permissions. Optional Ollama
 planner/reviewer adapters call structured HTTP generation without a tool loop. See
-[Agent integrations](development/agent-integrations.md) for defaults, result contracts and test evidence.
+[Adapter contracts](adapters.md) for launch and result handling, and
+[Validation history](validation.md) for live evidence.
 
 ## MCP communication boundary
 
@@ -126,7 +127,7 @@ unchanged. Capabilities expire, are revoked after execution and disappear on ser
 requests hold successful task results in `waiting_for_context` before validation, release execution
 capacity and resume through a new execution after an operator answer. Context records remain ephemeral
 with ETS. No HTTP listener or planner tool loop is implemented. The
-[MCP guide](design/mcp-servers.md) details the contracts, trust boundary and live evidence.
+[MCP design](design/mcp.md) details the contracts and trust boundary.
 
 ## Presentation boundary
 
@@ -137,7 +138,7 @@ become an alternate control plane.
 
 ## Security model
 
-There is no application authentication or authorization. Operator identity is metadata sourced from
+There are no authenticated operator accounts or per-user access rules. Operator identity is metadata sourced from
 `LOOM_APPROVED_BY` or `USER`. Distributed Erlang cookies provide node authentication and should be
 treated as secrets; the current setup is suitable only for a trusted local environment.
 
