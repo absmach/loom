@@ -157,8 +157,15 @@ dispatch(State = #state{rotation = [ProjectId | Rest], queues = Queues}) ->
         _ -> maps:put(ProjectId, Remaining, Queues)
     end,
     Rotation1 = case Remaining of [] -> Rest; _ -> Rest ++ [ProjectId] end,
-    maps:get(owner, Request) ! {capacity_granted, maps:get(ref, Request), maps:get(task_id, Request)},
-    grant(Request, State#state{queues = Queues1, rotation = Rotation1}).
+    Next = State#state{queues = Queues1, rotation = Rotation1},
+    case budget_available(ProjectId, Next) of
+        true ->
+            maps:get(owner, Request) ! {capacity_granted, maps:get(ref, Request), maps:get(task_id, Request)},
+            grant(Request, Next);
+        false ->
+            maps:get(owner, Request) ! {capacity_denied, maps:get(ref, Request), maps:get(task_id, Request), budget_exhausted},
+            dispatch(Next)
+    end.
 
 dispatch_all(State) when map_size(State#state.active) >= State#state.max_workers ->
     State;

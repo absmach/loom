@@ -6,7 +6,8 @@ live OpenCode MCP calls are verified. The next work is Phase 3's bounded feedbac
 Worker-to-planner clarification is implemented and its deterministic regression tests
 pass; live clarification remains unverified. Requirements are in the [PRD](product-requirements.md).
 Initial objective clarification and operator-driven resumption are now implemented;
-the next implementation work is bounded repair and continuation decisions.
+bounded automatic repair and follow-up replanning are now implemented. The next
+implementation work is independent objective-level acceptance.
 
 ## Current delivery
 
@@ -23,7 +24,8 @@ the next implementation work is bounded repair and continuation decisions.
 | Repository-grounded planning and planner tool sessions | Implemented; Claude inspection through approved integration passed |
 | Blocking worker questions routed to the planner | Implemented; deterministic regression tests passed, live clarification unverified |
 | Initial objective clarification and resumption | Implemented; deterministic validation recorded in the validation history |
-| Bounded project replanning and objective-level acceptance | Remaining |
+| Bounded automatic repair and follow-up graph updates | Implemented; deterministic validation, live repair unverified |
+| Independent objective-level acceptance | Remaining |
 | General descendant termination and bounded output accumulation | Remaining |
 | Durable state and restart reconciliation | Remaining |
 
@@ -48,8 +50,9 @@ an entirely local planner/worker/reviewer workflow.
 
 ## Phase 3: planning and feedback
 
-The current planner performs initial decomposition. Existing task retries and worker
-MCP communication are useful foundations, but do not implement project-level replanning.
+The planner performs initial decomposition, clarification, and opt-in bounded repair.
+Failure-driven plans can revise task instructions and insert follow-up tasks into
+the active DAG while preserving started executions and completed history.
 
 Completed context and communication:
 
@@ -63,16 +66,26 @@ Completed context and communication:
 - OpenCode with the installed small Qwen model read shared context and published a finding
   through native MCP calls, verified against Loom's audit records.
 
-Remaining work, in dependency order:
+Completed automatic repair and replanning:
 
-1. Feed structured execution, validation, review, and shared-context outcomes into
-   bounded repair or continuation decisions with explicit escalation limits.
-2. Apply graph changes without rewriting started executions or completed history.
-   Revalidate dependencies and preserve capacity, budget, and approval policy.
-3. Evaluate objective acceptance criteria against repository and validation evidence;
+- Structured execution, validation, review, shared findings, and operator answers feed repair decisions.
+- The failed worktree's committed HEAD supplies repository evidence; changes invalidate the response.
+- The original task retains its contract, worktree, histories, and policy while receiving repair instructions.
+- Validated follow-up DAGs delay unstarted consumers; new IDs and current graph completion checks
+  preserve dependencies and supervised approval for every added task.
+- Per-task execution limits, project planning/task limits, capacity admission, budget rechecks,
+  deadlines, and cancellation prevent unbounded or stale continuation.
+- Invalid or uncertain plans escalate with visible reasons. Arbitrary graph replacement and new
+  prerequisites for a failed task require operator intervention.
+
+Remaining work:
+
+1. Evaluate objective acceptance criteria against repository and validation evidence;
    add bounded follow-up work or escalate when evidence is missing.
+2. Extend revision-applicability rules for shared findings beyond source tags and
+   planner instructions to verify their relevance.
 
-Live worker and initial-intake clarification acceptance remain unverified. Deterministic
+Live automatic repair, worker clarification, and initial-intake clarification acceptance remain unverified. Deterministic
 fixtures cover their state transitions; they do not establish live model judgment quality.
 
 Acceptance requires both a recoverable failure followed by planned repair and a case

@@ -155,6 +155,25 @@ scheduler_runs_validation_after_worker_test() ->
         exit(ProjSup, shutdown)
     end).
 
+queued_worker_budget_denial_is_visible_test() ->
+    with_runtime(#{global_budget => 1}, fun() ->
+        {granted, Ref} = loom_capacity_manager:request(<<"other">>, <<"busy">>, <<"operator">>, normal, self()),
+        {Sup, C, Scheduler} = start_project(<<"queued-budget">>),
+        try
+            TaskPid = wait_for_task(C, <<"task-1">>),
+            wait_until(fun() -> maps:get(queued, loom_capacity_manager:status()) =:= 1 end),
+            ok = loom_capacity_manager:report_cost(<<"other">>, 1),
+            ok = loom_capacity_manager:release(Ref),
+            wait_until(fun() ->
+                Pending = maps:get(pending, loom_scheduler:status(Scheduler)),
+                maps:get(denied, maps:get(<<"task-1">>, Pending, #{}), undefined) =:= budget_exhausted
+            end),
+            ?assertEqual(ready, (loom_task:get_task(TaskPid))#task.status),
+            ?assertEqual([], (loom_task:get_task(TaskPid))#task.execution_history),
+            ?assertEqual(0, map_size(maps:get(active, loom_capacity_manager:status())))
+        after unlink(Sup), gen_server:stop(Sup, shutdown, 5000) end
+    end).
+
 run(_TaskPackage, Options) ->
     case maps:get(crash, Options, false) of
         true -> erlang:error(forced_worker_crash);
@@ -193,11 +212,13 @@ find_child(Sup, Id) ->
     {Id, Pid, _, _} = lists:keyfind(Id, 1, supervisor:which_children(Sup)),
     Pid.
 
-with_runtime(Test) ->
+with_runtime(Test) -> with_runtime(#{}, Test).
+
+with_runtime(CapacityOptions, Test) ->
     application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     stop_registered(loom_capacity_manager),
-    {ok, CapacityPid} = loom_capacity_manager:start_link(#{max_workers => 1}),
+    {ok, CapacityPid} = loom_capacity_manager:start_link(maps:merge(#{max_workers => 1}, CapacityOptions)),
     unlink(CapacityPid),
     ensure_worker_sup(),
     try Test()

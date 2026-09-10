@@ -108,6 +108,7 @@ These settings belong in `planner.project_options`.
 | `scheduler_enabled` | `false` | Launch ready tasks when capacity is available |
 | `worker_adapter` | `loom_adapter_opencode` | Coding agent implementation |
 | `worker_options` | `#{}` | Agent command, model, and timeout |
+| `repair_planner` | `false` | Optional automatic repair and bounded follow-up replanning |
 | `question_planner` | `false` | Optional bounded planner for blocking technical worker questions |
 | `validation_enabled` | `false` | Run configured verification commands |
 | `validation_commands` | `[]` | Commands executed in the task worktree |
@@ -160,6 +161,62 @@ tools and ambient MCP servers are disabled. `loom_planner_adapter_ollama` suppor
 overview-only clarification with its usual model options and rejects MCP settings.
 Custom adapters can implement the optional `clarify/2` callback. Missing callbacks
 or invalid responses defer the question to the operator.
+
+## Automatic repair and replanning
+
+Set `repair_planner` in `planner.project_options` to enable this feedback loop.
+It has independent adapter configuration; it does not inherit the initial planner
+or question planner settings. Leave it `false` to retain the existing retry behavior.
+
+```erlang
+repair_planner => #{
+  adapter => loom_planner_adapter_claude,
+  adapter_options => #{command => "claude",
+    mcp => #{command => "/absolute/path/to/loom/_build/default/bin/loom",
+             max_calls => 16, max_output_bytes => 65536}},
+  max_replans => 3,
+  max_added_tasks => 20,
+  timeout_ms => 60000
+}
+```
+
+Execution failures, failed validation, rejected reviews, and revision requests
+enter `waiting_for_repair`. The planner receives the objective, task criteria,
+recent execution/validation/review/repair history, shared findings and resolutions,
+and committed repository evidence from the failed task's worktree HEAD. History
+counts and truncation are explicit. Uncommitted files are not visible through
+repository tools. A changed HEAD invalidates the response.
+
+A repair decision supplies new instructions for the same task and optionally up to
+ten follow-up tasks. Loom preserves the original task description, criteria,
+worktree, execution history, and policy. It allocates new task IDs, validates the
+combined DAG, and redirects the task's unstarted consumers to wait for the new
+follow-ups. Existing running or completed consumers cannot be rewritten. Follow-ups
+use the normal scheduler, repository preparation, validation, review, budget, and
+merge approval paths. The planner cannot change autonomy or approve integration.
+Plans requiring new prerequisites for the failed task must defer to the operator;
+this protocol supports repairs and follow-ups, not arbitrary graph replacement.
+
+Defaults are three planning attempts and twenty added tasks **per project**, with
+60 seconds covering both capacity queueing and generation. Configuration maxima
+are 20 attempts, 100 added tasks, and 300000 milliseconds; values must be positive.
+The task's existing `max_attempts` independently limits worker executions. Added
+tasks cannot reset the project's planning allowance. There is one repair job per
+project, admitted through the shared capacity manager; reported planner costs count
+against its budget. Unknown provider costs cannot enforce a monetary ceiling.
+
+Malformed plans, unavailable repository evidence, missing adapter callbacks,
+exhausted limits, budget denial, timeouts, or explicit planner deferral escalate to
+the operator. Use the existing task cancellation, retry, and abandon actions.
+Cancellation invalidates in-flight results. `task`/`status` expose repair instructions,
+repair history, added task IDs, dependency changes, and escalation reasons.
+
+Claude uses read-only MCP when configured; otherwise native tools and ambient MCP
+servers are disabled. Ollama supports the same protocol with repository overview
+only, using `loom_planner_adapter_ollama`, and rejects MCP settings. Custom planner
+adapters implement the optional `replan/2` callback. These limits and history are
+in-memory, consistent with the current workflow; durable restart reconciliation
+and independent objective-level acceptance remain future work.
 
 ## Capacity and budgets
 

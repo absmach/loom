@@ -55,8 +55,9 @@ criterion remains unmet. Missing work must produce bounded follow-up tasks or a
 visible escalation before objective success is declared.
 
 Initial decomposition, bounded committed repository context, optional Claude planning
-MCP inspection, and structural graph validation exist today. Project-level replanning
-and independent objective-completion checks remain unfinished.
+MCP inspection, structural graph validation, and bounded automatic repair with
+follow-up graph updates exist today. Arbitrary graph replacement and independent
+objective-completion checks remain unfinished.
 
 ## Tasks and repository ownership
 
@@ -122,8 +123,9 @@ continuation must preserve history and obey retry policy. The current implementa
 starts a new execution after a completed worker waits for context.
 
 Planner-side read-only tools have their own authorized scope and bounded repository
-access. Routing worker requests to the planner, planning clarification/resumption,
-and revision-applicability rules for shared findings remain future work. Implemented
+access. Worker-to-planner questions and initial planning clarification/resumption
+are implemented. Automated revision-applicability rules for shared findings remain
+future work. Implemented
 planning and worker contracts are in [MCP design](mcp.md).
 
 ## Operations and notifications

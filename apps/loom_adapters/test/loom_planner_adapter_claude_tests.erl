@@ -92,6 +92,25 @@ clarification_disables_native_and_ambient_tools_test() ->
     ?assertEqual({error, invalid_clarification_configuration},
         loom_planner_adapter_claude:clarify(Package, #{args => ["override"]})).
 
+repair_protocol_and_tool_boundary_test() ->
+    Package = #{task => #{title => <<"Repair">>}},
+    {ok, Result} = loom_planner_adapter_claude:replan(Package,
+        #{runtime => ?MODULE, runtime_options => #{repair_fixture => true}}),
+    ?assertMatch({repair, _}, loom_repair:normalize({ok, Result})),
+    ?assertEqual({error, invalid_repair_configuration},
+        loom_planner_adapter_claude:replan(Package, #{extra_args => ["override"]})),
+    Schema = json:decode(list_to_binary(loom_repair:schema())),
+    ?assertEqual(false, maps:get(<<"additionalProperties">>, Schema)),
+    ?assertEqual(10, maps:get(<<"maxItems">>, maps:get(<<"tasks">>, maps:get(<<"properties">>, Schema)))),
+    ?assertEqual({error, unsupported_planning_mcp_configuration},
+        loom_planner_adapter_ollama:replan(Package, #{mcp => #{command => "/bin/true"}})).
+
+run(_Command, Args, #{repair_fixture := true}) ->
+    ?assert(lists:member("--strict-mcp-config", Args)),
+    ["--mcp-config", "{\"mcpServers\":{}}"|_] = lists:dropwhile(fun(A) -> A =/= "--mcp-config" end, Args),
+    ["--tools", ""|_] = lists:dropwhile(fun(A) -> A =/= "--tools" end, Args),
+    ?assertNotEqual(nomatch, string:find(lists:last(Args), "Never waive acceptance criteria")),
+    {ok, #{output => <<"{\"decision\":\"repair\",\"instructions\":\"Fix parser\",\"reason\":\"Failure\",\"tasks\":[]}">>}};
 run(_Command, Args, #{clarification_fixture := true}) ->
     ?assert(lists:member("--strict-mcp-config", Args)),
     ["--mcp-config", "{\"mcpServers\":{}}"|_] = lists:dropwhile(fun(A) -> A =/= "--mcp-config" end, Args),

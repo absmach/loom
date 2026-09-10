@@ -259,6 +259,8 @@ task_map(Task, Tasks, Runtime) ->
         execution_history => Task#task.execution_history,
         validation_history => Task#task.validation_history,
         review_history => Task#task.review_history,
+        repair_history => Task#task.repair_history,
+        repair_instructions => Task#task.repair_instructions,
         pending_context_requests => loom_context:pending(Task#task.id),
         waiting_reason => Reason,
         pending_approval => PendingApproval,
@@ -274,6 +276,13 @@ task_reason(#task{status = waiting_dependencies, dependencies = Dependencies}, T
     end;
 task_reason(#task{id = TaskId, status = ready}, _Tasks, Runtime, _Pending) ->
     maps:get(TaskId, maps:get(pending, Runtime, #{}), #{kind => ready});
+task_reason(#task{status = waiting_for_repair}, _Tasks, _Runtime, _Pending) ->
+    #{kind => automatic_repair};
+task_reason(#task{status = escalated_for_human_review, repair_history = History}, _Tasks, _Runtime, _Pending) when History =/= [] ->
+    case last(History) of
+        #{status := escalated} = Entry -> #{kind => repair_escalated, detail => Entry};
+        _ -> #{kind => retry_policy_exhausted}
+    end;
 task_reason(#task{status = escalated_for_human_review}, _Tasks, _Runtime, _Pending) ->
     #{kind => retry_policy_exhausted};
 task_reason(#task{id = Id, status = waiting_for_context}, _Tasks, _Runtime, _Pending) ->
@@ -285,6 +294,7 @@ task_reason(#task{status = failed, execution_history = History}, _Tasks, _Runtim
 task_reason(_Task, _Tasks, _Runtime, _Pending) -> undefined.
 
 available_actions(#task{status = escalated_for_human_review}, _Pending) -> [retry, abandon];
+available_actions(#task{status = waiting_for_repair}, _Pending) -> [cancel];
 available_actions(#task{status = running}, _Pending) -> [cancel];
 available_actions(#task{status = waiting_for_context}, _Pending) -> [cancel];
 available_actions(#task{status = ready}, _Pending) -> [cancel];
@@ -411,6 +421,13 @@ capacity_request_map(Request) ->
 attention(Tasks, Runtime) ->
     lists:filtermap(fun(Task) -> attention_item(Task, Runtime) end, Tasks).
 
+escalation_message(#task{repair_history = History}) ->
+    case last(History) of
+        #{status := escalated, reason := Reason} ->
+            <<"Repair needs operator review: ", (iolist_to_binary(io_lib:format("~0p", [Reason])))/binary>>;
+        _ -> <<"Retry policy exhausted">>
+    end.
+
 attention_item(Task = #task{id = TaskId, project_id = ProjectId}, Runtime) ->
     PendingApproval = lists:member(TaskId, maps:get(pending_approval, Runtime, [])),
     case {Task#task.status, PendingApproval} of
@@ -419,7 +436,7 @@ attention_item(Task = #task{id = TaskId, project_id = ProjectId}, Runtime) ->
                 title => Task#task.title, message => <<"Clarification required: use loom requests and loom answer">>, actions => [cancel]}};
         {escalated_for_human_review, _} ->
             {true, #{severity => critical, type => escalation, project_id => ProjectId, task_id => TaskId,
-                title => Task#task.title, message => <<"Retry policy exhausted">>, actions => [retry, abandon]}};
+                title => Task#task.title, message => escalation_message(Task), actions => [retry, abandon]}};
         {failed, _} ->
             {true, #{severity => error, type => task_failed, project_id => ProjectId, task_id => TaskId,
                 title => Task#task.title, message => <<"Task failed">>, actions => []}};

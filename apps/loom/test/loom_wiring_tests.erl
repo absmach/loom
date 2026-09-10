@@ -24,7 +24,8 @@ top_level_api_and_supervision_flow_test() ->
                 loom_scheduler,
                 loom_review_coordinator,
                 loom_merge_coordinator,
-                loom_question_coordinator
+                loom_question_coordinator,
+                loom_repair_coordinator
             ]),
             lists:sort(child_ids(ProjectSup))
         ),

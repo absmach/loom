@@ -2,6 +2,7 @@
 %%
 %%   Created -> WaitingDependencies -> Ready -> Running -> Validating -> Reviewing -> Completed
 %%   Running -> Failed | Cancelled
+%%   Opt-in failures -> WaitingForRepair -> WaitingDependencies (revised plan) | Escalated
 %%   Running -> WaitingForContext (blocking request) -> Ready (resolved, bounded retry)
 %%   Reviewing -(revision_required)-> Ready (or, retry policy exhausted, EscalatedForHumanReview)
 %%   Validating -(failed)-> Ready (or, exhausted, EscalatedForHumanReview)
@@ -42,6 +43,9 @@
     review_result/3,
     resolve_escalation/2,
     context_resolved/1,
+    apply_repair/3,
+    escalate_repair/3,
+    update_dependencies/2,
     get_task/1
 ]).
 
@@ -52,6 +56,7 @@
     ready/3,
     running/3,
     waiting_for_context/3,
+    waiting_for_repair/3,
     validating/3,
     reviewing/3,
     escalated_for_human_review/3,
@@ -102,6 +107,9 @@ resolve_escalation(Pid, Resolution) -> gen_statem:call(Pid, {resolve, Resolution
 
 get_task(Pid) -> gen_statem:call(Pid, get_task).
 context_resolved(Pid) -> gen_statem:cast(Pid, context_resolved).
+apply_repair(Pid, Version, Entry) -> gen_statem:call(Pid, {apply_repair, Version, Entry}).
+escalate_repair(Pid, Version, Reason) -> gen_statem:call(Pid, {escalate_repair, Version, Reason}).
+update_dependencies(Pid, Dependencies) -> gen_statem:call(Pid, {update_dependencies, Dependencies}).
 
 %% ---------------------------------------------------------------------
 %% gen_statem callbacks
@@ -126,6 +134,10 @@ terminate(_Reason, _State, _Data) -> ok.
 
 waiting_dependencies(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, waiting_dependencies)};
+waiting_dependencies({call, From}, {update_dependencies, Dependencies}, Data = #tstate{task = Task}) ->
+    Task1 = Task#task{dependencies = Dependencies},
+    ok = loom_store:put(tasks, Task1),
+    {keep_state, Data#tstate{task = Task1}, [{reply, From, ok}]};
 waiting_dependencies({call, From}, mark_ready, Data) ->
     {next_state, ready, Data, [{reply, From, ok}]};
 waiting_dependencies(cast, mark_ready, Data) ->
@@ -158,7 +170,8 @@ running({call, From}, {complete_running, ExecResult}, Data = #tstate{task = Task
     {next_state, Next, Data#tstate{task = Task1}, [{reply, From, ok}]};
 running({call, From}, {fail_running, Reason}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{execution_history = Task#task.execution_history ++ [{failed, Reason}]},
-    {next_state, failed, Data#tstate{task = Task1}, [{reply, From, ok}]};
+    {Next, Data1} = failure_next(Data#tstate{task = Task1}, execution, failed),
+    {next_state, Next, Data1, [{reply, From, ok}]};
 running({call, From}, cancel, Data) ->
     {next_state, cancelled, Data, [{reply, From, ok}]};
 running(EventType, EventContent, Data) ->
@@ -179,6 +192,22 @@ waiting_for_context(Type, context_resolved, Data = #tstate{task = Task}) when Ty
     end;
 waiting_for_context(Type, Content, Data) -> common(Type, Content, Data).
 
+waiting_for_repair(enter, _Old, Data) ->
+    {keep_state, persist_and_log(Data, waiting_for_repair)};
+waiting_for_repair({call, From}, cancel, Data) ->
+    {next_state, cancelled, Data, [{reply, From, ok}]};
+waiting_for_repair({call, From}, {apply_repair, Version, Entry}, Data = #tstate{task = Task})
+  when length(Task#task.repair_history) =:= Version ->
+    Task1 = Task#task{repair_instructions = maps:get(instructions, Entry),
+                     repair_history = Task#task.repair_history ++ [Entry#{status => applied}]},
+    {next_state, waiting_dependencies, Data#tstate{task = Task1}, [{reply, From, ok}]};
+waiting_for_repair({call, From}, {escalate_repair, Version, Reason}, Data = #tstate{task = Task})
+  when length(Task#task.repair_history) =:= Version ->
+    Entry = #{status => escalated, reason => Reason, at => erlang:system_time(second)},
+    Task1 = Task#task{repair_history = Task#task.repair_history ++ [Entry]},
+    {next_state, escalated_for_human_review, Data#tstate{task = Task1}, [{reply, From, ok}]};
+waiting_for_repair(Type, Content, Data) -> common(Type, Content, Data).
+
 validating(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, validating)};
 validating({call, From}, {validation_result, succeeded}, Data) ->
@@ -190,7 +219,7 @@ validating({call, From}, {validation_result, succeeded, Details}, Data) ->
     {next_state, reviewing, Data1, [{reply, From, ok}]};
 validating({call, From}, {validation_result, failed, Details}, Data) ->
     Data1 = record_validation(Data, failed, Details),
-    {NextState, Data2} = retry_or_escalate(Data1),
+    {NextState, Data2} = failure_next(Data1, validation, retry),
     {next_state, NextState, Data2, [{reply, From, ok}]};
 validating(EventType, EventContent, Data) ->
     common(EventType, EventContent, Data).
@@ -208,10 +237,11 @@ reviewing({call, From}, {review_result, accept, Details}, Data) ->
     {next_state, completed, Data1, [{reply, From, ok}]};
 reviewing({call, From}, {review_result, reject, Details}, Data) ->
     Data1 = record_review(Data, reject, Details),
-    {next_state, failed, Data1, [{reply, From, ok}]};
+    {Next, Data2} = failure_next(Data1, review, failed),
+    {next_state, Next, Data2, [{reply, From, ok}]};
 reviewing({call, From}, {review_result, revision_required, Details}, Data) ->
     Data1 = record_review(Data, revision_required, Details),
-    {NextState, Data2} = retry_or_escalate(Data1),
+    {NextState, Data2} = failure_next(Data1, review, retry),
     {next_state, NextState, Data2, [{reply, From, ok}]};
 reviewing(EventType, EventContent, Data) ->
     common(EventType, EventContent, Data).
@@ -246,8 +276,24 @@ cancelled(EventType, EventContent, Data) ->
 
 common({call, From}, get_task, Data = #tstate{task = Task}) ->
     {keep_state, Data, [{reply, From, Task}]};
+common({call, From}, _Content, Data) ->
+    {keep_state, Data, [{reply, From, {error, stale_task_state}}]};
 common(_EventType, _EventContent, Data) ->
     {keep_state, Data}.
+
+failure_next(Data = #tstate{task = Task}, Phase, Legacy) ->
+    case maps:get(automatic_repair, Task#task.retry_policy, false) of
+        false when Legacy =:= retry -> retry_or_escalate(Data);
+        false -> {Legacy, Data};
+        true ->
+            {Next, Data1 = #tstate{task = Task1}} = retry_or_escalate(Data),
+            {Status, Entry} = case Next of
+                ready -> {waiting_for_repair, #{status => requested, phase => Phase}};
+                _ -> {Next, #{status => escalated, phase => Phase, reason => retry_policy_exhausted}}
+            end,
+            History = Task1#task.repair_history ++ [Entry#{at => erlang:system_time(second)}],
+            {Status, Data1#tstate{task = Task1#task{repair_history = History}}}
+    end.
 
 retry_or_escalate(Data = #tstate{task = Task = #task{retry_policy = RP}}) ->
     Attempts = maps:get(attempts, RP, 0) + 1,

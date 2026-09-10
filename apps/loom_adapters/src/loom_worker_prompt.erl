@@ -12,12 +12,15 @@ build(TaskPackage) ->
         "Stay on its existing task branch; do not work in the main checkout.",
         section("Task", maps:get(title, TaskPackage, "")),
         section("Description", maps:get(description, TaskPackage, "")),
+        section("Repair Instructions", maps:get(repair_instructions, TaskPackage, "")),
         section("Acceptance Criteria", format_list(maps:get(acceptance_criteria, TaskPackage, []))),
         section("Expected Files", format_list(maps:get(expected_files, TaskPackage, []))),
         section("Completion Requirements", maps:get(completion_requirements, TaskPackage, "Commit your changes on the task branch."))
     ],
     string:join([Line || Line <- Lines, Line =/= ""], "\n").
 
+section(_Name, <<>>) ->
+    "";
 section(_Name, "") ->
     "";
 section(Name, Value) ->

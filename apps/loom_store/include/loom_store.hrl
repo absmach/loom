@@ -35,7 +35,7 @@
 
 %% Task.status: created | waiting_dependencies | ready | running |
 %%              validating | reviewing | revision_required |
-%%              waiting_for_context | escalated_for_human_review | completed | failed | cancelled
+%%              waiting_for_repair | waiting_for_context | escalated_for_human_review | completed | failed | cancelled
 %% Task.retry_policy: #{max_attempts => integer(), attempts => integer()}
 %% Task.worker_type: claude_code | codex | ...
 -record(task, {
@@ -56,6 +56,8 @@
     execution_history = [],
     validation_history = [],
     review_history = [],
+    repair_history = [],
+    repair_instructions = <<>>,
     status = created,
     requested_by,
     autonomy_level = supervised

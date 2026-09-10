@@ -17,6 +17,28 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Automatic repair and replanning — September 10, 2026
+
+The deterministic suite passed **188 tests** after implementing opt-in repair
+planning and follow-up DAG updates. The escript build and packaged CLI help also
+passed. Checks used one CPU, `nice -n 19`, `ERL_FLAGS='+S 1:1 +A 1'`, and bounded
+runner timeouts; no live coding agents or model inference were launched.
+
+Fake planner, worker, reviewer, and merge adapters exercised automatic failure →
+repair → follow-up execution → integration, plus separate supervised approvals.
+Coverage includes execution/validation/review feedback, preserved contracts and
+histories, graph validation, refusal to rewrite started consumers, task/project
+limits, capacity queue cancellation, budget denial before and after queueing,
+planner deadlines, late-result rejection, failed-worktree HEAD evidence, and
+repository changes during planning. Adapter fixtures verify the repair schema and
+Claude's disabled native/ambient tools.
+
+This establishes deterministic orchestration behavior, not live repair judgment
+quality. The protocol repairs the same task and inserts follow-ups; arbitrary
+replacement and new prerequisites are outside its supported mutation shape.
+Independent objective acceptance, durable recovery, and general process-descendant
+termination remain unfinished.
+
 ## Full coding workflow
 
 On September 9, the disposable toy objective passed with Claude planning and review

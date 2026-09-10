@@ -361,6 +361,8 @@ reason(#{kind := dependencies, waiting_for := Dependencies}) -> ["waiting for ",
 reason(#{kind := dependency_integration, waiting_for := Dependencies}) -> ["waiting for integration of ", join_values(Dependencies)];
 reason(#{kind := capacity_queue}) -> "queued for capacity";
 reason(#{kind := capacity_denied, reason := Why}) -> ["capacity denied: ", value(Why)];
+reason(#{kind := automatic_repair}) -> "waiting for a repair plan";
+reason(#{kind := repair_escalated, detail := #{reason := Why}}) -> ["repair needs operator: ", value(Why)];
 reason(#{kind := retry_policy_exhausted}) -> "retry policy exhausted";
 reason(#{kind := awaiting_merge_approval}) -> "awaiting merge approval";
 reason(#{kind := failed, detail := Detail}) -> ["failed: ", value(Detail)];

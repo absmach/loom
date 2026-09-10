@@ -2,4 +2,5 @@
 
 -callback plan(map(), map()) -> {ok, map()} | {error, term()}.
 -callback clarify(map(), map()) -> {ok, map()} | {error, term()}.
--optional_callbacks([clarify/2]).
+-callback replan(map(), map()) -> {ok, map()} | {error, term()}.
+-optional_callbacks([clarify/2, replan/2]).

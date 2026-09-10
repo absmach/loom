@@ -67,6 +67,14 @@ handle_info({capacity_granted, Ref, TaskId}, State) ->
             release_capacity(Ref, State),
             {noreply, State}
     end;
+handle_info({capacity_denied, Ref, TaskId, Reason}, State) ->
+    case maps:get(TaskId, State#state.pending, undefined) of
+        #{ref := Ref, execution_id := Id} = Entry ->
+            finish_execution(Id, denied, #{reason => Reason}),
+            Pending = maps:put(TaskId, (maps:remove(ref, Entry))#{denied => Reason}, State#state.pending),
+            {noreply, State#state{pending = Pending}};
+        _ -> {noreply, State}
+    end;
 handle_info({worker_completed, WorkerPid, Result}, State) ->
     {noreply, finish_worker(WorkerPid, Result, State)};
 handle_info({validation_completed, ValidatorPid, Result}, State) ->
@@ -268,6 +276,7 @@ task_package(Task) ->
         task_id => Task#task.id,
         title => Task#task.title,
         description => Task#task.description,
+        repair_instructions => Task#task.repair_instructions,
         acceptance_criteria => Task#task.acceptance_criteria,
         expected_files => Task#task.expected_files,
         base_commit => Task#task.base_commit,
@@ -415,7 +424,7 @@ cancel_unscheduled_ready(TaskId, Actor, Reason, State) ->
     try loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId) of
         TaskPid ->
             case (loom_task:get_task(TaskPid))#task.status of
-                Status when Status =:= ready; Status =:= waiting_for_context ->
+                Status when Status =:= ready; Status =:= waiting_for_context; Status =:= waiting_for_repair ->
                     ok = loom_task:cancel(TaskPid),
                     log_operator_event(State, TaskId, task_cancelled_by_operator, #{actor => Actor, reason => Reason}),
                     {ok, State};

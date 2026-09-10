@@ -14,6 +14,12 @@ start_link(Project, Tasks, Options) ->
     supervisor:start_link(?MODULE, {Project, Tasks, Options}).
 
 init({Project, Tasks, Options}) ->
+    case loom_repair:valid_config(maps:get(repair_planner, Options, false)) of
+        true -> children(Project, Tasks, Options);
+        false -> {stop, invalid_repair_planner_configuration}
+    end.
+
+children(Project, Tasks, Options) ->
     SupFlags = #{strategy => one_for_all, intensity => 5, period => 10},
     TaskSupSpec = #{
         id => loom_task_sup,
@@ -42,6 +48,7 @@ init({Project, Tasks, Options}) ->
     CoordinatorSpec = #{
         id => loom_project_coordinator,
         start => {loom_project_coordinator, start_link, [self(), Project, Tasks, #{
+            repair_planner => maps:get(repair_planner, Options, false),
             auto_complete => not maps:get(merge_enabled, Options, false),
             dependency_gate => case maps:get(merge_enabled, Options, false) of
                 true -> integrated;
@@ -83,5 +90,11 @@ init({Project, Tasks, Options}) ->
         restart => permanent, shutdown => 5000, type => worker,
         modules => [loom_question_coordinator]
     },
-    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec],
+    RepairSpec = #{
+        id => loom_repair_coordinator,
+        start => {loom_repair_coordinator, start_link, [self(), Project, Options]},
+        restart => permanent, shutdown => 5000, type => worker,
+        modules => [loom_repair_coordinator]
+    },
+    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec, RepairSpec],
     {ok, {SupFlags, Children}}.

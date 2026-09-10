@@ -84,12 +84,14 @@ handle_info(bootstrap, State = #state{project_sup = ProjectSup, options = Option
     case maps:get(merge_enabled, Options, false) of
         true ->
             ok = loom_project_coordinator:subscribe(Coordinator, self()),
-            #{task_status := Statuses} = loom_project_coordinator:get_status(Coordinator),
+            #{task_status := Statuses, task_deps := Deps} = loom_project_coordinator:get_status(Coordinator),
             maps:foreach(fun(TaskId, completed) -> self() ! {task_status, TaskId, completed}; (_, _) -> ok end, Statuses),
-            {noreply, State1};
+            {noreply, State1#state{dependencies = Deps, expected = lists:sort(maps:keys(Deps))}};
         false ->
             {noreply, State1}
     end;
+handle_info({task_graph_changed, Deps}, State) ->
+    {noreply, State#state{dependencies = Deps, expected = lists:sort(maps:keys(Deps))}};
 handle_info({task_status, TaskId, completed}, State) ->
     TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
     Candidates1 = maps:put(TaskId, TaskPid, State#state.candidates),
@@ -153,15 +155,11 @@ merge_candidate(TaskId, TaskPid, ApprovedBy, State) ->
             {{error, Reason}, State1}
     end.
 
-maybe_complete_project(State = #state{expected = []}) ->
-    State;
 maybe_complete_project(State) ->
-    case lists:all(fun(TaskId) -> maps:is_key(TaskId, State#state.merged) end, State#state.expected) of
-        true ->
-            ok = loom_project_coordinator:complete_project(State#state.coordinator),
-            State;
-        false -> State
-    end.
+    %% The graph owner checks all current tasks. A delayed graph notification
+    %% must never let a stale expected list complete a project prematurely.
+    ok = loom_project_coordinator:complete_project(State#state.coordinator),
+    State.
 
 persist_merge(State, Task, Status, ApprovedBy, Result) ->
     Merge = #merge{
