@@ -3,7 +3,8 @@
 Updated 2026-09-10. Standalone Loom remains the product: a built-in planner and local
 workflow, without a required external control service. Repository-aware planning and
 live OpenCode MCP calls are verified. The next work is Phase 3's bounded feedback loop.
-Requirements are in the [PRD](product-requirements.md).
+Worker-to-planner clarification is now implemented locally and awaits execution of
+its regression tests. Requirements are in the [PRD](product-requirements.md).
 
 ## Current delivery
 
@@ -18,6 +19,7 @@ Requirements are in the [PRD](product-requirements.md).
 | Complete initial cloud coding workflow | Live acceptance passed |
 | Worker MCP tools, scope enforcement, questions and resumption | Implemented; live Claude and OpenCode tool calls passed |
 | Repository-grounded planning and planner tool sessions | Implemented; Claude inspection through approved integration passed |
+| Blocking worker questions routed to the planner | Implemented locally; compilation passed, regression execution pending |
 | Bounded project replanning and objective-level acceptance | Remaining |
 | General descendant termination and bounded output accumulation | Remaining |
 | Durable state and restart reconciliation | Remaining |
@@ -60,8 +62,8 @@ Completed context and communication:
 
 Remaining work, in dependency order:
 
-1. Route appropriate worker questions to the planner and define planning clarification
-   and resumption without inventing operator answers.
+1. Validate the new bounded worker clarification path, then define clarification and
+   resumption during initial objective intake without inventing operator answers.
 2. Feed structured execution, validation, review, and shared-context outcomes into
    bounded repair or continuation decisions with explicit escalation limits.
 3. Apply graph changes without rewriting started executions or completed history.

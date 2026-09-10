@@ -37,7 +37,8 @@ configure(Adapter, Args, Options, Command, Token) ->
     Tools = [<<"loom_read_context">>, <<"loom_publish_finding">>,
              <<"loom_ask_question">>, <<"loom_report_blocker">>],
     Suffix = "Loom MCP tools are available. Read shared context before starting. "
-        "Publish relevant findings with a Git revision. Ask the operator about ambiguity. "
+        "Publish relevant findings with a Git revision. For blocking technical questions about existing code or "
+        "the objective, ask with recipient planner. Use recipient operator for permissions, product choices or scope changes. "
         "If a blocking question or blocker is pending, stop dependent work and finish your turn; "
         "Loom will hold the task and start a new execution after resolution. Pending is not approval.",
     loom_mcp_config:configure(Adapter, Args, Options, Command, Token, Tools, Suffix).

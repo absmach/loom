@@ -74,6 +74,20 @@ scoped_planning_tools_test() ->
         after erase(planning_runtime_failure), gen_server:stop(Service) end
     end).
 
+clarification_disables_native_and_ambient_tools_test() ->
+    Package = #{question => <<"Which interface is already specified?">>},
+    {ok, Result} = loom_planner_adapter_claude:clarify(Package,
+        #{runtime => ?MODULE, runtime_options => #{clarification_fixture => true}}),
+    ?assertMatch({answer, _}, loom_clarification:normalize({ok, Result})),
+    ?assertEqual({error, invalid_clarification_configuration},
+        loom_planner_adapter_claude:clarify(Package, #{args => ["override"]})).
+
+run(_Command, Args, #{clarification_fixture := true}) ->
+    ?assert(lists:member("--strict-mcp-config", Args)),
+    ["--mcp-config", "{\"mcpServers\":{}}"|_] = lists:dropwhile(fun(A) -> A =/= "--mcp-config" end, Args),
+    ["--tools", ""|_] = lists:dropwhile(fun(A) -> A =/= "--tools" end, Args),
+    ?assertNotEqual(nomatch, string:find(lists:last(Args), "Never grant permissions")),
+    {ok, #{output => <<"{\"decision\":\"answer\",\"answer\":\"Use the specified interface\",\"reason\":\"\"}">>}};
 run(_Command, Args, #{env := Env, timeout_ms := 10000}) ->
     ?assert(lists:member("--strict-mcp-config", Args)),
     ?assert(lists:member("mcp__loom__loom_read_file", Args)),

@@ -144,7 +144,9 @@
 -record(context_item, {
     id, project_id, task_id, execution_id, kind, data = #{},
     status = recorded, blocking = false, answer = undefined,
-    resolved_by = undefined, at, event_id, idempotency_key
+    resolved_by = undefined, at, event_id, idempotency_key,
+    recipient = operator, planner_status = unattempted, planner_reason = undefined,
+    planner_evidence = #{}
 }).
 
 -endif.

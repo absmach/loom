@@ -31,6 +31,13 @@ EUnit uses fake adapters and temporary repositories and should not call cloud ag
 Ollama, or the network. The scheduler crash test deliberately terminates a supervised
 worker and prints crash/supervisor reports; the suite should still end with zero failures.
 
+The worker clarification slice adds cases in `loom_context_tests`,
+`loom_question_coordinator_tests`, and `loom_planner_adapter_claude_tests` for claim
+ownership, operator-answer races, cancellation, project limits, owner death,
+deadlines, operator deferral, task resumption, and restricted Claude configuration.
+These new cases have been compiled but have not been executed. Test execution and
+local inference remain paused following the operator's overheating report.
+
 After packaging, check `_build/default/bin/loom --help`. With the release running,
 check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected
 TUI output should produce one snapshot. Startup commands are in

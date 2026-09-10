@@ -140,6 +140,19 @@ did not prevent sustained CPU heat. The test had finished by the time stop/clean
 was checked; no further local inference was launched. These timings are historical
 evidence, not a recommendation to repeat that CPU load.
 
+## Worker-to-planner clarification: implementation only
+
+The next slice adds opt-in blocking technical questions, one planner attempt per
+question, per-project limits, operator deferral, and the existing bounded task
+resumption path. Changed source modules and new regression cases compiled with
+warnings treated as errors, using a single CPU and low priority. A broader strict
+compile attempt encountered the existing `error/3` naming warning in
+`loom_mcp_stdio`; it was not a test run.
+
+The new regression cases and live clarification flow have **not** been run. The
+earlier 144-test and live acceptance results predate this slice. No tests or local
+model sessions were launched because the operator requested they remain stopped.
+
 ## Cleanup and retained evidence
 
 The recorded test nodes, bridges, workers, and temporary scopes were cleaned up.

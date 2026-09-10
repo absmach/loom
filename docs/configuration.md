@@ -98,6 +98,7 @@ These settings belong in `planner.project_options`.
 | `scheduler_enabled` | `false` | Launch ready tasks when capacity is available |
 | `worker_adapter` | `loom_adapter_opencode` | Coding agent implementation |
 | `worker_options` | `#{}` | Agent command, model, and timeout |
+| `question_planner` | `false` | Optional bounded planner for blocking technical worker questions |
 | `validation_enabled` | `false` | Run configured verification commands |
 | `validation_commands` | `[]` | Commands executed in the task worktree |
 | `validation_options` | `#{}` | Validation behavior, including `fail_fast` |
@@ -118,6 +119,37 @@ explicit shell, for example `command => "sh", args => ["-c", "make test && make 
 The objective's autonomy level controls merge approval. `supervised` is the default
 and waits for an operator; `trusted` merges eligible tasks automatically. See
 [Core concepts](concepts.md#validation-review-and-merge).
+
+## Planner clarification
+
+To route blocking technical worker questions to a planner, set this map in
+`planner.project_options`. It has its own adapter settings; it does not inherit the
+initial planner's configuration.
+
+```erlang
+question_planner => #{
+  adapter => loom_planner_adapter_claude,
+  adapter_options => #{command => "claude",
+    mcp => #{command => "/absolute/path/to/loom/_build/default/bin/loom",
+             max_calls => 16, max_output_bytes => 65536}},
+  max_questions => 10,
+  timeout_ms => 60000
+}
+```
+
+The defaults are ten attempts per project and 60 seconds per question. Limits must
+be positive, at most 100 questions and 300000 milliseconds. There is one active
+clarification per project and one attempt per question; failures and uncertainty
+fall back to the operator. Worker retries remain independently bounded.
+Clarification calls use separate capacity from coding workers, as initial planning
+does. These counts and time limits are not provider billing caps.
+
+Claude can use the same bounded read-only MCP tools as initial planning. Without
+MCP it receives only the objective, task, question, and repository overview; native
+tools and ambient MCP servers are disabled. `loom_planner_adapter_ollama` supports
+overview-only clarification with its usual model options and rejects MCP settings.
+Custom adapters can implement the optional `clarify/2` callback. Missing callbacks
+or invalid responses defer the question to the operator.
 
 ## Capacity and budgets
 

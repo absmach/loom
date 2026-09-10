@@ -23,7 +23,8 @@ top_level_api_and_supervision_flow_test() ->
                 loom_project_coordinator,
                 loom_scheduler,
                 loom_review_coordinator,
-                loom_merge_coordinator
+                loom_merge_coordinator,
+                loom_question_coordinator
             ]),
             lists:sort(child_ids(ProjectSup))
         ),
@@ -181,7 +182,7 @@ stop_registered(Name) ->
         undefined -> ok;
         Pid ->
             unlink(Pid),
-            _ = catch gen_server:stop(Pid, shutdown, 5000),
+            _ = try gen_server:stop(Pid, shutdown, 5000) catch _:_ -> ok end,
             ok
     end.
 

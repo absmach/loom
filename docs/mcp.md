@@ -89,7 +89,7 @@ planning receives the initial context but remains direct generation without MCP 
 | --- | --- | --- |
 | `loom_read_context` | Read assigned task metadata, baseline, predecessor summaries, and shared project findings and requests | Optional `after_id` and `limit` |
 | `loom_publish_finding` | Share an observation tagged with a source revision | `summary`, `source_revision`, `idempotency_key`; optional `details` |
-| `loom_ask_question` | Ask the operator for clarification | `question`, `blocking`, `idempotency_key` |
+| `loom_ask_question` | Ask for clarification | `question`, `blocking`, `idempotency_key`; optional `recipient` (`operator` or `planner`) |
 | `loom_report_blocker` | Record a problem that prevents completion | `summary`, `source_revision`, `idempotency_key`; optional `evidence` |
 
 These are the server's tool names; a client may display an additional prefix.
@@ -117,6 +117,24 @@ continue. Source revisions are recorded as the agent's claim and are not checked
 against Git by the communication service.
 
 ## Answer questions and blockers
+
+For a blocking technical question about the existing objective or code, workers can
+set `"recipient": "planner"`. This requires `"blocking": true`; nonblocking planner
+questions are rejected. Omitted recipients default to `operator`, and blockers
+always require an operator.
+
+The [question planner configuration](configuration.md#planner-clarification) enables
+automatic clarification after the worker finishes and the task waits for context.
+The planner reads the task's committed baseline and returns either an answer or a
+reason an operator must decide. Permissions, product choices, scope changes, and
+insufficient evidence must be deferred to the operator. A planner answer cannot
+approve a merge or change the task graph.
+
+Disabled configuration, exhausted question limits, errors, and deadlines leave the
+request pending, route it to the operator, and record the reason. Requests expose
+`recipient`, `planner_status`, `planner_reason`, and bounded `planner_evidence`.
+An operator may answer during an attempt; the late planner result cannot overwrite
+that answer. Cancelled tasks cannot be resumed by planner results.
 
 Inspect requests and answer a specific request using the IDs returned by Loom:
 
@@ -156,8 +174,8 @@ task graph.
 
 Context records are stored in memory and disappear when the Loom node stops.
 Worker connections expose shared task context; planning connections expose the
-read-only repository tools above. Automatic replanning and routing worker questions
-to the planner remain unfinished. The deployment assumes the same trusted local
+read-only repository tools above. Automatic replanning and clarification during
+initial objective intake remain unfinished. The deployment assumes the same trusted local
 user as the rest of Loom.
 
 See [Troubleshooting](troubleshooting.md#mcp-and-clarifications) for connection and

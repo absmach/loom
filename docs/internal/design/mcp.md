@@ -88,7 +88,7 @@ The service records that claim without independently inspecting Git.
 | --- | --- | --- |
 | `loom_read_context` | none | `after_id`: nonnegative event ID; `limit`: 1–20, default 10 |
 | `loom_publish_finding` | `summary`: 512; `source_revision`; `idempotency_key`: 128 | `details`: 4096 |
-| `loom_ask_question` | `question`: 2048; `blocking`: boolean; `idempotency_key`: 128 | none |
+| `loom_ask_question` | `question`: 2048; `blocking`: boolean; `idempotency_key`: 128 | `recipient`: `operator` (default) or `planner`; planner requires blocking |
 | `loom_report_blocker` | `summary`: 512; `source_revision`; `idempotency_key`: 128 | `evidence`: 4096 |
 
 Numbers on text fields are maximum byte lengths. Blockers are always blocking.
@@ -149,6 +149,34 @@ not hold the task.
 Recording a blocker does not immediately interrupt the OS process. The enforced
 state-machine gate prevents validation and merge; timeout/cancellation govern the
 process. Worker prompt adherence is not relied on for this gate.
+
+## Planner clarification ownership
+
+`loom_question_coordinator` subscribes to project task transitions and considers
+only pending blocking planner questions on waiting tasks. A project has one active
+attempt, a configurable total question limit, and a deadline. Disabled configuration
+defers requests immediately without generation. The optional planner adapter
+`clarify/2` receives the objective, task, question, and an immutable repository
+snapshot pinned to the waiting task's baseline; it returns a structured answer or
+operator deferral. Claude can inspect through the existing read-only planning scope.
+
+`loom_context` serializes claims and completions. A claim records an event version,
+owner monitor, deadline, and task baseline. Only the claiming process can complete
+that version. A successful answer still requires an active project, a waiting task,
+and an unchanged baseline. Operator resolution invalidates the claim. Deadline,
+owner death, service restart, malformed output, or adapter failure cannot invent an
+answer: the request stays pending and is routed to the operator. Each question is
+attempted once, and earlier attempts count against the project limit.
+
+Successful answers are recorded as `resolved_by: planner`, then notify the task's
+existing context-resumption path. Retry exhaustion and supervised merge approval
+remain enforced by their existing owners. Attempt and escalation events are
+retained; successful answer inspection evidence is retained up to 8 KiB, with explicit omission above
+that limit. Planner intent to defer permissions and product decisions is a prompt
+contract; the structural boundary exposes no approval, graph mutation, or write tool.
+
+The coordinator stops its Erlang job on timeout, task transition, or shutdown.
+General OS descendant termination remains a runtime reliability limitation.
 
 ## Trust and storage limits
 

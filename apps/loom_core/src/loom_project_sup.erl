@@ -77,5 +77,11 @@ init({Project, Tasks, Options}) ->
         type => worker,
         modules => [loom_merge_coordinator]
     },
-    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec],
+    QuestionSpec = #{
+        id => loom_question_coordinator,
+        start => {loom_question_coordinator, start_link, [self(), Project, Options]},
+        restart => permanent, shutdown => 5000, type => worker,
+        modules => [loom_question_coordinator]
+    },
+    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec],
     {ok, {SupFlags, Children}}.
