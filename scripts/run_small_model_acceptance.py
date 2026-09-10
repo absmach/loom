@@ -213,7 +213,16 @@ def inspect_output(workspace, repo, base, task, returncode, records):
     branch = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
                             cwd=repo, capture_output=True, text=True, timeout=3)
     checks["original_branch_preserved"] = branch.returncode == 0 and branch.stdout.strip() == "main"
-    if task == "read":
+    if task == "mcp":
+        checks.pop("native_bash_completed")
+        checks["no_tool_errors"] = not tool_failures
+        checks["mcp_records_verified"] = json.loads((workspace / "mcp-result.json").read_text()).get("status") == "passed"
+        tools = {p["tool"] for p in tool_parts if p.get("state", {}).get("status") == "completed"}
+        checks["native_mcp_read_and_publish"] = {"loom_loom_read_context", "loom_loom_publish_finding"} <= tools
+        checks["repository_unchanged"] = (subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=repo, text=True, timeout=3).strip() == "" and
+            subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True, timeout=3).strip() == base)
+    elif task == "read":
         checks["no_tool_errors"] = not tool_failures
         reads = [part for part in completed
                  if part["state"].get("input", {}).get("command", "").strip() == "cat counter.txt"
@@ -439,9 +448,21 @@ def run_bounded(args):
                 'Set CHANGELOG.md to "Counter initialized to 1." followed by a newline.\n'
                 "Run sh verify.sh successfully.\n"
                 "Git add and commit both changed files on the current branch.")
-        worker = launch(["opencode", "run", "--format", "json", "--model", model,
-                         "--agent", "loom-fixture"], "opencode.log", input_text=task)
+        if args.task == "mcp":
+            worker = launch([sys.executable, str(ROOT / "scripts/run_mcp_acceptance.py"),
+                "--opencode-model", model, "--workspace-parent", str(workspace),
+                "--timeout", str(max(1, int(args.timeout - (time.monotonic() - started))))], "mcp-run.log")
+        else:
+            worker = launch(["opencode", "run", "--format", "json", "--model", model,
+                             "--agent", "loom-fixture"], "opencode.log", input_text=task)
         report["opencode_exit_code"] = worker.wait(timeout=max(0.1, args.timeout - (time.monotonic() - started)))
+        if args.task == "mcp":
+            fixture = next(workspace.glob("loom-mcp-*"))
+            shutil.copyfile(fixture / "opencode-generation.log", workspace / "opencode.log")
+            if (fixture / "result.json").exists():
+                shutil.copyfile(fixture / "result.json", workspace / "mcp-result.json")
+            else:
+                write_json(workspace / "mcp-result.json", {"status": "failed"})
         report.update(inspect_output(workspace, repo, base, args.task, worker.returncode, records))
         report["status"] = "passed" if all(report["checks"].values()) else "failed"
     except (Exception, KeyboardInterrupt) as exc:
@@ -457,6 +478,8 @@ def run_bounded(args):
             except (OSError, subprocess.SubprocessError):
                 pass
         stop_fixture_workers(workspace)
+        for scope_file in workspace.glob("loom-mcp-*/scopes.json"):
+            scope_file.unlink(missing_ok=True)
         if proxy is not None:
             if thread is not None:
                 proxy.shutdown()
@@ -487,7 +510,7 @@ def run_bounded(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=MODELS, required=True)
-    parser.add_argument("--task", choices=("read", "coding"), required=True)
+    parser.add_argument("--task", choices=("read", "coding", "mcp"), required=True)
     parser.add_argument("--tool-format-hint", action="store_true",
                         help="Include an explicit native call example for the selected model template")
     parser.add_argument("--constrained-tools", action="store_true",
@@ -522,6 +545,12 @@ def main():
     for command in ("systemd-run", "ollama", "opencode", "git"):
         if not shutil.which(command):
             parser.error(f"Missing installed command: {command}")
+    if args.task == "mcp":
+        for command in ("erl", "erlc"):
+            if not shutil.which(command):
+                parser.error(f"Missing installed command: {command}")
+        if not (ROOT / "_build/default/bin/loom").is_file() or not (ROOT / "_build/default/rel/loom/lib").is_dir():
+            parser.error("Build the Loom escript and release before loading a model for MCP checks")
     args.models_dir = args.models_dir.resolve()
     if args.in_scope:
         return run_bounded(args)

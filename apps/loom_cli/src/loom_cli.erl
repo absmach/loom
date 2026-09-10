@@ -61,7 +61,7 @@ usage() ->
     "  loom tui\n"
     "  loom requests <project-id>\n"
     "  loom answer <request-id> <answer>\n"
-    "  loom mcp  (stdio; execution scope supplied by worker launcher)".
+    "  loom mcp  (stdio; planning or execution scope supplied by Loom)".
 
 format_json({ok, Value}) -> {ok, iolist_to_binary(json:encode(Value))};
 format_json(Error) -> Error.

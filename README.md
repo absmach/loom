@@ -40,8 +40,8 @@ an objective. Coding workflows require separately installed and authenticated ag
 
 ## Project status
 
-Loom is pre-MVP. Initial planning, task execution, validation, review, supervised or
-trusted merging, and worker MCP communication are implemented. State is currently
+Loom is pre-MVP. Repository-aware initial planning, task execution, validation, review,
+supervised or trusted merging, and scoped MCP tools are implemented. State is currently
 held in memory and is lost when the node stops. Continuous replanning, durable
 recovery, and reliable cleanup of all worker subprocesses remain unfinished.
 

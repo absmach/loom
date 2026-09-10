@@ -34,6 +34,16 @@ credentials, and the `PATH` inherited by the Loom release. The default planner u
 `claude`, even if you selected a different coding worker. Planner and reviewer
 settings are independent of worker settings.
 
+`repository_context_failed` means the configured repository revision could not be
+read, its index exceeded the bound, or its reference changed while planning. Check
+`repo_path` and `base_ref`; retry after concurrent Git changes settle. Context reads
+committed files, so untracked and uncommitted content will not appear.
+
+For planning MCP failures, check the absolute client path, repository configuration,
+and session limits. Complete argument overrides are rejected. Exhausted call/output
+budgets and expired sessions are reported explicitly; see
+[planning MCP](mcp.md#enable-repository-aware-planning) for limits and pagination.
+
 ## Agents and local models
 
 Authentication can succeed while coding tools remain blocked. Look for denied

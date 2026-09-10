@@ -3,13 +3,16 @@
 -module(loom_context).
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
--export([start_link/0, issue/3, revoke/1, call/3, requests/1, resolve/3, pending/1]).
+-export([start_link/0, issue/3, issue_planning/3, finish_planning/1,
+         revoke/1, call/3, requests/1, resolve/3, pending/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 issue(ExecutionId, Owner, TtlMs) -> gen_server:call(?MODULE, {issue, ExecutionId, Owner, TtlMs}).
+issue_planning(Snapshot, Owner, Limits) -> gen_server:call(?MODULE, {issue_planning, Snapshot, Owner, Limits}).
+finish_planning(Token) -> gen_server:call(?MODULE, {finish_planning, Token}).
 revoke(Token) -> gen_server:call(?MODULE, {revoke, Token}).
-call(Token, Name, Args) -> gen_server:call(?MODULE, {tool, Token, Name, Args}).
+call(Token, Name, Args) -> gen_server:call(?MODULE, {tool, Token, Name, Args}, 10000).
 resolve(Id, Answer, Actor) -> gen_server:call(?MODULE, {resolve, Id, Answer, Actor}).
 requests(ProjectId) -> [item_map(I) || I <- items(ProjectId), I#context_item.kind =/= finding].
 pending(TaskId) ->
@@ -17,6 +20,30 @@ pending(TaskId) ->
         I#context_item.task_id =:= TaskId, I#context_item.blocking, I#context_item.status =:= pending].
 
 init([]) -> {ok, #{}}.
+handle_call({issue_planning, Snapshot, Owner, Limits0}, _From, State) when is_pid(Owner), is_map(Limits0) ->
+    Limits = maps:merge(#{timeout_ms => 300000, max_calls => 32, max_output_bytes => 131072}, Limits0),
+    case valid_planning_limits(Limits) andalso is_map(Snapshot) andalso maps:is_key(files, Snapshot) of
+        false -> {reply, {error, invalid_planning_limits}, State};
+        true ->
+            Token = binary:encode_hex(crypto:strong_rand_bytes(32)),
+            Scope = #{kind => planning, snapshot => Snapshot, owner => Owner, limits => Limits,
+                      expires => now_ms() + maps:get(timeout_ms, Limits),
+                      monitor => erlang:monitor(process, Owner), calls => 0, output_bytes => 0, trace => []},
+            {reply, {ok, Token}, maps:put(hash(Token), Scope, State)}
+    end;
+handle_call({finish_planning, Token}, {Owner, _}, State) ->
+    case maps:find(hash(Token), State) of
+        {ok, S = #{kind := planning, owner := Owner, snapshot := Snapshot}} ->
+            Evidence = #{mode => mcp, baseline_revision => maps:get(baseline_revision, Snapshot),
+                         calls => maps:get(calls, S), output_bytes => maps:get(output_bytes, S),
+                         tool_calls => lists:reverse(maps:get(trace, S)), limits => maps:get(limits, S)},
+            Reply = case maps:get(expires, S) > now_ms() of
+                true -> {ok, Evidence};
+                false -> {error, planning_timeout}
+            end,
+            {reply, Reply, remove(hash(Token), State)};
+        _ -> {reply, {error, unauthorized}, State}
+    end;
 handle_call({issue, Id, Owner, Ttl}, _From, State) when is_pid(Owner), is_integer(Ttl), Ttl > 0, Ttl =< 3600000 ->
     case active_execution(Id, [queued, running]) of
         {ok, E, _} ->
@@ -29,11 +56,17 @@ handle_call({issue, Id, Owner, Ttl}, _From, State) when is_pid(Owner), is_intege
 handle_call({revoke, Token}, _From, State) ->
     {reply, ok, remove(hash(Token), State)};
 handle_call({tool, Token, Name, Args}, _From, State) ->
-    Reply = case authorized(Token, State) of
-        {ok, E, T} -> dispatch(Name, Args, E, T);
-        Error -> Error
-    end,
-    {reply, Reply, State};
+    case maps:find(hash(Token), State) of
+        {ok, S = #{kind := planning}} ->
+            {Reply, Updated} = planning_call(Name, Args, S),
+            {reply, Reply, maps:put(hash(Token), Updated, State)};
+        _ ->
+            Reply = case authorized(Token, State) of
+                {ok, E, T} -> dispatch(Name, Args, E, T);
+                Error -> Error
+            end,
+            {reply, Reply, State}
+    end;
 handle_call({resolve, Id, Answer, Actor}, _From, State) ->
     {reply, resolve_request(Id, Answer, Actor), State};
 handle_call(_, _From, State) -> {reply, {error, invalid_request}, State}.
@@ -45,6 +78,42 @@ handle_info(_, State) -> {noreply, State}.
 now_ms() -> erlang:monotonic_time(millisecond).
 hash(Token) when is_binary(Token) -> crypto:hash(sha256, Token);
 hash(_) -> invalid.
+valid_planning_limits(#{timeout_ms := Ttl, max_calls := Calls, max_output_bytes := Bytes} = Limits) ->
+    map_size(Limits) =:= 3 andalso is_integer(Ttl) andalso Ttl > 0 andalso Ttl =< 3600000 andalso
+    is_integer(Calls) andalso Calls > 0 andalso Calls =< 128 andalso
+    is_integer(Bytes) andalso Bytes >= 1024 andalso Bytes =< 1048576.
+
+planning_call(Name, Args, Scope = #{expires := Expiry}) ->
+    case Expiry > now_ms() of
+        false -> {{error, expired_scope}, Scope};
+        true -> planning_dispatch(Name, Args, Scope)
+    end.
+planning_dispatch(<<"tools/list">>, Args, Scope) when Args =:= #{} ->
+    {{ok, #{tools => loom_repository_context:tools()}}, Scope};
+planning_dispatch(Name, Args, Scope = #{snapshot := Snapshot, calls := Calls, output_bytes := Bytes,
+                                      limits := #{max_calls := MaxCalls, max_output_bytes := MaxBytes}}) ->
+    case Calls < MaxCalls andalso Bytes < MaxBytes of
+        false -> {{error, planning_budget_exhausted}, Scope};
+        true ->
+            Result0 = loom_repository_context:call(Snapshot, Name, Args),
+            Size = case Result0 of {ok, Data} -> iolist_size(json:encode(Data)); _ -> 0 end,
+            {Result, Used} = case {maps:get(expires, Scope) > now_ms(), Bytes + Size =< MaxBytes} of
+                {false, _} -> {{error, expired_scope}, 0};
+                {true, true} -> {Result0, Size};
+                {true, false} -> {{error, planning_budget_exhausted}, 0}
+            end,
+            %% Store only validated argument shapes; never copy arbitrary denied input into history.
+            Entry0 = #{tool => case byte_size_safe(Name) =< 128 of true -> Name; false -> <<"unknown">> end,
+                       output_bytes => Used},
+            Entry = case Result of
+                {ok, _} -> Entry0#{arguments => Args, status => ok};
+                {error, Reason} -> Entry0#{status => error, reason => Reason}
+            end,
+            {Result, Scope#{calls => Calls + 1, output_bytes => Bytes + Used,
+                            trace => [Entry|maps:get(trace, Scope)]}}
+    end.
+byte_size_safe(B) when is_binary(B) -> byte_size(B);
+byte_size_safe(_) -> 129.
 remove(Key, State) ->
     case maps:take(Key, State) of
         {#{monitor := Ref}, Rest} -> erlang:demonitor(Ref, [flush]), Rest;

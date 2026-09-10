@@ -47,7 +47,8 @@ inference server.
 
 Choose a model, context size, and inference concurrency that fit the memory available
 while your normal applications are running. Weight size alone does not account for
-runtime memory. Provider templates, tool-call parsing, and model quality can affect
+runtime memory, and a memory cap does not limit CPU heat. Bound sustained CPU usage
+separately when running local inference. Provider templates, tool-call parsing, and model quality can affect
 coding even when ordinary chat works. See [agent troubleshooting](troubleshooting.md#agents-and-local-models).
 
 ## Headless tool permissions
@@ -73,6 +74,11 @@ Use `planner.adapter` and `planner.adapter_options` for planning, and
 `planner.project_options.review_adapter` and `review_options` for review.
 The Claude adapters accept a command and runtime options as shown in
 [Configuration](configuration.md).
+
+With a target repository configured, planning includes committed project instructions
+and a file index. Enable [planning MCP](mcp.md#enable-repository-aware-planning) for
+Claude to inspect source and tests before returning its task graph. Planning scopes
+have separate permissions and budgets from worker executions.
 
 Optional `loom_planner_adapter_ollama` and `loom_review_adapter_ollama` adapters use
 structured generation from an existing Ollama server. Both accept:

@@ -28,8 +28,9 @@ also allow plain `ok`.
 6. Document executable, credential, model, and result limitations.
 
 Adding a coding adapter does not automatically add MCP support. OpenCode and Claude
-use `loom_worker_mcp`; other adapters reject the opt-in MCP option. The scope and
-transport contract is documented in [MCP design](design/mcp.md).
+use `loom_worker_mcp`; other adapters reject the opt-in MCP option. Shared
+`loom_mcp_config` builds per-process connection configuration for workers and planning.
+The scope and transport contract is documented in [MCP design](design/mcp.md).
 
 ## Planner
 
@@ -53,9 +54,26 @@ and `raw`. The adapter returns a graph with a nonempty `tasks` list:
 or `low`. Loom validates the graph, including unique IDs, known dependencies, and
 absence of cycles, before creating project-qualified task IDs.
 
-Current Claude planning and review disable tools and request one structured response.
-The Ollama equivalents also use direct generation; neither supplies a repository
-investigation or replanning loop.
+With `repo_path` configured, `loom_planner` adds a bounded `repository_context` to the
+objective map and supplies a private `repository_snapshot` adapter option. It rejects
+a changed baseline reference after generation, before starting a project.
+
+Claude planning can use the optional MCP configuration in its adapter options.
+It obtains a planning scope, advertises only repository tools, disables native tools,
+and uses strict MCP configuration and a turn limit. Runtime duration is bounded by
+the shorter runtime/session timeout. Complete `args` and `extra_args` overrides are
+rejected in this mode. Cleanup revokes the token even on runtime failure; an expired
+session cannot return a successful plan.
+
+The adapter adds trusted `planning_context` evidence to the graph result; the core
+stores it on the project and its validation event. Evidence contains the baseline,
+limits, call count, returned bytes, and bounded tool-call records, without tokens
+or file contents. Claude error envelopes cannot be accepted as partial graphs.
+
+Without MCP, Claude planning uses the initial context and one structured response.
+Claude review and the Ollama adapters remain direct generation. Ollama planning
+receives the initial repository context but rejects MCP configuration. Automatic
+project replanning is still separate work.
 
 ## Worker launch
 

@@ -59,12 +59,52 @@ def check_fixture(repo, base, ref="HEAD"):
     assert modes == ["100644", "100644"], f"Unexpected file modes: {modes}"
 
 
+def check_planning_fixture(repo, base, ref="HEAD"):
+    def git(*argv):
+        return run(["git", "-C", str(repo), *argv])
+    assert set(git("diff", "--name-only", base, ref).splitlines()) == {"service/router.py", "test_router.py"}
+    assert git("rev-list", "--count", f"{base}..{ref}").strip() != "0", "No agent commit"
+    assert not git("status", "--porcelain"), "Uncommitted changes remain"
+    modes = [line.split()[0] for line in git("ls-tree", ref, "service/router.py", "test_router.py").splitlines()]
+    assert modes == ["100644", "100644"], f"Unexpected file modes: {modes}"
+    run(["python3", "-c", '''
+from service.router import route
+from service.health import status_reply
+for state in ("ready", "degraded", "unavailable"):
+    assert route("/healthz", state) == route("/status", state) == status_reply(state)
+assert route("/missing") == (404, b"not found\\n")
+'''], cwd=repo)
+    # The added regression tests must fail against the original implementation.
+    with tempfile.TemporaryDirectory(prefix="baseline-tests-", dir=repo.parent) as tmp:
+        baseline = Path(tmp)
+        (baseline / "service").mkdir()
+        for path in ("service/router.py", "service/health.py"):
+            (baseline / path).write_text(git("show", f"{base}:{path}"))
+        (baseline / "test_router.py").write_text(git("show", f"{ref}:test_router.py"))
+        result = subprocess.run(["python3", "-m", "unittest", "-v"], cwd=baseline,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+        assert result.returncode != 0 and "FAIL:" in result.stdout and "/healthz" in (baseline / "test_router.py").read_text(), \
+            "Regression tests do not detect the missing route"
+
+
+def check_planning_evidence(status, base):
+    context = status["project"]["planning_context"]
+    assert context["mode"] == "mcp" and context["baseline_revision"] == base
+    calls = [c for c in context["tool_calls"] if c["status"] == "ok"]
+    reads = {c["arguments"]["path"] for c in calls if c["tool"] == "loom_read_file"}
+    assert {"service/router.py", "service/health.py", "test_router.py"} <= reads, reads
+    expected = {p for task in status["tasks"] for p in task["expected_files"]}
+    assert {"service/router.py", "test_router.py"} <= expected, expected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", choices=("claude", "codex", "opencode", "antigravity", "mistral"), default="claude")
     parser.add_argument("--model", help="Worker's cloud model; otherwise use CLI default")
     parser.add_argument("--timeout", type=int, default=600, help="Overall execution deadline in seconds")
     parser.add_argument("--approve-fixture", action="store_true")
+    parser.add_argument("--repository-planning", action="store_true",
+                        help="Require real planner MCP inspection and reuse of an existing response interface")
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error("timeout must be positive")
@@ -100,7 +140,8 @@ def main():
             "planner": "claude", "reviewer": "claude",
         }, indent=2))
         repo = workspace / "repo"
-        shutil.copytree(ROOT / "test/fixtures/toy_repo", repo)
+        shutil.copytree(ROOT / "test/fixtures" / ("planning_repo" if args.repository_planning else "toy_repo"), repo)
+        check_result = check_planning_fixture if args.repository_planning else check_fixture
         run(["git", "init", "-b", "main", str(repo)])
         run(["git", "-C", str(repo), "config", "user.name", "Loom acceptance"])
         run(["git", "-C", str(repo), "config", "user.email", "loom-acceptance@example.invalid"])
@@ -137,11 +178,13 @@ def main():
                 "wc", "which"]}})
             worker_options += ', runtime_options => #{env => #{"VIBE_TOOLS" => ' + erlang_string(tool_settings) + '}}'
         worker_options += "}"
+        planner_mcp = (", mcp => #{command => " + erlang_string(cli) +
+                       ", timeout_ms => 180000, max_calls => 24, max_output_bytes => 65536}") if args.repository_planning else ""
         sys_config = f'''[
 {{loom, [
   {{capacity, #{{max_workers => 1}}}},
   {{planner, #{{adapter => loom_planner_adapter_claude, worker_type => {args.worker},
-    adapter_options => #{{runtime_options => #{{timeout_ms => 180000, cwd => {erlang_string(repo)}}}}}, max_tasks => 1, max_attempts => 1,
+    adapter_options => #{{runtime_options => #{{timeout_ms => 180000, cwd => {erlang_string(repo)}}}{planner_mcp}}}, max_tasks => 1, max_attempts => 1,
     project_options => #{{
       repo_path => {erlang_string(repo)}, worktrees_root => {erlang_string(workspace / 'worktrees')},
       base_ref => "main", target_branch => "main",
@@ -171,7 +214,8 @@ def main():
         else:
             raise RuntimeError("Loom startup timed out")
         print(f"Submitting objective: planner=Claude; reviewer=Claude; worker={args.worker}/{args.model or 'CLI default'}", flush=True)
-        submitted = run([str(cli), "submit", str(ROOT / "test/fixtures/toy_objective.md")], env=env,
+        objective = ROOT / "test/fixtures" / ("planning_objective.md" if args.repository_planning else "toy_objective.md")
+        submitted = run([str(cli), "submit", str(objective)], env=env,
                         timeout=max(1, deadline - time.monotonic()))
         (workspace / "submit.log").write_text(submitted)
         print(submitted.strip(), flush=True)
@@ -200,20 +244,23 @@ def main():
                     if not args.approve_fixture:
                         raise RuntimeError("Merge gate reached. Rerun with --approve-fixture to permit verified fixture approval")
                     worktree = Path(bytes(task["worktree"]).decode() if isinstance(task["worktree"], list) else task["worktree"])
-                    check_fixture(worktree, base)
+                    check_result(worktree, base)
+                    if args.repository_planning:
+                        check_planning_evidence(status, base)
                     run(["sh", "verify.sh"], cwd=worktree)
                     assert run(["git", "-C", str(repo), "rev-parse", "main"]).strip() == base, "Merged before approval"
                     print(run([str(cli), "approve", task["id"]], env=env).strip(), flush=True)
                     approved = True
             if status["project"]["status"] == "completed":
                 assert approved, "Completed without exercising approval"
-                check_fixture(repo, base, "main")
+                check_result(repo, base, "main")
                 run(["sh", "verify.sh"], cwd=repo)
                 sent = any(e["type"] == "notification_sent" and e["payload"].get("type") == "project_completed"
                            for e in status["events"])
                 if sent:
                     (workspace / "result.json").write_text(json.dumps({"status": "passed", "model": args.model,
                         "worker": args.worker, "planner": "claude", "reviewer": "claude",
+                        "repository_planning": args.repository_planning,
                         "project_id": project_id, "base_commit": base,
                         "merged_commit": run(["git", "-C", str(repo), "rev-parse", "main"]).strip(),
                         "elapsed_seconds": args.timeout - (deadline - time.monotonic())}, indent=2))

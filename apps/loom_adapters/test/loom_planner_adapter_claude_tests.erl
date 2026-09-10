@@ -1,6 +1,7 @@
 -module(loom_planner_adapter_claude_tests).
 
 -include_lib("eunit/include/eunit.hrl").
+-export([run/3]).
 
 decodes_direct_graph_test() ->
     Json = <<"{\"tasks\":[{\"id\":\"a\"}]}">>,
@@ -20,6 +21,10 @@ decodes_envelope_after_diagnostics_test() ->
 
 returns_decode_error_test() ->
     ?assertMatch({error, {invalid_planner_output, _}}, loom_planner_adapter_claude:decode_output("not json")).
+
+rejects_error_envelope_with_partial_graph_test() ->
+    ?assertEqual({error, planner_agent_reported_error}, loom_planner_adapter_claude:decode_output(
+        <<"{\"is_error\":true,\"structured_output\":{\"tasks\":[]}}">>)).
 
 schema_is_valid_json_schema_test() ->
     Schema = json:decode(list_to_binary(loom_planner_adapter_claude:schema())),
@@ -45,3 +50,39 @@ plan_uses_configured_runtime_command_test() ->
     }),
     ?assertEqual([], maps:get(<<"tasks">>, Graph)),
     ?assert(maps:is_key(runtime, Graph)).
+
+scoped_planning_tools_test() ->
+    loom_repository_context_tests:with_repo(fun(Repo) ->
+        {ok, Service} = loom_context:start_link(),
+        try
+            {ok, Snapshot} = loom_repository_context:open(#{repo_path => Repo}),
+            Objective = #{objective => <<"Inspect the existing contract">>, repository_context => loom_repository_context:overview(Snapshot)},
+            Options = #{runtime => ?MODULE, repository_snapshot => Snapshot,
+                        mcp => #{command => "/bin/true", max_calls => 4},
+                        runtime_options => #{env => #{"KEEP" => "value"}, timeout_ms => 10000}},
+            {ok, #{planning_context := Evidence}} = loom_planner_adapter_claude:plan(Objective, Options),
+            ?assertEqual(1, maps:get(calls, Evidence)),
+            Token = erase(planning_token),
+            ?assertEqual({error, unauthorized}, loom_context:call(Token, <<"tools/list">>, #{})),
+            ?assertEqual({error, invalid_planning_mcp_configuration}, loom_planner_adapter_claude:plan(Objective, Options#{args => ["override"]})),
+            ?assertEqual({error, planning_repository_required}, loom_planner_adapter_claude:plan(Objective, maps:remove(repository_snapshot, Options))),
+            put(planning_runtime_failure, true),
+            ?assertEqual({error, planning_mcp_session_failed}, loom_planner_adapter_claude:plan(Objective, Options)),
+            FailedToken = erase(planning_token),
+            ?assertEqual({error, unauthorized}, loom_context:call(FailedToken, <<"tools/list">>, #{})),
+            ?assertEqual({error, unsupported_planning_mcp_configuration}, loom_planner_adapter_ollama:plan(Objective, Options))
+        after erase(planning_runtime_failure), gen_server:stop(Service) end
+    end).
+
+run(_Command, Args, #{env := Env, timeout_ms := 10000}) ->
+    ?assert(lists:member("--strict-mcp-config", Args)),
+    ?assert(lists:member("mcp__loom__loom_read_file", Args)),
+    ?assertNot(lists:member("mcp__loom__loom_publish_finding", Args)),
+    ["--tools", ""|_] = lists:dropwhile(fun(A) -> A =/= "--tools" end, Args),
+    ?assertNotEqual(nomatch, string:find(lists:last(Args), "baseline a.* contract")),
+    ?assertEqual("value", maps:get("KEEP", Env)),
+    Token = unicode:characters_to_binary(maps:get("LOOM_MCP_TOKEN", Env)),
+    put(planning_token, Token),
+    case erase(planning_runtime_failure) of true -> error(simulated_runtime_failure); _ -> ok end,
+    {ok, _} = loom_context:call(Token, <<"loom_read_file">>, #{<<"path">> => <<"README.md">>}),
+    {ok, #{exit_status => 0, output => <<"{\"tasks\":[]}">>}}.

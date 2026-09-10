@@ -2,7 +2,8 @@
 
 Loom's optional Model Context Protocol (MCP) server lets a coding worker read shared
 project context, publish findings, and ask the operator for missing information.
-OpenCode and Claude workers can connect automatically when MCP is enabled.
+The Claude planner can also use read-only repository tools before tasks exist.
+Each connection receives the tools permitted by its planning or worker scope.
 
 The server is included in the Loom CLI. The coding agent launches `loom mcp` as a
 stdio subprocess, which connects to the running Loom node. There is no separate
@@ -36,7 +37,53 @@ other fields and servers; a conflicting `loom` entry is rejected. Claude receive
 `--mcp-config` and permission entries for Loom's tools. Global agent settings are not
 rewritten, and the agent's existing policy may still restrict access.
 
-## Available tools
+## Enable repository-aware planning
+
+When `planner.project_options.repo_path` is configured, Loom supplies the planner with
+the committed file index and root `AGENTS.md`, `README.md`, and `CONTRIBUTING.md` files
+when present. Context uses the configured `base_ref`, defaulting to `HEAD`.
+
+To let the Claude planner inspect implementation and tests through MCP, add this
+map to `planner.adapter_options`:
+
+```erlang
+mcp => #{
+  command => "/absolute/path/to/loom/_build/default/bin/loom",
+  timeout_ms => 300000,
+  max_calls => 32,
+  max_output_bytes => 131072
+}
+```
+
+The command must be the absolute path to the built client. These are the default
+session limits: five minutes, 32 tool calls, and 128 KiB of returned JSON across calls.
+The planner runtime's timeout can shorten the session. Configurable ceilings are
+one hour, 128 calls, and 1 MiB. Complete `args` and `extra_args` overrides are rejected
+in planning MCP mode; native tools are disabled and only this MCP configuration is loaded.
+
+| Planning tool | Purpose | Inputs |
+| --- | --- | --- |
+| `loom_list_files` | List regular files at the planning revision | Optional `prefix`, `after`, and `limit` (1–100) |
+| `loom_read_file` | Read committed UTF-8 text | `path`; optional `start_line` and `limit` (1–200 lines) |
+| `loom_search_repository` | Search literal text in committed files | `query`; optional path `prefix` |
+
+Reads use immutable Git objects, so uncommitted changes, untracked files, symlinks,
+and submodule contents are excluded. Paths are repository-relative. File reads are
+limited to 64 KiB files and 8 KiB of text per response; use `next_line` to continue.
+File listings return `next_cursor`, passed as `after`. Search covers at most 100
+eligible files per call and reports truncation and skipped large files; narrow the
+prefix when needed. Repository indexes exceeding 1 MiB are rejected explicitly.
+
+Loom records the baseline revision and tool-call evidence with the project. If the
+configured Git reference changes during planning, submission fails so it can be
+retried against fresh context. Task execution still uses its normal worktree and
+dependency rules; the planning revision is evidence of what the planner inspected.
+
+The planning scope expires or is revoked when planning finishes. It cannot publish
+worker findings, ask worker questions, approve merges, or edit the repository. Ollama
+planning receives the initial context but remains direct generation without MCP tools.
+
+## Worker tools
 
 | Tool | Purpose | Inputs |
 | --- | --- | --- |
@@ -108,9 +155,10 @@ server exposes no tool for answering questions, approving merges, or changing th
 task graph.
 
 Context records are stored in memory and disappear when the Loom node stops.
-MCP tools currently serve task metadata and shared records; they do not provide
-repository search or a planner tool loop. The deployment assumes the same trusted
-local user as the rest of Loom.
+Worker connections expose shared task context; planning connections expose the
+read-only repository tools above. Automatic replanning and routing worker questions
+to the planner remain unfinished. The deployment assumes the same trusted local
+user as the rest of Loom.
 
 See [Troubleshooting](troubleshooting.md#mcp-and-clarifications) for connection and
 waiting-state problems. Maintainers can find the wire contract and enforcement

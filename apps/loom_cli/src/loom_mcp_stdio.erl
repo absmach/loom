@@ -6,7 +6,7 @@ run() ->
     ok = logger:set_primary_config(level, emergency),
     ok = io:setopts(standard_io, [binary, {encoding, unicode}]),
     case os:getenv("LOOM_MCP_TOKEN") of
-        false -> io:put_chars(standard_error, "Missing execution scope (LOOM_MCP_TOKEN).\n"), halt(1);
+        false -> io:put_chars(standard_error, "Missing Loom scope (LOOM_MCP_TOKEN).\n"), halt(1);
         Token ->
             Backend = fun(Name, Args) -> loom_cli_rpc:mcp_call(unicode:characters_to_binary(Token), Name, Args) end,
             loop(new, Backend)

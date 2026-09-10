@@ -66,7 +66,38 @@ enforces_task_limit_test() ->
     ),
     gen_server:stop(Planner).
 
-plan(_Objective, _Options) ->
+repository_context_reaches_planner_test() ->
+    loom_repository_context_tests:with_repo(fun(Repo) ->
+        {ok, Planner} = loom_planner:start_link(#{adapter => ?MODULE,
+            adapter_options => #{inspect_repository => self()}, project_options => #{repo_path => Repo}}),
+        try
+            {ok, #{project := Project}} = loom_planner:plan(Planner, objective_document()),
+            receive {repository_input, Context} ->
+                ?assertEqual(maps:get(baseline_revision, Context), maps:get(baseline_revision, Project#project.planning_context)),
+                ?assertMatch([#{path := <<"README.md">>, content := _}], maps:get(instructions, Context))
+            after 1000 -> error(missing_context) end
+        after gen_server:stop(Planner) end
+    end).
+
+rejects_repository_changed_while_planning_test() ->
+    loom_repository_context_tests:with_repo(fun(Repo) ->
+        {ok, Planner} = loom_planner:start_link(#{adapter => ?MODULE,
+            adapter_options => #{advance_repository => Repo}, project_options => #{repo_path => Repo}}),
+        try
+            ?assertEqual({error, {repository_context_failed, repository_changed_during_planning}},
+                loom_planner:plan(Planner, objective_document()))
+        after gen_server:stop(Planner) end
+    end).
+
+plan(Objective, Options) ->
+    case maps:find(inspect_repository, Options) of
+        {ok, Parent} -> Parent ! {repository_input, maps:get(repository_context, Objective)};
+        error -> ok
+    end,
+    case maps:find(advance_repository, Options) of
+        {ok, Repo} -> loom_repository_context_tests:git(Repo, ["commit", "--allow-empty", "-m", "Concurrent change"]);
+        error -> ok
+    end,
     {ok, graph_with_dependencies([], [<<"setup">>])}.
 
 graph_with_dependencies(FirstDeps, SecondDeps) ->

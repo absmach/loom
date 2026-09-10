@@ -85,6 +85,50 @@ end).
 
 finding() -> #{<<"summary">> => <<"Parser rejects unknown fields">>,
     <<"source_revision">> => binary:copy(<<"a">>, 40), <<"idempotency_key">> => <<"finding-1">>}.
+
+planning_scope_limits_and_cleanup_test() -> with_context(fun() ->
+    loom_repository_context_tests:with_repo(fun(Repo) ->
+        {ok, Snapshot} = loom_repository_context:open(#{repo_path => Repo}),
+        {ok, Token} = loom_context:issue_planning(Snapshot, self(), #{max_calls => 2}),
+        {ok, #{tools := Tools}} = loom_context:call(Token, <<"tools/list">>, #{}),
+        ?assertEqual(3, length(Tools)),
+        ?assertEqual({error, unknown_tool}, loom_context:call(Token, <<"loom_publish_finding">>, finding())),
+        {ok, #{content := Content}} = loom_context:call(Token, <<"loom_read_file">>, #{<<"path">> => <<"README.md">>}),
+        ?assertNotEqual(nomatch, binary:match(Content, <<"baseline">>)),
+        ?assertEqual({error, planning_budget_exhausted}, loom_context:call(Token, <<"loom_list_files">>, #{})),
+        {ok, Evidence} = loom_context:finish_planning(Token),
+        ?assertEqual(2, maps:get(calls, Evidence)),
+        ?assertEqual(2, length(maps:get(tool_calls, Evidence))),
+        ?assertEqual(nomatch, binary:match(iolist_to_binary(json:encode(Evidence)), Token)),
+        ?assertEqual({error, unauthorized}, loom_context:call(Token, <<"tools/list">>, #{})),
+        {ok, Expiring} = loom_context:issue_planning(Snapshot, self(), #{timeout_ms => 1}),
+        timer:sleep(3),
+        ?assertEqual({error, expired_scope}, loom_context:call(Expiring, <<"tools/list">>, #{})),
+        ?assertEqual({error, planning_timeout}, loom_context:finish_planning(Expiring)),
+        Owner = spawn(fun() -> receive stop -> ok end end),
+        {ok, Owned} = loom_context:issue_planning(Snapshot, Owner, #{}),
+        ?assertEqual({error, unauthorized}, loom_context:finish_planning(Owned)),
+        Owner ! stop,
+        wait(fun() -> loom_context:call(Owned, <<"tools/list">>, #{}) =:= {error, unauthorized} end),
+        {ok, Restarted} = loom_context:issue_planning(Snapshot, self(), #{}),
+        gen_server:stop(loom_context), {ok, _} = loom_context:start_link(),
+        ?assertEqual({error, unauthorized}, loom_context:call(Restarted, <<"tools/list">>, #{})),
+        ?assertEqual({error, invalid_planning_limits}, loom_context:issue_planning(Snapshot, self(), #{max_calls => 0}))
+    end)
+end).
+
+planning_output_budget_test() -> with_context(fun() ->
+    loom_repository_context_tests:with_repo(fun(Repo) ->
+        ok = file:write_file(filename:join(Repo, "long.txt"), binary:copy(<<"x">>, 2000)),
+        loom_repository_context_tests:git(Repo, ["add", "."]),
+        loom_repository_context_tests:git(Repo, ["commit", "-m", "Budget fixture"]),
+        {ok, Snapshot} = loom_repository_context:open(#{repo_path => Repo}),
+        {ok, Token} = loom_context:issue_planning(Snapshot, self(), #{max_output_bytes => 1024}),
+        ?assertEqual({error, planning_budget_exhausted}, loom_context:call(Token, <<"loom_read_file">>, #{<<"path">> => <<"long.txt">>})),
+        {ok, Evidence} = loom_context:finish_planning(Token),
+        ?assertEqual(0, maps:get(output_bytes, Evidence))
+    end)
+end).
 question() -> #{<<"question">> => <<"Reject unknown fields?">>, <<"blocking">> => true,
                 <<"idempotency_key">> => <<"question-1">>}.
 execution(Id, Project) ->

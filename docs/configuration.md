@@ -80,6 +80,11 @@ Set `project_options.worker_options.timeout_ms` explicitly to bound the worker
 process. The task's `task_timeout` metadata is not automatically forwarded as a
 runtime timeout. Planner, worker, validation, and reviewer timeouts are independent.
 
+Configured repositories supply planning with a committed file index and root project
+instructions. For source inspection through read-only tools, enable
+[planning MCP](mcp.md#enable-repository-aware-planning) in `planner.adapter_options`.
+The planner's tool-call, returned-output, and time limits are independent of worker capacity.
+
 ## Workflow stages
 
 These settings belong in `planner.project_options`.

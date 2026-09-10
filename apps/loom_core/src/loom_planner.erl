@@ -70,7 +70,8 @@ start_project(Project, Tasks, Options) ->
 
 log_planning_events(Project, TaskCount) ->
     append_event(Project#project.id, objective_intake_submitted, #{}),
-    append_event(Project#project.id, plan_validated, #{task_count => TaskCount}).
+    append_event(Project#project.id, plan_validated,
+                 #{task_count => TaskCount, planning_context => Project#project.planning_context}).
 
 append_event(ProjectId, Type, Payload) ->
     loom_store:append_event(#event{
@@ -84,14 +85,45 @@ append_event(ProjectId, Type, Payload) ->
 do_plan(Markdown, Options) ->
     case loom_objective:parse(Markdown) of
         {ok, Objective} ->
-            Adapter = maps:get(adapter, Options, loom_planner_adapter_claude),
-            AdapterOptions = maps:get(adapter_options, Options, #{}),
-            case Adapter:plan(loom_objective:to_map(Objective), AdapterOptions) of
-                {ok, Graph} -> build_plan(Objective, Graph, Options);
-                {error, Reason} -> {error, {planner_adapter_failed, Reason}}
-            end;
+            plan_with_repository(Objective, Options);
         Error ->
             Error
+    end.
+
+plan_with_repository(Objective, Options) ->
+    ProjectOptions = maps:get(project_options, Options, #{}),
+    SnapshotResult = case maps:is_key(repo_path, ProjectOptions) of
+        true -> loom_repository_context:open(ProjectOptions);
+        false -> {ok, undefined}
+    end,
+    case SnapshotResult of
+        {error, Reason} -> {error, {repository_context_failed, Reason}};
+        {ok, Snapshot} -> invoke_planner(Objective, Options, Snapshot)
+    end.
+
+invoke_planner(Objective, Options, Snapshot) ->
+    Adapter = maps:get(adapter, Options, loom_planner_adapter_claude),
+    AdapterOptions = maps:get(adapter_options, Options, #{}),
+    ObjectiveMap = loom_objective:to_map(Objective),
+    {Input, AdapterInput, Evidence} = case Snapshot of
+        undefined -> {ObjectiveMap, AdapterOptions, #{}};
+        _ ->
+            Context = loom_repository_context:overview(Snapshot),
+            {ObjectiveMap#{repository_context => Context}, AdapterOptions#{repository_snapshot => Snapshot},
+             #{mode => snapshot, baseline_revision => maps:get(baseline_revision, Snapshot),
+               file_count => maps:get(file_count, Context),
+               instruction_files => [maps:get(path, I) || I <- maps:get(instructions, Context)]}}
+    end,
+    case Adapter:plan(Input, AdapterInput) of
+        {ok, Graph} ->
+            Current = case Snapshot of undefined -> ok; _ -> loom_repository_context:current(Snapshot) end,
+            case Current of
+                ok ->
+                    Details = maps:merge(Evidence, maps:get(planning_context, Graph, #{})),
+                    build_plan(Objective, Graph, Options#{planning_context => Details});
+                {error, Reason} -> {error, {repository_context_failed, Reason}}
+            end;
+        {error, Reason} -> {error, {planner_adapter_failed, Reason}}
     end.
 
 build_plan(Objective, Graph, Options) ->
@@ -101,7 +133,8 @@ build_plan(Objective, Graph, Options) ->
             case length(NormalizedTasks) =< MaxTasks of
                 true ->
                     ProjectId = maps:get(project_id, Options, loom_store:next_id("project")),
-                    Project = build_project(ProjectId, Objective),
+                    Project = (build_project(ProjectId, Objective))#project{
+                        planning_context = maps:get(planning_context, Options, #{})},
                     Tasks = build_tasks(Project, NormalizedTasks, Options),
                     {ok, #{objective => Objective, project => Project, tasks => Tasks, graph => Graph}};
                 false ->

@@ -116,6 +116,30 @@ Its task graph was supplied by the fixture. Review checked communication records
 deterministically; native coding tools and merge were disabled. It did not prove
 initial planning, independent code review quality, or live OpenCode model use of MCP.
 
+## Repository-aware planning and OpenCode MCP
+
+The new planning slice passed 144 deterministic tests, covering immutable reads,
+path and file limits, scope separation, call/output budgets, expiry, owner death,
+revocation, baseline changes, and adapter failure cleanup.
+
+The live Claude fixture inspected the existing router, response helper, and tests
+through scoped MCP calls. Its plan completed coding, validation, independent review,
+verified supervised approval, merge, and notification in 110.75 seconds. Added
+regression tests were also run against the original implementation and correctly
+failed. This demonstrates repository-informed initial planning, not replanning or
+objective-level completion evaluation.
+
+OpenCode with Qwen3.5 0.8B made native MCP context-read and finding-publication calls.
+New Loom audit records verified that it consumed the predecessor finding before
+publishing the acknowledgement with the correct baseline revision. The bounded run
+passed in 158.93 seconds at about 2.74 GiB peak cgroup memory. It used fixed execution
+scopes, not a full OpenCode scheduling/merge workflow.
+
+The operator reported overheating during the two-core local test. A memory ceiling
+did not prevent sustained CPU heat. The test had finished by the time stop/cleanup
+was checked; no further local inference was launched. These timings are historical
+evidence, not a recommendation to repeat that CPU load.
+
 ## Cleanup and retained evidence
 
 The recorded test nodes, bridges, workers, and temporary scopes were cleaned up.

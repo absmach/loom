@@ -26,8 +26,10 @@ wire(Project) ->
         ok = loom_store:put(executions, E),
         {ok, Token} = loom_context:issue(TaskId, self(), 600000), {Label, Token}
     end || Label <- [producer, consumer]]),
+    {ok, Snapshot} = loom_repository_context:open(#{repo_path => os:getenv("LOOM_MCP_REPO")}),
+    {ok, PlanningToken} = loom_context:issue_planning(Snapshot, self(), #{}),
     Path = filename:join(os:getenv("LOOM_MCP_WORKSPACE"), "scopes.json"),
-    ok = file:write_file(Path, json:encode(Tokens)), ok = file:change_mode(Path, 8#600).
+    ok = file:write_file(Path, json:encode(Tokens#{planning => PlanningToken})), ok = file:change_mode(Path, 8#600).
 
 live(Project) ->
     A = #task{id = <<"producer">>, project_id = Project#project.id, title = <<"Publish interface finding and clarify">>,

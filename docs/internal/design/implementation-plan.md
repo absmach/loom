@@ -1,8 +1,9 @@
 # Implementation plan
 
 Updated 2026-09-10. Standalone Loom remains the product: a built-in planner and local
-workflow, without a required external control service. The next work is Phase 3's
-planning and feedback loop. Requirements are in the [PRD](product-requirements.md).
+workflow, without a required external control service. Repository-aware planning and
+live OpenCode MCP calls are verified. The next work is Phase 3's bounded feedback loop.
+Requirements are in the [PRD](product-requirements.md).
 
 ## Current delivery
 
@@ -15,8 +16,8 @@ planning and feedback loop. Requirements are in the [PRD](product-requirements.m
 | Validation, review, retries, escalation, supervised/trusted merging | Implemented |
 | CLI/TUI inspection and operator actions | Implemented |
 | Complete initial cloud coding workflow | Live acceptance passed |
-| Worker MCP tools, scope enforcement, questions and resumption | Implemented; wire/OpenCode discovery and live Claude communication passed |
-| Repository-grounded planning and planner tool sessions | Remaining |
+| Worker MCP tools, scope enforcement, questions and resumption | Implemented; live Claude and OpenCode tool calls passed |
+| Repository-grounded planning and planner tool sessions | Implemented; Claude inspection through approved integration passed |
 | Bounded project replanning and objective-level acceptance | Remaining |
 | General descendant termination and bounded output accumulation | Remaining |
 | Durable state and restart reconciliation | Remaining |
@@ -45,26 +46,27 @@ an entirely local planner/worker/reviewer workflow.
 The current planner performs initial decomposition. Existing task retries and worker
 MCP communication are useful foundations, but do not implement project-level replanning.
 
-Completed worker communication:
+Completed context and communication:
 
 - Four stdio tools with validated arguments, bounded records, execution scope, and idempotency.
 - Opt-in OpenCode/Claude connection injection without global settings changes.
 - Operator questions and blockers, enforced waiting, capacity release, and bounded resumption.
-- Actual stdio tool calls, OpenCode discovery, and live Claude producer/consumer communication.
+- Actual worker/planning stdio tool calls and live Claude producer/consumer communication.
+- Committed repository context, project instructions, and separate read-only planning scopes.
+- Bounded Claude planner inspection, baseline-change rejection, and retained call evidence.
+- A repository-aware plan completed coding, validation, review, approval, merge, and notification.
+- OpenCode with the installed small Qwen model read shared context and published a finding
+  through native MCP calls, verified against Loom's audit records.
 
 Remaining work, in dependency order:
 
-1. Supply bounded repository context: baseline revision, code/interfaces, tests, and
-   project instructions.
-2. Define authorized planning scopes and enable bounded planner tool sessions before
-   project creation; route suitable requests to the planner.
-3. Demonstrate a live OpenCode model reading and publishing through MCP. Discovery
-   already passes; the current live model-based MCP proof uses Claude.
-4. Feed structured execution, validation, review, and shared-context outcomes into
+1. Route appropriate worker questions to the planner and define planning clarification
+   and resumption without inventing operator answers.
+2. Feed structured execution, validation, review, and shared-context outcomes into
    bounded repair or continuation decisions with explicit escalation limits.
-5. Apply graph changes without rewriting started executions or completed history.
+3. Apply graph changes without rewriting started executions or completed history.
    Revalidate dependencies and preserve capacity, budget, and approval policy.
-6. Evaluate objective acceptance criteria against repository and validation evidence;
+4. Evaluate objective acceptance criteria against repository and validation evidence;
    add bounded follow-up work or escalate when evidence is missing.
 
 Acceptance requires both a recoverable failure followed by planned repair and a case
@@ -72,8 +74,8 @@ where completed tasks leave an objective criterion unmet. The latter must produc
 follow-up work or escalation without declaring success or bypassing approval.
 Repeated failures must stop at a visible bound.
 
-[MCP design](mcp.md) defines the implemented worker boundary. Repository read/search,
-planning scopes, and revision-applicability rules require additional design and tests.
+[MCP design](mcp.md) defines the implemented planning and worker boundaries.
+Revision-applicability rules for shared findings require additional design and tests.
 
 ## Phase 4: reliability and recovery
 

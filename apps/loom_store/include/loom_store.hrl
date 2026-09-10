@@ -9,7 +9,8 @@
     requested_by,
     autonomy_level = supervised,
     status = active,
-    created_at
+    created_at,
+    planning_context = #{}
 }).
 
 -record(objective_document, {

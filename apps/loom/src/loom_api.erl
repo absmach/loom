@@ -215,6 +215,7 @@ project_map(Project, Tasks) ->
         requested_by => Project#project.requested_by,
         autonomy_level => Project#project.autonomy_level,
         created_at => Project#project.created_at,
+        planning_context => Project#project.planning_context,
         objective => objective_map(Project#project.objective_document),
         task_count => Total,
         completed_count => Completed,

@@ -5,8 +5,9 @@ domain control, persistence, process execution, external agents, command transpo
 presentation without turning them into separate services.
 
 The built-in planner and local process runtime form the standalone product. `loom_planner` performs
-initial decomposition through its configured adapter, delegates DAG checks to `loom_graph`, and starts
-the per-project tree. Continuous replanning remains unfinished. The [implementation checklist](design/implementation-plan.md)
+initial decomposition through its configured adapter, supplies committed repository context, delegates
+DAG checks to `loom_graph`, and starts the per-project tree. Optional Claude planning MCP sessions inspect
+source and tests at the captured revision. Continuous replanning remains unfinished. The [implementation checklist](design/implementation-plan.md)
 tracks current work.
 
 ## Request and execution flow
@@ -118,15 +119,17 @@ planner/reviewer adapters call structured HTTP generation without a tool loop. S
 ## MCP communication boundary
 
 `loom mcp` is an MCP 2025-11-25 stdio bridge that calls `loom_api` over the existing Erlang RPC transport.
-The supervised `loom_context` service validates execution scope and stores findings/requests through
-`loom_store`. OpenCode and Claude workers can opt into automatic connection configuration. The Ollama
+The supervised `loom_context` service validates separate planning and execution scopes. Planning uses
+bounded immutable Git reads in `loom_repository_context`; workers store findings/requests through
+`loom_store`. Claude planning and OpenCode/Claude workers opt into per-process connection configuration. The Ollama
 inference endpoint and test snapshot observer remain separate mechanisms.
 
 The coding client owns the bridge's bidirectional stdio connection; the one-shot worker runtime is
 unchanged. Capabilities expire, are revoked after execution and disappear on service restart. Blocking
 requests hold successful task results in `waiting_for_context` before validation, release execution
 capacity and resume through a new execution after an operator answer. Context records remain ephemeral
-with ETS. No HTTP listener or planner tool loop is implemented. The
+with ETS. Planning evidence is stored on the project and in its `plan_validated` event; the public API
+exposes it as `planning_context`. No HTTP listener or automatic replanning is implemented. The
 [MCP design](design/mcp.md) details the contracts and trust boundary.
 
 ## Presentation boundary

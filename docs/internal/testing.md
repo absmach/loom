@@ -59,7 +59,21 @@ commit, and the pending supervised gate. It checks that the target has not advan
 before approval, then verifies integration and completion notification. A full pass
 requires `result.json` with `status: passed`.
 
-Without that flag, the runner stops at the approval gate and does not report a full
+Use `--repository-planning` to run the repository-aware variant:
+
+```sh
+python3 scripts/run_live_acceptance.py --repository-planning --worker claude --approve-fixture
+```
+
+It supplies a fixture with an existing response helper and requests a new health
+route. Claude planning must read implementation and tests through MCP, and the plan
+must identify the changed files. The runner checks preserved behavior, exact allowed
+file changes, and that the added regression tests fail against the original
+implementation before approving the candidate. Search/list transport is checked by
+the wire fixture; the planner may read known file paths directly. Planner output is
+retained in `planner.log`, and API snapshots include its scoped call evidence.
+
+Without the approval flag, the runner stops at the approval gate and does not report a full
 pass. It cleans up the test node; this is not a persistent session for later approval.
 
 Install and authenticate selected CLIs first. Fixture permissions are scoped to
@@ -84,8 +98,9 @@ python3 scripts/run_mcp_acceptance.py
 python3 scripts/run_mcp_acceptance.py --live --timeout 300
 ```
 
-The default mode opens two real stdio clients against a disposable node, exercises
-scoped tools and operator resolution, and runs `opencode mcp list`. It requires
+The default mode opens worker and planning stdio clients against a disposable node.
+It exercises all repository tools, rejects worker mutations from planning, checks
+shared context and operator resolution, and runs `opencode mcp list`. It requires
 OpenCode but no model generation or download.
 
 Live mode requires authenticated Claude. A producer publishes a finding and blocking
@@ -99,7 +114,14 @@ and requires no coding changes or merge. It answers only its fixed test question
 Evidence is retained under `/tmp/loom-mcp-*`; temporary scope files, bridges, workers,
 and the test node are cleaned up. See [MCP design](design/mcp.md) for the contract.
 
-## Local OpenCode coding check
+For an already configured OpenCode provider/model, `--opencode-model provider/model`
+adds real model calls after wire setup. A dedicated per-process agent can only read
+and publish Loom context. The check requires native tool events and new Loom audit
+records showing a predecessor finding was read before acknowledgement publication.
+This mode uses fixed execution scopes and does not exercise scheduler resumption.
+It is separate from `--live`, which retains the Claude task-lifecycle fixture.
+
+## Local OpenCode checks
 
 The bounded [`run_small_model_acceptance.py`](../../scripts/run_small_model_acceptance.py)
 requires Linux with a systemd user session, installed OpenCode/Ollama/Git, and existing
@@ -116,7 +138,7 @@ by Loom's generic OpenCode adapter.
 | Option | Default | Limits or purpose |
 | --- | --- | --- |
 | `--model` | required | Installed model with a diagnostic profile |
-| `--task` | required | `read` checks a native read; `coding` checks edit/verify/commit |
+| `--task` | required | `read`: native file read; `coding`: edit/verify/commit; `mcp`: native context read/publication |
 | `--timeout` | 60 seconds | Whole-run deadline, 1–300 seconds |
 | `--threads` | 1 | One or two pinned cores and inference threads |
 | `--context` | 4096 tokens | 1024, 2048, or 4096 |
@@ -138,7 +160,15 @@ the expected branch, a clean worktree, independent verification, and an observed
 successful standalone `sh verify.sh` call. Text that resembles a tool invocation is
 not executed as a fallback. Read checks require an actual native file read and the
 correct reported value. Neither task mode runs Loom's planner, reviewer, merge gate,
-or MCP.
+or MCP. `--task mcp` instead starts the communication fixture inside the same bounded
+scope and uses the private local provider for native MCP calls. Its checks include
+captured deterministic model requests, native tool completion, matching Loom read
+and publication records, and unchanged repositories. No cloud model is invoked.
+It requires packaged Loom artifacts in addition to the local tools.
+
+A CPU-core ceiling still permits sustained load and heating. Available RAM does not
+establish thermal headroom. Keep local generation opt-in and use existing evidence
+and deterministic checks for changes that do not affect inference.
 
 Advanced flags isolate tool formatting: `--constrained-tools` applies to Phi coding;
 `--bare-tool-calls` and `--fenced-tool-calls` are mutually exclusive alternate Qwen

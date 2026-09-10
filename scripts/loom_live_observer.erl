@@ -11,7 +11,12 @@ run() ->
     LogPath = filename:join(filename:dirname(os:getenv("LOOM_LIVE_SNAPSHOT")), "worker.log"),
     Log = fun(Data) -> file:write_file(LogPath, Data, [append]) end,
     RuntimeOptions = maps:get(runtime_options, Worker, #{}),
-    application:set_env(loom, planner, Planner#{project_options => Project#{
+    AdapterOptions = maps:get(adapter_options, Planner, #{}),
+    PlannerRuntime = maps:get(runtime_options, AdapterOptions, #{}),
+    PlannerLogPath = filename:join(filename:dirname(LogPath), "planner.log"),
+    PlannerLog = fun(Data) -> file:write_file(PlannerLogPath, Data, [append]) end,
+    application:set_env(loom, planner, Planner#{adapter_options => AdapterOptions#{
+        runtime_options => PlannerRuntime#{log_fun => PlannerLog}}, project_options => Project#{
         worker_options => Worker#{runtime_options => RuntimeOptions#{log_fun => Log}}
     }}),
     {ok, _} = application:ensure_all_started(loom),

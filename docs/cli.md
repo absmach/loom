@@ -76,9 +76,9 @@ for the complete lifecycle.
 
 ### Serve an MCP connection
 
-`loom mcp` is launched by the coding agent when the worker's [MCP option](mcp.md#enable-mcp)
+`loom mcp` is launched by the agent when [worker or planning MCP](mcp.md)
 is enabled. It reads protocol requests from stdin and writes protocol responses to
-stdout until EOF. Loom supplies the execution token and node connection environment.
+stdout until EOF. Loom supplies the scoped token and node connection environment.
 It is not an interactive operator command.
 
 ## Environment
@@ -88,7 +88,7 @@ It is not an interactive operator command.
 | `LOOM_NODE` | `loom@<short-hostname>` | Target Erlang node |
 | `LOOM_COOKIE` | `loom_cookie` | Node connection credential |
 | `LOOM_APPROVED_BY` | `USER`, then `unknown` | Operator label for approvals, answers, and TUI actions |
-| `LOOM_MCP_TOKEN` | supplied by Loom | Execution scope for MCP; unused by ordinary operator commands |
+| `LOOM_MCP_TOKEN` | supplied by Loom | Planning or execution scope for MCP; unused by ordinary operator commands |
 
 For example:
 

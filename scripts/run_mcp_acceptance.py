@@ -16,6 +16,8 @@ import sys
 import tempfile
 import time
 
+sys.dont_write_bytecode = True
+
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "_build/default/bin/loom"
 
@@ -72,6 +74,15 @@ def wire(env, workspace, revision):
     try:
         a = Client(env, scopes["producer"], workspace); clients.append(a)
         b = Client(env, scopes["consumer"], workspace); clients.append(b)
+        planner = Client(env, scopes["planning"], workspace); clients.append(planner)
+        planning_tools = [t["name"] for t in planner.request("tools/list", {})["tools"]]
+        assert set(planning_tools) == {"loom_list_files", "loom_read_file", "loom_search_repository"}
+        assert "README.md" in planner.tool("loom_list_files", {})["files"]
+        content = planner.tool("loom_read_file", {"path": "README.md"})
+        assert content["baseline_revision"] == revision and "communication fixture" in content["content"]
+        assert "README.md:1:" in planner.tool("loom_search_repository", {"query": "communication fixture"})["matches"]
+        forbidden = planner.request("tools/call", {"name": "loom_publish_finding", "arguments": {}})
+        assert forbidden["isError"]
         names = [t["name"] for t in a.request("tools/list", {})["tools"]]
         assert len(names) == 4 and "loom_read_context" in names
         finding = a.tool("loom_publish_finding", {"summary": "Interface uses version 1.",
@@ -132,14 +143,77 @@ def live(env, workspace, deadline):
     raise TimeoutError("Live MCP acceptance deadline exceeded")
 
 
+def opencode_model(env, workspace, model, deadline):
+    """Require native model calls and matching Loom audit records after wire setup."""
+    while time.monotonic() < deadline:
+        before = json.loads((workspace / "snapshot.json").read_text())
+        if any(e["type"] == "context_read" and e["task_id"] == "consumer" for e in before["events"]):
+            break
+        time.sleep(0.1)
+    else:
+        raise TimeoutError("Wire evidence did not reach the snapshot")
+    event_cursor = max(e["id"] for e in before["events"])
+    token = json.loads((workspace / "scopes.json").read_text())["consumer"]
+    config = json.loads(env.get("OPENCODE_CONFIG_CONTENT", "{}"))
+    config.setdefault("mcp", {})["loom"] = {"type": "local", "command": [str(CLI), "mcp"],
+                                           "enabled": True, "timeout": 15000}
+    config.setdefault("agent", {})["loom-mcp-fixture"] = {
+        "mode": "primary", "model": model, "temperature": 0, "steps": 6,
+        "prompt": "Use the Loom MCP tools to read shared context and publish the requested acknowledgement. "
+                  "Use one tool call at a time. Use the baseline revision returned by Loom. "
+                  "Do not edit files or run shell commands. Finish after publishing successfully.",
+        "permission": {"*": "deny", "loom_loom_read_context": "allow", "loom_loom_publish_finding": "allow"}}
+    task = ("Read Loom context and find the predecessor finding and resolved operator question about interface version 1. "
+            "Then publish a finding with summary exactly 'Confirmed interface version 1.' "
+            "and idempotency_key 'opencode-ack', using the baseline_revision you read. Finish.")
+    with (workspace / "opencode-generation.log").open("w") as log:
+        process = subprocess.Popen(["opencode", "run", "--format", "json", "--model", model,
+            "--agent", "loom-mcp-fixture"], cwd=workspace, env={**env, "LOOM_MCP_TOKEN": token,
+            "OPENCODE_CONFIG_CONTENT": json.dumps(config)}, stdin=subprocess.PIPE,
+            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            process.communicate(task.encode(), timeout=max(0.1, deadline - time.monotonic()))
+            assert process.returncode == 0, "OpenCode generation failed"
+        finally:
+            from check_phi4_request import stop_process
+            stop_process(process)
+    events = []
+    for line in (workspace / "opencode-generation.log").read_text().splitlines():
+        try: events.append(json.loads(line))
+        except json.JSONDecodeError: pass
+    parts = [e["part"] for e in events if e.get("type") == "tool_use"]
+    completed = {p["tool"] for p in parts if p.get("state", {}).get("status") == "completed"}
+    assert {"loom_loom_read_context", "loom_loom_publish_finding"} <= completed, parts
+    assert not any(e.get("type") == "error" for e in events), events
+    assert not any(p.get("state", {}).get("status") == "error" for p in parts), parts
+    seed = next(i for i in json.loads((workspace / "wire-result.json").read_text())["items"] if i["kind"] == "finding")
+    while time.monotonic() < deadline:
+        status = json.loads((workspace / "snapshot.json").read_text())
+        fresh = [e for e in status["events"] if e["id"] > event_cursor and e["task_id"] == "consumer"]
+        reads = [e for e in fresh if e["type"] == "context_read" and seed["id"] in e["payload"]["item_ids"]]
+        publications = [e for e in fresh if e["type"] == "context_recorded" and e["payload"]["kind"] == "finding"
+                        and e["payload"]["data"]["summary"] == "Confirmed interface version 1."]
+        if reads and publications:
+            assert min(e["id"] for e in reads) < publications[0]["id"], "Published before reading"
+            assert publications[0]["payload"]["data"]["source_revision"] == env["LOOM_MCP_REVISION"]
+            (workspace / "opencode-evidence.json").write_text(json.dumps({"reads": reads, "publications": publications}, indent=2))
+            return
+        time.sleep(0.1)
+    raise TimeoutError("Model calls did not produce the required Loom records")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Use real Claude workers (cloud generation)")
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--opencode-model", help="Run real OpenCode MCP calls using an already configured provider/model")
+    parser.add_argument("--workspace-parent", type=Path, default=Path("/tmp"), help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 600:
         parser.error("timeout must be between 1 and 600 seconds")
-    workspace = Path(tempfile.mkdtemp(prefix="loom-mcp-", dir="/tmp"))
+    if args.live and args.opencode_model:
+        parser.error("Choose either live Claude or an OpenCode model")
+    workspace = Path(tempfile.mkdtemp(prefix="loom-mcp-", dir=args.workspace_parent))
     os.chmod(workspace, 0o700)
     print(f"MCP acceptance evidence: {workspace}", flush=True)
     repo = workspace / "repo"; repo.mkdir()
@@ -172,9 +246,12 @@ def main():
                     raise RuntimeError("Fixture startup failed; inspect loom.log")
                 time.sleep(0.2)
             live(env, workspace, deadline) if args.live else wire(env, workspace, revision)
+            if args.opencode_model:
+                opencode_model(env, workspace, args.opencode_model, deadline)
             assert command(["git", "status", "--porcelain"], cwd=repo) == ""
             (workspace / "result.json").write_text(json.dumps({"status": "passed",
-                "mode": "live-claude" if args.live else "stdio-and-opencode-discovery",
+                "mode": "live-opencode" if args.opencode_model else "live-claude" if args.live else "stdio-and-opencode-discovery",
+                "model": args.opencode_model,
                 "elapsed_seconds": round(time.monotonic() - started, 2)}, indent=2))
             print("PASS: MCP communication checks completed.", flush=True)
         finally:
@@ -185,7 +262,6 @@ def main():
                 os.killpg(process.pid, signal.SIGKILL); process.wait()
             (workspace / "scopes.json").unlink(missing_ok=True)
             # Reuse the bounded fixture descendant cleanup, including coding CLI children.
-            sys.dont_write_bytecode = True
             from run_live_acceptance import stop_fixture_workers
             stop_fixture_workers(workspace)
 

@@ -54,9 +54,9 @@ state. Completing every currently planned task is insufficient when an objective
 criterion remains unmet. Missing work must produce bounded follow-up tasks or a
 visible escalation before objective success is declared.
 
-Initial decomposition and structural graph validation exist today. Repository-grounded
-planning, project-level replanning, and independent objective-completion checks remain
-unfinished.
+Initial decomposition, bounded committed repository context, optional Claude planning
+MCP inspection, and structural graph validation exist today. Project-level replanning
+and independent objective-completion checks remain unfinished.
 
 ## Tasks and repository ownership
 
@@ -121,10 +121,10 @@ Unresolved blocking requests must prevent validation and merge. Once resolved,
 continuation must preserve history and obey retry policy. The current implementation
 starts a new execution after a completed worker waits for context.
 
-Planner-side tools need their own authorized scope and bounded repository access.
-Routing appropriate requests to the planner, revision-applicability rules, and
-planning-time communication remain future work. The implemented worker contract is
-in [MCP design](mcp.md).
+Planner-side read-only tools have their own authorized scope and bounded repository
+access. Routing worker requests to the planner, planning clarification/resumption,
+and revision-applicability rules for shared findings remain future work. Implemented
+planning and worker contracts are in [MCP design](mcp.md).
 
 ## Operations and notifications
 

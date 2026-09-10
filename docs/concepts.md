@@ -12,6 +12,11 @@ Malformed documents are rejected before a project starts.
 The planner converts the objective into a directed acyclic graph (DAG). Loom rejects empty graphs,
 duplicate task IDs, unknown or self-dependencies, cycles, and malformed task fields.
 
+With a repository configured, planning uses a committed revision, file index, and
+project instructions. The Claude planner can inspect code and tests through optional
+[read-only MCP tools](mcp.md#enable-repository-aware-planning). Loom records the inspected
+revision and tool-call evidence; automatic replanning remains future work.
+
 ## Project
 
 A project owns one objective and its task graph. Project IDs are generated as `project-N`. A project is

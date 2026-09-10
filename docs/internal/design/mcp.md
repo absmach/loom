@@ -1,7 +1,8 @@
 # MCP design
 
-The implemented worker boundary exposes four scoped tools over stdio. Operational
-setup, tool purposes, and operator commands belong in the [MCP guide](../../mcp.md).
+The stdio boundary exposes separate catalogs: three read-only repository tools for
+planning and four shared-context tools for workers. Operational setup, tool purposes,
+and operator commands belong in the [MCP guide](../../mcp.md).
 This document defines the internal wire and authority contracts.
 
 ## Ownership
@@ -39,7 +40,45 @@ diagnostics use stderr. EOF closes the session. RPC calls have a ten-second time
 Tools return both text and structured results. Envelope/protocol failures use
 JSON-RPC errors; domain failures use tool results with `isError: true`.
 
-## Tool inputs and records
+## Planning scopes
+
+`loom_planner` captures a Git revision and bounded tree index before invoking an
+adapter. The objective receives an initial file listing and available root project
+instructions; only the adapter receives the private snapshot containing local paths
+and object IDs. The Claude adapter obtains a monitored planning capability before
+project/task creation. No fake running execution is needed.
+
+`loom_repository_context` implements `loom_list_files`, `loom_read_file`, and
+`loom_search_repository`. Its tool schemas define input limits and reject unknown
+fields. Reads use committed blob IDs; search uses the immutable revision and literal
+pathspecs. Regular files only are eligible: links, submodule entries, unsafe path
+names, and untracked files are excluded. Git environment variables that could redirect
+the repository or object store are cleared, and replacement objects are disabled.
+No worktree content, textconv, pager, or shell expansion is used.
+
+The index is limited to 1 MiB, readable files to 64 KiB, returned text/listing bytes
+to 8 KiB per call, and search to 100 eligible files. Listings and reads return
+continuation positions. Search reports partial coverage, including skipped large
+files. Each Git port has a four-second deadline and bounded output collection; a
+short-lived owner contains late port messages. These bounds do not provide an OS sandbox.
+
+Session defaults are 32 calls, 128 KiB of successful response JSON, and five minutes.
+Configuration is bounded to 128 calls, 1 MiB, and one hour. Invalid or denied calls
+consume the call budget; discovery does not. Results exceeding the remaining byte
+budget are withheld. Expiry is checked before and after repository operations.
+Runtime timeout can shorten the scope, and the Claude CLI also has a turn bound.
+
+The catalog cannot mutate shared worker context, answer questions, or approve merges.
+Owner death, explicit revocation, and context-service restart invalidate the token.
+Only the owner can finish the session and retrieve its audit summary; an expired
+session fails. The adapter revokes in an `after` block on every exit path.
+
+The project and `plan_validated` event retain baseline and bounded call evidence;
+credentials and returned file contents are omitted. A changed configured Git reference
+invalidates the plan before project creation. Execution worktrees retain their normal
+base/dependency rules; their actual base commits remain separate execution evidence.
+
+## Worker tool inputs and records
 
 All input objects reject unknown fields. Text must be nonempty and is bounded in
 UTF-8 bytes. Source revisions accept 40- or 64-character hexadecimal Git object IDs.
@@ -74,12 +113,12 @@ and `request_not_pending`.
 ## Scope enforcement and injection
 
 Capabilities are random 256-bit tokens; the context service retains only hashes.
-Calls require an unexpired scope, a running execution and task, and an active project.
+Worker calls require an unexpired scope, a running execution and task, and an active project.
 Tool schemas are served after scope validation. Clients cannot submit a task or
 project selector. Predecessor summaries are limited to the assigned dependencies;
 findings and requests are shared within the project.
 
-The launcher requires a scheduler-issued execution ID, positive timeout no greater
+The worker launcher requires a scheduler-issued execution ID, positive timeout no greater
 than one hour, and an absolute escript path. It rejects complete `args` overrides.
 OpenCode configuration injection preserves other content and server entries and
 rejects a conflicting `loom` entry. Claude receives per-process MCP configuration
