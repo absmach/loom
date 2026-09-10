@@ -1,6 +1,6 @@
 # Validation history
 
-Consolidated evidence from the September 9–10, 2026 acceptance and model investigations.
+Consolidated evidence from the September 9–11, 2026 acceptance and model investigations.
 This is a historical record, not a current benchmark or compatibility matrix.
 [Testing](testing.md) contains the reproducible commands and current runner options.
 
@@ -16,6 +16,49 @@ This is a historical record, not a current benchmark or compatibility matrix.
 
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
+
+## Phase 3 completion — September 11, 2026
+
+The final deterministic suite passed **235 tests, zero failures**. Compilation,
+escript packaging, release assembly, and packaged CLI help passed. Default `xref`
+reported no undefined calls; it exited 1 for 107 expected unused public/callback
+export warnings. Deterministic runs used one allowed CPU, low priority,
+`ERL_FLAGS='+S 1:1 +A 1'`, and bounded deadlines.
+
+Acceptance coverage includes exact original criterion coverage, genuine evidence
+references, integrated-target snapshots, bounded follow-up DAGs, separate supervised
+approvals, repository changes, budgets, queue/deadline cancellation, stale results,
+and round/task limits. Same-node project restarts retain evidence without replaying
+work; completed/abandoned projects remain terminal. Killed capacity owners release
+both queued and active requests. API, CLI, TUI, and notifications expose acceptance
+status, reasons, reports, and valid actions. Shared-finding tests verify commit
+identity, ancestry, unchanged trees, unmerged branches, missing objects, and bounded
+verification failures.
+
+The [Phase 3 live runner](testing.md#phase-3-feedback-acceptance) passed both scenarios
+in **176 seconds**, using real Claude repair, coding, review, and read-only MCP
+objective assessment:
+
+| Scenario | Observed result |
+| --- | --- |
+| Recoverable validation failure | An injected `counter=2` commit failed normal validation. Claude inspected the failed revision, planned repair, committed `counter=1`, passed validation/review, waited for approval, and received objective acceptance after integration. |
+| Completed graph with unmet criterion | The first task integrated `counter=1` but omitted the required changelog. Assessment marked criterion 2 unmet, created one follow-up, waited for its separate approval, and accepted the completed objective in round 2. |
+
+Each fixture checked exact committed file contents and modes, clean worktrees,
+validation/review records, task branch and candidate tree, target revision before
+approval, integrated tree after approval, successful revision-matched MCP reads,
+original objective preservation, and acceptance before completion notification.
+The runner stopped its fixture processes and retained evidence at
+`/tmp/loom-phase3-hjqb7y_t`, including the root `result.json`, separate scenario
+repositories, raw model logs/results, packages, API snapshots, accumulated events,
+and per-candidate approval records.
+
+Initial graphs and the single bad commit are controlled fixture inputs. This pass
+establishes live repair and objective acceptance under those conditions; it does not
+establish live initial decomposition, intake/worker clarification, universal model
+judgment quality, or durable recovery. Phase 4 still owns persistence, reconciliation,
+general descendant termination, and bounded output accumulation. The restart guard
+stops uncertain work; it is not workflow recovery.
 
 ## Automatic repair and replanning — September 10, 2026
 

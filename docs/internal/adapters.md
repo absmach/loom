@@ -8,7 +8,7 @@ User-facing selection and permissions belong in [Coding agents](../agents.md).
 
 | Behaviour | Callback | Implementations |
 | --- | --- | --- |
-| `loom_planner_adapter` | `plan(Objective, Options)`; optional `clarify(Package, Options)` and `replan(Package, Options)` | Claude, Ollama |
+| `loom_planner_adapter` | `plan(Objective, Options)`; optional `clarify/2`, `replan/2`, `assess/2` | Claude; Ollama supports plan, clarification, and repair |
 | `loom_worker_adapter` | `run(TaskPackage, Options)` | OpenCode, Claude, Codex, Antigravity, Mistral |
 | `loom_review_adapter` | `review(Package, Options)` | Claude, Ollama |
 | `loom_notification_adapter` | `notify(Notification, Options)` | Local log |
@@ -130,6 +130,58 @@ overview only and rejects MCP settings. Missing callbacks or malformed responses
 escalate; they never grant approval or silently retry. Project limits, deadlines,
 and capacity admission are owned by `loom_repair_coordinator`, not the adapter.
 See [repair configuration](../configuration.md#automatic-repair-and-replanning).
+
+### Objective assessment callback
+
+Optional `assess(Package, Options)` evaluates the original objective after every task
+integrates. Its package includes the round, unchanged objective and operator answers,
+current task graph, retained execution/validation/review and merge evidence, shared
+findings with revision applicability, and the integrated target's repository overview.
+`Options.repository_snapshot` pins read-only inspection to that target revision;
+the historical planning `base_ref` is not used. Histories retain the latest three
+entries with explicit counts. Oversized objective/answer context escalates intact.
+
+Return `{ok, Response}` with binary protocol keys and values:
+
+```erlang
+#{<<"decision">> => <<"accepted">>,
+  <<"reason">> => <<"The integrated implementation meets the original contract">>,
+  <<"criteria">> => [#{<<"index">> => 1, <<"status">> => <<"met">>,
+      <<"explanation">> => <<"The committed implementation covers empty input">>,
+      <<"evidence_ids">> => [<<"repository:src/parser.erl">>]}],
+  <<"tasks">> => []}
+```
+
+Report every original criterion exactly once by its one-based index. Status is
+`met`, `unmet`, or `unknown`; each `met` entry cites at least one supplied evidence
+ID or `repository:<path>` from a successful, revision-matched MCP file read.
+Listings alone do not create file evidence. Coverage and references are checked
+mechanically; whether evidence proves the criterion remains model judgment.
+
+Decision `accepted` requires all criteria met and no tasks. `followup` requires an
+unmet criterion, no unknown criteria, and a nonempty DAG of at most ten tasks using
+binary task-schema keys and nonempty acceptance criteria. Dependencies reference
+only returned IDs; the core attaches roots to all prior work and allocates IDs.
+Roots use the assessed revision; descendants start from the target after their
+predecessors integrate. Decision `operator` has no tasks and explains the gap.
+Unknown criteria require operator escalation. No decision can waive merge approval
+or change the original objective or autonomy.
+
+The protocol permits at most 100 criterion reports, 20 references per report,
+2048-byte reasons/explanations, and 131072 encoded payload bytes. Extra response
+fields are rejected except trusted adapter metadata under atom keys `runtime` and
+`planning_context`. The core owns capacity admission, project budgets, round/task
+limits, cancellation, and a deadline covering queueing and generation.
+
+Claude implements `assess/2` with strict MCP configuration and native tools disabled;
+optional MCP uses the same read-only, expiring planning scope. Argument overrides
+are rejected. Ollama does not implement this callback. Missing callbacks, errors,
+invalid responses, and stale target revisions escalate. On an acceptance-enabled
+same-node supervisor restart, existing terminal projects remain terminal; other
+projects fail with `acceptance_restart_requires_reconciliation`. Stored task and
+assessment histories remain available, and no work is replayed automatically.
+Durable recovery and reconciliation remain outside this callback contract.
+See [objective acceptance configuration](../configuration.md#objective-acceptance).
 
 ## Worker launch
 

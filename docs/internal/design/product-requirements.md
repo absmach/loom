@@ -56,8 +56,9 @@ visible escalation before objective success is declared.
 
 Initial decomposition, bounded committed repository context, optional Claude planning
 MCP inspection, structural graph validation, and bounded automatic repair with
-follow-up graph updates exist today. Arbitrary graph replacement and independent
-objective-completion checks remain unfinished.
+follow-up graph updates exist today. Optional independent objective acceptance
+checks the integrated target, produces bounded follow-ups or escalation, and gates
+completion. Arbitrary graph replacement remains outside the supported mutation shape.
 
 ## Tasks and repository ownership
 
@@ -124,8 +125,10 @@ starts a new execution after a completed worker waits for context.
 
 Planner-side read-only tools have their own authorized scope and bounded repository
 access. Worker-to-planner questions and initial planning clarification/resumption
-are implemented. Automated revision-applicability rules for shared findings remain
-future work. Implemented
+are implemented. Shared findings carry conservative revision-applicability checks:
+source commit ancestry and an identical committed repository tree establish revision
+compatibility; changed or missing evidence remains stale or unknown. This does not
+prove the semantic truth of a finding. Implemented
 planning and worker contracts are in [MCP design](mcp.md).
 
 ## Operations and notifications

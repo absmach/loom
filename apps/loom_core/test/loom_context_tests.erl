@@ -39,6 +39,39 @@ scope_lifecycle_test() -> with_context(fun() ->
     ?assertEqual({error, unauthorized}, loom_context:call(Cancelled, <<"tools/list">>, #{}))
 end).
 
+finding_applicability_is_consumer_specific_test() -> with_context(fun() ->
+    loom_repository_context_tests:with_repo(fun(Repo) ->
+        {ok, Snapshot} = loom_repository_context:open(#{repo_path => Repo}),
+        Baseline = maps:get(baseline_revision, Snapshot),
+        E0 = execution(<<"applicability">>, <<"applicability-project">>),
+        E = E0#execution{base_commit = Baseline, worktree = Repo},
+        ok = loom_store:put(executions, E),
+        {ok, Token} = loom_context:issue(E#execution.id, self(), 10000),
+        {ok, #{id := Id} = Published} = loom_context:call(Token, <<"loom_publish_finding">>,
+            (finding())#{<<"source_revision">> => Baseline}),
+        ?assertNot(maps:is_key(applicability, Published)),
+        {ok, #{baseline_revision := Baseline, items := [#{id := Id, applicability := Verified}]}} =
+            loom_context:call(Token, <<"loom_read_context">>, #{}),
+        ?assertMatch(#{status := verified, reason := same_revision}, Verified),
+        ok = file:write_file(filename:join(Repo, "README.md"), <<"Different contract\n">>),
+        loom_repository_context_tests:git(Repo, ["add", "."]),
+        loom_repository_context_tests:git(Repo, ["commit", "-m", "Different consumer baseline"]),
+        {ok, Next} = loom_repository_context:open(#{repo_path => Repo}),
+        ?assertMatch(#{items := [#{id := Id, applicability := #{status := stale,
+            reason := repository_changed}}], truncated := false},
+            loom_context:shared(E#execution.project_id, Next, 20)),
+        %% Worker applicability stays pinned to the captured execution baseline.
+        ?assertMatch({ok, #{items := [#{applicability := #{status := verified}}]}},
+            loom_context:call(Token, <<"loom_read_context">>, #{})),
+        Reads = [Event || Event = #event{type = context_read, project_id = P} <- loom_store:list(events),
+                          P =:= E#execution.project_id],
+        ?assert(lists:any(fun(#event{payload = Payload}) ->
+            maps:get(finding_applicability, Payload, []) =:= [#{id => Id, applicability => Verified}]
+        end, Reads)),
+        ?assertEqual(#{items => [], truncated => false}, loom_context:shared(<<"other-project">>, Next, 20))
+    end)
+end).
+
 blocking_request_and_resolution_test() -> with_context(fun() ->
     E = execution(<<"ctx-block">>, <<"ctx-block-project">>),
     {ok, Stored} = loom_store:get(tasks, E#execution.task_id),

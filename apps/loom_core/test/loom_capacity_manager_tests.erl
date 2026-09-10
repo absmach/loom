@@ -49,6 +49,53 @@ cost_budget_denies_new_work_test() ->
         )
     end).
 
+queued_owner_death_removes_request_before_capacity_available_test() ->
+    with_manager(#{max_workers => 1}, fun() ->
+        {granted, Busy} = request(<<"busy">>, <<"running">>, normal),
+        Owner = spawn(fun() -> receive stop -> ok end end),
+        {queued, Ref} = loom_capacity_manager:request(<<"assessment">>, undefined, <<"operator">>, normal, Owner),
+        exit(Owner, kill),
+        wait(fun() -> maps:get(queued, loom_capacity_manager:status()) =:= 0 end),
+        ?assertEqual({error, not_found}, loom_capacity_manager:cancel(Ref)),
+        ?assertEqual(1, map_size(maps:get(active, loom_capacity_manager:status()))),
+        ok = loom_capacity_manager:release(Busy),
+        ?assertEqual(0, map_size(maps:get(active, loom_capacity_manager:status())))
+    end).
+
+owner_death_clears_active_and_queued_leases_before_dispatch_test() ->
+    with_manager(#{max_workers => 1}, fun() ->
+        Owner = spawn(fun() -> receive stop -> ok end end),
+        {granted, _} = loom_capacity_manager:request(<<"dead">>, <<"running">>, <<"operator">>, normal, Owner),
+        {queued, _} = loom_capacity_manager:request(<<"dead">>, <<"queued">>, <<"operator">>, normal, Owner),
+        {queued, Next} = request(<<"alive">>, <<"next">>, normal),
+        exit(Owner, kill),
+        ?assertEqual({capacity_granted, Next, <<"next">>}, receive_grant()),
+        #{active := Active, queued := Queued} = loom_capacity_manager:status(),
+        ?assertEqual([Next], maps:keys(Active)), ?assertEqual(0, Queued),
+        %% The dead queued task must never have been admitted, even transiently.
+        ?assertEqual([], [E || E <- loom_store:list_events(<<"dead">>),
+            E#event.type =:= capacity_granted, E#event.task_id =:= <<"queued">>])
+    end).
+
+queued_monitor_cleanup_on_cancellation_and_budget_denial_test() ->
+    with_manager(#{max_workers => 1, global_budget => 1}, fun() ->
+        {granted, Busy} = request(<<"busy">>, <<"running">>, normal),
+        {queued, Cancelled} = request(<<"cancelled">>, <<"queued">>, normal),
+        ok = loom_capacity_manager:cancel(Cancelled),
+        ?assertEqual(1, monitor_count()),
+        {queued, Denied} = request(<<"denied">>, <<"queued">>, normal),
+        ok = loom_capacity_manager:report_cost(<<"busy">>, 1),
+        ok = loom_capacity_manager:release(Busy),
+        receive {capacity_denied, Denied, <<"queued">>, budget_exhausted} -> ok
+        after 1000 -> error(missing_budget_denial) end,
+        ?assertEqual(0, monitor_count())
+    end).
+
+monitor_count() -> {monitors, Monitors} = process_info(whereis(loom_capacity_manager), monitors), length(Monitors).
+wait(Fun) -> wait(Fun, 100).
+wait(_, 0) -> error(wait_timeout);
+wait(Fun, N) -> case Fun() of true -> ok; false -> timer:sleep(5), wait(Fun, N - 1) end.
+
 request(ProjectId, TaskId, Priority) ->
     loom_capacity_manager:request(ProjectId, TaskId, <<"user">>, Priority, self()).
 

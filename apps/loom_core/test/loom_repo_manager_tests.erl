@@ -3,6 +3,25 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
 
+dependent_workspace_uses_integrated_target_and_root_honors_pin_test() ->
+    {Repo, WorktreesRoot} = make_repo(),
+    {ok, Baseline} = loom_repo_manager:current_commit(Repo),
+    ok = file:write_file(filename:join(Repo, "README.md"), <<"predecessor integrated\n">>),
+    ok = run_git_ok(Repo, ["commit", "-am", "Integrate predecessor"]),
+    {ok, Current} = loom_repo_manager:current_commit(Repo),
+    {ok, Manager} = loom_repo_manager:start_link(#{repo_path => Repo, worktrees_root => WorktreesRoot,
+        base_ref => Baseline, target_branch => "main", merge_enabled => true}),
+    try
+        {ok, Root} = loom_repo_manager:prepare_workspace(Manager,
+            #task{id = <<"root">>, project_id = <<"p">>, base_commit = Baseline}),
+        ?assertEqual(Baseline, Root#task.base_commit),
+        {ok, Dependent} = loom_repo_manager:prepare_workspace(Manager,
+            #task{id = <<"dependent">>, project_id = <<"p">>, dependencies = [<<"root">>]}),
+        ?assertEqual(Current, Dependent#task.base_commit),
+        ?assertEqual({ok, <<"predecessor integrated\n">>}, file:read_file(filename:join(Dependent#task.worktree, "README.md"))),
+        cleanup(Repo, Root#task.worktree), cleanup(Repo, Dependent#task.worktree)
+    after gen_server:stop(Manager) end.
+
 prepare_workspace_creates_branch_and_worktree_test() ->
     {Repo, WorktreesRoot} = make_repo(),
     Task = #task{id = <<"add-message">>, project_id = <<"p1">>},

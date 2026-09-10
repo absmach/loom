@@ -109,6 +109,7 @@ These settings belong in `planner.project_options`.
 | `worker_adapter` | `loom_adapter_opencode` | Coding agent implementation |
 | `worker_options` | `#{}` | Agent command, model, and timeout |
 | `repair_planner` | `false` | Optional automatic repair and bounded follow-up replanning |
+| `acceptance_planner` | `false` | Independent objective assessment after all tasks integrate |
 | `question_planner` | `false` | Optional bounded planner for blocking technical worker questions |
 | `validation_enabled` | `false` | Run configured verification commands |
 | `validation_commands` | `[]` | Commands executed in the task worktree |
@@ -208,6 +209,55 @@ against its budget. Unknown provider costs cannot enforce a monetary ceiling.
 Malformed plans, unavailable repository evidence, missing adapter callbacks,
 exhausted limits, budget denial, timeouts, or explicit planner deferral escalate to
 the operator. Use the existing task cancellation, retry, and abandon actions.
+
+## Objective acceptance
+
+Enable `acceptance_planner` in `planner.project_options` with `merge_enabled => true`
+and `repo_path`. It uses its own adapter settings. With the default `false`, completion
+continues to mean that the current task graph has finished and integrated.
+
+```erlang
+acceptance_planner => #{
+  adapter => loom_planner_adapter_claude,
+  adapter_options => #{command => "claude",
+    mcp => #{command => "/absolute/path/to/loom/_build/default/bin/loom",
+             max_calls => 16, max_output_bytes => 65536}},
+  max_rounds => 3,
+  max_added_tasks => 20,
+  timeout_ms => 60000
+}
+```
+
+After every task integrates, the project enters `evaluating`. The assessor checks
+every original objective criterion against the integrated target revision, retained
+validation/review evidence, and operator answers. Successful repository reads may
+be cited as evidence. Missing criteria, invented evidence references, invalid
+responses, and a changed target revision cannot produce acceptance.
+
+An assessment can accept all criteria, add a bounded follow-up DAG for unmet
+criteria, or escalate uncertainty to the operator. New work preserves the objective
+and autonomy and passes through normal execution, validation, review, and merge
+approval. Completion and its notification wait for an accepted assessment.
+Evidence references and criterion coverage are checked mechanically; whether that
+evidence proves a requirement remains model judgment. Historical validations do
+not automatically establish that the final integrated tree passes those checks.
+
+Defaults are three assessment rounds and twenty added tasks per project. Maxima
+are 20 rounds, 100 added tasks, and 300000 milliseconds. The deadline includes
+capacity queueing; reported costs use shared budget accounting. These allowances
+are separate from automatic repair's limits. Retries consume assessment rounds.
+Custom adapters implement the optional `assess/2` callback; an unavailable callback
+escalates instead of accepting. Ollama objective assessment is not implemented.
+
+Inspect criterion reports and revision history with `loom acceptance <project-id>`.
+Use `loom acceptance-resolve <project-id> <round> retry` after resolving the cause,
+or `abandon` to fail the project and stop an active assessment. Stale rounds are
+rejected, and retry cannot exceed the configured round limit. The TUI exposes
+these actions in the project view. There is no action to waive objective acceptance.
+If a project service restarts while acceptance-enabled work is unfinished, the
+project stops with `acceptance_restart_requires_reconciliation` and retains its
+in-memory evidence. It does not automatically replay tasks or reset round limits.
+Durable recovery and resumption after such interruption remain future work.
 Cancellation invalidates in-flight results. The TUI shows waiting and escalation
 reasons. Task/status API responses also expose repair instructions, repair history,
 added task IDs, and dependency changes.

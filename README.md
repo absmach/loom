@@ -44,8 +44,9 @@ Loom is pre-MVP. Repository-aware initial planning, task execution, validation, 
 supervised or trusted merging, scoped MCP tools, and bounded automatic repair with
 follow-up replanning are implemented. Repair is [opt-in](docs/configuration.md#automatic-repair-and-replanning);
 it preserves task history and approval gates. State is currently held in memory and
-is lost when the node stops. Independent objective-level acceptance, durable recovery,
-and reliable cleanup of all worker subprocesses remain unfinished.
+is lost when the node stops. [Objective acceptance](docs/configuration.md#objective-acceptance)
+is available as an opt-in gate. Durable recovery and reliable cleanup of all worker
+subprocesses remain unfinished.
 
 The current deployment assumes a trusted local user. Git worktrees separate changes;
 they do not provide an operating-system security sandbox.

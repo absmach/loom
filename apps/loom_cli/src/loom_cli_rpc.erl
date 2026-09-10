@@ -5,7 +5,12 @@
 
 -export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3,
          mcp_call/3, context_requests/1, answer/3,
-         intakes/0, intake/1, answer_intake/4, cancel_intake/2]).
+         intakes/0, intake/1, answer_intake/4, cancel_intake/2,
+         acceptance/1, resolve_acceptance/4]).
+
+acceptance(Id) -> call(acceptance, [Id], ?DEFAULT_TIMEOUT).
+resolve_acceptance(Id, Round, Action, Actor) ->
+    call(resolve_acceptance, [Id, Round, Action, Actor], ?DEFAULT_TIMEOUT).
 
 intakes() -> call(intakes, [], ?DEFAULT_TIMEOUT).
 intake(Id) -> call(intake, [Id], ?DEFAULT_TIMEOUT).

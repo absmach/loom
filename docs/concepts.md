@@ -21,10 +21,13 @@ as an intake until the operator answers; see [CLI intake commands](cli.md#clarif
 ## Project
 
 A project owns one objective and its task graph. Project IDs are generated as `project-N`. A project is
-`active`, `completed`, or `failed`. Completion currently checks all tasks in the
-current graph, including repair follow-ups; merge-enabled projects require their
-integration. Independent evaluation of objective acceptance criteria is not yet
-implemented.
+`active`, `evaluating`, `escalated_for_human_review`, `completed`, or `failed`.
+Completion checks all tasks in the current graph, including follow-ups;
+merge-enabled projects require their integration. With
+[objective acceptance](configuration.md#objective-acceptance) enabled, the integrated
+result must also satisfy every original criterion. An assessment can create bounded
+follow-up work or escalate missing evidence. A graph with every task completed can
+therefore still have an unfinished objective.
 
 ## Task
 

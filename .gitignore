@@ -5,6 +5,7 @@ _vendor
 .eunit
 *.o
 *.beam
+__pycache__/
 *.plt
 *.swp
 *.swo

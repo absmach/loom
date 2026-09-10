@@ -40,7 +40,14 @@ handle_call({prepare_workspace, Task}, _From, Options) ->
         undefined -> {ok, Task};
         RepoPath ->
             Root = maps:get(worktrees_root, Options, filename:join(filename:dirname(RepoPath), ".loom-worktrees")),
-            BaseRef = maps:get(base_ref, Options, ?DEFAULT_BASE_REF),
+            BaseRef = case Task#task.base_commit of
+                undefined ->
+                    case maps:get(merge_enabled, Options, false) andalso Task#task.dependencies =/= [] of
+                        true -> maps:get(target_branch, Options, "main");
+                        false -> maps:get(base_ref, Options, ?DEFAULT_BASE_REF)
+                    end;
+                Revision -> Revision
+            end,
             prepare_workspace(RepoPath, Root, Task, BaseRef)
     end,
     {reply, Reply, Options};

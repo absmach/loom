@@ -19,7 +19,7 @@ The overview puts operational attention first and then shows:
 - recent domain activity;
 - capacity health and worker usage in the header.
 
-Attention includes exhausted-retry and repair escalations, failed tasks, supervised merges awaiting approval,
+Attention includes objective acceptance, exhausted-retry and repair escalations, failed tasks, supervised merges awaiting approval,
 and tasks waiting for context. Use the [clarification commands](cli.md#resolve-a-clarification)
 to read and answer questions or blockers.
 
@@ -30,6 +30,10 @@ list. Each task includes its state and a plain-language reason when it is blocke
 escalated, failed, or awaiting integration. `waiting_for_repair` means a repair plan
 is queued or being generated. After a plan is applied, added follow-ups appear in
 the dependency list; each retains its normal merge approval gate.
+Objective acceptance displays its state, round, and reason. An acceptance escalation
+in the overview opens this project view; `t` requests another assessment when its
+round allowance permits, and `x` abandons an active or escalated assessment.
+Use [the acceptance CLI](cli.md#resolve-objective-acceptance) for full criterion reports.
 
 ### Task and execution
 
@@ -54,6 +58,8 @@ The task inspector shows:
 | `c` | task | Cancel a ready, queued, or running task, or one waiting for context or repair |
 | `t` | task | Retry an escalated task and reset its attempts |
 | `x` | task | Abandon an escalated task as failed |
+| `t` | project | Retry escalated objective acceptance within its round limit |
+| `x` | project | Abandon active or escalated objective acceptance |
 | `q`, `Ctrl-C` | any view | Quit |
 
 Retry resets the task attempt counter, but does not reset the project-wide repair

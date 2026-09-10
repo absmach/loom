@@ -120,6 +120,10 @@ input_loop(Owner) ->
 
 perform_effect(refresh, State) ->
     refresh(State#{message => undefined});
+perform_effect({acceptance_action, Action, ProjectId, Round}, State) ->
+    Result = backend_call(maps:get(backend, State), resolve_acceptance,
+        [ProjectId, Round, Action, operator_identity()]),
+    refresh(State#{message => action_message(Action, Result), confirm => undefined});
 perform_effect({action, Action, TaskId}, State) ->
     Backend = maps:get(backend, State),
     Actor = operator_identity(),
@@ -157,6 +161,14 @@ back(State = #{view := {task, _}}) ->
         ProjectId -> State#{view => {project, ProjectId}, selection => 0, message => undefined}
     end.
 
+request_action(State = #{view := {project, ProjectId}}, Action) ->
+    Project = get(maps:get(data, State), project, #{}),
+    case lists:member(Action, get(Project, available_actions, [])) of
+        true ->
+            Round = get(get(Project, acceptance, #{}), round, 0),
+            {continue, State#{confirm => {acceptance_action, Action, ProjectId, Round}, message => undefined}};
+        false -> {continue, State#{message => {error, action_not_available}}}
+    end;
 request_action(State = #{view := {task, TaskId}}, Action) ->
     Task = get(maps:get(data, State), task, #{}),
     Actions = get(Task, available_actions, []),
@@ -168,7 +180,10 @@ request_action(State, _Action) ->
     {continue, State#{message => {error, open_task_to_act}}}.
 
 selected_item(State = #{view := overview, data := Data}) ->
-    Attention = [{task, get(Item, task_id, undefined)} || Item <- get(Data, attention, [])],
+    Attention = [case get(Item, task_id, undefined) of
+        undefined -> {project, get(Item, project_id, undefined)};
+        TaskId -> {task, TaskId}
+    end || Item <- get(Data, attention, [])],
     Projects = [{project, get(Project, id, undefined)} || Project <- get(Data, projects, [])],
     nth(State, Attention ++ Projects);
 selected_item(State = #{view := {project, _}, data := Data}) ->
@@ -268,12 +283,15 @@ project_lines(State, _Width, Height) ->
     Project = get(Data, project, #{}),
     Tasks = get(Data, tasks, []),
     Objective = get(get(Project, objective, #{}), objective, <<>>),
+    Acceptance = get(Project, acceptance, #{}),
     Fixed = [
         io_lib:format("PROJECT ~ts  [~ts]  ~p%", [value(get(Project, id, <<"?">>)),
             value(get(Project, status, unknown)), get(Project, progress, 0)]),
         ["Objective: ", value(Objective)],
         io_lib:format("Requested by: ~ts  Autonomy: ~ts", [value(get(Project, requested_by, unknown)),
             value(get(Project, autonomy_level, unknown))]),
+        io_lib:format("Objective acceptance: ~ts  Round: ~p  ~ts", [value(get(Acceptance, status, disabled)),
+            get(Acceptance, round, 0), value(get(Acceptance, reason, <<>>))]),
         "",
         "TASKS"
     ],
@@ -345,6 +363,8 @@ add_message_and_confirmation(State, Lines) ->
         Message -> Lines ++ ["", ["Status: ", message(Message)]]
     end,
     case maps:get(confirm, State, undefined) of
+        {acceptance_action, Action, ProjectId, Round} -> WithMessage ++ ["",
+            io_lib:format("Confirm acceptance ~ts for ~ts round ~p? [y/N]", [value(Action), value(ProjectId), Round])];
         {action, Action, TaskId} -> WithMessage ++ ["", io_lib:format("Confirm ~ts for ~ts? [y/N]", [value(Action), value(TaskId)])];
         undefined -> WithMessage
     end.
@@ -353,10 +373,11 @@ select_prefix(State, Index) ->
     case maps:get(selection, State, 0) =:= Index of true -> "> "; false -> "  " end.
 
 help_line(overview) -> "j/k move  enter inspect  r refresh  q quit";
-help_line(project) -> "j/k move  enter inspect  b back  1 overview  r refresh  q quit";
+help_line(project) -> "j/k move  enter inspect  t retry acceptance  x abandon  b back  r refresh  q quit";
 help_line(task) -> "a approve  c cancel  t retry  x abandon  b back  r refresh  q quit".
 
 reason(undefined) -> "";
+reason(#{kind := reconciliation_required}) -> "stopped after restart; reconciliation required";
 reason(#{kind := dependencies, waiting_for := Dependencies}) -> ["waiting for ", join_values(Dependencies)];
 reason(#{kind := dependency_integration, waiting_for := Dependencies}) -> ["waiting for integration of ", join_values(Dependencies)];
 reason(#{kind := capacity_queue}) -> "queued for capacity";

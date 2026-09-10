@@ -3,7 +3,20 @@
 -include_lib("eunit/include/eunit.hrl").
 
 -export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3,
-         intakes/0, intake/1, answer_intake/4, cancel_intake/2]).
+         intakes/0, intake/1, answer_intake/4, cancel_intake/2, acceptance/1, resolve_acceptance/4]).
+
+acceptance_commands_bind_resolution_to_round_test() ->
+    {ok, Detail} = loom_cli:run(["acceptance", "project-1"], ?MODULE),
+    ?assertMatch(#{<<"round">> := 2}, json:decode(Detail)),
+    {ok, Resolved} = loom_cli:run(["acceptance-resolve", "project-1", "2", "retry"], ?MODULE),
+    ?assertMatch(#{<<"project_id">> := <<"project-1">>, <<"round">> := 2, <<"action">> := <<"retry">>}, json:decode(Resolved)),
+    ?assertEqual({error, invalid_acceptance_round},
+        loom_cli:run(["acceptance-resolve", "project-1", "2oops", "retry"], ?MODULE)),
+    ?assertEqual({error, usage}, loom_cli:run(["acceptance-resolve", "project-1", "2", "accept"], ?MODULE)).
+
+acceptance(Id) -> {ok, #{project_id => Id, round => 2}}.
+resolve_acceptance(Id, Round, Action, Actor) ->
+    {ok, #{project_id => Id, round => Round, action => Action, actor => Actor}}.
 
 intake_commands_preserve_round_and_identity_test() ->
     Previous = os:getenv("LOOM_APPROVED_BY"),

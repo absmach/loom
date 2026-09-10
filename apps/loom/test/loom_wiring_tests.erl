@@ -25,7 +25,8 @@ top_level_api_and_supervision_flow_test() ->
                 loom_review_coordinator,
                 loom_merge_coordinator,
                 loom_question_coordinator,
-                loom_repair_coordinator
+                loom_repair_coordinator,
+                loom_acceptance_coordinator
             ]),
             lists:sort(child_ids(ProjectSup))
         ),
@@ -97,7 +98,86 @@ api_reports_missing_entities_test() ->
         ?assertEqual({error, task_not_found}, loom_api:approve(<<"missing-task">>, <<"alice">>)),
         ?assertEqual({error, task_not_found}, loom_api:task(<<"missing-task">>)),
         ?assertEqual({error, task_not_found}, loom_api:cancel(<<"missing-task">>, <<"alice">>, <<"stop">>)),
-        ?assertEqual({error, task_not_found}, loom_api:resolve(<<"missing-task">>, retry, <<"alice">>))
+        ?assertEqual({error, task_not_found}, loom_api:resolve(<<"missing-task">>, retry, <<"alice">>)),
+        ?assertEqual({error, project_not_found}, loom_api:acceptance(<<"missing-project">>)),
+        ?assertEqual({error, project_not_found},
+                     loom_api:resolve_acceptance(<<"missing-project">>, 1, retry, <<"alice">>)),
+        lists:foreach(fun({Round, Action, Actor}) ->
+            ?assertEqual({error, invalid_acceptance_resolution},
+                         loom_api:resolve_acceptance(<<"missing-project">>, Round, Action, Actor))
+        end, [{0, retry, <<"alice">>}, {-1, retry, <<"alice">>}, {<<"1">>, retry, <<"alice">>},
+              {1, approve, <<"alice">>}, {1, retry, <<>>}, {1, retry, binary:copy(<<"a">>, 257)}])
+    end).
+
+api_exposes_project_acceptance_attention_and_bounded_resolutions_test() ->
+    with_acceptance_project(fun(ProjectId, TaskPid) ->
+        {ok, #{project_status := active, available_actions := []}} = loom_api:acceptance(ProjectId),
+        complete_task(TaskPid), FirstJob = acceptance_job(),
+        {ok, #{project_status := evaluating, available_actions := [abandon],
+               acceptance := #{round := 1}}} = loom_api:acceptance(ProjectId),
+        FirstJob ! {acceptance_continue, operator}, await_project_status(ProjectId, escalated_for_human_review),
+        {ok, #{available_actions := [retry, abandon], acceptance := #{round := 1}}} = loom_api:acceptance(ProjectId),
+        {ok, Status} = loom_api:status(ProjectId),
+        [Attention] = maps:get(attention, Status),
+        ?assertEqual(objective_acceptance, maps:get(type, Attention)),
+        ?assertEqual(ProjectId, maps:get(project_id, Attention)),
+        ?assertNot(maps:is_key(task_id, Attention)),
+        ?assertEqual([retry, abandon], maps:get(actions, Attention)),
+        ?assertEqual([retry, abandon], maps:get(available_actions, maps:get(project, Status))),
+        {ok, Overview} = loom_api:overview(),
+        ?assert(lists:member(Attention, maps:get(attention, Overview))),
+        receive
+            {notification, #{type := objective_acceptance_escalated, project_id := ProjectId}} -> ok
+        after 1000 -> error(acceptance_notification_timeout)
+        end,
+        ?assertEqual({error, stale_acceptance_round}, loom_api:resolve_acceptance(ProjectId, 2, retry, <<"alice">>)),
+        {ok, #{project_status := evaluating, acceptance := #{round := 2}}} =
+            loom_api:resolve_acceptance(ProjectId, 1, retry, <<"alice">>),
+        NextJob = acceptance_job(),
+        ?assertEqual({error, stale_acceptance_round}, loom_api:resolve_acceptance(ProjectId, 1, abandon, <<"alice">>)),
+        NextJob ! {acceptance_continue, operator}, await_project_status(ProjectId, escalated_for_human_review),
+        {ok, #{available_actions := [abandon]}} = loom_api:acceptance(ProjectId),
+        ?assertEqual({error, acceptance_round_limit}, loom_api:resolve_acceptance(ProjectId, 2, retry, <<"alice">>)),
+        {ok, #{project_status := failed, available_actions := [], acceptance := #{status := abandoned}}} =
+            loom_api:resolve_acceptance(ProjectId, 2, abandon, <<"alice">>),
+        {ok, Failed} = loom_api:status(ProjectId), ?assertEqual([], maps:get(attention, Failed)),
+        ?assertEqual({error, stale_acceptance_round}, loom_api:resolve_acceptance(ProjectId, 2, retry, <<"alice">>))
+    end).
+
+api_abandons_running_acceptance_test() ->
+    with_acceptance_project(fun(ProjectId, TaskPid) ->
+        complete_task(TaskPid), Job = acceptance_job(), Ref = monitor(process, Job),
+        {ok, #{project_status := failed, available_actions := [], acceptance := #{status := abandoned}}} =
+            loom_api:resolve_acceptance(ProjectId, 1, abandon, <<"alice">>),
+        receive {'DOWN', Ref, process, Job, _} -> ok after 1000 -> error(assessor_leaked) end,
+        wait_until(fun() -> map_size(maps:get(active, loom_capacity_manager:status())) =:= 0 end)
+    end).
+
+api_interrupted_project_suppresses_stale_task_actions_test() ->
+    with_acceptance_project(fun(ProjectId, TaskPid) ->
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= ready end),
+        Task = loom_task:get_task(TaskPid),
+        {ok, #{task := #{available_actions := [cancel]}}} = loom_api:task(Task#task.id),
+        {ok, Sup} = loom_project_sup_sup:project_pid(ProjectId),
+        Ref = monitor(process, TaskPid), exit(find_child(Sup, loom_acceptance_coordinator), kill),
+        receive {'DOWN', Ref, process, TaskPid, _} -> ok after 2000 -> error(task_replayed) end,
+        await_project_status(ProjectId, failed),
+        {ok, Status} = loom_api:status(ProjectId),
+        [StoredTask] = maps:get(tasks, Status),
+        ?assertEqual(ready, maps:get(status, StoredTask)),
+        ?assertEqual([], maps:get(available_actions, StoredTask)),
+        ?assertEqual(#{kind => reconciliation_required}, maps:get(waiting_reason, StoredTask)),
+        {ok, #{task := Detail}} = loom_api:task(Task#task.id),
+        ?assertEqual([], maps:get(available_actions, Detail)),
+        ?assertEqual(#{kind => reconciliation_required}, maps:get(waiting_reason, Detail)),
+        [Attention] = maps:get(attention, Status),
+        ?assertEqual(objective_acceptance, maps:get(type, Attention)),
+        ?assertEqual(ProjectId, maps:get(project_id, Attention)),
+        ?assertNot(maps:is_key(task_id, Attention)),
+        ?assertEqual([], maps:get(actions, Attention)),
+        {ok, Overview} = loom_api:overview(),
+        ?assert(lists:member(Attention, maps:get(attention, Overview))),
+        ?assertEqual({ok, Task}, loom_store:get(tasks, Task#task.id))
     end).
 
 api_resolves_escalated_task_test() ->
@@ -138,6 +218,27 @@ merge(_Task, _Options) ->
 notify(Package, Options) ->
     maps:get(test_pid, Options) ! {notification, Package},
     {ok, #{adapter => test}}.
+
+with_acceptance_project(Test) ->
+    with_loom(fun(_) -> loom_repository_context_tests:with_repo(fun(Repo) ->
+        Id = loom_store:next_id("acceptance-api"), TaskId = <<Id/binary, "/root">>,
+        Project = #project{id = Id, requested_by = <<"alice">>, autonomy_level = trusted,
+            objective_document = #objective_document{objective = <<"Verify original behavior">>,
+                acceptance_criteria = [<<"The original behavior works">>]}},
+        Task = #task{id = TaskId, project_id = Id, title = <<"Implementation">>,
+            description = <<"Implement the original behavior">>, acceptance_criteria = [<<"The task passes">>],
+            requested_by = <<"alice">>, autonomy_level = trusted},
+        {ok, Sup} = loom_project_sup_sup:start_project(Project, [Task], #{
+            repo_path => Repo, target_branch => "main", merge_enabled => true, merge_backend => ?MODULE,
+            acceptance_planner => #{adapter => loom_acceptance_tests, max_rounds => 2,
+                adapter_options => #{observer => self(), block => true}}}),
+        C = find_child(Sup, loom_project_coordinator),
+        Test(Id, wait_for_task(C, TaskId))
+    end) end).
+
+acceptance_job() -> receive {assessor_blocked, Job, _Package} -> Job after 1000 -> error(no_assessor) end.
+await_project_status(Id, Expected) -> wait_until(fun() ->
+    {ok, Status} = loom_api:acceptance(Id), maps:get(project_status, Status) =:= Expected end).
 
 with_loom(Test) ->
     application:set_env(loom_store, backend, loom_store_ets),

@@ -16,12 +16,17 @@ format(Notification) ->
     Lines = [
         io_lib:format("Loom ~p: project ~ts for ~ts", [Type, printable(ProjectId), printable(Recipient)]),
         ["Objective: ", printable(maps:get(objective_summary, Content, undefined))],
+        ["Objective acceptance: ", format_acceptance(maps:get(objective_acceptance, Content, #{}))],
         ["Merged: ", format_items(maps:get(merged_branches, Content, []), fun format_merge/1)],
         ["Tasks: ", format_items(maps:get(tasks, Content, []), fun format_task/1)],
         ["Usage: ", format_usage(maps:get(cost_and_time, Content, #{}))],
         ["Escalations: ", format_items(maps:get(escalations, Content, []), fun format_escalation/1)]
     ],
     iolist_to_binary(lists:join("\n", Lines)).
+
+format_acceptance(Acceptance) ->
+    io_lib:format("~p (round ~p) ~ts", [maps:get(status, Acceptance, disabled),
+        maps:get(round, Acceptance, 0), printable(maps:get(reason, Acceptance, <<>>))]).
 
 format_merge(Merge) ->
     io_lib:format("~ts -> ~ts @ ~ts", [

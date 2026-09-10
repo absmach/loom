@@ -2,7 +2,18 @@
 
 -behaviour(loom_planner_adapter).
 
--export([plan/2, clarify/2, replan/2, build_prompt/1, default_args/1, schema/0, decode_output/1]).
+-export([plan/2, clarify/2, replan/2, assess/2, build_prompt/1, default_args/1, schema/0, decode_output/1]).
+
+assess(Package, Options) ->
+    case maps:is_key(args, Options) orelse maps:is_key(extra_args, Options) of
+        true -> {error, invalid_acceptance_configuration};
+        false ->
+            case maps:get(mcp, Options, false) of
+                false -> execute(["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"] ++
+                                 default_args({acceptance, Package}), Options);
+                _ -> plan({acceptance, Package}, Options)
+            end
+    end.
 
 clarify(Package, Options) ->
     case maps:is_key(args, Options) orelse maps:is_key(extra_args, Options) of
@@ -92,6 +103,9 @@ scoped_plan(Objective, Options, Command, Token, Limits) ->
     catch _:_ -> {error, planning_mcp_session_failed}
     after try loom_context:revoke(Token) catch _:_ -> ok end end.
 
+default_args({acceptance, Package}) ->
+    ["--output-format", "json", "--json-schema", loom_acceptance:schema(),
+     "--tools", "", "--no-session-persistence", "-p", loom_acceptance:prompt(Package)];
 default_args({repair, Package}) ->
     ["--output-format", "json", "--json-schema", loom_repair:schema(),
      "--tools", "", "--no-session-persistence", "-p", loom_repair:prompt(Package)];

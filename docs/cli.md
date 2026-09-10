@@ -14,6 +14,8 @@ loom intake-answer <intake-id> <round> <answer>
 loom intake-cancel <intake-id>
 loom projects
 loom status <project-id>
+loom acceptance <project-id>
+loom acceptance-resolve <project-id> <round> <retry|abandon>
 loom approve <task-id>
 loom tui
 loom requests <project-id>
@@ -111,6 +113,22 @@ LOOM_APPROVED_BY=alice _build/default/bin/loom answer request-id "Use the existi
 operator resolution. Resolving all blocking requests can schedule a new worker
 execution under the task's retry policy. See [MCP](mcp.md#answer-questions-and-blockers)
 for the complete lifecycle.
+
+### Resolve objective acceptance
+
+When [objective acceptance](configuration.md#objective-acceptance) is enabled,
+`status` shows its state and round. Inspect the criterion reports, evidence references,
+and assessment history as JSON:
+
+```sh
+_build/default/bin/loom acceptance project-1
+_build/default/bin/loom acceptance-resolve project-1 1 retry
+```
+
+Retry is available after escalation and consumes another configured round. Use
+`abandon` to fail the project, including during an active assessment. Both actions
+require the current round number; stale commands cannot affect a later assessment.
+An operator cannot force acceptance or bypass follow-up merge approval.
 
 ### Serve an MCP connection
 

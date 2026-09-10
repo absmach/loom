@@ -22,6 +22,9 @@ rebar3 release
 | `escriptize` | Client packaging, including `loom_cli` and `loom_tui` |
 | `release` | All Loom applications and required OTP dependencies |
 
+Default `xref` also exits nonzero for unused public/callback exports. Record whether
+undefined calls were found separately from those expected export warnings.
+
 Tests live in `apps/*/test`. Cross-application wiring is covered by
 [`loom_wiring_tests.erl`](../../apps/loom/test/loom_wiring_tests.erl). Git behavior uses
 [`toy_repo`](../../test/fixtures/toy_repo); the live objective is
@@ -67,8 +70,15 @@ PYTEST
 ```
 
 See [repair validation](validation.md#automatic-repair-and-replanning--september-10-2026)
-for the passing suite and its evidence limits. The existing live runners do not
-establish automatic repair judgment or independent objective acceptance.
+for the earlier passing suite and its evidence limits.
+
+Independent objective acceptance uses `loom_acceptance_tests` and
+`loom_acceptance_protocol_tests`, with API/CLI/TUI coverage in their owning
+applications. Cases cover criterion and citation validation, integration gates,
+separate follow-up approvals, deadlines, shared capacity and budgets, cancellation,
+stale revisions, bounded retry, and preserving evidence without replay on a
+same-node supervisor restart. `loom_finding_applicability_tests` exercises commit,
+ancestry, and tree compatibility, including unmerged branches and missing objects.
 
 After packaging, check `_build/default/bin/loom --help`. With the release running,
 check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected
@@ -126,6 +136,38 @@ Evidence is retained under a unique `/tmp/loom-live-*` directory, including conf
 logs, agent selection, API snapshots, and Git state. Cleanup terminates test process
 groups and, on Linux, remaining processes whose working directory is inside the
 unique fixture workspace. This cleanup does not prove general Loom runtime recovery.
+
+## Phase 3 feedback acceptance
+
+[`run_phase3_acceptance.py`](../../scripts/run_phase3_acceptance.py) exercises real
+Claude repair, coding, review, and independent objective assessment in two separate
+disposable repositories:
+
+```sh
+rebar3 escriptize
+rebar3 release
+python3 scripts/run_phase3_acceptance.py --approve-fixture --timeout 600
+```
+
+Initial graphs are deterministic fixture inputs. The repair scenario injects one
+bad counter commit, requires a real validation failure, then requires Claude's
+repository-grounded repair and resumed coding to reach approved integration and
+objective acceptance. The unmet scenario deliberately omits a required changelog
+from its first task. Assessment must add follow-up work or explicitly escalate the
+unmet objective; declaring success at that point fails the fixture.
+
+`--scenario repair` or `--scenario unmet` runs one case. `--timeout` covers the whole
+invocation; default is 600 seconds. `--approve-fixture` permits only verified fixture
+candidates: exact allowed file contents and modes, clean committed work, recorded
+validation/review, and an unchanged target before approval. Every follow-up requires
+its own approval. The runner checks successful MCP reads, assessment decisions,
+completion ordering, and notifications. No models are downloaded or run locally.
+
+Evidence under `/tmp/loom-phase3-*` includes objective and assessment packages,
+raw model logs/results, API snapshots, per-approval records, Git repositories, and
+`result.json`. A full pass requires both scenario results. This controlled fixture
+does not establish live initial decomposition, intake/worker clarification, or
+durable recovery. See the dated [validation history](validation.md) for actual runs.
 
 ## MCP acceptance
 

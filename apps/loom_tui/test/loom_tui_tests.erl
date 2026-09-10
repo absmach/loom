@@ -4,6 +4,18 @@
 
 -export([overview/0, status/1, task/1, approve/2, cancel/3, resolve/3]).
 
+acceptance_attention_opens_project_and_confirms_current_round_test() ->
+    State = loom_tui:new(?MODULE, #{attention => [#{project_id => <<"p">>, type => objective_acceptance}]}),
+    {effect, refresh, Opened} = loom_tui:update(State, $\n),
+    ?assertMatch(#{view := {project, <<"p">>}}, Opened),
+    ProjectState = Opened#{data => #{project => #{id => <<"p">>, available_actions => [retry, abandon],
+        acceptance => #{status => escalated, round => 2, reason => <<"Evidence missing">>}}}},
+    {continue, Confirming} = loom_tui:update(ProjectState, $t),
+    ?assertMatch(#{confirm := {acceptance_action, retry, <<"p">>, 2}}, Confirming),
+    Output = loom_tui:render(Confirming, 100, 30),
+    ?assertNotEqual(nomatch, binary:match(Output, <<"Evidence missing">>)),
+    {effect, {acceptance_action, retry, <<"p">>, 2}, _} = loom_tui:update(Confirming, $y).
+
 overview_snapshot_renders_operator_sections_test() ->
     {ok, Output} = loom_tui:snapshot(?MODULE),
     ?assert(binary:match(Output, <<"Loom TUI">>) =/= nomatch),

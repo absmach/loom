@@ -5,7 +5,7 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([start_link/0, issue/3, issue_planning/3, finish_planning/1,
          revoke/1, call/3, requests/1, resolve/3, pending/1,
-         claim_question/4, finish_question/3]).
+         claim_question/4, finish_question/3, shared/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -20,6 +20,11 @@ claim_question(Id, ProjectId, MaxQuestions, Timeout) ->
 finish_question(Id, Version, Result) ->
     gen_server:call(?MODULE, {finish_question, Id, Version, Result}).
 requests(ProjectId) -> [item_map(I) || I <- items(ProjectId), I#context_item.kind =/= finding].
+%% Internal planner callers supply their already captured repository snapshot.
+shared(ProjectId, Snapshot, Limit) when is_map(Snapshot), is_integer(Limit), Limit > 0, Limit =< 20 ->
+    Available = lists:reverse(items(ProjectId)),
+    Page = [item_map(I) || I <- lists:sublist(Available, Limit)],
+    #{items => loom_finding_applicability:annotate(Page, Snapshot), truncated => length(Available) > Limit}.
 pending(TaskId) ->
     [I#context_item.id || I <- loom_store:list(context_items),
         I#context_item.task_id =:= TaskId, I#context_item.blocking, I#context_item.status =:= pending].
@@ -210,7 +215,7 @@ dispatch(_, _, _, _) -> {error, invalid_arguments}.
 
 tools() ->
     Key = text(128), Revision = (text(64))#{pattern => <<"^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$">>},
-    [spec(<<"loom_read_context">>, <<"Read assigned task, predecessor summaries, shared findings and question resolutions. Use next_cursor as after_id to page.">>,
+    [spec(<<"loom_read_context">>, <<"Read assigned task, predecessor summaries, shared findings and question resolutions. Finding applicability checks the committed baseline only; stale or unknown claims need fresh inspection. Use next_cursor as after_id to page.">>,
           #{<<"after_id">> => #{type => <<"integer">>, minimum => 0},
             <<"limit">> => #{type => <<"integer">>, minimum => 1, maximum => 20}}, []),
      spec(<<"loom_publish_finding">>, <<"Record a discovery with its source Git revision. Reuse the same idempotency key only for an identical retry.">>,
@@ -252,15 +257,20 @@ operation(<<"loom_read_context">>, Args, E, T) ->
     Predecessors = [#{id => P#task.id, status => P#task.status, baseline_revision => nullable(P#task.base_commit)}
         || Id <- lists:sublist(T#task.dependencies, 20), {ok, P} <- [loom_store:get(tasks, Id)],
            P#task.project_id =:= T#task.project_id],
+    Baseline = fallback(E#execution.base_commit, T#task.base_commit),
+    Snapshot = #{repo_path => fallback(E#execution.worktree, T#task.worktree), baseline_revision => Baseline},
+    Context = loom_finding_applicability:annotate([item_map(I) || I <- Page], Snapshot),
     ok = loom_store:append_event(#event{id = loom_store:next_event_id(), project_id = T#task.project_id,
         task_id = T#task.id, type = context_read, at = erlang:system_time(second),
         payload = #{execution_id => E#execution.id, item_ids => [I#context_item.id || I <- Page],
-                    baseline_revision => nullable(T#task.base_commit)}}),
+                    baseline_revision => nullable(Baseline),
+                    finding_applicability => [maps:with([id, applicability], I) || I <- Context,
+                                               maps:is_key(applicability, I)]}}),
     {ok, #{task_id => T#task.id, project_id => T#task.project_id,
-           baseline_revision => nullable(T#task.base_commit), branch => nullable(T#task.branch),
+           baseline_revision => nullable(Baseline), branch => nullable(T#task.branch),
            title => bounded(T#task.title, 1024), description => bounded(T#task.description, 8192),
            predecessors => Predecessors, predecessors_truncated => length(T#task.dependencies) > 20,
-           items => [item_map(I) || I <- Page], next_cursor => Next, truncated => More}};
+           items => Context, next_cursor => Next, truncated => More}};
 operation(<<"loom_ask_question">>, #{<<"recipient">> := <<"planner">>, <<"blocking">> := false}, _, _) ->
     {error, planner_question_must_block};
 operation(Name, Args, E, T) ->
@@ -387,6 +397,8 @@ event(I, Type) -> loom_store:append_event(#event{id = I#context_item.event_id,
 nullable(undefined) -> null;
 nullable(V) when is_list(V) -> unicode:characters_to_binary(V);
 nullable(V) -> V.
+fallback(undefined, V) -> V;
+fallback(V, _) -> V.
 bounded(undefined, _) -> <<>>;
 bounded(V, N) ->
     B = unicode:characters_to_binary(V),

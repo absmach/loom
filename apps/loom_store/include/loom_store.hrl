@@ -2,7 +2,7 @@
 -define(LOOM_STORE_HRL, true).
 
 %% Project.autonomy_level: supervised | trusted   (PRD §6)
-%% Project.status: active | completed | failed
+%% Project.status: active | evaluating | escalated_for_human_review | completed | failed
 -record(project, {
     id,
     objective_document,
@@ -10,7 +10,8 @@
     autonomy_level = supervised,
     status = active,
     created_at,
-    planning_context = #{}
+    planning_context = #{},
+    acceptance = #{status => disabled, round => 0, history => []}
 }).
 
 -record(objective_document, {

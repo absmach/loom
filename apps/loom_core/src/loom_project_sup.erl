@@ -15,7 +15,11 @@ start_link(Project, Tasks, Options) ->
 
 init({Project, Tasks, Options}) ->
     case loom_repair:valid_config(maps:get(repair_planner, Options, false)) of
-        true -> children(Project, Tasks, Options);
+        true ->
+            Acceptance = maps:get(acceptance_planner, Options, false),
+            Valid = loom_acceptance:valid_config(Acceptance) andalso
+                (Acceptance =:= false orelse (maps:get(merge_enabled, Options, false) =:= true andalso maps:is_key(repo_path, Options))),
+            case Valid of true -> children(Project, Tasks, Options); false -> {stop, invalid_acceptance_configuration} end;
         false -> {stop, invalid_repair_planner_configuration}
     end.
 
@@ -48,6 +52,7 @@ children(Project, Tasks, Options) ->
     CoordinatorSpec = #{
         id => loom_project_coordinator,
         start => {loom_project_coordinator, start_link, [self(), Project, Tasks, #{
+            acceptance_planner => maps:get(acceptance_planner, Options, false),
             repair_planner => maps:get(repair_planner, Options, false),
             auto_complete => not maps:get(merge_enabled, Options, false),
             dependency_gate => case maps:get(merge_enabled, Options, false) of
@@ -96,5 +101,11 @@ children(Project, Tasks, Options) ->
         restart => permanent, shutdown => 5000, type => worker,
         modules => [loom_repair_coordinator]
     },
-    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec, RepairSpec],
+    AcceptanceSpec = #{
+        id => loom_acceptance_coordinator,
+        start => {loom_acceptance_coordinator, start_link, [self(), Project, Options]},
+        restart => permanent, shutdown => 5000, type => worker,
+        modules => [loom_acceptance_coordinator]
+    },
+    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec, RepairSpec, AcceptanceSpec],
     {ok, {SupFlags, Children}}.

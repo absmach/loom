@@ -43,7 +43,12 @@ handle_info(_, State) -> {noreply, State}.
 terminate(_, State) -> stop_job(State).
 
 start_next(State = #{config := false}) -> State;
-start_next(State = #{project := Project, config := Config, rounds := Rounds}) ->
+start_next(State = #{project := Project}) ->
+    case active_project(Project#project.id) of
+        true -> start_waiting(State);
+        false -> State
+    end.
+start_waiting(State = #{project := Project, config := Config, rounds := Rounds}) ->
     Tasks = lists:sort(loom_store:list_by(tasks, fun(T) ->
         T#task.project_id =:= Project#project.id andalso T#task.status =:= waiting_for_repair
     end)),
@@ -91,9 +96,12 @@ launch(State = #{busy := #{task_id := Id, version := Version} = Job}) ->
 
 waiting(Id, Version) ->
     case loom_store:get(tasks, Id) of
-        {ok, T = #task{status = waiting_for_repair}} -> length(T#task.repair_history) =:= Version;
+        {ok, T = #task{status = waiting_for_repair}} ->
+            active_project(T#task.project_id) andalso length(T#task.repair_history) =:= Version;
         _ -> false
     end.
+active_project(Id) ->
+    case loom_store:get(projects, Id) of {ok, #project{status = active}} -> true; _ -> false end.
 
 finish(Result, State = #{busy := #{task_id := Id, version := Version}, coordinator := C}) ->
     stop_job(State),
@@ -153,9 +161,7 @@ replan(Task, Project, Config, Options) ->
             Worktree -> Options#{repo_path => Worktree, base_ref => "HEAD"}
         end,
         {ok, Snapshot} = loom_repository_context:open(RepoOptions),
-        Items = loom_store:list_by(context_items, fun(I) -> I#context_item.project_id =:= Project#project.id end),
-        Context = [#{task_id => I#context_item.task_id, kind => I#context_item.kind, data => I#context_item.data,
-                     status => I#context_item.status, answer => I#context_item.answer} || I <- lists:sublist(lists:reverse(lists:keysort(#context_item.event_id, Items)), 20)],
+        Context = loom_context:shared(Project#project.id, Snapshot, 20),
         Tasks = loom_store:list_by(tasks, fun(T) -> T#task.project_id =:= Project#project.id end),
         Package = loom_repair:bounded(#{
             objective => loom_objective:to_map(Project#project.objective_document),
@@ -168,7 +174,7 @@ replan(Task, Project, Config, Options) ->
             history_counts => #{execution => length(Task#task.execution_history),
                 validation => length(Task#task.validation_history), review => length(Task#task.review_history),
                 repair => length(Task#task.repair_history), retained_per_history => 3},
-            shared_context => #{items => Context, truncated => length(Items) > 20}, graph => [loom_repair:task_map(T) || T <- Tasks],
+            shared_context => Context, graph => [loom_repair:task_map(T) || T <- Tasks],
             repository_context => loom_repository_context:overview(Snapshot)}),
         true = byte_size(iolist_to_binary(json:encode(Package))) =< 262144,
         Adapter = maps:get(adapter, Config, loom_planner_adapter_claude),

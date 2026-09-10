@@ -19,6 +19,8 @@
     subscribe/2,
     complete_project/1,
     apply_repair/4,
+    acceptance_result/3,
+    resolve_acceptance/4,
     mark_task_integrated/2
 ]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
@@ -27,6 +29,8 @@
     project :: #project{},
     task_sup,
     repair_config = false,
+    acceptance_config = false,
+    acceptance_added = 0,
     added_tasks = 0,
     task_pids :: #{term() => pid()},
     task_status :: #{term() => atom()},
@@ -59,21 +63,33 @@ complete_project(Pid) ->
 apply_repair(Pid, TaskId, Version, Plan) ->
     gen_server:call(Pid, {apply_repair, TaskId, Version, Plan}, 30000).
 
+acceptance_result(Pid, Round, Result) -> gen_server:call(Pid, {acceptance_result, Round, Result}, 30000).
+resolve_acceptance(Pid, Round, Action, Actor) -> gen_server:call(Pid, {resolve_acceptance, Round, Action, Actor}).
+
 mark_task_integrated(Pid, TaskId) ->
     gen_server:call(Pid, {task_integrated, TaskId}).
 
-init({ProjectSupPid, Project, Tasks, Options}) ->
+init({ProjectSupPid, Project0, Tasks, Options}) ->
+    Config = maps:get(acceptance_planner, Options, false),
+    {Project, BootstrapTasks, Event} = initialize_project(Project0, Tasks, Config),
     ok = loom_store:put(projects, Project),
-    log_event(Project#project.id, undefined, project_created, #{}),
+    case Event of
+        none -> ok;
+        project_created -> log_event(Project#project.id, undefined, project_created, #{});
+        objective_acceptance_interrupted ->
+            log_event(Project#project.id, undefined, Event, maps:without([history], Project#project.acceptance)),
+            ok = loom_notification_service:publish(Event, Project#project.id, undefined)
+    end,
     %% Deferred: looking up the sibling TaskSupervisor via
     %% supervisor:which_children/1 must NOT happen synchronously in init/1.
     %% This child is being started BY ProjectSupPid's own init_children
     %% sequence, which is itself blocked waiting for our start_link to ack —
     %% calling back into it here would deadlock. Ack first (return from
     %% init/1), then bootstrap once we're in the normal message loop.
-    self() ! {bootstrap, ProjectSupPid, Tasks},
+    self() ! {bootstrap, ProjectSupPid, BootstrapTasks},
     State = #state{
         project = Project,
+        acceptance_config = maps:get(acceptance_planner, Options, false),
         repair_config = maps:get(repair_planner, Options, false),
         task_pids = #{},
         task_status = #{},
@@ -82,6 +98,28 @@ init({ProjectSupPid, Project, Tasks, Options}) ->
         dependency_gate = maps:get(dependency_gate, Options, completed)
     },
     {ok, State}.
+
+initialize_project(Project, Tasks, false) -> {Project, Tasks, project_created};
+initialize_project(Project, Tasks, Config) ->
+    %% A one_for_all restart receives the original child specification. Replaying
+    %% it would erase assessment rounds, abandonment, and follow-up task history.
+    %% Until durable reconciliation exists, keep stored evidence and stop work.
+    case loom_store:get(projects, Project#project.id) of
+        {ok, Stored = #project{status = Status}} when Status =:= completed; Status =:= failed ->
+            {Stored, [], none};
+        {ok, Stored} ->
+            Acceptance = Stored#project.acceptance,
+            Reason = acceptance_restart_requires_reconciliation,
+            Entry = #{status => interrupted, reason => Reason, round => maps:get(round, Acceptance, 0),
+                      at => erlang:system_time(second)},
+            Interrupted = Acceptance#{status => interrupted, reason => Reason,
+                history => maps:get(history, Acceptance, []) ++ [Entry]},
+            {Stored#project{status = failed, acceptance = Interrupted}, [], objective_acceptance_interrupted};
+        {error, not_found} ->
+            {Project#project{acceptance = (Project#project.acceptance)#{status => pending,
+                max_rounds => maps:get(max_rounds, Config, 3),
+                max_added_tasks => maps:get(max_added_tasks, Config, 20)}}, Tasks, project_created}
+    end.
 
 handle_call(get_status, _From, State = #state{project = Project, task_status = Statuses, task_pids = Pids}) ->
     {reply, #{project => Project, task_status => Statuses, task_pids => Pids, task_deps => State#state.task_deps}, State};
@@ -92,9 +130,15 @@ handle_call(complete_project, _From, State) ->
     %% Merge completion must use the current graph, including newly added work.
     Complete = dependencies_satisfied(maps:keys(State#state.task_pids), State),
     Next = case Complete andalso map_size(State#state.task_pids) > 0 of
-        true -> mark_project_completed(State); false -> State
+        true -> finish_graph(State); false -> State
     end,
     {reply, ok, Next};
+handle_call({acceptance_result, Round, Result}, _From, State) ->
+    {Reply, Next} = finish_acceptance(Round, Result, State),
+    {reply, Reply, Next};
+handle_call({resolve_acceptance, Round, Action, Actor}, _From, State) ->
+    {Reply, Next} = resolve_acceptance_action(Round, Action, Actor, State),
+    {reply, Reply, Next};
 handle_call({apply_repair, TaskId, Version, Plan}, _From, State) ->
     {Reply, Next} = apply_plan(TaskId, Version, Plan, State),
     {reply, Reply, Next};
@@ -149,6 +193,7 @@ find_sibling(SupPid, ChildId) ->
 %% synchronously from this handler is unnecessary (deps are coordinator-owned) and, if
 %% it raced a task's own outbound message during enter-processing, was
 %% observed to wedge the coordinator's single process indefinitely.
+evaluate_readiness(State = #state{project = #project{status = Status}}) when Status =/= active -> State;
 evaluate_readiness(State = #state{task_pids = Pids, task_status = Statuses, task_deps = Deps}) ->
     maps:foreach(
         fun(TaskId, Pid) ->
@@ -180,7 +225,7 @@ maybe_complete_project(State = #state{project = Project, task_pids = Pids, task_
             lists:all(fun(TaskId) -> maps:get(TaskId, Statuses, undefined) =:= completed end, maps:keys(Pids)),
     case AllCompleted andalso Project#project.status =/= completed of
         true ->
-            mark_project_completed(State);
+            finish_graph(State);
         false ->
             State
     end.
@@ -192,6 +237,8 @@ mark_project_completed(State = #state{project = Project}) ->
     ok = loom_store:put(projects, Project1),
     log_event(Project1#project.id, undefined, project_completed, #{}),
     ok = loom_notification_service:publish(project_completed, Project1#project.id, undefined),
+    lists:foreach(fun(Sub) -> Sub ! {project_status, completed, maps:get(round, Project1#project.acceptance, 0)} end,
+                  State#state.subscribers),
     State#state{project = Project1}.
 
 log_event(ProjectId, TaskId, Type, Payload) ->
@@ -248,4 +295,114 @@ install_plan(Pid, Version, Plan, Added, Changed, State) ->
             lists:foreach(fun(Sub) -> Sub ! {task_graph_changed, Deps} end, State#state.subscribers),
             {ok, Next};
         Error -> {Error, State}
+    end.
+
+%% Completion funnels through this gate even when requested by a stale merge snapshot.
+finish_graph(State = #state{acceptance_config = false}) -> mark_project_completed(State);
+finish_graph(State = #state{project = #project{status = active}}) -> begin_acceptance(State);
+finish_graph(State) -> State.
+
+begin_acceptance(State = #state{project = Project, acceptance_config = Config}) ->
+    Acceptance = Project#project.acceptance,
+    Round = maps:get(round, Acceptance, 0),
+    case Round < maps:get(max_rounds, Config, 3) of
+        true -> save_acceptance(evaluating, (maps:remove(reason, Acceptance))#{status => evaluating, round => Round + 1},
+                                objective_acceptance_started, State);
+        false -> acceptance_escalated(acceptance_round_limit, #{}, State)
+    end.
+
+save_acceptance(Status, Acceptance, Event, State = #state{project = Project}) ->
+    P = Project#project{status = Status, acceptance = Acceptance},
+    ok = loom_store:put(projects, P),
+    log_event(P#project.id, undefined, Event, maps:without([history], Acceptance)),
+    lists:foreach(fun(Sub) -> Sub ! {project_status, Status, maps:get(round, Acceptance)} end, State#state.subscribers),
+    State#state{project = P}.
+
+acceptance_escalated(Reason, Details, State = #state{project = Project}) ->
+    A = Project#project.acceptance,
+    Entry = Details#{status => escalated, reason => loom_repair:bounded(Reason),
+                     round => maps:get(round, A), at => erlang:system_time(second)},
+    Next = save_acceptance(escalated_for_human_review,
+        A#{status => escalated, reason => maps:get(reason, Entry), history => maps:get(history, A) ++ [Entry]},
+        objective_acceptance_escalated, State),
+    ok = loom_notification_service:publish(objective_acceptance_escalated, Project#project.id, undefined),
+    Next.
+
+finish_acceptance(Round, Result, State = #state{project = Project}) ->
+    A = Project#project.acceptance,
+    case Project#project.status =:= evaluating andalso maps:get(round, A) =:= Round of
+        false -> {{error, stale_acceptance_round}, State};
+        true ->
+            case Result of
+                {error, Reason} -> {ok, acceptance_escalated(Reason, #{}, State)};
+                {assessment, Raw, Snapshot, EvidenceIds} ->
+                    Criteria = (Project#project.objective_document)#objective_document.acceptance_criteria,
+                    Current = loom_repository_context:current(Snapshot),
+                    case {Current, loom_acceptance:normalize(Raw, length(Criteria), EvidenceIds)} of
+                        {ok, {ok, Decision}} -> apply_acceptance(Decision, Snapshot, State);
+                        {{error, Reason}, _} -> {ok, acceptance_escalated(Reason, #{}, State)};
+                        {_, {error, Reason}} -> {ok, acceptance_escalated(Reason, #{}, State)}
+                    end;
+                _ -> {ok, acceptance_escalated(invalid_acceptance_result, #{}, State)}
+            end
+    end.
+
+apply_acceptance(Decision, Snapshot, State = #state{project = Project, acceptance_config = Config}) ->
+    A = Project#project.acceptance,
+    Revision = maps:get(baseline_revision, Snapshot),
+    Entry = (maps:remove(tasks, Decision))#{round => maps:get(round, A),
+        baseline_revision => Revision, at => erlang:system_time(second)},
+    case maps:get(decision, Decision) of
+        <<"operator">> -> {ok, acceptance_escalated(maps:get(reason, Decision), Entry, State)};
+        <<"accepted">> ->
+            Next = save_acceptance(evaluating,
+                A#{status => accepted, reason => maps:get(reason, Decision), history => maps:get(history, A) ++ [Entry]},
+                objective_accepted, State),
+            {ok, mark_project_completed(Next)};
+        <<"followup">> ->
+            Planned = maps:get(tasks, Decision),
+            case {maps:get(round, A) < maps:get(max_rounds, Config, 3),
+                  State#state.acceptance_added + length(Planned) =< maps:get(max_added_tasks, Config, 20)} of
+                {false, _} -> {ok, acceptance_escalated(acceptance_round_limit, Entry, State)};
+                {_, false} -> {ok, acceptance_escalated(acceptance_task_limit, Entry, State)};
+                {true, true} ->
+                    Existing = [loom_task:get_task(P) || P <- maps:values(State#state.task_pids)],
+                    case loom_acceptance:followups(Project, Existing, Planned, Revision) of
+                        {ok, Added} ->
+                            Pids = lists:foldl(fun(T, Acc) ->
+                                {ok, Pid} = loom_task_sup:start_task(State#state.task_sup, T, self()),
+                                maps:put(T#task.id, Pid, Acc)
+                            end, State#state.task_pids, Added),
+                            Deps = lists:foldl(fun(T, Acc) -> maps:put(T#task.id, T#task.dependencies, Acc) end,
+                                              State#state.task_deps, Added),
+                            Applied = Entry#{added_tasks => [T#task.id || T <- Added]},
+                            Next = save_acceptance(active,
+                                A#{status => followup, reason => maps:get(reason, Decision), history => maps:get(history, A) ++ [Applied]},
+                                objective_followups_created, State#state{task_pids = Pids, task_deps = Deps,
+                                    acceptance_added = State#state.acceptance_added + length(Added)}),
+                            lists:foreach(fun(Sub) -> Sub ! {task_graph_changed, Deps} end, State#state.subscribers),
+                            {ok, Next};
+                        {error, Reason} -> {ok, acceptance_escalated(Reason, Entry, State)}
+                    end
+            end
+    end.
+
+resolve_acceptance_action(Round, Action, Actor, State = #state{project = Project, acceptance_config = Config}) ->
+    A = Project#project.acceptance,
+    ValidRound = maps:get(round, A) =:= Round andalso is_map(Config),
+    case {ValidRound, Project#project.status, Action} of
+        {true, escalated_for_human_review, retry} ->
+            case Round < maps:get(max_rounds, Config, 3) of
+                true ->
+                    log_event(Project#project.id, undefined, objective_acceptance_resolved, #{actor => Actor, action => retry, round => Round}),
+                    {ok, begin_acceptance(State)};
+                false -> {{error, acceptance_round_limit}, State}
+            end;
+        {true, Status, abandon} when Status =:= evaluating; Status =:= escalated_for_human_review ->
+            Entry = #{status => abandoned, round => Round, actor => Actor, at => erlang:system_time(second)},
+            Next = save_acceptance(failed, A#{status => abandoned, history => maps:get(history, A) ++ [Entry]},
+                                   objective_acceptance_abandoned, State),
+            ok = loom_notification_service:publish(objective_acceptance_abandoned, Project#project.id, undefined),
+            {ok, Next};
+        _ -> {{error, stale_acceptance_round}, State}
     end.

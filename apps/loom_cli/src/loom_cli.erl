@@ -36,6 +36,16 @@ run(["approve", TaskId], Backend) ->
     format_approval(Backend:approve(to_binary(TaskId), ApprovedBy), to_binary(TaskId), ApprovedBy);
 run(["projects"], Backend) ->
     format_projects(Backend:projects());
+run(["acceptance", Id], Backend) -> format_json(Backend:acceptance(to_binary(Id)));
+run(["acceptance-resolve", Id, RoundText, ActionText], Backend)
+        when ActionText =:= "retry"; ActionText =:= "abandon" ->
+    case string:to_integer(RoundText) of
+        {Round, []} when Round > 0 ->
+            Actor = to_binary(os:getenv("LOOM_APPROVED_BY", os:getenv("USER", "unknown"))),
+            Action = case ActionText of "retry" -> retry; "abandon" -> abandon end,
+            format_json(Backend:resolve_acceptance(to_binary(Id), Round, Action, Actor));
+        _ -> {error, invalid_acceptance_round}
+    end;
 run(["intakes"], Backend) -> format_json(Backend:intakes());
 run(["intake", Id], Backend) -> format_json(Backend:intake(to_binary(Id)));
 run(["intake-answer", Id, RoundText, Answer], Backend) ->
@@ -70,6 +80,8 @@ usage() ->
     "  loom status <project-id>\n"
     "  loom approve <task-id>\n"
     "  loom projects\n"
+    "  loom acceptance <project-id>\n"
+    "  loom acceptance-resolve <project-id> <round> <retry|abandon>\n"
     "  loom intakes\n"
     "  loom intake <intake-id>\n"
     "  loom intake-answer <intake-id> <round> <answer>\n"
@@ -102,7 +114,13 @@ format_status({ok, Result}) ->
         [] -> ["Tasks: none"];
         _ -> ["Tasks:" | [["  ", format_task(Task)] || Task <- Tasks]]
     end,
-    {ok, iolist_to_binary(lists:join("\n", [Header, RequestedBy | TaskLines]))};
+    Acceptance = get(Project, acceptance, #{status => disabled}),
+    AcceptanceLines = case get(Acceptance, status, disabled) of
+        disabled -> [];
+        AStatus -> [io_lib:format("Objective acceptance: ~ts (round ~p) ~ts", [
+            printable(AStatus), get(Acceptance, round, 0), printable(get(Acceptance, reason, <<>>))])]
+    end,
+    {ok, iolist_to_binary(lists:join("\n", [Header, RequestedBy] ++ AcceptanceLines ++ TaskLines))};
 format_status({error, Reason}) ->
     {error, Reason}.
 

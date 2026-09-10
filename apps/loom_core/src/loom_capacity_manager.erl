@@ -69,7 +69,8 @@ handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, Sta
                 task_id => TaskId,
                 requester => Requester,
                 priority => Priority,
-                owner => Owner
+                owner => Owner,
+                monitor => monitor(process, Owner)
             },
             case map_size(State#state.active) < State#state.max_workers of
                 true ->
@@ -117,17 +118,24 @@ handle_call(_Message, _From, State) ->
 handle_cast(_Message, State) ->
     {noreply, State}.
 
-handle_info({'DOWN', Monitor, process, _Owner, _Reason}, State) ->
-    Refs = [Ref || {Ref, #{monitor := RequestMonitor}} <- maps:to_list(State#state.active), RequestMonitor =:= Monitor],
-    State1 = lists:foldl(fun release_without_reply/2, State, Refs),
-    {noreply, State1};
+handle_info({'DOWN', Monitor, process, Owner, _Reason}, State) ->
+    Requests = maps:values(State#state.active) ++ lists:append(maps:values(State#state.queues)),
+    Owned = [R || R <- Requests, maps:get(owner, R) =:= Owner],
+    case lists:any(fun(R) -> maps:get(monitor, R) =:= Monitor end, Owned) of
+        false -> {noreply, State};
+        true ->
+            Refs = [maps:get(ref, R) || R <- Owned],
+            %% Remove every queued lease for the dead owner before releasing
+            %% active slots, so dispatch cannot grant its other queued work.
+            Cleaned = lists:foldl(fun(Ref, S) -> {_, Next} = cancel_queued(Ref, S), Next end, State, Refs),
+            {noreply, lists:foldl(fun release_without_reply/2, Cleaned, Refs)}
+    end;
 handle_info(_Message, State) ->
     {noreply, State}.
 
-grant(Request = #{ref := Ref, owner := Owner}, State) ->
-    Request1 = Request#{monitor => monitor(process, Owner)},
+grant(Request = #{ref := Ref}, State) ->
     log_event(Request, capacity_granted),
-    State#state{active = maps:put(Ref, Request1, State#state.active)}.
+    State#state{active = maps:put(Ref, Request, State#state.active)}.
 
 enqueue(Request = #{project_id := ProjectId}, State) ->
     Existing = maps:get(ProjectId, State#state.queues, []),
@@ -163,6 +171,7 @@ dispatch(State = #state{rotation = [ProjectId | Rest], queues = Queues}) ->
             maps:get(owner, Request) ! {capacity_granted, maps:get(ref, Request), maps:get(task_id, Request)},
             grant(Request, Next);
         false ->
+            demonitor_request(Request),
             maps:get(owner, Request) ! {capacity_denied, maps:get(ref, Request), maps:get(task_id, Request), budget_exhausted},
             dispatch(Next)
     end.
@@ -177,7 +186,7 @@ dispatch_all(State) ->
 release_without_reply(Ref, State) ->
     case maps:take(Ref, State#state.active) of
         error -> State;
-        {_Request, Active1} -> dispatch(State#state{active = Active1})
+        {Request, Active1} -> demonitor_request(Request), dispatch(State#state{active = Active1})
     end.
 
 demonitor_request(#{monitor := Monitor}) ->
@@ -189,6 +198,7 @@ demonitor_request(_) ->
 cancel_queued(Ref, State) ->
     {Found, Queues1} = maps:fold(
         fun(ProjectId, Queue, {Found0, Acc}) ->
+            lists:foreach(fun demonitor_request/1, [R || R <- Queue, maps:get(ref, R) =:= Ref]),
             Filtered = [Request || Request <- Queue, maps:get(ref, Request) =/= Ref],
             Removed = length(Filtered) =/= length(Queue),
             Acc1 = case Filtered of [] -> Acc; _ -> maps:put(ProjectId, Filtered, Acc) end,

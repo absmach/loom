@@ -101,6 +101,30 @@ and `next_cursor`; the next request passes the cursor as `after_id`. Resolution
 assigns a new event ID so incremental reads observe answers. This is an event-ordered
 current view, not a historical snapshot query.
 
+Consumed findings include an `applicability` object with `status`, `reason`,
+`source_revision`, `target_revision`, and `scope: committed_repository_tree`.
+Worker reads target the captured execution baseline (falling back to the task
+baseline); repair and objective acceptance use their captured repository snapshot.
+Loom resolves both complete commit IDs in that repository before checking their
+relationship. The conservative statuses are:
+
+| Status | Evidence |
+|--------|----------|
+| `verified` | The commits are identical (`same_revision`), or the source is an ancestor and both complete repository trees are identical (`unchanged_tree`) |
+| `stale` | The source is not an ancestor in available history (`source_not_ancestor`), or an ancestral source has a different tree (`repository_changed`) |
+| `unknown` | A repository, revision or commit object is unavailable, or verification hits its deadline/output budget |
+
+An unmerged sibling finding cannot become verified just because its revision was
+tagged or its files resemble the target. Ancestry alone does not establish
+applicability after a tree change. Findings have no declared path scope, so any
+tree change conservatively requires fresh inspection. Verification covers committed
+repository state at the reported target, not uncommitted edits or the semantic
+truth of an agent's prose. Missing source or target IDs are represented as `null`.
+Publication preserves the agent's original claim; applicability is recomputed for
+each consumer and worker read events retain the returned verification evidence.
+Checks share a 1.5-second batch budget with 250 ms per Git command and 512 bytes of
+command output; findings beyond those limits explicitly remain `unknown`.
+
 Identical mutations with the same key and execution return the existing item.
 Different content or operation with that key returns `idempotency_conflict`.
 New executions have separate key namespaces. Resolutions are idempotent only for
@@ -185,7 +209,8 @@ validation, or review failure. Its package includes recent histories, the object
 current graph, and shared findings/resolutions. The repository snapshot targets the
 failed worktree's committed HEAD, rather than the original execution baseline;
 changing that reference during generation invalidates the result. Shared findings
-remain revision-tagged claims; automatic applicability checking is not implemented.
+include the conservative revision-applicability evidence described above; stale or
+unknown claims require fresh inspection against that snapshot.
 
 Claude repair may use the existing read-only planning scope. It receives no worker
 mutation, graph-editing, or approval tool. The structured response goes to the core,

@@ -2,7 +2,10 @@
 
 -behaviour(loom_tui_backend).
 
--export([overview/0, status/1, task/1, approve/2, cancel/3, resolve/3]).
+-export([overview/0, status/1, task/1, approve/2, cancel/3, resolve/3, resolve_acceptance/4]).
+
+resolve_acceptance(ProjectId, Round, Action, Actor) ->
+    loom_cli_rpc:resolve_acceptance(ProjectId, Round, Action, Actor).
 
 overview() ->
     loom_cli_rpc:overview().

@@ -9,7 +9,8 @@ initial decomposition through its configured adapter, supplies committed reposit
 DAG checks to `loom_graph`, and starts the per-project tree. Optional Claude planning MCP sessions inspect
 source and tests at the captured revision. `loom_repair_coordinator` handles opt-in
 failure-driven repair, while `loom_project_coordinator` owns follow-up graph updates.
-Independent objective acceptance remains unfinished. The
+`loom_acceptance_coordinator` assesses the integrated objective after the graph finishes;
+the project coordinator applies its decision and preserves the completion gate. The
 [implementation checklist](design/implementation-plan.md) tracks current work.
 
 ## Request and execution flow
@@ -69,7 +70,8 @@ loom_sup (one_for_one)
 │       ├── loom_review_coordinator
 │       ├── loom_merge_coordinator
 │       ├── loom_question_coordinator
-│       └── loom_repair_coordinator
+│       ├── loom_repair_coordinator
+│       └── loom_acceptance_coordinator
 └── loom_planner
 ```
 
@@ -77,6 +79,11 @@ Global services use `one_for_one`: one failing service can restart independently
 `one_for_all` because its coordinators maintain related in-memory views and must rebuild together.
 Worker children are temporary; the scheduler monitors them, records unexpected exits, releases capacity,
 and transitions the associated task.
+Acceptance-enabled projects preserve stored history after a same-node restart and
+stop unfinished work as interrupted, without replaying task startup. Completed and
+failed projects retain their terminal status. This guard prevents automatic budget
+reset or abandoned work from restarting; it does not reconcile external processes
+or restore a workflow after node shutdown.
 
 ## Public API and transport
 
@@ -165,7 +172,28 @@ events retain instructions, evidence, added IDs, and dependency changes.
 
 These guarantees apply within the running project. Supervisor restarts still rebuild
 from the original startup arguments; durable recovery and reconciliation of revised
-graphs are not implemented. Independent objective acceptance is also still pending.
+graphs are not implemented.
+
+## Objective acceptance ownership
+
+When configured, every project completion path enters `evaluating` only after the
+current graph integrates. `loom_acceptance_coordinator` reserves shared capacity,
+captures the target revision, and invokes `assess/2` with the original objective,
+operator answers, recent task evidence, and annotated shared findings. Its deadline
+covers queueing and generation; cancellation and stale rounds discard late results.
+Repository changes invalidate the result, and reported cost enters shared accounting.
+
+`loom_acceptance` checks a closed response shape, exact criterion coverage, evidence
+IDs, and a valid follow-up DAG. These checks cannot decide semantic adequacy of
+evidence. The project coordinator serializes accepted, follow-up, and escalated
+decisions with separate per-project round and added-task limits. It stores criterion
+reports, revision and inspection evidence, reasons, and generated IDs in acceptance
+history. Roots depend on all previous work; descendants start after predecessor
+integration. All added work retains ordinary task gates and project autonomy.
+
+Only accepted assessments publish objective completion. The API exposes status,
+history, and round-specific retry/abandon actions; abandonment also stops an active
+assessment. Recovery across supervisor or node restarts remains Phase 4 work.
 
 ## Presentation boundary
 

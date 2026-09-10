@@ -14,8 +14,30 @@
     mcp_call/3,
     context_requests/1,
     answer/3,
-    intakes/0, intake/1, answer_intake/4, cancel_intake/2
+    intakes/0, intake/1, answer_intake/4, cancel_intake/2,
+    acceptance/1, resolve_acceptance/4
 ]).
+
+acceptance(ProjectId) ->
+    case loom_store:get(projects, ProjectId) of
+        {ok, Project} -> {ok, #{project_id => ProjectId, project_status => Project#project.status,
+            acceptance => Project#project.acceptance, available_actions => acceptance_actions(Project)}};
+        _ -> {error, project_not_found}
+    end.
+
+resolve_acceptance(ProjectId, Round, Action, Actor)
+        when is_integer(Round), Round > 0, (Action =:= retry orelse Action =:= abandon),
+             is_binary(Actor), byte_size(Actor) > 0, byte_size(Actor) =< 256 ->
+    case loom_store:get(projects, ProjectId) of
+        {ok, _} -> with_project_child(ProjectId, loom_project_coordinator, fun(Coordinator) ->
+            case loom_project_coordinator:resolve_acceptance(Coordinator, Round, Action, Actor) of
+                ok -> acceptance(ProjectId);
+                Error -> Error
+            end
+        end);
+        _ -> {error, project_not_found}
+    end;
+resolve_acceptance(_, _, _, _) -> {error, invalid_acceptance_resolution}.
 
 intakes() -> {ok, loom_intake:list()}.
 intake(Id) -> loom_intake:get(Id).
@@ -64,7 +86,7 @@ status(ProjectId) ->
                 merges => [merge_map(Merge) || Merge <- project_merges(ProjectId)],
                 events => recent_events(ProjectId, 50),
                 context_requests => loom_context:requests(ProjectId),
-                attention => attention(Tasks, Runtime),
+                attention => acceptance_attention(Project) ++ attention(Tasks, Runtime),
                 capacity => capacity_map()
             }};
         {error, not_found} ->
@@ -78,7 +100,7 @@ overview() ->
         {Project#project.id, project_runtime(Project#project.id)} || Project <- StoredProjects
     ]),
     AllAttention = lists:append([
-        attention(Tasks, maps:get(Project#project.id, RuntimeByProject))
+        acceptance_attention(Project) ++ attention(Tasks, maps:get(Project#project.id, RuntimeByProject))
      || {Project, Tasks} <- ProjectEntries
     ]),
     Executions = lists:sort(
@@ -224,6 +246,8 @@ project_map(Project, Tasks) ->
         autonomy_level => Project#project.autonomy_level,
         created_at => Project#project.created_at,
         planning_context => Project#project.planning_context,
+        acceptance => Project#project.acceptance,
+        available_actions => acceptance_actions(Project),
         objective => objective_map(Project#project.objective_document),
         task_count => Total,
         completed_count => Completed,
@@ -239,7 +263,11 @@ objective_map(Value) -> #{raw => Value}.
 
 task_map(Task, Tasks, Runtime) ->
     PendingApproval = lists:member(Task#task.id, maps:get(pending_approval, Runtime, [])),
-    Reason = task_reason(Task, Tasks, Runtime, PendingApproval),
+    Interrupted = maps:get(reconciliation_required, Runtime, false),
+    Reason = case Interrupted of
+        true -> #{kind => reconciliation_required};
+        false -> task_reason(Task, Tasks, Runtime, PendingApproval)
+    end,
     #{
         id => Task#task.id,
         project_id => Task#task.project_id,
@@ -264,7 +292,7 @@ task_map(Task, Tasks, Runtime) ->
         pending_context_requests => loom_context:pending(Task#task.id),
         waiting_reason => Reason,
         pending_approval => PendingApproval,
-        available_actions => available_actions(Task, PendingApproval)
+        available_actions => case Interrupted of true -> []; false -> available_actions(Task, PendingApproval) end
     }.
 
 task_reason(#task{status = waiting_dependencies, dependencies = Dependencies}, Tasks, _Runtime, _Pending) ->
@@ -355,6 +383,13 @@ event_map(Event) ->
     }.
 
 project_runtime(ProjectId) ->
+    Runtime = project_runtime_status(ProjectId),
+    case loom_store:get(projects, ProjectId) of
+        {ok, #project{status = failed, acceptance = #{status := interrupted}}} -> Runtime#{reconciliation_required => true};
+        _ -> Runtime
+    end.
+
+project_runtime_status(ProjectId) ->
     case whereis(loom_project_sup_sup) of
         undefined -> runtime_empty();
         _Pid ->
@@ -418,6 +453,26 @@ capacity_map() ->
 capacity_request_map(Request) ->
     maps:with([project_id, task_id, requester, priority], Request).
 
+acceptance_actions(#project{status = evaluating}) -> [abandon];
+acceptance_actions(#project{status = escalated_for_human_review, acceptance = A}) ->
+    case maps:get(round, A, 0) < maps:get(max_rounds, A, 0) of
+        true -> [retry, abandon];
+        false -> [abandon]
+    end;
+acceptance_actions(_) -> [].
+
+acceptance_attention(#project{status = failed, id = Id, acceptance = #{status := interrupted}}) ->
+    [#{severity => critical, type => objective_acceptance, project_id => Id,
+        title => <<"Project interrupted">>, message => <<"Project stopped after a restart; repository and execution reconciliation required">>,
+        actions => []}];
+acceptance_attention(Project = #project{status = escalated_for_human_review, acceptance = A}) ->
+    [#{severity => critical, type => objective_acceptance, project_id => Project#project.id,
+        title => <<"Objective acceptance">>,
+        message => iolist_to_binary(io_lib:format("Objective needs operator review: ~0p", [maps:get(reason, A, unknown)])),
+        actions => acceptance_actions(Project)}];
+acceptance_attention(_) -> [].
+
+attention(_, #{reconciliation_required := true}) -> [];
 attention(Tasks, Runtime) ->
     lists:filtermap(fun(Task) -> attention_item(Task, Runtime) end, Tasks).
 

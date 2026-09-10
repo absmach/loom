@@ -58,7 +58,15 @@ valid_config(Config) when is_map(Config) ->
     is_map(maps:get(adapter_options, Config, #{}));
 valid_config(_) -> false.
 
-start_next(State = #{project := Project, config := Config}) ->
+start_next(State = #{project := Project}) ->
+    %% Stored waiting tasks may outlive their processes after a project restart.
+    %% A project stopped for reconciliation must not launch new clarification.
+    case loom_store:get(projects, Project#project.id) of
+        {ok, #project{status = active}} -> start_active(State);
+        _ -> State
+    end.
+
+start_active(State = #{project := Project, config := Config}) ->
     Requests = case whereis(loom_context) of undefined -> []; _ -> loom_context:requests(Project#project.id) end,
     Candidates = [I || I = #{recipient := planner, status := pending, planner_status := unattempted}
                       <- Requests, waiting(maps:get(task_id, I))],

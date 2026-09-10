@@ -116,8 +116,14 @@ adapter logs locally.
 An identical mutation retried with the same key in the same execution returns the
 existing record. Reusing the key for different content produces a conflict.
 `loom_read_context` returns `next_cursor` for pagination; pass it as `after_id` to
-continue. Source revisions are recorded as the agent's claim and are not checked
-against Git by the communication service.
+continue. A finding's source revision is retained as the agent's claim. When read,
+its `applicability` reports `verified`, `stale`, or `unknown` against the consumer's
+captured committed baseline. Verification requires resolvable commits, source ancestry,
+and an identical repository tree. An unmerged source or changed tree is stale;
+unavailable evidence or exhausted verification time is unknown. The result identifies
+both revisions and a reason. It checks revision compatibility, not whether the claim
+is true or applies to uncommitted edits. Repair and acceptance planners receive the
+same annotations for their own repository snapshots.
 
 ## Answer questions and blockers
 

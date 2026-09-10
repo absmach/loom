@@ -110,6 +110,7 @@ report(Project, At) ->
     Events = loom_store:list_events(ProjectId),
     #{
         objective_summary => objective_summary(Project#project.objective_document),
+        objective_acceptance => Project#project.acceptance,
         merged_branches => [merge_summary(Merge) || Merge <- Merges],
         tasks => [task_summary(Task) || Task <- Tasks],
         cost_and_time => cost_and_time(Project, At),

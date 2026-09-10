@@ -1,13 +1,15 @@
 # Implementation plan
 
-Updated 2026-09-10. Standalone Loom remains the product: a built-in planner and local
+Updated 2026-09-11. Standalone Loom remains the product: a built-in planner and local
 workflow, without a required external control service. Repository-aware planning and
 live OpenCode MCP calls are verified.
 Worker-to-planner clarification is implemented and its deterministic regression tests
 pass; live clarification remains unverified. Requirements are in the [PRD](product-requirements.md).
 Initial objective clarification, operator-driven resumption, bounded automatic repair,
-and follow-up replanning are implemented. The next work is Phase 3's independent
-objective-level acceptance.
+follow-up replanning, independent objective-level acceptance, and conservative
+finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
+tests and both controlled live feedback fixtures passed. The next phase is
+**Phase 4: reliability and recovery**.
 
 ## Current delivery
 
@@ -24,8 +26,9 @@ objective-level acceptance.
 | Repository-grounded planning and planner tool sessions | Implemented; Claude inspection through approved integration passed |
 | Blocking worker questions routed to the planner | Implemented; deterministic regression tests passed, live clarification unverified |
 | Initial objective clarification and resumption | Implemented; deterministic validation recorded in the validation history |
-| Bounded automatic repair and follow-up graph updates | Implemented; deterministic validation, live repair unverified |
-| Independent objective-level acceptance | Remaining |
+| Bounded automatic repair and follow-up graph updates | Implemented; deterministic validation and controlled live repair passed |
+| Independent objective-level acceptance | Implemented; controlled live acceptance and unmet-criterion follow-up passed |
+| Shared finding revision applicability | Implemented; conservative committed-tree checks |
 | General descendant termination and bounded output accumulation | Remaining |
 | Durable state and restart reconciliation | Remaining |
 
@@ -78,23 +81,42 @@ Completed automatic repair and replanning:
 - Invalid or uncertain plans escalate with visible reasons. Arbitrary graph replacement and new
   prerequisites for a failed task require operator intervention.
 
-Remaining work:
+Completed objective acceptance and evidence applicability:
 
-1. Evaluate objective acceptance criteria against repository and validation evidence;
-   add bounded follow-up work or escalate when evidence is missing.
-2. Extend revision-applicability rules for shared findings beyond source tags and
-   planner instructions to verify their relevance.
+- Opt-in assessment runs after all current tasks integrate and evaluates every
+  original criterion against revision-pinned repository and retained task evidence.
+- Exact criterion coverage, known evidence IDs, closed response schemas, combined
+  DAG validation, and repository freshness checks reject incomplete or stale results.
+- Unmet criteria produce bounded follow-ups; uncertainty escalates. Added tasks
+  preserve objective, policies, dependencies, review, and supervised merge approval.
+- Capacity and reported budgets, deadlines, round/task limits, cancellation, and
+  stale-result rejection also apply to assessments.
+- API, CLI, TUI, notifications, and acceptance history expose criterion reports,
+  reasons, revisions, and round-specific retry/abandon actions.
+- Same-node restarts preserve acceptance-enabled project evidence and stop
+  unfinished work for reconciliation without replaying original tasks.
+- Shared findings carry verified/stale/unknown applicability based on resolvable
+  commits, ancestry, and an identical committed tree; semantic truth is not inferred.
 
-Live automatic repair, worker clarification, and initial-intake clarification acceptance remain unverified. Deterministic
-fixtures cover their state transitions; they do not establish live model judgment quality.
+The September 11 controlled live fixtures passed real Claude repair, resumed coding,
+review, approved integration, and objective acceptance. A separate incomplete graph
+left a changelog criterion unmet; the assessor created a follow-up, required its
+separate approval, and accepted the final result in a second round. The initial
+graphs and the injected failure were deterministic fixture inputs.
+See [validation history](../validation.md#phase-3-completion--september-11-2026).
+
+Live worker-to-planner and initial-intake clarification remain unverified. Their
+deterministic tests cover state transitions; they do not establish live model judgment
+quality. Those narrower evidence gaps do not change the demonstrated repair and
+objective-acceptance results.
 
 Acceptance requires both a recoverable failure followed by planned repair and a case
 where completed tasks leave an objective criterion unmet. The latter must produce
 follow-up work or escalation without declaring success or bypassing approval.
-Repeated failures must stop at a visible bound.
+Repeated failures must stop at a visible bound. The live fixtures demonstrate both
+outcome paths; deterministic tests verify the failure and resource bounds.
 
-[MCP design](mcp.md) defines the implemented planning and worker boundaries.
-Revision-applicability rules for shared findings require additional design and tests.
+[MCP design](mcp.md) defines the implemented planning, worker, and finding-applicability boundaries.
 
 ## Phase 4: reliability and recovery
 
