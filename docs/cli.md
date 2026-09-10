@@ -8,6 +8,10 @@ Build the client with `rebar3 escriptize`. The executable is
 
 ```text
 loom submit <objective.md>
+loom intakes
+loom intake <intake-id>
+loom intake-answer <intake-id> <round> <answer>
+loom intake-cancel <intake-id>
 loom projects
 loom status <project-id>
 loom approve <task-id>
@@ -30,6 +34,38 @@ Parses the [objective document](getting-started.md#prepare-an-objective), invoke
 planner, and returns the generated project ID and task count. Invalid objective
 sections are rejected before planning. Submission has no client-side timeout;
 the planner's configured runtime timeout controls its external command.
+
+If the planner needs an operator decision, submission returns JSON with an
+`intake_id`, `status: "awaiting_clarification"`, a `round`, and a question with its
+reason. No project or tasks are created until a valid plan is available.
+
+### Clarify an objective before execution
+
+```sh
+_build/default/bin/loom intakes
+_build/default/bin/loom intake intake-1
+LOOM_APPROVED_BY=alice _build/default/bin/loom intake-answer intake-1 1 "Keep the existing compatibility policy."
+_build/default/bin/loom intake-cancel intake-1
+```
+
+These commands return JSON. Use the current round number from `intake`; the answer
+is recorded with the operator label and resumes planning against fresh committed
+repository context. The response reports another question, `submitted` with a
+project ID, or a terminal `escalated`/`failed` state. Repeating the same answer and
+actor for an already answered round returns the current intake without another
+planner call. Conflicting repeats and stale rounds are rejected.
+
+The original objective, constraints, requester, and autonomy level remain unchanged;
+recorded answers are included as separate context. An answer cannot approve a merge.
+The default limit is three clarification rounds. If the planner still needs a
+decision after that, revise the objective and submit it again. Failed or interrupted
+resumption is never automatically replayed. Inspect the intake and any referenced
+project before resubmitting an interrupted request.
+
+Cancellation applies to paused or escalated intakes. It does not stop an active
+planning command or cancel an already submitted project. Pending intakes survive
+a planner-process restart while the store remains alive; all intake records are
+lost on a node/store restart with the current in-memory backend.
 
 ### List and inspect projects
 

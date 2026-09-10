@@ -21,7 +21,8 @@ to_map(Document = #objective_document{}) ->
         acceptance_criteria => Document#objective_document.acceptance_criteria,
         requested_by => Document#objective_document.requested_by,
         autonomy_level => Document#objective_document.autonomy_level,
-        raw => Document#objective_document.raw
+        raw => Document#objective_document.raw,
+        clarifications => Document#objective_document.clarifications
     }.
 
 parse_lines([], _Current, Sections) ->

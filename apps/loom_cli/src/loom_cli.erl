@@ -36,6 +36,18 @@ run(["approve", TaskId], Backend) ->
     format_approval(Backend:approve(to_binary(TaskId), ApprovedBy), to_binary(TaskId), ApprovedBy);
 run(["projects"], Backend) ->
     format_projects(Backend:projects());
+run(["intakes"], Backend) -> format_json(Backend:intakes());
+run(["intake", Id], Backend) -> format_json(Backend:intake(to_binary(Id)));
+run(["intake-answer", Id, RoundText, Answer], Backend) ->
+    case string:to_integer(RoundText) of
+        {Round, []} when Round > 0 ->
+            Actor = to_binary(os:getenv("LOOM_APPROVED_BY", os:getenv("USER", "unknown"))),
+            format_json(Backend:answer_intake(to_binary(Id), Round, to_binary(Answer), Actor));
+        _ -> {error, invalid_intake_round}
+    end;
+run(["intake-cancel", Id], Backend) ->
+    Actor = to_binary(os:getenv("LOOM_APPROVED_BY", os:getenv("USER", "unknown"))),
+    format_json(Backend:cancel_intake(to_binary(Id), Actor));
 run(["requests", ProjectId], Backend) ->
     format_json(Backend:context_requests(to_binary(ProjectId)));
 run(["answer", Id, Answer], Backend) ->
@@ -58,6 +70,10 @@ usage() ->
     "  loom status <project-id>\n"
     "  loom approve <task-id>\n"
     "  loom projects\n"
+    "  loom intakes\n"
+    "  loom intake <intake-id>\n"
+    "  loom intake-answer <intake-id> <round> <answer>\n"
+    "  loom intake-cancel <intake-id>\n"
     "  loom tui\n"
     "  loom requests <project-id>\n"
     "  loom answer <request-id> <answer>\n"
@@ -66,6 +82,7 @@ usage() ->
 format_json({ok, Value}) -> {ok, iolist_to_binary(json:encode(Value))};
 format_json(Error) -> Error.
 
+format_submit({ok, #{intake_id := _} = Intake}) -> format_json({ok, Intake});
 format_submit({ok, Result}) ->
     ProjectId = get(Result, project_id, unknown),
     TaskCount = get(Result, task_count, unknown),

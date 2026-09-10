@@ -4,7 +4,8 @@
 
 -include_lib("loom_store/include/loom_store.hrl").
 
--export([start_link/1, start_link/2, plan/2, plan_and_start/2, validate_graph/1]).
+-export([start_link/1, start_link/2, plan/2, plan_and_start/2, validate_graph/1,
+         answer_intake/5, cancel_intake/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 start_link(Options) ->
@@ -19,30 +20,31 @@ plan(Pid, Markdown) ->
 plan_and_start(Pid, Markdown) ->
     gen_server:call(Pid, {plan_and_start, Markdown}, infinity).
 
+answer_intake(Pid, Id, Round, Answer, Actor) ->
+    gen_server:call(Pid, {answer_intake, Id, Round, Answer, Actor}, infinity).
+cancel_intake(Pid, Id, Actor) -> gen_server:call(Pid, {cancel_intake, Id, Actor}, infinity).
+
 init(Options) ->
     process_flag(trap_exit, true),
-    {ok, #{options => Options, projects => []}}.
+    Rounds = maps:get(max_clarification_rounds, Options, 3),
+    Intakes = maps:get(max_intakes, Options, 100),
+    case is_integer(Rounds) andalso Rounds > 0 andalso Rounds =< 10 andalso
+         is_integer(Intakes) andalso Intakes > 0 andalso Intakes =< 1000 of
+        true -> {ok, #{options => Options, projects => []}};
+        false -> {stop, invalid_intake_limits}
+    end.
 
 handle_call({plan, Markdown}, _From, State) ->
-    {reply, do_plan(Markdown, maps:get(options, State)), State};
+    submit(preview, Markdown, State);
 handle_call({plan_and_start, Markdown}, _From, State) ->
-    Options = maps:get(options, State),
-    case do_plan(Markdown, Options) of
-        {ok, Plan = #{project := Project, tasks := Tasks}} ->
-            log_planning_events(Project, length(Tasks)),
-            case start_project(Project, Tasks, Options) of
-                {ok, ProjectSup} ->
-                    Projects1 = case maps:get(project_manager, Options, undefined) of
-                        undefined -> [ProjectSup | maps:get(projects, State)];
-                        _ -> maps:get(projects, State)
-                    end,
-                    {reply, {ok, Plan#{project_sup => ProjectSup}}, State#{projects => Projects1}};
-                Error ->
-                    {reply, {error, {project_start_failed, Error}}, State}
-            end;
-        Error ->
-            {reply, Error, State}
+    submit(start, Markdown, State);
+handle_call({answer_intake, Id, Round, Answer, Actor}, _From, State) ->
+    case loom_intake:answer(Id, Round, Answer, Actor) of
+        {resume, I} -> resume_intake(I, State);
+        Reply -> {reply, Reply, State}
     end;
+handle_call({cancel_intake, Id, Actor}, _From, State) ->
+    {reply, loom_intake:cancel(Id, Actor), State};
 handle_call(_Message, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
@@ -56,10 +58,54 @@ handle_info(_Message, State) ->
 
 terminate(_Reason, State) ->
     lists:foreach(
-        fun(ProjectSup) -> _ = catch gen_server:stop(ProjectSup, shutdown, 5000) end,
+        fun(ProjectSup) -> try gen_server:stop(ProjectSup, shutdown, 5000) catch _:_ -> ok end end,
         maps:get(projects, State)
     ),
     ok.
+
+submit(Mode, Markdown, State) ->
+    Options = maps:get(options, State),
+    case safe_plan(Markdown, Options) of
+        {clarification, Objective, Question, Evidence} ->
+            {reply, loom_intake:create(Objective, Mode, Question, Evidence, Options), State};
+        Result ->
+            {Reply, Next} = finish_plan(Mode, Result, Options, State),
+            {reply, Reply, Next}
+    end.
+
+resume_intake(I, State) ->
+    Objective = (I#intake.objective)#objective_document{clarifications = I#intake.answers},
+    Options = (I#intake.options)#{intake_id => I#intake.id},
+    case safe_plan(Objective, Options) of
+        {clarification, _, Question, Evidence} ->
+            {reply, loom_intake:pause(I, Question, Evidence), State};
+        Result ->
+            Prepared = case Result of {ok, Candidate} -> loom_intake:prepare(I, Candidate); _ -> I end,
+            {Reply, Next} = finish_plan(I#intake.mode, Result, Options, State),
+            Saved = case Reply of
+                {ok, Plan} -> loom_intake:complete(Prepared, Plan);
+                {error, Reason} -> loom_intake:fail(Prepared, Reason)
+            end,
+            {reply, Saved, Next}
+    end.
+
+safe_plan(Input, Options) ->
+    try do_plan(Input, Options)
+    catch _:_ -> {error, planner_failed} end.
+
+finish_plan(preview, Result, _Options, State) -> {Result, State};
+finish_plan(start, {ok, Plan = #{project := Project, tasks := Tasks}}, Options, State) ->
+    log_planning_events(Project, length(Tasks)),
+    case start_project(Project, Tasks, Options) of
+        {ok, ProjectSup} ->
+            Projects = case maps:get(project_manager, Options, undefined) of
+                undefined -> [ProjectSup | maps:get(projects, State)];
+                _ -> maps:get(projects, State)
+            end,
+            {{ok, Plan#{project_sup => ProjectSup}}, State#{projects => Projects}};
+        Error -> {{error, {project_start_failed, Error}}, State}
+    end;
+finish_plan(_, Error, _, State) -> {Error, State}.
 
 start_project(Project, Tasks, Options) ->
     ProjectOptions = maps:get(project_options, Options, #{}),
@@ -82,6 +128,7 @@ append_event(ProjectId, Type, Payload) ->
         at = erlang:system_time(second)
     }).
 
+do_plan(Objective = #objective_document{}, Options) -> plan_with_repository(Objective, Options);
 do_plan(Markdown, Options) ->
     case loom_objective:parse(Markdown) of
         {ok, Objective} ->
@@ -119,8 +166,16 @@ invoke_planner(Objective, Options, Snapshot) ->
             Current = case Snapshot of undefined -> ok; _ -> loom_repository_context:current(Snapshot) end,
             case Current of
                 ok ->
-                    Details = maps:merge(Evidence, maps:get(planning_context, Graph, #{})),
-                    build_plan(Objective, Graph, Options#{planning_context => Details});
+                    Details0 = maps:merge(Evidence, maps:get(planning_context, Graph, #{})),
+                    Details = case maps:find(intake_id, Options) of
+                        {ok, Id} -> Details0#{intake_id => Id};
+                        error -> Details0
+                    end,
+                    case loom_intake:question(Graph) of
+                        none -> build_plan(Objective, Graph, Options#{planning_context => Details});
+                        {ok, Question} -> {clarification, Objective, Question, Details};
+                        Error -> Error
+                    end;
                 {error, Reason} -> {error, {repository_context_failed, Reason}}
             end;
         {error, Reason} -> {error, {planner_adapter_failed, Reason}}

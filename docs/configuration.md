@@ -71,6 +71,8 @@ These settings are entries in the `planner` map unless otherwise noted.
 | `adapter` | `loom_planner_adapter_claude` | Produces the initial task graph |
 | `adapter_options` | `#{}` | Planner command, model, and runtime options |
 | `max_tasks` | `100` | Maximum accepted tasks in a plan |
+| `max_clarification_rounds` | `3` | Maximum operator-answer rounds per initial intake (1–10) |
+| `max_intakes` | `100` | Maximum retained intake records in the store (1–1000) |
 | `worker_type` | `opencode` | Default worker label on planned tasks |
 | `task_timeout` | `1800000` | Timeout recorded on tasks, in milliseconds |
 | `max_attempts` | `3` | Retry limit before escalation |
@@ -84,6 +86,14 @@ Configured repositories supply planning with a committed file index and root pro
 instructions. For source inspection through read-only tools, enable
 [planning MCP](mcp.md#enable-repository-aware-planning) in `planner.adapter_options`.
 The planner's tool-call, returned-output, and time limits are independent of worker capacity.
+
+Initial planning may return a clarification instead of a task graph. Use the
+[intake commands](cli.md#clarify-an-objective-before-execution) to inspect and answer
+it. Each answer resumes the original submission with its saved configuration and
+fresh repository context. Intake retention includes completed, failed, and cancelled
+records; reaching `max_intakes` rejects creation of another clarification record.
+Planner runtime limits apply independently to each round. No model process runs
+while an intake waits for an operator answer.
 
 ## Workflow stages
 

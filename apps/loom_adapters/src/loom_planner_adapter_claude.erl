@@ -100,13 +100,19 @@ build_prompt(Objective) ->
         "Do not execute code. Keep tasks independently executable and dependencies minimal.",
         "Use stable short task IDs. Every dependency must reference another returned task ID.",
         "Refine the suggested decomposition when present.",
+        "If essential information is missing or conflicting, do not guess an operator decision. "
+        "Return tasks: [] and clarification: {question, reason} with one concrete question for the operator. "
+        "Otherwise return a nonempty tasks array and omit clarification. Never return tasks and a question together.",
+        "Recorded operator answers clarify the objective; they do not change its autonomy level or grant merge approval.",
         "",
         "Objective:\n" ++ to_list(maps:get(objective, Objective, <<>>)),
         "Constraints:\n" ++ format_list(maps:get(constraints, Objective, [])),
         "Non-goals:\n" ++ format_list(maps:get(non_goals, Objective, [])),
         "Project acceptance criteria:\n" ++ format_list(maps:get(acceptance_criteria, Objective, [])),
         "Suggested decomposition:\n" ++ Suggested,
-        repository_prompt(Objective)
+        repository_prompt(Objective),
+        "Recorded operator clarifications (JSON):\n" ++
+            unicode:characters_to_list(iolist_to_binary(json:encode(maps:get(clarifications, Objective, []))))
     ],
     string:join(Lines, "\n").
 
@@ -121,9 +127,17 @@ schema() ->
         <<"required">> => [<<"tasks">>],
         <<"additionalProperties">> => false,
         <<"properties">> => #{
+            <<"clarification">> => #{
+                <<"type">> => <<"object">>, <<"additionalProperties">> => false,
+                <<"required">> => [<<"question">>, <<"reason">>],
+                <<"properties">> => #{
+                    <<"question">> => #{<<"type">> => <<"string">>, <<"minLength">> => 1, <<"maxLength">> => 2048},
+                    <<"reason">> => #{<<"type">> => <<"string">>, <<"minLength">> => 1, <<"maxLength">> => 2048}
+                }
+            },
             <<"tasks">> => #{
                 <<"type">> => <<"array">>,
-                <<"minItems">> => 1,
+                <<"minItems">> => 0,
                 <<"items">> => #{
                     <<"type">> => <<"object">>,
                     <<"required">> => [<<"id">>, <<"title">>, <<"description">>, <<"acceptance_criteria">>, <<"dependencies">>],

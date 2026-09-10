@@ -29,7 +29,17 @@ rejects_error_envelope_with_partial_graph_test() ->
 schema_is_valid_json_schema_test() ->
     Schema = json:decode(list_to_binary(loom_planner_adapter_claude:schema())),
     ?assertEqual(<<"object">>, maps:get(<<"type">>, Schema)),
-    ?assertEqual([<<"tasks">>], maps:get(<<"required">>, Schema)).
+    ?assertEqual([<<"tasks">>], maps:get(<<"required">>, Schema)),
+    ?assert(maps:is_key(<<"clarification">>, maps:get(<<"properties">>, Schema))).
+
+intake_output_and_operator_answers_test() ->
+    {ok, Graph} = loom_planner_adapter_claude:decode_output(
+        <<"{\"tasks\":[],\"clarification\":{\"question\":\"Which policy?\",\"reason\":\"Policy is missing\"}}">>),
+    ?assertMatch({ok, #{question := <<"Which policy?">>}}, loom_intake:question(Graph)),
+    Prompt = loom_planner_adapter_claude:build_prompt(#{objective => <<"Implement">>,
+        clarifications => [#{round => 1, answer => <<"Keep compatibility">>, answered_by => <<"alice">>}]}),
+    ?assertNotEqual(nomatch, string:find(Prompt, "Keep compatibility")),
+    ?assertNotEqual(nomatch, string:find(Prompt, "omit clarification")).
 
 build_prompt_includes_suggested_decomposition_test() ->
     Prompt = loom_planner_adapter_claude:build_prompt(#{

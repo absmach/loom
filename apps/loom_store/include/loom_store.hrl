@@ -21,7 +21,16 @@
     acceptance_criteria = [],
     requested_by,
     autonomy_level = supervised,
-    raw
+    raw,
+    clarifications = []
+}).
+
+%% Paused initial planning, before a project or task graph exists.
+-record(intake, {
+    id, objective, mode, options = #{}, owner,
+    status = awaiting_clarification, round = 1, question = #{},
+    answers = [], planning_context = #{}, project_id, task_count = 0,
+    error, created_at, updated_at
 }).
 
 %% Task.status: created | waiting_dependencies | ready | running |

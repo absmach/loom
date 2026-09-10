@@ -166,6 +166,27 @@ The live clarification flow remains **unverified**. No live coding agents or loc
 model inference were launched. The earlier 144-test and live acceptance results
 predate this slice.
 
+## Initial objective clarification and resumption
+
+The initial-intake slice passed all 167 deterministic EUnit tests on 2026-09-10.
+The final full-suite run exited successfully in 2.89 seconds including compilation
+and startup; EUnit reported 1.997 seconds. The rebuilt escript completed in 0.57
+seconds, and its help output exposed the intake inspection, answer, and cancellation
+commands. All commands used one CPU, nice level 19, and one Erlang scheduler.
+
+Fixtures verify that no project or tasks exist before clarification, recorded
+answers resume planning, duplicate answers cannot start a second project, stale
+rounds and conflicting retries are rejected, and round/retention limits hold.
+They also cover fresh repository context after an answer, cancellation, planner
+restart, interrupted resumption, retention of a candidate project ID before startup,
+and preservation of supervised merge approval. An initial test fixture omitted
+required objective sections; correcting the fixture resolved those failures.
+
+Final logs: `/tmp/loom-intake-final-suite-j2_80sln.log` and
+`/tmp/loom-intake-final-cli-eif7lc6j.log`. No live agents or local inference were
+launched. Live model clarification quality, durable recovery, and project replanning
+remain outside this evidence.
+
 ## Cleanup and retained evidence
 
 The recorded test nodes, bridges, workers, and temporary scopes were cleaned up.

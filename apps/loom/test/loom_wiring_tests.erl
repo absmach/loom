@@ -67,6 +67,29 @@ top_level_api_and_supervision_flow_test() ->
         ?assert(lists:any(fun(Project) -> maps:get(id, Project) =:= ProjectId end, Projects))
     end).
 
+intake_api_preserves_supervised_merge_gate_test() ->
+    with_loom(fun(_Sup) ->
+        Markdown = binary:replace(objective_document(), <<"Assemble Loom.">>, <<"Clarify intake.">>),
+        {ok, #{intake_id := Id, status := awaiting_clarification}} = loom_api:submit(Markdown),
+        {ok, Listed} = loom_api:intakes(),
+        ?assert(lists:any(fun(I) -> maps:get(intake_id, I) =:= Id end, Listed)),
+        {ok, #{round := 1}} = loom_api:intake(Id),
+        {ok, #{status := submitted, project_id := ProjectId}} =
+            loom_api:answer_intake(Id, 1, <<"Use the existing policy">>, <<"alice">>),
+        {ok, ProjectSup} = loom_project_sup_sup:project_pid(ProjectId),
+        Coordinator = find_child(ProjectSup, loom_project_coordinator),
+        TaskId = <<ProjectId/binary, "/root">>,
+        TaskPid = wait_for_task(Coordinator, TaskId),
+        complete_task(TaskPid),
+        MergeCoordinator = find_child(ProjectSup, loom_merge_coordinator),
+        wait_until(fun() -> maps:is_key(TaskId, maps:get(pending_approval, loom_merge_coordinator:status(MergeCoordinator))) end),
+        {ok, Status} = loom_api:status(ProjectId),
+        ?assertEqual(supervised, maps:get(autonomy_level, maps:get(project, Status))),
+        ?assertEqual([], maps:get(merges, Status)),
+        [Task] = maps:get(tasks, Status),
+        ?assertEqual([approve], maps:get(available_actions, Task))
+    end).
+
 api_reports_missing_entities_test() ->
     with_loom(fun(_Sup) ->
         ?assertEqual({error, project_not_found}, loom_api:status(<<"missing-project">>)),
@@ -96,6 +119,8 @@ api_resolves_escalated_task_test() ->
         ?assert(lists:any(fun(Event) -> Event#event.type =:= escalation_resolved end, Events))
     end).
 
+plan(#{objective := <<"Clarify intake.">>, clarifications := []}, _Options) ->
+    {ok, #{tasks => [], clarification => #{question => <<"Which policy applies?">>, reason => <<"Policy is unspecified">>}}};
 plan(_Objective, _Options) ->
     {ok, #{tasks => [#{
         id => <<"root">>,

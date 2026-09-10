@@ -4,7 +4,13 @@
 -define(DEFAULT_TIMEOUT, 30000).
 
 -export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3,
-         mcp_call/3, context_requests/1, answer/3]).
+         mcp_call/3, context_requests/1, answer/3,
+         intakes/0, intake/1, answer_intake/4, cancel_intake/2]).
+
+intakes() -> call(intakes, [], ?DEFAULT_TIMEOUT).
+intake(Id) -> call(intake, [Id], ?DEFAULT_TIMEOUT).
+answer_intake(Id, Round, Answer, Actor) -> call(answer_intake, [Id, Round, Answer, Actor], infinity).
+cancel_intake(Id, Actor) -> call(cancel_intake, [Id, Actor], infinity).
 
 mcp_call(Token, Name, Args) -> call(mcp_call, [Token, Name, Args], 10000).
 context_requests(ProjectId) -> call(context_requests, [ProjectId], ?DEFAULT_TIMEOUT).

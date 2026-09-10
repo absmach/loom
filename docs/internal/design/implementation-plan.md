@@ -5,6 +5,8 @@ workflow, without a required external control service. Repository-aware planning
 live OpenCode MCP calls are verified. The next work is Phase 3's bounded feedback loop.
 Worker-to-planner clarification is implemented and its deterministic regression tests
 pass; live clarification remains unverified. Requirements are in the [PRD](product-requirements.md).
+Initial objective clarification and operator-driven resumption are now implemented;
+the next implementation work is bounded repair and continuation decisions.
 
 ## Current delivery
 
@@ -20,6 +22,7 @@ pass; live clarification remains unverified. Requirements are in the [PRD](produ
 | Worker MCP tools, scope enforcement, questions and resumption | Implemented; live Claude and OpenCode tool calls passed |
 | Repository-grounded planning and planner tool sessions | Implemented; Claude inspection through approved integration passed |
 | Blocking worker questions routed to the planner | Implemented; deterministic regression tests passed, live clarification unverified |
+| Initial objective clarification and resumption | Implemented; deterministic validation recorded in the validation history |
 | Bounded project replanning and objective-level acceptance | Remaining |
 | General descendant termination and bounded output accumulation | Remaining |
 | Durable state and restart reconciliation | Remaining |
@@ -62,14 +65,15 @@ Completed context and communication:
 
 Remaining work, in dependency order:
 
-1. Define clarification and resumption during initial objective intake without
-   inventing operator answers; live worker clarification acceptance remains outstanding.
-2. Feed structured execution, validation, review, and shared-context outcomes into
+1. Feed structured execution, validation, review, and shared-context outcomes into
    bounded repair or continuation decisions with explicit escalation limits.
-3. Apply graph changes without rewriting started executions or completed history.
+2. Apply graph changes without rewriting started executions or completed history.
    Revalidate dependencies and preserve capacity, budget, and approval policy.
-4. Evaluate objective acceptance criteria against repository and validation evidence;
+3. Evaluate objective acceptance criteria against repository and validation evidence;
    add bounded follow-up work or escalate when evidence is missing.
+
+Live worker and initial-intake clarification acceptance remain unverified. Deterministic
+fixtures cover their state transitions; they do not establish live model judgment quality.
 
 Acceptance requires both a recoverable failure followed by planned repair and a case
 where completed tasks leave an objective criterion unmet. The latter must produce

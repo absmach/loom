@@ -36,7 +36,8 @@ The scope and transport contract is documented in [MCP design](design/mcp.md).
 
 The objective map contains `objective`, `constraints`, `non_goals`,
 `suggested_decomposition`, `acceptance_criteria`, `requested_by`, `autonomy_level`,
-and `raw`. The adapter returns a graph with a nonempty `tasks` list:
+`raw`, and `clarifications` (recorded operator answers, initially empty).
+The adapter returns a graph with a nonempty `tasks` list:
 
 ```erlang
 #{tasks => [#{
@@ -53,6 +54,20 @@ and `raw`. The adapter returns a graph with a nonempty `tasks` list:
 `expected_files` and `priority` are optional. Priority is `critical`, `high`, `normal`,
 or `low`. Loom validates the graph, including unique IDs, known dependencies, and
 absence of cycles, before creating project-qualified task IDs.
+
+When essential information is missing, `plan/2` may instead return
+`#{tasks => [], clarification => #{question => <<"...">>, reason => <<"...">>}}`.
+Atom or binary keys are accepted. Questions and reasons must be nonempty UTF-8
+strings of at most 2048 bytes. A response containing tasks and a clarification is
+rejected. The shared Claude/Ollama schema permits an empty task list for this
+response; the core still rejects an empty graph without a valid clarification.
+
+The planner saves an intake before returning to the operator. Answered rounds
+include the question, reason, answer, actor, timestamp, and the question's baseline
+revision. Resumption supplies that history separately from the unchanged objective
+and opens fresh repository context. The core owns requester and autonomy metadata;
+model output cannot replace them. Initial-intake questions use this `plan/2` response,
+while technical worker questions use the separate optional `clarify/2` callback.
 
 With `repo_path` configured, `loom_planner` adds a bounded `repository_context` to the
 objective map and supplies a private `repository_snapshot` adapter option. It rejects

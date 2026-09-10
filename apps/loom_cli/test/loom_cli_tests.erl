@@ -2,7 +2,31 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3]).
+-export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3,
+         intakes/0, intake/1, answer_intake/4, cancel_intake/2]).
+
+intake_commands_preserve_round_and_identity_test() ->
+    Previous = os:getenv("LOOM_APPROVED_BY"),
+    true = os:putenv("LOOM_APPROVED_BY", "alice"),
+    try
+        {ok, AnswerJson} = loom_cli:run(["intake-answer", "intake-1", "2", "Keep behavior"], ?MODULE),
+        ?assertMatch(#{<<"round">> := 2, <<"actor">> := <<"alice">>}, json:decode(AnswerJson)),
+        ?assertEqual({error, invalid_intake_round}, loom_cli:run(["intake-answer", "intake-1", "2oops", "x"], ?MODULE)),
+        ?assertEqual({error, invalid_intake_round}, loom_cli:run(["intake-answer", "intake-1", "0", "x"], ?MODULE)),
+        {ok, Listed} = loom_cli:run(["intakes"], ?MODULE),
+        ?assertMatch([#{<<"intake_id">> := <<"intake-1">>}], json:decode(Listed)),
+        {ok, _} = loom_cli:run(["intake", "intake-1"], ?MODULE),
+        {ok, Cancelled} = loom_cli:run(["intake-cancel", "intake-1"], ?MODULE),
+        ?assertMatch(#{<<"status">> := <<"cancelled">>}, json:decode(Cancelled))
+    after restore_env("LOOM_APPROVED_BY", Previous) end.
+
+submit_formats_pending_intake_test() ->
+    Path = temp_path(),
+    ok = file:write_file(Path, <<"Clarify intake">>),
+    try
+        {ok, Output} = loom_cli:run(["submit", Path], ?MODULE),
+        ?assertMatch(#{<<"status">> := <<"awaiting_clarification">>}, json:decode(Output))
+    after file:delete(Path) end.
 
 submit_reads_objective_and_formats_result_test() ->
     Path = temp_path(),
@@ -54,9 +78,15 @@ missing_objective_returns_read_error_test() ->
         loom_cli:run(["submit", "/tmp/loom-objective-that-does-not-exist.md"], ?MODULE)
     ).
 
+submit(<<"Clarify intake">>) -> intake(<<"intake-1">>);
 submit(Markdown) ->
     ?assert(binary:match(Markdown, <<"Ship it">>) =/= nomatch),
     {ok, #{project_id => <<"project-1">>, task_count => 2}}.
+
+intakes() -> {ok, [#{intake_id => <<"intake-1">>}]}.
+intake(Id) -> {ok, #{intake_id => Id, status => awaiting_clarification, round => 2}}.
+answer_intake(Id, Round, Answer, Actor) -> {ok, #{intake_id => Id, round => Round, answer => Answer, actor => Actor}}.
+cancel_intake(Id, Actor) -> {ok, #{intake_id => Id, status => cancelled, actor => Actor}}.
 
 status(<<"project-1">>) ->
     {ok, #{

@@ -13,8 +13,15 @@
     resolve/3,
     mcp_call/3,
     context_requests/1,
-    answer/3
+    answer/3,
+    intakes/0, intake/1, answer_intake/4, cancel_intake/2
 ]).
+
+intakes() -> {ok, loom_intake:list()}.
+intake(Id) -> loom_intake:get(Id).
+answer_intake(Id, Round, Answer, Actor) ->
+    loom_planner:answer_intake(loom_planner, Id, Round, Answer, Actor).
+cancel_intake(Id, Actor) -> loom_planner:cancel_intake(loom_planner, Id, Actor).
 
 mcp_call(Token, Name, Args) -> loom_context:call(Token, Name, Args).
 context_requests(ProjectId) ->
@@ -40,6 +47,7 @@ submit(Markdown) ->
     case loom_planner:plan_and_start(loom_planner, Markdown) of
         {ok, #{project := Project, tasks := Tasks}} ->
             {ok, #{project_id => Project#project.id, task_count => length(Tasks)}};
+        {ok, #{intake_id := _} = Intake} -> {ok, Intake};
         {error, Reason} ->
             {error, Reason}
     end.

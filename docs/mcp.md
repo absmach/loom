@@ -80,8 +80,11 @@ retried against fresh context. Task execution still uses its normal worktree and
 dependency rules; the planning revision is evidence of what the planner inspected.
 
 The planning scope expires or is revoked when planning finishes. It cannot publish
-worker findings, ask worker questions, approve merges, or edit the repository. Ollama
-planning receives the initial context but remains direct generation without MCP tools.
+worker findings, ask worker questions, approve merges, or edit the repository. The
+planner can instead return a structured intake clarification; its tool scope is
+revoked before Loom waits for the operator. Answer through the
+[intake CLI](cli.md#clarify-an-objective-before-execution). Ollama planning receives
+the initial context and recorded answers but remains direct generation without MCP tools.
 
 ## Worker tools
 
@@ -174,8 +177,8 @@ task graph.
 
 Context records are stored in memory and disappear when the Loom node stops.
 Worker connections expose shared task context; planning connections expose the
-read-only repository tools above. Automatic replanning and clarification during
-initial objective intake remain unfinished. The deployment assumes the same trusted local
+read-only repository tools above. Automatic replanning remains unfinished.
+The deployment assumes the same trusted local
 user as the rest of Loom.
 
 See [Troubleshooting](troubleshooting.md#mcp-and-clarifications) for connection and

@@ -39,6 +39,13 @@ After operator authorization, all 26 focused tests and the 126 remaining tests
 passed on 2026-09-10. Both runs used one CPU at low priority with one Erlang scheduler
 and a 90-second deadline. No live agents or local model inference were launched.
 
+Initial objective clarification is covered by `loom_intake_tests`, planner and
+adapter tests, CLI tests, and the top-level wiring fixture. Cases cover no tasks
+before an answer, resumption, duplicate and stale answers, cancellation, round and
+retention limits, refreshed repository baselines, planner restarts and interruption,
+private option omission, and preservation of supervised merge approval. These use
+fake planner responses and temporary Git repositories; no live model is required.
+
 After packaging, check `_build/default/bin/loom --help`. With the release running,
 check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected
 TUI output should produce one snapshot. Startup commands are in
