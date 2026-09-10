@@ -35,8 +35,9 @@ The worker clarification slice adds cases in `loom_context_tests`,
 `loom_question_coordinator_tests`, and `loom_planner_adapter_claude_tests` for claim
 ownership, operator-answer races, cancellation, project limits, owner death,
 deadlines, operator deferral, task resumption, and restricted Claude configuration.
-These new cases have been compiled but have not been executed. Test execution and
-local inference remain paused following the operator's overheating report.
+After operator authorization, all 26 focused tests and the 126 remaining tests
+passed on 2026-09-10. Both runs used one CPU at low priority with one Erlang scheduler
+and a 90-second deadline. No live agents or local model inference were launched.
 
 After packaging, check `_build/default/bin/loom --help`. With the release running,
 check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected

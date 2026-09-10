@@ -140,7 +140,7 @@ did not prevent sustained CPU heat. The test had finished by the time stop/clean
 was checked; no further local inference was launched. These timings are historical
 evidence, not a recommendation to repeat that CPU load.
 
-## Worker-to-planner clarification: implementation only
+## Worker-to-planner clarification: deterministic validation
 
 The next slice adds opt-in blocking technical questions, one planner attempt per
 question, per-project limits, operator deferral, and the existing bounded task
@@ -149,9 +149,22 @@ warnings treated as errors, using a single CPU and low priority. A broader stric
 compile attempt encountered the existing `error/3` naming warning in
 `loom_mcp_stdio`; it was not a test run.
 
-The new regression cases and live clarification flow have **not** been run. The
-earlier 144-test and live acceptance results predate this slice. No tests or local
-model sessions were launched because the operator requested they remain stopped.
+Tests were initially paused following the overheating report. After the operator
+authorized testing, commit `1d75a8b` passed all 152 deterministic tests on 2026-09-10:
+26 focused tests in `loom_context_tests`, `loom_question_coordinator_tests`,
+`loom_planner_adapter_claude_tests`, and `loom_wiring_tests`, followed by 126 tests
+in the remaining 25 test modules. The two `rebar3 eunit --module=...` runs exited
+successfully in 2.84 and 2.13 seconds including compilation and startup.
+
+Both runs used one CPU through process affinity, nice level 19,
+`ERL_FLAGS='+S 1:1 +A 1'`, and a 90-second deadline. The scheduler crash fixture's expected crash
+report did not cause a test failure. Logs were retained in
+`/tmp/loom-clarification-tests-z_5094f5.log` and
+`/tmp/loom-remaining-tests-wad_5okr.log`.
+
+The live clarification flow remains **unverified**. No live coding agents or local
+model inference were launched. The earlier 144-test and live acceptance results
+predate this slice.
 
 ## Cleanup and retained evidence
 
