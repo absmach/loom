@@ -36,3 +36,11 @@ reliable persistence/recovery. Update the visible progress checklist as work is 
 Bounded automatic repair and follow-up graph updates are now implemented within
 Loom, consistent with this decision. Independent objective acceptance and durable
 recovery remain pending; see the [current plan](../design/implementation-plan.md).
+
+## Implementation update — 2026-09-11
+
+Independent objective acceptance and conservative finding-applicability checks are
+implemented. Phase 3 passed deterministic tests and both controlled live feedback
+fixtures; [Validation history](../validation.md#phase-3-completion--september-11-2026)
+records the evidence and its limits. Durable state, restart reconciliation, and
+general process cleanup remain [Phase 4](../design/implementation-plan.md#phase-4-reliability-and-recovery).

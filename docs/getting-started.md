@@ -119,6 +119,11 @@ configured planner, but task scheduling, repository worktrees, validation, revie
 disabled unless their project options are configured. For a real workflow, first configure the target
 repository and enabled stages as described in [Configuration](configuration.md).
 
+Enable [automatic repair](configuration.md#automatic-repair-and-replanning) for bounded
+failure-driven replanning, and [objective acceptance](configuration.md#objective-acceptance)
+to check the original criteria after integration. Both are opt-in. Without objective
+acceptance, project completion checks the current task graph and configured merge gate.
+
 Then rebuild/restart the release and submit:
 
 ```sh

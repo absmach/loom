@@ -134,6 +134,51 @@ For failed integration, check that the worker created the expected commit, the
 configured target branch exists, and the target checkout is clean. Resolve repository
 problems before retrying; Loom aborts unsuccessful rebase or merge operations.
 
+## Tasks completed but the objective is unfinished
+
+With [objective acceptance](configuration.md#objective-acceptance) enabled, completing
+and integrating every current task starts an independent assessment. A project in
+`evaluating` may be queued for shared capacity or waiting for the assessor. Inspect
+its current round, criterion reports, evidence references, and reason:
+
+```sh
+_build/default/bin/loom acceptance project-1
+```
+
+An assessment can return the project to `active` with follow-up tasks for missing
+criteria. Those tasks still need validation, review, and their own supervised approval.
+Uncertainty or failure puts the project in `escalated_for_human_review`.
+
+| Reason | Check |
+| --- | --- |
+| `invalid_acceptance_configuration` | Enable merging, set `repo_path`, and use positive limits within the documented maxima. |
+| `invalid_acceptance_result` | The assessor must cover every original criterion and cite supplied evidence or successful MCP file reads; inspect the response and adapter contract. |
+| `acceptance_planning_failed` / `acceptance_planner_stopped` | Check repository access, authentication, adapter configuration, and the optional `assess/2` callback. Ollama does not implement objective assessment. |
+| `repository_changed_during_planning` | The integrated target changed during assessment; settle concurrent Git changes before retrying. |
+| `acceptance_timeout` / `budget_exhausted` / `capacity_unavailable` | Check shared capacity, reported-cost budgets, and the deadline, which includes queueing. |
+| `acceptance_round_limit` / `acceptance_task_limit` | The assessment or added-task allowance is exhausted; retry does not reset either limit. |
+| `acceptance_evidence_too_large` | The original objective, answers, and retained evidence exceed the package bound; Loom escalates rather than silently dropping constraints. |
+
+After resolving a recoverable cause, use the current round number from `acceptance`:
+
+```sh
+_build/default/bin/loom acceptance-resolve project-1 1 retry
+```
+
+Retry consumes another assessment round and is available only after escalation.
+`abandon` fails the project and also stops an active assessment. A
+`stale_acceptance_round` error means the command no longer applies; inspect the
+current state. The TUI project view exposes the same permitted actions. No action
+waives acceptance or approves follow-up merges automatically.
+
+If a project service restarts, an unfinished acceptance-enabled project becomes
+`failed` with acceptance status `interrupted` and reason
+`acceptance_restart_requires_reconciliation`. Its stored task records and history
+remain visible, but their previous states do not imply active executions, and task
+actions are disabled. Inspect retained evidence and Git state before submitting new
+work; automated reconciliation and resumption are not implemented. A full node/store
+restart still loses in-memory history.
+
 ## MCP and clarifications
 
 If no Loom tools appear, check that the worker is OpenCode or Claude, `mcp.command`
@@ -151,6 +196,13 @@ For `waiting_for_context`, list requests with `loom requests <project-id>` and r
 them with `loom answer <request-id> "answer"`. All blocking requests must be answered.
 Resumption creates a new execution and consumes retry policy; exhausted attempts
 require the TUI's escalation action. Answering a question does not approve a merge.
+
+Finding applicability is checked against the consumer's captured committed baseline.
+`stale` means the source is not its ancestor or the repository tree changed;
+`unknown` means the required Git evidence could not be verified within its bounds.
+Inspect the supplied reason and revisions, then recheck the claim against current
+code before relying on it. Even `verified` establishes revision compatibility only,
+not the truth of the finding. See [MCP finding evidence](mcp.md#worker-tools).
 
 ## Terminal display problems
 

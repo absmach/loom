@@ -86,11 +86,13 @@ The task inspector shows the latest execution and a bounded tail of its output.
 
 The global capacity manager limits concurrent workers. Requests are priority-ordered within a project
 and dispatched round-robin across projects. It also tracks reported costs and can deny work when a
-global or project budget is exhausted. Automatic repair planning shares these slots
-and reported-cost budgets; queued requests recheck budgets before launch.
+global or project budget is exhausted. Automatic repair planning and objective
+assessment share these slots and reported-cost budgets; queued requests recheck
+budgets before launch.
 
 Worker capacity denial and queuing are operational states, not task failures. The TUI explains these
-states and shows active worker placement. A denied repair-planning request escalates the task.
+states and shows active worker placement. A denied repair-planning request escalates
+the task; a denied objective assessment escalates the project.
 
 ## Repository and worktree
 
@@ -119,6 +121,7 @@ cancellations, and notifications. The TUI presents recent activity and tasks nee
 
 Attention currently includes:
 
+- objective acceptance escalations and interrupted assessments requiring reconciliation;
 - tasks escalated after retries are exhausted or a repair needs operator review;
 - failed tasks;
 - supervised merge candidates awaiting approval;

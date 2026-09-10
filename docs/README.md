@@ -18,8 +18,9 @@ workflow for your repository.
 Loom currently stores state in memory. Stopping the node loses projects and their
 operational history. Use it in a trusted local environment.
 [Automatic repair and follow-up replanning](configuration.md#automatic-repair-and-replanning)
-are available as an opt-in workflow. Independent objective-level acceptance and
-durable recovery remain unfinished.
+and [independent objective acceptance](configuration.md#objective-acceptance) are
+available as opt-in workflows. Acceptance can add missing work or escalate before
+declaring success. Durable recovery remains unfinished.
 
 Contributor guides, architecture, plans, decisions, and historical test results are
 kept in [Internal documentation](internal/README.md).

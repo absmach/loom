@@ -103,7 +103,7 @@ These settings belong in `planner.project_options`.
 | --- | --- | --- |
 | `repo_path` | unset | Target repository; required for managed worktrees |
 | `worktrees_root` | sibling `.loom-worktrees` directory | Parent directory for task worktrees |
-| `base_ref` | `HEAD` | Reference used to create task branches |
+| `base_ref` | `HEAD` | Initial planning reference and default task baseline |
 | `target_branch` | `main` | Integration branch |
 | `scheduler_enabled` | `false` | Launch ready tasks when capacity is available |
 | `worker_adapter` | `loom_adapter_opencode` | Coding agent implementation |
@@ -124,6 +124,10 @@ These settings belong in `planner.project_options`.
 Enable both validation and review for an automated workflow. Disabling their
 coordinators does not skip those task states: work can remain in `validating` or
 `reviewing` without a coordinator to advance it.
+
+With merging enabled, dependent tasks start from `target_branch` after their
+predecessors integrate. Objective-acceptance follow-up roots instead use the exact
+assessed revision; their descendants use the updated target after integration.
 
 Validation commands use an executable and argument list. Shell syntax requires an
 explicit shell, for example `command => "sh", args => ["-c", "make test && make lint"]`.
@@ -210,6 +214,16 @@ Malformed plans, unavailable repository evidence, missing adapter callbacks,
 exhausted limits, budget denial, timeouts, or explicit planner deferral escalate to
 the operator. Use the existing task cancellation, retry, and abandon actions.
 
+Cancellation invalidates in-flight results. The TUI shows waiting and escalation
+reasons. Task/status API responses also expose repair instructions, repair history,
+added task IDs, and dependency changes.
+
+Claude repair uses read-only MCP when configured; otherwise native tools and ambient
+MCP servers are disabled. Ollama supports repair with repository overview only,
+using `loom_planner_adapter_ollama`, and rejects MCP settings. Custom planner
+adapters implement the optional `replan/2` callback. Repair limits and history remain
+in memory; durable recovery and restart reconciliation are unfinished.
+
 ## Objective acceptance
 
 Enable `acceptance_planner` in `planner.project_options` with `merge_enabled => true`
@@ -258,16 +272,6 @@ If a project service restarts while acceptance-enabled work is unfinished, the
 project stops with `acceptance_restart_requires_reconciliation` and retains its
 in-memory evidence. It does not automatically replay tasks or reset round limits.
 Durable recovery and resumption after such interruption remain future work.
-Cancellation invalidates in-flight results. The TUI shows waiting and escalation
-reasons. Task/status API responses also expose repair instructions, repair history,
-added task IDs, and dependency changes.
-
-Claude uses read-only MCP when configured; otherwise native tools and ambient MCP
-servers are disabled. Ollama supports the same protocol with repository overview
-only, using `loom_planner_adapter_ollama`, and rejects MCP settings. Custom planner
-adapters implement the optional `replan/2` callback. These limits and history are
-in-memory, consistent with the current workflow; durable restart reconciliation
-and independent objective-level acceptance remain future work.
 
 ## Capacity and budgets
 

@@ -225,6 +225,27 @@ question clarification, which uses its own planning capacity. See
 [configuration](../../configuration.md#automatic-repair-and-replanning) for the
 response shape and limits. General OS descendant termination remains unfinished.
 
+## Objective assessment boundary
+
+After all current tasks integrate, `loom_acceptance_coordinator` invokes optional
+`assess/2` against the integrated target revision. Claude can inspect that snapshot
+through the same read-only planning tools. Its capability cannot approve a merge,
+edit the graph, or mutate worker context. The core rejects a changed target before
+accepting the result.
+
+The core requires a report for every original criterion. A successful,
+revision-matched `loom_read_file` call supplies a `repository:<path>` evidence ID;
+file listings and failed reads do not. Reports can also cite supplied task evidence.
+The core validates coverage and references, while the assessment's semantic judgment
+remains the model's responsibility. Unmet criteria can produce bounded follow-ups;
+unknown criteria escalate to the operator, and follow-ups retain their merge gates.
+
+Assessment uses shared worker capacity and reported-cost budgets, with a deadline
+covering queueing and generation. Round checks and cancellation reject late results.
+The complete response protocol and retained evidence are in
+[Objective assessment callback](../adapters.md#objective-assessment-callback);
+operator settings are in [Objective acceptance](../../configuration.md#objective-acceptance).
+
 ## Trust and storage limits
 
 The deployment trusts the local user and distributed Erlang cookie. Scoped MCP
@@ -235,8 +256,9 @@ change the task graph.
 A context-service restart loses scopes while records survive as long as the store
 lives. A VM/store restart loses all records with ETS. General process descendants
 may outlive runtime port closure; revocation blocks further MCP calls but does not
-terminate those processes. Revision staleness across rebases is not evaluated.
+terminate those processes. Finding applicability uses the committed revision checks
+above; it does not infer semantic equivalence across rewritten history.
 
 See [Testing](../testing.md#mcp-acceptance) for reproduction,
 [Validation history](../validation.md#mcp-communication) for the verified scope, and
-[Phase 3](implementation-plan.md#phase-3-planning-and-feedback) for remaining work.
+[Phase 4](implementation-plan.md#phase-4-reliability-and-recovery) for remaining work.

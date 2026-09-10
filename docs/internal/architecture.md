@@ -170,9 +170,11 @@ the usual validation, review, and merge approval path. Task state and repair-his
 version checks reject cancelled or stale results. History and `repair_plan_applied`
 events retain instructions, evidence, added IDs, and dependency changes.
 
-These guarantees apply within the running project. Supervisor restarts still rebuild
-from the original startup arguments; durable recovery and reconciliation of revised
-graphs are not implemented.
+These guarantees apply within the running project. Without objective acceptance
+enabled, supervisor restarts still rebuild from the original startup arguments.
+Acceptance-enabled projects instead preserve stored evidence and stop unfinished
+work for reconciliation, as described under [Supervision](#supervision). Neither
+path provides durable recovery or reconstruction of revised graphs.
 
 ## Objective acceptance ownership
 
