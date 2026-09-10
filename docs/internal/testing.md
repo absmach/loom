@@ -35,9 +35,8 @@ The worker clarification slice adds cases in `loom_context_tests`,
 `loom_question_coordinator_tests`, and `loom_planner_adapter_claude_tests` for claim
 ownership, operator-answer races, cancellation, project limits, owner death,
 deadlines, operator deferral, task resumption, and restricted Claude configuration.
-After operator authorization, all 26 focused tests and the 126 remaining tests
-passed on 2026-09-10. Both runs used one CPU at low priority with one Erlang scheduler
-and a 90-second deadline. No live agents or local model inference were launched.
+Dated results and resource limits are recorded in
+[Validation history](validation.md#worker-to-planner-clarification-deterministic-validation).
 
 Initial objective clarification is covered by `loom_intake_tests`, planner and
 adapter tests, CLI tests, and the top-level wiring fixture. Cases cover no tasks
@@ -45,6 +44,31 @@ before an answer, resumption, duplicate and stale answers, cancellation, round a
 retention limits, refreshed repository baselines, planner restarts and interruption,
 private option omission, and preservation of supervised merge approval. These use
 fake planner responses and temporary Git repositories; no live model is required.
+
+Automatic repair is covered by `loom_repair_tests`, planner adapter contract tests,
+scheduler tests, and top-level wiring. Fixtures exercise failure-driven repair and
+follow-up integration, separate supervised approvals, preserved histories and criteria,
+combined DAG validation, refusal to rewrite started consumers, task/project limits,
+capacity and budget denial (including queued work), cancellation, deadlines, and
+repository HEAD changes. These adapters are deterministic; no live generation is needed.
+
+To run the focused repair cases on Linux with one allowed CPU, low priority, one
+Erlang scheduler, and a 90-second deadline:
+
+```sh
+python3 - <<'PYTEST'
+import os
+os.nice(19)
+os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+os.environ['ERL_FLAGS'] = '+S 1:1 +A 1'
+os.execvp('timeout', ['timeout', '--kill-after=5s', '90s', 'rebar3', 'eunit',
+    '--module=loom_repair_tests,loom_planner_adapter_claude_tests,loom_scheduler_tests,loom_wiring_tests'])
+PYTEST
+```
+
+See [repair validation](validation.md#automatic-repair-and-replanning--september-10-2026)
+for the passing suite and its evidence limits. The existing live runners do not
+establish automatic repair judgment or independent objective acceptance.
 
 After packaging, check `_build/default/bin/loom --help`. With the release running,
 check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected

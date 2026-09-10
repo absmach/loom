@@ -208,8 +208,9 @@ against its budget. Unknown provider costs cannot enforce a monetary ceiling.
 Malformed plans, unavailable repository evidence, missing adapter callbacks,
 exhausted limits, budget denial, timeouts, or explicit planner deferral escalate to
 the operator. Use the existing task cancellation, retry, and abandon actions.
-Cancellation invalidates in-flight results. `task`/`status` expose repair instructions,
-repair history, added task IDs, dependency changes, and escalation reasons.
+Cancellation invalidates in-flight results. The TUI shows waiting and escalation
+reasons. Task/status API responses also expose repair instructions, repair history,
+added task IDs, and dependency changes.
 
 Claude uses read-only MCP when configured; otherwise native tools and ambient MCP
 servers are disabled. Ollama supports the same protocol with repository overview

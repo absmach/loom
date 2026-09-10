@@ -72,6 +72,9 @@ at Loom's integration gate after successful validation and review.
 
 Use `planner.adapter` and `planner.adapter_options` for planning, and
 `planner.project_options.review_adapter` and `review_options` for review.
+Optional worker-question and repair planning use their own `question_planner` and
+`repair_planner` maps inside `planner.project_options`; they do not inherit the
+initial planner settings. See [automatic repair](configuration.md#automatic-repair-and-replanning).
 The Claude adapters accept a command and runtime options as shown in
 [Configuration](configuration.md).
 
@@ -92,7 +95,8 @@ structured generation from an existing Ollama server. Both accept:
 | `max_tokens` | `2048` | Output token limit |
 | `keep_alive` | `0` | Request unloading after generation |
 
-These adapters generate a plan or review directly; they do not run a repository tool
+The Ollama planner also supports structured clarification and repair responses.
+These adapters generate a response directly; they do not run a repository tool
 loop. Their configuration is independent of the coding worker's OpenCode provider.
 
 ## Shared context through MCP

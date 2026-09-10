@@ -19,7 +19,7 @@ The overview puts operational attention first and then shows:
 - recent domain activity;
 - capacity health and worker usage in the header.
 
-Attention includes retry-exhausted escalations, failed tasks, supervised merges awaiting approval,
+Attention includes exhausted-retry and repair escalations, failed tasks, supervised merges awaiting approval,
 and tasks waiting for context. Use the [clarification commands](cli.md#resolve-a-clarification)
 to read and answer questions or blockers.
 
@@ -27,7 +27,9 @@ to read and answer questions or blockers.
 
 The project view shows the objective, requester, autonomy level, progress, and an indented dependency
 list. Each task includes its state and a plain-language reason when it is blocked, queued, denied,
-escalated, failed, or awaiting integration.
+escalated, failed, or awaiting integration. `waiting_for_repair` means a repair plan
+is queued or being generated. After a plan is applied, added follow-ups appear in
+the dependency list; each retains its normal merge approval gate.
 
 ### Task and execution
 
@@ -49,10 +51,13 @@ The task inspector shows:
 | `1` | any view | Return to overview |
 | `r` | any view | Refresh immediately |
 | `a` | task | Approve a pending supervised merge |
-| `c` | task | Cancel a ready, queued, or running task, or one waiting for context |
+| `c` | task | Cancel a ready, queued, or running task, or one waiting for context or repair |
 | `t` | task | Retry an escalated task and reset its attempts |
 | `x` | task | Abandon an escalated task as failed |
 | `q`, `Ctrl-C` | any view | Quit |
+
+Retry resets the task attempt counter, but does not reset the project-wide repair
+planning or added-task limits. Cancellation during repair discards late responses.
 
 Actions appear only when the public API reports that they are valid. Approval, cancellation, retry, and
 abandon all require `y`/`Y` confirmation; `n`, Escape, or any unrelated key leaves the action unexecuted.

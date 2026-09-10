@@ -15,12 +15,16 @@ duplicate task IDs, unknown or self-dependencies, cycles, and malformed task fie
 With a repository configured, planning uses a committed revision, file index, and
 project instructions. The Claude planner can inspect code and tests through optional
 [read-only MCP tools](mcp.md#enable-repository-aware-planning). Loom records the inspected
-revision and tool-call evidence; automatic replanning remains future work.
+revision and tool-call evidence. If essential information is missing, planning pauses
+as an intake until the operator answers; see [CLI intake commands](cli.md#clarify-an-objective-before-execution).
 
 ## Project
 
 A project owns one objective and its task graph. Project IDs are generated as `project-N`. A project is
-`active`, `completed`, or `failed`.
+`active`, `completed`, or `failed`. Completion currently checks all tasks in the
+current graph, including repair follow-ups; merge-enabled projects require their
+integration. Independent evaluation of objective acceptance criteria is not yet
+implemented.
 
 ## Task
 
@@ -48,6 +52,15 @@ Failure paths can return a task to `ready`, escalate it for human review, or ter
 `cancelled`. A review may request revision, consuming the same retry policy. Once retry attempts reach
 the configured maximum, the task becomes `escalated_for_human_review`.
 
+With [automatic repair](configuration.md#automatic-repair-and-replanning) enabled,
+execution, validation, and review failures enter `waiting_for_repair`. A bounded
+planner call supplies repair instructions for the same task and can add follow-up
+tasks before its unstarted consumers. The task retains its original criteria,
+worktree, and histories. New work follows the normal scheduling and approval gates;
+running and completed consumers cannot be rewritten. Invalid plans, uncertainty,
+timeouts, budget denial, and exhausted repair limits escalate to the operator.
+Cancellation prevents a late repair response from resuming the task.
+
 Dependencies normally unblock after completion. When merging is enabled, downstream tasks wait until
 their dependencies are integrated into the target branch.
 
@@ -70,10 +83,11 @@ The task inspector shows the latest execution and a bounded tail of its output.
 
 The global capacity manager limits concurrent workers. Requests are priority-ordered within a project
 and dispatched round-robin across projects. It also tracks reported costs and can deny work when a
-global or project budget is exhausted.
+global or project budget is exhausted. Automatic repair planning shares these slots
+and reported-cost budgets; queued requests recheck budgets before launch.
 
-Capacity denial and queuing are operational states, not task failures. The TUI explains these states and
-shows active worker placement.
+Worker capacity denial and queuing are operational states, not task failures. The TUI explains these
+states and shows active worker placement. A denied repair-planning request escalates the task.
 
 ## Repository and worktree
 
@@ -102,7 +116,7 @@ cancellations, and notifications. The TUI presents recent activity and tasks nee
 
 Attention currently includes:
 
-- tasks escalated after retries are exhausted;
+- tasks escalated after retries are exhausted or a repair needs operator review;
 - failed tasks;
 - supervised merge candidates awaiting approval;
 - tasks waiting for answers to blocking questions or blockers.

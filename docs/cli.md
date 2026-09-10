@@ -76,7 +76,9 @@ _build/default/bin/loom status project-1
 
 `projects` lists IDs, states, and requesters. `status` shows the project's state and
 a compact task list. Use the [TUI](tui.md) for execution details, waiting reasons,
-operator actions, and output.
+operator actions, and output. A task in `waiting_for_repair` is queued for or receiving
+a repair plan. The TUI supports cancellation and escalations; see
+[automatic repair troubleshooting](troubleshooting.md#automatic-repair-is-waiting-or-escalated).
 
 ### Approve a merge
 

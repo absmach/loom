@@ -24,9 +24,15 @@ reliable persistence/recovery. Update the visible progress checklist as work is 
 
 ## Consequences
 
-- The original planner performs one initial decomposition; project-level replanning remains unfinished.
+- At the time of this decision, the planner performed one initial decomposition; bounded replanning was subsequent work.
 - Local workers run as host processes; Git worktrees do not provide a security sandbox.
 - ETS remains ephemeral until durability is implemented and verified.
 - Existing internal behaviours remain, without introducing a new plugin or external-service framework.
 - Sandboxing or more execution machines can be considered when requirements justify them; neither is a
   prerequisite for the standalone product.
+
+## Implementation update — 2026-09-10
+
+Bounded automatic repair and follow-up graph updates are now implemented within
+Loom, consistent with this decision. Independent objective acceptance and durable
+recovery remain pending; see the [current plan](../design/implementation-plan.md).

@@ -7,8 +7,10 @@ presentation without turning them into separate services.
 The built-in planner and local process runtime form the standalone product. `loom_planner` performs
 initial decomposition through its configured adapter, supplies committed repository context, delegates
 DAG checks to `loom_graph`, and starts the per-project tree. Optional Claude planning MCP sessions inspect
-source and tests at the captured revision. Continuous replanning remains unfinished. The [implementation checklist](design/implementation-plan.md)
-tracks current work.
+source and tests at the captured revision. `loom_repair_coordinator` handles opt-in
+failure-driven repair, while `loom_project_coordinator` owns follow-up graph updates.
+Independent objective acceptance remains unfinished. The
+[implementation checklist](design/implementation-plan.md) tracks current work.
 
 ## Request and execution flow
 
@@ -65,7 +67,9 @@ loom_sup (one_for_one)
 │       ├── loom_project_coordinator
 │       ├── loom_scheduler
 │       ├── loom_review_coordinator
-│       └── loom_merge_coordinator
+│       ├── loom_merge_coordinator
+│       ├── loom_question_coordinator
+│       └── loom_repair_coordinator
 └── loom_planner
 ```
 
@@ -89,7 +93,8 @@ name and cookie are configurable through `LOOM_NODE` and `LOOM_COOKIE`.
 ## Storage and state
 
 `loom_store` is a facade over a configured `loom_store_backend`. The current `loom_store_ets` backend
-stores projects, tasks, executions, reviews, merges, context items, notifications, and events in ETS.
+stores projects, tasks, executions, reviews, merges, intakes, context items, notifications,
+cost ledger entries, and events in ETS.
 
 Records and events are the durable-data model, but the current backend is not durable. Restarting the VM
 loses all state, and the top-level application does not reconstruct project supervisors after restart.
@@ -127,10 +132,40 @@ inference endpoint and test snapshot observer remain separate mechanisms.
 The coding client owns the bridge's bidirectional stdio connection; the one-shot worker runtime is
 unchanged. Capabilities expire, are revoked after execution and disappear on service restart. Blocking
 requests hold successful task results in `waiting_for_context` before validation, release execution
-capacity and resume through a new execution after an operator answer. Context records remain ephemeral
+capacity and resume through a new execution after an operator or bounded question-planner answer. Context records remain ephemeral
 with ETS. Planning evidence is stored on the project and in its `plan_validated` event; the public API
-exposes it as `planning_context`. No HTTP listener or automatic replanning is implemented. The
-[MCP design](design/mcp.md) details the contracts and trust boundary.
+exposes it as `planning_context`. Repair inspection evidence is retained in task repair
+history. There is no HTTP MCP listener. The [MCP design](design/mcp.md) details the
+contracts and trust boundary.
+
+## Automatic repair and graph ownership
+
+When enabled, execution, validation, and review failures enter `waiting_for_repair`
+under the task's existing attempt limit. `loom_repair_coordinator` runs one job per
+project with shared capacity/budget admission, a queue-and-generation deadline,
+and a project-wide planning allowance. Its `replan/2` adapter call receives bounded
+recent histories, shared context, the objective, the current graph, and committed
+repository evidence from the failed worktree's HEAD. A changed HEAD invalidates the
+response. Missing evidence, invalid responses, and exhausted limits escalate.
+
+`loom_repair` validates the response and builds a combined DAG. The project
+coordinator serializes installation: the original task receives repair instructions,
+new follow-up tasks get locally allocated IDs, and unstarted consumers are redirected
+to wait for the follow-up leaves. Original criteria, worktree, histories, and policy
+survive. Running/completed consumers cannot be rewritten; new prerequisites for the
+failed task and arbitrary graph replacement are unsupported. Readiness is evaluated
+after task processes and dependency maps are installed.
+
+The coordinator publishes graph updates to subscribers. The merge coordinator
+refreshes its expected tasks and dependencies, and project completion checks the
+current graph so a stale merge snapshot cannot omit added work. Each new task uses
+the usual validation, review, and merge approval path. Task state and repair-history
+version checks reject cancelled or stale results. History and `repair_plan_applied`
+events retain instructions, evidence, added IDs, and dependency changes.
+
+These guarantees apply within the running project. Supervisor restarts still rebuild
+from the original startup arguments; durable recovery and reconciliation of revised
+graphs are not implemented. Independent objective acceptance is also still pending.
 
 ## Presentation boundary
 

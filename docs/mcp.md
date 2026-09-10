@@ -177,9 +177,11 @@ task graph.
 
 Context records are stored in memory and disappear when the Loom node stops.
 Worker connections expose shared task context; planning connections expose the
-read-only repository tools above. Automatic replanning remains unfinished.
-The deployment assumes the same trusted local
-user as the rest of Loom.
+read-only repository tools above. [Automatic repair](configuration.md#automatic-repair-and-replanning)
+can use those planning tools to inspect the failed worktree's committed HEAD. The
+planner returns a structured decision; the core validates and applies graph changes.
+MCP itself exposes no graph-mutation or approval tool. The deployment assumes the
+same trusted local user as the rest of Loom.
 
 See [Troubleshooting](troubleshooting.md#mcp-and-clarifications) for connection and
 waiting-state problems. Maintainers can find the wire contract and enforcement

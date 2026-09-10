@@ -92,6 +92,38 @@ Validation runs in the task worktree. Check executable paths, arguments, depende
 and the command timeout. Shell operators such as `&&` require an explicit shell.
 For review failures, inspect reviewer authentication, output, and retry limits.
 
+## Automatic repair is waiting or escalated
+
+Repair is opt-in through `planner.project_options.repair_planner`; its adapter and
+options are independent of initial planning, worker, and review settings. Without
+it, existing failure/retry behavior applies. See
+[repair configuration](configuration.md#automatic-repair-and-replanning).
+
+A task in `waiting_for_repair` may be queued for shared capacity or waiting for the
+planner. The deadline covers both. Inspect the TUI's waiting reason and latest
+failure; cancelling the task prevents a late response from resuming it.
+
+For escalations, the reported reason identifies the next check:
+
+| Reason | Check |
+| --- | --- |
+| `invalid_repair_plan` | The adapter must return the repair schema; follow-up IDs must be unique, with acyclic dependencies only on other returned follow-ups. |
+| `repair_planning_failed` | Check repository access, planner authentication/configuration, and whether a custom adapter implements `replan/2`. |
+| `repository_changed_during_planning` | The failed worktree's HEAD changed while the planner inspected it. Settle concurrent changes before retrying. |
+| `repair_timeout` / `repair_planner_stopped` | Check queue pressure, planner/runtime availability, and the configured deadline. |
+| `budget_exhausted` / `capacity_unavailable` | Check the shared capacity service and reported-cost limits. Queued requests recheck budgets before launch. |
+| `repair_round_limit` / `repair_task_limit` | The project's planning-attempt or added-task allowance is exhausted. A task retry does not reset these limits. |
+| `retry_policy_exhausted` | The task reached its worker-attempt bound. |
+| `dependent_already_started` | A consumer is already running or has history; the repair cannot rewrite it. |
+
+A planner may also defer with a written reason when it lacks evidence or needs an
+operator decision. The protocol repairs the original task and inserts follow-ups;
+new prerequisites for that task or arbitrary graph replacement require operator
+intervention. Original task criteria, worktrees, and histories are preserved.
+Use the existing TUI retry or abandon action after assessing the failure. Retry
+starts another execution; it does not change a running project's configuration or
+approve any merge. Repository tools inspect committed files, not uncommitted edits.
+
 ## Merge is waiting or failing
 
 A supervised objective waits for operator approval after validation and review.

@@ -16,8 +16,10 @@ workflow for your repository.
 | [Troubleshooting](troubleshooting.md) | Diagnose connection, agent, and workflow failures |
 
 Loom currently stores state in memory. Stopping the node loses projects and their
-operational history. Use it in a trusted local environment; durable recovery and
-continuous replanning are still in development.
+operational history. Use it in a trusted local environment.
+[Automatic repair and follow-up replanning](configuration.md#automatic-repair-and-replanning)
+are available as an opt-in workflow. Independent objective-level acceptance and
+durable recovery remain unfinished.
 
 Contributor guides, architecture, plans, decisions, and historical test results are
 kept in [Internal documentation](internal/README.md).

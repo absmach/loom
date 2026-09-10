@@ -2,12 +2,12 @@
 
 Updated 2026-09-10. Standalone Loom remains the product: a built-in planner and local
 workflow, without a required external control service. Repository-aware planning and
-live OpenCode MCP calls are verified. The next work is Phase 3's bounded feedback loop.
+live OpenCode MCP calls are verified.
 Worker-to-planner clarification is implemented and its deterministic regression tests
 pass; live clarification remains unverified. Requirements are in the [PRD](product-requirements.md).
-Initial objective clarification and operator-driven resumption are now implemented;
-bounded automatic repair and follow-up replanning are now implemented. The next
-implementation work is independent objective-level acceptance.
+Initial objective clarification, operator-driven resumption, bounded automatic repair,
+and follow-up replanning are implemented. The next work is Phase 3's independent
+objective-level acceptance.
 
 ## Current delivery
 

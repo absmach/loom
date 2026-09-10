@@ -178,6 +178,28 @@ contract; the structural boundary exposes no approval, graph mutation, or write 
 The coordinator stops its Erlang job on timeout, task transition, or shutdown.
 General OS descendant termination remains a runtime reliability limitation.
 
+## Repair planning boundary
+
+`loom_repair_coordinator` uses the optional `replan/2` callback after execution,
+validation, or review failure. Its package includes recent histories, the objective,
+current graph, and shared findings/resolutions. The repository snapshot targets the
+failed worktree's committed HEAD, rather than the original execution baseline;
+changing that reference during generation invalidates the result. Shared findings
+remain revision-tagged claims; automatic applicability checking is not implemented.
+
+Claude repair may use the existing read-only planning scope. It receives no worker
+mutation, graph-editing, or approval tool. The structured response goes to the core,
+where `loom_repair` validates it and the project coordinator applies task instructions
+and bounded follow-up graph changes. Repair evidence is retained in task history.
+
+One repair job per project shares worker capacity and reported-cost budget admission;
+the deadline includes queueing. Project/task limits, task-state/version checks,
+cancellation, and operator escalation constrain continuation. This differs from
+question clarification, which uses its own planning capacity. See
+[adapter contracts](../adapters.md#clarification-and-repair-callbacks) and
+[configuration](../../configuration.md#automatic-repair-and-replanning) for the
+response shape and limits. General OS descendant termination remains unfinished.
+
 ## Trust and storage limits
 
 The deployment trusts the local user and distributed Erlang cookie. Scoped MCP
