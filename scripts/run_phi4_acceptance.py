@@ -86,7 +86,11 @@ def opencode_config(base_url):
         "provider": {"ollama": {
             "npm": "@ai-sdk/openai-compatible", "name": "Private Phi-4 Mini Q4_K_M",
             "options": {"baseURL": base_url + "/v1"},
+            # OpenCode otherwise omits the agent's temperature=0. Ollama's
+            # OpenAI endpoint defaults an omitted temperature to 1, overriding
+            # the model profile's deterministic setting.
             "models": {MODEL: {"name": "Phi-4 Mini (two threads)",
+                               "temperature": True,
                                "limit": {"context": 2048, "output": 128}}},
         }},
     }

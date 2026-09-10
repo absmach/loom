@@ -248,8 +248,30 @@ is stopped afterward. Profile and resource evidence remain under `/tmp/loom-phi4
 `opencode_phi4_compact.mjs` shortens the native Bash description while retaining native execution and
 permissions. `phi4_tools.gotmpl` adjusts function definitions and history serialization and permits the
 JSON-array call form observed from this model. These are opt-in diagnostics for the tiny fixture.
-The final retest peaked at 3.87 GiB and finished within 180 seconds, but produced malformed subsequent
-calls and no edits/commits. No merge occurred. Increasing a timeout alone did not resolve the failure.
+The September 9 retest peaked at 3.87 GiB and finished within 180 seconds, but produced malformed
+subsequent calls and no edits/commits. The [follow-up investigation](phi4-debug-2026-09-10.md) found a
+missing OpenCode model capability: without `temperature: true` in the model definition, OpenCode
+omits the agent's numeric temperature and Ollama's OpenAI endpoint substitutes 1.0. The corrected
+profile transmits zero and passes a native file-read/tool-result round trip. Full coding acceptance
+still fails; increasing a timeout alone did not resolve it.
+
+`python3 scripts/check_phi4_request.py` verifies the actual OpenCode request against a local capture
+server without starting Ollama or performing inference. It checks the temperature, model, token limit
+and available tool; its expected HTTP 400 stops the CLI before any model could run.
+
+The later [small-Qwen comparison](small-model-acceptance-2026-09-10.md) tested the installed 0.5B and
+1.5B Qwen2.5-Coder models under a user-approved 16 GiB ceiling. Both failed to complete native tool
+and coding checks, despite peaks below 2.5 GiB. `run_small_model_acceptance.py` captures rendered
+prompts and repairs another verified defect—Qwen function definitions rendered as Go structs rather
+than JSON—in its private profile. Neither failure is evidence that OpenCode failed to launch.
+
+Subsequent Qwen3.5 0.8B and 2B checks passed native file edits, verification and commits at 3.00 GiB
+and 4.12 GiB peak memory respectively. The compact plugin now exposes native Bash exit codes in
+model feedback, where OpenCode otherwise included only output text. See the
+[current local check](testing.md#local-opencode-coding-check) for reproduction. These model profiles
+are diagnostic fixtures; Loom's OpenCode adapter remains generic and does not require per-model
+support or acceptance tests. These direct worker checks do not establish Loom planner/reviewer,
+MCP or merge acceptance.
 
 `scripts/run_e2e.sh` remains a separate no-tools connectivity probe. It requires an explicitly selected
 local model and does not download by default. It now enables flash attention so the requested quantized

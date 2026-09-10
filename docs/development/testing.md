@@ -58,8 +58,9 @@ provider and return `LOOM_OK`. It does not start Loom, invoke the planner/review
 repository, or exercise the project lifecycle.
 
 Local inference is opt-in. Set `LOOM_OLLAMA_MODEL` explicitly to an already installed, super-light
-model suitable for your PC. There is no default model and no automatic download. Do not use Qwen for
-this setup. Full coding acceptance uses cloud-backed Claude Code and Codex instead.
+model suitable for your PC. There is no default model and no automatic download. The later authorized
+local OpenCode checks use a separate bounded runner described below. Full Loom acceptance with
+planning, review and merge has used cloud workers; local OpenCode coding checks also pass.
 
 ```sh
 LOOM_OLLAMA_MODEL=your-tiny-model scripts/run_e2e.sh
@@ -105,9 +106,49 @@ acceptance runner with cloud Claude planning/review. It uses a compact Bash desc
 Phi-4 tool template, a 2048-token context and 128-token output limit. It downloads no models and changes
 no global configuration. Logs and the exact profile remain in `/tmp`; the server stops afterward.
 
-The latest retest executed native `pwd` but then produced malformed tool calls. Validation failed with
-no edits, commits or merge. This is a reproducible diagnostic profile, not passing coding acceptance;
-see the [live test report](live-acceptance-2026-09-09.md#opencodephi-4-timeout-investigation-and-retest).
+The September 9 retest executed native `pwd` but then produced malformed tool calls. The
+[September 10 investigation](phi4-debug-2026-09-10.md) fixed a missing temperature capability and
+verified a real `cat counter.txt` tool round trip. Full coding acceptance still fails with no commit
+or merge; a passing tool probe is not passing coding acceptance.
+
+To check that OpenCode sends the intended Phi model, `temperature: 0`, output limit and Bash tool
+without loading any model:
+
+```sh
+python3 scripts/check_phi4_request.py
+```
+
+This uses an isolated OpenCode process and a local HTTP capture server. The server deliberately
+returns HTTP 400; success means its captured request passed the checks. The script retains evidence
+under `/tmp/loom-phi4-request-*` and stops its processes. It requires OpenCode and Git but no model,
+Ollama, cloud account or Erlang build.
+
+### Local OpenCode coding check
+
+```sh
+python3 scripts/run_small_model_acceptance.py --model qwen3.5:0.8b --task coding --threads 2 --batch 16 --timeout 300
+```
+
+Use `--models-dir /path/to/ollama/models` when the weights are in a separate local store.
+The runner downloads no weights. Its selected model profiles are diagnostics, not a list of models
+supported by Loom: the OpenCode adapter accepts a configurable provider/model without model-specific
+adapter changes. Tool compatibility belongs to OpenCode and its inference provider.
+
+The runner applies a 16 GiB ceiling, one or two CPU cores at low priority, no swap and CPU-only
+inference. Context and batch size are configurable; output is limited to 512 tokens. It starts no
+cloud planner/reviewer and does not exercise Loom's merge gate.
+It captures the actual tool schema, rendered model prompt, HTTP stream and native tool events, and
+checks files and Git history independently. Tasks go through stdin to preserve their exact text.
+Native Bash is allowed in the disposable fixture, and the compact plugin includes command exit
+status in the model's tool feedback. A failed command can be repaired, but success still requires
+correct committed files and successful verification. Model admission failures stop before OpenCode
+starts; test processes and regenerable dependency caches are cleaned up afterward.
+
+Qwen3.5 0.8B passed the native edit/verify/commit check in 137.79 seconds at 3.00 GiB peak memory;
+Qwen3.5 2B Q4_K_M passed in 211.43 seconds at 4.12 GiB. Phi-4 Mini executed native calls but still
+failed the complete task. These results establish a working OpenCode tool path; testing every model
+is not an integration requirement. The [earlier comparison](small-model-acceptance-2026-09-10.md)
+records the unsuccessful Qwen2.5-Coder experiments.
 
 ## Live objective acceptance
 

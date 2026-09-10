@@ -9,4 +9,10 @@ export default async () => ({
         "Do not use interactive commands.";
     }
   },
+  "tool.execute.after": async (input, output) => {
+    if (input.tool !== "bash" || !Number.isInteger(output?.metadata?.exit)) return;
+    // OpenCode keeps the exit code in UI metadata, but sends only output text
+    // back to the model. Make silent command failures visible in that history.
+    output.output += `\n\n[exit code: ${output.metadata.exit}]`;
+  },
 });
