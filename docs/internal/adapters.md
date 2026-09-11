@@ -282,7 +282,10 @@ timestamp. Return `ok` or `{ok, DeliveryMetadata}`; failures are contained, stor
 and emitted as `notification_failed` events.
 
 Runtime backends implement `loom_runtime_backend:run(Command, Args, Options)` and
-preserve status, output, timing, location, timeout, and execution identity. Store
+preserve status, output, timing, location, timeout, and execution identity. The local
+backend also returns `output_bytes`, `max_output_bytes`, and `output_truncated`;
+`output_limit` is a runtime error and must not be interpreted as successful partial
+JSON. See [runtime limits](../configuration.md#local-command-output-and-cleanup). Store
 backends implement `loom_store_backend`; durable storage also requires an explicit
 log and restart-reconciliation design.
 

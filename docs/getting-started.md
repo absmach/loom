@@ -7,6 +7,8 @@ is required before submitting an objective.
 
 Required for the control plane:
 
+- Linux with `/proc` mounted (local process supervision uses Linux subreaping)
+- A C compiler (`cc`, or set `CC`) when building; the release includes the compiled helper
 - Erlang/OTP with the standard `json` module
 - rebar3
 - Git

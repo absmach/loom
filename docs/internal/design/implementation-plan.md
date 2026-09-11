@@ -8,8 +8,8 @@ pass; live clarification remains unverified. Requirements are in the [PRD](produ
 Initial objective clarification, operator-driven resumption, bounded automatic repair,
 follow-up replanning, independent objective-level acceptance, and conservative
 finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
-tests and both controlled live feedback fixtures passed. The next phase is
-**Phase 4: reliability and recovery**.
+tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is in progress**, starting with local command
+supervision and output bounds.
 
 ## Current delivery
 
@@ -29,7 +29,7 @@ tests and both controlled live feedback fixtures passed. The next phase is
 | Bounded automatic repair and follow-up graph updates | Implemented; deterministic validation and controlled live repair passed |
 | Independent objective-level acceptance | Implemented; controlled live acceptance and unmet-criterion follow-up passed |
 | Shared finding revision applicability | Implemented; conservative committed-tree checks |
-| General descendant termination and bounded output accumulation | Remaining |
+| Local command descendant cleanup and bounded output | Implemented on Linux; deterministic process tests |
 | Durable state and restart reconciliation | Remaining |
 
 “Implemented” identifies current code with component coverage, not a claim that every
@@ -120,8 +120,10 @@ outcome paths; deterministic tests verify the failure and resource bounds.
 
 ## Phase 4: reliability and recovery
 
-- Terminate worker descendants on cancellation and timeout; release resources once.
-- Bound streaming buffers and retained output while preserving useful execution history.
+- [x] Supervise local command descendants on exit, cancellation, timeout, and caller death.
+- [x] Bound local command streaming and captured output; fail explicitly at the limit.
+- [ ] Reconcile capacity ownership with asynchronous cleanup after forced death.
+- [ ] Tie validation/review job lifetimes to coordinator recovery.
 - Define durable local state, identifiers, log references, and workflow ownership.
 - Reconstruct coordinators and reconcile live or uncertain executions before retrying.
 - Exercise crashes, exhausted budgets, pending/failed approvals, and interrupted merges.

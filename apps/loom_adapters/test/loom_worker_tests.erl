@@ -22,6 +22,30 @@ worker_can_be_cancelled_test() ->
         ?assert(false)
     end.
 
+worker_cancellation_reaps_os_process_test() ->
+    ensure_worker_sup(),
+    Parent = self(),
+    {ok, Pid} = loom_worker_sup:start_worker(?MODULE, #{}, #{
+        command => "sh", args => ["-c", "sleep 60 & printf '%s %s' \"$$\" \"$!\"; wait"],
+        log_fun => fun(Data) -> Parent ! {os_pids, Data} end
+    }),
+    try
+        OsPids = receive
+            {os_pids, Data} -> [binary_to_integer(P) || P <- binary:split(Data, <<" ">>, [global])]
+        after 2000 -> error(worker_not_started)
+        end,
+        ok = loom_worker_sup:stop_worker(Pid),
+        %% Regular supervisor cancellation returns only after reaping, so the
+        %% scheduler can safely release capacity and dispatch a replacement.
+        lists:foreach(fun(OsPid) ->
+            ?assertNot(filelib:is_dir("/proc/" ++ integer_to_list(OsPid)))
+        end, OsPids)
+    after
+        loom_worker_sup:stop_worker(Pid)
+    end.
+
+run(_TaskPackage, #{command := Command, args := Args} = Options) ->
+    loom_runtime_local:run(Command, Args, Options);
 run(_TaskPackage, Options) ->
     case maps:get(delay_ms, Options, undefined) of
         undefined -> ok;
@@ -49,3 +73,12 @@ wait_for_result(Pid, Attempts) ->
         Result ->
             Result
     end.
+
+worker_output_limit_is_an_error_test() ->
+    {error, Result} = loom_worker_cli:run(loom_adapter_claude, "sh", [], #{}, #{
+        args => ["-c", "printf '{\"is_error\":false}'; yes x"],
+        runtime_options => #{max_output_bytes => 100, timeout_ms => 1000}
+    }),
+    ?assertEqual(output_limit, maps:get(reason, Result)),
+    ?assertEqual(true, maps:get(output_truncated, Result)),
+    ?assertEqual(100, maps:get(output_bytes, Result)).

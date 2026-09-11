@@ -10,7 +10,8 @@ Vibe. The selected agent manages its model and provider connection.
 
 ## Get started
 
-Install Erlang/OTP with the standard `json` module, rebar3, and Git. From the repository root:
+On Linux, install Erlang/OTP with the standard `json` module, rebar3, Git, and a C
+compiler (`cc`, or set `CC`). From the repository root:
 
 ```sh
 rebar3 escriptize
@@ -45,8 +46,9 @@ supervised or trusted merging, scoped MCP tools, and bounded automatic repair wi
 follow-up replanning are implemented. Repair is [opt-in](docs/configuration.md#automatic-repair-and-replanning);
 it preserves task history and approval gates. State is currently held in memory and
 is lost when the node stops. [Objective acceptance](docs/configuration.md#objective-acceptance)
-is available as an opt-in gate. Durable recovery and reliable cleanup of all worker
-subprocesses remain unfinished.
+is available as an opt-in gate. Local commands now have bounded output and descendant
+cleanup on exit, timeout, and worker cancellation. Durable state and restart
+reconciliation remain unfinished.
 
 The current deployment assumes a trusted local user. Git worktrees separate changes;
 they do not provide an operating-system security sandbox.

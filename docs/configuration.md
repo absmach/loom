@@ -95,6 +95,39 @@ records; reaching `max_intakes` rejects creation of another clarification record
 Planner runtime limits apply independently to each round. No model process runs
 while an intake waits for an operator answer.
 
+## Local command output and cleanup
+
+The default `loom_runtime_local` backend requires Linux with `/proc` mounted.
+It supervises command descendants, including detached sessions, and kills and
+reaps remaining descendants when the command exits, times out, or its runtime
+caller stops. Commands must not rely on leaving background services running.
+One-shot commands receive EOF on stdin. Cleanup uses `SIGKILL`.
+
+Each command captures and streams at most **1 MiB** of combined stdout/stderr by
+default. Set `max_output_bytes` inside the relevant adapter's `runtime_options`
+(or `validation_options.runtime_options`), for example:
+
+```erlang
+worker_options => #{timeout_ms => 1800000,
+                    runtime_options => #{max_output_bytes => 4194304}}
+```
+
+The allowed range is 1 byte–16 MiB. Exceeding the limit kills the command tree and
+returns an `output_limit` error, even if the command would otherwise exit zero.
+The result retains the captured prefix and includes `output_bytes` (captured raw
+bytes), `max_output_bytes`, and `output_truncated`. Execution inspectors still
+retain their existing 256 KiB tail of that captured output. Invalid or incomplete
+UTF-8 becomes replacement characters in the returned text.
+
+Streaming uses one acknowledged chunk at a time. Custom `log_fun` callbacks
+should return promptly: a blocked callback delays the Erlang result, although
+the OS supervisor still enforces the timeout and cleans up on caller death.
+Ordinary worker shutdown waits for cleanup; forced worker/VM death triggers
+independent cleanup through control-pipe closure. These limits apply to local
+commands, not HTTP response bodies from Ollama or custom runtime backends.
+The runtime timeout defaults to `infinity`; finite values must be positive
+milliseconds, at most 2147483647.
+
 ## Workflow stages
 
 These settings belong in `planner.project_options`.

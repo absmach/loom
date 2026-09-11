@@ -200,7 +200,8 @@ that limit. Planner intent to defer permissions and product decisions is a promp
 contract; the structural boundary exposes no approval, graph mutation, or write tool.
 
 The coordinator stops its Erlang job on timeout, task transition, or shutdown.
-General OS descendant termination remains a runtime reliability limitation.
+The local runtime guard cleans up the job’s OS descendants when its Erlang caller
+stops; forced termination triggers asynchronous cleanup.
 
 ## Repair planning boundary
 
@@ -223,7 +224,8 @@ cancellation, and operator escalation constrain continuation. This differs from
 question clarification, which uses its own planning capacity. See
 [adapter contracts](../adapters.md#clarification-and-repair-callbacks) and
 [configuration](../../configuration.md#automatic-repair-and-replanning) for the
-response shape and limits. General OS descendant termination remains unfinished.
+response shape and limits. The local runtime guard cleans up descendants after
+caller death; crash-time capacity ordering still needs reconciliation.
 
 ## Objective assessment boundary
 
@@ -254,9 +256,9 @@ Erlang RPC directly. The tool catalog cannot resolve questions, approve merges, 
 change the task graph.
 
 A context-service restart loses scopes while records survive as long as the store
-lives. A VM/store restart loses all records with ETS. General process descendants
-may outlive runtime port closure; revocation blocks further MCP calls but does not
-terminate those processes. Finding applicability uses the committed revision checks
+lives. A VM/store restart loses all records with ETS. Local runtime control-pipe
+closure triggers descendant cleanup; revoking an MCP scope alone does not stop
+the coding process. Finding applicability uses the committed revision checks
 above; it does not infer semantic equivalence across rewritten history.
 
 See [Testing](../testing.md#mcp-acceptance) for reproduction,

@@ -1,7 +1,12 @@
 # Development
 
 Loom is a rebar3 Erlang/OTP umbrella with no third-party rebar dependencies. Use
-Erlang/OTP with the standard `json` module, rebar3, Git, and a POSIX-like shell.
+Linux with `/proc`, Erlang/OTP with the standard `json` module, rebar3, Git, a
+POSIX-like shell, and a C compiler (`cc`, or set `CC`). Runtime process-tree tests
+also use `setsid` from util-linux. A compile hook builds the small process guard
+from `apps/loom_runtime/c_src/` into the application’s `priv/` directory; relx
+includes it, so deployed releases do not need a compiler. There is no unguarded
+execution fallback when the helper or Linux subreaping is unavailable.
 External coding CLIs and model servers are needed only for live integration checks.
 
 ## Build and run

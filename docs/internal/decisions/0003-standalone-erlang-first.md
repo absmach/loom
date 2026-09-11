@@ -44,3 +44,11 @@ implemented. Phase 3 passed deterministic tests and both controlled live feedbac
 fixtures; [Validation history](../validation.md#phase-3-completion--september-11-2026)
 records the evidence and its limits. Durable state, restart reconciliation, and
 general process cleanup remain [Phase 4](../design/implementation-plan.md#phase-4-reliability-and-recovery).
+
+## Phase 4 runtime update — 2026-09-11
+
+Local process cleanup and output bounds are implemented using a small native Linux
+helper packaged with the runtime application. Scheduling and workflow decisions
+remain in Erlang; no external service is introduced. Building now requires a C
+compiler, and the local execution backend requires Linux with `/proc`. Durable
+state, crash-time capacity reconciliation, and restart recovery remain pending.

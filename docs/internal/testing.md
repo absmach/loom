@@ -308,3 +308,21 @@ release builds for wiring, CLI/TUI, configuration, or packaging changes. Run liv
 acceptance when the affected external integration needs verification, keeping each
 claim within the fixture's scope. Documentation-only changes need local link/anchor
 and example checks rather than model runs.
+
+## Local process reliability
+
+`loom_runtime_local_tests` exercises detached sessions and their children on normal
+command exit, timeout, and untrappable caller death. It also checks exact and exceeded
+output limits, bounded streaming under a blocked callback, timeout independence,
+invalid UTF-8, and invalid configuration. Assertions check `/proc` disappearance,
+including reaping, rather than merely a closed Erlang port.
+`loom_worker_tests` verifies that normal supervisor cancellation returns after the
+command tree is gone and that a worker propagates output-limit failure.
+These tests require Linux, readable `/proc`, a C compiler, and util-linux `setsid`.
+
+```sh
+rebar3 eunit --module=loom_runtime_local_tests,loom_worker_tests
+```
+
+No live model calls are needed for these process invariants. They do not establish
+durable recovery, crash-time capacity ordering, or cleanup of remote HTTP inference.

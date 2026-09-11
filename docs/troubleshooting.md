@@ -44,6 +44,23 @@ and session limits. Complete argument overrides are rejected. Exhausted call/out
 budgets and expired sessions are reported explicitly; see
 [planning MCP](mcp.md#enable-repository-aware-planning) for limits and pagination.
 
+## Local command failures
+
+- `output_limit`: the command exceeded its combined stdout/stderr allowance.
+  Reduce verbose output or raise `runtime_options.max_output_bytes` within the
+  [documented bound](configuration.md#local-command-output-and-cleanup). The retained
+  prefix is diagnostic evidence; the execution is failed, not successful truncated output.
+- `invalid_runtime_limits`: use a positive output limit up to 16 MiB and a positive
+  finite timeout up to 2147483647 ms, or `infinity` for the timeout.
+- `process_guard_unavailable` / `process_guard_start_failed`: rebuild with a C
+  compiler and check that the release contains executable
+  `lib/loom_runtime-*/priv/loom_process_guard`.
+- `process_guard_failed`: check that the host is Linux with readable `/proc` and
+  permits child subreaping. The backend does not fall back to an unguarded command.
+
+A command's background children are stopped when it finishes. Start persistent
+services outside the task command if they must outlive it.
+
 ## Agents and local models
 
 Authentication can succeed while coding tools remain blocked. Look for denied

@@ -17,6 +17,33 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Phase 4 local runtime — September 11, 2026
+
+The updated suite passed **247 tests, zero failures** in 5.6 seconds. Compilation,
+escript packaging, production release assembly, and packaged CLI help passed.
+Default `xref` reported zero undefined calls and the existing 107 unused-export
+warnings (exit 1). Runs used one allowed CPU, nice level 19, one Erlang scheduler,
+and bounded deadlines.
+
+New coverage verifies detached descendants are killed and reaped on command exit,
+timeout, output overflow, and untrappable caller death. Worker supervisor shutdown
+returns after OS cleanup. Tests also check exact output boundaries, explicit worker
+failure on excess output, malformed UTF-8, invalid limits, preserved command exit
+codes, bounded mailboxes with blocked logging, and timeout enforcement while the
+callback is blocked.
+
+The production release contains an executable, copied process guard and successfully
+ran a command through its packaged runtime. A separate packaged-runtime BEAM process
+was killed with `SIGKILL`; its detached shell and child disappeared from `/proc`
+within the three-second check deadline. The PID marker is retained at
+`/tmp/loom-runtime-vm-crash-ezdpfpo3/pids`. Suite, xref, and release logs are at
+`/tmp/loom-phase4-final-{eunit,xref,release}.log`.
+
+These are local Linux process guarantees. No live coding models were invoked.
+Durable storage, restart reconciliation, capacity ordering during asynchronous
+forced-death cleanup, and validation/review job ownership across coordinator
+crashes remain open. The runtime does not bound Ollama HTTP bodies or custom backends.
+
 ## Phase 3 completion — September 11, 2026
 
 The final deterministic suite passed **235 tests, zero failures**. Compilation,
@@ -56,8 +83,8 @@ and per-candidate approval records.
 Initial graphs and the single bad commit are controlled fixture inputs. This pass
 establishes live repair and objective acceptance under those conditions; it does not
 establish live initial decomposition, intake/worker clarification, universal model
-judgment quality, or durable recovery. Phase 4 still owns persistence, reconciliation,
-general descendant termination, and bounded output accumulation. The restart guard
+judgment quality, or durable recovery. At Phase 3 completion, persistence,
+reconciliation, descendant termination, and output bounds remained Phase 4 work. The restart guard
 stops uncertain work; it is not workflow recovery.
 
 ## Automatic repair and replanning — September 10, 2026
@@ -79,8 +106,8 @@ Claude's disabled native/ambient tools.
 This establishes deterministic orchestration behavior, not live repair judgment
 quality. The protocol repairs the same task and inserts follow-ups; arbitrary
 replacement and new prerequisites are outside its supported mutation shape.
-Independent objective acceptance, durable recovery, and general process-descendant
-termination remain unfinished.
+At that checkpoint, independent objective acceptance, durable recovery, and general
+process-descendant termination remained unfinished.
 
 ## Full coding workflow
 
@@ -257,7 +284,8 @@ remain outside this evidence.
 The recorded test nodes, bridges, workers, and temporary scopes were cleaned up.
 Antigravity settings were restored; local model experiments used private profiles.
 Regenerable dependency caches are removed after bounded local tests, since `/tmp`
-may consume RAM through tmpfs. General runtime descendant cleanup remains unfinished.
+may consume RAM through tmpfs. The Phase 4 runtime update below records the newer
+descendant-cleanup coverage.
 
 Runners retain `result.json`, logs, relevant snapshots/wire captures, and scratch
 repositories in per-run temporary directories. Those paths are machine-local and

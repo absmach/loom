@@ -116,11 +116,29 @@ When repository options are present, `loom_repo_manager` creates one Git worktre
 constructs a bounded task package and starts a `loom_worker`; the worker calls the configured adapter;
 the adapter delegates command execution to `loom_runtime`.
 
-`loom_runtime_local` uses `open_port` with an executable plus argument list, optional working directory,
-environment, timeout, and output callback. It records wall-clock and monotonic timing, node, and OS PID.
-One-shot commands receive EOF on stdin, and `PWD` is set to the supplied working directory. The shared
-worker prompt names the task worktree and branch. Cancellation cleans workflow/capacity state and records
-audit data, but reliable termination of all external process descendants remains unfinished.
+`loom_runtime_local` opens the packaged Linux `loom_process_guard` executable with
+an argument list, optional working directory, environment, timeout, and output
+limit. The small native helper is part of the standalone release, with no service
+or third-party library dependency. It uses Linux
+[child subreaping](https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html)
+and repeatedly kills/reaps direct and newly adopted children, including detached
+sessions, before reporting completion. Control-pipe closure triggers the same
+cleanup independently of the BEAM process. Normal supervisor shutdown requests
+cleanup and waits; an untrappable kill or VM crash starts asynchronous cleanup.
+
+The protocol uses bounded packet-4 frames and acknowledges each output chunk.
+Frames fit within Linux `PIPE_BUF`, avoiding partial frames when a deadline expires.
+The helper's deadline remains active while output is backpressured. A hard output
+limit (default 1 MiB, configurable up to 16 MiB) fails the execution instead of
+allowing truncated structured results to pass. Results carry captured byte counts,
+truncation state, timestamps, node, and the command's OS PID. Commands receive EOF
+on stdin; `PWD` follows the supplied working directory. Stored execution output
+still keeps a 256 KiB tail; the bounded captured prefix remains in result metadata.
+
+This is process lifecycle supervision, not a security sandbox. Forced-death cleanup
+can overlap capacity reassignment, and uninterruptible kernel tasks can delay reaping.
+Durable ownership/reconciliation and the lifetime of unlinked validation/review jobs
+across coordinator crashes remain part of Phase 4.
 
 The five worker adapters support OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe. They
 share launch/result handling while retaining provider-specific flags and permissions. Optional Ollama
