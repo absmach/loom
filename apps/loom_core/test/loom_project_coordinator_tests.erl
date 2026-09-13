@@ -73,3 +73,50 @@ independent_tasks_both_become_ready_test() ->
     CoordPid = find_coordinator(ProjSup),
     wait_until(fun() -> task_status(CoordPid, <<"x">>) =:= ready end),
     wait_until(fun() -> task_status(CoordPid, <<"y">>) =:= ready end).
+
+restart_without_acceptance_preserves_history_and_does_not_replay_test() ->
+    setup(),
+    ProjectId = <<"proj-restart">>,
+    Project = #project{id = ProjectId, requested_by = <<"team">>},
+    Task = #task{id = <<"restart-task">>, project_id = ProjectId, dependencies = []},
+    {ok, ProjSup} = loom_project_sup:start_link(Project, [Task]),
+    unlink(ProjSup),
+    CoordPid = find_coordinator(ProjSup),
+    wait_until(fun() -> task_status(CoordPid, <<"restart-task">>) =:= ready end),
+    TaskPid = loom_project_coordinator:get_task_pid(CoordPid, <<"restart-task">>),
+    ok = loom_task:start_running(TaskPid),
+    wait_until(fun() ->
+        {ok, Stored} = loom_store:get(tasks, <<"restart-task">>),
+        Stored#task.status =:= running
+    end),
+
+    %% Kill any permanent project sibling: a one_for_all restart tears every
+    %% child down and recreates them, exactly as any coordinator crash would.
+    {loom_scheduler, Scheduler, _, _} = lists:keyfind(loom_scheduler, 1, supervisor:which_children(ProjSup)),
+    CoordRef = monitor(process, CoordPid),
+    exit(Scheduler, shutdown),
+    receive {'DOWN', CoordRef, process, CoordPid, _} -> ok after 2000 -> error(project_did_not_restart) end,
+    wait_until(fun() ->
+        case lists:keyfind(loom_project_coordinator, 1, supervisor:which_children(ProjSup)) of
+            {_, Pid, _, _} when is_pid(Pid), Pid =/= CoordPid -> true;
+            _ -> false
+        end
+    end),
+    NewCoord = find_coordinator(ProjSup),
+
+    #{project := StoredProject, task_pids := TaskPids} = loom_project_coordinator:get_status(NewCoord),
+    ?assertEqual(failed, StoredProject#project.status),
+    Acceptance = StoredProject#project.acceptance,
+    ?assertEqual(interrupted, maps:get(status, Acceptance)),
+    ?assertEqual(project_restart_requires_reconciliation, maps:get(reason, Acceptance)),
+    %% No tasks were replayed: the graph did not restart from the original submission.
+    ?assertEqual(#{}, TaskPids),
+
+    {ok, StoredAfter} = loom_store:get(tasks, <<"restart-task">>),
+    ?assertEqual(running, StoredAfter#task.status),
+
+    Types = [E#event.type || E <- loom_store:list_events(ProjectId)],
+    ?assert(lists:member(project_restart_interrupted, Types)),
+
+    unlink(ProjSup),
+    exit(ProjSup, shutdown).

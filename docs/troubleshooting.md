@@ -188,13 +188,15 @@ Retry consumes another assessment round and is available only after escalation.
 current state. The TUI project view exposes the same permitted actions. No action
 waives acceptance or approves follow-up merges automatically.
 
-If a project service restarts, an unfinished acceptance-enabled project becomes
-`failed` with acceptance status `interrupted` and reason
-`acceptance_restart_requires_reconciliation`. Its stored task records and history
-remain visible, but their previous states do not imply active executions, and task
-actions are disabled. Inspect retained evidence and Git state before submitting new
-work; automated reconciliation and resumption are not implemented. A full node/store
-restart still loses in-memory history.
+If a project's coordinators restart on the same node, any project still active
+becomes `failed` with acceptance status `interrupted` and reason
+`acceptance_restart_requires_reconciliation` (acceptance-enabled) or
+`project_restart_requires_reconciliation` (otherwise) — not just acceptance-enabled
+ones. Its stored task records and history remain visible, but their previous
+states do not imply active executions, and task actions are disabled. Inspect
+retained evidence and Git state before submitting new work; automated
+reconciliation and resumption are not implemented. A full node/store restart
+still loses in-memory history.
 
 ## MCP and clarifications
 

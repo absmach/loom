@@ -76,7 +76,9 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
     case Event of
         none -> ok;
         project_created -> log_event(Project#project.id, undefined, project_created, #{});
-        objective_acceptance_interrupted ->
+        _ ->
+            %% objective_acceptance_interrupted or project_restart_interrupted:
+            %% both a same-shape "stopped for reconciliation" notice.
             log_event(Project#project.id, undefined, Event, maps:without([history], Project#project.acceptance)),
             ok = loom_notification_service:publish(Event, Project#project.id, undefined)
     end,
@@ -99,27 +101,41 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
     },
     {ok, State}.
 
-initialize_project(Project, Tasks, false) -> {Project, Tasks, project_created};
 initialize_project(Project, Tasks, Config) ->
     %% A one_for_all restart receives the original child specification. Replaying
-    %% it would erase assessment rounds, abandonment, and follow-up task history.
-    %% Until durable reconciliation exists, keep stored evidence and stop work.
+    %% it would erase execution, validation, review, and (when enabled) assessment
+    %% history. Until durable reconciliation exists, keep stored evidence and stop
+    %% work instead of silently restarting every project from its original
+    %% submission. This applied only to acceptance-enabled projects until now;
+    %% every project has a store record to detect a restart against.
     case loom_store:get(projects, Project#project.id) of
         {ok, Stored = #project{status = Status}} when Status =:= completed; Status =:= failed ->
             {Stored, [], none};
+        {ok, Stored} when Config =/= false ->
+            interrupted(Stored, acceptance_restart_requires_reconciliation, objective_acceptance_interrupted);
         {ok, Stored} ->
-            Acceptance = Stored#project.acceptance,
-            Reason = acceptance_restart_requires_reconciliation,
-            Entry = #{status => interrupted, reason => Reason, round => maps:get(round, Acceptance, 0),
-                      at => erlang:system_time(second)},
-            Interrupted = Acceptance#{status => interrupted, reason => Reason,
-                history => maps:get(history, Acceptance, []) ++ [Entry]},
-            {Stored#project{status = failed, acceptance = Interrupted}, [], objective_acceptance_interrupted};
+            interrupted(Stored, project_restart_requires_reconciliation, project_restart_interrupted);
         {error, not_found} ->
-            {Project#project{acceptance = (Project#project.acceptance)#{status => pending,
-                max_rounds => maps:get(max_rounds, Config, 3),
-                max_added_tasks => maps:get(max_added_tasks, Config, 20)}}, Tasks, project_created}
+            {new_project(Project, Config), Tasks, project_created}
     end.
+
+%% Every project record carries an `acceptance` map (default status `disabled`);
+%% a project without acceptance enabled reuses its status/reason/history fields
+%% to record this interruption too, rather than adding a parallel field for what
+%% is otherwise an identical "stopped for reconciliation" shape.
+interrupted(Stored, Reason, Event) ->
+    Acceptance = Stored#project.acceptance,
+    Entry = #{status => interrupted, reason => Reason, round => maps:get(round, Acceptance, 0),
+              at => erlang:system_time(second)},
+    Updated = Acceptance#{status => interrupted, reason => Reason,
+        history => maps:get(history, Acceptance, []) ++ [Entry]},
+    {Stored#project{status = failed, acceptance = Updated}, [], Event}.
+
+new_project(Project, false) -> Project;
+new_project(Project, Config) ->
+    Project#project{acceptance = (Project#project.acceptance)#{status => pending,
+        max_rounds => maps:get(max_rounds, Config, 3),
+        max_added_tasks => maps:get(max_added_tasks, Config, 20)}}.
 
 handle_call(get_status, _From, State = #state{project = Project, task_status = Statuses, task_pids = Pids}) ->
     {reply, #{project => Project, task_status => Statuses, task_pids => Pids, task_deps => State#state.task_deps}, State};

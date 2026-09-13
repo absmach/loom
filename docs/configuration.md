@@ -179,6 +179,17 @@ The objective's autonomy level controls merge approval. `supervised` is the defa
 and waits for an operator; `trusted` merges eligible tasks automatically. See
 [Core concepts](concepts.md#validation-review-and-merge).
 
+If a project's coordinators restart on the same node (a one_for_all restart
+triggered by any coordinator crash) while the project is still active, it stops
+instead of replaying its original task list: status becomes `failed`, no task
+processes are recreated, and stored task and execution history remain exactly
+as they were. Its (always-present) acceptance map records `status => interrupted`
+and `reason => project_restart_requires_reconciliation` — or
+`acceptance_restart_requires_reconciliation` for an acceptance-enabled project,
+described above. A `project_restart_interrupted` event is logged either way.
+Inspect retained evidence before submitting new work; automated resumption is
+not implemented, and a full node/store restart still loses everything.
+
 ## Planner clarification
 
 To route blocking technical worker questions to a planner, set this map in
@@ -314,7 +325,9 @@ these actions in the project view. There is no action to waive objective accepta
 If a project service restarts while acceptance-enabled work is unfinished, the
 project stops with `acceptance_restart_requires_reconciliation` and retains its
 in-memory evidence. It does not automatically replay tasks or reset round limits.
-Durable recovery and resumption after such interruption remain future work.
+Durable recovery and resumption after such interruption remain future work. See
+[Workflow stages](#workflow-stages) for the same guard applied to every project,
+regardless of objective acceptance.
 
 ## Capacity and budgets
 

@@ -80,6 +80,12 @@ stale revisions, bounded retry, and preserving evidence without replay on a
 same-node supervisor restart. `loom_finding_applicability_tests` exercises commit,
 ancestry, and tree compatibility, including unmerged branches and missing objects.
 
+`loom_project_coordinator_tests` covers the same preserve-and-stop restart
+behavior for projects without objective acceptance: it drives a task mid-run,
+kills a project sibling to trigger a live one_for_all restart, and asserts the
+restarted project stops as `failed`/`interrupted` with no tasks recreated and
+the pre-restart stored task record untouched.
+
 After packaging, check `_build/default/bin/loom --help`. With the release running,
 check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected
 TUI output should produce one snapshot. Startup commands are in

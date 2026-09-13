@@ -176,9 +176,11 @@ limits, cancellation, and a deadline covering queueing and generation.
 Claude implements `assess/2` with strict MCP configuration and native tools disabled;
 optional MCP uses the same read-only, expiring planning scope. Argument overrides
 are rejected. Ollama does not implement this callback. Missing callbacks, errors,
-invalid responses, and stale target revisions escalate. On an acceptance-enabled
-same-node supervisor restart, existing terminal projects remain terminal; other
-projects fail with `acceptance_restart_requires_reconciliation`. Stored task and
+invalid responses, and stale target revisions escalate. On a same-node supervisor
+restart, existing terminal projects remain terminal; other acceptance-enabled
+projects fail with `acceptance_restart_requires_reconciliation` (every other
+project uses the same guard under `project_restart_requires_reconciliation`; see
+[Workflow stages](../configuration.md#workflow-stages)). Stored task and
 assessment histories remain available, and no work is replayed automatically.
 Durable recovery and reconciliation remain outside this callback contract.
 See [objective acceptance configuration](../configuration.md#objective-acceptance).

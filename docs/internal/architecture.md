@@ -79,14 +79,17 @@ Global services use `one_for_one`: one failing service can restart independently
 `one_for_all` because its coordinators maintain related in-memory views and must rebuild together.
 Worker children are temporary; the scheduler monitors them, records unexpected exits, releases capacity,
 and transitions the associated task.
-Acceptance-enabled projects preserve stored history after a same-node restart and
-stop unfinished work as interrupted, without replaying task startup. Completed and
-failed projects retain their terminal status. This guard prevents automatic budget
-reset or abandoned work from restarting; it does not reconcile external processes
-or restore a workflow after node shutdown. Without acceptance enabled, a one_for_all
-restart still replays the project's original task list as submitted, so execution,
-validation, and review progress made before the restart is not currently
-reconstructed; this is the same durable-reconciliation gap, not a separate one.
+Every project preserves stored history after a same-node restart and stops
+unfinished work as interrupted, without replaying task startup. A restarted
+project that was still active is marked `failed`, with the interruption
+reason and a history entry recorded on its (always-present) acceptance map —
+`objective_acceptance_interrupted` for an acceptance-enabled project,
+`project_restart_interrupted` otherwise; both leave the stored project and task
+records exactly as they were, with no task processes recreated. Completed and
+failed projects retain their terminal status. This guard prevents automatic
+budget reset or abandoned work from restarting; it does not reconcile external
+processes, resume in-flight work, or restore a workflow after node shutdown —
+those remain part of Phase 4's durable-state and restart-reconciliation work.
 
 ## Public API and transport
 
@@ -155,10 +158,11 @@ along with everything else instead of orphaning it to finish into a dead mailbox
 `loom_scheduler`'s and `loom_review_coordinator`'s bootstrap handlers also replay
 `validating`/`reviewing` task status, the same way `ready` is replayed, so a task
 discovered mid-validation or mid-review after a restart resumes rather than
-waiting forever for a transition that already happened; today's task-graph replay
-on restart (see [Supervision](#supervision) above) means no task is actually
-reconstructed in those states yet, so this is currently inert and becomes
-load-bearing once durable reconciliation exists.
+waiting forever for a transition that already happened. Every restart now stops
+the project instead of replaying tasks (see [Supervision](#supervision) above),
+so no task is currently reconstructed in those states at all; this is inert
+today and becomes load-bearing once durable reconciliation can resume, rather
+than only halt, a restarted project.
 
 The five worker adapters support OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe. They
 share launch/result handling while retaining provider-specific flags and permissions. Optional Ollama

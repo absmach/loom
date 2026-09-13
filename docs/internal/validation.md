@@ -17,6 +17,45 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Phase 4 same-node restart guard — September 13, 2026
+
+The updated suite passed **257 tests, zero failures** in 8.1 seconds. Default `xref`
+reported zero undefined calls and the existing 110 unused-export warnings.
+`rebar3 escriptize` and `rebar3 release` both succeeded.
+
+`loom_project_coordinator:initialize_project/3` previously only checked the store
+for an existing project record — the signal that this is a restart, not a fresh
+submission — when `acceptance_planner` was configured; otherwise it unconditionally
+treated a one_for_all restart identically to a brand-new submission, replaying the
+original task list and discarding execution/validation/review progress made since.
+The store check now runs unconditionally; a project found in a non-terminal status
+stops as `failed` with an `interrupted` entry on its acceptance map (present on
+every project regardless of objective acceptance) and no tasks recreated, the same
+treatment acceptance-enabled projects already received, under a
+`project_restart_interrupted` event and `project_restart_requires_reconciliation`
+reason to keep it distinguishable from the acceptance-specific pair. New coverage
+(`loom_project_coordinator_tests`) drives a non-acceptance project to a task
+mid-run, kills a project sibling to trigger a live one_for_all restart, and asserts
+the restarted project is `failed`/`interrupted` with zero task processes and the
+pre-restart stored task record untouched. The existing acceptance-restart test
+(`loom_acceptance_tests`) was re-run unmodified to confirm no regression.
+
+This closes the narrower "replays instead of stopping" gap only. It is not durable
+storage (state is still in-memory ETS, lost on a full node restart) and it does not
+resume interrupted work — an interrupted project must still be inspected and
+restarted manually. Both remain open Phase 4 items.
+
+A related fix was attempted and reverted during this work: `loom_acceptance_coordinator`,
+`loom_repair_coordinator`, and `loom_question_coordinator` trap exits with no
+`handle_info` clause for an ordinary shutdown signal (documented in the entry
+below). Adding one showed no measurable effect across 15 before/after
+reproduction runs each way, and direct evidence from an earlier debug capture
+(`terminate/2` reached with reason `shutdown` for exactly the scenario the fix
+targeted, before the fix existed) contradicts the diagnosis. The originally
+observed 5-second stall is real — captured directly, not inferred — but its
+actual trigger is unresolved; the unverified change was not merged. Proper
+`dbg`/`sys`-level tracing is needed before attempting this again.
+
 ## Phase 4 validation/review job supervision — September 13, 2026
 
 The updated suite passed **256 tests, zero failures** in 7.4 seconds. Default `xref`

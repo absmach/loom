@@ -9,10 +9,13 @@ Initial objective clarification, operator-driven resumption, bounded automatic r
 follow-up replanning, independent objective-level acceptance, and conservative
 finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
 tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is in progress:** local command
-supervision, output bounds, capacity reconciliation across forced-death cleanup, and
-supervised validation/review job lifetimes are done; durable state and restart
-reconciliation remain, along with two narrower gaps found while closing the job-lifetime
-item (see [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026)).
+supervision, output bounds, capacity reconciliation across forced-death cleanup,
+supervised validation/review job lifetimes, and the same-node restart guard
+(generalized from acceptance-enabled projects to every project) are done. A real
+durable backend surviving a full node restart, and reconciliation that resumes
+rather than only halts interrupted work, remain — along with two narrower gaps
+found while closing the job-lifetime item (see
+[validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026)).
 
 ## Current delivery
 
@@ -35,7 +38,8 @@ item (see [validation history](../validation.md#phase-4-validationreview-job-sup
 | Local command descendant cleanup and bounded output | Implemented on Linux; deterministic process tests |
 | Capacity reconciliation across forced-death cleanup | Implemented; deterministic scheduler tests |
 | Validation/review job lifetimes tied to coordinator recovery | Implemented; deterministic scheduler/review/job-supervisor tests |
-| Durable state and restart reconciliation | Remaining |
+| Same-node restart guard for every project (not just acceptance-enabled) | Implemented; deterministic project-coordinator test |
+| Durable backend surviving a node restart, and reconciliation that resumes work | Remaining |
 
 “Implemented” identifies current code with component coverage, not a claim that every
 provider or failure case has passed live acceptance. [Validation history](../validation.md)
@@ -129,15 +133,23 @@ outcome paths; deterministic tests verify the failure and resource bounds.
 - [x] Bound local command streaming and captured output; fail explicitly at the limit.
 - [x] Reconcile capacity ownership with asynchronous cleanup after forced death.
 - [x] Tie validation/review job lifetimes to coordinator recovery.
-- Define durable local state, identifiers, log references, and workflow ownership.
-  Without it, a one_for_all restart of a non-acceptance project replays the
-  original submitted task list rather than reconstructing current progress.
-- Reconstruct coordinators and reconcile live or uncertain executions before retrying.
+- [x] Extend the same-node restart guard — preserve stored history, stop
+  unfinished work as interrupted instead of replaying it — from
+  acceptance-enabled projects to every project.
+- Define durable identifiers, log references, and workflow ownership backed by a
+  real durable store (the current ETS backend does not survive a node restart at
+  all). The same-node restart guard above only closes the narrower gap where a
+  one_for_all restart replayed a project's original task list from scratch.
+- Reconstruct coordinators and reconcile live or uncertain executions before
+  retrying — resuming interrupted work, not just halting it safely.
 - Exercise crashes, exhausted budgets, pending/failed approvals, and interrupted merges.
 - Fix `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`:
-  each traps exits but has no `handle_info` clause for an ordinary shutdown signal,
-  so the supervisor only removes them via a 5-second brutal-kill escalation on any
-  one_for_all restart. Found while validating the job-lifetime item above; see
+  each traps exits but has no `handle_info` clause for an ordinary shutdown signal.
+  Found while validating the job-lifetime item above; a first attempted fix (an
+  explicit `{'EXIT', Parent, Reason}` clause) showed no measurable effect across
+  repeated before/after reproduction and was reverted rather than merged unverified.
+  The originally observed 5-second stall is real but its trigger condition is not
+  pinned down; needs OTP-level tracing (`dbg`/`sys`), not another guess. See
   [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026).
 - Investigate an intermittent stale read of `loom_task` store state immediately
   after a synchronous `mark_ready/1` call under full-suite load
