@@ -79,17 +79,38 @@ Global services use `one_for_one`: one failing service can restart independently
 `one_for_all` because its coordinators maintain related in-memory views and must rebuild together.
 Worker children are temporary; the scheduler monitors them, records unexpected exits, releases capacity,
 and transitions the associated task.
-Every project preserves stored history after a same-node restart and stops
-unfinished work as interrupted, without replaying task startup. A restarted
-project that was still active is marked `failed`, with the interruption
-reason and a history entry recorded on its (always-present) acceptance map —
-`objective_acceptance_interrupted` for an acceptance-enabled project,
-`project_restart_interrupted` otherwise; both leave the stored project and task
-records exactly as they were, with no task processes recreated. Completed and
-failed projects retain their terminal status. This guard prevents automatic
-budget reset or abandoned work from restarting; it does not reconcile external
-processes, resume in-flight work, or restore a workflow after node shutdown —
-those remain part of Phase 4's durable-state and restart-reconciliation work.
+Every project preserves stored history after a same-node restart, without
+replaying task startup from the original submission. A restarted, still-open
+(non-acceptance) project now resumes each stored task individually rather
+than halting outright: `loom_task_reconciliation:reconcile/1` resumes every
+task verbatim at its own persisted status — safe because only a `running`
+task was ever free to mutate its git worktree — except a `running` task,
+which it resumes as `ready` if the worktree is clean (no commits since
+`base_commit`, no uncommitted diff) or escalates to
+`escalated_for_human_review` otherwise (including a missing worktree or a
+failed git call — fail closed, not open). Escalated and safely-resumed tasks
+both restart through `loom_task`'s `{resume, Task}` path, which enters the
+task directly at that status instead of forcing it back through `created` ->
+`waiting_dependencies` like a fresh submission; gen_statem's `state_enter`
+re-persists and re-notifies exactly as a fresh transition would, so the
+scheduler/review/repair/question/acceptance coordinators need no changes of
+their own — they already react to a task's current status, not how it got
+there. The project itself goes back to `active`. Completed and genuinely
+failed projects retain their terminal status untouched.
+
+Acceptance-enabled projects keep the older, narrower treatment: a restarted,
+still-`evaluating` one is marked `failed`, with the interruption reason and a
+history entry on its acceptance map (`objective_acceptance_interrupted`),
+tasks left exactly as they were with no processes recreated — reconciling an
+in-flight assessment round is a different problem (an assessor job, not a
+task) and stays out of scope. The same `failed`/`project_restart_interrupted`
+outcome is also the fallback for a non-acceptance project when reconciliation
+itself fails (a store error, not an individual task being unsafe) — preserved
+evidence over a half-built, possibly-stuck `active` project. This still
+doesn't reconcile live OS processes or restore a workflow after node
+shutdown by itself — see [Storage and state](#storage-and-state) for how a
+durable backend plus boot-time reconstruction extends the same guard across
+a full restart, not only a same-node one.
 
 ## Public API and transport
 
@@ -125,16 +146,19 @@ identifies as still needing one — any non-terminal project, plus a `failed` pr
 several more restarts, not only the one immediately following the interruption). A project that is
 genuinely `completed` or `failed` for an ordinary reason gets no supervisor; status and history reads
 already work directly against the store without one, and reconstructing the whole history would grow
-unboundedly for no benefit. Each reconstruction runs the exact same `initialize_project/3` restart guard
-a same-node one_for_all restart already goes through — stop as `failed`/`interrupted`, preserve evidence,
-replay nothing — so a full node restart and a live one_for_all restart converge on identical behavior.
-A per-project reconciliation failure is recorded as a `project_reconciliation_failed` event rather than
-aborting the others or crashing boot.
+unboundedly for no benefit. Each reconstruction runs through the exact same `initialize_project/3` restart
+guard (see [Supervision](#supervision)) a same-node one_for_all restart already goes through — resuming
+safe tasks, escalating uncertain ones, falling back to the older halt-and-preserve outcome only if
+reconciliation itself fails — so a full node restart and a live one_for_all restart converge on identical
+behavior. A per-project reconciliation failure at the *supervisor-startup* level (as opposed to a single
+task's own reconciliation, handled inside `initialize_project/3`) is recorded as a
+`project_reconciliation_failed` event rather than aborting the others or crashing boot.
 
-This still isn't full restart safety: reconstruction only gets a project's supervisor tree back to the
-same safely-halted state a same-node restart already produces. It does not inspect or resume in-flight
-OS processes or uncertain execution outcomes — an operator must still look at retained evidence and
-decide whether to retry, matching every other interrupted-project recovery path.
+This still isn't full restart safety: task-level reconciliation only looks at git worktree evidence, not
+whether an OS-level worker process is still alive post-restart (a live one_for_all restart already
+guarantees it's dead by the time anything reacts — `loom_job_sup` and the capacity-reconciliation work
+cover that — and a full node restart kills everything by definition). It also can't reconcile an
+in-flight objective-acceptance round, which keeps the older halt-and-preserve treatment.
 
 Events capture audit/history facts. Live process state—such as queued capacity references and pending
 merge candidates—stays in the responsible process. API snapshots deliberately combine the two.
@@ -181,11 +205,12 @@ along with everything else instead of orphaning it to finish into a dead mailbox
 `loom_scheduler`'s and `loom_review_coordinator`'s bootstrap handlers also replay
 `validating`/`reviewing` task status, the same way `ready` is replayed, so a task
 discovered mid-validation or mid-review after a restart resumes rather than
-waiting forever for a transition that already happened. Every restart now stops
-the project instead of replaying tasks (see [Supervision](#supervision) above),
-so no task is currently reconstructed in those states at all; this is inert
-today and becomes load-bearing once durable reconciliation can resume, rather
-than only halt, a restarted project.
+waiting forever for a transition that already happened. This closes a genuine
+race, not a hypothetical one: a resumed task's `state_enter` fires its
+`{task_status, ...}` notification as soon as `loom_project_coordinator` starts
+it, which can race that coordinator's own siblings still subscribing during
+their own bootstrap — the replay is what catches a task the initial fan-out
+reached no subscriber for.
 
 The five worker adapters support OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe. They
 share launch/result handling while retaining provider-specific flags and permissions. Optional Ollama

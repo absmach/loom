@@ -77,6 +77,13 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
     case Event of
         none -> ok;
         project_created -> log_event(Project#project.id, undefined, project_created, #{});
+        project_restart_reconciled ->
+            %% Individual escalations already self-notify (loom_task's own
+            %% maybe_notify/2 fires for a task resumed straight into
+            %% escalated_for_human_review, same as a fresh one). This is
+            %% audit trail only: the project itself just resumes, it isn't
+            %% stopping, so it doesn't need a separate notification.
+            log_event(Project#project.id, undefined, Event, #{});
         _ ->
             %% objective_acceptance_interrupted or project_restart_interrupted:
             %% both a same-shape "stopped for reconciliation" notice.
@@ -105,20 +112,62 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
 initialize_project(Project, Tasks, Config) ->
     %% A one_for_all restart receives the original child specification. Replaying
     %% it would erase execution, validation, review, and (when enabled) assessment
-    %% history. Until durable reconciliation exists, keep stored evidence and stop
-    %% work instead of silently restarting every project from its original
-    %% submission. This applied only to acceptance-enabled projects until now;
-    %% every project has a store record to detect a restart against.
+    %% history. Every project has a store record to detect a restart against.
     case loom_store:get(projects, Project#project.id) of
         {ok, Stored = #project{status = Status}} when Status =:= completed; Status =:= failed ->
             {Stored, [], none};
         {ok, Stored} when Config =/= false ->
+            %% Reconciling an in-flight assessment round is a materially
+            %% different problem (an assessor job, not a task) and stays out
+            %% of scope here: keep the existing halt-and-preserve behavior.
             interrupted(Stored, acceptance_restart_requires_reconciliation, objective_acceptance_interrupted);
         {ok, Stored} ->
-            interrupted(Stored, project_restart_requires_reconciliation, project_restart_interrupted);
+            reconcile_project(Stored);
         {error, not_found} ->
             {new_project(Project, Config), Tasks, project_created}
     end.
+
+%% Resumes every stored task individually instead of halting the whole
+%% project: loom_task_reconciliation decides, per task, whether it's safe to
+%% resume verbatim or needs to escalate (only `running` tasks ever need the
+%% escalate path — see that module). Both outcomes start via loom_task's
+%% {resume, Task} path, which enters the task directly at its (possibly
+%% adjusted) status rather than forcing it back through created ->
+%% waiting_dependencies like a fresh submission.
+reconcile_project(Stored) ->
+    try
+        ProjectId = Stored#project.id,
+        StoredTasks = loom_store:list_by(tasks, fun(T) -> T#task.project_id =:= ProjectId end),
+        ResumeSpecs = [reconcile_task(ProjectId, Task) || Task <- StoredTasks],
+        {Stored#project{status = active}, ResumeSpecs, project_restart_reconciled}
+    catch
+        %% Reconciliation itself failing (store error, corrupt record) is
+        %% exactly the kind of uncertainty that must not be silently treated
+        %% as safe: fall back to the same halt-and-preserve outcome a
+        %% one_for_all restart already used before task-level reconciliation
+        %% existed, rather than leaving a half-built, possibly-stuck project
+        %% marked active.
+        _:_ -> interrupted(Stored, project_restart_requires_reconciliation, project_restart_interrupted)
+    end.
+
+reconcile_task(ProjectId, Task) ->
+    case loom_task_reconciliation:reconcile(Task) of
+        {resume, ResumedTask} -> {resume, ResumedTask};
+        {escalate, EscalatedTask, Reason} ->
+            log_task_restart_escalation(ProjectId, EscalatedTask#task.id, Reason),
+            {resume, EscalatedTask}
+    end.
+
+log_task_restart_escalation(ProjectId, TaskId, Reason) ->
+    _ = loom_store:append_event(#event{
+        id = loom_store:next_event_id(),
+        project_id = ProjectId,
+        task_id = TaskId,
+        type = task_restart_escalated,
+        payload = #{reason => Reason},
+        at = erlang:system_time(second)
+    }),
+    ok.
 
 %% Every project record carries an `acceptance` map (default status `disabled`);
 %% a project without acceptance enabled reuses its status/reason/history fields
@@ -188,17 +237,25 @@ handle_call(_Msg, _From, State) ->
 handle_cast(_Msg, State) -> {noreply, State}.
 
 handle_info({bootstrap, ProjectSupPid, Tasks}, State) ->
+    %% Tasks is either bare #task{} (a fresh submission, started via
+    %% loom_task's {new, ...} path) or {resume, #task{}} (restart
+    %% reconciliation, started directly at its own persisted/adjusted
+    %% status) -- see loom_project_coordinator:reconcile_project/1 and
+    %% loom_task:start_link/2.
     TaskSupPid = find_sibling(ProjectSupPid, loom_task_sup),
     TaskPids = lists:foldl(
-        fun(Task, Acc) ->
+        fun(TaskSpec, Acc) ->
+            Task = unwrap_task(TaskSpec),
             Policy = (Task#task.retry_policy)#{automatic_repair => State#state.repair_config =/= false},
-            {ok, Pid} = loom_task_sup:start_task(TaskSupPid, Task#task{retry_policy = Policy}, self()),
+            StartArg = rewrap_task(TaskSpec, Task#task{retry_policy = Policy}),
+            {ok, Pid} = loom_task_sup:start_task(TaskSupPid, StartArg, self()),
             maps:put(Task#task.id, Pid, Acc)
         end,
         #{},
         Tasks
     ),
-    TaskDeps = maps:from_list([{Task#task.id, Task#task.dependencies} || Task <- Tasks]),
+    TaskDeps = maps:from_list([{Task#task.id, Task#task.dependencies}
+        || TaskSpec <- Tasks, Task <- [unwrap_task(TaskSpec)]]),
     self() ! evaluate_readiness,
     {noreply, State#state{task_sup = TaskSupPid, task_pids = TaskPids, task_deps = TaskDeps}};
 handle_info({task_status, TaskId, Status}, State) ->
@@ -224,6 +281,12 @@ find_sibling(SupPid, ChildId) ->
         supervisor:which_children(SupPid)
     ),
     Pid.
+
+unwrap_task({resume, Task = #task{}}) -> Task;
+unwrap_task(Task = #task{}) -> Task.
+
+rewrap_task({resume, _}, Task) -> {resume, Task};
+rewrap_task(#task{}, Task) -> Task.
 
 %% Uses the current dependency snapshot (updated when a repair plan is applied), not a
 %% live round-trip to each loom_task process — calling back into a task

@@ -8,15 +8,16 @@ pass; live clarification remains unverified. Requirements are in the [PRD](produ
 Initial objective clarification, operator-driven resumption, bounded automatic repair,
 follow-up replanning, independent objective-level acceptance, and conservative
 finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
-tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is in progress:** local command
-supervision, output bounds, capacity reconciliation across forced-death cleanup,
-supervised validation/review job lifetimes, the same-node restart guard
-(generalized from acceptance-enabled projects to every project), an opt-in
-durable Mnesia store backend, and reconstructing project supervisors from that
-durable state after a full node restart are done — a full restart and a
-same-node one_for_all restart now converge on identical behavior. Reconciliation
-that resumes rather than only halts interrupted work remains — along with two
-narrower gaps found while closing the job-lifetime item (see
+tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is
+in progress and largely complete:** local command supervision, output bounds, capacity
+reconciliation across forced-death cleanup, supervised validation/review job lifetimes, an
+opt-in durable Mnesia store backend, reconstructing project supervisors from that durable
+state after a full node restart, and per-task restart reconciliation (resume what's safe,
+escalate only what's genuinely uncertain, rather than halting the whole project) are done —
+a full restart and a same-node one_for_all restart converge on identical behavior. What
+remains is narrower than originally scoped: reconciling in-flight objective-acceptance
+rounds specifically (kept on the older halt-and-preserve path), plus two unrelated gaps
+found while closing the job-lifetime item (see
 [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026)).
 
 ## Current delivery
@@ -43,7 +44,8 @@ narrower gaps found while closing the job-lifetime item (see
 | Same-node restart guard for every project (not just acceptance-enabled) | Implemented; deterministic project-coordinator test |
 | Opt-in durable Mnesia store backend | Implemented; ETS remains the default, deterministic backend tests |
 | Reconstructing project supervisors from durable state after a full restart | Implemented; deterministic tests plus an end-to-end boot/crash/reboot check |
-| Reconciliation that resumes (not just halts) interrupted work | Remaining |
+| Per-task restart reconciliation (resume safe work, escalate uncertain work) | Implemented; deterministic tests plus an end-to-end clean/dirty-worktree boot check |
+| Reconciling an in-flight objective-acceptance round after a restart | Remaining |
 
 “Implemented” identifies current code with component coverage, not a claim that every
 provider or failure case has passed live acceptance. [Validation history](../validation.md)
@@ -155,12 +157,32 @@ outcome paths; deterministic tests verify the failure and resource bounds.
   restart already goes through, so both converge on identical behavior.
   Verified end-to-end (not just unit-tested): boot with the Mnesia backend,
   seed a project, stop every application including mnesia, reboot against
-  the same directory, confirm the project reconstructs as
-  `failed`/`interrupted` with a live supervisor. This only reaches the same
-  safely-halted state a same-node restart already produces — it does not
-  resume work.
-- Reconcile live or uncertain executions before retrying — resuming
-  interrupted work, not just halting it safely.
+  the same directory, confirm the project reconstructs with a live
+  supervisor.
+- [x] Reconcile live or uncertain executions before retrying — resuming
+  interrupted work, not just halting it safely. `loom_task:init/1` can now
+  resume a task directly at its own persisted status via gen_statem's
+  `state_enter` (safe for every status except `running`, the only one where a
+  coding agent was ever free to mutate the git worktree) instead of forcing
+  it back through `created` -> `waiting_dependencies` like a fresh
+  submission — no changes needed to the scheduler/review/repair/question/
+  acceptance coordinators, which already react to a task's current status,
+  not how it got there. New `loom_task_reconciliation` decides, per task,
+  resume-verbatim vs (for `running` only) inspect the worktree: clean ->
+  resume as `ready`, any commit/diff/inspection failure -> escalate to
+  `escalated_for_human_review`, fail closed rather than open.
+  `loom_project_coordinator`'s restart guard now resumes the whole project as
+  `active` this way, falling back to the older `failed`/`interrupted` halt
+  only if reconciliation itself fails — not because one task was unsafe.
+  Verified end-to-end with real git repos: a clean-worktree restart comes
+  back `ready` and redispatches; a dirty one escalates with the project
+  still `active` and queryable. Acceptance-enabled projects and any
+  reconciliation-level failure keep the pre-existing halt-and-preserve
+  behavior; reconciling an in-flight *assessment round* (as opposed to a
+  task) remains open, see below.
+- Reconcile an in-flight objective-acceptance round after a restart — a
+  materially different problem (an assessor job, not a task) than the
+  per-task reconciliation above, which deliberately left this path alone.
 - Exercise crashes, exhausted budgets, pending/failed approvals, and interrupted merges.
 - Fix `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`:
   each traps exits but has no `handle_info` clause for an ordinary shutdown signal.

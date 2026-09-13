@@ -17,6 +17,81 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Phase 4 per-task restart reconciliation — September 14, 2026
+
+The updated suite passed **294 tests, zero failures** in 9.1 seconds. Default `xref`
+reported zero undefined calls and 109 unused-export warnings (109, not the prior
+110 — new exports here are all reached by real callers). `rebar3 escriptize` and
+`rebar3 release` both succeeded.
+
+The previous two entries made a restart land on a safe, halted outcome —
+`failed`/`interrupted`, evidence preserved, nothing replayed — regardless of
+whether anything risky was actually in flight. This closes the gap the PRD
+names explicitly: "reconcile existing local processes and uncertain outcomes
+before retrying... avoid duplicate execution... expose cases that cannot be
+reconciled safely" — resume what's safe, escalate only what's genuinely
+uncertain.
+
+Reading `loom_task.erl` before designing anything found two things that made
+this smaller and safer than it first looked, not assumed:
+
+- `loom_task:init/1` always forced a task to `created` -> `waiting_dependencies`
+  regardless of what status was passed in, so "resume at last-known status"
+  needed a real (small) change there — a separate `{resume, Task, Owner}`
+  init clause that starts the gen_statem directly in `Task#task.status`.
+- gen_statem's `state_enter` (already in `callback_mode/0`) does the rest for
+  free: entering any state — including the first one `init/1` returns — runs
+  that state's own `enter` clause, which already unconditionally persists and
+  notifies the owner (`persist_and_log/2`/`notify_owner/2`). `loom_project_coordinator`
+  fans out every `{task_status, ...}` message to subscribers regardless of
+  origin. So a task resumed directly into, say, `validating` makes the
+  scheduler react exactly as it would to a fresh transition, with **no
+  changes needed to the scheduler, review coordinator, repair coordinator,
+  question coordinator, or acceptance coordinator.**
+
+The only state needing new logic is `running`: entering it doesn't itself
+trigger a worker dispatch (that happens on `ready`), so a task resumed
+straight into `running` would sit stuck forever, and it's the only state
+where a coding agent was ever free to mutate the git worktree — the one place
+genuine uncertainty exists. New `loom_task_reconciliation:reconcile/1` inspects
+a `running` task's worktree with the same `loom_repo_manager:commits_since/2`
+and `diff/1` primitives `loom_review_coordinator` already uses for review
+evidence: clean (no commits since `base_commit`, no uncommitted diff) resumes
+as `ready`; any evidence of change, a missing worktree, or a failed git call
+all escalate to `escalated_for_human_review` — fail closed, not open.
+Every other status resumes verbatim.
+
+`loom_project_coordinator`'s restart guard now reconciles every stored task
+this way and brings the project back `active`, falling back to the
+pre-existing `failed`/`interrupted` halt only if reconciliation itself throws
+(a store error, not an individual task being unsafe) — this is deliberately
+narrower than the original halt-on-any-restart behavior, not a different
+mechanism: same `initialize_project/3` entry point, same fallback outcome
+when needed. Acceptance-enabled projects and their in-flight assessment
+rounds are untouched — that stays a materially different, still-open problem
+(an assessor job, not a task).
+
+Verified in layers: `loom_task_tests` covers resuming directly into every
+non-`running` status and confirms prior history isn't reset; `loom_task_reconciliation_tests`
+covers the git decision logic against real repositories (clean, new commit,
+uncommitted change, missing worktree); `loom_project_coordinator_tests` covers
+the full restart-and-reconcile flow for a `ready` task, a `running` task with
+no worktree, and `running` tasks with real clean/dirty worktrees, plus a
+regression check that the acceptance-enabled path is untouched. Beyond that,
+a throwaway end-to-end script (not committed, like the prior entries' checks)
+drove the real boot path with `loom_store_mnesia`, a real git repo, and a
+full stop of every application including `mnesia`: a `running` task with a
+clean worktree came back `active`/`ready`; the same scenario with a commit
+made before the simulated crash came back `active` with that task
+`escalated_for_human_review`.
+
+This is not full restart safety end to end: reconciliation looks only at git
+worktree evidence, not whether an OS-level process is still alive (already
+covered separately for a live one_for_all restart by `loom_job_sup` and
+capacity reconciliation, and moot for a full node restart, which kills
+everything). Reconciling an in-flight objective-acceptance round remains
+open.
+
 ## Phase 4 restart reconstruction — September 14, 2026
 
 The updated suite passed **275 tests, zero failures** in 8.3 seconds. Default `xref`

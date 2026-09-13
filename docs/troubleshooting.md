@@ -188,15 +188,25 @@ Retry consumes another assessment round and is available only after escalation.
 current state. The TUI project view exposes the same permitted actions. No action
 waives acceptance or approves follow-up merges automatically.
 
-If a project's coordinators restart on the same node, any project still active
-becomes `failed` with acceptance status `interrupted` and reason
-`acceptance_restart_requires_reconciliation` (acceptance-enabled) or
-`project_restart_requires_reconciliation` (otherwise) — not just acceptance-enabled
-ones. Its stored task records and history remain visible, but their previous
-states do not imply active executions, and task actions are disabled. Inspect
-retained evidence and Git state before submitting new work; automated
-reconciliation and resumption are not implemented. A full node/store restart
-still loses in-memory history.
+If a project's coordinators restart (same-node, or a full node restart with a
+durable backend configured), a non-acceptance project resumes: each stored
+task is checked individually and either resumes at its own status or, only
+for a task that was actively running, escalates to
+`escalated_for_human_review` if its worktree has any uncommitted or committed
+change Loom can't verify the outcome of (or the worktree itself is
+missing — it fails closed, not open). Look for a `task_restart_escalated`
+event on that task for the reason, and resolve it the same way as any other
+escalation. The project itself comes back `active`.
+
+An acceptance-enabled project keeps the narrower behavior: it becomes `failed`
+with acceptance status `interrupted` and reason
+`acceptance_restart_requires_reconciliation`. A non-acceptance project falls
+back to this same outcome, with reason `project_restart_requires_reconciliation`,
+only if reconciliation itself fails (a store error) — not because any
+individual task was unsafe to resume. In either fallback case, stored task
+records and history remain visible but task actions are disabled; inspect
+retained evidence and Git state before submitting new work. A full node/store
+restart without a durable backend configured still loses everything.
 
 ## MCP and clarifications
 

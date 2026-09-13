@@ -389,6 +389,40 @@ persistence across a full stop of every application. That combination was
 checked manually rather than committed as a test: boot with `loom_store_mnesia`
 against a real directory, seed a project, stop every application including
 `mnesia`, reboot against the same directory, and confirm the project
-reconstructs as `failed`/`interrupted` with a live supervisor and a
-`project_restart_interrupted` notification fires. See
+reconstructs with a live supervisor. See
 [validation history](validation.md#phase-4-restart-reconstruction--september-14-2026).
+
+`loom_task_tests`'s `resumes_directly_into_persisted_status_test_` covers
+`loom_task:init/1`'s resume path for every status except `running` (safe
+because none of them can mutate a task's git worktree): the owner is notified
+with that exact status and prior history (`execution_history`,
+`validation_history`, ...) is preserved, not reset, the way it would be if a
+resumed task were accidentally started fresh instead.
+
+`loom_task_reconciliation_tests` covers the one status that does need
+inspection, against real git repositories (mirroring
+`loom_repository_context_tests`'s repo-fixture pattern): a clean worktree
+resumes as `ready`; a new commit since `base_commit`, an uncommitted change
+with no new commit, and a missing worktree directory all escalate — the
+"fail closed on any uncertainty, including an inspection error" cases.
+
+`loom_project_coordinator_tests` covers the full restart-and-reconcile flow
+through a real `loom_project_sup`: a `ready` task resumes and the project
+goes back to `active`; a `running` task with no worktree escalates (the
+project still comes back `active`, not `failed`, since this is now a normal
+single-task escalation); and `running` tasks with real clean/dirty
+worktrees resume or escalate accordingly. It also re-confirms the
+acceptance-enabled restart path is untouched, to catch any accidental scope
+creep into that separately-treated case.
+
+```sh
+rebar3 eunit --module=loom_task_tests,loom_task_reconciliation_tests,loom_project_coordinator_tests
+```
+
+As with the boot-reconstruction check above, the real `application:ensure_all_started(loom)`
+path with genuine Mnesia persistence and a real git repository was checked
+manually: a `running` task with a clean worktree came back `active`/`ready`
+after a full stop/reboot cycle; the same scenario with a commit made before
+the simulated crash came back `active` with that task
+`escalated_for_human_review`. See
+[validation history](validation.md#phase-4-per-task-restart-reconciliation--september-14-2026).

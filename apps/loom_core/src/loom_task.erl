@@ -72,7 +72,12 @@
 %% ---------------------------------------------------------------------
 
 start_link(Task = #task{}, Owner) ->
-    gen_statem:start_link(?MODULE, {Task, Owner}, []).
+    gen_statem:start_link(?MODULE, {new, Task, Owner}, []);
+%% Resumes a task directly in its own last-persisted status after a restart,
+%% instead of forcing it back through created -> waiting_dependencies like a
+%% fresh submission. Safe for every status except running (see init/1).
+start_link({resume, Task = #task{}}, Owner) ->
+    gen_statem:start_link(?MODULE, {resume, Task, Owner}, []).
 
 mark_ready(Pid) -> gen_statem:call(Pid, mark_ready).
 
@@ -117,7 +122,7 @@ update_dependencies(Pid, Dependencies) -> gen_statem:call(Pid, {update_dependenc
 
 callback_mode() -> [state_functions, state_enter].
 
-init({Task, Owner}) ->
+init({new, Task, Owner}) ->
     Task0 = Task#task{status = created},
     ok = loom_store:put(tasks, Task0),
     ok = loom_store:append_event(#event{
@@ -128,7 +133,18 @@ init({Task, Owner}) ->
         payload = #{status => created},
         at = erlang:system_time(second)
     }),
-    {ok, waiting_dependencies, #tstate{task = Task0, owner = Owner}}.
+    {ok, waiting_dependencies, #tstate{task = Task0, owner = Owner}};
+%% Every real (persisted) status is one of this module's own state-function
+%% names -- `created` is only ever a transient value inside the `new` clause
+%% above, overwritten before anything else can read it back from the store --
+%% so starting directly in Task#task.status is a safe, total dispatch. The
+%% target state's own `enter` clause (state_enter is in callback_mode/0)
+%% re-persists and notifies the owner exactly as a fresh transition would,
+%% which is what lets the scheduler/review/repair/question/acceptance
+%% coordinators react correctly with no changes of their own: they already
+%% respond to a task's current status, not to how it got there.
+init({resume, Task, Owner}) ->
+    {ok, Task#task.status, #tstate{task = Task, owner = Owner}}.
 
 terminate(_Reason, _State, _Data) -> ok.
 

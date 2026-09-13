@@ -179,16 +179,27 @@ The objective's autonomy level controls merge approval. `supervised` is the defa
 and waits for an operator; `trusted` merges eligible tasks automatically. See
 [Core concepts](concepts.md#validation-review-and-merge).
 
-If a project's coordinators restart on the same node (a one_for_all restart
-triggered by any coordinator crash) while the project is still active, it stops
-instead of replaying its original task list: status becomes `failed`, no task
-processes are recreated, and stored task and execution history remain exactly
-as they were. Its (always-present) acceptance map records `status => interrupted`
-and `reason => project_restart_requires_reconciliation` — or
-`acceptance_restart_requires_reconciliation` for an acceptance-enabled project,
-described above. A `project_restart_interrupted` event is logged either way.
-Inspect retained evidence before submitting new work; automated resumption is
-not implemented, and a full node/store restart still loses everything.
+If a project's coordinators restart (a one_for_all restart triggered by any
+coordinator crash, or — with a durable backend — a full node restart) while
+the project is still active, each stored task resumes individually rather
+than the whole project halting: most tasks resume exactly where they were, and
+a task that was actively running when the restart hit resumes as `ready` if
+its worktree is clean or escalates to `escalated_for_human_review` (with a
+`task_restart_escalated` event recording why) if there's any uncommitted or
+committed change on it Loom can't verify the outcome of. The project itself
+goes back to `active`; a `project_restart_reconciled` event marks that this
+happened. Nothing is silently replayed or discarded — an escalated task needs
+the same operator attention as any other escalation.
+
+An acceptance-enabled project keeps the older, narrower behavior: it stops
+with status `failed`, no task processes recreated, and its (always-present)
+acceptance map recording `status => interrupted` and
+`reason => acceptance_restart_requires_reconciliation` (reconciling an
+in-flight assessment round is a different problem — inspect retained evidence
+and use `loom acceptance-resolve` once you've resolved the cause). A
+non-acceptance project falls back to this same treatment, with reason
+`project_restart_requires_reconciliation`, only if reconciliation itself
+cannot proceed safely (a store error, not an individual task being unsafe).
 
 ## Planner clarification
 
@@ -360,11 +371,12 @@ manager might change between runs.
 Paired with this backend, a full node restart now reconstructs a supervisor
 for every project that still needed one — any non-terminal project, or a
 `failed` project specifically left `interrupted` by an earlier restart — the
-same way `loom_store_ets` already does within a single running node. It stops
-each one as `failed` with acceptance status `interrupted`, preserving
-evidence rather than replaying work, and an operator can then inspect and
-`resolve_acceptance`/retry it exactly as after a same-node restart. It does
-not resume in-flight work or inspect uncertain execution outcomes — see
+same way `loom_store_ets` already does within a single running node. Each
+reconstructed project resumes its tasks individually, exactly as described
+under [Workflow stages](#workflow-stages) above: safe tasks resume, an
+uncertain one escalates, and only a reconciliation failure (not an individual
+unsafe task) falls back to the older `failed`/`interrupted` outcome. It still
+doesn't reconcile a live OS-level process — see
 [Supervision](architecture.md#supervision) and
 [Storage and state](architecture.md#storage-and-state) for the exact
 boundary of what reconstruction does and does not cover.

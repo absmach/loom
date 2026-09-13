@@ -6,16 +6,32 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
 
-reconciles_a_non_terminal_project_as_interrupted_test() ->
+reconciles_a_non_terminal_project_with_no_open_tasks_as_active_test() ->
     with_loom(fun() ->
         Project = seed_project(<<"proj-boot-active">>, active, #{status => disabled, round => 0, history => []}),
         ok = loom_project_sup_sup:reconcile_from_store(#{}),
         {ok, Sup} = loom_project_sup_sup:project_pid(Project#project.id),
         ?assert(is_pid(Sup)),
         {ok, Stored} = loom_store:get(projects, Project#project.id),
-        ?assertEqual(failed, Stored#project.status),
-        ?assertEqual(interrupted, maps:get(status, Stored#project.acceptance)),
-        ?assertEqual(project_restart_requires_reconciliation, maps:get(reason, Stored#project.acceptance))
+        %% Nothing was in flight (no stored tasks), so reconciliation trivially
+        %% succeeds: the project simply resumes as active, same as it left off.
+        ?assertEqual(active, Stored#project.status)
+    end).
+
+reconciles_a_running_task_with_no_worktree_as_escalated_test() ->
+    with_loom(fun() ->
+        Project = seed_project(<<"proj-boot-running">>, active, #{status => disabled, round => 0, history => []}),
+        Task = #task{id = <<"proj-boot-running/task">>, project_id = Project#project.id, status = running},
+        ok = loom_store:put(tasks, Task),
+        ok = loom_project_sup_sup:reconcile_from_store(#{}),
+        {ok, Sup} = loom_project_sup_sup:project_pid(Project#project.id),
+        {ok, Stored} = loom_store:get(projects, Project#project.id),
+        ?assertEqual(active, Stored#project.status),
+        wait_until(fun() ->
+            Coordinator = find_child(Sup, loom_project_coordinator),
+            #{task_status := Statuses} = loom_project_coordinator:get_status(Coordinator),
+            maps:get(Task#task.id, Statuses, undefined) =:= escalated_for_human_review
+        end)
     end).
 
 does_not_reconcile_a_genuinely_completed_project_test() ->
@@ -91,3 +107,15 @@ stop_registered(Name) ->
 
 restore_env(Key, undefined) -> application:unset_env(loom, Key);
 restore_env(Key, {ok, Value}) -> application:set_env(loom, Key, Value).
+
+find_child(Sup, Id) ->
+    {Id, Pid, _, _} = lists:keyfind(Id, 1, supervisor:which_children(Sup)),
+    Pid.
+
+wait_until(Fun) -> wait_until(Fun, 200).
+wait_until(_Fun, 0) -> erlang:error(wait_until_timeout);
+wait_until(Fun, Attempts) ->
+    case Fun() of
+        true -> ok;
+        false -> timer:sleep(10), wait_until(Fun, Attempts - 1)
+    end.

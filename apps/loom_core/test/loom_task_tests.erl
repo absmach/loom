@@ -113,3 +113,47 @@ task_persisted_in_store_test() ->
     ok = loom_task:mark_ready(Pid),
     {ok, Stored} = loom_store:get(tasks, <<"t7">>),
     ?assertEqual(ready, Stored#task.status).
+
+%% Resuming (restart reconciliation) must land directly in the persisted
+%% status instead of forcing waiting_dependencies like a fresh submission,
+%% and must not silently drop prior history -- otherwise a resumed task
+%% would look like it never did any of its previous work.
+resumes_directly_into_persisted_status_test_() ->
+    Statuses = [ready, validating, reviewing, waiting_for_repair,
+                escalated_for_human_review, completed, failed, cancelled],
+    [{atom_to_list(Status), ?_test(begin
+        setup(),
+        Parent = self(),
+        Id = <<"resume-", (atom_to_binary(Status, utf8))/binary>>,
+        Task = #task{id = Id, project_id = <<"p-resume">>, status = Status,
+                     execution_history = [#{summary => <<"prior work">>}],
+                     validation_history = [#{status => succeeded}]},
+        {ok, Pid} = loom_task:start_link({resume, Task}, Parent),
+        receive
+            {task_status, NotifiedId, NotifiedStatus} ->
+                ?assertEqual(Id, NotifiedId),
+                ?assertEqual(Status, NotifiedStatus)
+        after 1000 ->
+            ?assert(false)
+        end,
+        Stored = loom_task:get_task(Pid),
+        ?assertEqual(Status, Stored#task.status),
+        ?assertEqual([#{summary => <<"prior work">>}], Stored#task.execution_history),
+        ?assertEqual([#{status => succeeded}], Stored#task.validation_history)
+    end)} || Status <- Statuses].
+
+%% waiting_for_context's own enter handler immediately rechecks for pending
+%% context and can self-transition away, independent of resume -- so this
+%% only asserts the resumed entry itself is correctly notified, not the
+%% state some time after (which races that recheck).
+resumes_into_waiting_for_context_test() ->
+    setup(),
+    Parent = self(),
+    Task = #task{id = <<"resume-context">>, project_id = <<"p-resume">>,
+                 status = waiting_for_context},
+    {ok, _Pid} = loom_task:start_link({resume, Task}, Parent),
+    receive
+        {task_status, <<"resume-context">>, waiting_for_context} -> ok
+    after 1000 ->
+        ?assert(false)
+    end.
