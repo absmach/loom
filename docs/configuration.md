@@ -339,6 +339,31 @@ by priority within a project and shared round-robin across projects.
 provider billing cap: coding CLI token and cost reporting is not consistently
 normalized. Use provider controls when you need a hard spending limit.
 
+## Durable storage
+
+The default `loom_store_ets` backend is in-memory only: restarting the node loses
+all projects, tasks, and history. Set `{loom_store, [{backend, loom_store_mnesia}]}`
+to persist state to disk with Mnesia instead — built into Erlang/OTP, no separate
+service or third-party dependency required:
+
+```erlang
+{loom_store, [{backend, loom_store_mnesia}]},
+{mnesia, [{dir, "/absolute/path/to/loom-data"}]}
+```
+
+Set `mnesia`'s own `dir` to an absolute path outside the release's versioned
+`lib/` directory (upgrading the release must not orphan this data). Left unset,
+Mnesia defaults to a `Mnesia.<nodename>` directory under the current working
+directory, which is fine for development but not for a directory a release
+manager might change between runs.
+
+This backend alone only makes the *data* survive a restart. It does not
+reconstruct project supervisors from stored records or reconcile in-flight
+work after a restart — that remains unimplemented. See
+[Supervision](architecture.md#supervision) and
+[Storage and state](architecture.md#storage-and-state) for what a same-node
+restart already handles versus what a full node restart still does not.
+
 ## Notifications and shared context
 
 The default notification adapter writes completion and escalation notifications to

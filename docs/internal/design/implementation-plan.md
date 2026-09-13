@@ -1,6 +1,6 @@
 # Implementation plan
 
-Updated 2026-09-13. Standalone Loom remains the product: a built-in planner and local
+Updated 2026-09-14. Standalone Loom remains the product: a built-in planner and local
 workflow, without a required external control service. Repository-aware planning and
 live OpenCode MCP calls are verified.
 Worker-to-planner clarification is implemented and its deterministic regression tests
@@ -10,9 +10,10 @@ follow-up replanning, independent objective-level acceptance, and conservative
 finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
 tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is in progress:** local command
 supervision, output bounds, capacity reconciliation across forced-death cleanup,
-supervised validation/review job lifetimes, and the same-node restart guard
-(generalized from acceptance-enabled projects to every project) are done. A real
-durable backend surviving a full node restart, and reconciliation that resumes
+supervised validation/review job lifetimes, the same-node restart guard
+(generalized from acceptance-enabled projects to every project), and an opt-in
+durable Mnesia store backend are done. Reconstructing project supervisors from
+that durable state after a full node restart, and reconciliation that resumes
 rather than only halts interrupted work, remain — along with two narrower gaps
 found while closing the job-lifetime item (see
 [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026)).
@@ -39,7 +40,9 @@ found while closing the job-lifetime item (see
 | Capacity reconciliation across forced-death cleanup | Implemented; deterministic scheduler tests |
 | Validation/review job lifetimes tied to coordinator recovery | Implemented; deterministic scheduler/review/job-supervisor tests |
 | Same-node restart guard for every project (not just acceptance-enabled) | Implemented; deterministic project-coordinator test |
-| Durable backend surviving a node restart, and reconciliation that resumes work | Remaining |
+| Opt-in durable Mnesia store backend | Implemented; ETS remains the default, deterministic backend tests |
+| Reconstructing project supervisors from durable state after a full restart | Remaining |
+| Reconciliation that resumes (not just halts) interrupted work | Remaining |
 
 “Implemented” identifies current code with component coverage, not a claim that every
 provider or failure case has passed live acceptance. [Validation history](../validation.md)
@@ -136,10 +139,16 @@ outcome paths; deterministic tests verify the failure and resource bounds.
 - [x] Extend the same-node restart guard — preserve stored history, stop
   unfinished work as interrupted instead of replaying it — from
   acceptance-enabled projects to every project.
-- Define durable identifiers, log references, and workflow ownership backed by a
-  real durable store (the current ETS backend does not survive a node restart at
-  all). The same-node restart guard above only closes the narrower gap where a
-  one_for_all restart replayed a project's original task list from scratch.
+- [x] Add `loom_store_mnesia`, an opt-in durable backend implementing the same
+  `loom_store_backend` contract with Mnesia `disc_copies` tables and a durable
+  ID/event-order counter (the ETS backend's `erlang:unique_integer/1`-based
+  counters reset every run, which would corrupt event ordering and risk key
+  collisions in a durable store). `loom_store_ets` remains the default;
+  nothing using the store changed.
+- Reconstruct project supervisors from durable storage at node boot — today
+  nothing resupervises a previously-known project after a full restart at
+  all, durable or not. The durable backend above is a prerequisite for this,
+  not a substitute.
 - Reconstruct coordinators and reconcile live or uncertain executions before
   retrying — resuming interrupted work, not just halting it safely.
 - Exercise crashes, exhausted budgets, pending/failed approvals, and interrupted merges.

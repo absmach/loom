@@ -105,13 +105,22 @@ name and cookie are configurable through `LOOM_NODE` and `LOOM_COOKIE`.
 
 ## Storage and state
 
-`loom_store` is a facade over a configured `loom_store_backend`. The current `loom_store_ets` backend
+`loom_store` is a facade over a configured `loom_store_backend`. The default `loom_store_ets` backend
 stores projects, tasks, executions, reviews, merges, intakes, context items, notifications,
-cost ledger entries, and events in ETS.
+cost ledger entries, and events in ETS; it is not durable, and restarting the VM loses all state.
 
-Records and events are the durable-data model, but the current backend is not durable. Restarting the VM
-loses all state, and the top-level application does not reconstruct project supervisors after restart.
-Durable storage and crash recovery remain deferred work.
+`loom_store_mnesia` is an opt-in alternative backend implementing the same contract with Mnesia
+`disc_copies` tables, so data survives a VM restart — set `{loom_store, [{backend, loom_store_mnesia}]}`
+(see [Configuration](../configuration.md#durable-storage)). Each entity keeps its own table, matching
+the ETS backend's one-record-type-per-table convention; a dedicated durable counter table backs
+`next_id/1` and `next_event_id/0` so identifiers and event ordering also survive a restart (the ETS
+backend's `erlang:unique_integer/1`-based counters do not — they reset every run, which is fine for an
+ephemeral store but would corrupt event ordering and risk key collisions in a durable one).
+
+Choosing this backend alone does not make Loom's *workflow* restart-safe: the top-level application still
+does not reconstruct `loom_project_sup` trees from stored records after a full restart, so no
+previously-known project is resupervised, and live/uncertain executions are not reconciled. Durable
+storage is a prerequisite for that work, not a substitute for it; both remain deferred.
 
 Events capture audit/history facts. Live process state—such as queued capacity references and pending
 merge candidates—stays in the responsible process. API snapshots deliberately combine the two.

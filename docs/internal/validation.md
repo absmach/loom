@@ -17,6 +17,56 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Phase 4 durable Mnesia backend — September 14, 2026
+
+The updated suite passed **263 tests, zero failures** in 7.8 seconds. Default `xref`
+reported zero undefined calls and the existing 110 unused-export warnings.
+`rebar3 escriptize` and `rebar3 release` both succeeded; the packaged release's
+`.rel` file confirms `mnesia` is included as `{mnesia, "4.26", load}` (code
+loaded, not auto-started). A separate manual run booted against the packaged
+release's own `_build/default/rel/loom/lib/*/ebin` (not the dev build), set
+`loom_store_mnesia` as the backend, and confirmed a put/get round-trip —
+evidence the release actually packages what the backend needs, not just that
+`rebar3 eunit` can find `mnesia` on the general Erlang/OTP code path.
+
+`loom_store_mnesia` implements the existing `loom_store_backend` contract
+(`init/0`, `put/2`, `get/2`, `list/1`, `delete/2`, `append_event/1`,
+`list_events/1`, `next_id/1`, `next_event_id/0`) with Mnesia `disc_copies`
+tables, matching `loom_store_ets`'s one-record-type-per-table convention. It
+is opt-in (`{loom_store, [{backend, loom_store_mnesia}]}`); `loom_store_ets`
+remains the default, so no existing test or behavior changed.
+
+Two Mnesia-specific correctness issues surfaced and were fixed before this
+landed, not just theorized:
+
+- **Table-name collision.** Mnesia backs each `disc_copies` table with an
+  ETS table of the same name; the obvious choice of reusing the public table
+  atoms (`projects`, `tasks`, …) collided with `loom_store_ets`'s own
+  permanent, VM-lifetime `named_table` ETS tables of the same names —
+  reproduced concretely as `{aborted, {system_limit, projects, {"Failed to
+  create ets table", badarg}}}` the first time the full suite (not just the
+  new module in isolation) exercised both backends in the same run. Fixed by
+  namespacing the actual Mnesia table names (`loom_mnesia_<name>`) behind the
+  same public logical names.
+- **Volatile IDs.** `loom_store_ets:next_id/1` and `next_event_id/0` share a
+  single `erlang:unique_integer/1` counter that resets every VM run. Harmless
+  for an ephemeral store, but `next_event_id/0`'s value orders events
+  (`list_events/1` sorts by it) and keys a `set` table — a reset counter
+  would sort new events before old ones after a restart, and a reused
+  integer would silently overwrite an old record. Fixed with a dedicated
+  `disc_copies` counters table via `mnesia:dirty_update_counter/3` (a dirty
+  op on a `disc_copies` table still writes through Mnesia's disk log, so it
+  stays durable). New tests stop and restart the `mnesia` application
+  against the same on-disk directory (standing in for a node restart without
+  needing one) and assert: records and event order survive, and 20
+  ids generated 10-before/10-after the restart contain no duplicates.
+
+This makes the *data* durable. It does not make Loom's workflow restart-safe
+by itself: nothing yet reconstructs `loom_project_sup` trees from stored
+records at boot (durable or not, a full restart currently resupervises no
+project at all), and live/uncertain executions are not reconciled. Both
+remain open Phase 4 work, now unblocked rather than closed by this change.
+
 ## Phase 4 same-node restart guard — September 13, 2026
 
 The updated suite passed **257 tests, zero failures** in 8.1 seconds. Default `xref`

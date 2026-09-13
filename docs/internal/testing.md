@@ -347,3 +347,26 @@ job dies with it — the regression test for validation/review jobs outliving a
 coordinator-crash-triggered one_for_all restart. Both avoid a synchronous full
 project stop afterward; see the caveat about acceptance/repair/question coordinator
 shutdown handling in [validation history](validation.md#phase-4-validationreview-job-supervision--september-13-2026).
+
+## Durable storage
+
+`loom_store_mnesia_tests` covers the opt-in Mnesia backend against the same
+cases as `loom_store_ets_tests`, plus what specifically justifies its
+existence: stopping and restarting the `mnesia` application against the same
+on-disk directory (standing in for a node restart without needing one) and
+asserting records, event order, and the durable id/event counter all survive
+it with no collisions. Each test uses its own fresh `/tmp/loom-mnesia-*`
+directory and fully stops `mnesia` first, so tests don't interfere with each
+other or leave stray schema directories in the repo.
+
+```sh
+rebar3 eunit --module=loom_store_mnesia_tests,loom_store_ets_tests
+```
+
+This establishes that the backend correctly persists data across a restart of
+the `mnesia` application, and that the release actually packages what it
+needs (`mnesia` is included in `rebar.config`'s relx apps as `{mnesia, load}` —
+loaded, not auto-started, since `loom_store_mnesia:init/0` must call
+`mnesia:create_schema/1` before `mnesia` starts). It does not establish that
+Loom's workflow is restart-safe: nothing yet reconstructs project supervisors
+from durable storage at boot.

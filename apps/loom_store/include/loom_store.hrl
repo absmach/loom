@@ -161,4 +161,11 @@
     planner_evidence = #{}
 }).
 
+%% Unused today (no current call sites) and forward-looking; exists only so a
+%% durable backend has a record shape to create the `cost_ledger` table
+%% against, matching every other entity table's one-record-per-table shape.
+-record(cost_ledger_entry, {
+    id, data = #{}
+}).
+
 -endif.
