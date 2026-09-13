@@ -5,9 +5,16 @@
 
 -behaviour(loom_runtime_backend).
 
--export([run/3]).
+-export([run/3, os_process_alive/1]).
 
 -define(DEFAULT_TIMEOUT_MS, infinity).
+
+%% The guard's cleanup() reaps its whole descendant tree before it exits on
+%% every path (normal, timeout, output limit, control-pipe EOF from caller
+%% death), so the guard's own OS pid disappearing is sufficient proof its
+%% descendants are already gone. Linux-only, like the guard itself.
+os_process_alive(Pid) when is_integer(Pid) ->
+    filelib:is_dir("/proc/" ++ integer_to_list(Pid)).
 
 run(Command, Args, Options) when is_list(Args), is_map(Options) ->
     case os:find_executable(to_list(Command)) of
@@ -48,6 +55,10 @@ run_guard(Helper, Executable, Args, Options, Limit, Timeout) ->
     WasTrapping = process_flag(trap_exit, true),
     try open_port({spawn_executable, Helper}, port_options(GuardArgs, Options)) of
         Port ->
+            %% Report the guard's OS pid before running: an untrappable kill of
+            %% this process still lets a caller-side reconciler poll for the
+            %% guard's own cleanup() to finish before trusting resources are free.
+            notify_guard_pid(Port, Options),
             %% An ordinary supervisor shutdown waits for OS cleanup before the
             %% worker exits and its capacity lease is released. Untrappable kill
             %% still closes the control pipe, triggering independent cleanup.
@@ -131,6 +142,15 @@ finish(Status, StartedMono, Base, Acc) ->
     {error, (result(StartedMono, Base, Acc))#{reason => Reason,
         exit_status => Reason, timed_out => Reason =:= timeout,
         output_truncated => Reason =:= output_limit}}.
+
+notify_guard_pid(_Port, #{guard_pid_fun := Fun}) when not is_function(Fun, 1) -> ok;
+notify_guard_pid(Port, #{guard_pid_fun := Fun}) ->
+    case erlang:port_info(Port, os_pid) of
+        {os_pid, Pid} -> try Fun(Pid) catch _:_ -> ok end;
+        undefined -> ok
+    end,
+    ok;
+notify_guard_pid(_Port, _Options) -> ok.
 
 emit_log(undefined, _Data) -> ok;
 emit_log(LogFun, Data) when is_function(LogFun, 1) ->

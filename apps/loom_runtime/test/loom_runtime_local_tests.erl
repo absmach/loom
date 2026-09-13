@@ -65,6 +65,33 @@ streams_output_test() ->
         ?assert(false)
     end.
 
+reports_guard_pid_test() ->
+    TestPid = self(),
+    {ok, _Result} = loom_runtime_local:run("sh", ["-c", "printf ok"], #{
+        guard_pid_fun => fun(Pid) -> TestPid ! {guard_pid, Pid} end
+    }),
+    receive
+        {guard_pid, Pid} -> ?assert(is_integer(Pid))
+    after 1000 ->
+        ?assert(false)
+    end.
+
+os_process_alive_reports_live_and_reaped_pids_test() ->
+    ?assert(loom_runtime_local:os_process_alive(list_to_integer(os:getpid()))),
+    TestPid = self(),
+    {ok, _Result} = loom_runtime_local:run("sh", ["-c", "printf ok"], #{
+        guard_pid_fun => fun(Pid) -> TestPid ! {guard_pid, Pid} end
+    }),
+    GuardPid = receive {guard_pid, Pid} -> Pid after 1000 -> error(guard_pid_not_reported) end,
+    wait_process_gone(GuardPid, 200).
+
+wait_process_gone(Pid, 0) -> ?assertNot(loom_runtime_local:os_process_alive(Pid));
+wait_process_gone(Pid, Attempts) ->
+    case loom_runtime_local:os_process_alive(Pid) of
+        false -> ok;
+        true -> timer:sleep(10), wait_process_gone(Pid, Attempts - 1)
+    end.
+
 times_out_test() ->
     {error, Result} = loom_runtime_local:run("sh", ["-c", "sleep 1"], #{timeout_ms => 25}),
     ?assertEqual(timeout, maps:get(reason, Result)),

@@ -128,6 +128,14 @@ commands, not HTTP response bodies from Ollama or custom runtime backends.
 The runtime timeout defaults to `infinity`; finite values must be positive
 milliseconds, at most 2147483647.
 
+A forced worker death (an untrappable kill, including a supervisor shutdown that
+escalates past its timeout) does not release that task's capacity slot right away:
+the scheduler polls for the guard process to actually disappear first, so a new
+task cannot be dispatched while the old one's descendants are still being killed
+and reaped. See `capacity_reconcile_poll_ms` and `capacity_reconcile_timeout_ms`
+below; exceeding the timeout releases the slot anyway and logs a
+`capacity_reconcile_timeout` event.
+
 ## Workflow stages
 
 These settings belong in `planner.project_options`.
@@ -153,6 +161,8 @@ These settings belong in `planner.project_options`.
 | `merge_enabled` | `false` | Integrate accepted tasks into the target branch |
 | `merge_backend` | `loom_merge_git` | Git integration implementation |
 | `rebase` | `true` | Rebase the task branch before merging |
+| `capacity_reconcile_poll_ms` | `25` | Poll interval while waiting for a forced-death task's OS cleanup |
+| `capacity_reconcile_timeout_ms` | `5000` | Bound on that wait before releasing capacity anyway |
 
 Enable both validation and review for an automated workflow. Disabling their
 coordinators does not skip those task states: work can remain in `validating` or

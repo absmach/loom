@@ -116,6 +116,76 @@ scheduler_releases_capacity_when_worker_crashes_test() ->
         exit(ProjSup, shutdown)
     end).
 
+scheduler_defers_capacity_release_until_cleanup_confirmed_test() ->
+    with_runtime(fun() ->
+        Table = ets:new(fake_alive, [set, public]),
+        GuardPid = fake_guard_1,
+        ets:insert(Table, {GuardPid, true}),
+        ProjectId = <<"sched-forced-death">>,
+        Project = #project{id = ProjectId, requested_by = <<"scheduler-test">>},
+        Task = #task{id = <<"task-forced-death">>, project_id = ProjectId, dependencies = []},
+        Options = #{
+            scheduler_enabled => true,
+            worker_adapter => ?MODULE,
+            worker_options => #{forced_death => GuardPid},
+            capacity_reconcile_poll_ms => 10,
+            process_alive_check => fun(Pid) -> alive(Table, Pid) end
+        },
+        {ok, ProjSup} = loom_project_sup:start_link(Project, [Task], Options),
+        Coord = find_child(ProjSup, loom_project_coordinator),
+        TaskPid = wait_for_task(Coord, <<"task-forced-death">>),
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= failed end),
+        %% Task bookkeeping finishes immediately; capacity must stay held while
+        %% the (simulated) OS cleanup is still reported as running.
+        #{active := Active0} = loom_capacity_manager:status(),
+        ?assertEqual(1, map_size(Active0)),
+        ets:insert(Table, {GuardPid, false}),
+        wait_until(fun() ->
+            #{active := Active} = loom_capacity_manager:status(),
+            map_size(Active) =:= 0
+        end),
+        unlink(ProjSup),
+        exit(ProjSup, shutdown)
+    end).
+
+scheduler_capacity_release_times_out_and_logs_event_test() ->
+    with_runtime(fun() ->
+        Table = ets:new(fake_alive, [set, public]),
+        GuardPid = fake_guard_2,
+        ets:insert(Table, {GuardPid, true}),
+        ProjectId = <<"sched-forced-death-timeout">>,
+        Project = #project{id = ProjectId, requested_by = <<"scheduler-test">>},
+        Task = #task{id = <<"task-forced-death-timeout">>, project_id = ProjectId, dependencies = []},
+        Options = #{
+            scheduler_enabled => true,
+            worker_adapter => ?MODULE,
+            worker_options => #{forced_death => GuardPid},
+            capacity_reconcile_poll_ms => 10,
+            capacity_reconcile_timeout_ms => 30,
+            process_alive_check => fun(Pid) -> alive(Table, Pid) end
+        },
+        {ok, ProjSup} = loom_project_sup:start_link(Project, [Task], Options),
+        Coord = find_child(ProjSup, loom_project_coordinator),
+        TaskPid = wait_for_task(Coord, <<"task-forced-death-timeout">>),
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= failed end),
+        %% The fake OS process never goes away; the bounded timeout must still
+        %% release the slot instead of holding it forever.
+        wait_until(fun() ->
+            #{active := Active} = loom_capacity_manager:status(),
+            map_size(Active) =:= 0
+        end),
+        Events = loom_store:list_events(ProjectId),
+        ?assert(lists:any(fun(Event) -> Event#event.type =:= capacity_reconcile_timeout end, Events)),
+        unlink(ProjSup),
+        exit(ProjSup, shutdown)
+    end).
+
+alive(Table, Pid) ->
+    case ets:lookup(Table, Pid) of
+        [{_, V}] -> V;
+        [] -> false
+    end.
+
 scheduler_waits_for_queued_capacity_test() ->
     with_runtime(fun() ->
         {granted, Blocker} = loom_capacity_manager:request(
@@ -175,7 +245,11 @@ queued_worker_budget_denial_is_visible_test() ->
     end).
 
 run(_TaskPackage, Options) ->
-    case maps:get(crash, Options, false) of
+    case maps:get(forced_death, Options, false) of
+        false -> ok;
+        GuardPid -> report_guard_pid(Options, GuardPid)
+    end,
+    case maps:get(crash, Options, false) orelse maps:get(forced_death, Options, false) =/= false of
         true -> erlang:error(forced_worker_crash);
         false ->
             case maps:get(delay_ms, Options, undefined) of
@@ -184,6 +258,15 @@ run(_TaskPackage, Options) ->
             end
     end,
     {ok, #{summary => "worker complete"}}.
+
+%% Simulates loom_runtime_local reporting the guard's OS pid before a worker
+%% that then dies abruptly, without spawning any real OS process.
+report_guard_pid(Options, GuardPid) ->
+    RuntimeOptions = maps:get(runtime_options, Options, #{}),
+    case maps:get(guard_pid_fun, RuntimeOptions, undefined) of
+        undefined -> ok;
+        Fun -> Fun(GuardPid)
+    end.
 
 start_project(ProjectId) ->
     Project = #project{id = ProjectId, requested_by = <<"scheduler-test">>},

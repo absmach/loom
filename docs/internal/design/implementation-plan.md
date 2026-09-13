@@ -1,6 +1,6 @@
 # Implementation plan
 
-Updated 2026-09-11. Standalone Loom remains the product: a built-in planner and local
+Updated 2026-09-13. Standalone Loom remains the product: a built-in planner and local
 workflow, without a required external control service. Repository-aware planning and
 live OpenCode MCP calls are verified.
 Worker-to-planner clarification is implemented and its deterministic regression tests
@@ -8,8 +8,9 @@ pass; live clarification remains unverified. Requirements are in the [PRD](produ
 Initial objective clarification, operator-driven resumption, bounded automatic repair,
 follow-up replanning, independent objective-level acceptance, and conservative
 finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
-tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is in progress**, starting with local command
-supervision and output bounds.
+tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is in progress:** local command
+supervision, output bounds, and capacity reconciliation across forced-death cleanup
+are done; durable state and restart reconciliation remain.
 
 ## Current delivery
 
@@ -30,6 +31,7 @@ supervision and output bounds.
 | Independent objective-level acceptance | Implemented; controlled live acceptance and unmet-criterion follow-up passed |
 | Shared finding revision applicability | Implemented; conservative committed-tree checks |
 | Local command descendant cleanup and bounded output | Implemented on Linux; deterministic process tests |
+| Capacity reconciliation across forced-death cleanup | Implemented; deterministic scheduler tests |
 | Durable state and restart reconciliation | Remaining |
 
 “Implemented” identifies current code with component coverage, not a claim that every
@@ -122,7 +124,7 @@ outcome paths; deterministic tests verify the failure and resource bounds.
 
 - [x] Supervise local command descendants on exit, cancellation, timeout, and caller death.
 - [x] Bound local command streaming and captured output; fail explicitly at the limit.
-- [ ] Reconcile capacity ownership with asynchronous cleanup after forced death.
+- [x] Reconcile capacity ownership with asynchronous cleanup after forced death.
 - [ ] Tie validation/review job lifetimes to coordinator recovery.
 - Define durable local state, identifiers, log references, and workflow ownership.
 - Reconstruct coordinators and reconcile live or uncertain executions before retrying.

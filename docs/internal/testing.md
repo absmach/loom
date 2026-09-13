@@ -315,7 +315,9 @@ and example checks rather than model runs.
 command exit, timeout, and untrappable caller death. It also checks exact and exceeded
 output limits, bounded streaming under a blocked callback, timeout independence,
 invalid UTF-8, and invalid configuration. Assertions check `/proc` disappearance,
-including reaping, rather than merely a closed Erlang port.
+including reaping, rather than merely a closed Erlang port. It also verifies the
+runtime reports the process guard's own OS pid before running and that
+`os_process_alive/1` reflects that pid's disappearance once reaped.
 `loom_worker_tests` verifies that normal supervisor cancellation returns after the
 command tree is gone and that a worker propagates output-limit failure.
 These tests require Linux, readable `/proc`, a C compiler, and util-linux `setsid`.
@@ -325,4 +327,8 @@ rebar3 eunit --module=loom_runtime_local_tests,loom_worker_tests
 ```
 
 No live model calls are needed for these process invariants. They do not establish
-durable recovery, crash-time capacity ordering, or cleanup of remote HTTP inference.
+durable recovery or cleanup of remote HTTP inference. `loom_scheduler_tests` (run as
+part of the full suite) covers crash-time capacity ordering: it injects a fake
+process-liveness check to verify a forced-death task's capacity slot stays reserved
+until that check clears, and is released anyway once
+`capacity_reconcile_timeout_ms` elapses.

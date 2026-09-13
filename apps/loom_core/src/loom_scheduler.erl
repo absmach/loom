@@ -14,7 +14,8 @@
     options = #{},
     pending = #{},
     workers = #{},
-    validations = #{}
+    validations = #{},
+    reconciling = #{}
 }).
 
 start_link(ProjectSup, Project, Options) ->
@@ -31,7 +32,8 @@ init({ProjectSup, Project, Options}) ->
     {ok, #state{project_sup = ProjectSup, project = Project, options = Options}}.
 
 handle_call(status, _From, State) ->
-    {reply, #{pending => State#state.pending, workers => State#state.workers, validations => State#state.validations}, State};
+    {reply, #{pending => State#state.pending, workers => State#state.workers,
+              validations => State#state.validations, reconciling => State#state.reconciling}, State};
 handle_call({cancel, TaskId, Actor, Reason}, _From, State) ->
     {Reply, State1} = cancel_task(TaskId, Actor, Reason, State),
     {reply, Reply, State1};
@@ -84,8 +86,26 @@ handle_info({'DOWN', Monitor, process, Pid, Reason}, State) ->
         true -> {noreply, worker_down(Monitor, Pid, Reason, State)};
         false -> {noreply, validator_down(Monitor, Pid, Reason, State)}
     end;
+handle_info({execution_guard_pid, ExecutionId, GuardPid}, State) ->
+    {noreply, record_guard_pid(ExecutionId, GuardPid, State)};
+handle_info({reconcile_check, Ref}, State) ->
+    {noreply, reconcile_check(Ref, State)};
 handle_info(_Message, State) ->
     {noreply, State}.
+
+record_guard_pid(ExecutionId, GuardPid, State = #state{workers = Workers}) ->
+    case find_worker_by_execution(ExecutionId, Workers) of
+        {ok, WorkerPid, Entry} ->
+            State#state{workers = maps:put(WorkerPid, Entry#{guard_pid => GuardPid}, Workers)};
+        error ->
+            State
+    end.
+
+find_worker_by_execution(ExecutionId, Workers) ->
+    case [{Pid, E} || {Pid, E = #{execution_id := Id}} <- maps:to_list(Workers), Id =:= ExecutionId] of
+        [{Pid, E} | _] -> {ok, Pid, E};
+        [] -> error
+    end.
 
 maybe_request_capacity(TaskId, State = #state{pending = Pending}) ->
     AlreadyRunning = lists:any(
@@ -145,6 +165,7 @@ dispatch(TaskId, Ref, ExecutionId0, State) ->
                         worker_pid => WorkerPid,
                         monitor => Monitor,
                         adapter => Adapter,
+                        guard_pid => undefined,
                         started_at => erlang:system_time(millisecond)
                     },
                     Pending1 = maps:remove(TaskId, State#state.pending),
@@ -174,7 +195,8 @@ finish_worker(WorkerPid, Result, State = #state{workers = Workers}) ->
     case maps:take(WorkerPid, Workers) of
         error ->
             State;
-        {#{ref := Ref, task_pid := TaskPid, execution_id := ExecutionId, monitor := Monitor}, Workers1} ->
+        {#{ref := Ref, task_id := TaskId, task_pid := TaskPid, execution_id := ExecutionId,
+           monitor := Monitor, guard_pid := GuardPid}, Workers1} ->
             _ = erlang:demonitor(Monitor, [flush]),
             case Result of
                 {ok, ExecutionResult} ->
@@ -186,20 +208,21 @@ finish_worker(WorkerPid, Result, State = #state{workers = Workers}) ->
                     maybe_report_cost(Reason, State),
                     ok = loom_task:fail_running(TaskPid, Reason)
             end,
-            release_capacity(Ref, State),
             WorkerSup = worker_sup(State),
             _ = stop_worker(WorkerSup, WorkerPid),
-            State#state{workers = Workers1}
+            State1 = State#state{workers = Workers1},
+            schedule_capacity_release(Ref, GuardPid, ExecutionId, TaskId, State1)
     end.
 
 worker_down(Monitor, WorkerPid, Reason, State = #state{workers = Workers}) ->
     case maps:take(WorkerPid, Workers) of
-        {#{monitor := Monitor, ref := Ref, task_pid := TaskPid, execution_id := ExecutionId}, Workers1} ->
+        {#{monitor := Monitor, ref := Ref, task_id := TaskId, task_pid := TaskPid,
+           execution_id := ExecutionId, guard_pid := GuardPid}, Workers1} ->
             Failure = #{reason => {worker_crashed, Reason}},
             finish_execution(ExecutionId, failed, Failure),
             _ = catch loom_task:fail_running(TaskPid, {worker_crashed, Reason}),
-            release_capacity(Ref, State),
-            State#state{workers = Workers1};
+            State1 = State#state{workers = Workers1},
+            schedule_capacity_release(Ref, GuardPid, ExecutionId, TaskId, State1);
         _ -> State
     end.
 
@@ -254,6 +277,65 @@ release_capacity(Ref, State) ->
     Capacity = maps:get(capacity_manager, State#state.options, loom_capacity_manager),
     _ = Capacity:release(Ref),
     ok.
+
+%% A worker's death does not prove its OS process tree is gone: an untrappable
+%% kill (VM crash, or a supervisor shutdown escalating past its timeout) leaves
+%% loom_process_guard's cleanup() still running independently. Keep the slot
+%% "active" in the capacity manager -- so it cannot be reassigned -- until the
+%% guard's own OS pid is confirmed gone, or a bounded timeout elapses.
+schedule_capacity_release(Ref, undefined, _ExecutionId, _TaskId, State) ->
+    release_capacity(Ref, State),
+    State;
+schedule_capacity_release(Ref, GuardPid, ExecutionId, TaskId, State) ->
+    case (process_alive_check(State))(GuardPid) of
+        false ->
+            release_capacity(Ref, State),
+            State;
+        true ->
+            Deadline = erlang:monotonic_time(millisecond) + reconcile_timeout_ms(State),
+            Entry = #{guard_pid => GuardPid, deadline => Deadline,
+                      execution_id => ExecutionId, task_id => TaskId},
+            arm_reconcile_timer(Ref, State),
+            State#state{reconciling = maps:put(Ref, Entry, State#state.reconciling)}
+    end.
+
+reconcile_check(Ref, State = #state{reconciling = Reconciling}) ->
+    case maps:take(Ref, Reconciling) of
+        error ->
+            %% Already resolved by an earlier check, or never scheduled; a stale
+            %% timer firing here must not release capacity a second time.
+            State;
+        {#{guard_pid := GuardPid, deadline := Deadline} = Entry, Reconciling1} ->
+            State1 = State#state{reconciling = Reconciling1},
+            case (process_alive_check(State1))(GuardPid) of
+                false ->
+                    release_capacity(Ref, State1),
+                    State1;
+                true ->
+                    case erlang:monotonic_time(millisecond) >= Deadline of
+                        true ->
+                            log_reconcile_timeout(State1, Entry),
+                            release_capacity(Ref, State1),
+                            State1;
+                        false ->
+                            arm_reconcile_timer(Ref, State1),
+                            State1#state{reconciling = maps:put(Ref, Entry, Reconciling1)}
+                    end
+            end
+    end.
+
+arm_reconcile_timer(Ref, State) ->
+    erlang:send_after(reconcile_poll_ms(State), self(), {reconcile_check, Ref}).
+
+process_alive_check(State) ->
+    maps:get(process_alive_check, State#state.options, fun loom_runtime_local:os_process_alive/1).
+
+reconcile_poll_ms(State) -> maps:get(capacity_reconcile_poll_ms, State#state.options, 25).
+reconcile_timeout_ms(State) -> maps:get(capacity_reconcile_timeout_ms, State#state.options, 5000).
+
+log_reconcile_timeout(State, #{guard_pid := GuardPid, task_id := TaskId, execution_id := ExecutionId}) ->
+    log_operator_event(State, TaskId, capacity_reconcile_timeout,
+        #{execution_id => ExecutionId, guard_pid => GuardPid}).
 
 worker_sup(State) ->
     case maps:get(worker_sup, State#state.options, undefined) of
@@ -318,10 +400,16 @@ execution_worker_options(Options, ExecutionId) ->
         append_execution_log(ExecutionId, Data),
         emit_existing_log(ExistingLogFun, Data)
     end,
+    Scheduler = self(),
+    %% Sent from inside the worker process, before it can ever be killed; Erlang's
+    %% signal ordering guarantees this arrives at the scheduler before any later
+    %% 'DOWN' for the same worker pid, so worker_down/cancel_task can rely on it.
+    GuardPidFun = fun(GuardPid) -> Scheduler ! {execution_guard_pid, ExecutionId, GuardPid} end,
     Options#{
-        completion_owner => self(),
+        completion_owner => Scheduler,
         execution_id => ExecutionId,
-        runtime_options => RuntimeOptions0#{execution_id => ExecutionId, log_fun => LogFun}
+        runtime_options => RuntimeOptions0#{
+            execution_id => ExecutionId, log_fun => LogFun, guard_pid_fun => GuardPidFun}
     }.
 
 emit_existing_log(undefined, _Data) -> ok;
@@ -397,15 +485,18 @@ finish_execution(ExecutionId, Status, Result0) ->
 
 cancel_task(TaskId, Actor, Reason, State = #state{workers = Workers, pending = Pending}) ->
     case find_worker(TaskId, Workers) of
-        {ok, WorkerPid, #{ref := Ref, task_pid := TaskPid, execution_id := ExecutionId, monitor := Monitor}} ->
+        {ok, WorkerPid, #{ref := Ref, task_pid := TaskPid, execution_id := ExecutionId,
+                          monitor := Monitor, guard_pid := GuardPid}} ->
             _ = erlang:demonitor(Monitor, [flush]),
+            %% terminate_child waits for shutdown, escalating to a brutal kill past
+            %% the timeout; either way OS cleanup may still be running afterward.
             _ = stop_worker(worker_sup(State), WorkerPid),
-            release_capacity(Ref, State),
             ok = loom_task:cancel(TaskPid),
             Cancellation = #{actor => Actor, reason => Reason},
             finish_execution(ExecutionId, cancelled, #{cancellation => Cancellation}),
             log_operator_event(State, TaskId, execution_cancelled, Cancellation#{execution_id => ExecutionId}),
-            {ok, State#state{workers = maps:remove(WorkerPid, Workers)}};
+            State1 = State#state{workers = maps:remove(WorkerPid, Workers)},
+            {ok, schedule_capacity_release(Ref, GuardPid, ExecutionId, TaskId, State1)};
         error ->
             case maps:take(TaskId, Pending) of
                 {Entry = #{task_pid := TaskPid}, Pending1} ->

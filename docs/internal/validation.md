@@ -17,6 +17,29 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Phase 4 capacity reconciliation — September 13, 2026
+
+The updated suite passed **251 tests, zero failures** in 4.9 seconds. Default `xref`
+reported zero undefined calls and the existing 107 unused-export warnings.
+`rebar3 escriptize` and `rebar3 release` both succeeded. Logs are at
+`<scratchpad>/loom-phase4-reconcile-{eunit,xref,escriptize,release}.log`.
+
+New coverage verifies `loom_runtime_local` reports the process guard's own OS pid
+before a command runs and that the pid is confirmed gone once the guard's cleanup
+finishes. In the scheduler, a forced-death worker (guard pid reported "alive" by an
+injected check) keeps its capacity slot reserved until the check reports it gone,
+and a slot whose check never clears is released anyway once
+`capacity_reconcile_timeout_ms` elapses, with a `capacity_reconcile_timeout` event
+recorded. The existing crash/cancel/completion tests, where no guard pid is ever
+reported, keep releasing capacity immediately and were re-run unmodified to confirm
+no regression.
+
+These are deterministic component tests using an injected liveness check, not a
+real forced VM/process kill under load; that combination was exercised manually
+(`SIGKILL` against a live packaged runtime) in the September 11 entry below, prior
+to this scheduler-side change existing. Durable state and restart reconciliation,
+and validation/review job ownership across coordinator crashes, remain open.
+
 ## Phase 4 local runtime — September 11, 2026
 
 The updated suite passed **247 tests, zero failures** in 5.6 seconds. Compilation,
@@ -40,9 +63,10 @@ within the three-second check deadline. The PID marker is retained at
 `/tmp/loom-phase4-final-{eunit,xref,release}.log`.
 
 These are local Linux process guarantees. No live coding models were invoked.
-Durable storage, restart reconciliation, capacity ordering during asynchronous
-forced-death cleanup, and validation/review job ownership across coordinator
-crashes remain open. The runtime does not bound Ollama HTTP bodies or custom backends.
+Durable storage, restart reconciliation, and validation/review job ownership across
+coordinator crashes remain open (capacity ordering during asynchronous forced-death
+cleanup was closed in the entry above). The runtime does not bound Ollama HTTP
+bodies or custom backends.
 
 ## Phase 3 completion — September 11, 2026
 

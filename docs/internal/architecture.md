@@ -135,10 +135,15 @@ truncation state, timestamps, node, and the command's OS PID. Commands receive E
 on stdin; `PWD` follows the supplied working directory. Stored execution output
 still keeps a 256 KiB tail; the bounded captured prefix remains in result metadata.
 
-This is process lifecycle supervision, not a security sandbox. Forced-death cleanup
-can overlap capacity reassignment, and uninterruptible kernel tasks can delay reaping.
-Durable ownership/reconciliation and the lifetime of unlinked validation/review jobs
-across coordinator crashes remain part of Phase 4.
+This is process lifecycle supervision, not a security sandbox. A worker's death does
+not by itself prove its OS process tree is gone: an untrappable kill (VM crash, or a
+supervisor shutdown escalating past its timeout) leaves the guard's cleanup running
+independently. `loom_scheduler` keeps a forced-death task's capacity slot reserved —
+uninterruptible kernel tasks included — until the guard's own OS pid is confirmed
+gone, or a bounded `capacity_reconcile_timeout_ms` elapses and the release proceeds
+with a logged `capacity_reconcile_timeout` event. This holds within a running
+project; durable ownership/reconciliation across a node restart and the lifetime of
+unlinked validation/review jobs across coordinator crashes remain part of Phase 4.
 
 The five worker adapters support OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe. They
 share launch/result handling while retaining provider-specific flags and permissions. Optional Ollama
