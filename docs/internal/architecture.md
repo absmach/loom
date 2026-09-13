@@ -117,10 +117,24 @@ the ETS backend's one-record-type-per-table convention; a dedicated durable coun
 backend's `erlang:unique_integer/1`-based counters do not — they reset every run, which is fine for an
 ephemeral store but would corrupt event ordering and risk key collisions in a durable one).
 
-Choosing this backend alone does not make Loom's *workflow* restart-safe: the top-level application still
-does not reconstruct `loom_project_sup` trees from stored records after a full restart, so no
-previously-known project is resupervised, and live/uncertain executions are not reconciled. Durable
-storage is a prerequisite for that work, not a substitute for it; both remain deferred.
+`loom_app:start/2` pairs the durable backend with reconstruction: after `loom_sup` comes up (with an
+empty `loom_project_sup_sup`, as always), it calls `loom_project_sup_sup:reconcile_from_store/1`, which
+starts a supervisor for every stored project `loom_project_coordinator:needs_restart_reconciliation/1`
+identifies as still needing one — any non-terminal project, plus a `failed` project specifically left
+`interrupted` by an unresolved earlier restart (so an operator can still reach it, potentially across
+several more restarts, not only the one immediately following the interruption). A project that is
+genuinely `completed` or `failed` for an ordinary reason gets no supervisor; status and history reads
+already work directly against the store without one, and reconstructing the whole history would grow
+unboundedly for no benefit. Each reconstruction runs the exact same `initialize_project/3` restart guard
+a same-node one_for_all restart already goes through — stop as `failed`/`interrupted`, preserve evidence,
+replay nothing — so a full node restart and a live one_for_all restart converge on identical behavior.
+A per-project reconciliation failure is recorded as a `project_reconciliation_failed` event rather than
+aborting the others or crashing boot.
+
+This still isn't full restart safety: reconstruction only gets a project's supervisor tree back to the
+same safely-halted state a same-node restart already produces. It does not inspect or resume in-flight
+OS processes or uncertain execution outcomes — an operator must still look at retained evidence and
+decide whether to retry, matching every other interrupted-project recovery path.
 
 Events capture audit/history facts. Live process state—such as queued capacity references and pending
 merge candidates—stays in the responsible process. API snapshots deliberately combine the two.

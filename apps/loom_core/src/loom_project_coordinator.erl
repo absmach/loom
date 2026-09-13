@@ -21,7 +21,8 @@
     apply_repair/4,
     acceptance_result/3,
     resolve_acceptance/4,
-    mark_task_integrated/2
+    mark_task_integrated/2,
+    needs_restart_reconciliation/1
 ]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -130,6 +131,26 @@ interrupted(Stored, Reason, Event) ->
     Updated = Acceptance#{status => interrupted, reason => Reason,
         history => maps:get(history, Acceptance, []) ++ [Entry]},
     {Stored#project{status = failed, acceptance = Updated}, [], Event}.
+
+%% Does this stored project need its supervisor tree reconstructed — at node
+%% boot from durable storage, or anywhere else a caller wants to distinguish
+%% "still needs attention" from "genuinely done"? A non-terminal project
+%% always does. A `failed` project only does when that specific status was
+%% produced by interrupted/3 above (an unresolved restart, not an ordinary
+%% workflow failure): otherwise every failed project in history would need a
+%% live process forever, for no benefit — status/history reads already work
+%% directly from the store without one; only operator actions like
+%% resolve_acceptance need the project to be a supervised child.
+needs_restart_reconciliation(#project{status = completed}) ->
+    false;
+needs_restart_reconciliation(#project{status = failed, acceptance = Acceptance}) ->
+    maps:get(status, Acceptance, undefined) =:= interrupted andalso
+        lists:member(maps:get(reason, Acceptance, undefined), [
+            acceptance_restart_requires_reconciliation,
+            project_restart_requires_reconciliation
+        ]);
+needs_restart_reconciliation(#project{}) ->
+    true.
 
 new_project(Project, false) -> Project;
 new_project(Project, Config) ->

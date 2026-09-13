@@ -1,0 +1,93 @@
+%% Boot-time reconciliation: reconstructing project supervisors from
+%% pre-existing store records, as opposed to loom_wiring_tests.erl's fresh
+%% submission flow.
+-module(loom_project_sup_sup_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+-include_lib("loom_store/include/loom_store.hrl").
+
+reconciles_a_non_terminal_project_as_interrupted_test() ->
+    with_loom(fun() ->
+        Project = seed_project(<<"proj-boot-active">>, active, #{status => disabled, round => 0, history => []}),
+        ok = loom_project_sup_sup:reconcile_from_store(#{}),
+        {ok, Sup} = loom_project_sup_sup:project_pid(Project#project.id),
+        ?assert(is_pid(Sup)),
+        {ok, Stored} = loom_store:get(projects, Project#project.id),
+        ?assertEqual(failed, Stored#project.status),
+        ?assertEqual(interrupted, maps:get(status, Stored#project.acceptance)),
+        ?assertEqual(project_restart_requires_reconciliation, maps:get(reason, Stored#project.acceptance))
+    end).
+
+does_not_reconcile_a_genuinely_completed_project_test() ->
+    with_loom(fun() ->
+        Project = seed_project(<<"proj-boot-completed">>, completed, #{status => disabled, round => 0, history => []}),
+        ok = loom_project_sup_sup:reconcile_from_store(#{}),
+        ?assertEqual({error, not_found}, loom_project_sup_sup:project_pid(Project#project.id))
+    end).
+
+does_not_reconcile_a_genuinely_failed_project_test() ->
+    with_loom(fun() ->
+        Project = seed_project(<<"proj-boot-failed">>, failed, #{status => disabled, round => 0, history => []}),
+        ok = loom_project_sup_sup:reconcile_from_store(#{}),
+        ?assertEqual({error, not_found}, loom_project_sup_sup:project_pid(Project#project.id))
+    end).
+
+reconciles_a_failed_project_still_awaiting_operator_resolution_test() ->
+    with_loom(fun() ->
+        %% Simulates a project already interrupted by an earlier restart,
+        %% whose operator hasn't resolved it before a second restart: it
+        %% must still be reachable for resolve_acceptance/retry, not just on
+        %% the one boot immediately after the original interruption.
+        Acceptance = #{status => interrupted, reason => acceptance_restart_requires_reconciliation,
+                       round => 1, history => []},
+        Project = seed_project(<<"proj-boot-still-interrupted">>, failed, Acceptance),
+        ok = loom_project_sup_sup:reconcile_from_store(#{}),
+        {ok, Sup} = loom_project_sup_sup:project_pid(Project#project.id),
+        ?assert(is_pid(Sup))
+    end).
+
+seed_project(Id, Status, Acceptance) ->
+    Project = #project{id = Id, requested_by = <<"team">>, status = Status, acceptance = Acceptance},
+    ok = loom_store:put(projects, Project),
+    Project.
+
+with_loom(Test) ->
+    application:set_env(loom_store, backend, loom_store_ets),
+    ok = loom_store:init(),
+    stop_runtime(),
+    PreviousPlanner = application:get_env(loom, planner),
+    PreviousCapacity = application:get_env(loom, capacity),
+    PreviousNotification = application:get_env(loom, notification),
+    application:set_env(loom, capacity, #{max_workers => 2}),
+    application:set_env(loom, notification, #{adapter => loom_notification_adapter_log, adapter_options => #{}}),
+    application:set_env(loom, planner, #{adapter => loom_planner_adapter_claude}),
+    {ok, Sup} = loom_sup:start_link(),
+    try Test()
+    after
+        unlink(Sup),
+        ok = gen_server:stop(Sup, shutdown, 5000),
+        restore_env(planner, PreviousPlanner),
+        restore_env(capacity, PreviousCapacity),
+        restore_env(notification, PreviousNotification)
+    end.
+
+stop_runtime() ->
+    lists:foreach(fun stop_registered/1, [
+        loom_sup,
+        loom_planner,
+        loom_project_sup_sup,
+        loom_notification_service,
+        loom_capacity_manager
+    ]).
+
+stop_registered(Name) ->
+    case whereis(Name) of
+        undefined -> ok;
+        Pid ->
+            unlink(Pid),
+            _ = try gen_server:stop(Pid, shutdown, 5000) catch _:_ -> ok end,
+            ok
+    end.
+
+restore_env(Key, undefined) -> application:unset_env(loom, Key);
+restore_env(Key, {ok, Value}) -> application:set_env(loom, Key, Value).

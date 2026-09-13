@@ -17,6 +17,59 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Phase 4 restart reconstruction — September 14, 2026
+
+The updated suite passed **275 tests, zero failures** in 8.3 seconds. Default `xref`
+reported zero undefined calls and the existing 110 unused-export warnings.
+`rebar3 escriptize` and `rebar3 release` both succeeded.
+
+Reading the code first, rather than assuming scope, found the actual gap
+narrower than "reconstruct coordinators" suggests: the same-node restart guard
+(previous entry) is keyed purely on "does this project already exist in the
+store," and `project_options` is confirmed static, node-wide configuration
+(`loom_sup.erl` reads it once from `application:get_env(loom, planner, #{})`,
+shared by every project the singleton `loom_planner` creates) — so
+reconstruction needed no new persistence, only something to call
+`loom_project_sup_sup:start_project/3` for previously-known projects at boot.
+
+New `loom_project_coordinator:needs_restart_reconciliation/1` decides which
+stored projects need this: any non-terminal project, or a `failed` project
+specifically left `interrupted` by an unresolved earlier restart (checked via
+the exact reason atoms `initialize_project/3` produces) — not every `failed`
+project, which would need a live process forever for no benefit; status and
+history reads already work directly against the store without one, and
+`with_project_child/3` (`loom_api.erl`, backing `resolve_acceptance`,
+`resolve`, `cancel`, `approve`) is the only thing that actually needs a
+supervised project. `loom_project_sup_sup:reconcile_from_store/1` applies this
+per project, independently — a single project's `start_project/3` failure is
+recorded as a `project_reconciliation_failed` event rather than aborting the
+others or crashing boot. `loom_app:start/2` calls it once, synchronously,
+after `loom_sup:start_link/0` returns (deliberately not from inside
+`loom_sup:init/1`, where one project's failure would abort that supervisor's
+whole all-or-nothing init).
+
+Verified two ways: `loom_project_coordinator_tests` covers the predicate
+exhaustively (every status × acceptance-reason combination), and
+`loom_project_sup_sup_tests` covers `reconcile_from_store/1` against a real
+`loom_sup` with pre-seeded store records. Beyond both, a throwaway end-to-end
+script (not committed) drove the actual boot path: configured
+`loom_store_mnesia` with a real on-disk directory, booted `loom` for real via
+`application:ensure_all_started/1`, seeded an `active` project, stopped every
+application including `mnesia` (confirming files remained on disk),
+rebooted against the same directory, and confirmed the project reconstructed
+as `failed`/`interrupted` with a live supervisor and a
+`project_restart_interrupted` notification fired — the same observable
+outcome a same-node one_for_all restart already produces, now reached from a
+genuine full-process restart. One real bug surfaced and was fixed in the
+script itself, not the shipped code: `application:set_env/3` on an
+unloaded application gets silently reset when a later `ensure_all_started`
+loads it from `.app.src` defaults — real deployments are unaffected since
+`sys.config` is applied before any application loads.
+
+This reaches the same safely-halted state a same-node restart already
+produces; it does not resume in-flight work or inspect uncertain execution
+outcomes, which remains open Phase 4 work.
+
 ## Phase 4 durable Mnesia backend — September 14, 2026
 
 The updated suite passed **263 tests, zero failures** in 7.8 seconds. Default `xref`

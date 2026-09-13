@@ -11,11 +11,12 @@ finding applicability checks are implemented. **Phase 3 is complete:** 235 deter
 tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is in progress:** local command
 supervision, output bounds, capacity reconciliation across forced-death cleanup,
 supervised validation/review job lifetimes, the same-node restart guard
-(generalized from acceptance-enabled projects to every project), and an opt-in
-durable Mnesia store backend are done. Reconstructing project supervisors from
-that durable state after a full node restart, and reconciliation that resumes
-rather than only halts interrupted work, remain — along with two narrower gaps
-found while closing the job-lifetime item (see
+(generalized from acceptance-enabled projects to every project), an opt-in
+durable Mnesia store backend, and reconstructing project supervisors from that
+durable state after a full node restart are done — a full restart and a
+same-node one_for_all restart now converge on identical behavior. Reconciliation
+that resumes rather than only halts interrupted work remains — along with two
+narrower gaps found while closing the job-lifetime item (see
 [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026)).
 
 ## Current delivery
@@ -41,7 +42,7 @@ found while closing the job-lifetime item (see
 | Validation/review job lifetimes tied to coordinator recovery | Implemented; deterministic scheduler/review/job-supervisor tests |
 | Same-node restart guard for every project (not just acceptance-enabled) | Implemented; deterministic project-coordinator test |
 | Opt-in durable Mnesia store backend | Implemented; ETS remains the default, deterministic backend tests |
-| Reconstructing project supervisors from durable state after a full restart | Remaining |
+| Reconstructing project supervisors from durable state after a full restart | Implemented; deterministic tests plus an end-to-end boot/crash/reboot check |
 | Reconciliation that resumes (not just halts) interrupted work | Remaining |
 
 “Implemented” identifies current code with component coverage, not a claim that every
@@ -145,12 +146,21 @@ outcome paths; deterministic tests verify the failure and resource bounds.
   counters reset every run, which would corrupt event ordering and risk key
   collisions in a durable store). `loom_store_ets` remains the default;
   nothing using the store changed.
-- Reconstruct project supervisors from durable storage at node boot — today
-  nothing resupervises a previously-known project after a full restart at
-  all, durable or not. The durable backend above is a prerequisite for this,
-  not a substitute.
-- Reconstruct coordinators and reconcile live or uncertain executions before
-  retrying — resuming interrupted work, not just halting it safely.
+- [x] Reconstruct project supervisors from durable storage at node boot.
+  `loom_app:start/2` calls `loom_project_sup_sup:reconcile_from_store/1` after
+  `loom_sup` comes up, starting a supervisor for every project
+  `loom_project_coordinator:needs_restart_reconciliation/1` flags as still
+  needing one (non-terminal, or `failed` specifically pending an unresolved
+  restart) — reusing the exact same `initialize_project/3` guard a same-node
+  restart already goes through, so both converge on identical behavior.
+  Verified end-to-end (not just unit-tested): boot with the Mnesia backend,
+  seed a project, stop every application including mnesia, reboot against
+  the same directory, confirm the project reconstructs as
+  `failed`/`interrupted` with a live supervisor. This only reaches the same
+  safely-halted state a same-node restart already produces — it does not
+  resume work.
+- Reconcile live or uncertain executions before retrying — resuming
+  interrupted work, not just halting it safely.
 - Exercise crashes, exhausted budgets, pending/failed approvals, and interrupted merges.
 - Fix `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`:
   each traps exits but has no `handle_info` clause for an ordinary shutdown signal.

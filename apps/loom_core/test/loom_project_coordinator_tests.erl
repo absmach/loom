@@ -120,3 +120,34 @@ restart_without_acceptance_preserves_history_and_does_not_replay_test() ->
 
     unlink(ProjSup),
     exit(ProjSup, shutdown).
+
+needs_restart_reconciliation_test_() ->
+    Base = #project{id = <<"p">>},
+    Interrupted = fun(Reason) ->
+        #{status => interrupted, reason => Reason, round => 0, history => []}
+    end,
+    [
+        ?_assertNot(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = completed})),
+        ?_assert(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = active})),
+        ?_assert(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = evaluating})),
+        ?_assert(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = escalated_for_human_review})),
+        %% A failed project needs reconstruction only when that status was
+        %% produced by an unresolved restart interruption, not an ordinary
+        %% workflow failure (max retries, rejected review, denied acceptance).
+        ?_assert(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = failed,
+                acceptance = Interrupted(project_restart_requires_reconciliation)})),
+        ?_assert(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = failed,
+                acceptance = Interrupted(acceptance_restart_requires_reconciliation)})),
+        ?_assertNot(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = failed,
+                acceptance = #{status => disabled, round => 0, history => []}})),
+        ?_assertNot(loom_project_coordinator:needs_restart_reconciliation(
+            Base#project{status = failed,
+                acceptance = Interrupted(acceptance_round_limit)}))
+    ].

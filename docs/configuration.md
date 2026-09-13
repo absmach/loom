@@ -357,12 +357,17 @@ Mnesia defaults to a `Mnesia.<nodename>` directory under the current working
 directory, which is fine for development but not for a directory a release
 manager might change between runs.
 
-This backend alone only makes the *data* survive a restart. It does not
-reconstruct project supervisors from stored records or reconcile in-flight
-work after a restart — that remains unimplemented. See
+Paired with this backend, a full node restart now reconstructs a supervisor
+for every project that still needed one — any non-terminal project, or a
+`failed` project specifically left `interrupted` by an earlier restart — the
+same way `loom_store_ets` already does within a single running node. It stops
+each one as `failed` with acceptance status `interrupted`, preserving
+evidence rather than replaying work, and an operator can then inspect and
+`resolve_acceptance`/retry it exactly as after a same-node restart. It does
+not resume in-flight work or inspect uncertain execution outcomes — see
 [Supervision](architecture.md#supervision) and
-[Storage and state](architecture.md#storage-and-state) for what a same-node
-restart already handles versus what a full node restart still does not.
+[Storage and state](architecture.md#storage-and-state) for the exact
+boundary of what reconstruction does and does not cover.
 
 ## Notifications and shared context
 

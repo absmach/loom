@@ -367,6 +367,28 @@ This establishes that the backend correctly persists data across a restart of
 the `mnesia` application, and that the release actually packages what it
 needs (`mnesia` is included in `rebar.config`'s relx apps as `{mnesia, load}` —
 loaded, not auto-started, since `loom_store_mnesia:init/0` must call
-`mnesia:create_schema/1` before `mnesia` starts). It does not establish that
-Loom's workflow is restart-safe: nothing yet reconstructs project supervisors
-from durable storage at boot.
+`mnesia:create_schema/1` before `mnesia` starts).
+
+`loom_project_coordinator_tests`'s `needs_restart_reconciliation_test_`
+exhaustively covers which stored projects should get a supervisor reconstructed
+at boot: every non-terminal status, a `failed` project left `interrupted` by
+either reconciliation reason, and (asserted false) a genuinely completed or
+failed project. `loom_project_sup_sup_tests` starts a real `loom_sup`, seeds
+the store directly with pre-existing project records (standing in for "this
+project's data survived a restart via the durable backend"), calls
+`loom_project_sup_sup:reconcile_from_store/1`, and asserts a live supervisor
+appears only for the projects that need one.
+
+```sh
+rebar3 eunit --module=loom_project_coordinator_tests,loom_project_sup_sup_tests
+```
+
+Together these establish the reconciliation *logic*; they don't exercise the
+real `application:ensure_all_started(loom)` boot path or genuine Mnesia disk
+persistence across a full stop of every application. That combination was
+checked manually rather than committed as a test: boot with `loom_store_mnesia`
+against a real directory, seed a project, stop every application including
+`mnesia`, reboot against the same directory, and confirm the project
+reconstructs as `failed`/`interrupted` with a live supervisor and a
+`project_restart_interrupted` notification fires. See
+[validation history](validation.md#phase-4-restart-reconstruction--september-14-2026).
