@@ -68,12 +68,18 @@ maybe_start_review(TaskId, State = #state{reviews = Reviews}) ->
             Adapter = maps:get(review_adapter, State#state.options, loom_review_adapter_claude),
             AdapterOptions = maps:get(review_options, State#state.options, #{}),
             Owner = self(),
-            {ReviewerPid, Monitor} = spawn_monitor(fun() ->
+            Fun = fun() ->
                 Owner ! {review_completed, self(), Adapter:review(Package, AdapterOptions)}
-            end),
+            end,
+            %% A supervised job dies with the project tree on a coordinator-crash
+            %% restart instead of outliving it as an orphaned spawn_monitor.
+            {ok, ReviewerPid} = loom_job_sup:start_job(job_sup(State), Fun),
+            Monitor = erlang:monitor(process, ReviewerPid),
             Entry = #{task_id => TaskId, task_pid => TaskPid, monitor => Monitor},
             State#state{reviews = maps:put(ReviewerPid, Entry, Reviews)}
     end.
+
+job_sup(State) -> find_sibling(State#state.project_sup, loom_job_sup).
 
 finish_review(ReviewerPid, Result, State = #state{reviews = Reviews}) ->
     case maps:take(ReviewerPid, Reviews) of

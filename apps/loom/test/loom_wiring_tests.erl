@@ -20,6 +20,7 @@ top_level_api_and_supervision_flow_test() ->
                 loom_task_sup,
                 loom_repo_manager,
                 loom_worker_sup,
+                loom_job_sup,
                 loom_project_coordinator,
                 loom_scheduler,
                 loom_review_coordinator,

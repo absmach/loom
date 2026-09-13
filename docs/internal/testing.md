@@ -332,3 +332,12 @@ part of the full suite) covers crash-time capacity ordering: it injects a fake
 process-liveness check to verify a forced-death task's capacity slot stays reserved
 until that check clears, and is released anyway once
 `capacity_reconcile_timeout_ms` elapses.
+
+`loom_job_sup_tests` covers the generic one-shot job supervisor in isolation: a job
+runs and reports its result, and killing the supervisor kills an in-flight job.
+`loom_scheduler_tests` and `loom_review_coordinator_tests` each add a test that
+kills the coordinator while a validation/review job is in flight and asserts the
+job dies with it — the regression test for validation/review jobs outliving a
+coordinator-crash-triggered one_for_all restart. Both avoid a synchronous full
+project stop afterward; see the caveat about acceptance/repair/question coordinator
+shutdown handling in [validation history](validation.md#phase-4-validationreview-job-supervision--september-13-2026).

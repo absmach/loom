@@ -17,6 +17,51 @@ This is a historical record, not a current benchmark or compatibility matrix.
 These checks cover different behavior. A process exiting zero, a single native tool
 call, or successful MCP discovery does not establish the complete coding workflow.
 
+## Phase 4 validation/review job supervision — September 13, 2026
+
+The updated suite passed **256 tests, zero failures** in 7.4 seconds. Default `xref`
+reported zero undefined calls and 110 unused-export warnings (110, not the prior
+107: `loom_job`/`loom_job_sup` add a few unused convenience exports mirroring
+`loom_worker`/`loom_worker_sup`'s own already-unused ones). `rebar3 escriptize` and
+`rebar3 release` both succeeded.
+
+New coverage verifies a supervised job (`loom_job_sup`) runs its function, is a
+real, distinct child per job, and is killed when its supervisor is torn down
+(`loom_job_sup_tests`). In `loom_scheduler` and `loom_review_coordinator`,
+killing the coordinator while a validation/review job is in flight — simulating
+the one_for_all restart a coordinator crash would trigger — now takes the job
+down with it instead of leaving it to finish into a dead mailbox; the pre-existing
+crash/cancel/completion tests, where no such restart happens, were re-run
+unmodified to confirm no regression.
+
+Repeated full-suite runs (14 total across this and the prior change) surfaced two
+pre-existing issues unrelated to this change's logic, confirmed absent from it by
+reproducing each independently:
+
+- `loom_acceptance_coordinator`, `loom_repair_coordinator`, and
+  `loom_question_coordinator` set `trap_exit` but have no `handle_info` clause for
+  an ordinary `{'EXIT', Parent, shutdown}`, so an ordinary shutdown signal is a
+  silent no-op for them; the supervisor only removes them via its 5-second
+  brutal-kill escalation. This is invisible in a plain project stop (nothing
+  waits on it) but became visible once tests here needed a live one_for_all
+  restart plus a synchronous full stop — confirmed independently of any job_sup
+  code path. The two new regression tests above avoid a synchronous stop after
+  triggering a restart, matching the style `scheduler_kills_orphaned_validation_job_on_coordinator_crash_test`
+  already used, so this does not affect their reliability.
+- `loom_task_tests` (`events_persisted_test`, `task_persisted_in_store_test`)
+  intermittently read stale store state immediately after a synchronous
+  `loom_task:mark_ready/1` call, under full-suite load; reproduced on this branch
+  at roughly 1 in 5–7 full runs, absent in 5/5 runs against the pre-change
+  baseline in the same conditions, and never in isolation. `loom_task_tests`
+  uses `loom_task` directly and shares no code path with this change; the
+  suggestive but unconfirmed link is added scheduling load from this change's
+  extra per-project supervisor and its two heavier, real-restart tests.
+
+Neither is fixed here. Both are scoped to "Tie validation/review job lifetimes to
+coordinator recovery" only by having been found while testing it, not by cause;
+fixing them belongs with the shutdown-handling and durable-reconciliation work
+respectively.
+
 ## Phase 4 capacity reconciliation — September 13, 2026
 
 The updated suite passed **251 tests, zero failures** in 4.9 seconds. Default `xref`

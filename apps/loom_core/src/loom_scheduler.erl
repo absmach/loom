@@ -50,7 +50,13 @@ handle_info(bootstrap, State = #state{project_sup = ProjectSup, options = Option
         true ->
             ok = loom_project_coordinator:subscribe(Coordinator, self()),
             #{task_status := Statuses} = loom_project_coordinator:get_status(Coordinator),
-            maps:foreach(fun(TaskId, ready) -> self() ! {task_status, TaskId, ready}; (_, _) -> ok end, Statuses),
+            %% A recovered task found already mid-validation must resume, not
+            %% wait forever for a status transition that already happened.
+            maps:foreach(fun
+                (TaskId, ready) -> self() ! {task_status, TaskId, ready};
+                (TaskId, validating) -> self() ! {task_status, TaskId, validating};
+                (_, _) -> ok
+            end, Statuses),
             {noreply, State1};
         false ->
             {noreply, State1}
@@ -239,10 +245,14 @@ maybe_start_validation(TaskId, State = #state{options = Options, validations = V
             Commands = maps:get(validation_commands, Options, []),
             ValidationOptions = maps:get(validation_options, Options, #{}),
             Scheduler = self(),
-            {ValidatorPid, Monitor} = spawn_monitor(fun() ->
+            Fun = fun() ->
                 Result = loom_validation:run(loom_task:get_task(TaskPid), Commands, ValidationOptions),
                 Scheduler ! {validation_completed, self(), Result}
-            end),
+            end,
+            %% A supervised job dies with the project tree on a coordinator-crash
+            %% restart instead of outliving it as an orphaned spawn_monitor.
+            {ok, ValidatorPid} = start_job(job_sup(State), Fun),
+            Monitor = erlang:monitor(process, ValidatorPid),
             Entry = #{task_id => TaskId, task_pid => TaskPid, monitor => Monitor},
             State#state{validations = maps:put(ValidatorPid, Entry, Validations)}
     end.
@@ -342,6 +352,17 @@ worker_sup(State) ->
         undefined -> find_sibling(State#state.project_sup, loom_worker_sup);
         WorkerSup -> WorkerSup
     end.
+
+job_sup(State) ->
+    case maps:get(job_sup, State#state.options, undefined) of
+        undefined -> find_sibling(State#state.project_sup, loom_job_sup);
+        JobSup -> JobSup
+    end.
+
+start_job(Supervisor, Fun) when is_pid(Supervisor) ->
+    loom_job_sup:start_job(Supervisor, Fun);
+start_job(Module, Fun) ->
+    Module:start_job(Fun).
 
 start_worker(Supervisor, Adapter, Package, Options) when is_pid(Supervisor) ->
     loom_worker_sup:start_worker(Supervisor, Adapter, Package, Options);

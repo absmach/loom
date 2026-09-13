@@ -37,17 +37,55 @@ rejected_review_fails_task_test() ->
         stop_project(ProjectSup)
     end).
 
+review_job_dies_with_review_coordinator_on_crash_test() ->
+    Parent = self(),
+    with_project(<<"review-crash">>, supervised, undefined, #{block => Parent},
+        fun(ProjectSup, _TaskPid) ->
+            ReviewCoord = find_child(ProjectSup, loom_review_coordinator),
+            ReviewerPid = receive
+                {review_blocked, Pid} -> Pid
+            after 2000 -> error(review_not_started)
+            end,
+            ReviewerRef = monitor(process, ReviewerPid),
+            %% A one_for_all restart of the project (triggered here by ending
+            %% the review coordinator, the same as any coordinator crash
+            %% would) must take the in-flight review job down with it. `shutdown`
+            %% still kills this non-trapping gen_server immediately, without the
+            %% verbose SASL crash report an untrappable `kill` would generate.
+            exit(ReviewCoord, shutdown),
+            receive
+                {'DOWN', ReviewerRef, process, ReviewerPid, _Reason} -> ok
+            after 2000 ->
+                ?assert(false)
+            end,
+            %% Don't wait for a synchronous, full graceful stop here: the
+            %% project just underwent a live one_for_all restart, and an
+            %% unrelated, pre-existing shutdown-handling gap in the
+            %% acceptance/repair/question coordinators (trapping exits without
+            %% reacting to an ordinary shutdown signal) can otherwise leave
+            %% this teardown waiting out their 5s supervisor kill escalation.
+            unlink(ProjectSup),
+            exit(ProjectSup, shutdown)
+        end).
+
+review(_Package, #{block := Parent}) ->
+    Parent ! {review_blocked, self()},
+    receive never -> ok end;
 review(_Package, Options) ->
     Verdict = maps:get(verdict, Options),
     {ok, #{verdict => Verdict, feedback => <<"review feedback">>, findings => [<<"finding">>]}}.
 
 with_project(ProjectId, Autonomy, Verdict, Test) ->
+    with_project(ProjectId, Autonomy, Verdict, #{}, Test).
+
+with_project(ProjectId, Autonomy, Verdict, ExtraReviewOptions, Test) ->
     application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     Project = #project{id = ProjectId, requested_by = <<"review-test">>, autonomy_level = Autonomy},
     TaskId = <<ProjectId/binary, "/task">>,
     Task = #task{id = TaskId, project_id = ProjectId, dependencies = [], autonomy_level = Autonomy},
-    Options = #{review_enabled => true, review_adapter => ?MODULE, review_options => #{verdict => Verdict}},
+    ReviewOptions = maps:merge(#{verdict => Verdict}, ExtraReviewOptions),
+    Options = #{review_enabled => true, review_adapter => ?MODULE, review_options => ReviewOptions},
     {ok, ProjectSup} = loom_project_sup:start_link(Project, [Task], Options),
     Coordinator = find_child(ProjectSup, loom_project_coordinator),
     TaskPid = wait_for_task(Coordinator, TaskId),

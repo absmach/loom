@@ -3,7 +3,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
 
--export([run/2]).
+-export([run/2, run/3]).
 
 scheduler_runs_ready_task_and_releases_capacity_test() ->
     with_runtime(fun() ->
@@ -225,6 +225,50 @@ scheduler_runs_validation_after_worker_test() ->
         exit(ProjSup, shutdown)
     end).
 
+scheduler_kills_orphaned_validation_job_on_coordinator_crash_test() ->
+    with_runtime(fun() ->
+        ProjectId = <<"sched-validation-crash">>,
+        Project = #project{id = ProjectId, requested_by = <<"scheduler-test">>},
+        Task = #task{id = <<"task-validation-crash">>, project_id = ProjectId, dependencies = []},
+        Parent = self(),
+        Options = #{
+            scheduler_enabled => true,
+            worker_adapter => ?MODULE,
+            validation_enabled => true,
+            validation_commands => [#{name => test, command => "block", args => []}],
+            validation_options => #{runtime => ?MODULE, runtime_options => #{parent => Parent}}
+        },
+        {ok, ProjSup} = loom_project_sup:start_link(Project, [Task], Options),
+        Coord = find_child(ProjSup, loom_project_coordinator),
+        Scheduler = find_child(ProjSup, loom_scheduler),
+        _TaskPid = wait_for_task(Coord, <<"task-validation-crash">>),
+        ValidatorPid = receive
+            {validation_blocked, Pid} -> Pid
+        after 2000 -> error(validation_not_started)
+        end,
+        ValidatorRef = monitor(process, ValidatorPid),
+        %% A one_for_all restart of the project (triggered here by ending the
+        %% scheduler, the same as any coordinator crash would) must take the
+        %% in-flight validation job down with it instead of orphaning it.
+        %% `shutdown` still kills this non-trapping gen_server immediately,
+        %% without the verbose SASL crash report an untrappable `kill` would
+        %% generate across a growing suite.
+        exit(Scheduler, shutdown),
+        receive
+            {'DOWN', ValidatorRef, process, ValidatorPid, _Reason} -> ok
+        after 2000 ->
+            ?assert(false)
+        end,
+        %% Don't wait for a synchronous, full graceful stop here: the project
+        %% just underwent a live one_for_all restart, and an unrelated,
+        %% pre-existing shutdown-handling gap in the acceptance/repair/question
+        %% coordinators (trapping exits without reacting to an ordinary
+        %% shutdown signal) can otherwise leave a synchronous stop waiting out
+        %% their 5s supervisor kill escalation.
+        unlink(ProjSup),
+        exit(ProjSup, shutdown)
+    end).
+
 queued_worker_budget_denial_is_visible_test() ->
     with_runtime(#{global_budget => 1}, fun() ->
         {granted, Ref} = loom_capacity_manager:request(<<"other">>, <<"busy">>, <<"operator">>, normal, self()),
@@ -258,6 +302,12 @@ run(_TaskPackage, Options) ->
             end
     end,
     {ok, #{summary => "worker complete"}}.
+
+%% Fake loom_runtime backend: blocks forever so a test can catch the spawned
+%% validation job mid-flight, without running any real OS process.
+run("block", _Args, Options) ->
+    maps:get(parent, Options) ! {validation_blocked, self()},
+    receive never -> ok end.
 
 %% Simulates loom_runtime_local reporting the guard's OS pid before a worker
 %% that then dies abruptly, without spawning any real OS process.

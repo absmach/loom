@@ -49,6 +49,14 @@ children(Project, Tasks, Options) ->
         type => supervisor,
         modules => [loom_worker_sup]
     },
+    JobSupSpec = #{
+        id => loom_job_sup,
+        start => {loom_job_sup, start_link, [unregistered]},
+        restart => permanent,
+        shutdown => 5000,
+        type => supervisor,
+        modules => [loom_job_sup]
+    },
     CoordinatorSpec = #{
         id => loom_project_coordinator,
         start => {loom_project_coordinator, start_link, [self(), Project, Tasks, #{
@@ -107,5 +115,5 @@ children(Project, Tasks, Options) ->
         restart => permanent, shutdown => 5000, type => worker,
         modules => [loom_acceptance_coordinator]
     },
-    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec, RepairSpec, AcceptanceSpec],
+    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, JobSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec, RepairSpec, AcceptanceSpec],
     {ok, {SupFlags, Children}}.

@@ -83,7 +83,10 @@ Acceptance-enabled projects preserve stored history after a same-node restart an
 stop unfinished work as interrupted, without replaying task startup. Completed and
 failed projects retain their terminal status. This guard prevents automatic budget
 reset or abandoned work from restarting; it does not reconcile external processes
-or restore a workflow after node shutdown.
+or restore a workflow after node shutdown. Without acceptance enabled, a one_for_all
+restart still replays the project's original task list as submitted, so execution,
+validation, and review progress made before the restart is not currently
+reconstructed; this is the same durable-reconciliation gap, not a separate one.
 
 ## Public API and transport
 
@@ -142,8 +145,20 @@ independently. `loom_scheduler` keeps a forced-death task's capacity slot reserv
 uninterruptible kernel tasks included — until the guard's own OS pid is confirmed
 gone, or a bounded `capacity_reconcile_timeout_ms` elapses and the release proceeds
 with a logged `capacity_reconcile_timeout` event. This holds within a running
-project; durable ownership/reconciliation across a node restart and the lifetime of
-unlinked validation/review jobs across coordinator crashes remain part of Phase 4.
+project; durable ownership/reconciliation across a node restart remains part of
+Phase 4.
+
+Validation and review jobs run as supervised children of `loom_job_sup`, a sibling
+in the project tree, rather than bare unlinked `spawn_monitor` processes. A
+coordinator-crash-triggered one_for_all restart now tears an in-flight job down
+along with everything else instead of orphaning it to finish into a dead mailbox.
+`loom_scheduler`'s and `loom_review_coordinator`'s bootstrap handlers also replay
+`validating`/`reviewing` task status, the same way `ready` is replayed, so a task
+discovered mid-validation or mid-review after a restart resumes rather than
+waiting forever for a transition that already happened; today's task-graph replay
+on restart (see [Supervision](#supervision) above) means no task is actually
+reconstructed in those states yet, so this is currently inert and becomes
+load-bearing once durable reconciliation exists.
 
 The five worker adapters support OpenCode, Claude Code, Codex, Antigravity CLI and Mistral Vibe. They
 share launch/result handling while retaining provider-specific flags and permissions. Optional Ollama
