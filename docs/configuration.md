@@ -191,15 +191,19 @@ goes back to `active`; a `project_restart_reconciled` event marks that this
 happened. Nothing is silently replayed or discarded — an escalated task needs
 the same operator attention as any other escalation.
 
-An acceptance-enabled project keeps the older, narrower behavior: it stops
-with status `failed`, no task processes recreated, and its (always-present)
-acceptance map recording `status => interrupted` and
-`reason => acceptance_restart_requires_reconciliation` (reconciling an
-in-flight assessment round is a different problem — inspect retained evidence
-and use `loom acceptance-resolve` once you've resolved the cause). A
-non-acceptance project falls back to this same treatment, with reason
-`project_restart_requires_reconciliation`, only if reconciliation itself
-cannot proceed safely (a store error, not an individual task being unsafe).
+An acceptance-enabled project resumes the same way, including one caught
+mid-assessment: the assessor is read-only until its result is applied, so an
+interrupted round leaves nothing uncertain beyond the per-task handling above
+— the project resumes at status `evaluating` with its round and history
+unchanged, and the restarted acceptance coordinator dispatches a fresh
+assessor for that round automatically. The one remaining halt path, for any
+project regardless of acceptance, is reconciliation itself failing to
+proceed safely (a store error, not an individual task or round being
+unsafe): the project stops with status `failed`, no task processes
+recreated, and its (always-present) acceptance map recording
+`status => interrupted` and `reason => project_restart_requires_reconciliation`
+— inspect retained evidence and use `loom acceptance-resolve` once you've
+resolved the cause.
 
 ## Planner clarification
 
@@ -334,11 +338,11 @@ or `abandon` to fail the project and stop an active assessment. Stale rounds are
 rejected, and retry cannot exceed the configured round limit. The TUI exposes
 these actions in the project view. There is no action to waive objective acceptance.
 If a project service restarts while acceptance-enabled work is unfinished, the
-project stops with `acceptance_restart_requires_reconciliation` and retains its
-in-memory evidence. It does not automatically replay tasks or reset round limits.
-Durable recovery and resumption after such interruption remain future work. See
-[Workflow stages](#workflow-stages) for the same guard applied to every project,
-regardless of objective acceptance.
+project resumes at its current round with its history intact and a fresh
+assessor dispatched automatically; it does not replay tasks or reset round
+limits. See [Workflow stages](#workflow-stages) for the same guard applied to
+every project, regardless of objective acceptance, and for the one remaining
+halt path (reconciliation itself failing to proceed safely).
 
 ## Capacity and budgets
 

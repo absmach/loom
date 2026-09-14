@@ -177,12 +177,17 @@ Claude implements `assess/2` with strict MCP configuration and native tools disa
 optional MCP uses the same read-only, expiring planning scope. Argument overrides
 are rejected. Ollama does not implement this callback. Missing callbacks, errors,
 invalid responses, and stale target revisions escalate. On a same-node supervisor
-restart, existing terminal projects remain terminal; other acceptance-enabled
-projects fail with `acceptance_restart_requires_reconciliation` (every other
-project uses the same guard under `project_restart_requires_reconciliation`; see
-[Workflow stages](../configuration.md#workflow-stages)). Stored task and
-assessment histories remain available, and no work is replayed automatically.
-Durable recovery and reconciliation remain outside this callback contract.
+restart, existing terminal projects remain terminal; a non-terminal
+acceptance-enabled project resumes under the same guard every other project
+uses (see [Workflow stages](../configuration.md#workflow-stages)), including
+one caught mid-assessment: the callback is read-only until its result is
+applied, so an interrupted round loses only that in-flight call — its cost is
+wasted, nothing else is unsafe — and a fresh call for the same round is
+dispatched automatically after the restart. Reconciliation itself failing to
+proceed safely (a store error, not this callback or its result) is the one
+path that still stops the project, under `project_restart_requires_reconciliation`.
+Stored task and assessment histories remain available, and no work is
+replayed automatically.
 See [objective acceptance configuration](../configuration.md#objective-acceptance).
 
 ## Worker launch

@@ -85,8 +85,8 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
             %% stopping, so it doesn't need a separate notification.
             log_event(Project#project.id, undefined, Event, #{});
         _ ->
-            %% objective_acceptance_interrupted or project_restart_interrupted:
-            %% both a same-shape "stopped for reconciliation" notice.
+            %% project_restart_interrupted: reconciliation itself failed
+            %% (see reconcile_project/1's catch), the one remaining halt path.
             log_event(Project#project.id, undefined, Event, maps:without([history], Project#project.acceptance)),
             ok = loom_notification_service:publish(Event, Project#project.id, undefined)
     end,
@@ -97,10 +97,19 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
     %% calling back into it here would deadlock. Ack first (return from
     %% init/1), then bootstrap once we're in the normal message loop.
     self() ! {bootstrap, ProjectSupPid, BootstrapTasks},
+    %% For a genuinely fresh project these are both empty and sum to 0, so
+    %% one code path covers fresh and resumed alike. For a resumed one, they
+    %% must be reconstructed from durable history rather than left at 0:
+    %% otherwise a restart would silently grant a fresh max_added_tasks
+    %% budget on top of whatever repair/acceptance follow-ups were already
+    %% added in earlier rounds.
+    RepairHistories = [Task#task.repair_history || TaskSpec <- BootstrapTasks, Task <- [unwrap_task(TaskSpec)]],
     State = #state{
         project = Project,
         acceptance_config = maps:get(acceptance_planner, Options, false),
         repair_config = maps:get(repair_planner, Options, false),
+        added_tasks = count_added_tasks(lists:append(RepairHistories)),
+        acceptance_added = count_added_tasks(maps:get(history, Project#project.acceptance, [])),
         task_pids = #{},
         task_status = #{},
         task_deps = #{},
@@ -109,6 +118,14 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
     },
     {ok, State}.
 
+%% Both loom_task's repair_history entries (from install_plan/6) and
+%% #project.acceptance's history entries (from apply_acceptance/3's followup
+%% branch) record `added_tasks => [TaskId, ...]` on the entry that actually
+%% added tasks; other entries (escalated/requested repair steps, non-followup
+%% acceptance outcomes) have no such key and default to [], contributing 0.
+count_added_tasks(HistoryEntries) ->
+    lists:sum([length(maps:get(added_tasks, Entry, [])) || Entry <- HistoryEntries]).
+
 initialize_project(Project, Tasks, Config) ->
     %% A one_for_all restart receives the original child specification. Replaying
     %% it would erase execution, validation, review, and (when enabled) assessment
@@ -116,12 +133,16 @@ initialize_project(Project, Tasks, Config) ->
     case loom_store:get(projects, Project#project.id) of
         {ok, Stored = #project{status = Status}} when Status =:= completed; Status =:= failed ->
             {Stored, [], none};
-        {ok, Stored} when Config =/= false ->
-            %% Reconciling an in-flight assessment round is a materially
-            %% different problem (an assessor job, not a task) and stays out
-            %% of scope here: keep the existing halt-and-preserve behavior.
-            interrupted(Stored, acceptance_restart_requires_reconciliation, objective_acceptance_interrupted);
         {ok, Stored} ->
+            %% Acceptance-enabled or not: a project's assessor is read-only
+            %% until its result is applied through the single, round-checked
+            %% acceptance_result/3 step, so an in-flight round left nothing
+            %% uncertain to reconcile beyond what reconcile_project/1 already
+            %% handles per task. loom_acceptance_coordinator:start_next/1
+            %% already redispatches any project it finds `evaluating` — that
+            %% is its normal, non-restart-specific "is there a round to run"
+            %% check — so leaving the stored status/round alone here is
+            %% sufficient; no acceptance-specific code is needed.
             reconcile_project(Stored);
         {error, not_found} ->
             {new_project(Project, Config), Tasks, project_created}
@@ -139,14 +160,21 @@ reconcile_project(Stored) ->
         ProjectId = Stored#project.id,
         StoredTasks = loom_store:list_by(tasks, fun(T) -> T#task.project_id =:= ProjectId end),
         ResumeSpecs = [reconcile_task(ProjectId, Task) || Task <- StoredTasks],
-        {Stored#project{status = active}, ResumeSpecs, project_restart_reconciled}
+        %% Stored's own status is left exactly as found -- `active`,
+        %% `evaluating`, or `escalated_for_human_review` -- rather than
+        %% forced: loom_acceptance_coordinator's start_next/1 only
+        %% redispatches a project it finds `evaluating`, and an operator's
+        %% resolve_acceptance retry/abandon only applies to one it finds
+        %% `escalated_for_human_review`. Forcing either back to `active`
+        %% would silently strand both.
+        {Stored, ResumeSpecs, project_restart_reconciled}
     catch
         %% Reconciliation itself failing (store error, corrupt record) is
         %% exactly the kind of uncertainty that must not be silently treated
         %% as safe: fall back to the same halt-and-preserve outcome a
         %% one_for_all restart already used before task-level reconciliation
         %% existed, rather than leaving a half-built, possibly-stuck project
-        %% marked active.
+        %% in whatever status it was found in.
         _:_ -> interrupted(Stored, project_restart_requires_reconciliation, project_restart_interrupted)
     end.
 
@@ -193,6 +221,10 @@ interrupted(Stored, Reason, Event) ->
 needs_restart_reconciliation(#project{status = completed}) ->
     false;
 needs_restart_reconciliation(#project{status = failed, acceptance = Acceptance}) ->
+    %% acceptance_restart_requires_reconciliation is no longer produced --
+    %% every project now reconciles through the same path, retiring the
+    %% acceptance-specific reason -- but is still matched here so a project
+    %% already left in that state by an older build stays reachable.
     maps:get(status, Acceptance, undefined) =:= interrupted andalso
         lists:member(maps:get(reason, Acceptance, undefined), [
             acceptance_restart_requires_reconciliation,

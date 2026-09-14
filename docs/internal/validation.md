@@ -92,6 +92,81 @@ capacity reconciliation, and moot for a full node restart, which kills
 everything). Reconciling an in-flight objective-acceptance round remains
 open.
 
+## Phase 4 objective-acceptance restart reconciliation — September 14, 2026
+
+The updated suite passed **296 tests, zero failures** across four consecutive
+runs (8.9–9.0 seconds each). Default `xref` reported zero undefined calls and
+109 unused-export warnings, unchanged from the prior entry. `rebar3 escriptize`
+and `rebar3 release` both succeeded.
+
+The previous entry deliberately left acceptance-enabled projects on the older
+halt-and-preserve path, reasoning that reconciling an in-flight assessment
+round was "a materially different problem (an assessor job, not a task)."
+Reading `loom_acceptance_coordinator.erl` and `loom_project_coordinator.erl`
+closely before designing anything found the opposite: it needed **less** new
+machinery than the task case, because an assessor is read-only right up
+until its result is applied through a single, round-checked step
+(`acceptance_result/3`). An interrupted round never mutated anything the
+restart could leave in an uncertain state — the lost job's cost is wasted,
+nothing else is unsafe. `loom_acceptance_coordinator:start_next/1`, already
+the generic "is there a round to run" check called after every ordinary
+status change (not restart-specific), redispatches a fresh assessor for any
+project it finds `evaluating` with no changes of its own. The only change
+needed was in `loom_project_coordinator:initialize_project/3`: delete the
+acceptance-specific carve-out so every non-terminal project goes through the
+same per-task `reconcile_project/1` the previous entry built, and stop
+forcing the project's stored status to `active` there — leaving `evaluating`
+and `escalated_for_human_review` alone is what lets the acceptance
+coordinator's and operator-resolution paths recognize the resumed project at
+all.
+
+That same read turned up a real, already-shipped latent bug, not a
+hypothetical: `#state.added_tasks` (repair-added tasks) and
+`#state.acceptance_added` (acceptance-followup-added tasks) were plain
+in-process counters hardcoded to `0` in `init/1`, never reconstructed from
+anything durable. This was invisible before the previous entry, since any
+restart discarded all task state; once a restart resumes a repair-enabled
+project instead of halting it, a reset counter would silently grant a fresh
+`max_added_tasks` budget on top of whatever was already spent — the exact
+mechanism this feature depends on being correct. Both counters are fully
+reconstructable from data already being stored (`added_tasks => [...]` on
+each history entry that actually added tasks, in either a task's own
+`repair_history` or the project's `acceptance.history`), so `init/1` now sums
+that for every project, fresh or resumed alike — one code path, since a
+fresh project's histories are empty and sum to `0` anyway.
+
+Verified in layers: `loom_acceptance_tests` rewrites the restart test to
+confirm a project interrupted mid-round-2 comes back `evaluating` at the same
+round with history and tasks intact, and that the restarted coordinator
+redispatches a fresh round-2 assessor which completes normally afterward
+(previously this test asserted the opposite — that the project halted
+`failed`/`interrupted` — which no longer happens by design); a second, new
+test spends a project's entire `max_added_tasks` budget on a round-1
+followup, restarts, and confirms round 2 is correctly refused for exceeding
+the budget rather than being handed a fresh allowance. That second test was
+run against the code with the counter-reconstruction fix removed to confirm
+it actually fails without the fix (it does, on exactly that test) before
+confirming it passes with the fix restored — evidence the test would have
+caught the bug, not just that it currently passes.
+[loom_wiring_tests](../../apps/loom/test/loom_wiring_tests.erl) needed a
+matching update: `api_interrupted_project_suppresses_stale_task_actions_test`
+depended on the removed carve-out (it restarted a plain `active`
+acceptance-enabled project — one that had not even started a round — and
+expected the old blanket-halt behavior). It's replaced by two tests: one
+confirming such a project now resumes normally with its task's available
+actions intact, and one exercising the API's `reconciliation_required`
+surfacing (`loom_api.erl`, unchanged) directly against a seeded interrupted
+project record, since the fallback halt path it displays is no longer
+reachable by simply restarting a healthy project.
+
+No new end-to-end boot script was run for this entry: unlike per-task
+reconciliation, which needed real git worktree evidence, this change adds no
+new boot-specific code path — `loom_project_sup_sup:reconcile_from_store/1`
+already calls the same `initialize_project/3` a same-node restart does, and
+that boot path was already verified end-to-end in the restart-reconstruction
+entry below. The deterministic same-node restart tests exercise the exact
+code this entry changed.
+
 ## Phase 4 restart reconstruction — September 14, 2026
 
 The updated suite passed **275 tests, zero failures** in 8.3 seconds. Default `xref`

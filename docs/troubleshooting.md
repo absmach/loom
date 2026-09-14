@@ -189,24 +189,27 @@ current state. The TUI project view exposes the same permitted actions. No actio
 waives acceptance or approves follow-up merges automatically.
 
 If a project's coordinators restart (same-node, or a full node restart with a
-durable backend configured), a non-acceptance project resumes: each stored
-task is checked individually and either resumes at its own status or, only
-for a task that was actively running, escalates to
+durable backend configured), the project resumes — acceptance-enabled or
+not: each stored task is checked individually and either resumes at its own
+status or, only for a task that was actively running, escalates to
 `escalated_for_human_review` if its worktree has any uncommitted or committed
 change Loom can't verify the outcome of (or the worktree itself is
 missing — it fails closed, not open). Look for a `task_restart_escalated`
 event on that task for the reason, and resolve it the same way as any other
-escalation. The project itself comes back `active`.
+escalation. The project's own status (`active`, `evaluating`, or
+`escalated_for_human_review`) is left as found, so an in-flight objective
+acceptance round resumes too: its assessor is read-only until a result is
+applied, so nothing was left uncertain by the restart, and a fresh assessor
+for that same round gets dispatched automatically.
 
-An acceptance-enabled project keeps the narrower behavior: it becomes `failed`
-with acceptance status `interrupted` and reason
-`acceptance_restart_requires_reconciliation`. A non-acceptance project falls
-back to this same outcome, with reason `project_restart_requires_reconciliation`,
-only if reconciliation itself fails (a store error) — not because any
-individual task was unsafe to resume. In either fallback case, stored task
-records and history remain visible but task actions are disabled; inspect
-retained evidence and Git state before submitting new work. A full node/store
-restart without a durable backend configured still loses everything.
+The one remaining halt path, for any project, is reconciliation itself
+failing to proceed safely (a store error, not any individual task or round
+being unsafe): the project becomes `failed` with acceptance status
+`interrupted` and reason `project_restart_requires_reconciliation`. In that
+case, stored task records and history remain visible but task actions are
+disabled; inspect retained evidence and Git state before submitting new
+work. A full node/store restart without a durable backend configured still
+loses everything.
 
 ## MCP and clarifications
 

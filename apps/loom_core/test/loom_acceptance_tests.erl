@@ -227,28 +227,55 @@ missing_original_criteria_cannot_be_accepted_test() ->
         ?assertEqual(0, event_count(C, project_completed))
     end).
 
-project_restart_preserves_interrupted_round_and_does_not_replay_work_test() ->
+project_restart_resumes_in_flight_acceptance_round_test() ->
     with_project(#{}, #{block => true}, fun(C, Sup, A, B, _) ->
         complete_originals(C, A, B), {FirstJob, _} = blocked(),
         FirstJob ! {acceptance_continue, operator}, await_status(C, escalated_for_human_review),
         ok = loom_project_coordinator:resolve_acceptance(C, 1, retry, <<"operator">>),
         {SecondJob, _} = blocked(), JobRef = monitor(process, SecondJob),
         Before = project(C), StoredTasks = stored_tasks(Before#project.id),
-        NextC = restart_project(Sup, C), await_status(NextC, failed),
+        %% The restart kills the in-flight round-2 assessor job along with its
+        %% coordinator -- exactly like every other restart -- but nothing was
+        %% mutated by it (the assessor is read-only until its result is applied),
+        %% so the project itself resumes rather than halting.
+        NextC = restart_project(Sup, C),
         receive {'DOWN', JobRef, process, SecondJob, _} -> ok after 1000 -> error(assessor_leaked) end,
+        await_status(NextC, evaluating),
         After = project(NextC), State = After#project.acceptance,
-        ?assertEqual(interrupted, maps:get(status, State)),
-        ?assertEqual(acceptance_restart_requires_reconciliation, maps:get(reason, State)),
+        ?assertEqual(evaluating, maps:get(status, State)),
         ?assertEqual(2, maps:get(round, State)),
-        BeforeHistory = maps:get(history, Before#project.acceptance),
-        ?assertEqual(BeforeHistory, lists:sublist(maps:get(history, State), length(BeforeHistory))),
+        ?assertEqual(maps:get(history, Before#project.acceptance), maps:get(history, State)),
         ?assertEqual(Before#project.objective_document, After#project.objective_document),
         ?assertEqual(StoredTasks, stored_tasks(Before#project.id)),
-        ?assertEqual(#{}, maps:get(task_pids, loom_project_coordinator:get_status(NextC))),
-        ?assertEqual({error, stale_acceptance_round},
-                     loom_project_coordinator:acceptance_result(NextC, 2, {error, obsolete_failure})),
-        assert_no_assessment(), await_capacity_empty(),
-        ?assertEqual(0, event_count(NextC, project_completed))
+        ?assertEqual(completed, (task(NextC, A))#task.status),
+        ?assertEqual(completed, (task(NextC, B))#task.status),
+        %% The restarted coordinator's own unmodified bootstrap redispatches a
+        %% fresh round-2 assessor -- no acceptance-specific restart code needed.
+        {ThirdJob, _} = blocked(),
+        ThirdJob ! {acceptance_continue, accepted}, await_status(NextC, completed),
+        ?assertEqual(1, event_count(NextC, project_completed))
+    end).
+
+restart_reconstructs_acceptance_added_budget_test() ->
+    with_project(#{acceptance_limits => #{max_added_tasks => 2}}, #{block => true}, fun(C, Sup, A, B, _) ->
+        complete_originals(C, A, B), {FirstJob, _} = blocked(),
+        FirstJob ! {acceptance_continue, followup},
+        wait(fun() -> maps:get(status, acceptance(C)) =:= followup end),
+        [FirstId, SecondId] = added_ids(C),
+        %% Round 1's followup already spends the whole max_added_tasks budget
+        %% (2). A restart must reconstruct that spend from the stored
+        %% acceptance history in loom_project_coordinator:init/1, not
+        %% silently reset it to 0 -- otherwise round 2 below would be free
+        %% to add another 2 tasks despite the budget being exhausted.
+        NextC = restart_project(Sup, C),
+        ?assertEqual(active, (project(NextC))#project.status),
+        complete(NextC, FirstId), complete(NextC, SecondId),
+        {SecondJob, _} = blocked(),
+        SecondJob ! {acceptance_continue, followup},
+        await_status(NextC, escalated_for_human_review),
+        ?assertEqual(acceptance_task_limit, maps:get(reason, acceptance(NextC))),
+        ?assertEqual(2, maps:get(round, acceptance(NextC))),
+        assert_no_assessment(), await_capacity_empty()
     end).
 
 project_restart_preserves_terminal_acceptance_test_() ->

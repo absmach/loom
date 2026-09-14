@@ -9,15 +9,15 @@ Initial objective clarification, operator-driven resumption, bounded automatic r
 follow-up replanning, independent objective-level acceptance, and conservative
 finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
 tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is
-in progress and largely complete:** local command supervision, output bounds, capacity
+nearly complete:** local command supervision, output bounds, capacity
 reconciliation across forced-death cleanup, supervised validation/review job lifetimes, an
 opt-in durable Mnesia store backend, reconstructing project supervisors from that durable
-state after a full node restart, and per-task restart reconciliation (resume what's safe,
-escalate only what's genuinely uncertain, rather than halting the whole project) are done —
-a full restart and a same-node one_for_all restart converge on identical behavior. What
-remains is narrower than originally scoped: reconciling in-flight objective-acceptance
-rounds specifically (kept on the older halt-and-preserve path), plus two unrelated gaps
-found while closing the job-lifetime item (see
+state after a full node restart, per-task restart reconciliation, and reconciling an
+in-flight objective-acceptance round (resume what's safe, escalate only what's genuinely
+uncertain, rather than halting the whole project) are done — a full restart and a
+same-node one_for_all restart converge on identical behavior, for every project
+regardless of objective acceptance. What remains is a verification/hardening sweep
+plus two unrelated gaps found while closing the job-lifetime item (see
 [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026)).
 
 ## Current delivery
@@ -45,7 +45,7 @@ found while closing the job-lifetime item (see
 | Opt-in durable Mnesia store backend | Implemented; ETS remains the default, deterministic backend tests |
 | Reconstructing project supervisors from durable state after a full restart | Implemented; deterministic tests plus an end-to-end boot/crash/reboot check |
 | Per-task restart reconciliation (resume safe work, escalate uncertain work) | Implemented; deterministic tests plus an end-to-end clean/dirty-worktree boot check |
-| Reconciling an in-flight objective-acceptance round after a restart | Remaining |
+| Reconciling an in-flight objective-acceptance round after a restart | Implemented; deterministic tests, including a reconstructed-budget regression test |
 
 “Implemented” identifies current code with component coverage, not a claim that every
 provider or failure case has passed live acceptance. [Validation history](../validation.md)
@@ -176,13 +176,28 @@ outcome paths; deterministic tests verify the failure and resource bounds.
   only if reconciliation itself fails — not because one task was unsafe.
   Verified end-to-end with real git repos: a clean-worktree restart comes
   back `ready` and redispatches; a dirty one escalates with the project
-  still `active` and queryable. Acceptance-enabled projects and any
-  reconciliation-level failure keep the pre-existing halt-and-preserve
-  behavior; reconciling an in-flight *assessment round* (as opposed to a
-  task) remains open, see below.
-- Reconcile an in-flight objective-acceptance round after a restart — a
-  materially different problem (an assessor job, not a task) than the
-  per-task reconciliation above, which deliberately left this path alone.
+  still `active` and queryable. Only a reconciliation-level failure itself
+  (a store error, not an individual task or round) keeps the pre-existing
+  halt-and-preserve behavior.
+- [x] Reconcile an in-flight objective-acceptance round after a restart. An
+  assessor is read-only until its result is applied through the single,
+  round-checked `acceptance_result/3` step, so an interrupted round left
+  nothing uncertain beyond the per-task handling above — unlike a `running`
+  task, no worktree inspection is needed. `initialize_project/3` no longer
+  special-cases acceptance-enabled projects: every non-terminal project's
+  stored status (`active`, `evaluating`, `escalated_for_human_review`) is
+  left as found, and `loom_acceptance_coordinator`'s own unmodified
+  `start_next/1` — already the generic "is there a round to run" check, not
+  restart-specific — redispatches a fresh assessor for a resumed `evaluating`
+  project with no acceptance-specific restart code at all. Fixed a related
+  latent gap found while implementing this: `added_tasks`/`acceptance_added`
+  (the repair- and acceptance-added-task budget counters) were plain
+  in-process counters reset to 0 on every restart; a resumed project now
+  reconstructs both from durable history (each task's `repair_history`, and
+  the project's own acceptance `history`), so a restart can no longer grant
+  extra task-budget headroom it wasn't configured with. Verified with
+  deterministic tests, including one that reproduces the counter bug when
+  the reconstruction is removed and confirms the fix closes it.
 - Exercise crashes, exhausted budgets, pending/failed approvals, and interrupted merges.
 - Fix `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`:
   each traps exits but has no `handle_info` clause for an ordinary shutdown signal.

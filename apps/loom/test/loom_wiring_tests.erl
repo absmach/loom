@@ -154,15 +154,46 @@ api_abandons_running_acceptance_test() ->
         wait_until(fun() -> map_size(maps:get(active, loom_capacity_manager:status())) =:= 0 end)
     end).
 
-api_interrupted_project_suppresses_stale_task_actions_test() ->
+api_restarted_acceptance_project_resumes_normally_test() ->
     with_acceptance_project(fun(ProjectId, TaskPid) ->
         wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= ready end),
         Task = loom_task:get_task(TaskPid),
         {ok, #{task := #{available_actions := [cancel]}}} = loom_api:task(Task#task.id),
         {ok, Sup} = loom_project_sup_sup:project_pid(ProjectId),
         Ref = monitor(process, TaskPid), exit(find_child(Sup, loom_acceptance_coordinator), kill),
-        receive {'DOWN', Ref, process, TaskPid, _} -> ok after 2000 -> error(task_replayed) end,
-        await_project_status(ProjectId, failed),
+        receive {'DOWN', Ref, process, TaskPid, _} -> ok after 2000 -> error(task_not_restarted) end,
+        %% A restart of an acceptance-enabled project that hasn't started an
+        %% assessment round resumes normally now, instead of halting: the old
+        %% carve-out treated every acceptance-enabled project as interrupted
+        %% on any restart, not just one genuinely mid-round.
+        wait_until(fun() ->
+            {ok, S} = loom_api:status(ProjectId), maps:get(status, maps:get(project, S)) =:= active end),
+        {ok, Status} = loom_api:status(ProjectId),
+        [StoredTask] = maps:get(tasks, Status),
+        ?assertEqual(ready, maps:get(status, StoredTask)),
+        ?assertEqual([cancel], maps:get(available_actions, StoredTask)),
+        {ok, #{task := Detail}} = loom_api:task(Task#task.id),
+        ?assertEqual([cancel], maps:get(available_actions, Detail)),
+        ?assertEqual([], maps:get(attention, Status)),
+        {ok, Overview} = loom_api:overview(),
+        ?assertEqual([], [A || A <- maps:get(attention, Overview), maps:get(project_id, A) =:= ProjectId]),
+        ?assertEqual({ok, Task}, loom_store:get(tasks, Task#task.id))
+    end).
+
+api_surfaces_reconciliation_required_for_interrupted_project_test() ->
+    with_acceptance_project(fun(ProjectId, TaskPid) ->
+        wait_until(fun() -> (loom_task:get_task(TaskPid))#task.status =:= ready end),
+        Task = loom_task:get_task(TaskPid),
+        {ok, Project} = loom_store:get(projects, ProjectId),
+        %% This is the fallback halt-and-preserve outcome reconciliation
+        %% itself takes if it fails (a store error, a corrupt record) -- not
+        %% reachable by simply restarting a healthy project (see the resume
+        %% test above), so it's seeded directly here to exercise the API's
+        %% own reconciliation_required surface.
+        Interrupted = Project#project{status = failed,
+            acceptance = (Project#project.acceptance)#{status => interrupted,
+                reason => project_restart_requires_reconciliation}},
+        ok = loom_store:put(projects, Interrupted),
         {ok, Status} = loom_api:status(ProjectId),
         [StoredTask] = maps:get(tasks, Status),
         ?assertEqual(ready, maps:get(status, StoredTask)),
@@ -177,8 +208,7 @@ api_interrupted_project_suppresses_stale_task_actions_test() ->
         ?assertNot(maps:is_key(task_id, Attention)),
         ?assertEqual([], maps:get(actions, Attention)),
         {ok, Overview} = loom_api:overview(),
-        ?assert(lists:member(Attention, maps:get(attention, Overview))),
-        ?assertEqual({ok, Task}, loom_store:get(tasks, Task#task.id))
+        ?assert(lists:member(Attention, maps:get(attention, Overview)))
     end).
 
 api_resolves_escalated_task_test() ->

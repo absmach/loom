@@ -81,12 +81,12 @@ Worker children are temporary; the scheduler monitors them, records unexpected e
 and transitions the associated task.
 Every project preserves stored history after a same-node restart, without
 replaying task startup from the original submission. A restarted, still-open
-(non-acceptance) project now resumes each stored task individually rather
-than halting outright: `loom_task_reconciliation:reconcile/1` resumes every
-task verbatim at its own persisted status — safe because only a `running`
-task was ever free to mutate its git worktree — except a `running` task,
-which it resumes as `ready` if the worktree is clean (no commits since
-`base_commit`, no uncommitted diff) or escalates to
+project — acceptance-enabled or not — now resumes each stored task
+individually rather than halting outright: `loom_task_reconciliation:reconcile/1`
+resumes every task verbatim at its own persisted status — safe because only
+a `running` task was ever free to mutate its git worktree — except a
+`running` task, which it resumes as `ready` if the worktree is clean (no
+commits since `base_commit`, no uncommitted diff) or escalates to
 `escalated_for_human_review` otherwise (including a missing worktree or a
 failed git call — fail closed, not open). Escalated and safely-resumed tasks
 both restart through `loom_task`'s `{resume, Task}` path, which enters the
@@ -95,22 +95,30 @@ task directly at that status instead of forcing it back through `created` ->
 re-persists and re-notifies exactly as a fresh transition would, so the
 scheduler/review/repair/question/acceptance coordinators need no changes of
 their own — they already react to a task's current status, not how it got
-there. The project itself goes back to `active`. Completed and genuinely
-failed projects retain their terminal status untouched.
+there. The project's own stored status (`active`, `evaluating`, or
+`escalated_for_human_review`) is left exactly as found rather than forced,
+so an in-flight objective-acceptance round resumes too: an assessor is
+read-only until its result is applied through the single, round-checked
+`acceptance_result/3` step, so a round interrupted mid-assessment left
+nothing uncertain to reconcile beyond the per-task handling above — the lost
+job's cost is wasted, nothing else is unsafe. `loom_acceptance_coordinator`'s
+own `start_next/1`, unmodified, already redispatches any project it finds
+`evaluating` — the same check it runs after every ordinary status change, not
+a restart-specific one — so the restarted round is picked up with no
+acceptance-specific restart code. Completed and genuinely failed projects
+retain their terminal status untouched.
 
-Acceptance-enabled projects keep the older, narrower treatment: a restarted,
-still-`evaluating` one is marked `failed`, with the interruption reason and a
-history entry on its acceptance map (`objective_acceptance_interrupted`),
-tasks left exactly as they were with no processes recreated — reconciling an
-in-flight assessment round is a different problem (an assessor job, not a
-task) and stays out of scope. The same `failed`/`project_restart_interrupted`
-outcome is also the fallback for a non-acceptance project when reconciliation
-itself fails (a store error, not an individual task being unsafe) — preserved
-evidence over a half-built, possibly-stuck `active` project. This still
-doesn't reconcile live OS processes or restore a workflow after node
-shutdown by itself — see [Storage and state](#storage-and-state) for how a
-durable backend plus boot-time reconstruction extends the same guard across
-a full restart, not only a same-node one.
+Reconciliation itself failing (a store error, a corrupt record — not any
+individual task or round being unsafe) is the one remaining halt path: the
+project is marked `failed`, with the interruption reason and a history entry
+on its acceptance map (`project_restart_interrupted` /
+`project_restart_requires_reconciliation`), tasks left exactly as they were
+with no processes recreated — preserved evidence over a half-built,
+possibly-stuck `active` project. This still doesn't reconcile live OS
+processes or restore a workflow after node shutdown by itself — see
+[Storage and state](#storage-and-state) for how a durable backend plus
+boot-time reconstruction extends the same guard across a full restart, not
+only a same-node one.
 
 ## Public API and transport
 
