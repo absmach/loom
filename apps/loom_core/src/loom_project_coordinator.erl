@@ -114,9 +114,21 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
         task_status = #{},
         task_deps = #{},
         auto_complete = maps:get(auto_complete, Options, true),
-        dependency_gate = maps:get(dependency_gate, Options, completed)
+        dependency_gate = maps:get(dependency_gate, Options, completed),
+        %% `dependency_gate => integrated` is not a rare opt-in: loom_project_sup
+        %% sets it automatically whenever merge_enabled is true, i.e. for
+        %% essentially every real project. Leaving `integrated` at its default
+        %% #{} on every restart would permanently strand a dependent of an
+        %% already-merged task in waiting_dependencies -- nothing else will
+        %% ever call mark_task_integrated/2 for a task that isn't merged again.
+        integrated = reconcile_integrated(Project#project.id)
     },
     {ok, State}.
+
+reconcile_integrated(ProjectId) ->
+    Completed = loom_store:list_by(merges,
+        fun(M) -> M#merge.project_id =:= ProjectId andalso M#merge.status =:= completed end),
+    maps:from_list([{M#merge.task_id, true} || M <- Completed]).
 
 %% Both loom_task's repair_history entries (from install_plan/6) and
 %% #project.acceptance's history entries (from apply_acceptance/3's followup

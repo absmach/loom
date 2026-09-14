@@ -78,26 +78,74 @@ handle_call(_Message, _From, State) ->
 handle_cast(_Message, State) ->
     {noreply, State}.
 
-handle_info(bootstrap, State = #state{project_sup = ProjectSup, options = Options}) ->
+handle_info(bootstrap, State = #state{project_sup = ProjectSup, options = Options, project = Project}) ->
     Coordinator = find_sibling(ProjectSup, loom_project_coordinator),
     State1 = State#state{coordinator = Coordinator},
     case maps:get(merge_enabled, Options, false) of
         true ->
             ok = loom_project_coordinator:subscribe(Coordinator, self()),
-            #{task_status := Statuses, task_deps := Deps} = loom_project_coordinator:get_status(Coordinator),
+            #{task_status := Statuses, task_pids := Pids, task_deps := Deps} = loom_project_coordinator:get_status(Coordinator),
+            {Merged, Failed} = reconcile_merge_state(Project#project.id, Pids),
+            State2 = State1#state{dependencies = Deps, expected = lists:sort(maps:keys(Deps)),
+                                   merged = Merged, failed = Failed},
+            %% A resumed task's own state_enter notification can reach us via
+            %% the live subscription above (registered before this snapshot is
+            %% even read) independently of this resend -- so `merged`/`failed`
+            %% must already be seeded in State2 before either path can run,
+            %% and the actual candidacy guard lives in the {task_status, ...}
+            %% clause below, not here. This resend only catches a task that
+            %% was already `completed` at snapshot time; the guard there is
+            %% what makes it safe regardless of which path notices it first.
             maps:foreach(fun(TaskId, completed) -> self() ! {task_status, TaskId, completed}; (_, _) -> ok end, Statuses),
-            {noreply, State1#state{dependencies = Deps, expected = lists:sort(maps:keys(Deps))}};
+            {noreply, State2};
         false ->
             {noreply, State1}
     end;
 handle_info({task_graph_changed, Deps}, State) ->
     {noreply, State#state{dependencies = Deps, expected = lists:sort(maps:keys(Deps))}};
 handle_info({task_status, TaskId, completed}, State) ->
-    TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
-    Candidates1 = maps:put(TaskId, TaskPid, State#state.candidates),
-    {noreply, process_candidates(State#state{candidates = Candidates1})};
+    %% Already resolved before a restart (or already processed): do not
+    %% re-merge an integrated task, and do not silently re-attempt one that
+    %% already failed -- see reconcile_merge_state/2.
+    case maps:is_key(TaskId, State#state.merged) orelse maps:is_key(TaskId, State#state.failed) of
+        true ->
+            {noreply, State};
+        false ->
+            TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
+            Candidates1 = maps:put(TaskId, TaskPid, State#state.candidates),
+            {noreply, process_candidates(State#state{candidates = Candidates1})}
+    end;
 handle_info(_Message, State) ->
     {noreply, State}.
+
+%% Reconstructs merge outcomes from the durable `merges` records instead of
+%% leaving them at the in-memory default of `#{}` on every restart. A task
+%% with any `completed` record is merged, full stop, regardless of how many
+%% `failed` attempts preceded it -- a later success always wins. Only a task
+%% with failed-only history, and a currently-resolvable task pid, becomes a
+%% reconstructed `failed` entry (so retry/2 keeps working exactly as before
+%% the restart); a completed task with no merge record at all (it finished
+%% but a merge was never attempted before the crash) is left out of both
+%% maps entirely, so it still becomes a fresh candidate as today.
+reconcile_merge_state(ProjectId, TaskPids) ->
+    Merges = loom_store:list_by(merges, fun(M) -> M#merge.project_id =:= ProjectId end),
+    ByTask = lists:foldl(fun(M, Acc) ->
+        maps:update_with(M#merge.task_id, fun(Existing) -> [M | Existing] end, [M], Acc)
+    end, #{}, Merges),
+    maps:fold(fun(TaskId, Records, {MergedAcc, FailedAcc}) ->
+        case [M || M <- Records, M#merge.status =:= completed] of
+            [Completed | _] -> {maps:put(TaskId, Completed#merge.result, MergedAcc), FailedAcc};
+            [] ->
+                case maps:find(TaskId, TaskPids) of
+                    {ok, TaskPid} ->
+                        Latest = hd(lists:sort(fun(A, B) -> A#merge.at >= B#merge.at end, Records)),
+                        Failure = #{task_pid => TaskPid, approved_by => Latest#merge.approved_by,
+                                    reason => maps:get(reason, Latest#merge.result, undefined)},
+                        {MergedAcc, maps:put(TaskId, Failure, FailedAcc)};
+                    error -> {MergedAcc, FailedAcc}
+                end
+        end
+    end, {#{}, #{}}, ByTask).
 
 process_candidates(State = #state{project = #project{autonomy_level = supervised}}) ->
     NewPending = maps:without(maps:keys(State#state.pending_approval), State#state.candidates),

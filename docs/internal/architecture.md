@@ -120,6 +120,23 @@ processes or restore a workflow after node shutdown by itself — see
 boot-time reconstruction extends the same guard across a full restart, not
 only a same-node one.
 
+`loom_merge_coordinator` and `loom_project_coordinator` likewise reconstruct
+merge outcomes from the durable `merges` records on every restart, rather
+than leaving them at their in-memory default. Without this, a restart's
+generic "which completed tasks need processing" check has no memory of which
+were already integrated: it would re-merge an already-merged task (a real git
+backend treats this as a safe no-op, but Loom would still write a duplicate
+`#merge{}` record and, for a supervised project, re-prompt the operator to
+approve a merge that already happened) and reset the `integrated` dependency
+gate (`dependency_gate => integrated`, set automatically whenever
+`merge_enabled` is true — not a rare opt-in), permanently stranding a
+dependent of an already-merged task. `loom_merge_coordinator:reconcile_merge_state/2`
+seeds `merged`/`failed` from every stored `#merge{}` for the project (a
+completed record always wins over any failed attempts for the same task);
+`loom_project_coordinator:reconcile_integrated/1` seeds `integrated` the same
+way. Neither changes the merge or dependency logic itself — both only affect
+what a restart assumes it already knows.
+
 ## Public API and transport
 
 `loom_api` exposes submission, project/task queries, overview snapshots, approval, cancellation, and

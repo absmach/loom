@@ -76,6 +76,100 @@ merge_conflict_is_persisted_and_retryable_test() ->
         stop_project(ProjectSup)
     end).
 
+restart_does_not_replay_an_already_merged_task_test() ->
+    ProjectId = <<"merge-restart-replay">>,
+    Task = task(ProjectId, <<"root">>, []),
+    with_project(ProjectId, trusted, [Task], #{notify_merge => true}, fun(ProjectSup, Coordinator, _MergeCoordinator) ->
+        _ = complete_task(Coordinator, Task#task.id),
+        receive {merge_called, _, _} -> ok after 1000 -> error(merge_not_called) end,
+        wait_until(fun() -> project_status(ProjectId) =:= completed end),
+        ?assertEqual(1, length(merges_for(Task#task.id))),
+        {_NewCoordinator, NewMergeCoordinator} = restart_project(ProjectSup, Coordinator),
+        %% A restart must not re-merge an already-integrated task: a real git
+        %% backend would treat it as a safe no-op, but Loom would still write
+        %% a duplicate #merge{} record and (for a supervised project) re-ask
+        %% the operator to approve a merge that already happened.
+        receive {merge_called, _, _} -> error(task_replayed) after 200 -> ok end,
+        ?assertEqual(1, length(merges_for(Task#task.id))),
+        ?assert(maps:is_key(Task#task.id, maps:get(merged, loom_merge_coordinator:status(NewMergeCoordinator)))),
+        ?assertEqual(completed, project_status(ProjectId)),
+        stop_project(ProjectSup)
+    end).
+
+restart_preserves_a_pending_merge_approval_test() ->
+    ProjectId = <<"merge-restart-pending">>,
+    Task = task(ProjectId, <<"root">>, []),
+    with_project(ProjectId, supervised, [Task], #{notify_merge => true}, fun(ProjectSup, Coordinator, MergeCoordinator) ->
+        _ = complete_task(Coordinator, Task#task.id),
+        wait_until(fun() ->
+            maps:is_key(Task#task.id, maps:get(pending_approval, loom_merge_coordinator:status(MergeCoordinator)))
+        end),
+        receive {merge_called, _, _} -> error(merged_without_approval) after 50 -> ok end,
+        {_NewCoordinator, NewMergeCoordinator} = restart_project(ProjectSup, Coordinator),
+        wait_until(fun() ->
+            maps:is_key(Task#task.id, maps:get(pending_approval, loom_merge_coordinator:status(NewMergeCoordinator)))
+        end),
+        receive {merge_called, _, _} -> error(merged_without_approval) after 100 -> ok end,
+        ok = loom_merge_coordinator:approve(NewMergeCoordinator, Task#task.id, <<"alice">>),
+        receive {merge_called, TaskId, _} -> ?assertEqual(Task#task.id, TaskId) after 1000 -> error(merge_not_called) end,
+        wait_until(fun() -> project_status(ProjectId) =:= completed end),
+        ?assertEqual(1, length(merges_for(Task#task.id))),
+        stop_project(ProjectSup)
+    end).
+
+restart_preserves_a_failed_merge_for_retry_test() ->
+    ProjectId = <<"merge-restart-failed">>,
+    Task = task(ProjectId, <<"root">>, []),
+    Options = #{merge_result => {error, {rebase_conflict, 1, "CONFLICT"}}, notify_merge => true},
+    with_project(ProjectId, trusted, [Task], Options, fun(ProjectSup, Coordinator, MergeCoordinator) ->
+        _ = complete_task(Coordinator, Task#task.id),
+        receive {merge_called, _, _} -> ok after 1000 -> error(merge_not_called) end,
+        wait_until(fun() -> maps:is_key(Task#task.id, maps:get(failed, loom_merge_coordinator:status(MergeCoordinator))) end),
+        ?assertEqual(1, length(merges_for(Task#task.id))),
+        {_NewCoordinator, NewMergeCoordinator} = restart_project(ProjectSup, Coordinator),
+        %% A failed merge must not be auto-retried on restart -- it stays in
+        %% `failed`, awaiting the same explicit retry it needed before.
+        receive {merge_called, _, _} -> error(task_replayed) after 200 -> ok end,
+        ?assert(maps:is_key(Task#task.id, maps:get(failed, loom_merge_coordinator:status(NewMergeCoordinator)))),
+        ?assertEqual(ok, loom_merge_coordinator:retry(NewMergeCoordinator, Task#task.id)),
+        receive {merge_called, TaskId, _} -> ?assertEqual(Task#task.id, TaskId) after 1000 -> error(merge_not_called) end,
+        wait_until(fun() -> length(merges_for(Task#task.id)) =:= 2 end),
+        stop_project(ProjectSup)
+    end).
+
+restart_unblocks_a_dependent_of_an_already_merged_task_test() ->
+    ProjectId = <<"merge-restart-dependent">>,
+    Root = task(ProjectId, <<"root">>, []),
+    Dependent = task(ProjectId, <<"dependent">>, [Root#task.id]),
+    with_project(ProjectId, trusted, [Root, Dependent], #{notify_merge => true},
+        fun(ProjectSup, Coordinator, MergeCoordinator) ->
+            _ = complete_task(Coordinator, Root#task.id),
+            receive {merge_called, RootId, _} -> ?assertEqual(Root#task.id, RootId) after 1000 -> error(merge_not_called) end,
+            wait_until(fun() -> maps:is_key(Root#task.id, maps:get(merged, loom_merge_coordinator:status(MergeCoordinator))) end),
+            DependentPid = wait_for_task(Coordinator, Dependent#task.id),
+            %% Root merging and the dependent unblocking both happen inside
+            %% one synchronous call chain (merge_candidate -> mark_task_integrated
+            %% -> evaluate_readiness), so in live operation there's no window
+            %% where root is durably merged but the dependent hasn't noticed
+            %% yet -- reproducing the crash this guards against (a restart
+            %% landing in exactly that window) means simulating it directly:
+            %% force the dependent back to waiting_dependencies in the store,
+            %% as if its own readiness check hadn't run before the restart.
+            wait_until(fun() -> (loom_task:get_task(DependentPid))#task.status =:= ready end),
+            DependentTask = loom_task:get_task(DependentPid),
+            ok = loom_store:put(tasks, DependentTask#task{status = waiting_dependencies}),
+            {NewCoordinator, _NewMergeCoordinator} = restart_project(ProjectSup, Coordinator),
+            %% If the root's already-completed merge were replayed (the bug
+            %% the sibling replay test guards against), the dependent's
+            %% unblocking below would be an accident of that replay rather
+            %% than proof the `integrated` gate itself survived the restart.
+            receive {merge_called, RootId2, _} -> error({unexpected_remerge, RootId2}) after 200 -> ok end,
+            NewDependentPid = loom_project_coordinator:get_task_pid(NewCoordinator, Dependent#task.id),
+            wait_until(fun() -> (loom_task:get_task(NewDependentPid))#task.status =:= ready end),
+            ?assertEqual(1, length(merges_for(Root#task.id))),
+            stop_project(ProjectSup)
+        end).
+
 merge(Task, Options) ->
     TestPid = maps:get(test_pid, Options),
     case maps:get(notify_merge, Options, false) of
@@ -131,6 +225,16 @@ wait_for_task(Coordinator, TaskId) ->
 find_child(Sup, Id) ->
     {Id, Pid, _, _} = lists:keyfind(Id, 1, supervisor:which_children(Sup)),
     Pid.
+
+restart_project(Sup, OldCoordinator) ->
+    Ref = monitor(process, OldCoordinator),
+    exit(find_child(Sup, loom_acceptance_coordinator), kill),
+    receive {'DOWN', Ref, process, OldCoordinator, _} -> ok after 2000 -> error(project_did_not_restart) end,
+    wait_until(fun() -> case lists:keyfind(loom_project_coordinator, 1, supervisor:which_children(Sup)) of
+        {_, Pid, _, _} when is_pid(Pid), Pid =/= OldCoordinator -> true;
+        _ -> false
+    end end),
+    {find_child(Sup, loom_project_coordinator), find_child(Sup, loom_merge_coordinator)}.
 
 stop_project(ProjectSup) ->
     unlink(ProjectSup),

@@ -92,6 +92,107 @@ capacity reconciliation, and moot for a full node restart, which kills
 everything). Reconciling an in-flight objective-acceptance round remains
 open.
 
+## Phase 4 merge-state restart reconciliation — September 14, 2026
+
+The updated suite passed **300 tests, zero failures** across three consecutive
+runs (6.2–6.3 seconds each). Default `xref` reported zero undefined calls and
+109 unused-export warnings, unchanged from the prior entry. `rebar3 escriptize`
+and `rebar3 release` both succeeded. (A separate run of ten rapid consecutive
+full-suite invocations, done while chasing this session's own test-generated
+`/tmp` growth, turned up an unrelated but real environmental issue — see the
+note at the end of this entry.)
+
+The Phase 4 checklist item "exercise crashes, exhausted budgets, pending/failed
+approvals, and interrupted merges" turned out not to be a verification-only
+sweep. Reading `loom_merge_coordinator.erl` and `loom_project_coordinator.erl`
+closely before writing anything found two real, already-shipped bugs, both
+rooted in the same cause: merge outcomes were tracked only in two gen_servers'
+in-memory state, never reconstructed from the durable `merges` records
+`persist_merge/5` already writes on every attempt.
+
+**Bug 1**: `loom_merge_coordinator`'s restart bootstrap re-derived "candidates"
+from every task currently `completed`, with no memory of which were already
+merged. For a `trusted` project with the real `loom_merge_git` backend, this
+meant a restart would re-attempt `git merge --no-ff` on an already-integrated
+branch — git treats this as a safe no-op, but Loom still wrote a duplicate
+`#merge{}` record and a duplicate `merge_completed` event. For a `supervised`
+project it was worse: the operator would be asked to re-approve a merge that
+already happened. Invisible in the existing suite because every test there
+uses a fake, stateless `merge/2` backend with no notion of "already merged."
+
+**Bug 2**: `loom_project_coordinator`'s `integrated` map (gating a dependent
+task when `dependency_gate => integrated`) reset to `#{}` on every restart.
+This isn't a rare opt-in: `loom_project_sup` sets `dependency_gate =>
+integrated` automatically whenever `merge_enabled => true`, i.e. for
+essentially every real project. The two bugs turned out to be entangled: Bug
+1's erroneous re-merge cascade happened to call `mark_task_integrated/2`
+again as a side effect, accidentally keeping dependents unstuck — so fixing
+Bug 1 alone, without also fixing Bug 2, would have introduced a *new*, worse
+regression (a permanently stuck dependent) for the default configuration of
+any merge-enabled project. Both had to land together; this was caught during
+design, before either was implemented, by reading `dependencies_satisfied/2`
+and `loom_project_sup`'s `dependency_gate` derivation together rather than in
+isolation.
+
+Fixed by reconstructing both from stored `#merge{}` records:
+`loom_merge_coordinator:reconcile_merge_state/2` groups a project's merge
+records by task, and a task with any `completed` record is `merged` — full
+stop, regardless of how many `failed` attempts preceded it; a task with
+failed-only history and a resolvable task pid is reconstructed into `failed`
+(so `retry/2` keeps working exactly as before); a completed task with no
+merge record at all still becomes a fresh candidate, exactly as before this
+change. `loom_project_coordinator:reconcile_integrated/1` seeds `integrated`
+from every `completed` merge record for the project. A second, subtler issue
+surfaced while writing the tests: a resumed task's own state-enter
+notification can reach `loom_merge_coordinator` via its live subscription
+(registered before the bootstrap snapshot is even read) independently of the
+bootstrap resend, bypassing a filter placed only on that resend path. The fix
+moved the guard into the persistent `{task_status, TaskId, completed}`
+handler itself, the single place both paths funnel through — this is the
+kind of bug a live-timing-dependent design can hide even from a test written
+specifically to catch it, which is why each test below was confirmed to
+actually fail before its corresponding fix landed, not just to pass after.
+
+Verified in `loom_merge_coordinator_tests`, reusing its existing stateful
+fake `merge/2` adapter, real project/task/store fixture, and `merges_for/1`
+reader: a restart after a `trusted` project's only task is already merged
+does not re-merge it (no second `merge/2` call, `merges_for/1` stays length
+1, `merged` map reconstructed); a restart while a `supervised` project's
+merge is still pending approval preserves that pending state (not
+auto-merged) and approving it afterward still works; a restart after a merge
+failed preserves the `failed` state (not auto-retried) and `retry/2` still
+works afterward; and a restart with a root task already merged and its
+dependent forced back to `waiting_dependencies` (simulating a crash landing
+in the narrow window between a merge completing and its dependent noticing —
+inherently unreproducible live, since both happen inside one synchronous
+call chain) correctly unblocks the dependent without re-merging the root.
+Each new test was run against the code with its corresponding fix reverted
+first, confirmed to fail, then confirmed to pass again with the fix restored.
+
+Budget/cost durability across a full restart remains open: `loom_capacity_manager`'s
+`costs` map has no durable backing, so while it survives a same-node project
+restart (it's a top-level service, not part of any project's supervision
+tree), a full node restart resets it to zero, silently granting a resumed
+project a fresh budget against its configured `project_budgets` limit. Found
+during this same investigation; deferred as a separate root cause (a global
+service, not per-project state) needing new store schema for cost accounting.
+
+**Environmental note, unrelated to this change**: chasing test flakiness
+during this work found roughly 1,500 leftover `/tmp/loom-*` directories
+accumulated across this session's extensive `rebar3 eunit` usage. Several
+fixtures (e.g. `loom_project_coordinator_tests:with_repo/1`) name their temp
+directory with only `erlang:unique_integer([positive])`, which restarts from
+a low, deterministic value on every fresh `rebar3 eunit` VM — so once any one
+run leaves its directory behind, a later run reusing the same counter value
+for the same fixture collides (`{error,eexist}` on worktree creation, or a
+stale sibling table read in `loom_store_mnesia_tests`). Clearing `/tmp/loom-*`
+made ten-rapid-runs-in-a-row consistently clean; this is plausibly the same
+mechanism behind the previously-documented "intermittent stale read... not
+reproduced in isolation" (`loom_task_tests`) entry, though that wasn't
+directly confirmed. Not fixed here (no code in this change touches those
+fixtures); worth a follow-up to give those temp paths a collision-resistant
+suffix like `loom_merge_git_tests`/`loom_repo_manager` tests already use.
+
 ## Phase 4 objective-acceptance restart reconciliation — September 14, 2026
 
 The updated suite passed **296 tests, zero failures** across four consecutive

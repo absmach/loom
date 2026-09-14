@@ -198,7 +198,38 @@ outcome paths; deterministic tests verify the failure and resource bounds.
   extra task-budget headroom it wasn't configured with. Verified with
   deterministic tests, including one that reproduces the counter bug when
   the reconstruction is removed and confirms the fix closes it.
-- Exercise crashes, exhausted budgets, pending/failed approvals, and interrupted merges.
+- [x] Reconcile merge state and the `integrated` dependency gate after a
+  restart. Investigating "pending/failed approvals and interrupted merges"
+  found two real, already-shipped bugs rather than a verification-only gap,
+  both from the same cause: merge outcomes lived only in two gen_servers'
+  in-memory state, never reconstructed from the durable `merges` records.
+  (1) `loom_merge_coordinator`'s restart bootstrap re-derived "candidates"
+  from every `completed` task with no memory of which were already merged,
+  so a restart would re-attempt merging an already-integrated task (a real
+  git backend treats this as a safe no-op, but Loom still wrote a duplicate
+  `#merge{}` record and, for a supervised project, re-prompted the operator
+  to approve a merge that already happened). (2) `loom_project_coordinator`'s
+  `integrated` map (gating dependents when `dependency_gate => integrated`,
+  set automatically whenever `merge_enabled` is true — not a rare opt-in)
+  reset to `#{}` on every restart, which — once (1) is fixed and no longer
+  papers over it by incidentally re-calling `mark_task_integrated/2` — would
+  permanently strand a dependent of an already-merged task. Both had to land
+  together. Fixed by reconstructing both from stored `#merge{}` records
+  (`loom_merge_coordinator:reconcile_merge_state/2`,
+  `loom_project_coordinator:reconcile_integrated/1`); a completed merge
+  record always wins over any failed attempts for the same task. Verified
+  with deterministic tests (including one exercising the interaction between
+  both fixes), each confirmed to fail when its corresponding fix is reverted.
+  Budget/cost durability across a full restart (`loom_capacity_manager`'s
+  in-memory `costs`, a separate root cause — a global service, not
+  per-project state) remains open, see below.
+- Persist reported costs so a full node restart can't silently reset a
+  project's spent budget against its configured `project_budgets` limit.
+  Found alongside the merge-state work above; `loom_capacity_manager` is a
+  top-level service (survives a same-node project restart) but its `costs`
+  map has no durable backing, so a full node restart (the scenario the
+  Mnesia + boot-reconstruction work added support for) resets it to zero.
+  Needs new store schema for cost accounting, not yet designed.
 - Fix `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`:
   each traps exits but has no `handle_info` clause for an ordinary shutdown signal.
   Found while validating the job-lifetime item above; a first attempted fix (an
