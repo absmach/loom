@@ -56,7 +56,7 @@ no_worktree_recorded_escalates_test() ->
     ).
 
 with_repo(Fun) ->
-    Repo = filename:join("/tmp", "loom-reconciliation-test-" ++ integer_to_list(erlang:unique_integer([positive]))),
+    Repo = filename:join("/tmp", "loom-reconciliation-test-" ++ integer_to_list(erlang:system_time(nanosecond)) ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))),
     ok = file:make_dir(Repo),
     git(Repo, ["init", "-b", "main"]),
     git(Repo, ["config", "user.name", "Loom test"]),
@@ -65,7 +65,7 @@ with_repo(Fun) ->
     git(Repo, ["add", "."]),
     git(Repo, ["commit", "-m", "Initial fixture"]),
     {ok, Base} = loom_repo_manager:current_commit(Repo),
-    Fun(Repo, Base).
+    try Fun(Repo, Base) after file:del_dir_r(Repo) end.
 
 git(Repo, Args) ->
     Port = open_port({spawn_executable, os:find_executable("git")},

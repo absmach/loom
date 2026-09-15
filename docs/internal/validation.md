@@ -1105,3 +1105,47 @@ Machine-local logs: `/tmp/loom-embedded-full-eunit.log`,
 `/tmp/loom-embedded-xref.log`. Contract details and next steps are recorded in
 [native v1 contracts](design/embedded-contracts-v1.md) and the
 [embedded backlog](design/embedded-implementation-plan.md).
+
+## Supervised embedded instances — 2026-09-16
+
+Validated the implementation worktree based on `aa119f8`. The final full EUnit
+suite passed **319 tests, 0 failures** after a clean build. Compilation, CLI
+escript packaging, `loom --help`, and release assembly passed. A fresh BEAM also
+started and stopped the standalone `loom` application with its context, capacity
+and project services present and an empty default store. `rebar3 xref` exited 1
+with 170 unused-export warnings, including callbacks and interfaces invoked via
+configured service references; it reported no undefined calls.
+
+The new instance suite runs two independent supervisor trees with identical
+project/task IDs. Deterministic workers prove separate capabilities, context
+questions/answers, execution results, notifications, costs and cancellation.
+It routes the existing coding MCP bridge to the issuing context process and
+rejects a token from the other instance, invalid routes and stale process routes.
+Killing one context service restarts its dependent tree while the other instance's
+worker keeps running. Service references resolve replacement processes, costs
+recover, and stopping an ephemeral instance removes its owned ETS tables without
+affecting the other instance.
+
+Mnesia fixtures reconstruct each instance's open projects independently, escalate
+interrupted tasks/questions in the correct scope, recover recorded costs, and
+retain histories/counters across instance and orderly Mnesia application restart.
+Library startup preserves a sentinel in the existing standalone store. Two older
+Git recovery fixtures were also corrected to avoid temporary directory collisions
+between repeated EUnit VMs and to remove their own temporary repositories.
+
+The dynamic project supervisor now belongs to `loom_core`. Store initialization
+moved from library application startup to the standalone composition root. Core
+library startup does not start a coding workflow instance. The existing standalone
+APIs retain their default paths; the record-based instance project helpers are
+internal extraction scaffolding, not the public structured workflow API.
+
+Scope limits: the shared v1 draft/review/gate fixture does not yet execute through
+the public facade; coding services still need profile extraction. SDK/dashboard
+packages, tenant/actor authorization for the new facades, atomic transition/effect
+transactions, multi-node fencing, abrupt VM-loss recovery and product integrations
+remain pending. No live agents or paid providers were launched.
+
+Machine-local evidence: `/tmp/loom-instance-final-eunit.log`,
+`/tmp/loom-instance-packaging.log`, `/tmp/loom-instance-cli-help.log`,
+`/tmp/loom-instance-xref.log`. See the [instance lifecycle](design/embedded-contracts-v1.md#implemented-instance-lifecycle)
+and [embedded backlog](design/embedded-implementation-plan.md) for current scope.

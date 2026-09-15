@@ -50,7 +50,7 @@ terminate(_, State) -> stop_job(State).
 
 start_next(State = #{config := false}) -> State;
 start_next(State = #{project_id := Id, config := Config}) ->
-    case loom_store:get(projects, Id) of
+    case loom_store:get(loom_services:store(maps:get(options, State)), projects, Id) of
         {ok, Project = #project{status = evaluating, acceptance = #{status := evaluating, round := Round}}} ->
             case Round =< maps:get(max_rounds, Config, 3) of
                 true -> reserve(Project, Round, State);
@@ -64,7 +64,7 @@ reserve(Project, Round, State = #{config := Config}) ->
     Job = #{round => Round, deadline => now_ms() + Timeout,
             timer => erlang:send_after(Timeout, self(), {acceptance_deadline, Round})},
     Capacity = capacity(State),
-    Result = try Capacity:request(Project#project.id, undefined, Project#project.requested_by, normal, self())
+    Result = try loom_services:capacity_call(Capacity, request, [Project#project.id, undefined, Project#project.requested_by, normal, self()])
              catch _:_ -> {denied, capacity_unavailable} end,
     Next = State#{busy => Job},
     case Result of
@@ -75,11 +75,11 @@ reserve(Project, Round, State = #{config := Config}) ->
     end.
 
 launch(State = #{busy := Job = #{round := Round, deadline := Deadline}}) ->
-    case {waiting(State, Round), Deadline - now_ms()} of
+    case {waiting(maps:get(options, State), State, Round), Deadline - now_ms()} of
         {false, _} -> invalidate(State);
         {true, Remaining} when Remaining =< 0 -> finish({error, acceptance_timeout}, State);
         {true, Remaining} ->
-            {ok, Project} = loom_store:get(projects, maps:get(project_id, State)),
+            {ok, Project} = loom_store:get(loom_services:store(maps:get(options, State)), projects, maps:get(project_id, State)),
             Parent = self(),
             {Pid, Ref} = spawn_opt(fun() ->
                 Result = assess(Project, Round, Remaining, maps:get(config, State), maps:get(options, State), Parent),
@@ -88,15 +88,15 @@ launch(State = #{busy := Job = #{round := Round, deadline := Deadline}}) ->
             State#{busy => Job#{pid => Pid, monitor => Ref}}
     end.
 
-waiting(#{project_id := Id}, Round) ->
-    case loom_store:get(projects, Id) of
+waiting(Services, #{project_id := Id}, Round) ->
+    case loom_store:get(loom_services:store(Services), projects, Id) of
         {ok, #project{status = evaluating, acceptance = #{status := evaluating, round := Round}}} -> true;
         _ -> false
     end.
 
 invalidate(State = #{busy := undefined}) -> State;
 invalidate(State = #{busy := #{round := Round}}) ->
-    case waiting(State, Round) of
+    case waiting(maps:get(options, State), State, Round) of
         true -> State;
         false -> stop_job(State), State#{busy => undefined}
     end.
@@ -110,7 +110,7 @@ finish(Result0, State = #{busy := Job = #{round := Round}, coordinator := C}) ->
         true -> Result0;
         false -> {error, acceptance_timeout}
     end,
-    case waiting(State, Round) of
+    case waiting(maps:get(options, State), State, Round) of
         true -> _ = loom_project_coordinator:acceptance_result(C, Round, Result);
         false -> ok
     end,
@@ -134,7 +134,7 @@ stop_job(State = #{busy := Job}) ->
 %% shutdown. Safe to bound tightly; see loom_capacity_manager:release/2.
 release(Ref, State) ->
     Capacity = capacity(State),
-    try _ = Capacity:cancel(Ref, 1000), _ = Capacity:release(Ref, 1000) catch _:_ -> ok end.
+    try _ = loom_services:capacity_call(Capacity, cancel, [Ref, 1000]), _ = loom_services:capacity_call(Capacity, release, [Ref, 1000]) catch _:_ -> ok end.
 capacity(State) -> maps:get(capacity_manager, maps:get(options, State), loom_capacity_manager).
 now_ms() -> erlang:monotonic_time(millisecond).
 
@@ -145,7 +145,7 @@ report_runtime_cost(Runtime, State) when is_map(Runtime) ->
     case maps:get(cost, Runtime, undefined) of
         Cost when is_number(Cost), Cost >= 0 ->
             Capacity = capacity(State),
-            try _ = Capacity:report_cost(maps:get(project_id, State), Cost) catch _:_ -> ok end;
+            try _ = loom_services:capacity_call(Capacity, report_cost, [maps:get(project_id, State), Cost]) catch _:_ -> ok end;
         _ -> ok
     end;
 report_runtime_cost(_, _) -> ok.
@@ -157,9 +157,9 @@ assess(Project, Round, Remaining, Config, Options, Parent) ->
         RepoOptions = Options#{base_ref => maps:get(target_branch, Options, "main")},
         case loom_repository_context:open(RepoOptions) of
             {ok, Snapshot} ->
-                {Package, Ids} = package(Project, Round, Snapshot),
+                {Package, Ids} = package(Options, Project, Round, Snapshot),
                 Adapter = maps:get(adapter, Config, loom_planner_adapter_claude),
-                AO = maps:get(adapter_options, Config, #{}),
+                AO = maps:merge(maps:get(adapter_options, Config, #{}), maps:with([context_server], Options)),
                 Runtime = maps:get(runtime_options, AO, #{}),
                 Bounded = AO#{repository_snapshot => Snapshot,
                     timeout_ms => min(Remaining, maps:get(timeout_ms, AO, Remaining)),
@@ -177,17 +177,17 @@ assess(Project, Round, Remaining, Config, Options, Parent) ->
         _:_ -> {error, acceptance_planning_failed}
     end.
 
-package(Project, Round, Snapshot) ->
+package(Services, Project, Round, Snapshot) ->
     Id = Project#project.id,
-    Tasks = lists:keysort(#task.id, loom_store:list_by(tasks, fun(T) -> T#task.project_id =:= Id end)),
+    Tasks = lists:keysort(#task.id, loom_store:list_by(loom_services:store(Services), tasks, fun(T) -> T#task.project_id =:= Id end)),
     Items = lists:keysort(#context_item.event_id,
-        loom_store:list_by(context_items, fun(I) -> I#context_item.project_id =:= Id end)),
+        loom_store:list_by(loom_services:store(Services), context_items, fun(I) -> I#context_item.project_id =:= Id end)),
     Answered = [I || I <- Items, I#context_item.kind =/= finding, I#context_item.answer =/= undefined],
     OperatorAnswered = [I || I <- Answered, I#context_item.planner_status =/= answered],
     Answers = [#{id => I#context_item.id, task_id => I#context_item.task_id, kind => I#context_item.kind,
                  data => I#context_item.data, answer => I#context_item.answer, resolved_by => I#context_item.resolved_by}
                || I <- OperatorAnswered],
-    Merges = lists:keysort(#merge.at, loom_store:list_by(merges, fun(M) -> M#merge.project_id =:= Id end)),
+    Merges = lists:keysort(#merge.at, loom_store:list_by(loom_services:store(Services), merges, fun(M) -> M#merge.project_id =:= Id end)),
     Evidence = lists:append([task_evidence(T) || T <- Tasks]) ++
         [#{id => <<"merge:", (M#merge.id)/binary>>, kind => merge, task_id => M#merge.task_id,
            data => loom_repair:bounded(#{source_branch => M#merge.source_branch, target_branch => M#merge.target_branch,
@@ -197,7 +197,7 @@ package(Project, Round, Snapshot) ->
            data => loom_repair:bounded(#{request => I#context_item.data, answer => I#context_item.answer,
                                         resolved_by => I#context_item.resolved_by,
                                         planner_status => I#context_item.planner_status})} || I <- Answered],
-    Shared = loom_context:shared(Id, Snapshot, 20),
+    Shared = loom_services:context_call(Services, shared, [Id, Snapshot, 20]),
     Package = #{round => Round, objective => loom_objective:to_map(Project#project.objective_document),
         tasks => [loom_repair:task_map(T) || T <- Tasks], operator_answers => Answers,
         shared_context => Shared, evidence => Evidence,

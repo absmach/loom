@@ -197,7 +197,7 @@ runtime. Physical extraction and consumer builds are slice 04 work.
 The initial explicit store handle is `loom_store:open(InstanceId)`, with Mnesia
 configured by the host. Scoped records use fixed tables, keys containing instance
 and logical table, an index on that namespace, and independent instance counters.
-No atom/table is created per instance. Existing standalone tables retain their
+No Mnesia table or atom is created per instance. Existing standalone tables retain their
 layout; opening another instance neither clears them nor changes backend config.
 Incompatible scoped table layouts fail to open. This is logical in-process
 isolation, not an authorization boundary against arbitrary host code.
@@ -210,3 +210,60 @@ migration, backups and retention remain qualification work. Future migration mus
 version schemas explicitly, map existing standalone records into a configured
 default scope and validate counts/identities before switching readers. Never
 silently reinterpret or erase existing data to make a new layout fit.
+
+
+## Implemented instance lifecycle
+
+`loom_instance` is now a host-owned supervisor. It starts an independent context
+service, notification service, capacity manager, dynamic project supervisor and
+recovery worker. It reuses the current project/task/scheduler/coordinator modules.
+Those modules receive explicit stores and service references, including in repair,
+review, clarification, acceptance, logging and cancellation paths.
+
+An OTP host can include an instance in its children:
+
+```erlang
+loom_instance:child_spec(#{
+    id => <<"clara">>,
+    storage => mnesia,
+    capacity => #{max_workers => 4}
+})
+```
+
+Mnesia is the default. `storage => ets` explicitly selects ephemeral development
+storage: unnamed tables belong to the instance supervisor, survive service
+restarts and disappear when that supervisor stops. Starting `loom_store` or
+`loom_core` alone creates no default workflow instance and does not initialize or
+clear the standalone store. The `loom` standalone composition root explicitly
+initializes its legacy store and named coding services.
+
+Startup rejects malformed IDs, unknown instance options, unsupported storage,
+invalid capacity/budgets and malformed notification settings. Instance dependencies
+override any similarly named options inside trusted `project_options`; callers
+cannot accidentally select the default store through a project option. Project
+options remain the existing coding configuration until profile extraction.
+
+Each configured instance ID identifies a storage namespace. Hosts must give
+independent instances different IDs and run one active owner per durable namespace;
+`child_spec/1` supplies the corresponding child ID to the host supervisor. Multi-node
+ownership fencing is later durability work. No isolation guarantee protects against
+arbitrary trusted code inside the same VM accessing another store handle.
+
+Service references resolve through a protected ETS lookup table owned by the
+instance supervisor. A child restart replaces its PID in that table. Children do
+not synchronously query a supervisor that may be waiting for them to stop. An
+instance uses `one_for_all`: loss of context/capacity restarts dependent workflows,
+recovers costs and reconstructs open projects using existing task reconciliation.
+Other instances continue running. This does not implement durable asynchronous
+effect reconciliation or power-loss qualification.
+
+The existing coding MCP bridge carries the issuing context process locator along
+with its capability. Requests still validate that capability; a stale locator fails
+without falling back to a default instance. This trusted-node transport detail is
+separate from the native v1 public maps above.
+
+`dependencies/1`, `service/2` and record-based `start_project/3` are internal
+extraction helpers, exercised by `loom_instance_tests`. They are not the planned
+public Control API or Elixir SDK. Structured workflow submission, generic gates,
+optional coding supervision and the shared draft/review/gate executor fixture are
+slice 03; independent package consumption follows in slice 04.

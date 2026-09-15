@@ -85,7 +85,7 @@ handle_info(bootstrap, State = #state{project_sup = ProjectSup, options = Option
         true ->
             ok = loom_project_coordinator:subscribe(Coordinator, self()),
             #{task_status := Statuses, task_pids := Pids, task_deps := Deps} = loom_project_coordinator:get_status(Coordinator),
-            {Merged, Failed} = reconcile_merge_state(Project#project.id, Pids),
+            {Merged, Failed} = reconcile_merge_state(Options, Project#project.id, Pids),
             State2 = State1#state{dependencies = Deps, expected = lists:sort(maps:keys(Deps)),
                                    merged = Merged, failed = Failed},
             %% A resumed task's own state_enter notification can reach us via
@@ -127,8 +127,8 @@ handle_info(_Message, State) ->
 %% the restart); a completed task with no merge record at all (it finished
 %% but a merge was never attempted before the crash) is left out of both
 %% maps entirely, so it still becomes a fresh candidate as today.
-reconcile_merge_state(ProjectId, TaskPids) ->
-    Merges = loom_store:list_by(merges, fun(M) -> M#merge.project_id =:= ProjectId end),
+reconcile_merge_state(Services, ProjectId, TaskPids) ->
+    Merges = loom_store:list_by(loom_services:store(Services), merges, fun(M) -> M#merge.project_id =:= ProjectId end),
     ByTask = lists:foldl(fun(M, Acc) ->
         maps:update_with(M#merge.task_id, fun(Existing) -> [M | Existing] end, [M], Acc)
     end, #{}, Merges),
@@ -211,7 +211,7 @@ maybe_complete_project(State) ->
 
 persist_merge(State, Task, Status, ApprovedBy, Result) ->
     Merge = #merge{
-        id = loom_store:next_id("merge"),
+        id = loom_store:next_id(loom_services:store(State#state.options), "merge"),
         project_id = Task#task.project_id,
         task_id = Task#task.id,
         source_branch = Task#task.branch,
@@ -222,15 +222,15 @@ persist_merge(State, Task, Status, ApprovedBy, Result) ->
         result = Result,
         at = erlang:system_time(second)
     },
-    loom_store:put(merges, Merge).
+    loom_store:put(loom_services:store(State#state.options), merges, Merge).
 
 is_conflict({rebase_conflict, _, _}) -> true;
 is_conflict({merge_conflict, _, _}) -> true;
 is_conflict(_) -> false.
 
 log_event(State, TaskId, Type, Payload) ->
-    loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+    loom_store:append_event(loom_services:store(State#state.options), #event{
+        id = loom_store:next_event_id(loom_services:store(State#state.options)),
         project_id = (State#state.project)#project.id,
         task_id = TaskId,
         type = Type,

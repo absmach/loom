@@ -8,7 +8,11 @@ run() ->
     case os:getenv("LOOM_MCP_TOKEN") of
         false -> io:put_chars(standard_error, "Missing Loom scope (LOOM_MCP_TOKEN).\n"), halt(1);
         Token ->
-            Backend = fun(Name, Args) -> loom_cli_rpc:mcp_call(unicode:characters_to_binary(Token), Name, Args) end,
+            Backend = case os:getenv("LOOM_MCP_CONTEXT_PID") of
+                Route when Route =:= false; Route =:= "default" -> fun(Name, Args) -> loom_cli_rpc:mcp_call(unicode:characters_to_binary(Token), Name, Args) end;
+                ContextPid -> fun(Name, Args) -> loom_cli_rpc:mcp_call(unicode:characters_to_binary(ContextPid),
+                    unicode:characters_to_binary(Token), Name, Args) end
+            end,
             loop(new, Backend)
     end.
 

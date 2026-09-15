@@ -1,5 +1,5 @@
 %% Legacy calls use the configured backend. New instance-scoped calls use an
-%% explicit Mnesia handle; opening one never changes the standalone backend.
+%% explicit store handle; opening one never changes the standalone backend.
 -module(loom_store).
 
 -export([
@@ -14,32 +14,40 @@
     next_id/1,
     next_event_id/0
 ]).
--export([open/1, put/3, get/3, list/2, list_by/3, delete/3,
+-export([open/1, open/2, put/3, get/3, list/2, list_by/3, delete/3,
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
 
--opaque handle() :: {loom_store_mnesia, binary()} | default.
+-opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | default.
 
 -spec open(binary()) -> {ok, handle()} | {error, term()}.
-open(InstanceId) -> loom_store_mnesia:open(InstanceId).
+open(InstanceId) -> open(InstanceId, mnesia).
+open(InstanceId, mnesia) -> loom_store_mnesia:open(InstanceId);
+open(InstanceId, ets) when is_binary(InstanceId), byte_size(InstanceId) > 0, byte_size(InstanceId) =< 256 ->
+    case unicode:characters_to_binary(InstanceId, utf8, utf8) =:= InstanceId of
+        true -> loom_store_ets:open();
+        false -> {error, invalid_instance_id}
+    end;
+open(_, ets) -> {error, invalid_instance_id};
+open(_, _) -> {error, invalid_storage_mode}.
 
-put(default, Table, Record) -> put(Table, Record);
-put(Handle, Table, Record) -> loom_store_mnesia:put(Handle, Table, Record).
+put(default, Table, Record) -> ?MODULE:put(Table, Record);
+put({Module, _} = Handle, Table, Record) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:put(Handle, Table, Record).
 get(default, Table, Key) -> get(Table, Key);
-get(Handle, Table, Key) -> loom_store_mnesia:get(Handle, Table, Key).
+get({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:get(Handle, Table, Key).
 list(default, Table) -> list(Table);
-list(Handle, Table) -> loom_store_mnesia:list(Handle, Table).
+list({Module, _} = Handle, Table) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:list(Handle, Table).
 list_by(Handle, Table, FilterFun) -> lists:filter(FilterFun, list(Handle, Table)).
 delete(default, Table, Key) -> delete(Table, Key);
-delete(Handle, Table, Key) -> loom_store_mnesia:delete(Handle, Table, Key).
+delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:delete(Handle, Table, Key).
 append_event(default, Event) -> append_event(Event);
-append_event(Handle, Event) -> loom_store_mnesia:append_event(Handle, Event).
+append_event({Module, _} = Handle, Event) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:append_event(Handle, Event).
 list_events(default, ProjectId) -> list_events(ProjectId);
-list_events(Handle, ProjectId) -> loom_store_mnesia:list_events(Handle, ProjectId).
+list_events({Module, _} = Handle, ProjectId) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:list_events(Handle, ProjectId).
 next_id(default, Prefix) -> next_id(Prefix);
-next_id(Handle, Prefix) -> loom_store_mnesia:next_id(Handle, Prefix).
+next_id({Module, _} = Handle, Prefix) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:next_id(Handle, Prefix).
 next_event_id(default) -> next_event_id();
-next_event_id(Handle) -> loom_store_mnesia:next_event_id(Handle).
+next_event_id({Module, _} = Handle) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:next_event_id(Handle).
 
 -spec backend() -> module().
 backend() ->

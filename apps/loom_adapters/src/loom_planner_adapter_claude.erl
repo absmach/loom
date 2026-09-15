@@ -74,7 +74,7 @@ plan_with_tools(Objective, Options, Command, Mcp) ->
                 false -> {error, invalid_planning_mcp_configuration};
                 true ->
                     Limits = (maps:remove(command, Mcp))#{timeout_ms => min(Ttl, RuntimeTimeout)},
-                    case loom_context:issue_planning(Snapshot, self(), Limits) of
+                    case loom_context:issue_planning(loom_services:context(Options), Snapshot, self(), Limits) of
                         {ok, Token} -> scoped_plan(Objective, Options, Command, Token, Limits);
                         Error -> Error
                     end
@@ -94,14 +94,14 @@ scoped_plan(Objective, Options, Command, Token, Limits) ->
             Prefix ++ default_args(Objective), Options, Command, Token, Tools, Suffix),
         Runtime = maps:get(runtime_options, Configured, #{}),
         Result = execute(Args, Configured#{runtime_options => Runtime#{timeout_ms => maps:get(timeout_ms, Limits)}}),
-        Finished = loom_context:finish_planning(Token),
+        Finished = loom_context:finish_planning(loom_services:context(Options), Token),
         case {Result, Finished} of
             {{ok, Graph}, {ok, Evidence}} -> {ok, Graph#{planning_context => Evidence}};
             {{error, _} = Error, _} -> Error;
             {_, {error, _} = Error} -> Error
         end
     catch _:_ -> {error, planning_mcp_session_failed}
-    after try loom_context:revoke(Token) catch _:_ -> ok end end.
+    after try loom_context:revoke(loom_services:context(Options), Token) catch _:_ -> ok end end.
 
 default_args({acceptance, Package}) ->
     ["--output-format", "json", "--json-schema", loom_acceptance:schema(),

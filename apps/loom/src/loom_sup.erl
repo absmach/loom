@@ -26,6 +26,7 @@ start_link() ->
 %%                  type => worker(),       % optional
 %%                  modules => modules()}   % optional
 init([]) ->
+    ok = loom_store:init(),
     SupFlags = #{
         strategy => one_for_one,
         intensity => 5,

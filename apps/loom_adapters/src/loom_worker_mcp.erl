@@ -19,7 +19,7 @@ run(_, _, _, _, _) -> {error, #{reason => unsupported_mcp_configuration}}.
 
 valid_timeout(T) -> is_integer(T) andalso T > 0 andalso T =< 3600000.
 with_scope(Adapter, Args, Options, Execute, Command, Id, Ttl) ->
-    case loom_context:issue(Id, self(), Ttl) of
+    case loom_context:issue(loom_services:context(Options), Id, self(), Ttl) of
         {ok, Token} ->
             try
                 Configured = try configure(Adapter, Args, Options, Command, Token) of
@@ -29,7 +29,7 @@ with_scope(Adapter, Args, Options, Execute, Command, Id, Ttl) ->
                     {ok, {ConfiguredArgs, ConfiguredOptions}} -> Execute(ConfiguredArgs, ConfiguredOptions);
                     Error -> Error
                 end
-            after try loom_context:revoke(Token) catch _:_ -> ok end end;
+            after try loom_context:revoke(loom_services:context(Options), Token) catch _:_ -> ok end end;
         {error, Reason} -> {error, #{reason => Reason}}
     end.
 

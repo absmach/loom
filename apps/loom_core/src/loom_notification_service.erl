@@ -5,13 +5,17 @@
 -include_lib("loom_store/include/loom_store.hrl").
 
 -export([start_link/0, start_link/1, publish/3, status/0]).
+-export([start_link/2, publish/4, status/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start_link() ->
     start_link(#{}).
 
 start_link(Options) ->
-    gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
+    start_link(?MODULE, Options).
+
+start_link(unregistered, Options) -> gen_server:start_link(?MODULE, Options, []);
+start_link(Name, Options) when is_atom(Name) -> gen_server:start_link({local, Name}, ?MODULE, Options, []).
 
 %% Publishers remain usable before the top-level supervisor starts the
 %% service. The immutable domain event is still persisted by its owner.
@@ -21,8 +25,12 @@ publish(Type, ProjectId, TaskId) ->
         Pid -> gen_server:cast(Pid, {publish, Type, ProjectId, TaskId})
     end.
 
-status() ->
-    gen_server:call(?MODULE, status).
+publish(Server, Type, ProjectId, TaskId) ->
+    gen_server:cast(loom_services:resolve(Server), {publish, Type, ProjectId, TaskId}).
+
+status() -> status(?MODULE).
+status(Server) ->
+    gen_server:call(loom_services:resolve(Server), status).
 
 init(Options) ->
     {ok, #{options => Options, delivered => 0, failed => 0}}.
@@ -41,13 +49,14 @@ handle_info(_Message, State) ->
     {noreply, State}.
 
 deliver(Type, ProjectId, TaskId, State) ->
-    case loom_store:get(projects, ProjectId) of
+    Store = loom_services:store(maps:get(options, State)),
+    case loom_store:get(Store, projects, ProjectId) of
         {ok, Project} ->
-            Notification = build_notification(Type, Project, TaskId),
-            ok = loom_store:put(notifications, Notification),
+            Notification = build_notification(Store, Type, Project, TaskId),
+            ok = loom_store:put(Store, notifications, Notification),
             invoke_adapter(Notification, State);
         {error, Reason} ->
-            log_event(ProjectId, TaskId, notification_failed, #{reason => {project_lookup_failed, Reason}}),
+            log_event(Store, ProjectId, TaskId, notification_failed, #{reason => {project_lookup_failed, Reason}}),
             increment(failed, State)
     end.
 
@@ -67,9 +76,10 @@ invoke_adapter(Notification, State) ->
     finish_delivery(Notification, Result, State).
 
 finish_delivery(Notification, {ok, Delivery}, State) ->
+    Store = loom_services:store(maps:get(options, State)),
     Delivered = Notification#notification{status = delivered, delivery = Delivery},
-    ok = loom_store:put(notifications, Delivered),
-    log_event(
+    ok = loom_store:put(Store, notifications, Delivered),
+    log_event(Store,
         Delivered#notification.project_id,
         Delivered#notification.task_id,
         notification_sent,
@@ -77,9 +87,10 @@ finish_delivery(Notification, {ok, Delivery}, State) ->
     ),
     increment(delivered, State);
 finish_delivery(Notification, {error, Reason}, State) ->
+    Store = loom_services:store(maps:get(options, State)),
     Failed = Notification#notification{status = failed, delivery = #{reason => Reason}},
-    ok = loom_store:put(notifications, Failed),
-    log_event(
+    ok = loom_store:put(Store, notifications, Failed),
+    log_event(Store,
         Failed#notification.project_id,
         Failed#notification.task_id,
         notification_failed,
@@ -87,27 +98,27 @@ finish_delivery(Notification, {error, Reason}, State) ->
     ),
     increment(failed, State).
 
-build_notification(Type, Project, TaskId) ->
+build_notification(Store, Type, Project, TaskId) ->
     At = erlang:system_time(second),
     #notification{
-        id = loom_store:next_id("notification"),
+        id = loom_store:next_id(Store, "notification"),
         project_id = Project#project.id,
         task_id = TaskId,
         type = Type,
         recipient = Project#project.requested_by,
-        content = report(Project, At),
+        content = report(Store, Project, At),
         at = At
     }.
 
-report(Project, At) ->
+report(Store, Project, At) ->
     ProjectId = Project#project.id,
     Tasks = lists:sort(fun(A, B) -> A#task.id =< B#task.id end,
-        loom_store:list_by(tasks, fun(Task) -> Task#task.project_id =:= ProjectId end)),
+        loom_store:list_by(Store, tasks, fun(Task) -> Task#task.project_id =:= ProjectId end)),
     Merges = lists:sort(fun(A, B) -> A#merge.at =< B#merge.at end,
-        loom_store:list_by(merges, fun(Merge) ->
+        loom_store:list_by(Store, merges, fun(Merge) ->
             Merge#merge.project_id =:= ProjectId andalso Merge#merge.status =:= completed
         end)),
-    Events = loom_store:list_events(ProjectId),
+    Events = loom_store:list_events(Store, ProjectId),
     #{
         objective_summary => objective_summary(Project#project.objective_document),
         objective_acceptance => Project#project.acceptance,
@@ -172,9 +183,9 @@ notification_package(Notification) ->
 increment(Key, State) ->
     State#{Key := maps:get(Key, State) + 1}.
 
-log_event(ProjectId, TaskId, Type, Payload) ->
-    loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+log_event(Store, ProjectId, TaskId, Type, Payload) ->
+    loom_store:append_event(Store, #event{
+        id = loom_store:next_event_id(Store),
         project_id = ProjectId,
         task_id = TaskId,
         type = Type,

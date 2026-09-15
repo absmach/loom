@@ -22,14 +22,14 @@ handle_info(bootstrap, State) ->
     {noreply, State#{coordinator => C}};
 handle_info(next, State = #{busy := undefined}) -> {noreply, start_next(State)};
 handle_info({task_status, Id, _}, State = #{busy := #{task_id := Id, version := Version}}) ->
-    Next = case waiting(Id, Version) of true -> State; false -> finish({error, task_changed}, State) end,
+    Next = case waiting(maps:get(options, State), Id, Version) of true -> State; false -> finish({error, task_changed}, State) end,
     self() ! next,
     {noreply, Next};
 handle_info({task_status, _, _}, State) -> self() ! next, {noreply, State};
 handle_info({capacity_granted, Ref, _}, State = #{busy := #{capacity_ref := Ref}}) ->
     {noreply, launch(State)};
 handle_info({capacity_granted, Ref, _}, State) ->
-    Capacity = capacity(State), _ = Capacity:release(Ref), {noreply, State};
+    Capacity = capacity(State), _ = loom_services:capacity_call(Capacity, release, [Ref]), {noreply, State};
 handle_info({capacity_denied, Ref, _, Reason}, State = #{busy := #{capacity_ref := Ref}}) ->
     {noreply, finish({error, Reason}, State)};
 handle_info({repair_result, Pid, Result}, State = #{busy := #{pid := Pid}}) ->
@@ -44,12 +44,12 @@ terminate(_, State) -> stop_job(State).
 
 start_next(State = #{config := false}) -> State;
 start_next(State = #{project := Project}) ->
-    case active_project(Project#project.id) of
+    case active_project(maps:get(options, State), Project#project.id) of
         true -> start_waiting(State);
         false -> State
     end.
 start_waiting(State = #{project := Project, config := Config, rounds := Rounds}) ->
-    Tasks = lists:sort(loom_store:list_by(tasks, fun(T) ->
+    Tasks = lists:sort(loom_store:list_by(loom_services:store(maps:get(options, State)), tasks, fun(T) ->
         T#task.project_id =:= Project#project.id andalso T#task.status =:= waiting_for_repair
     end)),
     case Tasks of
@@ -68,8 +68,8 @@ start_waiting(State = #{project := Project, config := Config, rounds := Rounds})
 reserve(Task, Version, State) ->
     Config = maps:get(config, State), Timeout = maps:get(timeout_ms, Config, 60000),
     Capacity = capacity(State),
-    Result = try Capacity:request(Task#task.project_id, Task#task.id, Task#task.requested_by,
-                                  Task#task.priority, self())
+    Result = try loom_services:capacity_call(Capacity, request, [Task#task.project_id, Task#task.id, Task#task.requested_by,
+                                  Task#task.priority, self()])
              catch _:_ -> {denied, capacity_unavailable} end,
     Job = #{task_id => Task#task.id, version => Version},
     case Result of
@@ -81,49 +81,49 @@ reserve(Task, Version, State) ->
     end.
 
 launch(State = #{busy := #{task_id := Id, version := Version} = Job}) ->
-    case waiting(Id, Version) of
+    case waiting(maps:get(options, State), Id, Version) of
         false -> finish({error, task_changed}, State);
         true ->
-            {ok, Task} = loom_store:get(tasks, Id),
+            {ok, Task} = loom_store:get(loom_services:store(maps:get(options, State)), tasks, Id),
             Parent = self(),
             {Pid, Ref} = spawn_opt(fun() ->
                 Result = replan(Task, maps:get(project, State), maps:get(config, State), maps:get(options, State)),
                 Parent ! {repair_result, self(), Result}
             end, [link, monitor]),
-            log(Task, repair_planning_started, #{round => maps:get(rounds, State)}),
+            log(maps:get(options, State), Task, repair_planning_started, #{round => maps:get(rounds, State)}),
             State#{busy => Job#{pid => Pid, monitor => Ref}}
     end.
 
-waiting(Id, Version) ->
-    case loom_store:get(tasks, Id) of
+waiting(Services, Id, Version) ->
+    case loom_store:get(loom_services:store(Services), tasks, Id) of
         {ok, T = #task{status = waiting_for_repair}} ->
-            active_project(T#task.project_id) andalso length(T#task.repair_history) =:= Version;
+            active_project(Services, T#task.project_id) andalso length(T#task.repair_history) =:= Version;
         _ -> false
     end.
-active_project(Id) ->
-    case loom_store:get(projects, Id) of {ok, #project{status = active}} -> true; _ -> false end.
+active_project(Services, Id) ->
+    case loom_store:get(loom_services:store(Services), projects, Id) of {ok, #project{status = active}} -> true; _ -> false end.
 
 finish(Result, State = #{busy := #{task_id := Id, version := Version}, coordinator := C}) ->
     stop_job(State),
-    case waiting(Id, Version) of
+    case waiting(maps:get(options, State), Id, Version) of
         false -> ok;
         true ->
             Pid = loom_project_coordinator:get_task_pid(C, Id),
             case loom_repair:normalize(Result) of
-                {operator, Reason} -> escalate(Pid, Version, Reason);
+                {operator, Reason} -> escalate(maps:get(options, State), Pid, Version, Reason);
                 {repair, Plan} ->
                     case loom_project_coordinator:apply_repair(C, Id, Version, Plan) of
                         ok -> ok;
-                        {error, Reason} -> escalate(Pid, Version, Reason)
+                        {error, Reason} -> escalate(maps:get(options, State), Pid, Version, Reason)
                     end
             end
     end,
     self() ! next,
     State#{busy => undefined}.
 
-escalate(Pid, Version, Reason) ->
+escalate(Services, Pid, Version, Reason) ->
     case loom_task:escalate_repair(Pid, Version, Reason) of
-        ok -> log(loom_task:get_task(Pid), repair_escalated, #{reason => Reason});
+        ok -> log(Services, loom_task:get_task(Pid), repair_escalated, #{reason => Reason});
         _ -> ok
     end.
 
@@ -145,7 +145,7 @@ stop_job(State = #{busy := Job}) ->
             %% terminate/2 (stalling the whole supervision tree's shutdown)
             %% and from finish/2 on every ordinary repair completion. Safe to
             %% bound tightly; see loom_capacity_manager:release/2.
-            try _ = Capacity:cancel(CapacityRef, 1000), _ = Capacity:release(CapacityRef, 1000)
+            try _ = loom_services:capacity_call(Capacity, cancel, [CapacityRef, 1000]), _ = loom_services:capacity_call(Capacity, release, [CapacityRef, 1000])
             catch _:_ -> ok end;
         _ -> ok
     end,
@@ -156,7 +156,7 @@ report_cost({ok, #{runtime := Runtime}}, State) when is_map(Runtime) ->
     case maps:get(cost, Runtime, undefined) of
         Cost when is_number(Cost), Cost >= 0 ->
             Capacity = capacity(State),
-            _ = Capacity:report_cost((maps:get(project, State))#project.id, Cost), ok;
+            _ = loom_services:capacity_call(Capacity, report_cost, [(maps:get(project, State))#project.id, Cost]), ok;
         _ -> ok
     end;
 report_cost(_, _) -> ok.
@@ -170,8 +170,8 @@ replan(Task, Project, Config, Options) ->
             Worktree -> Options#{repo_path => Worktree, base_ref => "HEAD"}
         end,
         {ok, Snapshot} = loom_repository_context:open(RepoOptions),
-        Context = loom_context:shared(Project#project.id, Snapshot, 20),
-        Tasks = loom_store:list_by(tasks, fun(T) -> T#task.project_id =:= Project#project.id end),
+        Context = loom_services:context_call(Options, shared, [Project#project.id, Snapshot, 20]),
+        Tasks = loom_store:list_by(loom_services:store(Options), tasks, fun(T) -> T#task.project_id =:= Project#project.id end),
         Package = loom_repair:bounded(#{
             objective => loom_objective:to_map(Project#project.objective_document),
             task => loom_repair:task_map(Task),
@@ -187,7 +187,7 @@ replan(Task, Project, Config, Options) ->
             repository_context => loom_repository_context:overview(Snapshot)}),
         true = byte_size(iolist_to_binary(json:encode(Package))) =< 262144,
         Adapter = maps:get(adapter, Config, loom_planner_adapter_claude),
-        AO = maps:get(adapter_options, Config, #{}), Timeout = maps:get(timeout_ms, Config, 60000),
+        AO = maps:merge(maps:get(adapter_options, Config, #{}), maps:with([context_server], Options)), Timeout = maps:get(timeout_ms, Config, 60000),
         Runtime = maps:get(runtime_options, AO, #{}),
         Bounded = AO#{repository_snapshot => Snapshot,
             timeout_ms => min(Timeout, maps:get(timeout_ms, AO, Timeout)),
@@ -207,6 +207,6 @@ attach_evidence({ok, Result}, Snapshot) when is_map(Result) ->
     Evidence = maps:get(planning_context, Result, #{}),
     {ok, Result#{planning_context => Evidence#{baseline_revision => maps:get(baseline_revision, Snapshot)}}};
 attach_evidence(Result, _) -> Result.
-log(Task, Type, Payload) ->
-    loom_store:append_event(#event{id = loom_store:next_event_id(), project_id = Task#task.project_id,
+log(Services, Task, Type, Payload) ->
+    loom_store:append_event(loom_services:store(Services), #event{id = loom_store:next_event_id(loom_services:store(Services)), project_id = Task#task.project_id,
         task_id = Task#task.id, type = Type, payload = Payload, at = erlang:system_time(second)}).

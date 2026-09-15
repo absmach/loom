@@ -78,7 +78,7 @@ handle_info({capacity_granted, Ref, TaskId}, State) ->
 handle_info({capacity_denied, Ref, TaskId, Reason}, State) ->
     case maps:get(TaskId, State#state.pending, undefined) of
         #{ref := Ref, execution_id := Id} = Entry ->
-            finish_execution(Id, denied, #{reason => Reason}),
+            finish_execution(State#state.options, Id, denied, #{reason => Reason}),
             Pending = maps:put(TaskId, (maps:remove(ref, Entry))#{denied => Reason}, State#state.pending),
             {noreply, State#state{pending = Pending}};
         _ -> {noreply, State}
@@ -125,22 +125,22 @@ maybe_request_capacity(TaskId, State = #state{pending = Pending}) ->
             TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
             Task = loom_task:get_task(TaskPid),
             Execution = new_execution(Task, State),
-            ok = loom_store:put(executions, Execution),
+            ok = loom_store:put(loom_services:store(State#state.options), executions, Execution),
             Capacity = maps:get(capacity_manager, State#state.options, loom_capacity_manager),
-            Result = Capacity:request(
+            Result = loom_services:capacity_call(Capacity, request, [
                 Task#task.project_id,
                 TaskId,
                 (State#state.project)#project.requested_by,
                 Task#task.priority,
                 self()
-            ),
+            ]),
             case Result of
                 {granted, Ref} -> dispatch(TaskId, Ref, Execution#execution.id, State);
                 {queued, Ref} ->
                     Entry = #{ref => Ref, task_pid => TaskPid, execution_id => Execution#execution.id, queued_at => Execution#execution.queued_at},
                     State#state{pending = maps:put(TaskId, Entry, Pending)};
                 {denied, Reason} ->
-                    finish_execution(Execution#execution.id, denied, #{reason => Reason}),
+                    finish_execution(State#state.options, Execution#execution.id, denied, #{reason => Reason}),
                     Entry = #{denied => Reason, task_pid => TaskPid, execution_id => Execution#execution.id, queued_at => Execution#execution.queued_at},
                     State#state{pending = maps:put(TaskId, Entry, Pending)}
             end
@@ -156,7 +156,8 @@ dispatch(TaskId, Ref, ExecutionId0, State) ->
             ok = loom_task:start_running(TaskPid),
             Package = task_package(PreparedTask),
             Adapter = maps:get(worker_adapter, State#state.options, loom_adapter_opencode),
-            WorkerOptions0 = maps:get(worker_options, State#state.options, #{}),
+            WorkerOptions0 = maps:merge(maps:get(worker_options, State#state.options, #{}),
+                maps:with([store, context_server], State#state.options)),
             WorkerOptions = execution_worker_options(WorkerOptions0, ExecutionId),
             WorkerSup = worker_sup(State),
             case start_worker(WorkerSup, Adapter, Package, WorkerOptions) of
@@ -177,12 +178,12 @@ dispatch(TaskId, Ref, ExecutionId0, State) ->
                     Pending1 = maps:remove(TaskId, State#state.pending),
                     State#state{pending = Pending1, workers = maps:put(WorkerPid, Entry, State#state.workers)};
                 {error, Reason} ->
-                    finish_execution(ExecutionId, failed, #{reason => {worker_start_failed, Reason}}),
+                    finish_execution(State#state.options, ExecutionId, failed, #{reason => {worker_start_failed, Reason}}),
                     fail_dispatch(TaskPid, Ref, {worker_start_failed, Reason}, State)
             end;
         {error, Reason} ->
             ok = loom_task:start_running(TaskPid),
-            finish_execution(ExecutionId, failed, #{reason => {workspace_failed, Reason}}),
+            finish_execution(State#state.options, ExecutionId, failed, #{reason => {workspace_failed, Reason}}),
             fail_dispatch(TaskPid, Ref, {workspace_failed, Reason}, State)
     end.
 
@@ -206,11 +207,11 @@ finish_worker(WorkerPid, Result, State = #state{workers = Workers}) ->
             _ = erlang:demonitor(Monitor, [flush]),
             case Result of
                 {ok, ExecutionResult} ->
-                    finish_execution(ExecutionId, completed, ExecutionResult),
+                    finish_execution(State#state.options, ExecutionId, completed, ExecutionResult),
                     maybe_report_cost(ExecutionResult, State),
                     ok = loom_task:complete_running(TaskPid, ExecutionResult);
                 {error, Reason} ->
-                    finish_execution(ExecutionId, failed, Reason),
+                    finish_execution(State#state.options, ExecutionId, failed, Reason),
                     maybe_report_cost(Reason, State),
                     ok = loom_task:fail_running(TaskPid, Reason)
             end,
@@ -225,7 +226,7 @@ worker_down(Monitor, WorkerPid, Reason, State = #state{workers = Workers}) ->
         {#{monitor := Monitor, ref := Ref, task_id := TaskId, task_pid := TaskPid,
            execution_id := ExecutionId, guard_pid := GuardPid}, Workers1} ->
             Failure = #{reason => {worker_crashed, Reason}},
-            finish_execution(ExecutionId, failed, Failure),
+            finish_execution(State#state.options, ExecutionId, failed, Failure),
             _ = catch loom_task:fail_running(TaskPid, {worker_crashed, Reason}),
             State1 = State#state{workers = Workers1},
             schedule_capacity_release(Ref, GuardPid, ExecutionId, TaskId, State1);
@@ -285,7 +286,7 @@ validator_down(Monitor, ValidatorPid, Reason, State = #state{validations = Valid
 
 release_capacity(Ref, State) ->
     Capacity = maps:get(capacity_manager, State#state.options, loom_capacity_manager),
-    _ = Capacity:release(Ref),
+    _ = loom_services:capacity_call(Capacity, release, [Ref]),
     ok.
 
 %% A worker's death does not prove its OS process tree is gone: an untrappable
@@ -391,7 +392,7 @@ new_execution(Task, State) ->
     Now = erlang:system_time(millisecond),
     WorkerOptions = maps:get(worker_options, State#state.options, #{}),
     #execution{
-        id = loom_store:next_id("execution"),
+        id = loom_store:next_id(loom_services:store(State#state.options), "execution"),
         project_id = Task#task.project_id,
         task_id = Task#task.id,
         attempt = maps:get(attempts, Task#task.retry_policy, 0) + 1,
@@ -409,7 +410,7 @@ new_execution(Task, State) ->
 
 ensure_execution(undefined, Task, State) ->
     Execution = new_execution(Task, State),
-    ok = loom_store:put(executions, Execution#execution{log_ref = Execution#execution.id}),
+    ok = loom_store:put(loom_services:store(State#state.options), executions, Execution#execution{log_ref = Execution#execution.id}),
     Execution#execution.id;
 ensure_execution(ExecutionId, _Task, _State) ->
     ExecutionId.
@@ -418,7 +419,7 @@ execution_worker_options(Options, ExecutionId) ->
     RuntimeOptions0 = maps:get(runtime_options, Options, #{}),
     ExistingLogFun = maps:get(log_fun, RuntimeOptions0, undefined),
     LogFun = fun(Data) ->
-        append_execution_log(ExecutionId, Data),
+        append_execution_log(Options, ExecutionId, Data),
         emit_existing_log(ExistingLogFun, Data)
     end,
     Scheduler = self(),
@@ -439,11 +440,11 @@ emit_existing_log(LogFun, Data) when is_function(LogFun, 1) ->
     ok.
 
 mark_execution_running(ExecutionId, Task, WorkerPid, Adapter, Options) ->
-    case loom_store:get(executions, ExecutionId) of
+    case loom_store:get(loom_services:store(Options), executions, ExecutionId) of
         {ok, Execution} ->
             Now = erlang:system_time(millisecond),
             Location = #{node => node(), worker_pid => WorkerPid},
-            ok = loom_store:put(executions, Execution#execution{
+            ok = loom_store:put(loom_services:store(Options), executions, Execution#execution{
                 status = running,
                 adapter = Adapter,
                 model = maps:get(model, Options, Execution#execution.model),
@@ -458,12 +459,12 @@ mark_execution_running(ExecutionId, Task, WorkerPid, Adapter, Options) ->
         {error, not_found} -> ok
     end.
 
-append_execution_log(ExecutionId, Data) ->
-    case loom_store:get(executions, ExecutionId) of
+append_execution_log(Services, ExecutionId, Data) ->
+    case loom_store:get(loom_services:store(Services), executions, ExecutionId) of
         {ok, Execution} ->
             Existing = to_binary(Execution#execution.output),
             Output = tail_binary(<<Existing/binary, (to_binary(Data))/binary>>, 262144),
-            _ = loom_store:put(executions, Execution#execution{
+            _ = loom_store:put(loom_services:store(Services), executions, Execution#execution{
                 output = Output,
                 heartbeat_at = erlang:system_time(millisecond)
             }),
@@ -471,9 +472,9 @@ append_execution_log(ExecutionId, Data) ->
         {error, not_found} -> ok
     end.
 
-finish_execution(ExecutionId, Status, Result0) ->
+finish_execution(Services, ExecutionId, Status, Result0) ->
     Result = normalize_result(Result0),
-    case loom_store:get(executions, ExecutionId) of
+    case loom_store:get(loom_services:store(Services), executions, ExecutionId) of
         {ok, Execution} ->
             FinishedAt = maps:get(finished_at, Result, erlang:system_time(millisecond)),
             StartedAt = Execution#execution.started_at,
@@ -484,7 +485,7 @@ finish_execution(ExecutionId, Status, Result0) ->
                 cancelled -> maps:get(cancellation, Result, Result);
                 _ -> Execution#execution.cancellation
             end,
-            ok = loom_store:put(executions, Execution#execution{
+            ok = loom_store:put(loom_services:store(Services), executions, Execution#execution{
                 status = Status,
                 location = Location,
                 started_at = maps:get(started_at, Result, Execution#execution.started_at),
@@ -514,7 +515,7 @@ cancel_task(TaskId, Actor, Reason, State = #state{workers = Workers, pending = P
             _ = stop_worker(worker_sup(State), WorkerPid),
             ok = loom_task:cancel(TaskPid),
             Cancellation = #{actor => Actor, reason => Reason},
-            finish_execution(ExecutionId, cancelled, #{cancellation => Cancellation}),
+            finish_execution(State#state.options, ExecutionId, cancelled, #{cancellation => Cancellation}),
             log_operator_event(State, TaskId, execution_cancelled, Cancellation#{execution_id => ExecutionId}),
             State1 = State#state{workers = maps:remove(WorkerPid, Workers)},
             {ok, schedule_capacity_release(Ref, GuardPid, ExecutionId, TaskId, State1)};
@@ -525,7 +526,7 @@ cancel_task(TaskId, Actor, Reason, State = #state{workers = Workers, pending = P
                     ok = loom_task:cancel(TaskPid),
                     ExecutionId = maps:get(execution_id, Entry, undefined),
                     Cancellation = #{actor => Actor, reason => Reason},
-                    finish_execution(ExecutionId, cancelled, #{cancellation => Cancellation}),
+                    finish_execution(State#state.options, ExecutionId, cancelled, #{cancellation => Cancellation}),
                     log_operator_event(State, TaskId, execution_cancelled, Cancellation#{execution_id => ExecutionId}),
                     {ok, State#state{pending = Pending1}};
                 error -> cancel_unscheduled_ready(TaskId, Actor, Reason, State)
@@ -553,16 +554,16 @@ find_worker(TaskId, Workers) ->
 
 maybe_cancel_capacity(#{ref := Ref}, State) ->
     Capacity = maps:get(capacity_manager, State#state.options, loom_capacity_manager),
-    case Capacity:cancel(Ref) of
+    case loom_services:capacity_call(Capacity, cancel, [Ref]) of
         ok -> ok;
-        {error, not_found} -> _ = Capacity:release(Ref)
+        {error, not_found} -> _ = loom_services:capacity_call(Capacity, release, [Ref])
     end,
     ok;
 maybe_cancel_capacity(_Entry, _State) -> ok.
 
 log_operator_event(State, TaskId, Type, Payload) ->
-    _ = loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+    _ = loom_store:append_event(loom_services:store(State#state.options), #event{
+        id = loom_store:next_event_id(loom_services:store(State#state.options)),
         project_id = (State#state.project)#project.id,
         task_id = TaskId,
         type = Type,
@@ -575,7 +576,7 @@ maybe_report_cost(Result, State) when is_map(Result) ->
     case maps:get(cost, Result, undefined) of
         Cost when is_number(Cost), Cost >= 0 ->
             Capacity = maps:get(capacity_manager, State#state.options, loom_capacity_manager),
-            _ = Capacity:report_cost((State#state.project)#project.id, Cost),
+            _ = loom_services:capacity_call(Capacity, report_cost, [(State#state.project)#project.id, Cost]),
             ok;
         _ -> ok
     end;

@@ -37,15 +37,16 @@ worker and prints crash/supervisor reports; the suite should still end with zero
 The embedded foundation can be checked with:
 
 ```sh
-rebar3 eunit --module=loom_protocol_tests,loom_instance_foundation_tests,loom_capacity_manager_tests
+rebar3 eunit --module=loom_protocol_tests,loom_instance_foundation_tests,loom_instance_tests,loom_capacity_manager_tests
 ```
 
 It validates the shared `test/fixtures/embedded_workflow.term` graph and native
-contracts, then exercises two capacity services with scoped Mnesia handles. The
-Mnesia fixture uses a temporary directory and restores application configuration.
+contracts, then exercises two supervised workflows with colliding IDs, scoped
+context/capabilities, cancellation, notifications, costs and service recovery.
+Mnesia fixtures use temporary directories and restore application configuration.
 Run these tests sequentially with other Mnesia tests because Mnesia owns a
 node-wide schema. An orderly application restart is covered; abrupt VM loss and
-end-to-end embedded workflow execution are separate, pending qualification.
+the generic public graph/gate fixture are separate, pending qualification.
 
 The worker clarification slice adds cases in `loom_context_tests`,
 `loom_question_coordinator_tests`, and `loom_planner_adapter_claude_tests` for claim

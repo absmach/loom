@@ -30,6 +30,7 @@
 
 -export([
     start_link/2,
+    start_link/3,
     mark_ready/1,
     mark_ready_async/1,
     start_running/1,
@@ -65,19 +66,17 @@
     cancelled/3
 ]).
 
--record(tstate, {task :: #task{}, owner :: pid() | undefined}).
+-record(tstate, {options = #{}, task :: #task{}, owner :: pid() | undefined}).
 
 %% ---------------------------------------------------------------------
 %% API
 %% ---------------------------------------------------------------------
 
-start_link(Task = #task{}, Owner) ->
-    gen_statem:start_link(?MODULE, {new, Task, Owner}, []);
-%% Resumes a task directly in its own last-persisted status after a restart,
-%% instead of forcing it back through created -> waiting_dependencies like a
-%% fresh submission. Safe for every status except running (see init/1).
-start_link({resume, Task = #task{}}, Owner) ->
-    gen_statem:start_link(?MODULE, {resume, Task, Owner}, []).
+start_link(Task, Owner) -> start_link(Task, Owner, #{}).
+start_link(Task = #task{}, Owner, Options) ->
+    gen_statem:start_link(?MODULE, {new, Task, Owner, Options}, []);
+start_link({resume, Task = #task{}}, Owner, Options) ->
+    gen_statem:start_link(?MODULE, {resume, Task, Owner, Options}, []).
 
 mark_ready(Pid) -> gen_statem:call(Pid, mark_ready).
 
@@ -122,18 +121,18 @@ update_dependencies(Pid, Dependencies) -> gen_statem:call(Pid, {update_dependenc
 
 callback_mode() -> [state_functions, state_enter].
 
-init({new, Task, Owner}) ->
+init({new, Task, Owner, Options}) ->
     Task0 = Task#task{status = created},
-    ok = loom_store:put(tasks, Task0),
-    ok = loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+    ok = loom_store:put(loom_services:store(Options), tasks, Task0),
+    ok = loom_store:append_event(loom_services:store(Options), #event{
+        id = loom_store:next_event_id(loom_services:store(Options)),
         project_id = Task0#task.project_id,
         task_id = Task0#task.id,
         type = task_created,
         payload = #{status => created},
         at = erlang:system_time(second)
     }),
-    {ok, waiting_dependencies, #tstate{task = Task0, owner = Owner}};
+    {ok, waiting_dependencies, #tstate{task = Task0, owner = Owner, options = Options}};
 %% Every real (persisted) status is one of this module's own state-function
 %% names -- `created` is only ever a transient value inside the `new` clause
 %% above, overwritten before anything else can read it back from the store --
@@ -143,8 +142,8 @@ init({new, Task, Owner}) ->
 %% which is what lets the scheduler/review/repair/question/acceptance
 %% coordinators react correctly with no changes of their own: they already
 %% respond to a task's current status, not to how it got there.
-init({resume, Task, Owner}) ->
-    {ok, Task#task.status, #tstate{task = Task, owner = Owner}}.
+init({resume, Task, Owner, Options}) ->
+    {ok, Task#task.status, #tstate{task = Task, owner = Owner, options = Options}}.
 
 terminate(_Reason, _State, _Data) -> ok.
 
@@ -152,7 +151,7 @@ waiting_dependencies(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, waiting_dependencies)};
 waiting_dependencies({call, From}, {update_dependencies, Dependencies}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{dependencies = Dependencies},
-    ok = loom_store:put(tasks, Task1),
+    ok = loom_store:put(loom_services:store(Data#tstate.options), tasks, Task1),
     {keep_state, Data#tstate{task = Task1}, [{reply, From, ok}]};
 waiting_dependencies({call, From}, mark_ready, Data) ->
     {next_state, ready, Data, [{reply, From, ok}]};
@@ -171,7 +170,7 @@ ready({call, From}, {set_workspace, PreparedTask}, Data = #tstate{task = Task}) 
         branch = PreparedTask#task.branch,
         worktree = PreparedTask#task.worktree
     },
-    ok = loom_store:put(tasks, Task1),
+    ok = loom_store:put(loom_services:store(Data#tstate.options), tasks, Task1),
     {keep_state, Data#tstate{task = Task1}, [{reply, From, ok}]};
 ready({call, From}, cancel, Data) ->
     {next_state, cancelled, Data, [{reply, From, ok}]};
@@ -182,7 +181,7 @@ running(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, running)};
 running({call, From}, {complete_running, ExecResult}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{execution_history = Task#task.execution_history ++ [ExecResult]},
-    Next = case loom_context:pending(Task#task.id) of [] -> validating; _ -> waiting_for_context end,
+    Next = case loom_services:context_call(Data#tstate.options, pending, [Task#task.id]) of [] -> validating; _ -> waiting_for_context end,
     {next_state, Next, Data#tstate{task = Task1}, [{reply, From, ok}]};
 running({call, From}, {fail_running, Reason}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{execution_history = Task#task.execution_history ++ [{failed, Reason}]},
@@ -200,7 +199,7 @@ waiting_for_context(enter, _Old, Data) ->
 waiting_for_context({call, From}, cancel, Data) ->
     {next_state, cancelled, Data, [{reply, From, ok}]};
 waiting_for_context(Type, context_resolved, Data = #tstate{task = Task}) when Type =:= cast; Type =:= info ->
-    case loom_context:pending(Task#task.id) of
+    case loom_services:context_call(Data#tstate.options, pending, [Task#task.id]) of
         [] ->
             {Next, Data1} = retry_or_escalate(Data),
             {next_state, Next, Data1};
@@ -329,8 +328,8 @@ record_validation(Data = #tstate{task = Task}, Status, Details) ->
     Entry = #{status => Status, result => Details, at => erlang:system_time(second)},
     Task1 = Task#task{validation_history = Task#task.validation_history ++ [Entry]},
     EventType = case Status of succeeded -> validation_succeeded; failed -> validation_failed end,
-    ok = loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+    ok = loom_store:append_event(loom_services:store(Data#tstate.options), #event{
+        id = loom_store:next_event_id(loom_services:store(Data#tstate.options)),
         project_id = Task1#task.project_id,
         task_id = Task1#task.id,
         type = EventType,
@@ -347,8 +346,8 @@ record_review(Data = #tstate{task = Task}, Verdict, Details) ->
         reject -> review_rejected;
         revision_required -> revision_required
     end,
-    ok = loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+    ok = loom_store:append_event(loom_services:store(Data#tstate.options), #event{
+        id = loom_store:next_event_id(loom_services:store(Data#tstate.options)),
         project_id = Task1#task.project_id,
         task_id = Task1#task.id,
         type = EventType,
@@ -359,24 +358,24 @@ record_review(Data = #tstate{task = Task}, Verdict, Details) ->
 
 persist_and_log(Data = #tstate{task = Task}, State) ->
     Task1 = Task#task{status = State},
-    ok = loom_store:put(tasks, Task1),
+    ok = loom_store:put(loom_services:store(Data#tstate.options), tasks, Task1),
     Event = #event{
-        id = loom_store:next_event_id(),
+        id = loom_store:next_event_id(loom_services:store(Data#tstate.options)),
         project_id = Task1#task.project_id,
         task_id = Task1#task.id,
         type = event_type_for(State),
         payload = #{status => State},
         at = erlang:system_time(second)
     },
-    ok = loom_store:append_event(Event),
-    maybe_notify(Task1, State),
+    ok = loom_store:append_event(loom_services:store(Data#tstate.options), Event),
+    maybe_notify(Data#tstate.options, Task1, State),
     Data1 = Data#tstate{task = Task1},
     notify_owner(Data1, State),
     Data1.
 
-maybe_notify(Task, escalated_for_human_review) ->
-    loom_notification_service:publish(escalated_for_human_review, Task#task.project_id, Task#task.id);
-maybe_notify(_Task, _State) ->
+maybe_notify(Services, Task, escalated_for_human_review) ->
+    loom_services:publish(Services, escalated_for_human_review, Task#task.project_id, Task#task.id);
+maybe_notify(_Services, _Task, _State) ->
     ok.
 
 notify_owner(#tstate{owner = undefined}, _State) ->

@@ -59,7 +59,7 @@ children(Project, Tasks, Options) ->
     },
     CoordinatorSpec = #{
         id => loom_project_coordinator,
-        start => {loom_project_coordinator, start_link, [self(), Project, Tasks, #{
+        start => {loom_project_coordinator, start_link, [self(), Project, Tasks, Options#{
             acceptance_planner => maps:get(acceptance_planner, Options, false),
             repair_planner => maps:get(repair_planner, Options, false),
             auto_complete => not maps:get(merge_enabled, Options, false),

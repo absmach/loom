@@ -27,6 +27,7 @@
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
+    options = #{},
     project :: #project{},
     task_sup,
     repair_config = false,
@@ -72,23 +73,23 @@ mark_task_integrated(Pid, TaskId) ->
 
 init({ProjectSupPid, Project0, Tasks, Options}) ->
     Config = maps:get(acceptance_planner, Options, false),
-    {Project, BootstrapTasks, Event} = initialize_project(Project0, Tasks, Config),
-    ok = loom_store:put(projects, Project),
+    {Project, BootstrapTasks, Event} = initialize_project(Options, Project0, Tasks, Config),
+    ok = loom_store:put(loom_services:store(Options), projects, Project),
     case Event of
         none -> ok;
-        project_created -> log_event(Project#project.id, undefined, project_created, #{});
+        project_created -> log_event(Options, Project#project.id, undefined, project_created, #{});
         project_restart_reconciled ->
             %% Individual escalations already self-notify (loom_task's own
             %% maybe_notify/2 fires for a task resumed straight into
             %% escalated_for_human_review, same as a fresh one). This is
             %% audit trail only: the project itself just resumes, it isn't
             %% stopping, so it doesn't need a separate notification.
-            log_event(Project#project.id, undefined, Event, #{});
+            log_event(Options, Project#project.id, undefined, Event, #{});
         _ ->
             %% project_restart_interrupted: reconciliation itself failed
             %% (see reconcile_project/1's catch), the one remaining halt path.
-            log_event(Project#project.id, undefined, Event, maps:without([history], Project#project.acceptance)),
-            ok = loom_notification_service:publish(Event, Project#project.id, undefined)
+            log_event(Options, Project#project.id, undefined, Event, maps:without([history], Project#project.acceptance)),
+            ok = loom_services:publish(Options, Event, Project#project.id, undefined)
     end,
     %% Deferred: looking up the sibling TaskSupervisor via
     %% supervisor:which_children/1 must NOT happen synchronously in init/1.
@@ -105,6 +106,7 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
     %% added in earlier rounds.
     RepairHistories = [Task#task.repair_history || TaskSpec <- BootstrapTasks, Task <- [unwrap_task(TaskSpec)]],
     State = #state{
+        options = Options,
         project = Project,
         acceptance_config = maps:get(acceptance_planner, Options, false),
         repair_config = maps:get(repair_planner, Options, false),
@@ -121,12 +123,12 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
         %% #{} on every restart would permanently strand a dependent of an
         %% already-merged task in waiting_dependencies -- nothing else will
         %% ever call mark_task_integrated/2 for a task that isn't merged again.
-        integrated = reconcile_integrated(Project#project.id)
+        integrated = reconcile_integrated(Options, Project#project.id)
     },
     {ok, State}.
 
-reconcile_integrated(ProjectId) ->
-    Completed = loom_store:list_by(merges,
+reconcile_integrated(Services, ProjectId) ->
+    Completed = loom_store:list_by(loom_services:store(Services), merges,
         fun(M) -> M#merge.project_id =:= ProjectId andalso M#merge.status =:= completed end),
     maps:from_list([{M#merge.task_id, true} || M <- Completed]).
 
@@ -138,11 +140,11 @@ reconcile_integrated(ProjectId) ->
 count_added_tasks(HistoryEntries) ->
     lists:sum([length(maps:get(added_tasks, Entry, [])) || Entry <- HistoryEntries]).
 
-initialize_project(Project, Tasks, Config) ->
+initialize_project(Services, Project, Tasks, Config) ->
     %% A one_for_all restart receives the original child specification. Replaying
     %% it would erase execution, validation, review, and (when enabled) assessment
     %% history. Every project has a store record to detect a restart against.
-    case loom_store:get(projects, Project#project.id) of
+    case loom_store:get(loom_services:store(Services), projects, Project#project.id) of
         {ok, Stored = #project{status = Status}} when Status =:= completed; Status =:= failed ->
             {Stored, [], none};
         {ok, Stored} ->
@@ -155,7 +157,7 @@ initialize_project(Project, Tasks, Config) ->
             %% is its normal, non-restart-specific "is there a round to run"
             %% check — so leaving the stored status/round alone here is
             %% sufficient; no acceptance-specific code is needed.
-            reconcile_project(Stored);
+            reconcile_project(Services, Stored);
         {error, not_found} ->
             {new_project(Project, Config), Tasks, project_created}
     end.
@@ -167,11 +169,11 @@ initialize_project(Project, Tasks, Config) ->
 %% {resume, Task} path, which enters the task directly at its (possibly
 %% adjusted) status rather than forcing it back through created ->
 %% waiting_dependencies like a fresh submission.
-reconcile_project(Stored) ->
+reconcile_project(Services, Stored) ->
     try
         ProjectId = Stored#project.id,
-        StoredTasks = loom_store:list_by(tasks, fun(T) -> T#task.project_id =:= ProjectId end),
-        ResumeSpecs = [reconcile_task(ProjectId, Task) || Task <- StoredTasks],
+        StoredTasks = loom_store:list_by(loom_services:store(Services), tasks, fun(T) -> T#task.project_id =:= ProjectId end),
+        ResumeSpecs = [reconcile_task(Services, ProjectId, Task) || Task <- StoredTasks],
         %% Stored's own status is left exactly as found -- `active`,
         %% `evaluating`, or `escalated_for_human_review` -- rather than
         %% forced: loom_acceptance_coordinator's start_next/1 only
@@ -190,17 +192,17 @@ reconcile_project(Stored) ->
         _:_ -> interrupted(Stored, project_restart_requires_reconciliation, project_restart_interrupted)
     end.
 
-reconcile_task(ProjectId, Task) ->
+reconcile_task(Services, ProjectId, Task) ->
     case loom_task_reconciliation:reconcile(Task) of
         {resume, ResumedTask} -> {resume, ResumedTask};
         {escalate, EscalatedTask, Reason} ->
-            log_task_restart_escalation(ProjectId, EscalatedTask#task.id, Reason),
+            log_task_restart_escalation(Services, ProjectId, EscalatedTask#task.id, Reason),
             {resume, EscalatedTask}
     end.
 
-log_task_restart_escalation(ProjectId, TaskId, Reason) ->
-    _ = loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+log_task_restart_escalation(Services, ProjectId, TaskId, Reason) ->
+    _ = loom_store:append_event(loom_services:store(Services), #event{
+        id = loom_store:next_event_id(loom_services:store(Services)),
         project_id = ProjectId,
         task_id = TaskId,
         type = task_restart_escalated,
@@ -292,7 +294,7 @@ handle_info({bootstrap, ProjectSupPid, Tasks}, State) ->
             Task = unwrap_task(TaskSpec),
             Policy = (Task#task.retry_policy)#{automatic_repair => State#state.repair_config =/= false},
             StartArg = rewrap_task(TaskSpec, Task#task{retry_policy = Policy}),
-            {ok, Pid} = loom_task_sup:start_task(TaskSupPid, StartArg, self()),
+            {ok, Pid} = loom_task_sup:start_task(TaskSupPid, StartArg, self(), State#state.options),
             maps:put(Task#task.id, Pid, Acc)
         end,
         #{},
@@ -378,23 +380,23 @@ mark_project_completed(State = #state{project = #project{status = completed}}) -
     State;
 mark_project_completed(State = #state{project = Project}) ->
     Project1 = Project#project{status = completed},
-    ok = loom_store:put(projects, Project1),
-    log_event(Project1#project.id, undefined, project_completed, #{}),
-    ok = loom_notification_service:publish(project_completed, Project1#project.id, undefined),
+    ok = loom_store:put(loom_services:store(State#state.options), projects, Project1),
+    log_event(State#state.options, Project1#project.id, undefined, project_completed, #{}),
+    ok = loom_services:publish(State#state.options, project_completed, Project1#project.id, undefined),
     lists:foreach(fun(Sub) -> Sub ! {project_status, completed, maps:get(round, Project1#project.acceptance, 0)} end,
                   State#state.subscribers),
     State#state{project = Project1}.
 
-log_event(ProjectId, TaskId, Type, Payload) ->
+log_event(Services, ProjectId, TaskId, Type, Payload) ->
     Event = #event{
-        id = loom_store:next_event_id(),
+        id = loom_store:next_event_id(loom_services:store(Services)),
         project_id = ProjectId,
         task_id = TaskId,
         type = Type,
         payload = Payload,
         at = erlang:system_time(second)
     },
-    ok = loom_store:append_event(Event).
+    ok = loom_store:append_event(loom_services:store(Services), Event).
 
 %% All graph edits serialize here. Tasks never call this process synchronously.
 %% Readiness is emitted only after all records, processes and dependency maps exist.
@@ -428,14 +430,14 @@ install_plan(Pid, Version, Plan, Added, Changed, State) ->
                 ok = loom_task:update_dependencies(maps:get(T#task.id, State#state.task_pids), T#task.dependencies)
             end, Changed),
             Pids = lists:foldl(fun(T, Acc) ->
-                {ok, NewPid} = loom_task_sup:start_task(State#state.task_sup, T, self()),
+                {ok, NewPid} = loom_task_sup:start_task(State#state.task_sup, T, self(), State#state.options),
                 maps:put(T#task.id, NewPid, Acc)
             end, State#state.task_pids, Added),
             Deps = lists:foldl(fun(T, Acc) -> maps:put(T#task.id, T#task.dependencies, Acc) end,
                               State#state.task_deps, Added ++ Changed),
             Next = State#state{task_pids = Pids, task_deps = Deps,
                                added_tasks = State#state.added_tasks + length(Added)},
-            log_event((State#state.project)#project.id, Source#task.id, repair_plan_applied, Entry),
+            log_event(State#state.options, (State#state.project)#project.id, Source#task.id, repair_plan_applied, Entry),
             lists:foreach(fun(Sub) -> Sub ! {task_graph_changed, Deps} end, State#state.subscribers),
             {ok, Next};
         Error -> {Error, State}
@@ -457,8 +459,8 @@ begin_acceptance(State = #state{project = Project, acceptance_config = Config}) 
 
 save_acceptance(Status, Acceptance, Event, State = #state{project = Project}) ->
     P = Project#project{status = Status, acceptance = Acceptance},
-    ok = loom_store:put(projects, P),
-    log_event(P#project.id, undefined, Event, maps:without([history], Acceptance)),
+    ok = loom_store:put(loom_services:store(State#state.options), projects, P),
+    log_event(State#state.options, P#project.id, undefined, Event, maps:without([history], Acceptance)),
     lists:foreach(fun(Sub) -> Sub ! {project_status, Status, maps:get(round, Acceptance)} end, State#state.subscribers),
     State#state{project = P}.
 
@@ -469,7 +471,7 @@ acceptance_escalated(Reason, Details, State = #state{project = Project}) ->
     Next = save_acceptance(escalated_for_human_review,
         A#{status => escalated, reason => maps:get(reason, Entry), history => maps:get(history, A) ++ [Entry]},
         objective_acceptance_escalated, State),
-    ok = loom_notification_service:publish(objective_acceptance_escalated, Project#project.id, undefined),
+    ok = loom_services:publish(State#state.options, objective_acceptance_escalated, Project#project.id, undefined),
     Next.
 
 finish_acceptance(Round, Result, State = #state{project = Project}) ->
@@ -514,7 +516,7 @@ apply_acceptance(Decision, Snapshot, State = #state{project = Project, acceptanc
                     case loom_acceptance:followups(Project, Existing, Planned, Revision) of
                         {ok, Added} ->
                             Pids = lists:foldl(fun(T, Acc) ->
-                                {ok, Pid} = loom_task_sup:start_task(State#state.task_sup, T, self()),
+                                {ok, Pid} = loom_task_sup:start_task(State#state.task_sup, T, self(), State#state.options),
                                 maps:put(T#task.id, Pid, Acc)
                             end, State#state.task_pids, Added),
                             Deps = lists:foldl(fun(T, Acc) -> maps:put(T#task.id, T#task.dependencies, Acc) end,
@@ -538,7 +540,7 @@ resolve_acceptance_action(Round, Action, Actor, State = #state{project = Project
         {true, escalated_for_human_review, retry} ->
             case Round < maps:get(max_rounds, Config, 3) of
                 true ->
-                    log_event(Project#project.id, undefined, objective_acceptance_resolved, #{actor => Actor, action => retry, round => Round}),
+                    log_event(State#state.options, Project#project.id, undefined, objective_acceptance_resolved, #{actor => Actor, action => retry, round => Round}),
                     {ok, begin_acceptance(State)};
                 false -> {{error, acceptance_round_limit}, State}
             end;
@@ -546,7 +548,7 @@ resolve_acceptance_action(Round, Action, Actor, State = #state{project = Project
             Entry = #{status => abandoned, round => Round, actor => Actor, at => erlang:system_time(second)},
             Next = save_acceptance(failed, A#{status => abandoned, history => maps:get(history, A) ++ [Entry]},
                                    objective_acceptance_abandoned, State),
-            ok = loom_notification_service:publish(objective_acceptance_abandoned, Project#project.id, undefined),
+            ok = loom_services:publish(State#state.options, objective_acceptance_abandoned, Project#project.id, undefined),
             {ok, Next};
         _ -> {{error, stale_acceptance_round}, State}
     end.

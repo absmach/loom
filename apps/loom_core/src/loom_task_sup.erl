@@ -6,14 +6,17 @@
 
 -behaviour(supervisor).
 
--export([start_link/0, start_task/3]).
+-export([start_link/0, start_task/3, start_task/4]).
 -export([init/1]).
 
 start_link() ->
     supervisor:start_link(?MODULE, []).
 
 start_task(SupPid, Task, Owner) ->
-    supervisor:start_child(SupPid, [Task, Owner]).
+    start_task(SupPid, Task, Owner, #{}).
+
+start_task(SupPid, Task, Owner, Options) ->
+    supervisor:start_child(SupPid, [Task, Owner, Options]).
 
 init([]) ->
     SupFlags = #{strategy => simple_one_for_one, intensity => 10, period => 10},

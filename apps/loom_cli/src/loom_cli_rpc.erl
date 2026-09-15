@@ -4,7 +4,7 @@
 -define(DEFAULT_TIMEOUT, 30000).
 
 -export([submit/1, status/1, approve/2, projects/0, overview/0, task/1, cancel/3, resolve/3,
-         mcp_call/3, context_requests/1, answer/3,
+         mcp_call/3, mcp_call/4, context_requests/1, answer/3,
          intakes/0, intake/1, answer_intake/4, cancel_intake/2,
          acceptance/1, resolve_acceptance/4]).
 
@@ -18,6 +18,12 @@ answer_intake(Id, Round, Answer, Actor) -> call(answer_intake, [Id, Round, Answe
 cancel_intake(Id, Actor) -> call(cancel_intake, [Id, Actor], infinity).
 
 mcp_call(Token, Name, Args) -> call(mcp_call, [Token, Name, Args], 10000).
+mcp_call(ContextPid, Token, Name, Args) ->
+    case ensure_distribution() of
+        ok -> normalize_rpc(rpc:call(target_node(), loom_context, call_routed,
+            [ContextPid, Token, Name, Args], 10000));
+        {error, Reason} -> {error, {distribution_failed, Reason}}
+    end.
 context_requests(ProjectId) -> call(context_requests, [ProjectId], ?DEFAULT_TIMEOUT).
 answer(Id, Answer, Actor) -> call(answer, [Id, Answer, Actor], ?DEFAULT_TIMEOUT).
 

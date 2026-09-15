@@ -45,7 +45,7 @@ The API combines stored records with live coordinator status into presentation-n
 
 | Application | Responsibility | Direct Loom dependencies |
 | --- | --- | --- |
-| `loom_store` | Store facade, backend behaviour, ETS implementation, records | none |
+| `loom_store` | Store facade, Mnesia durability, ephemeral ETS, records | none |
 | `loom_core` | Tasks, projects, scheduling, capacity, Git, validation, review, merge, notifications, scoped context | `loom_store` |
 | `loom_runtime` | Runtime facade and local OS-process backend | none |
 | `loom_adapters` | Planner, worker, review, notification and opt-in MCP launch integration | `loom_runtime`, `loom_store`, `loom_core` |
@@ -57,6 +57,13 @@ Some runtime calls cross these compile-time boundaries through behaviours or con
 intentional: core orchestration depends on contracts, while concrete adapters are selected in options.
 
 ## Supervision
+
+The tree below is the standalone composition. Embedded hosts can now supervise
+`loom_instance` children, each with context, capacity, notification, dynamic
+project supervision and scoped recovery. Each instance uses `one_for_all` and
+owns its service lookup table; one instance's restart does not stop another.
+The project subtree below is reused and still contains coding services until
+profile extraction. See [instance lifecycle](design/embedded-contracts-v1.md#implemented-instance-lifecycle).
 
 ```text
 loom_sup (one_for_one)
@@ -169,11 +176,12 @@ name and cookie are configurable through `LOOM_NODE` and `LOOM_COOKIE`.
 ## Storage and state
 
 The standalone store remains described below. The embedded foundation additionally
-supports explicit `loom_store:open(InstanceId)` Mnesia handles and capacity-manager
-process references. Fixed scoped tables isolate record keys, namespace indexes
-and counters; opening a handle preserves standalone tables and host configuration.
-These are individual store operations, with full workflow instance isolation and
-atomic transitions still pending. See [native v1 contracts](design/embedded-contracts-v1.md)
+supports explicit Mnesia or ephemeral ETS handles across context, capacity,
+notifications and workflow services. Fixed Mnesia tables isolate record keys,
+namespace indexes and counters. Instance supervisors own ephemeral ETS tables.
+Opening a handle preserves standalone tables and host configuration. Library
+application startup leaves storage initialization to the selected composition
+root. These are individual store operations; atomic transitions remain pending. See [native v1 contracts](design/embedded-contracts-v1.md)
 for the implemented boundary and its limits.
 
 `loom_store` is a facade over a configured `loom_store_backend`. The default `loom_store_ets` backend
@@ -196,12 +204,12 @@ identifies as still needing one — any non-terminal project, plus a `failed` pr
 several more restarts, not only the one immediately following the interruption). A project that is
 genuinely `completed` or `failed` for an ordinary reason gets no supervisor; status and history reads
 already work directly against the store without one, and reconstructing the whole history would grow
-unboundedly for no benefit. Each reconstruction runs through the exact same `initialize_project/3` restart
+unboundedly for no benefit. Each reconstruction runs through the exact same `initialize_project/4` restart
 guard (see [Supervision](#supervision)) a same-node one_for_all restart already goes through — resuming
 safe tasks, escalating uncertain ones, falling back to the older halt-and-preserve outcome only if
 reconciliation itself fails — so a full node restart and a live one_for_all restart converge on identical
 behavior. A per-project reconciliation failure at the *supervisor-startup* level (as opposed to a single
-task's own reconciliation, handled inside `initialize_project/3`) is recorded as a
+task's own reconciliation, handled inside `initialize_project/4`) is recorded as a
 `project_reconciliation_failed` event rather than aborting the others or crashing boot.
 
 This still isn't full restart safety: task-level reconciliation only looks at git worktree evidence, not

@@ -9,9 +9,16 @@ configure(Adapter, Args, Options, Command, Token, Tools, Suffix) ->
     Env0 = maps:get(env, Runtime, #{}),
     Env = maps:from_list([{to_list(K), to_list(V)} || {K,V} <- case is_map(Env0) of
         true -> maps:to_list(Env0); false -> Env0 end]),
-    Scoped = Env#{"LOOM_MCP_TOKEN" => binary_to_list(Token), "LOOM_NODE" => atom_to_list(node()),
+    Scoped0 = Env#{"LOOM_MCP_TOKEN" => binary_to_list(Token), "LOOM_NODE" => atom_to_list(node()),
                   "LOOM_COOKIE" => atom_to_list(erlang:get_cookie()),
                   "ERL_FLAGS" => maps:get("ERL_FLAGS", Env, os:getenv("ERL_FLAGS", "+S 2:2"))},
+    %% Route to the exact context process which issued this capability. A
+    %% restart invalidates the route and token together; never fall back to the
+    %% standalone service when a scoped route is stale.
+    Scoped = case maps:find(context_server, Options) of
+        {ok, ContextServer} -> Scoped0#{"LOOM_MCP_CONTEXT_PID" => pid_to_list(loom_services:resolve(ContextServer))};
+        error -> Scoped0#{"LOOM_MCP_CONTEXT_PID" => "default"}
+    end,
     Prompt = lists:last(Args) ++ "\n" ++ Suffix,
     WithPrompt = lists:droplast(Args) ++ [Prompt],
     case Adapter of

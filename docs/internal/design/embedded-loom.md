@@ -2,7 +2,7 @@
 
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
 implementation started with [native v1 contracts](embedded-contracts-v1.md) and
-scoped store/capacity foundations. The full embedded facades below remain pending.
+supervised instance isolation. The full embedded facades below remain pending.
 **Date:** 2026-09-16
 **Inputs:** [User-supplied Lydian and Synth integration briefs](integration-briefs/README.md),
 checked against Loom and selected host source files.
@@ -53,7 +53,7 @@ embedded execution is the agreed initial scope.
 | `apps/loom_store/src/loom_store_backend.erl` | Independent record and event operations | Conditional atomic transition, ordered events, intents and idempotency |
 | `apps/loom_store/src/loom_store_mnesia.erl` | Opt-in disk-backed tables, individual dirty writes | Strong transaction contract, isolation and documented acknowledgement semantics |
 | `apps/loom_adapters/src/loom_worker_adapter.erl` | Synchronous `run/2` | Additional asynchronous execution protocol |
-| `apps/loom/src/loom_project_sup_sup.erl` | Reconstructs projects from stored state | Instance-scoped reconstruction with pinned versions and effect reconciliation |
+| `apps/loom_core/src/loom_project_sup_sup.erl` | Scoped reconstruction through explicit supervisor/store references | Pinned versions and effect reconciliation |
 | Root `rebar.config` | Standalone release and native runtime build hook | Library packaging that does not build or start the coding runtime |
 
 The existing umbrella is useful organization, but its application boundaries are

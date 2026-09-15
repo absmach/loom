@@ -31,7 +31,7 @@ handle_info({task_status, TaskId, Status}, State = #{busy := Busy}) ->
     Next = case Busy of
         #{task_id := TaskId} when Status =/= waiting_for_context ->
             %% Subscription messages can lag behind the task's persisted state.
-            case waiting(TaskId) of true -> State; false -> finish({error, task_changed}, State) end;
+            case waiting(maps:get(options, State), TaskId) of true -> State; false -> finish({error, task_changed}, State) end;
         _ -> State
     end,
     self() ! next,
@@ -61,27 +61,27 @@ valid_config(_) -> false.
 start_next(State = #{project := Project}) ->
     %% Stored waiting tasks may outlive their processes after a project restart.
     %% A project stopped for reconciliation must not launch new clarification.
-    case loom_store:get(projects, Project#project.id) of
+    case loom_store:get(loom_services:store(maps:get(options, State)), projects, Project#project.id) of
         {ok, #project{status = active}} -> start_active(State);
         _ -> State
     end.
 
 start_active(State = #{project := Project, config := Config}) ->
-    Requests = case whereis(loom_context) of undefined -> []; _ -> loom_context:requests(Project#project.id) end,
+    Requests = case loom_services:available(loom_services:context(maps:get(options, State))) of false -> []; true -> loom_services:context_call(maps:get(options, State), requests, [Project#project.id]) end,
     Candidates = [I || I = #{recipient := planner, status := pending, planner_status := unattempted}
-                      <- Requests, waiting(maps:get(task_id, I))],
+                      <- Requests, waiting(maps:get(options, State), maps:get(task_id, I))],
     case Candidates of
         [] -> State;
         [#{id := Id, task_id := TaskId}|_] ->
             Limits = case Config of false -> #{}; _ -> Config end,
             Timeout = maps:get(timeout_ms, Limits, 60000),
-            case loom_context:claim_question(Id, Project#project.id, maps:get(max_questions, Limits, 10), Timeout) of
+            case loom_services:context_call(maps:get(options, State), claim_question, [Id, Project#project.id, maps:get(max_questions, Limits, 10), Timeout]) of
                 {ok, Question = #{event_id := Version}} ->
                     case Config of
                         false ->
-                            loom_context:finish_question(Id, Version, {ok, #{
+                            loom_services:context_call(maps:get(options, State), finish_question, [Id, Version, {ok, #{
                                 <<"decision">> => <<"operator">>, <<"answer">> => <<>>,
-                                <<"reason">> => <<"Planner clarification is disabled; operator answer required">>}}),
+                                <<"reason">> => <<"Planner clarification is disabled; operator answer required">>}}]),
                             self() ! next, State;
                         _ ->
                             Parent = self(),
@@ -99,8 +99,8 @@ start_active(State = #{project := Project, config := Config}) ->
             end
     end.
 
-waiting(TaskId) ->
-    case loom_store:get(tasks, TaskId) of
+waiting(Services, TaskId) ->
+    case loom_store:get(loom_services:store(Services), tasks, TaskId) of
         {ok, #task{status = waiting_for_context}} -> true;
         _ -> false
     end.
@@ -108,7 +108,7 @@ waiting(TaskId) ->
 finish(Result, State = #{busy := Job, coordinator := Coordinator}) ->
     stop_job(Job),
     #{id := Id, version := Version, task_id := TaskId} = Job,
-    case loom_context:finish_question(Id, Version, Result) of
+    case loom_services:context_call(maps:get(options, State), finish_question, [Id, Version, Result]) of
         {ok, _} ->
             TaskPid = loom_project_coordinator:get_task_pid(Coordinator, TaskId),
             loom_task:context_resolved(TaskPid);
@@ -124,7 +124,7 @@ stop_job(#{pid := Pid, monitor := Ref, timer := Timer}) ->
 
 clarify(Project, TaskId, Question, Config, Options) ->
     try
-        {ok, Task} = loom_store:get(tasks, TaskId),
+        {ok, Task} = loom_store:get(loom_services:store(Options), tasks, TaskId),
         %% Pin all reads to the waiting task's baseline, even if the target branch advances.
         {ok, Snapshot} = loom_repository_context:open(Options#{base_ref => Task#task.base_commit}),
         Package = #{objective => loom_objective:to_map(Project#project.objective_document),
@@ -133,7 +133,7 @@ clarify(Project, TaskId, Question, Config, Options) ->
                     question => maps:get(data, Question),
                     repository_context => loom_repository_context:overview(Snapshot)},
         Adapter = maps:get(adapter, Config, loom_planner_adapter_claude),
-        AdapterOptions = maps:get(adapter_options, Config, #{}),
+        AdapterOptions = maps:merge(maps:get(adapter_options, Config, #{}), maps:with([context_server], Options)),
         Timeout = maps:get(timeout_ms, Config, 60000),
         Runtime = maps:get(runtime_options, AdapterOptions, #{}),
         Bounded = AdapterOptions#{repository_snapshot => Snapshot,

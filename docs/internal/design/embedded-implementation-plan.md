@@ -1,6 +1,6 @@
 # Embedded Loom implementation backlog
 
-**Status:** Slice 01 contract foundation implemented; slice 02 in progress; 03–13 pending
+**Status:** Slices 01–02 foundations implemented; 03–13 pending
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
 **Architecture:** [Loom product architecture](loom-product.md)
@@ -105,14 +105,18 @@ not require implementing all future methods or a plugin loader.
 
 ## 02 — Introduce explicit instances
 
-**In progress:** Explicit Mnesia handles with instance-scoped records/indexes and
-counters; explicit capacity-manager process references and scoped cost recovery.
-Two-service tests cover colliding IDs, budgets, leases, storage reopen and orderly
-Mnesia restart. Legacy standalone calls retain their existing behavior.
+**Delivered:** Host-owned instance supervision; fixed startup options; scoped
+context, notifications, capacity and dynamic project supervision; explicit store
+handles throughout task/coordinator paths; supervisor-owned ephemeral ETS; and
+Mnesia recovery per instance. Library application startup no longer initializes
+standalone storage. The standalone composition root retains its named services
+and compatibility entry points during facade extraction.
 
-**Still required:** Instance supervisor and immutable configuration; context,
-notifications, workflow/coordinator dependency threading; instance-owned ETS;
-composition-root startup changes. This slice is not complete.
+Tests execute colliding project/task IDs in two instances, reject cross-instance
+capabilities, isolate cancellation/results/notifications/costs, restart one service
+tree while the other runs, restore Mnesia state, and preserve host-owned tables.
+The existing coding lifecycle is reused. The record-based project start helper is
+internal migration scaffolding, not the SDK or a public structured workflow API.
 
 **Work**
 
@@ -346,10 +350,10 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Finish **02**: thread explicit instance dependencies through context,
-notifications, coordinators and workflow supervision; move standalone startup to
-its composition root. The store/capacity foundation and the **01** contract
-validators are implemented. Preserve the legacy default coding behavior.
+Start **03**: introduce structured submission and scoped reads through the public
+facades, make coding services optional, and execute the shared graph fixture with
+host gates. The existing instance/task/coordinator paths now carry explicit
+dependencies. Preserve standalone coding behavior through the extraction.
 
 The first demonstration to the user is **03–05 together**: an Elixir host starts
 a workflow, the dashboard shows draft → review → waiting for approval, and another

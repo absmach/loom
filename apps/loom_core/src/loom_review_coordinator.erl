@@ -87,7 +87,7 @@ finish_review(ReviewerPid, Result, State = #state{reviews = Reviews}) ->
         {#{task_pid := TaskPid, monitor := Monitor}, Reviews1} ->
             _ = erlang:demonitor(Monitor, [flush]),
             ReviewResult = normalize_result(Result),
-            apply_review(TaskPid, ReviewResult, State#state.project),
+            apply_review(State#state.options, TaskPid, ReviewResult, State#state.project),
             State#state{reviews = Reviews1}
     end.
 
@@ -105,7 +105,7 @@ reviewer_down(Monitor, ReviewerPid, Reason, State = #state{reviews = Reviews}) -
                 findings => [],
                 reviewer_error => Reason
             },
-            apply_review(TaskPid, Review, State#state.project),
+            apply_review(State#state.options, TaskPid, Review, State#state.project),
             State#state{reviews = Reviews1};
         _ -> State
     end.
@@ -138,11 +138,11 @@ failure_review(Reason) ->
         reviewer_error => Reason
     }.
 
-apply_review(TaskPid, Review, Project) ->
+apply_review(Services, TaskPid, Review, Project) ->
     Task = loom_task:get_task(TaskPid),
     Verdict = maps:get(verdict, Review),
     ReviewRecord = #review{
-        id = loom_store:next_id("review"),
+        id = loom_store:next_id(loom_services:store(Services), "review"),
         project_id = Task#task.project_id,
         task_id = Task#task.id,
         verdict = Verdict,
@@ -152,7 +152,7 @@ apply_review(TaskPid, Review, Project) ->
         runtime = maps:get(runtime, Review, #{}),
         at = erlang:system_time(second)
     },
-    ok = loom_store:put(reviews, ReviewRecord),
+    ok = loom_store:put(loom_services:store(Services), reviews, ReviewRecord),
     ok = loom_task:review_result(TaskPid, Verdict, Review).
 
 review_package(Task) ->
