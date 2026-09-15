@@ -92,6 +92,70 @@ capacity reconciliation, and moot for a full node restart, which kills
 everything). Reconciling an in-flight objective-acceptance round remains
 open.
 
+## Full local Ollama workflow attempt — September 16, 2026
+
+Attempts to close the "full local workflow not demonstrated" caveat on the
+"Optional Ollama structured planner and reviewer" delivery row. **The attempt
+did not pass**, and the failure is fully characterized: it is a local-model
+limitation, not a Loom defect, matching this project's own accepted
+"has not passed complete coding acceptance" outcome type for the easier,
+cloud-planned Phi-4 diagnostic.
+
+New [`run_local_acceptance.py`](../testing.md#provider-and-phi-diagnostics) wires
+`loom_planner_adapter_ollama` and `loom_review_adapter_ollama` — not just the
+coding worker — to a private Ollama server, alongside the existing
+`phi4-mini-loom` OpenCode worker profile from `run_phi4_acceptance.py`, using
+the smallest proven-reliable objective (the existing toy counter/CHANGELOG
+fixture) to keep risk concentrated on "can a local model plan/review this at
+all," not on a harder coding task. `qwen3.5:4b` (9.7B, Q4_K_M, already
+installed) was chosen for planning/review as the most capable local model
+available, over the smaller coding-tuned `qwen2.5-coder:1.5b`.
+
+**The run failed at the very first step**: initial planning. Loom's own
+error, `{planner_adapter_failed, missing_structured_output}`, meant
+`loom_ollama:generate/3`'s request to `/api/chat` returned content that
+decoded as JSON but matched none of `loom_planner_adapter_claude:decode_output/1`'s
+recognized shapes (no `tasks`, `structured_output`, `result`, or `decision`
+key) — the same decoder Ollama's adapter reuses from the Claude adapter.
+
+Diagnosed directly, not guessed: reproduced the exact request
+`loom_ollama:generate/3` sends (dumped the real planning schema and prompt,
+replayed via `curl` against a private server with the same
+`OLLAMA_FLASH_ATTENTION`/`OLLAMA_KV_CACHE_TYPE=q8_0` settings the script
+uses) to inspect the raw response directly:
+
+- **`qwen3.5:4b`, `think: false`** (the production code's hardcoded setting
+  in `loom_ollama.erl`): the model **ignored the supplied JSON schema
+  entirely**, returning a markdown-fenced ` ```json ` block with a
+  self-invented shape (`task`/`steps`/`expected_output`) that shares no
+  keys with the schema it was constrained to. This is the exact, reproducible
+  cause of the production failure.
+- **`qwen3.5:4b`, `think: true`** (tested as a follow-up hypothesis, not
+  something `loom_ollama.erl` currently supports configuring): worse, not
+  better — the model entered a visibly pathological reasoning loop
+  ("Wait, I need to make sure I don't violate the 'no schema provided'
+  constraint... Okay, let's draft the response." repeated dozens of times,
+  apparently unable to recognize that the schema *was* supplied via the
+  `format` field rather than inline prompt text) and exhausted the entire
+  4096-token budget (`done_reason: "length"`) without ever emitting content —
+  727 real seconds of CPU-bound generation for zero usable output.
+- **`qwen2.5-coder:1.5b`**: inconclusive, not a clean second data point —
+  the private Ollama runner crashed ("model runner has unexpectedly stopped")
+  when this request was fired immediately after the 727-second `qwen3.5`
+  call above, under real memory pressure on a host with only ~6.6 GiB free
+  at the time from unrelated concurrent load. Not retested in isolation;
+  this is not evidence the smaller model would also fail the schema check.
+
+No production code was changed in response to this finding — that would be
+new development work (e.g. making `think` configurable, or falling back to
+prompt-embedded-schema extraction when `format` isn't honored), a separate
+decision from verifying the caveat, and the `think: true` result above
+suggests it would not be a simple fix regardless. `scripts/run_local_acceptance.py`
+is retained as real, correctly-structured diagnostic infrastructure for a
+future attempt (e.g. against a different model or a `loom_ollama.erl`
+improvement), the same way `run_phi4_acceptance.py` remains despite its own
+incomplete result.
+
 ## Live worker-to-planner clarification — September 15, 2026
 
 Closes the "live clarification unverified" caveat on the "Blocking worker

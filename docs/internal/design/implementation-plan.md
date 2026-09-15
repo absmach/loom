@@ -28,7 +28,7 @@ flake, both previously open investigations, are root-caused and fixed. See
 | --- | --- |
 | Markdown intake, initial planning, structural graph validation | Implemented |
 | Local execution, five coding adapters, configurable worker models | Implemented |
-| Optional Ollama structured planner and reviewer | Implemented; full local workflow not demonstrated |
+| Optional Ollama structured planner and reviewer | Implemented; full local workflow attempted and did not pass — the installed local planner model does not reliably honor Ollama's JSON-schema-constrained output for Loom's planning schema (see validation history) |
 | Dependencies, shared capacity, branches and worktrees | Implemented |
 | Validation, review, retries, escalation, supervised/trusted merging | Implemented |
 | CLI/TUI inspection and operator actions | Implemented |

@@ -339,6 +339,27 @@ and review. Its private profile uses a 4 GiB/no-swap/two-core ceiling, 2048 cont
 tokens, and 128 output tokens. That ceiling describes this test profile, not the
 host's installed RAM. It has not passed complete coding acceptance.
 
+[`run_local_acceptance.py`](../../scripts/run_local_acceptance.py) attempts a
+*fully* local workflow — `loom_planner_adapter_ollama` and
+`loom_review_adapter_ollama` against a private Ollama server, not just the
+coding worker — using the same toy fixture as `run_live_acceptance.py`:
+
+```sh
+rebar3 escriptize && rebar3 release
+python3 scripts/run_local_acceptance.py --approve-fixture --timeout 900
+```
+
+It stages a second private model profile (`qwen3.5:4b`, already installed)
+for planning and review alongside the existing `phi4-mini-loom` OpenCode
+worker profile, reusing `run_phi4_acceptance.py`'s model-store-copy
+approach without its systemd resource ceiling (this attempts a
+functionality check, not a thermal/stability diagnostic). No global Ollama
+configuration is changed and no weights are downloaded. **It has not passed
+complete coding acceptance**: the installed local planner model does not
+reliably produce output conforming to `loom_ollama:generate/3`'s
+JSON-schema `format` constraint for Loom's planning schema. See
+[validation history](validation.md) for the exact diagnosis.
+
 ## Checks for a change
 
 Run focused EUnit coverage and `git diff --check` for code changes. Add escript and
