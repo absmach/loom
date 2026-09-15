@@ -17,6 +17,8 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [Coding product requirements](design/product-requirements.md) | Standalone coding behavior preserved during extraction |
 | [Standalone implementation plan](design/implementation-plan.md) | Existing coding delivery history and acceptance evidence |
 | [Loom product architecture](design/loom-product.md) | Canonical agreed architecture, SDK, dashboard, products and delivery scope |
+| [Embedded implementation backlog](design/embedded-implementation-plan.md) | Sequenced code changes, dependencies, acceptance tests and first implementation slice |
+| [Native v1 contracts](design/embedded-contracts-v1.md) | Implemented validators, fixture specification, limits and execution invariants |
 | [Embedded integration plan](design/embedded-loom.md) | Detailed host contracts, storage, recovery and product qualification |
 | [Original integration briefs](design/integration-briefs/README.md) | User-supplied Lydian and Synth requirements retained verbatim |
 | [MCP design](design/mcp.md) | Wire protocol, scope enforcement, lifecycle, and limits |

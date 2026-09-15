@@ -168,6 +168,14 @@ name and cookie are configurable through `LOOM_NODE` and `LOOM_COOKIE`.
 
 ## Storage and state
 
+The standalone store remains described below. The embedded foundation additionally
+supports explicit `loom_store:open(InstanceId)` Mnesia handles and capacity-manager
+process references. Fixed scoped tables isolate record keys, namespace indexes
+and counters; opening a handle preserves standalone tables and host configuration.
+These are individual store operations, with full workflow instance isolation and
+atomic transitions still pending. See [native v1 contracts](design/embedded-contracts-v1.md)
+for the implemented boundary and its limits.
+
 `loom_store` is a facade over a configured `loom_store_backend`. The default `loom_store_ets` backend
 stores projects, tasks, executions, reviews, merges, intakes, context items, notifications,
 cost ledger entries, and events in ETS; it is not durable, and restarting the VM loses all state.

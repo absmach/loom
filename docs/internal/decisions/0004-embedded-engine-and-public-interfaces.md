@@ -32,14 +32,26 @@ actions also go through the Control API.
 
 - Keep the engine in Erlang/OTP. It owns workflow lifecycle, dependencies, logical
   attempts, waits, bounded retries/repair, cancellation and recovery.
+- Target Loom as independent infrastructure for agentic AI development. The owned
+  products are initial consumers and qualification environments. Architecture and
+  implementation quality, a coherent SDK and operational visibility are explicit
+  product priorities; comparisons with Hatchet and Oban require reproducible evidence.
 - Provide `loom_elixir` as the official Elixir SDK: idiomatic API, supervision
   helpers, workflow builders, adapter behaviours, subscriptions and test support.
   The SDK calls the embedded engine directly; it does not duplicate its scheduler.
 - Each product runs its own instance, with isolated state, scope, context and
   capacity. Sharing the SDK does not require a central service or shared database.
+- Use Mnesia for durable workflow state in every product. ETS may remain for
+  ephemeral development/tests. The user selected this common backend over the
+  PostgreSQL workflow backend requested in the original Lydian brief. No second
+  durable backend or cross-backend conformance suite is in scope. Product databases
+  and their atomic effect receipts remain product-owned.
 - Products define workflows, authorize operations and own execution capabilities,
   validation, artifacts and acceptance of product effects. Existing workers remain
   usable through adapters. An adapter owns execution, not a competing workflow loop.
+- Loom defines the shared engine architecture and contracts. Every product,
+  including Lydian, adapts to them. Product briefs inform use cases and acceptance
+  tests; their implementation preferences do not override this decision.
 - Keep public contracts versioned and internal records private. Scope, atomic
   state/event/intent commits, idempotency, execution reconciliation and bound
   approval are required before claiming durable embedded product execution.
@@ -80,6 +92,7 @@ as extraction proceeds. FluxMQ and Propeller remain explicitly deferred.
 
 ## Supporting plans
 
+- [Sequenced embedded implementation backlog](../design/embedded-implementation-plan.md)
 - [Embedded integration requirements and milestones](../design/embedded-loom.md)
 - [Canonical product architecture, SDK and dashboard design](../design/loom-product.md)
 - [Original Lydian and Synth briefs](../design/integration-briefs/README.md)

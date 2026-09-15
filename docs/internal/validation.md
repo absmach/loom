@@ -1070,3 +1070,38 @@ repositories in per-run temporary directories. Those paths are machine-local and
 may disappear. Superseded reports and per-attempt descriptions remain in Git history;
 this record retains the conclusions and evidence limits without relying on volatile
 individual run paths.
+
+## Embedded contracts and instance foundations — 2026-09-16
+
+Validated the implementation worktree based on `8799e35`. The pre-change baseline
+passed 303 tests. The final full `rebar3 eunit` run passed **314 tests, 0 failures**.
+`rebar3 compile`, CLI escript packaging, `loom --help`, and release assembly passed;
+the final artifacts were rebuilt with `rebar3 do escriptize, release`.
+`rebar3 xref` exited 1 with 127 unused-export warnings (including new interfaces
+awaiting production consumers); it reported no undefined calls.
+
+New evidence covers strict native v1 envelopes, safe bounded payloads, malformed
+lists, invalid/cyclic graphs, operation allowlists, a pinned canonical digest,
+result identity/generation matching, output bounds and required mutation receipt
+references. The shared non-coding graph is loaded from an Erlang term fixture.
+
+Two explicit capacity processes use separate Mnesia handles with identical logical
+project/task IDs. Tests verify scoped reads/deletes/lists/events, independent
+counters and budgets, rejection of another manager's lease reference, cost recovery
+after service and orderly Mnesia restart, preservation of legacy and host-owned
+tables, unchanged backend configuration, and rejection of incompatible scoped
+table layouts. Temporary scoped-test directories are cleaned up and host Mnesia
+configuration is restored by the fixture.
+
+These checks qualify the foundation only. The validators do not authorize or
+execute work. Individual scoped Mnesia dirty operations are not an atomic workflow
+commit. Full instance supervision, context/notification/coordinator migration,
+workflow execution through the public facade, the Elixir SDK, dashboard, abrupt
+VM-loss recovery and product integrations remain pending. No live agents were
+launched.
+
+Machine-local logs: `/tmp/loom-embedded-full-eunit.log`,
+`/tmp/loom-embedded-packaging-final.log`, `/tmp/loom-embedded-help.log`,
+`/tmp/loom-embedded-xref.log`. Contract details and next steps are recorded in
+[native v1 contracts](design/embedded-contracts-v1.md) and the
+[embedded backlog](design/embedded-implementation-plan.md).

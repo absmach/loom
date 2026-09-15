@@ -1,0 +1,139 @@
+-module(loom_protocol_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+definition() ->
+    {ok, [Definition]} = file:consult(filename:join([
+        filename:dirname(?FILE), "../../../test/fixtures/embedded_workflow.term"])),
+    Definition.
+
+scope() -> #{application => <<"fixture">>, tenant => <<"tenant">>, resource => <<"resource">>}.
+operation() -> #{schema_version => 1, instance_id => <<"instance">>, scope => scope(),
+    workflow_id => <<"workflow">>, task_id => <<"draft">>, attempt_id => <<"attempt">>,
+    operation_id => <<"operation">>, operation => <<"fixture.draft">>, operation_version => <<"1">>,
+    generation => 1, input_digest => binary:copy(<<"a">>, 64), deadline_unix_ms => 10000,
+    input => #{}, effect => read_only, max_output_bytes => 256}.
+result() -> (maps:with([schema_version, instance_id, scope, workflow_id, task_id,
+    attempt_id, operation_id, generation, input_digest], operation()))#{outcome => completed, output => #{}}.
+
+fixture_and_allowlist_test() ->
+    D = definition(),
+    ?assertEqual({ok, D}, loom_protocol:validate_definition(D,
+        [{<<"fixture.draft">>, <<"1">>}, {<<"fixture.review">>, <<"1">>}])),
+    ?assertMatch({error, #{reason := {unregistered_operations, [<<"review">>]}}},
+        loom_protocol:validate_definition(D, [{<<"fixture.draft">>, <<"1">>}])),
+    ?assertMatch({error, #{reason := invalid_registry}},
+        loom_protocol:validate_definition(D, [{<<"fixture.draft">>, <<"1">>} | malformed])).
+
+topology_test() ->
+    D = definition(), [A, B, C] = maps:get(steps, D),
+    ?assertMatch({error, _}, loom_graph:validate_dependencies([A | malformed])),
+    ?assertMatch({error, _}, loom_graph:validate_dependencies([
+        A#{dependencies => [<<"draft">> | malformed]}])),
+    BadGraphs = [D#{steps => [A, A]},
+        D#{steps => [A#{dependencies => [<<"review">>]}, B, C]},
+        D#{steps => [A#{dependencies => [<<"missing">>]}, B]},
+        D#{steps => [A, B#{dependencies => [<<"draft">>, <<"draft">>]}]},
+        D#{limits => (maps:get(limits, D))#{max_steps => 1}}],
+    lists:foreach(fun(Graph) ->
+        ?assertMatch({error, _}, loom_protocol:validate(definition, Graph)),
+        Submission = #{schema_version => 1, command_id => <<"start">>, host_run_id => <<"run">>,
+            definition => Graph, input => #{}},
+        ?assertMatch({error, _}, loom_protocol:validate(submission, Submission))
+    end, BadGraphs).
+
+strict_context_test() ->
+    Context = #{schema_version => 1, scope => scope(),
+        actor => #{id => <<"actor">>, authority_ref => <<"grant">>}},
+    ?assertEqual({ok, Context}, loom_protocol:validate(context, Context)),
+    ?assertMatch({error, #{reason := unknown_field}},
+        loom_protocol:validate(context, Context#{token => <<"secret">>})),
+    ?assertMatch({error, #{reason := unsupported_version}},
+        loom_protocol:validate(context, Context#{schema_version => 2})),
+    ?assertMatch({error, #{path := [scope, tenant], reason := required}},
+        loom_protocol:validate(context, Context#{scope => maps:remove(tenant, scope())})).
+
+safe_payload_test() ->
+    Op = operation(),
+    Bad = [self(), make_ref(), fun() -> ok end, {record, secret}, [1 | improper],
+        #{atom_key => 1}, <<255>>, lists:foldl(fun(_, A) -> [A] end, 0, lists:seq(1, 30)),
+        binary:copy(<<"x">>, 1048577), lists:duplicate(17000, 0), #{<<"n">> => 9007199254740992}],
+    lists:foreach(fun(Input) ->
+        ?assertMatch({error, _}, loom_protocol:validate(operation, Op#{input => Input}))
+    end, Bad),
+    %% Escaping is included in the byte budget, not only the unencoded strings.
+    ?assertMatch({error, #{reason := payload_limit_exceeded}},
+        loom_protocol:validate(operation, Op#{input => binary:copy(<<0>>, 200000)})),
+    ?assertMatch({ok, _}, loom_protocol:validate(operation,
+        Op#{input => #{<<"array">> => [true, false, null, 1.25, -3, <<"text">>]}})).
+
+canonical_digest_test() ->
+    Op = operation(),
+    A = Op#{input => maps:from_list([{<<"z">>, 1}, {<<"a">>, #{<<"b">> => 2}}])},
+    B = Op#{input => maps:from_list([{<<"a">>, #{<<"b">> => 2}}, {<<"z">>, 1}])},
+    {ok, Digest} = loom_protocol:digest(operation, A),
+    ?assertEqual(64, byte_size(Digest)),
+    ?assertEqual({ok, Digest}, loom_protocol:digest(operation, B)),
+    ?assertNotEqual({ok, Digest}, loom_protocol:digest(operation, B#{generation => 2})),
+    ?assertNotEqual(loom_protocol:digest(operation, Op#{input => 1}),
+        loom_protocol:digest(operation, Op#{input => 1.0})),
+    ?assertMatch({error, _}, loom_protocol:digest(unknown, Op)).
+
+result_correlation_test() ->
+    Op = operation(), R = result(),
+    ?assertEqual({ok, R}, loom_protocol:validate_result(Op, R)),
+    Variants = [R#{instance_id => <<"other">>}, R#{scope => (scope())#{tenant => <<"other">>}},
+        R#{generation => 2}, R#{attempt_id => <<"other">>},
+        R#{operation_id => <<"other">>}, R#{input_digest => binary:copy(<<"b">>, 64)}],
+    lists:foreach(fun(Other) ->
+        ?assertMatch({error, #{reason := stale_or_mismatched_result}},
+            loom_protocol:validate_result(Op, Other))
+    end, Variants),
+    ?assertMatch({error, #{reason := output_limit_exceeded}},
+        loom_protocol:validate_result(Op, R#{output => binary:copy(<<"x">>, 257)})),
+    ?assertMatch({error, #{path := [receipt_ref], reason := required}},
+        loom_protocol:validate_result(Op#{effect => idempotent_mutation}, R)),
+    ?assertMatch({ok, _}, loom_protocol:validate_result(Op#{effect => idempotent_mutation},
+        R#{receipt_ref => <<"committed-operation">>})).
+
+gate_binding_schema_test() ->
+    Gate = #{schema_version => 1, command_id => <<"decision">>, workflow_id => <<"workflow">>,
+        expected_revision => 3, gate_id => <<"gate-occurrence">>,
+        candidate_digest => binary:copy(<<"a">>, 64), evidence_digest => binary:copy(<<"b">>, 64),
+        policy_version => <<"1">>, decision => approve, receipt_ref => <<"host-decision">>},
+    ?assertEqual({ok, Gate}, loom_protocol:validate(gate_decision, Gate)),
+    lists:foreach(fun(Key) ->
+        ?assertMatch({error, #{reason := required}},
+            loom_protocol:validate(gate_decision, maps:remove(Key, Gate)))
+    end, [candidate_digest, evidence_digest, gate_id, policy_version, receipt_ref]),
+    ?assertMatch({error, _}, loom_protocol:validate(gate_decision,
+        Gate#{candidate_digest => <<"not-a-digest">>})).
+
+query_bounds_test() ->
+    Q = #{schema_version => 1, workflow_id => <<"run">>, after_sequence => 0, limit => 50},
+    ?assertEqual({ok, Q}, loom_protocol:validate(query, Q)),
+    ?assertEqual({ok, <<"9f0a42ee34715a8e5f6b97c7254dc98eefbbb1db67a875fe9767c15bdc4750ea">>},
+        loom_protocol:digest(query, Q)),
+    ?assertMatch({error, _}, loom_protocol:validate(query, Q#{limit => 501})),
+    ?assertMatch({error, _}, loom_protocol:validate(query, Q#{after_sequence => -1})).
+
+commands_and_events_test() ->
+    Common = #{schema_version => 1, command_id => <<"command">>,
+        workflow_id => <<"workflow">>, expected_revision => 2},
+    Answer = Common#{question_id => <<"question">>, question_revision => 1,
+        answer => #{<<"choice">> => <<"continue">>}},
+    Cancel = Common#{reason => <<"operator request">>},
+    Event = #{schema_version => 1, instance_id => <<"instance">>, scope => scope(),
+        workflow_id => <<"workflow">>, sequence => 1, workflow_revision => 2,
+        type => <<"workflow.started">>, at_unix_ms => 10000, data => #{}},
+    Submit = #{schema_version => 1, command_id => <<"start">>, host_run_id => <<"host-run">>,
+        definition => definition(), input => #{}},
+    lists:foreach(fun({Type, Value}) ->
+        ?assertEqual({ok, Value}, loom_protocol:validate(Type, Value)),
+        ?assertMatch({error, #{reason := unsupported_version}},
+            loom_protocol:validate(Type, Value#{schema_version => 0}))
+    end, [{question_answer, Answer}, {cancel, Cancel}, {event, Event}, {submission, Submit}]),
+    ?assertMatch({error, _}, loom_protocol:validate(event, Event#{sequence => 0})),
+    ?assertMatch({error, _}, loom_protocol:validate(question_answer,
+        Answer#{question_revision => -1})),
+    ?assertMatch({error, _}, loom_protocol:validate(cancel,
+        Cancel#{reason => binary:copy(<<"x">>, 4097)})).

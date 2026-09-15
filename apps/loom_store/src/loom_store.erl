@@ -1,7 +1,5 @@
-%% Facade over the configured store backend (application env `backend`,
-%% default loom_store_ets). Swapping to a Postgres-backed implementation
-%% later means implementing loom_store_backend and changing the env value —
-%% no caller of this module changes.
+%% Legacy calls use the configured backend. New instance-scoped calls use an
+%% explicit Mnesia handle; opening one never changes the standalone backend.
 -module(loom_store).
 
 -export([
@@ -16,6 +14,32 @@
     next_id/1,
     next_event_id/0
 ]).
+-export([open/1, put/3, get/3, list/2, list_by/3, delete/3,
+    append_event/2, list_events/2, next_id/2, next_event_id/1]).
+-export_type([handle/0]).
+
+-opaque handle() :: {loom_store_mnesia, binary()} | default.
+
+-spec open(binary()) -> {ok, handle()} | {error, term()}.
+open(InstanceId) -> loom_store_mnesia:open(InstanceId).
+
+put(default, Table, Record) -> put(Table, Record);
+put(Handle, Table, Record) -> loom_store_mnesia:put(Handle, Table, Record).
+get(default, Table, Key) -> get(Table, Key);
+get(Handle, Table, Key) -> loom_store_mnesia:get(Handle, Table, Key).
+list(default, Table) -> list(Table);
+list(Handle, Table) -> loom_store_mnesia:list(Handle, Table).
+list_by(Handle, Table, FilterFun) -> lists:filter(FilterFun, list(Handle, Table)).
+delete(default, Table, Key) -> delete(Table, Key);
+delete(Handle, Table, Key) -> loom_store_mnesia:delete(Handle, Table, Key).
+append_event(default, Event) -> append_event(Event);
+append_event(Handle, Event) -> loom_store_mnesia:append_event(Handle, Event).
+list_events(default, ProjectId) -> list_events(ProjectId);
+list_events(Handle, ProjectId) -> loom_store_mnesia:list_events(Handle, ProjectId).
+next_id(default, Prefix) -> next_id(Prefix);
+next_id(Handle, Prefix) -> loom_store_mnesia:next_id(Handle, Prefix).
+next_event_id(default) -> next_event_id();
+next_event_id(Handle) -> loom_store_mnesia:next_event_id(Handle).
 
 -spec backend() -> module().
 backend() ->

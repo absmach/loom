@@ -34,6 +34,19 @@ EUnit uses fake adapters and temporary repositories and should not call cloud ag
 Ollama, or the network. The scheduler crash test deliberately terminates a supervised
 worker and prints crash/supervisor reports; the suite should still end with zero failures.
 
+The embedded foundation can be checked with:
+
+```sh
+rebar3 eunit --module=loom_protocol_tests,loom_instance_foundation_tests,loom_capacity_manager_tests
+```
+
+It validates the shared `test/fixtures/embedded_workflow.term` graph and native
+contracts, then exercises two capacity services with scoped Mnesia handles. The
+Mnesia fixture uses a temporary directory and restores application configuration.
+Run these tests sequentially with other Mnesia tests because Mnesia owns a
+node-wide schema. An orderly application restart is covered; abrupt VM loss and
+end-to-end embedded workflow execution are separate, pending qualification.
+
 The worker clarification slice adds cases in `loom_context_tests`,
 `loom_question_coordinator_tests`, and `loom_planner_adapter_claude_tests` for claim
 ownership, operator-answer races, cancellation, project limits, owner death,

@@ -17,3 +17,8 @@ scope, including the SDK/dashboard and deferred remote deployment. The
 [embedded integration plan](../embedded-loom.md) combines shared engineering
 requirements and qualification milestones. Later accepted decisions take precedence
 over delivery suggestions in these original briefs.
+
+In particular, the user subsequently selected **Mnesia for Loom workflow state
+in all five products**. Lydian's PostgreSQL workflow-backend request is superseded;
+the original text remains unchanged for provenance. Product-effect receipts still
+belong in the database that commits the corresponding product mutation.

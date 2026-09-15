@@ -1,7 +1,8 @@
 # Embedded Loom integration plan
 
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
-delivery plan pending implementation. Embedded APIs below are not implemented.
+implementation started with [native v1 contracts](embedded-contracts-v1.md) and
+scoped store/capacity foundations. The full embedded facades below remain pending.
 **Date:** 2026-09-16
 **Inputs:** [User-supplied Lydian and Synth integration briefs](integration-briefs/README.md),
 checked against Loom and selected host source files.
@@ -11,6 +12,11 @@ SDK/dashboard packaging and delivery overview. This plan supplies the detailed
 correctness requirements and product acceptance fixtures. A general remote server,
 FluxMQ and Propeller are deferred; existing remote product APIs remain usable
 behind embedded execution adapters.
+
+Loom's accepted architecture governs every integration. Product briefs supply
+use cases and acceptance evidence, not mandatory engine implementation choices.
+Lydian and the other products must adapt to Loom's contracts; product-specific
+requirements remain in host adapters unless they justify a general engine capability.
 
 ## Recommendation
 
@@ -74,8 +80,8 @@ An agent assessment is evidence, never authority to accept a product change.
 
 Target one small public engine package, provisionally `loom_engine`, with the
 protocol behaviours, instance supervisor and generic orchestration. Keep storage
-implementation boundaries explicit; Mnesia can ship alongside the engine, while
-an Ecto/PostgreSQL adapter can be a separate optional package. Keep all Loom-owned
+implementation boundaries explicit; Mnesia is the chosen durable workflow store
+and ships alongside the engine. No additional durable backend is planned. Keep all Loom-owned
 packages in this repository initially and version them together. Extract existing
 modules incrementally rather than reimplementing their state machines.
 
@@ -162,14 +168,14 @@ commits. An operation handle and a registry name alone cannot establish ownershi
 
 ## Storage and deployment choices
 
-- **Lydian:** PostgreSQL-backed authoritative workflow state through the storage
-  contract. Refactor its broker to own worker assignment and execution leases,
-  with Loom alone deciding the workflow graph and logical retries.
-- **Synth:** Mnesia-backed authoritative workflow state, with product revisions,
-  approvals and effect receipts remaining in Synth's persistence layer. No product
-  database migration is required by Loom.
-- **Other products:** Choose a qualified backend during integration; do not infer
-  the choice merely from their use of Ecto.
+- **All five products:** Mnesia is the authoritative workflow store for each Loom
+  instance. ETS may remain for ephemeral development/tests. The PostgreSQL workflow
+  backend requested in the original Lydian brief is superseded by this decision.
+- **Lydian:** refactor its broker to own worker assignment and execution leases,
+  with Loom alone deciding the workflow graph and logical retries. Product records
+  and effect receipts remain in Lydian's own persistence layer.
+- **Synth and the other products:** product revisions, approvals and effect receipts
+  remain product-owned. Using Mnesia for Loom does not require migrating product data.
 
 Use exactly one authoritative workflow store per workflow. Host run rows used for
 UI are projections, not a second scheduling authority. Even a shared database does
@@ -223,10 +229,14 @@ Temporal. Keep the engine migration separate from provider/tool rewrites.
 
 ## Delivery sequence and completion gates
 
+Use the [implementation backlog](embedded-implementation-plan.md) for code-change
+order, dependencies and completion checks. The table below groups requirements
+by qualification target; its numbering is not the implementation slice numbering.
+
 | Milestone | Deliverable | Exit evidence |
 | --- | --- | --- |
 | 1. Embedding boundary | Instance supervision, structured graph API, versioned maps, coding components optional, clean Mix consumer | Two instances run deterministic non-Git graphs with isolated state/capacity/context; no coding runtime starts; standalone regressions pass |
-| 2. Durable execution contract | Scoped authorization, atomic storage, intents/receipts, asynchronous execution, fences, gates, limits and recovery | Shared conformance suite passes with Mnesia and the PostgreSQL adapter; crash/duplicate/stale-result tests pass |
+| 2. Durable execution contract | Scoped authorization, atomic Mnesia storage, intents/receipts, asynchronous execution, fences, gates, limits and recovery | Mnesia crash/recovery and duplicate/stale-result tests pass |
 | 3. Lydian integration | Host broker/authorization adapter and one authoring workflow | Draft and review survive restart/cancellation; host alone accepts; no duplicate accepted effects or expanded authority |
 | 4. Synth integration | Revision-bound gates, real compiler fixture and cross-store receipts | Restart while awaiting approval, approve exact candidate, lose acceptance response, recover one accepted revision even after a later head advance |
 | 5. Repeatable adoption | Integration template, compatibility policy, adapter conformance harness and per-product rollout | Clara, then Atomic and Parallax adopt selected workflows with explicit execution ownership and product-specific acceptance tests |

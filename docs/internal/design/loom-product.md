@@ -1,7 +1,9 @@
 # Loom product architecture
 
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
-implementation pending. Commercial positioning and future extensions remain proposals.
+implementation started with [contract and isolation foundations](embedded-contracts-v1.md).
+The SDK/dashboard and product integrations remain pending. The agentic AI infrastructure direction is agreed;
+market differentiation and future extensions require validation.
 **Date:** 2026-09-16
 
 This is the canonical overview of the agreed architecture, SDK, dashboard and
@@ -12,6 +14,7 @@ the engineering contracts and failure tests. The original
 
 ### Reading guide
 
+- [Product direction and engineering principles](#product-direction-and-engineering-principles)
 - [Public architecture and terminology](#public-architecture-and-terminology)
 - [How the five products integrate](#ownership-and-integration-across-our-products)
 - [Elixir SDK](#loom-elixir-sdk)
@@ -48,23 +51,83 @@ its own instance, coordinating its existing workers through native calls or thei
 existing APIs. Product code defines workflows, authorization and acceptance.
 Loom owns coordination, waits, retries, cancellation, progress and recovery.
 
+Mnesia is the durable workflow store for all five products. The earlier Lydian
+request for a PostgreSQL workflow backend is superseded by this shared choice.
+
+Loom defines the shared architecture and public contracts. Lydian, like every
+other product, adapts to them. Product briefs provide use cases and acceptance
+scenarios; they do not mandate engine internals, storage technologies or legacy
+API compatibility. A product-specific integration belongs in that product's
+adapter. A new core capability requires a justified general requirement.
+
 FluxMQ, Propeller and a standalone server distribution are deferred. The sections
 below describing them are future options, not initial implementation dependencies.
 The first integrations must work without them. Oban Pro is the closest initial
 embedded Elixir comparison; Hatchet is a broader workflow-platform comparison.
 
-## Product thesis
+## Product direction and engineering principles
 
-Loom coordinates durable workflows involving agents, deterministic tools and human
-decisions. A promising initial audience is teams embedding controlled agent work
-in products: they need recoverable effects, evidence-bound approvals and bounded
-spending across their own execution infrastructure.
+Loom is an independent infrastructure product for **agentic AI development**:
+a reusable execution and coordination building block for systems that combine
+agents, deterministic tools and human decisions. The ambition is to compete with
+Hatchet and Oban through architecture, implementation quality, developer experience
+and operational clarity. The five owned products are its first consumers and
+acceptance environments, not the limits of its design or authorities over it.
 
-This is a positioning hypothesis to validate with outside users. Durable workflows,
-agent support and human approval already exist in competing products. Erlang is an
-implementation choice; it does not by itself establish reliability or market demand.
-The five internal products provide varied acceptance cases, but do not establish
-external demand.
+The initial delivery is embedded Erlang/Elixir with Mnesia. Broader applicability
+comes from coherent public contracts and independent execution adapters; it does
+not require shipping every language SDK or deployment model at once.
+
+### Engineering principles
+
+1. **Define execution semantics before transport.** Model logical steps, attempts,
+   operations, deadlines, results, effects and uncertainty explicitly. A retry must
+   say what can be repeated and who can authorize it. A successful transport call
+   must not masquerade as a completed effect.
+2. **Separate model decisions from authority.** Plans and tool calls are proposals
+   until validated against allowed operations, current scope and pinned limits.
+   Support bounded branching, fan-out/fan-in and repair through persisted decisions;
+   model output cannot silently rewrite budgets, policies or approved objectives.
+3. **Make recovery part of the state machine.** Record enough evidence to reconcile
+   interrupted work and reject stale generations. Preserve uncertain effects until
+   their outcomes are known. Qualify guarantees under named failure conditions;
+   do not promise universal exactly-once execution of arbitrary tools.
+4. **Use a small, consistent public surface.** Control API, Events and Query API and
+   Execution Protocol are the boundaries for every consumer. SDKs and dashboards
+   use them without private storage access. New products should not require forks
+   or special cases in the engine.
+5. **Keep product rules at the edge.** Domain validation, artifacts, authorization
+   providers and acceptance policy belong in host integrations. Bring a capability
+   into the engine only when it is a general orchestration requirement.
+6. **Bound work and make costs explicit.** Limit concurrency, waiting state, dynamic
+   graph growth, output, repairs and spending. Preserve accounting through failure
+   and distinguish missing usage from zero. Waiting must not consume worker slots.
+7. **Make operations understandable.** Every waiting, failed or uncertain run needs
+   an inspectable reason, supporting evidence and its permitted next actions.
+   The dashboard must report engine truth, including incomplete cancellation.
+8. **Prefer the simplest architecture that satisfies the contract.** Start with
+   an embedded engine, Mnesia, a coherent SDK and an optional dashboard. Add services,
+   adapters and abstractions for demonstrated requirements, not feature-count parity.
+
+### How quality will be demonstrated
+
+- Run state-machine invariant tests and fault injection for concurrent transitions,
+  duplicate delivery, revoked authority, crash/restart, stale results and gate races.
+- Test supported schema/definition upgrades and restoration from backups, with
+  receipts preserved for the documented replay/recovery window.
+- Exercise the same public contracts from coding and unrelated agent workflows.
+  Test a clean SDK consumer and packaged dashboard, not only the monorepo checkout.
+- Measure admission/dispatch latency, recovery time, memory per active/waiting run,
+  bounded-history behavior and dashboard responsiveness on stated workloads.
+  Record baselines and set release budgets from evidence rather than invented targets.
+- Compare representative workflows against Hatchet and Oban, including integration
+  code, recovery behavior, operator steps and deployment burden. Publish scoped,
+  reproducible findings; architecture diagrams alone do not establish superiority.
+
+Provider quality and market demand require their own evaluation. The engine's
+correctness suite uses deterministic agents so model variability cannot hide a
+workflow bug. Internal adoption supplies evidence of usefulness while external
+users test whether the same contracts generalize.
 
 ## Public architecture and terminology
 
@@ -192,11 +255,13 @@ package name or directory in this plan asserts a currently available release.
 
 ## Storage and correctness baseline
 
-Use one authoritative workflow store per workflow. Keep both Mnesia and a qualified
-PostgreSQL integration behind a common contract: Synth's requested workflow backend
-is Mnesia; Lydian's is PostgreSQL. Their product data remains product-owned. Other
-products choose a qualified backend during integration. ETS remains a development
-option with weaker guarantees and cannot qualify durable customer execution.
+Use Mnesia as the authoritative workflow store across all five products, with
+isolated state per instance. The existing storage boundary remains useful for
+encapsulation and testing; no second durable backend or cross-backend conformance
+suite is required. ETS remains a development option with weaker guarantees and
+cannot qualify durable customer execution. Product data stays in each product's
+own persistence layer. Receipts must commit with those product effects and be
+reconciled with Loom's Mnesia state, including in Lydian.
 
 Before a durable embedded release, require:
 
@@ -481,6 +546,10 @@ the complete stack without every Loom user needing all its services.
 
 ## Delivery sequence
 
+The [embedded implementation backlog](embedded-implementation-plan.md) expands
+these milestones into sequenced implementation slices, source boundaries and
+acceptance tests. It is the execution checklist for this architecture.
+
 All milestones below are pending implementation of the new architecture. Existing
 standalone implementation history is recorded separately in the
 [standalone delivery plan](implementation-plan.md).
@@ -489,7 +558,7 @@ standalone implementation history is recorded separately in the
 | --- | --- | --- |
 | 1. Public boundary | Instance-scoped engine, Control API, Events and Query API and Execution Protocol | Coding and deterministic non-coding workflows use public interfaces; two instances remain isolated |
 | 2. Elixir integration and first UI | `loom_elixir`, development host, dashboard Runs and Run detail | Host supervision and release packaging work; live updates/reconnection work; no coding prerequisites for the engine consumer |
-| 3. Durable contracts | Atomic storage, authorization, receipts, asynchronous recovery, bound gates and limits | Shared failure/conformance suite passes for required durable backends; no duplicate accepted effects or renewed budgets |
+| 3. Durable contracts | Atomic Mnesia storage, authorization, receipts, asynchronous recovery, bound gates and limits | Mnesia and execution recovery tests pass; no duplicate accepted effects or renewed budgets |
 | 4. Lydian and Synth | Host adapters, approval inbox and concrete acceptance workflows | Lydian authoring survives restart/cancellation; Synth recovers a lost acceptance response for the exact approved revision |
 | 5. Repeatable adoption | Clara, Atomic and Parallax integrations; worker/usage dashboard views | Product-specific acceptance and single execution ownership; replaced loops retired after drain |
 

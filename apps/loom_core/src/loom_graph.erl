@@ -1,5 +1,22 @@
 -module(loom_graph).
--export([validate_graph/1]).
+-export([validate_graph/1, validate_dependencies/1]).
+
+%% Shared topology validation. Domain-specific schemas are checked by callers;
+%% this entry point needs only identity and dependencies, not coding metadata.
+validate_dependencies(Tasks) when is_list(Tasks), Tasks =/= [] ->
+    case valid_dependency_tasks(Tasks) of
+        true -> validate_structure(Tasks);
+        false -> {error, {invalid_graph, [invalid_task_dependencies]}}
+    end;
+validate_dependencies(_) ->
+    {error, {invalid_graph, [tasks_must_be_nonempty_list]}}.
+
+valid_dependency_tasks([]) -> true;
+valid_dependency_tasks([#{id := Id, dependencies := Dependencies} | Rest]) ->
+    required_binary(id, Id) =:= [] andalso
+        binary_list(dependencies, Dependencies) =:= [] andalso
+        valid_dependency_tasks(Rest);
+valid_dependency_tasks(_) -> false.
 
 validate_graph(Graph) when is_map(Graph) ->
     case map_get(Graph, tasks, undefined) of
@@ -98,11 +115,16 @@ required_binary(_Name, Value) when is_binary(Value), byte_size(Value) > 0 -> [];
 required_binary(Name, _Value) -> [{Name, must_be_nonempty_binary}].
 
 binary_list(_Name, Value) when is_list(Value) ->
-    case lists:all(fun(Item) -> is_binary(Item) andalso byte_size(Item) > 0 end, Value) of
+    case nonempty_binaries(Value) of
         true -> [];
         false -> [list_items_must_be_nonempty_binaries]
     end;
 binary_list(Name, _Value) -> [{Name, must_be_list}].
+
+nonempty_binaries([]) -> true;
+nonempty_binaries([Item | Rest]) when is_binary(Item), byte_size(Item) > 0 ->
+    nonempty_binaries(Rest);
+nonempty_binaries(_) -> false.
 
 normalize_priority(critical) -> critical;
 normalize_priority(high) -> high;

@@ -16,9 +16,11 @@
     set_limit/1,
     status/0
 ]).
+-export([start_link/2, request/6, release/3, cancel/3, report_cost/3, set_limit/2, status/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
+    store = default,
     max_workers = 4,
     active = #{},
     queues = #{},
@@ -32,13 +34,22 @@ start_link() ->
     start_link(application:get_env(loom_core, capacity, #{})).
 
 start_link(Options) ->
-    gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
+    start_link(?MODULE, Options).
+
+%% Explicit service references allow independent host-owned instances.
+start_link(unregistered, Options) ->
+    gen_server:start_link(?MODULE, Options, []);
+start_link(Name, Options) when is_atom(Name) ->
+    gen_server:start_link({local, Name}, ?MODULE, Options, []).
 
 request(ProjectId, TaskId, Requester, Priority, Owner) ->
-    gen_server:call(?MODULE, {request, ProjectId, TaskId, Requester, Priority, Owner}).
+    request(?MODULE, ProjectId, TaskId, Requester, Priority, Owner).
+
+request(Server, ProjectId, TaskId, Requester, Priority, Owner) ->
+    gen_server:call(Server, {request, ProjectId, TaskId, Requester, Priority, Owner}).
 
 release(Ref) ->
-    gen_server:call(?MODULE, {release, Ref}).
+    release(Ref, 5000).
 
 %% Bounded-timeout variants for a caller that must not block on this
 %% service's default 5-second gen_server:call timeout -- notably a
@@ -48,25 +59,42 @@ release(Ref) ->
 %% so a lease is released anyway once its owning process actually exits,
 %% regardless of whether this explicit call succeeds.
 release(Ref, Timeout) ->
-    gen_server:call(?MODULE, {release, Ref}, Timeout).
+    release(?MODULE, Ref, Timeout).
+
+release(Server, Ref, Timeout) ->
+    gen_server:call(Server, {release, Ref}, Timeout).
 
 cancel(Ref) ->
-    gen_server:call(?MODULE, {cancel, Ref}).
+    cancel(Ref, 5000).
 
 cancel(Ref, Timeout) ->
-    gen_server:call(?MODULE, {cancel, Ref}, Timeout).
+    cancel(?MODULE, Ref, Timeout).
+
+cancel(Server, Ref, Timeout) ->
+    gen_server:call(Server, {cancel, Ref}, Timeout).
 
 report_cost(ProjectId, Amount) ->
-    gen_server:call(?MODULE, {report_cost, ProjectId, Amount}).
+    report_cost(?MODULE, ProjectId, Amount).
+
+report_cost(Server, ProjectId, Amount) ->
+    gen_server:call(Server, {report_cost, ProjectId, Amount}).
 
 set_limit(MaxWorkers) ->
-    gen_server:call(?MODULE, {set_limit, MaxWorkers}).
+    set_limit(?MODULE, MaxWorkers).
+
+set_limit(Server, MaxWorkers) ->
+    gen_server:call(Server, {set_limit, MaxWorkers}).
 
 status() ->
-    gen_server:call(?MODULE, status).
+    status(?MODULE).
+
+status(Server) ->
+    gen_server:call(Server, status).
 
 init(Options) ->
+    Store = maps:get(store, Options, default),
     {ok, #state{
+        store = Store,
         max_workers = maps:get(max_workers, Options, 4),
         global_budget = maps:get(global_budget, Options, infinity),
         project_budgets = maps:get(project_budgets, Options, #{}),
@@ -79,13 +107,13 @@ init(Options) ->
         %% from the cost ledger closes that gap; for a fresh (ETS-backed or
         %% newly-provisioned) store the ledger is empty and this is `#{}`,
         %% same as before.
-        costs = reconcile_costs()
+        costs = reconcile_costs(Store)
     }}.
 
-reconcile_costs() ->
+reconcile_costs(Store) ->
     lists:foldl(fun(#cost_ledger_entry{data = #{project_id := ProjectId, amount := Amount}}, Acc) ->
         maps:update_with(ProjectId, fun(Existing) -> Existing + Amount end, Amount, Acc)
-    end, #{}, loom_store:list(cost_ledger)).
+    end, #{}, loom_store:list(Store, cost_ledger)).
 
 handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, State) ->
     case budget_available(ProjectId, State) of
@@ -108,7 +136,7 @@ handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, Sta
                     {reply, {granted, Ref}, State1};
                 false ->
                     State1 = enqueue(Request, State),
-                    log_event(Request, capacity_queued),
+                    log_event(State#state.store, Request, capacity_queued),
                     {reply, {queued, Ref}, State1}
             end
     end;
@@ -128,7 +156,7 @@ handle_call({cancel, Ref}, _From, State) ->
 handle_call({report_cost, ProjectId, Amount}, _From, State) when is_number(Amount), Amount >= 0 ->
     Current = maps:get(ProjectId, State#state.costs, 0),
     Costs1 = maps:put(ProjectId, Current + Amount, State#state.costs),
-    ok = record_cost(ProjectId, Amount),
+    ok = record_cost(State#state.store, ProjectId, Amount),
     {reply, ok, State#state{costs = Costs1}};
 handle_call({set_limit, MaxWorkers}, _From, State) when is_integer(MaxWorkers), MaxWorkers > 0 ->
     State1 = dispatch_all(State#state{max_workers = MaxWorkers}),
@@ -165,7 +193,7 @@ handle_info(_Message, State) ->
     {noreply, State}.
 
 grant(Request = #{ref := Ref}, State) ->
-    log_event(Request, capacity_granted),
+    log_event(State#state.store, Request, capacity_granted),
     State#state{active = maps:put(Ref, Request, State#state.active)}.
 
 enqueue(Request = #{project_id := ProjectId}, State) ->
@@ -250,9 +278,9 @@ budget_available(ProjectId, State) ->
 below(_Cost, infinity) -> true;
 below(Cost, Budget) -> Cost < Budget.
 
-log_event(Request, Type) ->
-    _ = loom_store:append_event(#event{
-        id = loom_store:next_event_id(),
+log_event(Store, Request, Type) ->
+    _ = loom_store:append_event(Store, #event{
+        id = loom_store:next_event_id(Store),
         project_id = maps:get(project_id, Request),
         task_id = maps:get(task_id, Request),
         type = Type,
@@ -261,8 +289,8 @@ log_event(Request, Type) ->
     }),
     ok.
 
-record_cost(ProjectId, Amount) ->
-    ok = loom_store:put(cost_ledger, #cost_ledger_entry{
-        id = loom_store:next_id("cost"),
+record_cost(Store, ProjectId, Amount) ->
+    ok = loom_store:put(Store, cost_ledger, #cost_ledger_entry{
+        id = loom_store:next_id(Store, "cost"),
         data = #{project_id => ProjectId, amount => Amount, at => erlang:system_time(second)}
     }).

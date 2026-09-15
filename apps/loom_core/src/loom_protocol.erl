@@ -1,0 +1,226 @@
+%% Version 1 native contracts. Pure validation, never authorization or dispatch.
+%% Schema keys/enums are fixed atoms; opaque input/output objects use binary keys.
+-module(loom_protocol).
+
+-export([validate/2, validate_definition/2, validate_result/2, digest/2]).
+
+-define(MAX_BYTES, 1048576).
+-define(MAX_NODES, 16384).
+-define(MAX_DEPTH, 24).
+-define(MAX_INTEGER, 9007199254740991).
+
+-spec validate(atom(), term()) -> {ok, map()} | {error, map()}.
+validate(Type, Value) ->
+    try
+        Schema = schema(Type),
+        %% Bound traversal before allocating encoded payloads or walking a graph.
+        {Nodes, Bytes} = bounded(Value, 0, {?MAX_NODES, ?MAX_BYTES}),
+        require(Nodes >= 0 andalso Bytes >= 0, [], payload_limit_exceeded),
+        check(Schema, Value, []),
+        require(iolist_size(json:encode(Value, fun canonical/2)) =< ?MAX_BYTES, [], payload_limit_exceeded),
+        case Type of
+            definition -> topology(Value);
+            submission -> topology(maps:get(definition, Value));
+            _ -> ok
+        end,
+        {ok, Value}
+    catch
+        throw:{invalid, Path, Reason} -> error_map(Path, Reason)
+    end.
+
+%% Correlate a result against the engine-owned envelope, including output bounds.
+%% Receipt authenticity and current effect authority still belong to the host.
+-spec validate_result(term(), term()) -> {ok, map()} | {error, map()}.
+validate_result(Operation, Result) ->
+    case {validate(operation, Operation), validate(result, Result)} of
+        {{ok, _}, {ok, _}} ->
+            Identity = [instance_id, scope, workflow_id, task_id, attempt_id,
+                operation_id, generation, input_digest],
+            Match = maps:with(Identity, Operation) =:= maps:with(Identity, Result),
+            WithinLimit = iolist_size(json:encode(maps:get(output, Result), fun canonical/2))
+                =< maps:get(max_output_bytes, Operation),
+            NeedsReceipt = maps:get(outcome, Result) =:= completed andalso
+                lists:member(maps:get(effect, Operation), [idempotent_mutation, uncertain_mutation]),
+            case {Match, WithinLimit, NeedsReceipt andalso not maps:is_key(receipt_ref, Result)} of
+                {false, _, _} -> error_map([], stale_or_mismatched_result);
+                {_, false, _} -> error_map([output], output_limit_exceeded);
+                {_, _, true} -> error_map([receipt_ref], required);
+                _ -> {ok, Result}
+            end;
+        {{error, _} = Error, _} -> Error;
+        {_, Error} -> Error
+    end.
+
+%% Registry entries are trusted operation name/version pairs. A schema-valid
+%% model proposal is still not executable without this allowlist and host policy.
+-spec validate_definition(term(), [{binary(), binary()}]) -> {ok, map()} | {error, map()}.
+validate_definition(Value, Registered) ->
+    case validate(definition, Value) of
+        {ok, #{steps := Steps}} ->
+            case valid_registry(Registered) of
+                false -> error_map([], invalid_registry);
+                true ->
+                    Unknown = [maps:get(id, Step) || Step = #{kind := operation} <- Steps,
+                        not lists:member({maps:get(operation, Step), maps:get(operation_version, Step)}, Registered)],
+                    case Unknown of
+                        [] -> {ok, Value};
+                        _ -> error_map([steps], {unregistered_operations, Unknown})
+                    end
+            end;
+        Error -> Error
+    end.
+
+valid_registry([]) -> true;
+valid_registry([{Name, Version} | Rest]) when is_binary(Name), is_binary(Version) ->
+    valid_registry(Rest);
+valid_registry(_) -> false.
+
+%% Canonical native v1 JSON: keys sorted by UTF-8 bytes, no whitespace, OTP JSON
+%% escaping/numeric encoding. The scheme is pinned and is NOT claimed to be JCS.
+%% Callers namespace idempotency by trusted scope and command identity separately.
+-spec digest(atom(), term()) -> {ok, binary()} | {error, map()}.
+digest(Type, Value) ->
+    case validate(Type, Value) of
+        {ok, Validated} ->
+            Encoded = json:encode(Validated, fun canonical/2),
+            {ok, binary:encode_hex(crypto:hash(sha256,
+                [<<"loom-native-v1:">>, atom_to_binary(Type), <<":">>, Encoded]), lowercase)};
+        Error -> Error
+    end.
+
+canonical(Map, Encode) when is_map(Map) ->
+    Pairs = [{key_binary(Key), Value} || {Key, Value} <- maps:to_list(Map)],
+    json:encode_key_value_list(lists:keysort(1, Pairs), Encode);
+canonical(Value, Encode) -> json:encode_value(Value, Encode).
+
+key_binary(Key) when is_atom(Key) -> atom_to_binary(Key);
+key_binary(Key) when is_binary(Key) -> Key.
+
+schema(context) -> object(#{schema_version => version,
+    scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
+schema(definition) -> object(#{schema_version => version, name => id,
+    definition_version => id, policy_version => id,
+    limits => limits_schema(), steps => {list, step, 1, 256}});
+schema(submission) -> object(#{schema_version => version, command_id => id,
+    host_run_id => id, definition => schema(definition), input => json});
+schema(question_answer) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => revision, question_id => id,
+    question_revision => revision, answer => json});
+schema(gate_decision) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => revision, gate_id => id,
+    candidate_digest => digest, evidence_digest => digest, policy_version => id,
+    decision => {enum, [approve, reject]}, receipt_ref => id});
+schema(cancel) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => revision, reason => {text, 4096}});
+schema(query) -> object(#{schema_version => version,
+    workflow_id => id, after_sequence => revision, limit => {integer, 1, 500}});
+schema(operation) -> object(#{schema_version => version, instance_id => id,
+    scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,
+    operation_id => id, operation => id, operation_version => id,
+    generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
+    deadline_unix_ms => {integer, 1, ?MAX_INTEGER}, input => json,
+    effect => {enum, [read_only, billable, idempotent_mutation, uncertain_mutation]},
+    max_output_bytes => {integer, 1, ?MAX_BYTES}});
+schema(result) -> object(#{schema_version => version, instance_id => id,
+    scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,
+    operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
+    outcome => {enum, [running, completed, failed, cancelled, safely_retryable, uncertain]},
+    output => json, receipt_ref => {optional, id}});
+schema(event) -> object(#{schema_version => version, instance_id => id,
+    scope => scope_schema(), workflow_id => id, sequence => {integer, 1, ?MAX_INTEGER},
+    workflow_revision => revision, type => id,
+    at_unix_ms => {integer, 1, ?MAX_INTEGER}, data => json});
+schema(_) -> invalid([], unknown_contract).
+
+scope_schema() -> object(#{application => id, tenant => id, resource => id}).
+limits_schema() -> object(#{max_steps => {integer, 1, 1024},
+    max_attempts => {integer, 1, 100}, max_duration_ms => {integer, 1, 604800000},
+    max_output_bytes => {integer, 1, ?MAX_BYTES},
+    max_cost_microunits => {integer, 0, ?MAX_INTEGER}}).
+object(Fields) -> {object, Fields}.
+
+check({object, Fields}, Value, Path) when is_map(Value) ->
+    require(lists:all(fun(Key) -> maps:is_key(Key, Fields) end, maps:keys(Value)), Path, unknown_field),
+    lists:foreach(fun({Key, Descriptor}) ->
+        case {maps:find(Key, Value), Descriptor} of
+            {error, {optional, _}} -> ok;
+            {error, _} -> invalid(Path ++ [Key], required);
+            {{ok, Field}, {optional, Kind}} -> check(Kind, Field, Path ++ [Key]);
+            {{ok, Field}, Kind} -> check(Kind, Field, Path ++ [Key])
+        end
+    end, lists:sort(maps:to_list(Fields)));
+check(version, Value, Path) -> require(Value =:= 1, Path, unsupported_version);
+check(id, Value, Path) ->
+    check({text, 256}, Value, Path),
+    require(byte_size(Value) > 0, Path, empty_id);
+check(digest, Value, Path) ->
+    require(is_binary(Value) andalso byte_size(Value) =:= 64, Path, invalid_digest),
+    require(lists:all(fun(C) -> (C >= $0 andalso C =< $9) orelse (C >= $a andalso C =< $f) end,
+        binary_to_list(Value)), Path, invalid_digest);
+check({text, Max}, Value, Path) ->
+    require(is_binary(Value) andalso byte_size(Value) =< Max, Path, invalid_text),
+    require(unicode:characters_to_binary(Value, utf8, utf8) =:= Value, Path, invalid_utf8);
+check(revision, Value, Path) -> check({integer, 0, ?MAX_INTEGER}, Value, Path);
+check({integer, Min, Max}, Value, Path) ->
+    require(is_integer(Value) andalso Value >= Min andalso Value =< Max, Path, invalid_integer);
+check({enum, Values}, Value, Path) -> require(lists:member(Value, Values), Path, invalid_enum);
+check({list, Kind, Min, Max}, Values, Path) when is_list(Values) ->
+    require(length(Values) >= Min andalso length(Values) =< Max, Path, invalid_length),
+    lists:foldl(fun(Value, Index) -> check(Kind, Value, Path ++ [Index]), Index + 1 end, 0, Values),
+    ok;
+check(step, Value = #{kind := operation}, Path) ->
+    check(object(#{id => id, kind => {enum, [operation]},
+        dependencies => {list, id, 0, 256}, operation => id,
+        operation_version => id, input => json}), Value, Path);
+check(step, Value = #{kind := gate}, Path) ->
+    check(object(#{id => id, kind => {enum, [gate]},
+        dependencies => {list, id, 0, 256}, policy => id}), Value, Path);
+check(json, Value, Path) when is_map(Value) ->
+    lists:foreach(fun({Key, Item}) ->
+        require(is_binary(Key), Path, binary_keys_required),
+        check({text, 256}, Key, Path), check(json, Item, Path ++ [Key])
+    end, maps:to_list(Value));
+check(json, Value, Path) when is_list(Value) ->
+    lists:foldl(fun(Item, Index) -> check(json, Item, Path ++ [Index]), Index + 1 end, 0, Value), ok;
+check(json, Value, Path) when is_binary(Value) -> check({text, ?MAX_BYTES}, Value, Path);
+check(json, Value, Path) when is_integer(Value) -> check({integer, -?MAX_INTEGER, ?MAX_INTEGER}, Value, Path);
+check(json, Value, _) when is_float(Value); Value =:= true; Value =:= false; Value =:= null -> ok;
+check(_, _, Path) -> invalid(Path, invalid_type).
+
+topology(#{steps := Steps, limits := #{max_steps := Max}}) ->
+    require(length(Steps) =< Max, [steps], step_limit_exceeded),
+    lists:foreach(fun(#{id := Id, dependencies := Deps}) ->
+        require(length(Deps) =:= length(lists:usort(Deps)), [steps, Id, dependencies], duplicate_dependency)
+    end, Steps),
+    case loom_graph:validate_dependencies(Steps) of
+        {ok, _} -> ok;
+        {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
+    end.
+
+%% A traversal budget also handles improper lists and deeply nested terms before
+%% any schema processing. It never serializes an arbitrary tuple, pid or fun.
+bounded(_, Depth, {Nodes, Bytes}) when Depth > ?MAX_DEPTH; Nodes =< 0; Bytes < 0 ->
+    invalid([], payload_limit_exceeded);
+bounded(Value, _, {Nodes, Bytes}) when is_binary(Value) ->
+    Remaining = Bytes - byte_size(Value),
+    require(Remaining >= 0, [], payload_limit_exceeded), {Nodes - 1, Remaining};
+bounded(Value, Depth, {Nodes, Bytes}) when is_map(Value) ->
+    require(map_size(Value) < Nodes, [], payload_limit_exceeded),
+    maps:fold(fun(Key, Item, Budget) ->
+        Next = bounded(Key, Depth + 1, Budget), bounded(Item, Depth + 1, Next)
+    end, {Nodes - 1, Bytes}, Value);
+bounded(Value, Depth, {Nodes, Bytes}) when is_list(Value) ->
+    bounded_list(Value, Depth + 1, {Nodes - 1, Bytes});
+bounded(Value, _, {Nodes, Bytes}) when is_atom(Value) ->
+    {Nodes - 1, Bytes - byte_size(atom_to_binary(Value))};
+bounded(Value, _, {Nodes, Bytes}) when is_integer(Value); is_float(Value) -> {Nodes - 1, Bytes - 8};
+bounded(_, _, _) -> invalid([], unsupported_value).
+
+bounded_list([], _, Budget) -> Budget;
+bounded_list([Head | Tail], Depth, Budget) -> bounded_list(Tail, Depth, bounded(Head, Depth, Budget));
+bounded_list(_, _, _) -> invalid([], improper_list).
+
+require(true, _, _) -> ok;
+require(false, Path, Reason) -> invalid(Path, Reason).
+invalid(Path, Reason) -> throw({invalid, Path, Reason}).
+error_map(Path, Reason) -> {error, #{schema_version => 1, code => invalid_input, path => Path, reason => Reason}}.

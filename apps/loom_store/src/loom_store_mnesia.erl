@@ -20,6 +20,96 @@
     next_id/1,
     next_event_id/0
 ]).
+-export([open/1, put/3, get/3, list/2, delete/3, append_event/2,
+    list_events/2, next_id/2, next_event_id/1]).
+
+%% Dedicated tables preserve all existing standalone table layouts. Instances
+%% share Mnesia infrastructure, but entity keys, indexes and counters are scoped.
+-define(SCOPED_RECORDS, loom_scoped_records).
+-define(SCOPED_COUNTERS, loom_scoped_counters).
+
+open(InstanceId) when is_binary(InstanceId), byte_size(InstanceId) > 0, byte_size(InstanceId) =< 256 ->
+    case unicode:characters_to_binary(InstanceId, utf8, utf8) =:= InstanceId of
+        false -> {error, invalid_instance_id};
+        true ->
+            case ensure_scoped_tables() of
+                ok -> {ok, {?MODULE, InstanceId}};
+                {error, _} = Error -> Error
+            end
+    end;
+open(_) -> {error, invalid_instance_id}.
+
+ensure_scoped_tables() ->
+    %% Schema directory and node identity are host-owned. Never stop, clear or
+    %% reconfigure a running Mnesia instance here.
+    case ensure_schema() of
+        ok ->
+            case application:ensure_all_started(mnesia) of
+                {ok, _} ->
+                    try
+                        ok = scoped_table(?SCOPED_RECORDS, loom_scoped_record,
+                            [key, namespace, value], [{index, [namespace]}]),
+                        ok = scoped_table(?SCOPED_COUNTERS, loom_scoped_counter, [key, value], []),
+                        ok = mnesia:wait_for_tables([?SCOPED_RECORDS, ?SCOPED_COUNTERS], 10000),
+                        ok
+                    catch
+                        error:{badmatch, Reason} -> {error, {scoped_store_initialization, Reason}};
+                        exit:Reason -> {error, {scoped_store_initialization, Reason}}
+                    end;
+                {error, Reason} -> {error, {mnesia_start, Reason}}
+            end;
+        {error, Reason} -> {error, {mnesia_schema, Reason}}
+    end.
+
+scoped_table(Table, RecordName, Attributes, Extra) ->
+    case mnesia:create_table(Table, [{disc_copies, [node()]}, {type, set},
+        {record_name, RecordName}, {attributes, Attributes} | Extra]) of
+        {atomic, ok} -> ok;
+        {aborted, {already_exists, Table}} ->
+            %% Fail on incompatible existing data instead of interpreting it
+            %% with new defaults. Explicit migrations will own future upgrades.
+            case mnesia:wait_for_tables([Table], 10000) of
+                ok ->
+                    Valid = mnesia:table_info(Table, record_name) =:= RecordName andalso
+                        mnesia:table_info(Table, attributes) =:= Attributes andalso
+                        mnesia:table_info(Table, type) =:= set andalso
+                        lists:member(node(), mnesia:table_info(Table, disc_copies)) andalso
+                        (Table =/= ?SCOPED_RECORDS orelse lists:member(3, mnesia:table_info(Table, index))),
+                    case Valid of true -> ok; false -> {error, {incompatible_table, Table}} end;
+                Error -> Error
+            end;
+        {aborted, Reason} -> {error, Reason}
+    end.
+
+put({?MODULE, Instance}, Table, Record) ->
+    ok = valid_scoped_record(Table, Record),
+    mnesia:dirty_write(?SCOPED_RECORDS,
+        {loom_scoped_record, {Instance, Table, element(2, Record)}, {Instance, Table}, Record}).
+
+get({?MODULE, Instance}, Table, Key) ->
+    ok = valid_scoped_table(Table),
+    case mnesia:dirty_read(?SCOPED_RECORDS, {Instance, Table, Key}) of
+        [{loom_scoped_record, _, _, Record}] -> {ok, Record};
+        [] -> {error, not_found}
+    end.
+
+list({?MODULE, Instance}, Table) ->
+    ok = valid_scoped_table(Table),
+    [Record || {loom_scoped_record, _, _, Record} <-
+        mnesia:dirty_index_read(?SCOPED_RECORDS, {Instance, Table}, namespace)].
+
+delete({?MODULE, Instance}, Table, Key) ->
+    ok = valid_scoped_table(Table),
+    mnesia:dirty_delete(?SCOPED_RECORDS, {Instance, Table, Key}).
+
+append_event(Handle, Event) -> put(Handle, events, Event).
+list_events(Handle, ProjectId) ->
+    lists:sort(fun(A, B) -> A#event.id < B#event.id end,
+        [Event || Event <- list(Handle, events), Event#event.project_id =:= ProjectId]).
+next_id(Handle, Prefix) ->
+    iolist_to_binary(io_lib:format("~s-~b", [Prefix, next_event_id(Handle)])).
+next_event_id({?MODULE, Instance}) ->
+    mnesia:dirty_update_counter(?SCOPED_COUNTERS, Instance, 1).
 
 -define(EVENTS_TABLE, events).
 -define(COUNTERS_TABLE, loom_mnesia_counters).
@@ -48,6 +138,21 @@
     {?EVENTS_TABLE, event, record_info(fields, event)}
 ]).
 
+valid_scoped_table(Table) ->
+    case lists:keymember(Table, 1, ?TABLE_SPECS) of
+        true -> ok;
+        false -> error({unknown_table, Table})
+    end.
+
+valid_scoped_record(Table, Record) ->
+    case lists:keyfind(Table, 1, ?TABLE_SPECS) of
+        {_, Name, Attributes} when is_tuple(Record),
+                tuple_size(Record) =:= length(Attributes) + 1,
+                element(1, Record) =:= Name -> ok;
+        false -> error({unknown_table, Table});
+        _ -> error({invalid_record, Table})
+    end.
+
 mnesia_table(LogicalName) ->
     list_to_atom("loom_mnesia_" ++ atom_to_list(LogicalName)).
 
@@ -69,7 +174,8 @@ init() ->
 ensure_schema() ->
     case mnesia:create_schema([node()]) of
         ok -> ok;
-        {error, {_, {already_exists, _}}} -> ok
+        {error, {_, {already_exists, _}}} -> ok;
+        {error, _} = Error -> Error
     end.
 
 ensure_table(MnesiaTable, RecordName, Attributes) ->

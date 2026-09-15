@@ -1,0 +1,357 @@
+# Embedded Loom implementation backlog
+
+**Status:** Slice 01 contract foundation implemented; slice 02 in progress; 03–13 pending
+**Date:** 2026-09-16
+**Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
+**Architecture:** [Loom product architecture](loom-product.md)
+**Requirements:** [Embedded integration contracts](embedded-loom.md)
+
+This is the execution plan for the accepted architecture. The architecture document
+owns product scope; this document owns implementation order and completion gates.
+The [standalone plan](implementation-plan.md) retains existing delivery history.
+Do not mark an item complete until its stated evidence is recorded.
+
+## Outcome and boundaries
+
+Build Loom as independent infrastructure for agentic AI development. Its public
+contracts and execution semantics lead the implementation; the five owned products
+are consumers and test environments. The quality target is a coherent, reliable
+and operable alternative to Hatchet and Oban, demonstrated through tests and
+reproducible comparisons rather than feature-count claims.
+
+Each product imports `loom_elixir`, supervises an isolated Loom instance, supplies
+its workflows/workers/policies and optionally mounts `loom_dashboard`. Public
+boundaries are **Control API**, **Events and Query API**, and **Execution Protocol**.
+The first useful demonstration is a non-coding workflow displayed live inside a
+small Phoenix host. Customer execution follows durability and authority qualification.
+
+Mnesia is the durable workflow store for all five products. ETS may remain for
+ephemeral development/tests. There is no PostgreSQL backend, Ecto storage package
+or cross-backend conformance project in this plan. Product databases remain owned
+by their products, including any receipts that must commit with product effects.
+
+Implement Loom's agreed contracts first; products adapt their integration code
+to those contracts. Lydian has no special authority over engine architecture or
+storage. Use its brief to test a real workflow, not to preserve its preferred
+internals. The same rule applies to Synth, Clara, Atomic and Parallax.
+
+Keep Erlang for orchestration and use Elixir/Phoenix LiveView for SDK/dashboard
+integration. Preserve coding behavior through the same public boundary. Existing
+remote product APIs can be wrapped; new HTTP/webhook transports, a Loom server,
+FluxMQ, Propeller and a plugin marketplace are outside this backlog.
+
+Reuse current state machines and extract responsibilities incrementally. Do not
+create a parallel generic engine that leaves the coding scheduler permanently
+behind. Where existing behavior is coding-specific, move it behind the coding
+profile and preserve its regression tests.
+
+## Dependency order
+
+| Slice | Deliverable | Depends on |
+| --- | --- | --- |
+| 01 | Versioned contracts and deterministic fixture specification | Accepted architecture |
+| 02 | Instance-scoped services and storage access | 01 |
+| 03 | Optional coding profile and structured workflow APIs | 02 |
+| 04 | Importable engine and Elixir SDK | 03 |
+| 05 | Dashboard host, Runs and Run detail | 04 |
+| 06 | Atomic storage contract and Mnesia implementation | 03 |
+| 07 | Fresh authorization, questions and bound approval gates | 06 |
+| 08 | Durable asynchronous execution, reconciliation and cancellation | 07 |
+| 09 | Persisted limits, accounting, version compatibility and retention | 08 |
+| 10 | Dashboard actions and embedded release qualification | 05, 09 |
+| 11 | Lydian authoring integration | 10 |
+| 12 | Synth revision-repair integration | 10; use Lydian findings before release |
+| 13 | Remaining product integrations and coding distribution | 11, 12 |
+
+Each slice is a review boundary, not a promise that a large change fits in one
+commit. Split mechanical migrations from behavior changes while keeping each
+commit buildable. Dashboard work can proceed after 04 independently of storage
+hardening; it must use the same public API, with test data clearly identified.
+Lydian and Synth use the same qualified Mnesia workflow implementation.
+
+## 01 — Define contracts against one fixture
+
+**Delivered:** Native v1 validators, shared topology validation, bounded safe
+payloads, canonical digest vector, result correlation and a reusable fixture
+specification. See [v1 contracts](embedded-contracts-v1.md) for exact fields,
+execution invariants and the remaining facade/adapter work. Validation is not
+execution authorization; the fixture executor arrives in slice 03.
+
+**Work**
+
+- Specify versioned maps and error categories for commands, reads/events, operation
+  envelopes, results, questions and gate decisions. Keep internal records private.
+- Pin the identity model: instance, trusted scope, host resource/run, workflow,
+  task, attempt, operation, command idempotency key and expected revision.
+- Specify canonical request digests, event cursors, capability declarations and
+  backend guarantees before consumers depend on them. Module names may remain
+  provisional; required semantics may not.
+- Specify legal state transitions and invariants, including model-proposed versus
+  authorized work, uncertain effects, terminal outcomes and stale generations.
+  Define bounded branching/fan-out and graph changes independently of any product.
+- Define a fixture: confirmed input → deterministic draft → review → host gate →
+  accepted result. Include delayed completion, rejection, failure, cancellation
+  and uncertain execution modes. No model, Git repository or paid service.
+- Map current module ownership into engine versus coding; record package dependency
+  edges and the storage migration strategy before moving source files.
+
+**Code anchors:** `loom_api`, `loom_store_backend`, `loom_worker_adapter`,
+`loom_project_sup`, `loom_scheduler` and existing record definitions.
+
+**Done when:** envelope validation and graph fixtures have concrete examples of
+accepted/rejected input, no host API exposes records, and the fixture can be used
+unchanged by the Erlang tests and later SDK/dashboard consumer. This slice does
+not require implementing all future methods or a plugin loader.
+
+## 02 — Introduce explicit instances
+
+**In progress:** Explicit Mnesia handles with instance-scoped records/indexes and
+counters; explicit capacity-manager process references and scoped cost recovery.
+Two-service tests cover colliding IDs, budgets, leases, storage reopen and orderly
+Mnesia restart. Legacy standalone calls retain their existing behavior.
+
+**Still required:** Instance supervisor and immutable configuration; context,
+notifications, workflow/coordinator dependency threading; instance-owned ETS;
+composition-root startup changes. This slice is not complete.
+
+**Work**
+
+- Add an explicit instance supervisor/reference and validated immutable startup
+  configuration. Start context, capacity, notification and workflow services per
+  instance; stop resolving them by mandatory global names.
+- Thread instance dependencies through coordinators and task processes. Replace
+  application-global backend selection with store handles, instance-scoped keys
+  and scoped lists/events. Keep test ETS ownership local to each instance.
+- Move default standalone initialization to the standalone composition root.
+  Library application loading must not create a default workflow instance or
+  initialize/destructively reset another host's store.
+- Keep legacy standalone entry points delegating to an explicitly selected default
+  coding instance. Mnesia schema lifecycle must coexist with a host using Mnesia.
+
+**Code anchors:** `loom_sup`, `loom_project_sup_sup`, `loom_context`,
+`loom_capacity_manager`, `loom_notification_service`, `loom_store`, store backends
+and application startup modules.
+
+**Done when:** two instances can use identical logical IDs without collisions,
+share no context/capacity, list only their own records, and stop/restart independently.
+The existing standalone startup remains functional. This is logical isolation;
+it does not assert that arbitrary in-VM code is sandboxed.
+
+## 03 — Run structured workflows without coding prerequisites
+
+**Work**
+
+- Make repository, merge, Markdown planner and local CLI workers optional children
+  of a selected coding profile. Decouple workflow completion from repository merge.
+- Implement graph submission and scoped status/event reads through public APIs.
+  Validate dependencies, bounded graph growth and registered typed operations.
+- Add an execution abstraction usable by the deterministic delayed worker. Keep
+  lifecycle coordination responsive and distinguish questions/gates from worker
+  execution. Implement the fixture's host decision and cancellation paths.
+- Route coding behavior through the same generic lifecycle, with Git recovery and
+  code validation rules supplied by its profile.
+
+**Code anchors:** `loom_project_sup`, `loom_api`, `loom_project_coordinator`,
+`loom_scheduler`, `loom_task`, review/acceptance coordinators and coding adapters.
+
+**Done when:** the full fixture completes or cancels in two isolated instances;
+no Git manager, shell helper, model CLI or TUI starts for an embedded profile.
+Standalone graph, approval, Git and merge regressions pass. All fixtures use an
+explicit test authorization policy; durable customer execution is still unavailable.
+
+## 04 — Package the engine and ship the Elixir SDK
+
+**Work**
+
+- Establish independently buildable engine application/package boundaries in the
+  Rebar3 tree. Remove coding runtime dependencies and its native compile hook from
+  the engine consumer build; keep them in standalone coding builds.
+- Create `packages/loom_elixir` as a Mix package with supervision helpers, client
+  functions, workflow builders, adapter behaviours, subscriptions and test helpers.
+- Complete an actual dependency closure: every required OTP application must be
+  resolved by a clean consumer. A path to today's root umbrella is insufficient.
+- Qualify local path dependencies and a pinned clean Git/package consumption path.
+  Document the exact install/start/submit/query procedure only after it runs.
+
+**Done when:** a fresh Elixir consumer starts two instances, runs the fixture,
+receives scoped events and builds a release without the coding runtime. The SDK
+calls the engine in-process and owns no second scheduler or workflow database.
+
+## 05 — Deliver the first visible dashboard
+
+**Work**
+
+- Create `packages/loom_dashboard` and `examples/dashboard_host` as Mix projects.
+- Build Runs and Run detail using LiveView/HEEx, scoped compiled Tailwind styles,
+  shared design tokens, SVG and small graph interaction hooks.
+- Display step state, waiting reason, attempts, duration and bounded logs/results.
+  Keep filters/bookmarks in URL parameters and large histories paginated.
+- Use a host integration module for instance and actor/resource scope. Read only
+  through the Events and Query API. Notifications trigger durable catch-up;
+  reconnect must not rely on notifications missed while disconnected.
+
+**Done when:** users can watch the fixture change state and inspect the blocked
+step; filters, graph interaction and reconnection work. A host release serves the
+packaged assets without host Tailwind reconstruction. No workflow dies when its
+LiveView exits. This is the first demo checkpoint, not a production-readiness claim.
+
+## 06 — Make transitions and dispatch intentions atomic
+
+**Work**
+
+- Introduce backend capability reporting, schema versions and a conditional commit
+  operation covering state, ordered events, effect intents and command outcomes.
+- Replace split record/event writes on generic lifecycle paths with that operation.
+  Commit graph admission and its idempotency outcome consistently too.
+- Implement transactional Mnesia semantics with a documented durable acknowledgement
+  boundary. ETS may implement in-process behavior but must advertise no durability.
+- Define and test migration of existing standalone records, including scope keys
+  and counters. Back up fixture databases and reject unsupported schema versions;
+  never reset existing persisted projects to make new startup work.
+
+**Code anchors:** `loom_store_backend`, `loom_store_mnesia`, `loom_store_ets`,
+record definitions and write sites in task/scheduler/coordinator/context modules.
+
+**Done when:** competing expected revisions yield one committed outcome; identical
+command replay returns its original result; conflicting reuse fails; injected
+transaction failures leave neither orphan events nor dispatchable partial intents.
+Abrupt VM restart preserves acknowledged state within the documented profile.
+
+## 07 — Enforce host authority and exact gate decisions
+
+**Work**
+
+- Enforce trusted scope and current host authorization on all commands, queries,
+  event subscriptions, effect dispatch and resumed protected work. Carry actor
+  identifiers/authority references rather than stored bearer credentials.
+- Bind gate occurrences to candidate/input, objective/policy and evidence digests.
+  Persist host decision receipts; reject stale, conflicting or misbound decisions.
+- Make question answers idempotent and scoped. Keep explicit trusted-local policy
+  for coding and a bounded cleanup authority path when permission is revoked.
+
+**Done when:** forged scope, revoked/unavailable permission and cross-candidate
+approval replay are rejected; waiting uses no execution slot; permission to view
+a run does not grant retry/approval/cancellation. SDK/UI checks cannot bypass API
+enforcement, and invalid approval cannot become acceptance via a delayed result.
+
+## 08 — Qualify asynchronous effects and cancellation
+
+**Work**
+
+- Dispatch only committed intents. Persist stable handles, operation/attempt IDs,
+  fences, deadlines and bounded results through submit/inspect/cancel adapters.
+- Reconcile still-running, completed, cancelled, safely retryable and uncertain
+  operations before deciding on a new attempt. The synchronous coding adapter can
+  bridge to this lifecycle with coding-specific recovery evidence.
+- Specify host inbox/receipt/outbox helpers and conformance tests. A product mutation
+  and its receipt commit together in the host store; Loom cannot invent that atomicity.
+- Persist requested cancellation, effect fencing, stopped execution and cleanup
+  separately. Define cancellation/acceptance ordering at the host effect boundary.
+
+**Done when:** crashes around dispatch, a surviving worker, lost results, duplicate
+completion, stale generations and cancellation races converge to truthful states.
+Unknown external effects do not trigger automatic duplicate execution. Neither a
+terminated BEAM process nor a sent cancel message counts as remote cleanup evidence.
+
+## 09 — Preserve limits and execution semantics across recovery
+
+**Work**
+
+- Reserve capacity/budget by operation, settle once, release when appropriate and
+  preserve uncertain usage. Define reconciliation of reservations around dispatch.
+- Persist cumulative repairs/steps, elapsed deadlines and retry schedules. Detect
+  repeated candidates and no-progress loops through host-supplied evidence.
+- Pin workflow, adapter/protocol and policy versions; resume compatible versions,
+  explicitly migrate, or suspend. Check current authority despite version pinning.
+- Bound history, payloads and pending waits; implement cursor expiry and receipt
+  retention rules. Document clock assumptions, backup/restore and storage-loss handling.
+
+**Done when:** concurrent admissions cannot spend the same reservation; replay cannot
+charge twice; restart cannot replenish limits; missing usage remains unknown;
+upgrades do not silently reinterpret runs. Retention/restore tests do not resurrect
+old commands or make incomplete evidence appear complete.
+
+## 10 — Complete operator actions and release qualification
+
+**Work**
+
+- Add Needs attention, questions and candidate-specific approval panels to the
+  dashboard. Actions use the Control API, stable command IDs and host authority.
+- Display uncertain execution and requested cancellation honestly. Add worker/usage
+  API projections now; expand their UI after the first product fixtures if necessary.
+- Run the shared crash/race matrix, permission tests, release/asset checks and
+  standalone regressions. Record exact supported failure envelopes and limitations.
+
+**Done when:** a disconnected UI recovers pending gates, duplicate clicks have one
+decision, revocation affects an already-connected view, and worker output cannot
+become authority. No paid models are needed for engine/UI qualification. Review
+against the original briefs before declaring an embedded release ready.
+
+## 11–13 — Integrate and migrate products
+
+**11, Lydian:** adapt its broker, authorization and accepted requirements to one
+test-authoring workflow. Store workflow state in Mnesia and use the shared SDK.
+Store product-effect receipts atomically with effects in Lydian's own database;
+reconcile them by operation ID across the two stores. Pass restart,
+cancellation, revoked permission and lost-effect-response cases before customer
+admission. Keep browser isolation, business acceptance and evidence ownership local.
+
+**12, Synth:** implement one electrical-repair workflow using a deterministic model
+adapter and the real compiler. Persist a candidate without advancing the head,
+restart at approval, approve the exact candidate, lose the acceptance response and
+recover its receipt even after a later head update. Preserve expected-parent checks.
+Record engine ownership per run; drain Temporal runs without assigning their work
+to Loom again. Do not combine this with a model-provider rewrite.
+
+**13, repeatability:** integrate Clara's draft/review, Atomic's sandbox generation
+and Parallax's inference/plan workflows in separate product changes. Use the same
+SDK, dashboard and conformance suite. Replace generic orchestration loops with
+explicit ownership migration; retain worker placement and domain rules. Finish
+coding extraction against a pinned public engine API before moving repositories.
+
+**Done when:** each selected workflow has product-specific acceptance evidence,
+one scheduling owner, scoped operations and no copied orchestration implementation.
+Dashboard Worker/Usage screens use the same projections across products. Further
+workflow types are separate product qualification work.
+
+## Checks and evidence
+
+Apply the architecture's [engineering principles](loom-product.md#engineering-principles)
+throughout this backlog. A passing happy path is insufficient evidence for an
+execution guarantee.
+
+- Run focused EUnit tests for changed modules, then the full deterministic suite
+  when integration behavior changes. Preserve standalone wiring and coding tests.
+- Build with `rebar3 compile`, package using `rebar3 escriptize` and `rebar3 release`
+  after dependency/supervision changes. For `rebar3 xref`, distinguish undefined
+  calls from the repository's documented unused-export warnings.
+- Add Mix formatting, compilation, ExUnit/LiveView tests and release checks as the
+  packages appear. Verify graph interaction/reconnection in a small browser test.
+- Use controllable fake executors and explicit crash barriers. Test real abrupt
+  VM death as well as application stop/start. Real compiler evidence belongs to
+  Synth's fixture; paid provider quality tests remain separate.
+- Add CI commands as each package is introduced. This checkout currently has no
+  `.github` workflow directory; do not assume these checks are already automated.
+- Record completed slice, tests, revision and limitations in
+  [validation history](../validation.md); update the pending status here.
+- Add state-machine invariant/property tests around transition and event rules,
+  alongside the explicit race/crash scenarios. Check that SDK and UI entry points
+  cannot bypass the same invariants.
+- Establish repeatable latency, recovery, memory and bounded-history benchmarks
+  after the first embedded fixture runs. Set budgets from measured baselines and
+  investigate regressions before release; make no unmeasured scale claims.
+- Before an external product release, compare a representative agent workflow
+  against Hatchet and Oban using equivalent semantics and stated configurations.
+  Capture integration effort and operational steps as well as performance.
+
+## Next implementation checkpoint
+
+Finish **02**: thread explicit instance dependencies through context,
+notifications, coordinators and workflow supervision; move standalone startup to
+its composition root. The store/capacity foundation and the **01** contract
+validators are implemented. Preserve the legacy default coding behavior.
+
+The first demonstration to the user is **03–05 together**: an Elixir host starts
+a workflow, the dashboard shows draft → review → waiting for approval, and another
+instance runs independently. This provides a visible checkpoint before completing
+the durable product integrations. No new product decision is needed to start.

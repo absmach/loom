@@ -1,7 +1,8 @@
 # Standalone implementation plan
 
-The [Loom product architecture](loom-product.md#delivery-sequence) is the current
-forward plan for the embedded engine, Elixir SDK and dashboard. This document
+The [embedded implementation backlog](embedded-implementation-plan.md) is the
+current execution plan for the engine, Elixir SDK and dashboard described in
+[Loom product architecture](loom-product.md). This document
 retains standalone coding delivery history and regression requirements. Its phase
 completion statements do not qualify the new embedded contracts.
 
