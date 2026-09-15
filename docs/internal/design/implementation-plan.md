@@ -8,17 +8,19 @@ pass; live clarification remains unverified. Requirements are in the [PRD](produ
 Initial objective clarification, operator-driven resumption, bounded automatic repair,
 follow-up replanning, independent objective-level acceptance, and conservative
 finding applicability checks are implemented. **Phase 3 is complete:** 235 deterministic
-tests and both controlled live feedback fixtures passed. **Phase 4: reliability and recovery is
-nearly complete:** local command supervision, output bounds, capacity
+tests and both controlled live feedback fixtures passed. **Phase 4: reliability and
+recovery is complete:** local command supervision, output bounds, capacity
 reconciliation across forced-death cleanup, supervised validation/review job lifetimes, an
 opt-in durable Mnesia store backend, reconstructing project supervisors from that durable
-state after a full node restart, per-task restart reconciliation, and reconciling an
-in-flight objective-acceptance round (resume what's safe, escalate only what's genuinely
-uncertain, rather than halting the whole project) are done — a full restart and a
-same-node one_for_all restart converge on identical behavior, for every project
-regardless of objective acceptance. What remains is a verification/hardening sweep
-plus two unrelated gaps found while closing the job-lifetime item (see
-[validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026)).
+state after a full node restart, per-task restart reconciliation, reconciling an
+in-flight objective-acceptance round, reconciling merge state and the `integrated`
+dependency gate after a restart, and persisting reported costs across a full restart
+(resume what's safe, escalate only what's genuinely uncertain, rather than halting the
+whole project or resetting its accounting) are done — a full restart and a same-node
+one_for_all restart converge on identical behavior, for every project regardless of
+objective acceptance. The coordinator shutdown-signal stall and the `loom_task_tests`
+flake, both previously open investigations, are root-caused and fixed. See
+[validation history](../validation.md) for each change's evidence.
 
 ## Current delivery
 
@@ -245,14 +247,31 @@ outcome paths; deterministic tests verify the failure and resource bounds.
   calling it already assumed and its own "no durability" contract; this
   does not apply to `loom_store_mnesia`, whose non-destructive `init/0` is
   the entire point of durability.
-- Fix `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`:
-  each traps exits but has no `handle_info` clause for an ordinary shutdown signal.
-  Found while validating the job-lifetime item above; a first attempted fix (an
-  explicit `{'EXIT', Parent, Reason}` clause) showed no measurable effect across
-  repeated before/after reproduction and was reverted rather than merged unverified.
-  The originally observed 5-second stall is real but its trigger condition is not
-  pinned down; needs OTP-level tracing (`dbg`/`sys`), not another guess. See
-  [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026).
+- [x] Fix the coordinator shutdown-signal stall. The original theory —
+  `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`
+  trap exits with no `handle_info` clause for an ordinary shutdown signal —
+  is disproven: reading `gen_server`'s own source shows `{'EXIT', Parent,
+  Reason}` is intercepted by the framework in `decode_msg/6` and passed
+  directly to `terminate/2`, unconditionally, before `handle_info/2` is ever
+  consulted; a prior attempted fix along that theory correctly showed no
+  effect and was reverted. The real mechanism, confirmed by direct
+  reproduction: `loom_acceptance_coordinator`'s and `loom_repair_coordinator`'s
+  `terminate/2` (via `stop_job/1`) makes a best-effort, already-ignored-on-failure
+  capacity release call using the default 5000ms `gen_server:call` timeout;
+  if `loom_capacity_manager` is slow or unresponsive at that moment, this
+  stalls for exactly that long before the surrounding `catch` swallows it.
+  Suspending a live `loom_capacity_manager` via `sys:suspend/1` and timing
+  the call reproduced the stall at ~5001ms every time; bounding the timeout
+  to 1000ms (added as `loom_capacity_manager:cancel/2` and `release/2`)
+  reproducibly cut it to ~1001ms. Safe to bound tightly, since a lease is
+  released anyway by `loom_capacity_manager`'s own owner-death monitor once
+  the process actually exits — this call was already a best-effort
+  optimization, not the correctness guarantee. `loom_question_coordinator`
+  does not share this code path (its `stop_job/1` never touches capacity) and
+  was never actually affected, despite being grouped into the original
+  theory. Verified with a dedicated regression test per affected coordinator,
+  each confirmed to hang past EUnit's own default test timeout when the fix
+  is reverted.
 - [x] Investigate an intermittent stale read of `loom_task` store state
   immediately after a synchronous `mark_ready/1` call under full-suite load
   (`loom_task_tests`). Root-caused via `gen_statem`'s own source, not

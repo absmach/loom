@@ -137,7 +137,16 @@ stop_job(State = #{busy := Job}) ->
     case maps:find(capacity_ref, Job) of
         {ok, CapacityRef} ->
             Capacity = capacity(State),
-            try _ = Capacity:cancel(CapacityRef), _ = Capacity:release(CapacityRef) catch _:_ -> ok end;
+            %% Best effort, already silently ignored on failure -- so a slow
+            %% or unresponsive capacity manager (confirmed via direct
+            %% reproduction: a suspended capacity manager makes this take
+            %% exactly the default gen_server:call timeout, ~5s) must not be
+            %% allowed to stall this call's caller. stop_job/1 runs both from
+            %% terminate/2 (stalling the whole supervision tree's shutdown)
+            %% and from finish/2 on every ordinary repair completion. Safe to
+            %% bound tightly; see loom_capacity_manager:release/2.
+            try _ = Capacity:cancel(CapacityRef, 1000), _ = Capacity:release(CapacityRef, 1000)
+            catch _:_ -> ok end;
         _ -> ok
     end,
     ok.

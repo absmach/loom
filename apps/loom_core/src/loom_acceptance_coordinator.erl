@@ -126,9 +126,15 @@ stop_job(State = #{busy := Job}) ->
     case maps:find(timer, Job) of {ok, Timer} -> erlang:cancel_timer(Timer); _ -> ok end,
     case maps:find(capacity_ref, Job) of {ok, Ref0} -> release(Ref0, State); _ -> ok end,
     ok.
+%% Best effort, already silently ignored on failure -- so a slow or
+%% unresponsive capacity manager (confirmed via direct reproduction: a
+%% suspended capacity manager makes this take exactly the default
+%% gen_server:call timeout, ~5s) must not be allowed to stall this call's
+%% caller, notably terminate/2 stalling the whole supervision tree's
+%% shutdown. Safe to bound tightly; see loom_capacity_manager:release/2.
 release(Ref, State) ->
     Capacity = capacity(State),
-    try _ = Capacity:cancel(Ref), _ = Capacity:release(Ref) catch _:_ -> ok end.
+    try _ = Capacity:cancel(Ref, 1000), _ = Capacity:release(Ref, 1000) catch _:_ -> ok end.
 capacity(State) -> maps:get(capacity_manager, maps:get(options, State), loom_capacity_manager).
 now_ms() -> erlang:monotonic_time(millisecond).
 

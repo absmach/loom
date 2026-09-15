@@ -9,7 +9,9 @@
     start_link/1,
     request/5,
     release/1,
+    release/2,
     cancel/1,
+    cancel/2,
     report_cost/2,
     set_limit/1,
     status/0
@@ -38,8 +40,21 @@ request(ProjectId, TaskId, Requester, Priority, Owner) ->
 release(Ref) ->
     gen_server:call(?MODULE, {release, Ref}).
 
+%% Bounded-timeout variants for a caller that must not block on this
+%% service's default 5-second gen_server:call timeout -- notably a
+%% coordinator's own terminate/2, where an unresponsive capacity manager
+%% (however unlikely in practice) must not stall the whole supervision
+%% tree's shutdown. Safe to bound tightly: a request/5 owner is monitored,
+%% so a lease is released anyway once its owning process actually exits,
+%% regardless of whether this explicit call succeeds.
+release(Ref, Timeout) ->
+    gen_server:call(?MODULE, {release, Ref}, Timeout).
+
 cancel(Ref) ->
     gen_server:call(?MODULE, {cancel, Ref}).
+
+cancel(Ref, Timeout) ->
+    gen_server:call(?MODULE, {cancel, Ref}, Timeout).
 
 report_cost(ProjectId, Amount) ->
     gen_server:call(?MODULE, {report_cost, ProjectId, Amount}).

@@ -92,6 +92,78 @@ capacity reconciliation, and moot for a full node restart, which kills
 everything). Reconciling an in-flight objective-acceptance round remains
 open.
 
+## Phase 4 coordinator shutdown-signal stall root cause — September 15, 2026
+
+The updated suite passed **303 tests, zero failures** across four
+consecutive runs (11.0–11.4 seconds each). Default `xref` reported zero
+undefined calls and 109 unused-export warnings, unchanged. `rebar3 escriptize`
+and `rebar3 release` both succeeded.
+
+This closes the last open Phase 4 item: a previously reverted fix attempt
+for a directly-captured "5-second stall" in
+`loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`,
+whose trigger was left unresolved pending real OTP-level (`dbg`/`sys`)
+tracing rather than another guess (see the September 13 same-node restart
+guard entry below).
+
+**The original theory was wrong, disproven by primary source, not by
+further guessing.** The theory held that these gen_servers `trap_exit` but
+have no `handle_info` clause for an ordinary shutdown signal, so a
+supervisor's `exit(Pid, shutdown)` would be silently ignored until the
+supervisor's own 5-second `shutdown` timeout escalated to a brutal kill.
+Reading `gen_server`'s own source (`stdlib-8.0/src/gen_server.erl`,
+`decode_msg/6` and `terminate/8`) shows this is impossible: a `{'EXIT',
+Parent, Reason}` message — where `Parent` is the process that started this
+one, i.e. its supervisor — is intercepted by the framework *before*
+`handle_info/2` is ever consulted, and `terminate/2` is called
+unconditionally. This exactly matches the earlier debug evidence that
+contradicted the original fix ("`terminate/2` reached with reason
+`shutdown` for exactly the scenario the fix targeted, before the fix
+existed") — that evidence was correct, and the theory built despite it was
+not.
+
+**The real mechanism**, found by asking what else inside `terminate/2`
+could take five seconds rather than re-guessing at the signal-handling
+layer: both `loom_acceptance_coordinator` and `loom_repair_coordinator`'s
+`terminate/2` call `stop_job/1`, which — only when the coordinator holds a
+live capacity lease (a `busy` job with a `capacity_ref`) at the moment of
+termination — makes a best-effort `Capacity:cancel/1` and `Capacity:release/1`
+call to `loom_capacity_manager`, already wrapped in `try ... catch _:_ ->
+ok end` because failure was already expected to be harmless (the lease is
+released anyway by `loom_capacity_manager`'s own owner-death monitor once
+this process actually exits — see the September 13 capacity reconciliation
+entry). But those calls used the *default* `gen_server:call/2` timeout of
+5000ms. If `loom_capacity_manager` is slow or unresponsive at that exact
+moment, the call blocks for the full 5 seconds before the `catch` silently
+swallows the resulting timeout exit — invisible in a plain stop (nothing
+waits synchronously on it) but directly stalling a synchronous
+`gen_server:stop(ProjectSup, shutdown, N)` the way the original tests hit
+it, matching the recorded ~5-second figure exactly.
+
+Confirmed by direct reproduction, not by inference: started a real
+`loom_capacity_manager`, called `sys:suspend/1` on it to make it
+unresponsive without killing it, then called
+`loom_acceptance_coordinator:terminate(shutdown, State)` directly (already
+exported, called outside its gen_server) with a `State` holding a
+`capacity_ref` — timed at **5001ms**, every run. The identical repro against
+`loom_repair_coordinator:terminate/2` measured **5002ms**. Fixed by adding
+bounded-timeout variants `loom_capacity_manager:cancel/2` and `release/2`
+and using a 1000ms bound at both `stop_job/1` call sites; the same
+reproduction then measured **1001ms** and **1002ms** respectively — safe to
+bound this tightly precisely because the call was already best-effort, not
+a correctness dependency. `loom_question_coordinator` does not share this
+code path at all (its `stop_job/1` never touches capacity) and was never
+actually affected, despite being grouped into the original theory by
+association.
+
+Verified with a new, dedicated regression test per affected coordinator
+(`loom_acceptance_coordinator_tests`, `loom_repair_coordinator_tests`),
+each suspending a real capacity manager and asserting `terminate/2`
+completes well under 2 seconds. Each was confirmed to fail — by hanging
+past EUnit's own default 5-second test timeout, landing exactly inside the
+reverted `release/2` call — with its corresponding fix reverted, then
+confirmed to pass again with the fix restored.
+
 ## Phase 4 loom_task_tests flake root cause — September 15, 2026
 
 The updated suite passed **301 tests, zero failures** across ten consecutive
