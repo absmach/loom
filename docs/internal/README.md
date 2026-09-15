@@ -3,15 +3,22 @@
 Maintainer and design material lives here. Instructions for running Loom belong in
 the [user documentation](../README.md).
 
+Start with [Loom product architecture](design/loom-product.md) for the agreed
+direction: embedded engine, Elixir SDK, dashboard and product integrations.
+It distinguishes accepted decisions from pending implementation and deferred work.
+
 | Document | Purpose |
 | --- | --- |
 | [Development](development.md) | Build conventions and where changes belong |
-| [Architecture](architecture.md) | OTP applications, supervision, ownership, and storage |
+| [Current architecture](architecture.md) | Implemented OTP applications, supervision, ownership, and storage |
 | [Adapters](adapters.md) | Extension contracts, launch options, and result normalization |
 | [Testing](testing.md) | Reproduce deterministic, packaging, and live acceptance checks |
 | [Validation history](validation.md) | Consolidated results, confirmed fixes, and evidence limits |
-| [Product requirements](design/product-requirements.md) | Intended product behavior and scope |
-| [Implementation plan](design/implementation-plan.md) | Current progress and remaining acceptance criteria |
+| [Coding product requirements](design/product-requirements.md) | Standalone coding behavior preserved during extraction |
+| [Standalone implementation plan](design/implementation-plan.md) | Existing coding delivery history and acceptance evidence |
+| [Loom product architecture](design/loom-product.md) | Canonical agreed architecture, SDK, dashboard, products and delivery scope |
+| [Embedded integration plan](design/embedded-loom.md) | Detailed host contracts, storage, recovery and product qualification |
+| [Original integration briefs](design/integration-briefs/README.md) | User-supplied Lydian and Synth requirements retained verbatim |
 | [MCP design](design/mcp.md) | Wire protocol, scope enforcement, lifecycle, and limits |
 | [Architecture decisions](decisions/README.md) | Structural decisions and their rationale |
 

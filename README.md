@@ -8,6 +8,19 @@ Loom runs locally as an Erlang/OTP application, with a command-line client and
 terminal UI. Workers can use OpenCode, Claude Code, Codex, Antigravity CLI, or Mistral
 Vibe. The selected agent manages its model and provider connection.
 
+## Architecture direction
+
+The agreed next architecture is a reusable Erlang engine with an **Elixir SDK**
+and an optional **Phoenix LiveView dashboard**. Clara, Synth, Lydian, Atomic and
+Parallax will each embed their own instance and supply their existing workers.
+The public boundaries are **Control API**, **Events and Query API**, and
+**Execution Protocol**. Coding remains a supported optional integration.
+
+See [Loom product architecture](docs/internal/design/loom-product.md) for the
+diagrams, package layout, dashboard design, product ownership and delivery plan.
+This architecture is accepted; SDK/dashboard implementation is pending. FluxMQ,
+Propeller and a standalone remote server are deferred.
+
 ## Get started
 
 On Linux, install Erlang/OTP with the standard `json` module, rebar3, Git, and a C
@@ -44,11 +57,13 @@ an objective. Coding workflows require separately installed and authenticated ag
 Loom is pre-MVP. Repository-aware initial planning, task execution, validation, review,
 supervised or trusted merging, scoped MCP tools, and bounded automatic repair with
 follow-up replanning are implemented. Repair is [opt-in](docs/configuration.md#automatic-repair-and-replanning);
-it preserves task history and approval gates. State is currently held in memory and
-is lost when the node stops. [Objective acceptance](docs/configuration.md#objective-acceptance)
+it preserves task history and approval gates. The default ETS store is in memory;
+an opt-in [Mnesia backend](docs/configuration.md#durable-storage) persists state and
+supports coding workflow reconstruction and restart reconciliation.
+[Objective acceptance](docs/configuration.md#objective-acceptance)
 is available as an opt-in gate. Local commands now have bounded output and descendant
-cleanup on exit, timeout, and worker cancellation. Durable state and restart
-reconciliation remain unfinished.
+cleanup on exit, timeout, and worker cancellation. Generic embedded orchestration
+and effect reconciliation are [planned work](docs/internal/design/embedded-loom.md).
 
 The current deployment assumes a trusted local user. Git worktrees separate changes;
 they do not provide an operating-system security sandbox.

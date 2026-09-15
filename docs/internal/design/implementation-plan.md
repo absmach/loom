@@ -1,6 +1,11 @@
-# Implementation plan
+# Standalone implementation plan
 
-Updated 2026-09-14. Standalone Loom remains the product: a built-in planner and local
+The [Loom product architecture](loom-product.md#delivery-sequence) is the current
+forward plan for the embedded engine, Elixir SDK and dashboard. This document
+retains standalone coding delivery history and regression requirements. Its phase
+completion statements do not qualify the new embedded contracts.
+
+Standalone status as of 2026-09-14: a built-in planner and local
 workflow, without a required external control service. Repository-aware planning and
 live OpenCode MCP calls are verified.
 Worker-to-planner clarification is implemented and its deterministic regression tests

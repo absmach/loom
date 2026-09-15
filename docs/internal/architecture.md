@@ -1,5 +1,10 @@
 # Architecture
 
+This guide describes the current standalone implementation. The accepted target
+is the [Loom product architecture](design/loom-product.md), recorded in
+[ADR 0004](decisions/0004-embedded-engine-and-public-interfaces.md). The embedded
+engine, Elixir SDK and dashboard are pending implementation.
+
 Loom is a rebar3 umbrella composed of seven small OTP applications. The application boundaries separate
 domain control, persistence, process execution, external agents, command transport, and terminal
 presentation without turning them into separate services.

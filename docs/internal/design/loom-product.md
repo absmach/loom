@@ -1,0 +1,517 @@
+# Loom product architecture
+
+**Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
+implementation pending. Commercial positioning and future extensions remain proposals.
+**Date:** 2026-09-16
+
+This is the canonical overview of the agreed architecture, SDK, dashboard and
+product integration direction. [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
+records the decision; [embedded integration requirements](embedded-loom.md) specify
+the engineering contracts and failure tests. The original
+[Lydian and Synth briefs](integration-briefs/README.md) are retained as inputs.
+
+### Reading guide
+
+- [Public architecture and terminology](#public-architecture-and-terminology)
+- [How the five products integrate](#ownership-and-integration-across-our-products)
+- [Elixir SDK](#loom-elixir-sdk)
+- [Dashboard and repository layout](#dashboard-direction)
+- [Storage and correctness](#storage-and-correctness-baseline)
+- [Adapters, plugins and coding separation](#adapters-plugins-and-workflow-packs)
+- [Delivery sequence](#delivery-sequence)
+- [Deferred FluxMQ and Propeller option](#deferred-option-fluxmq-and-propeller-integration)
+
+## At a glance
+
+Loom becomes a reusable Erlang/OTP workflow engine. Clara, Synth, Lydian, Atomic
+and Parallax all use the same **Loom Elixir SDK**, each with its own embedded
+instance. Each product supplies its workflows, workers and business rules, and
+can mount the same optional **Loom Dashboard**.
+
+```mermaid
+flowchart LR
+    UI["Product UI: Phoenix / LiveView"] --> APP["Product code: workflows and rules"]
+    APP --> SDK["Loom Elixir SDK"]
+    DASH["Optional Loom Dashboard"] --> SDK
+    SDK --> ENGINE["Embedded Loom engine"]
+    ENGINE <-->|"Execution Protocol"| WORKERS["Product's existing workers"]
+```
+
+This arrangement runs inside each product. The applications share library code
+and contracts, while retaining independent state, capacity and deployments.
+The SDK is useful outside Phoenix; only the dashboard requires Phoenix.
+
+## Agreed initial scope
+
+The user selected embedded Loom only: each product imports the library and runs
+its own instance, coordinating its existing workers through native calls or their
+existing APIs. Product code defines workflows, authorization and acceptance.
+Loom owns coordination, waits, retries, cancellation, progress and recovery.
+
+FluxMQ, Propeller and a standalone server distribution are deferred. The sections
+below describing them are future options, not initial implementation dependencies.
+The first integrations must work without them. Oban Pro is the closest initial
+embedded Elixir comparison; Hatchet is a broader workflow-platform comparison.
+
+## Product thesis
+
+Loom coordinates durable workflows involving agents, deterministic tools and human
+decisions. A promising initial audience is teams embedding controlled agent work
+in products: they need recoverable effects, evidence-bound approvals and bounded
+spending across their own execution infrastructure.
+
+This is a positioning hypothesis to validate with outside users. Durable workflows,
+agent support and human approval already exist in competing products. Erlang is an
+implementation choice; it does not by itself establish reliability or market demand.
+The five internal products provide varied acceptance cases, but do not establish
+external demand.
+
+## Public architecture and terminology
+
+```mermaid
+flowchart TD
+    A["Elixir SDK · CLI · HTTP · MCP · Webhooks"] --> B["Control API"]
+    B --> C["Loom engine"]
+    C <-->|"Execution Protocol"| D["Agents · Compilers · Browsers · Services"]
+    C --> E["Events and Query API"]
+    E --> F["Dashboards · LiveView · Notifications"]
+```
+
+These boxes are interfaces and responsibilities, not separate required services.
+Use these names consistently in code documentation, SDK guides and UI design:
+
+| Boundary | Responsibility | Typical operations |
+| --- | --- | --- |
+| **Control API** | Change workflow state through authorized commands | Submit a graph, start a run, answer a question, decide a gate, cancel |
+| **Events and Query API** | Read and observe workflow state | List runs, inspect status/history, retrieve events by cursor, subscribe to progress |
+| **Execution Protocol** | Dispatch operations and receive execution evidence | Submit, inspect/reconcile, report progress/results, request cancellation |
+
+The Elixir SDK exposes these contracts conveniently. A dashboard reads through
+the Events and Query API and sends actions through the Control API. Worker results
+enter through the Execution Protocol. HTTP and webhook adapters shown in the
+target diagram are deferred; they are not necessary for embedded integration.
+
+The engine depends on contracts. Clients and adapters depend on the engine's public
+contracts; the engine must not import them. Storage, authorization, accounting and
+artifact resolution are separate infrastructure interfaces, not worker plugins.
+
+### Control API
+
+Submit a versioned workflow definition, start a run, answer
+questions, decide exact gates and request cancellation. Entry adapters authenticate
+and normalize input into this API; they do not own workflow state or scheduling.
+Natural-language/Markdown intake uses an optional planner that produces a graph
+proposal for validation. Core workflows need not involve a model.
+
+A UI, CLI or webhook receiver is usually just an API client, not code that needs
+to be dynamically loaded into the engine. A restart-safe schedule requires a
+durable trigger owner; an entry adapter's in-memory timer is insufficient.
+
+### Execution Protocol
+
+A worker can implement a model call, compiler invocation, browser action or bounded
+agent operation. It receives typed input and returns results, progress and receipts
+through the execution contract. Required semantics include stable operation IDs,
+attempt generations, deadlines, authorization, cancellation and reconciliation.
+
+Initially provide native Erlang behaviours and Elixir adapter behaviours, wrapping
+each product's existing APIs where work already runs remotely. Asynchronous
+submit/inspect/cancel handles are required even when the coordinator is embedded.
+A new general remote worker transport is deferred. When introduced, specify a
+matching language-neutral envelope plus claim/lease, heartbeat, completion and
+cancellation delivery. Delivery may repeat; committed effects require duplicate-safe
+receipts. A worker credential cannot establish arbitrary tenant scope.
+
+Loom owns workflow transitions and logical retry policy. Executors can own bounded
+internal agent loops and physical worker delivery, but the retry, cost and recovery
+boundary must be explicit. If Loom must individually approve or recover an inner
+step, expose that step to Loom instead of hiding it inside an opaque operation.
+
+### Events and Query API
+
+Provide scoped snapshots and durable cursor-based events independently of worker
+dispatch. Generic dashboards, coding TUIs and host LiveViews can all consume them.
+Artifacts remain references with host-controlled storage and authorization.
+
+Observer delivery must not accidentally determine workflow success. An external
+effect whose success is required, such as publishing an approved artifact, is an
+execution step with receipts; it is not merely an event subscriber. Operator commands
+from a dashboard go through the Control API, never direct storage writes.
+
+## Ownership and integration across our products
+
+| Owner | Responsibilities |
+| --- | --- |
+| Loom engine | Workflow state, dependencies, logical attempts, waits, bounded repair/retry, gates, cancellation, capacity/accounting coordination, events and recovery |
+| Elixir SDK | Idiomatic APIs, supervision, workflow construction, adapter contracts, subscriptions and integration testing helpers |
+| Dashboard | Scoped presentation, workflow inspection and authorized operator commands |
+| Product | Approved objectives, domain workflows, current authorization, workers, validation meaning, acceptance, billing and artifacts |
+
+One host project may contain many Loom workflows. Keep host project, host run,
+workflow, task, attempt and operation identities distinct. Neither the SDK nor
+the dashboard owns another workflow scheduler or database.
+
+| Product | Example initial workflow | Existing capabilities retained in the product |
+| --- | --- | --- |
+| Clara | Context → draft → review → bounded revision → approved draft | Providers, prompts, brand rules and content storage; publishing is a separate authorized effect |
+| Lydian | Confirmed requirements → draft test → execution/review → host acceptance | Browser broker, requirements, isolation, customer evidence and release rules |
+| Synth | Pinned board → validation → candidate/repair → approval → conditional revision acceptance | Rust compiler, model workers, revisions and evidence |
+| Atomic | Authorized generation → sandbox build → verification → candidate decision | Model gateway, sandbox, generation workers and deployment authority |
+| Parallax | Authorized input → validation → inference → plan/result | Inference services, uncertainty rules and product decisions; no added customer-cluster write path |
+
+These are migration targets, not claims that the integrations already exist.
+All products may change to support the shared architecture. Move generic lifecycle
+and logical retry code into Loom, preserving one owner for each active run.
+Worker placement and physical execution leases can remain in existing executors.
+Synth's existing Temporal runs retain their owner until drained; Atomic's existing
+dispatcher requires an explicit migration of logical attempt ownership. A temporary
+opaque-job bridge is acceptable, but not two independently retrying workflow loops.
+
+## Loom Elixir SDK
+
+`loom_elixir` is the official SDK for all five products. Its facade wraps Erlang
+functions in idiomatic Elixir; the SDK includes more than this thin wrapper:
+
+| SDK component | Host benefit |
+| --- | --- |
+| Client API | Use the Control API and Events and Query API with versioned public values |
+| Supervision helpers | Start and configure a named instance under the host supervisor |
+| Workflow builders | Express operations, dependencies, branches, questions, gates and limits |
+| Adapter behaviours | Implement execution, authorization and related host hooks |
+| Event subscriptions | Feed custom product screens and the optional dashboard |
+| Testing helpers | Use deterministic workers and adapter conformance fixtures |
+
+Initial SDK calls stay inside the host's BEAM VM; there is no required HTTP server
+or network serialization between the SDK and engine. Public values are Elixir-friendly
+maps; internal Erlang records stay private. Builders offer convenient construction,
+but the engine must still validate all commands and graphs. Scheduling, persistence
+and authoritative workflow validation do not move into the SDK.
+
+Exact function signatures and schemas are implementation deliverables. No example
+package name or directory in this plan asserts a currently available release.
+
+## Storage and correctness baseline
+
+Use one authoritative workflow store per workflow. Keep both Mnesia and a qualified
+PostgreSQL integration behind a common contract: Synth's requested workflow backend
+is Mnesia; Lydian's is PostgreSQL. Their product data remains product-owned. Other
+products choose a qualified backend during integration. ETS remains a development
+option with weaker guarantees and cannot qualify durable customer execution.
+
+Before a durable embedded release, require:
+
+- Atomic conditional state transitions with ordered events, pending effect intents
+  and idempotency outcomes committed together.
+- Trusted instance/tenant/resource scope on commands, reads and dispatch, with fresh
+  authorization before protected effects and no bearer credentials in workflow state.
+- Stable operation identities, execution fencing and durable host effect receipts
+  so lost responses can be reconciled before attempting another effect.
+- Approvals bound to exact gate occurrences, candidate/input digests and evidence.
+- Persisted definition, adapter and policy versions, deadlines and cumulative limits;
+  compatible resumption, explicit migration or suspension on upgrade.
+- Distinct cancellation request, fencing, stopped execution and cleanup states.
+- Reservations and replay-safe settlement, preserving uncertain usage, bounded
+  history/payloads and enough receipt retention for the supported recovery window.
+
+Storage persistence alone does not qualify these guarantees. Start with a documented
+single-node durability envelope, and test process/VM restart, worker loss and
+cross-store uncertain effects. Detailed requirements and the full failure matrix
+live in [the embedded integration plan](embedded-loom.md).
+
+## Adapters, plugins and workflow packs
+
+- An **adapter** implements a specific contract: storage, execution or event delivery.
+- A **workflow pack** provides versioned workflow definitions, operation schemas and
+  domain policies using public extension points.
+- A **plugin** is the distributable package for one or more adapters or workflow packs.
+
+Start with ordinary packages and explicit registration. A small manifest can declare
+plugin ID/version, compatible protocol versions, operation names, schema versions,
+required capabilities and effect/recovery semantics. Pin the resolved versions on
+each workflow; an unavailable compatible implementation suspends execution.
+The host grants capabilities; declaring them in a manifest does not grant authority.
+
+Avoid a marketplace, runtime code downloading and hot plugin replacement in the
+initial implementation. In-process extensions are trusted application code. Remote
+workers supply a process boundary, with authentication and explicit operation
+permissions; transport alone is not an execution sandbox.
+
+## Coding can be a separate repository
+
+The target dependency direction is:
+
+```text
+loom-coding -> Loom public SDK/protocol -> loom engine
+product adapters -> Loom public SDK/protocol -> loom engine
+```
+
+`loom-coding` owns objective intake, coding workflow definitions, Git operations,
+coding CLI adapters, prompts, code-review policies and its specialized CLI/TUI.
+It can bundle Loom into a standalone release or connect to a Loom server. The
+engine must build and run without Git, native shell helpers or coding dependencies.
+
+Keep engine, protocol specifications, conformance tests and first SDKs together
+initially. Move coding into an independently built package and then its own
+repository once the public boundary passes tests. Product adapters live alongside
+their product. Give plugins independent versions with declared engine/protocol
+compatibility rather than requiring every repository to upgrade in lockstep.
+
+Prove this separation in CI: build the engine alone; build coding against a pinned
+published artifact or clean checkout; forbid private headers and internal module
+imports; run coding and non-coding workflows against the same public API.
+
+## Deployment: embedded first, server deferred
+
+1. **Embedded:** Erlang/Elixir hosts supervise instances and call the native API.
+2. **Server distribution:** a thin executable distribution adds authentication,
+   the remote API and operational configuration around the same engine, allowing
+   hosts and workers in other languages.
+
+Deliver embedded execution first using existing product workers, including workers
+already behind product APIs. A future general remote protocol and server
+distribution can follow without replacing workflow semantics or adding a second
+scheduler. Public hosting requires its own deployment/security qualification; it
+is not established by supporting two instances in one BEAM VM.
+
+Keep the initial workflow model explicit and serializable: operations, dependencies,
+branches, waits, gates and bounded expansion. Persist graph changes and decisions.
+Do not simultaneously attempt transparent replay of arbitrary code in every SDK.
+
+## Competitive context
+
+Official documentation reviewed on 2026-09-16. The relevance assessments are design
+judgments, not comparative performance or failure-recovery benchmarks.
+
+| Product | Documented overlap | Implication for Loom |
+| --- | --- | --- |
+| [Temporal](https://docs.temporal.io/workers) | External workers execute workflow/activity code; service coordinates state and tasks | Separated clients/workers are established architecture; compare operational and SDK burden using real fixtures |
+| [Restate](https://docs.restate.dev/) | Durable services, agents, workflows, timers and external signals | Direct benchmark for a standalone durable runtime |
+| [DBOS](https://docs.dbos.dev/) | Embedded durable execution library, queues and multiple language SDKs | Direct benchmark for the library-first product proposition |
+| [Conductor](https://conductor-oss.github.io/conductor/devguide/workflows/index.html) | Workflow definitions coordinate tasks; [workers](https://conductor-oss.github.io/conductor/devguide/concepts/workers.html) can run outside the engine in different languages | Particularly relevant to explicit workflow definitions and an independent worker protocol |
+| [Hatchet](https://docs.hatchet.run/v1) | Durable workflows, agent/background execution, worker capacity and fairness | Benchmark developer experience and execution operations |
+| [LangGraph](https://docs.langchain.com/oss/python/langgraph/persistence) | Persistent agent graphs, recovery and human interaction | Agent graphs and approval waits alone are insufficient differentiation |
+| [Oban Pro](https://oban.pro/) | Durable workflows, database-backed jobs, distributed concurrency and operational UI | Especially relevant to the existing Elixir products; evaluate before recreating equivalent machinery |
+
+Potential differentiation is the combined experience: embedding in BEAM products,
+workers in other languages, evidence-bound human gates, explicit uncertain-effect
+recovery and bounded agent repair/accounting. These features require qualification;
+this review does not claim that competitors cannot implement them.
+
+## Dashboard direction
+
+The user identified Hatchet's dashboard as a preferred reference. Include a
+first-party optional `loom_dashboard` Phoenix/LiveView package in the product
+direction. Each host can mount it under its own authentication and authorization,
+alongside its product UI, while the engine remains independent of Phoenix.
+
+The user also selected [Oban Web](https://oban.pro/web) as a reference. Its embedded
+installation model closely matches the agreed Loom scope. Use its live filtered
+job lists, queue/capacity views, contextual actions and workflow drill-down as
+functional references alongside Hatchet. Oban Web also documents workflow graphs
+and retries, so do not imply those capabilities distinguish Loom by themselves.
+Keep the initial navigation centered on Runs, Needs attention, Workers and Usage;
+add schedules when the engine supports them. Approval screens must identify exact
+candidates and evidence, and distinguish retryable failure from uncertain effects.
+
+### Repository and technology
+
+Keep the dashboard in this repository as an independently buildable Mix package
+at `packages/loom_dashboard`, alongside `packages/loom_elixir` and a small
+`examples/dashboard_host` Phoenix consumer. These are proposed paths; they are not
+present yet. Keep the existing root Rebar3 build for Erlang. The Mix projects have
+their own build/test entry points; do not place an Elixir application in the
+Rebar3 `apps/` tree and expect the existing build to compile it.
+
+```text
+loom/
+├── apps/                      # Existing Erlang applications; engine extraction continues here
+├── packages/
+│   ├── loom_elixir/           # Official Elixir SDK (planned)
+│   └── loom_dashboard/        # Optional UI package (planned)
+└── examples/
+    └── dashboard_host/        # Phoenix development/test consumer (planned)
+```
+
+The reusable engine must ultimately build independently of the coding runtime.
+The current root Rebar3 build still includes coding components and its native
+helper; this target layout does not make the current root a ready-to-use library.
+
+The dependency direction is `loom_dashboard -> loom_elixir -> engine`. The engine
+does not depend on the dashboard or Phoenix. Keep them in one repository while
+the public contracts are evolving, but test the dashboard as a public-API consumer
+and distribute it as its own package. Repository separation is optional later.
+
+Use Elixir, Phoenix LiveView and HEEx components. Build the visual system with
+Tailwind CSS and CSS design tokens, shipping compiled, scoped styles with the
+package so hosts need not reproduce its Tailwind pipeline or inherit a global
+CSS reset. Use SVG and small LiveView JavaScript hooks for graph interactions;
+introduce a layout library only when the actual graph layouts require one.
+Keep any JavaScript lifecycle scoped to the graph and compatible with LiveView
+DOM updates. Consumers should receive versioned assets through a documented
+mount/static-assets integration without building them at runtime.
+
+Mount the dashboard in the host's existing Phoenix endpoint/router and reuse
+its LiveView connection and authentication hooks. A host integration module
+resolves the Loom instance and trusted actor/resource scope. Every read and action
+still enforces current authority in the API; UI visibility is not authorization.
+Use native event subscriptions or a host PubSub bridge for update notifications,
+then catch up from durable snapshots/events after reconnecting. Workflow execution
+must survive the LiveView process exiting. The dashboard owns no workflow database.
+
+Start with Runs and Run detail against a deterministic fixture. Validate with
+LiveView tests and a small browser test covering graph interaction and reconnection.
+Build a host release to verify assets and package dependencies. Then add approvals
+with host-specific evidence rendering, followed by worker capacity and usage views.
+
+Initial screens: a filterable run list; run detail with graph, attempt timeline
+and bounded logs/results; an approval/question inbox; and worker capacity and
+usage views. Make the blocked step, reason and next permitted action visible.
+For approvals, show the exact candidate and evidence through host-provided views.
+Product-specific artifact rendering belongs in host extensions.
+
+The dashboard reads the Events and Query API and sends actions through
+the Control API. It must not read storage directly or run a second coordinator.
+Retry and cancellation actions reflect engine policy and truthful execution state.
+Do not require cross-product aggregation, a new central server or FluxMQ to ship
+the initial dashboard. Build the run list and run detail against the first embedded
+fixture, then add the approval inbox.
+
+Hatchet documents run inputs/outputs, retries, traces and logs in its
+[observability UI](https://hatchet.run/platform/observability). This is a functional
+reference rather than a completed visual design for Loom. Its
+[2026-08-25 announcement](https://hatchet.run/announcement/workflow-pause-and-viewer-roles)
+also reports embedded support for Python and TypeScript; therefore embedding alone
+must not be presented as a distinguishing capability over Hatchet.
+
+## Deferred option: FluxMQ and Propeller integration
+
+This section preserves the explored integration direction. It is outside the
+agreed initial implementation; neither product is a dependency of embedded Loom,
+the Elixir SDK or the dashboard.
+
+Inspection of the local FluxMQ and Propeller repositories on 2026-09-16 supports
+using them as optional, separately distributed integrations. They provide useful
+transport and execution machinery, while requiring explicit ownership boundaries.
+
+| Component | Responsibility in the proposed combined deployment |
+| --- | --- |
+| Loom | Workflow dependencies, waits, approval, logical attempts, budgets and recovery decisions |
+| FluxMQ | Message routing, durable delivery, consumer flow control and event distribution |
+| Propeller Manager | Proplet discovery, execution placement, capacity and bounded execution handles |
+| Propeller Proplet | Run compatible Wasm workloads, report results and enforce runtime capabilities |
+| Host product | Current authorization, business acceptance, product effects and artifact ownership |
+
+### FluxMQ transport adapter
+
+Provide a `loom_transport_fluxmq` integration for remote execution commands,
+results and cancellation, and a separate event publisher for UI/integration
+consumers. Native calls inside a Phoenix application need not traverse the broker.
+Use competing consumers for execution delivery and distinct consumer groups for
+independent observers; accidental fan-out must not assign a mutating operation
+to multiple executors. Propeller-targeted work goes through the manager's placement
+decision, rather than an independent competing assignment directly to proplets.
+
+Publish from Loom's committed outbox with stable operation/event identifiers.
+A broker acknowledgement means transport acceptance under the configured durability
+policy, not that an external effect completed. MQTT QoS 2 does not establish
+exactly-once business mutations. Workers need durable inbox/deduplication and
+result receipts/outboxes; Loom persists a validated completion before acknowledging
+its delivery. Long-running workers may acknowledge after durable acceptance into
+their inbox, with execution reconciliation handled separately.
+
+Explicitly provision the queue type, durability, retention, scope and access policy.
+Do not rely on automatic ephemeral queues or ordinary topic capture for required
+dispatch/results. FluxMQ's [queue documentation](https://www.absmach.eu/docs/fluxmq/messaging/durable-queues/)
+states that ordinary topic capture can occur after the publisher is acknowledged.
+Its local `queue/manager.go` also distinguishes buffered and fsync acknowledgement
+and explicitly rejects some replicated/fsync and atomic-batch combinations. Choose
+and test a supported deployment profile; do not infer the failure envelope from
+the broker's README feature list. Retain the Loom outbox until the required durable
+handoff is established. Broker failure does not justify a new logical attempt.
+
+Loom retains authoritative workflow state and ordered event identity. FluxMQ
+carries copies to consumers; broker retention must not erase workflow recovery
+state or effect receipts. Transport offsets do not replace scoped Loom event cursors.
+
+### Propeller executor adapter and workflow ownership
+
+Propeller already has the fleet machinery: MQTT-connected Rust proplets, Wasm
+runtimes and OCI artifact distribution. See its [architecture](https://www.absmach.eu/docs/propeller/architecture/)
+and [Proplet documentation](https://www.absmach.eu/docs/propeller/proplet/).
+Expose that through `loom_executor_propeller` with submit, inspect/reconcile and
+cancel operations and a durable mapping from Loom operation identity to Propeller
+execution identity. Pin artifact digests and required runtime capabilities.
+
+Propeller also has a real workflow coordinator: `manager/workflow.go` starts tasks
+when dependencies become ready. Its placement interface,
+`pkg/scheduler/scheduler.go:SelectProplet`, has a different responsibility. Target
+Loom for generic workflow coordination while retaining placement in Propeller.
+Propeller can become another Loom consumer for its job/workflow API, using the
+remote control interface from its Go manager. Migrate active runs by explicit
+owner; never run both dependency coordinators for the same workflow. Federated
+learning and device-specific policies remain Propeller workflow definitions.
+
+This adapter is not qualified by today's `StartTask`/`StopTask` API alone. In the
+inspected `manager/service.go`, starting work persists and publishes in separate
+steps, and stopping publishes a command and removes assignment/accounting state
+without that call demonstrating worker cleanup. Add stable operation deduplication,
+durable dispatch/results, execution generations, reconciliation and separately
+acknowledged cancellation/cleanup before claiming Loom's stronger contract.
+
+The documented host runtime delegates to an external Wasm runtime. It is not
+evidence that arbitrary coding CLIs, browsers, native compilers or Firecracker
+guests already run under Propeller. Use it for compatible Wasm operations first;
+retain native/container/microVM executors for other workloads. Shared Wasm plugin
+packaging may reuse Propeller's plugin experience, but its manager/proplet hooks
+and Loom's adapter lifecycle require different interfaces.
+
+### Future joint acceptance fixture
+
+Submit a small workflow to Loom with one deterministic Wasm step dispatched through
+the Propeller adapter, using FluxMQ between manager and proplet. Preserve an operation
+receipt, deliberately lose result delivery, restart Loom and reconcile the original
+result. Repeat with duplicate dispatch, broker disconnection, stale completion and
+cancellation during disconnection. Confirm one logical result, preserved budgets
+and honest cancellation status. Extend to physical duplicate-execution prevention
+and product-effect receipts where the executor claims those guarantees.
+
+Keep three independently useful distributions: embedded Loom; Loom with remote
+transport; and Loom with FluxMQ plus Propeller fleet execution. A user can choose
+the complete stack without every Loom user needing all its services.
+
+## Delivery sequence
+
+All milestones below are pending implementation of the new architecture. Existing
+standalone implementation history is recorded separately in the
+[standalone delivery plan](implementation-plan.md).
+
+| Milestone | Deliverable | Acceptance |
+| --- | --- | --- |
+| 1. Public boundary | Instance-scoped engine, Control API, Events and Query API and Execution Protocol | Coding and deterministic non-coding workflows use public interfaces; two instances remain isolated |
+| 2. Elixir integration and first UI | `loom_elixir`, development host, dashboard Runs and Run detail | Host supervision and release packaging work; live updates/reconnection work; no coding prerequisites for the engine consumer |
+| 3. Durable contracts | Atomic storage, authorization, receipts, asynchronous recovery, bound gates and limits | Shared failure/conformance suite passes for required durable backends; no duplicate accepted effects or renewed budgets |
+| 4. Lydian and Synth | Host adapters, approval inbox and concrete acceptance workflows | Lydian authoring survives restart/cancellation; Synth recovers a lost acceptance response for the exact approved revision |
+| 5. Repeatable adoption | Clara, Atomic and Parallax integrations; worker/usage dashboard views | Product-specific acceptance and single execution ownership; replaced loops retired after drain |
+
+Specify durable identities and schema boundaries during milestone 1. Milestone 2
+uses controlled fixtures; customer effects must wait for milestone 3 qualification.
+Coding extraction and regression tests continue through every milestone. A separate
+coding repository can follow once it consumes only a pinned public engine API.
+
+## Product validation and later work
+
+1. Test the same acceptance scenario against the most relevant alternatives,
+   beginning with Oban Pro and DBOS/Temporal as applicable. Compare integration
+   code, recovery behavior, operation control and deployment burden. If a mature
+   engine meets the requirements with less work, explicitly revisit building the
+   execution substrate versus offering Loom's policies and integrations above it.
+2. Validate demand outside the five owned products. A possible commercial offering
+   is hosted orchestration and an operations console with customer-hosted workers,
+   plus supported private deployments. Pricing and licensing remain separate decisions.
+3. Consider remote entry interfaces, another language SDK, a server distribution,
+   FluxMQ or Propeller only when the embedded integrations justify them. A plugin
+   marketplace, dynamic code loading and multi-node failover are not initial scope.
+
+The immediate architectural deliverable is an engine that both coding and a
+non-coding product consume through the same public contracts, with independently
+replaceable entry clients, workers and observers.

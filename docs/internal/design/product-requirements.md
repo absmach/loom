@@ -1,19 +1,25 @@
-# Product requirements
+# Coding product requirements
+
+This document specifies the standalone coding workflow that remains supported
+during extraction of the shared engine. The overall product boundary is now
+defined by [Loom product architecture](loom-product.md) and
+[ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md).
 
 Loom coordinates existing coding agents so an operator can submit a bounded
 engineering objective and receive reviewed, integrated changes or an actionable
 escalation. The product owns workflow, repository coordination, and evidence; the
 selected agents own code generation and model access.
 
-This document describes the intended product. The [implementation plan](implementation-plan.md)
+This document describes the coding product. The [implementation plan](implementation-plan.md)
 tracks delivery, and [user documentation](../../README.md) describes current behavior.
 
 ## Product boundary
 
-Loom is a standalone Erlang/OTP application with a built-in planner, local execution,
+The current coding product is a standalone Erlang/OTP application with a built-in planner, local execution,
 shared capacity, validation, review, merge coordination, notifications, and CLI/TUI
 operations. It must remain useful without an external planning or execution service.
-[ADR 0003](../decisions/0003-standalone-erlang-first.md) records that decision.
+[ADR 0003](../decisions/0003-standalone-erlang-first.md) records its original scope;
+ADR 0004 preserves this behavior as an optional consumer of the shared engine.
 
 Objectives are drafted collaboratively outside Loom and submitted as Markdown.
 Loom is not a product-discovery assistant, model host, prompt library, general

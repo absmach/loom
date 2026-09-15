@@ -1,6 +1,7 @@
 # ADR 0003: Build standalone Loom first
 
-**Status:** Accepted
+**Status:** Superseded in part by [ADR 0004](0004-embedded-engine-and-public-interfaces.md)
+for the application boundary; standalone coding behavior remains supported.
 **Date:** 2026-09-09
 **Supersedes:** ADR 0002's external-planner and distributed-execution migration, withdrawn from the active docs.
 

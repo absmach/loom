@@ -4,6 +4,11 @@ Loom turns a written objective into tasks executed by coding agents, then coordi
 validation, review, and integration. Start with the setup guide, then configure the
 workflow for your repository.
 
+For the agreed future direction, see [Loom product architecture](internal/design/loom-product.md):
+embedded engine, Elixir SDK, optional dashboard and shared product integrations.
+Those interfaces are pending implementation; the guides below cover today's
+standalone coding application.
+
 | Guide | What it covers |
 | --- | --- |
 | [Getting started](getting-started.md) | Build Loom, connect, and submit an objective |
@@ -15,12 +20,15 @@ workflow for your repository.
 | [Terminal UI](tui.md) | Inspect work and handle operator actions |
 | [Troubleshooting](troubleshooting.md) | Diagnose connection, agent, and workflow failures |
 
-Loom currently stores state in memory. Stopping the node loses projects and their
-operational history. Use it in a trusted local environment.
+The default ETS backend stores state in memory. The optional
+[Mnesia backend](configuration.md#durable-storage) persists workflow state and
+supports coding restart reconstruction. Use the current deployment in a trusted
+local environment.
 [Automatic repair and follow-up replanning](configuration.md#automatic-repair-and-replanning)
 and [independent objective acceptance](configuration.md#objective-acceptance) are
 available as opt-in workflows. Acceptance can add missing work or escalate before
-declaring success. Durable recovery remains unfinished.
+declaring success. Generic embedded execution and external-effect reconciliation
+remain planned work.
 
 Contributor guides, architecture, plans, decisions, and historical test results are
 kept in [Internal documentation](internal/README.md).
