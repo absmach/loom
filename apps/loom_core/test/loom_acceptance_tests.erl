@@ -368,6 +368,14 @@ followups() ->
 merge(_, _) -> {ok, #{commit_sha => <<"fake-integrated">>}}.
 
 with_project(Extra, AdapterOptions, Fun) ->
+    %% Every other fixture in the suite pins this explicitly; without it,
+    %% this module silently inherits whatever backend an earlier-run test
+    %% module last set (application:set_env is process-global). That was
+    %% invisible while nothing here read the store in aggregate, but the
+    %% durable Mnesia backend's init/0 is deliberately non-destructive (the
+    %% whole point of durability), so a stray leftover backend=mnesia would
+    %% let cost-ledger entries leak across unrelated test modules.
+    application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     {ok, Capacity} = loom_capacity_manager:start_link(maps:merge(#{max_workers => 1}, maps:get(capacity_options, Extra, #{}))),
     try loom_repository_context_tests:with_repo(fun(Repo) ->

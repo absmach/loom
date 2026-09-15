@@ -91,6 +91,33 @@ queued_monitor_cleanup_on_cancellation_and_budget_denial_test() ->
         ?assertEqual(0, monitor_count())
     end).
 
+restart_reconstructs_reported_costs_test() ->
+    application:set_env(loom_store, backend, loom_store_ets),
+    ok = loom_store:init(),
+    stop_existing_manager(),
+    Options = #{max_workers => 1, project_budgets => #{<<"p1">> => 10}},
+    {ok, Pid1} = loom_capacity_manager:start_link(Options),
+    unlink(Pid1),
+    ok = loom_capacity_manager:report_cost(<<"p1">>, 6),
+    %% Simulates a full node restart against the same durable store: this
+    %% service lives outside every project's supervision tree, so a
+    %% same-node project restart never stops it -- only a full restart does.
+    ok = gen_server:stop(Pid1),
+    {ok, Pid2} = loom_capacity_manager:start_link(Options),
+    unlink(Pid2),
+    try
+        ?assertEqual(6, maps:get(<<"p1">>, maps:get(costs, loom_capacity_manager:status()))),
+        %% 6 (reconstructed) + 5 = 11 > the configured budget of 10: the
+        %% restart must not have silently reset the spend to 0.
+        ok = loom_capacity_manager:report_cost(<<"p1">>, 5),
+        ?assertEqual(
+            {denied, budget_exhausted},
+            loom_capacity_manager:request(<<"p1">>, <<"t1">>, <<"user">>, normal, self())
+        )
+    after
+        gen_server:stop(Pid2)
+    end.
+
 monitor_count() -> {monitors, Monitors} = process_info(whereis(loom_capacity_manager), monitors), length(Monitors).
 wait(Fun) -> wait(Fun, 100).
 wait(_, 0) -> error(wait_timeout);

@@ -353,6 +353,11 @@ by priority within a project and shared round-robin across projects.
 `global_budget` and `project_budgets` limit costs reported to Loom. They are not a
 provider billing cap: coding CLI token and cost reporting is not consistently
 normalized. Use provider controls when you need a hard spending limit.
+Reported spend is durable: a full node restart (with a durable backend
+configured) reconstructs it from the stored cost history rather than
+resetting every project to a fresh budget. The limits themselves
+(`max_workers`, `global_budget`, `project_budgets`) are always re-read from
+this static configuration on every boot.
 
 ## Durable storage
 

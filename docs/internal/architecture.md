@@ -137,6 +137,18 @@ completed record always wins over any failed attempts for the same task);
 way. Neither changes the merge or dependency logic itself — both only affect
 what a restart assumes it already knows.
 
+`loom_capacity_manager` is a top-level service (see the tree above), outside
+every project's `one_for_all` subtree, so a same-node project restart never
+touches it. A full node restart does, and its `costs` map (spend reported
+against `global_budget`/`project_budgets`) had no durable backing, so a
+restart would silently reset every project's spend to 0. `report_cost/2` now
+also appends a `#cost_ledger_entry{}` to the durable `cost_ledger` table, and
+`init/1` reconstructs `costs` by summing that ledger per project — for a
+fresh store the ledger is empty and this is `#{}`, same as before. The
+budget limits themselves (`global_budget`, `project_budgets`) remain static
+sysconfig, re-supplied identically on every boot; only the *spent* amount
+needed reconstructing.
+
 ## Public API and transport
 
 `loom_api` exposes submission, project/task queries, overview snapshots, approval, cancellation, and

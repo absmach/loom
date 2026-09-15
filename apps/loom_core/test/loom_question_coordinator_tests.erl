@@ -43,6 +43,7 @@ clarify(#{repository_context := #{baseline_revision := Baseline}, question := Qu
 answer() -> {ok, #{<<"decision">> => <<"answer">>, <<"answer">> => <<"Use the committed README contract">>, <<"reason">> => <<>>}}.
 
 with_project(Config, Fun) ->
+    application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     {ok, Context} = loom_context:start_link(),
     try loom_repository_context_tests:with_repo(fun(Repo) ->

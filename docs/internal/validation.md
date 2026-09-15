@@ -92,6 +92,71 @@ capacity reconciliation, and moot for a full node restart, which kills
 everything). Reconciling an in-flight objective-acceptance round remains
 open.
 
+## Phase 4 budget durability and a test-isolation defect — September 15, 2026
+
+The updated suite passed **301 tests, zero failures** across seven of eight
+consecutive runs (9.0–9.3 seconds each; the one exception was the
+pre-existing, already-documented `loom_task_tests` flake, unrelated to this
+change — see the [job-supervision entry](#phase-4-validationreview-job-supervision--september-13-2026)).
+Default `xref` reported zero undefined calls and 109 unused-export warnings,
+unchanged. `rebar3 escriptize` and `rebar3 release` both succeeded.
+
+`loom_capacity_manager`'s `costs` map (spend reported against
+`global_budget`/`project_budgets`) had no durable backing. It survives a
+same-node project restart (it's a top-level service, outside every
+project's `one_for_all` subtree), but a full node restart — the scenario
+the Mnesia + boot-reconstruction work added support for — reset it to zero,
+silently granting a resumed project a fresh budget. Fixed using a
+`cost_ledger` store table that already existed, unused, for exactly this
+purpose (added during the Mnesia backend work with a comment noting it was
+"forward-looking"): `report_cost/2` now also appends a `#cost_ledger_entry{}`,
+and `init/1` reconstructs `costs` by summing the ledger per project. The
+budget limits themselves are static sysconfig, unaffected — only the spent
+amount needed reconstructing.
+
+Writing the regression test surfaced a real, pre-existing test-isolation
+defect this change made visible rather than caused. `loom_store_ets`'s named
+ETS tables are public and outlive the process that creates them, and
+`init/0` only created a table if missing — never resetting one that already
+existed. That was invisible to nearly every test in the suite (each uses its
+own generated ids), but the new cost-ledger reconstruction is the first
+thing to read a store table in full aggregate, so leftover cost entries from
+an earlier, unrelated test bled into a later one's budget check
+(`loom_acceptance_tests`, `loom_repair_tests`, and this change's own new
+test all failed this way before the fix below). One prior test
+(`loom_intake_tests`) had already independently hand-patched around this
+exact defect with a manual `ets:delete_all_objects(intakes)` right after
+`init()` — a symptom that should have been a fix.
+
+Tracing it further found the deeper cause: several test fixtures
+(`loom_acceptance_tests`, `loom_repair_tests`, `loom_acceptance_protocol_tests`,
+`loom_question_coordinator_tests`, `loom_context_tests`, `loom_intake_tests`,
+`loom_worker_mcp_tests`) called `loom_store:init()` without first pinning
+`application:set_env(loom_store, backend, loom_store_ets)`, unlike every
+other fixture in the suite. Since that env var is process-global, these
+modules silently inherited whatever backend an earlier-run test module last
+set — and `loom_store_mnesia`'s `init/0` is deliberately *non*-destructive
+(durability is the entire point), so if an earlier Mnesia-backed test module
+ran first in the same `rebar3 eunit` invocation, `cost_ledger` entries could
+persist across completely unrelated test modules. Fixed two ways, both
+needed: `loom_store_ets:init/0` now calls `ets:delete_all_objects/1` on an
+already-existing table instead of a no-op (matching what every caller of
+`init()` already assumed, and this backend's own documented "no durability,
+no crash recovery" contract — `loom_store_mnesia`'s `init/0` is untouched,
+since non-destructiveness is exactly what durability requires there); and
+every fixture above now pins the ETS backend explicitly, closing the actual
+root cause rather than only its current symptom. The now-redundant manual
+`ets:delete_all_objects(intakes)` workaround was removed.
+
+Verified with a deterministic test in `loom_capacity_manager_tests`: reports
+a cost, restarts the manager against the same store (simulating a full node
+restart — this service isn't part of any project's supervision tree, so
+nothing else exercises restarting it), and confirms the reconstructed spend
+still causes the configured budget to be enforced rather than reset. Run
+against the code with the reconstruction reverted first and confirmed to
+fail (the exact expected single failure), then confirmed to pass again with
+the fix restored.
+
 ## Phase 4 merge-state restart reconciliation — September 14, 2026
 
 The updated suite passed **300 tests, zero failures** across three consecutive

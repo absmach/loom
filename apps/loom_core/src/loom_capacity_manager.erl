@@ -54,8 +54,23 @@ init(Options) ->
     {ok, #state{
         max_workers = maps:get(max_workers, Options, 4),
         global_budget = maps:get(global_budget, Options, infinity),
-        project_budgets = maps:get(project_budgets, Options, #{})
+        project_budgets = maps:get(project_budgets, Options, #{}),
+        %% This service lives outside every project's one_for_all subtree, so
+        %% a same-node project restart never touches it -- but it still has
+        %% no durable backing of its own, so a full node restart (the
+        %% scenario the durable store backend supports) would otherwise
+        %% reset every project's spend to 0, silently granting a fresh
+        %% budget on top of whatever was already reported. Reconstructing
+        %% from the cost ledger closes that gap; for a fresh (ETS-backed or
+        %% newly-provisioned) store the ledger is empty and this is `#{}`,
+        %% same as before.
+        costs = reconcile_costs()
     }}.
+
+reconcile_costs() ->
+    lists:foldl(fun(#cost_ledger_entry{data = #{project_id := ProjectId, amount := Amount}}, Acc) ->
+        maps:update_with(ProjectId, fun(Existing) -> Existing + Amount end, Amount, Acc)
+    end, #{}, loom_store:list(cost_ledger)).
 
 handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, State) ->
     case budget_available(ProjectId, State) of
@@ -98,6 +113,7 @@ handle_call({cancel, Ref}, _From, State) ->
 handle_call({report_cost, ProjectId, Amount}, _From, State) when is_number(Amount), Amount >= 0 ->
     Current = maps:get(ProjectId, State#state.costs, 0),
     Costs1 = maps:put(ProjectId, Current + Amount, State#state.costs),
+    ok = record_cost(ProjectId, Amount),
     {reply, ok, State#state{costs = Costs1}};
 handle_call({set_limit, MaxWorkers}, _From, State) when is_integer(MaxWorkers), MaxWorkers > 0 ->
     State1 = dispatch_all(State#state{max_workers = MaxWorkers}),
@@ -229,3 +245,9 @@ log_event(Request, Type) ->
         at = erlang:system_time(second)
     }),
     ok.
+
+record_cost(ProjectId, Amount) ->
+    ok = loom_store:put(cost_ledger, #cost_ledger_entry{
+        id = loom_store:next_id("cost"),
+        data = #{project_id => ProjectId, amount => Amount, at => erlang:system_time(second)}
+    }).

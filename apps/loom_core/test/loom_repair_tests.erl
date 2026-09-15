@@ -241,6 +241,12 @@ complete(Pid) ->
     ok = loom_task:validation_result(Pid, succeeded), ok = loom_task:review_result(Pid, accept).
 
 with_project(Extra, AdapterOptions, Fun) ->
+    %% Pin explicitly: without it, this inherits whatever backend an
+    %% earlier-run test module last set (application:set_env is
+    %% process-global), and a stray leftover backend=mnesia would let
+    %% cost-ledger entries leak across unrelated test modules, since the
+    %% durable backend's init/0 is deliberately non-destructive.
+    application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     {ok, Capacity} = loom_capacity_manager:start_link(maps:merge(#{max_workers => 1}, maps:get(capacity_options, Extra, #{}))),
     try loom_repository_context_tests:with_repo(fun(Repo) ->

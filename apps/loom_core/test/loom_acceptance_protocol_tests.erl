@@ -43,6 +43,7 @@ protocol_rejects_authority_and_malformed_text_test() ->
         [true, #{max_rounds => 0}, #{max_added_tasks => 101}, #{timeout_ms => 300001}, #{adapter_options => []}]].
 
 followups_preserve_authority_and_descendant_baselines_test() ->
+    application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     P = #project{id = <<"p">>, requested_by = <<"owner">>, autonomy_level = supervised},
     Existing = [#task{id = <<"old">>, title = <<"Old">>, description = <<"Prior work">>,

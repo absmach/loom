@@ -223,13 +223,28 @@ outcome paths; deterministic tests verify the failure and resource bounds.
   Budget/cost durability across a full restart (`loom_capacity_manager`'s
   in-memory `costs`, a separate root cause — a global service, not
   per-project state) remains open, see below.
-- Persist reported costs so a full node restart can't silently reset a
-  project's spent budget against its configured `project_budgets` limit.
-  Found alongside the merge-state work above; `loom_capacity_manager` is a
-  top-level service (survives a same-node project restart) but its `costs`
-  map has no durable backing, so a full node restart (the scenario the
-  Mnesia + boot-reconstruction work added support for) resets it to zero.
-  Needs new store schema for cost accounting, not yet designed.
+- [x] Persist reported costs so a full node restart can't silently reset a
+  project's spent budget. `loom_capacity_manager` is a top-level service
+  (survives a same-node project restart, since it's outside every project's
+  `one_for_all` subtree) but its `costs` map had no durable backing, so a
+  full node restart (the scenario the Mnesia + boot-reconstruction work
+  added support for) reset it to zero. Fixed using a `cost_ledger` store
+  table that already existed for exactly this purpose (added, unused, during
+  the Mnesia backend work): `report_cost/2` now also appends a durable
+  entry, and `init/1` reconstructs `costs` by summing the ledger per
+  project. The budget limits themselves (`max_workers`, `global_budget`,
+  `project_budgets`) remain static sysconfig, unaffected. Verified with a
+  deterministic test, confirmed to fail with the fix reverted. Fixing this
+  also surfaced (and fixed) a pre-existing test-isolation gap: several test
+  fixtures called `loom_store:init()` without pinning the backend first,
+  silently inheriting whatever backend an earlier-run module left set
+  (`application:set_env` is process-global) — invisible until something
+  read the store in aggregate, which nothing did before this change.
+  `loom_store_ets:init/0` was also made destructive (clears existing tables
+  rather than only creating missing ones), matching what every test author
+  calling it already assumed and its own "no durability" contract; this
+  does not apply to `loom_store_mnesia`, whose non-destructive `init/0` is
+  the entire point of durability.
 - Fix `loom_acceptance_coordinator`/`loom_repair_coordinator`/`loom_question_coordinator`:
   each traps exits but has no `handle_info` clause for an ordinary shutdown signal.
   Found while validating the job-lifetime item above; a first attempted fix (an

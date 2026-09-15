@@ -4,6 +4,7 @@
 -export([run/3]).
 
 connection_injection_and_cleanup_test() ->
+    application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(),
     P = #project{id = <<"mcp-options">>}, T = #task{id = <<"mcp-options-task">>, project_id = P#project.id, status = running},
     E = #execution{id = <<"mcp-options-exec">>, project_id = P#project.id, task_id = T#task.id},

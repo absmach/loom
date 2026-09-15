@@ -23,6 +23,16 @@
 -define(TABLES, [projects, tasks, reviews, notifications, executions, merges, cost_ledger, context_items, intakes]).
 -define(EVENTS_TABLE, events).
 
+%% This backend is explicitly "no durability, no crash recovery" (see module
+%% doc above), so init/0 gives a genuinely fresh, empty store on every call —
+%% including a call against tables a previous init/0 already created (named
+%% public ETS tables outlive the process that created them). Every test
+%% fixture across the suite calls this expecting exactly that: a clean slate,
+%% not "create only if missing." Most tests never notice the difference
+%% (each uses its own generated ids), but anything that aggregates across a
+%% whole table (a global budget sum, cost-ledger reconstruction, a status
+%% query keyed by a fixed project id) would otherwise see residual data left
+%% behind by an earlier, unrelated test in the same `rebar3 eunit` run.
 init() ->
     lists:foreach(fun(T) -> ensure_table(T, set) end, ?TABLES),
     ensure_table(?EVENTS_TABLE, ordered_set),
@@ -30,12 +40,10 @@ init() ->
 
 ensure_table(Name, Type) ->
     case ets:info(Name) of
-        undefined ->
-            ets:new(Name, [named_table, public, Type, {keypos, 2}]),
-            ok;
-        _ ->
-            ok
-    end.
+        undefined -> ets:new(Name, [named_table, public, Type, {keypos, 2}]);
+        _ -> ets:delete_all_objects(Name)
+    end,
+    ok.
 
 put(Table, Record) ->
     true = ets:insert(Table, Record),

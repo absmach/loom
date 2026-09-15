@@ -238,6 +238,7 @@ execution(Id, Project) ->
     E = #execution{id = Id, task_id = Id, project_id = Project, status = running},
     ok = loom_store:put(executions, E), E.
 with_context(Fun) ->
+    application:set_env(loom_store, backend, loom_store_ets),
     ok = loom_store:init(), {ok, Pid} = loom_context:start_link(),
     try Fun() after
         try gen_server:stop(Pid) catch _:_ -> ok end,

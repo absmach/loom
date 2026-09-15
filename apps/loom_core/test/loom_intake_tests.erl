@@ -159,7 +159,8 @@ objective() -> <<"## Objective\nImplement the behavior.\n## Requested By\nteam\n
 calls() -> calls(0).
 calls(N) -> receive intake_planner_called -> calls(N + 1) after 0 -> N end.
 with_planner(Options, Fun) ->
-    ok = loom_store:init(), ets:delete_all_objects(intakes), calls(),
+    application:set_env(loom_store, backend, loom_store_ets),
+    ok = loom_store:init(), calls(),
     AdapterOptions = (maps:get(adapter_options, Options, #{}))#{observer => self()},
     {ok, Planner} = loom_planner:start_link(Options#{adapter => ?MODULE, adapter_options => AdapterOptions}),
     try Fun(Planner)
