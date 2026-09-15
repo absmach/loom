@@ -253,9 +253,24 @@ outcome paths; deterministic tests verify the failure and resource bounds.
   The originally observed 5-second stall is real but its trigger condition is not
   pinned down; needs OTP-level tracing (`dbg`/`sys`), not another guess. See
   [validation history](../validation.md#phase-4-validationreview-job-supervision--september-13-2026).
-- Investigate an intermittent stale read of `loom_task` store state immediately
-  after a synchronous `mark_ready/1` call under full-suite load
-  (`loom_task_tests`); not reproduced in isolation. Same validation entry.
+- [x] Investigate an intermittent stale read of `loom_task` store state
+  immediately after a synchronous `mark_ready/1` call under full-suite load
+  (`loom_task_tests`). Root-caused via `gen_statem`'s own source, not
+  another guess: a `{call, From}` clause's own `{reply, From, ok}` action is
+  sent *before* the new state's `enter` callback runs (documented OTP
+  behavior with `state_enter` in `callback_mode/0`, not a Loom bug) — so
+  `mark_ready/1` returning does not itself guarantee `persist_and_log/2` has
+  run. This only affects test code that reads `loom_store` directly right
+  after a synchronous transition call, bypassing `get_task/1`; no production
+  code path does that (every production caller reacts to the async
+  `{task_status, ...}` notification, which is correctly ordered after
+  persist). Confirmed deterministically: temporarily widening the window
+  with an artificial delay in `persist_and_log/2` reproduced both flaky
+  tests' exact failures on every run; adding a `get_task/1` call (itself
+  already a safe synchronization point, being a second call the process
+  only dequeues after fully finishing the first transition) before the
+  direct store read made both pass reliably even with that same artificial
+  delay still in place. No production code changed.
 
 Acceptance: a restarted Loom preserves history and avoids silently duplicating work.
 Cancellation, accounting, approval, and escalation must remain correct in the tested

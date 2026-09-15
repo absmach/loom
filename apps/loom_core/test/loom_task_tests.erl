@@ -102,6 +102,7 @@ events_persisted_test() ->
     Task = #task{id = <<"t6">>, project_id = <<"p-events">>},
     {ok, Pid} = loom_task:start_link(Task, undefined),
     ok = loom_task:mark_ready(Pid),
+    sync(Pid),
     Types = [E#event.type || E <- loom_store:list_events(<<"p-events">>)],
     ?assert(lists:member(task_created, Types)),
     ?assert(lists:member(task_ready, Types)).
@@ -111,8 +112,21 @@ task_persisted_in_store_test() ->
     Task = #task{id = <<"t7">>, project_id = <<"p1">>},
     {ok, Pid} = loom_task:start_link(Task, undefined),
     ok = loom_task:mark_ready(Pid),
+    sync(Pid),
     {ok, Stored} = loom_store:get(tasks, <<"t7">>),
     ?assertEqual(ready, Stored#task.status).
+
+%% gen_statem sends a {call, From} clause's own {reply, From, ok} action
+%% before running the new state's `enter` callback (state_enter is in
+%% callback_mode/0) -- documented OTP behavior, not a Loom bug -- so
+%% mark_ready/1 returning ok does not itself guarantee persist_and_log/2 has
+%% run yet. A direct loom_store read right after a synchronous transition
+%% call is racy; get_task/1 is not, since it's a second call the process
+%% only dequeues after fully finishing the first transition (enter callback
+%% included). Only tests that read the store directly instead of through
+%% get_task/1 need this -- get_task/1 itself is already a safe synchronization
+%% point (used everywhere else in this module via status/1).
+sync(Pid) -> _ = loom_task:get_task(Pid), ok.
 
 %% Resuming (restart reconciliation) must land directly in the persisted
 %% status instead of forcing waiting_dependencies like a fresh submission,

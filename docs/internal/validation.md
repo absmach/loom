@@ -92,6 +92,56 @@ capacity reconciliation, and moot for a full node restart, which kills
 everything). Reconciling an in-flight objective-acceptance round remains
 open.
 
+## Phase 4 loom_task_tests flake root cause — September 15, 2026
+
+The updated suite passed **301 tests, zero failures** across ten consecutive
+runs (9.1–9.4 seconds each). Default `xref` reported zero undefined calls
+and 109 unused-export warnings, unchanged. `rebar3 escriptize` and
+`rebar3 release` both succeeded. No production code changed — only
+`loom_task_tests.erl`.
+
+Root-caused the previously "not reproduced in isolation"
+`loom_task_tests` flake ("an intermittent stale read of `loom_task` store
+state immediately after a synchronous `mark_ready/1` call under full-suite
+load") by reading `gen_statem`'s own source
+(`stdlib-8.0/src/gen_statem.erl`, `loop_actions_reply/9` and
+`loop_actions/9`/`10`) rather than guessing further: a `{call, From}`
+clause's own `{reply, From, ok}` action is dispatched immediately via
+`loop_actions_reply`, and only *after* the full actions list is processed
+does `loop_actions` check whether to invoke the new state's `enter`
+callback. So for `waiting_dependencies({call, From}, mark_ready, Data) ->
+{next_state, ready, Data, [{reply, From, ok}]}`, the caller receives `ok`
+*before* `ready(enter, ...)` runs `persist_and_log/2`. This is documented,
+intentional `gen_statem` behavior (using `state_enter` in
+`callback_mode/0`), not a defect in `loom_task.erl`'s own logic.
+
+Checked whether this is a production concern before treating it as
+test-only: every synchronous task-transition function
+(`start_running/1`, `complete_running/2`, `validation_result/2,3`,
+`review_result/2,3`, `cancel/1`, `apply_repair/3`) is called from
+production (`loom_scheduler`, `loom_review_coordinator`,
+`loom_validation`, `loom_project_coordinator`), but none of those call
+sites immediately read `loom_store` afterward — production exclusively
+reacts to the async `{task_status, ...}` message `notify_owner/2` sends
+*after* persisting, which is correctly ordered. Only test code that reads
+`loom_store` directly right after a synchronous call, bypassing
+`get_task/1`, is exposed. `get_task/1` is itself already a safe
+synchronization point: it's a second `gen_statem:call`, which the process
+only dequeues after fully finishing the state transition triggered by the
+first one (`enter` callback included) — every currently-passing test in
+this module already relies on this indirectly, via the `status/1` helper.
+
+Confirmed the diagnosis deterministically rather than trusting the reading
+of the source alone: temporarily inserted `timer:sleep(50)` at the top of
+`persist_and_log/2` to widen the race window, which reproduced both
+`events_persisted_test` and `task_persisted_in_store_test`'s exact
+documented failures (`task_ready` missing from event types;
+`waiting_dependencies` instead of `ready`) on every run. Added a
+`get_task/1` call as a synchronization barrier before each test's direct
+store read; both tests then passed reliably five runs in a row with the
+artificial 50ms delay still in place, before it was removed (confirmed via
+`git diff` producing no changes to `loom_task.erl`).
+
 ## Phase 4 budget durability and a test-isolation defect — September 15, 2026
 
 The updated suite passed **301 tests, zero failures** across seven of eight
