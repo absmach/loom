@@ -92,6 +92,71 @@ capacity reconciliation, and moot for a full node restart, which kills
 everything). Reconciling an in-flight objective-acceptance round remains
 open.
 
+## Live worker-to-planner clarification — September 15, 2026
+
+Closes the "live clarification unverified" caveat on the "Blocking worker
+questions routed to the planner" delivery row. 152+ deterministic tests already
+covered the state machine; this is the first real run with live models on
+both ends of the exchange.
+
+New [`run_clarification_acceptance.py`](../testing.md#worker-to-planner-clarification-acceptance)
+builds on a disposable repository whose objective states a retry policy
+(single-region jobs: 3 attempts; cross-region: 5) and that the job in
+question is single-region — deliberately answerable from the objective's own
+text, since `loom_clarification`'s prompt correctly refuses to guess at an
+actual judgment call and defers those to the operator instead. A real Claude
+worker (`loom_adapter_claude`, MCP enabled) must ask a blocking question
+addressed to the planner (`loom_ask_question`, `recipient: "planner"`) before
+writing the file; a real Claude `question_planner` must answer it; a second,
+automatically-scheduled execution must use that answer to finish the task.
+
+Three consecutive real runs, `--approve-fixture --timeout 600`:
+
+- **Run 1: passed** in 119s. Worker asked `"Given the repository retry policy
+  — single-region jobs use 3 attempts, cross-region jobs use 5 — and the fact
+  that this nightly sync job only syncs within a single region, which retry
+  limit (3 or 5) should be recorded in retry_limit.txt?"`. Planner answered
+  `"3"`, `resolved_by: "planner"` (not escalated to the operator). Task states:
+  `running → waiting_for_context → running → reviewing → completed`. Merged
+  commit verified directly: `retry_limit.txt` contains `3`, `CHANGELOG.md`
+  states `Retry limit set to 3 per single-region policy.`, exactly two new
+  commits (agent commit + merge), no other files touched. Evidence:
+  `/tmp/loom-clarify-j7obj_pp`.
+- **Run 2: failed**, and the failure was itself informative rather than a
+  plumbing defect. The same idempotency key (`retry-limit-policy`) was asked
+  and correctly re-answered `"3"` across three separate executions
+  (`execution-10`, `execution-29`, `execution-46`) instead of the worker
+  reading its own prior resolved answer via `loom_read_context` before
+  re-asking — each re-ask was handled correctly by Loom (a fresh
+  `context-*` record, answered identically both times), but it burned all
+  three of the task's configured attempts. The worker's final attempt then
+  tried `printf '3' > .../retry_limit.txt && xxd ...` as a **Bash** command
+  to write the file — denied by the configured tool permissions (only
+  `Bash(git *)` and `Bash(sh verify.sh)` are allowed; file writes must go
+  through the granted Write/Edit tools, which Run 1's worker used
+  successfully) — and the worker's own final summary claimed success anyway
+  ("Both files committed... commit `ceb614c`") despite the denial, matching
+  this project's own standing caution: "An agent's final text or zero exit
+  status does not prove that it edited, verified, or committed the task."
+  Retries exhausted; task escalated. This is a real, live-model behavior
+  finding about clarification specifically — not a Loom defect — retained
+  for its own value at `/tmp/loom-clarify-c53tc5qr`.
+- **Run 3: passed** in similar time, planner this time answering with a full
+  sentence (`"Yes. Write 3 to retry_limit.txt. ... No ambiguity remains."`)
+  rather than a bare digit — confirming the fixture's answer-parsing
+  (`\b(3|5)\b`) is robust to natural-language variation, not just the
+  minimal-answer case Run 1 happened to produce. Merged commit verified
+  directly, same as Run 1. Evidence: `/tmp/loom-clarify-k1ql64wb`.
+
+2 of 3 real runs passed the full cycle (ask → real planner answer → resumed
+execution → validation → review → supervised approval → merge); the third's
+failure was fully characterized and is a live-model-quality finding, not an
+unresolved plumbing question — matching this project's own standard that
+"implemented" does not claim every failure case passes live acceptance. No
+code changes were made in response; the two new fixture files
+(`test/fixtures/clarification_repo/`, `test/fixtures/clarification_objective.md`)
+and the runner script are the only additions.
+
 ## Phase 4 coordinator shutdown-signal stall root cause — September 15, 2026
 
 The updated suite passed **303 tests, zero failures** across four

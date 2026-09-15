@@ -175,6 +175,38 @@ raw model logs/results, API snapshots, per-approval records, Git repositories, a
 does not establish live initial decomposition, intake/worker clarification, or
 durable recovery. See the dated [validation history](validation.md) for actual runs.
 
+## Worker-to-planner clarification acceptance
+
+[`run_clarification_acceptance.py`](../../scripts/run_clarification_acceptance.py)
+exercises a real Claude worker asking a blocking clarification question addressed
+to the planner (`loom_ask_question`, `recipient: "planner"`) and a real Claude
+`question_planner` answering it, in a disposable repository:
+
+```sh
+rebar3 escriptize
+rebar3 release
+python3 scripts/run_clarification_acceptance.py --approve-fixture --timeout 600
+```
+
+The fixture objective states a policy (single-region jobs use a 3-attempt retry
+limit; cross-region jobs use 5) and that the job in question is single-region,
+so the question is answerable from the objective's own text — `loom_clarification`'s
+prompt otherwise correctly defers ambiguous or judgment-call questions to the
+operator instead of answering, which would stall this fixture rather than exercise
+the intended path. The runner polls for a `context_requests` entry with
+`recipient: "planner"`/`blocking: true` reaching `status: "resolved"` and
+`planner_status: "answered"`, extracts the confirmed integer (3 or 5) from the
+live answer text, asserts the task actually passed through `waiting_for_context`
+(the blocking path was genuinely exercised), and checks the merged repository
+against whichever value the real planner returned — not a hardcoded expectation.
+
+Evidence under `/tmp/loom-clarify-*` includes `snapshot.json` (the full API
+status history, including every `context_requests` record), `worker.log`,
+`before-approval.json`, and `result.json` on a pass. See the dated
+[validation history](validation.md) for actual runs, including one real failure
+mode this fixture caught (a worker re-asking an already-answered question, then a
+denied Bash write attempt that the worker misreported as a success).
+
 ## MCP acceptance
 
 [`run_mcp_acceptance.py`](../../scripts/run_mcp_acceptance.py) uses built escript and

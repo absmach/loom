@@ -35,7 +35,7 @@ flake, both previously open investigations, are root-caused and fixed. See
 | Complete initial cloud coding workflow | Live acceptance passed |
 | Worker MCP tools, scope enforcement, questions and resumption | Implemented; live Claude and OpenCode tool calls passed |
 | Repository-grounded planning and planner tool sessions | Implemented; Claude inspection through approved integration passed |
-| Blocking worker questions routed to the planner | Implemented; deterministic regression tests passed, live clarification unverified |
+| Blocking worker questions routed to the planner | Implemented; deterministic regression tests passed, live clarification verified (2 of 3 real runs passed end to end; the third's failure was characterized, not a plumbing defect) |
 | Initial objective clarification and resumption | Implemented; deterministic validation recorded in the validation history |
 | Bounded automatic repair and follow-up graph updates | Implemented; deterministic validation and controlled live repair passed |
 | Independent objective-level acceptance | Implemented; controlled live acceptance and unmet-criterion follow-up passed |
