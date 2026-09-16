@@ -1,0 +1,105 @@
+defmodule Loom.Code.Operation do
+  @moduledoc false
+  @behaviour Loom.Operation
+  alias Loom.Code.{Repository, Receipt}
+
+  @impl true
+  def execute(envelope, config) do
+    # The native worker is the sole lifecycle owner. No private jobs or task store.
+    remaining = envelope.deadline_unix_ms - System.system_time(:millisecond)
+    config = %{config | timeout_ms: max(1, min(config.timeout_ms, remaining))}
+    {repository, worktree} = Repository.settings(envelope, config)
+    state = envelope.input["dependencies"] |> Map.values() |> Enum.find(%{}, &is_map/1)
+    {outcome, output} = stage(config.stage, envelope, repository, worktree, state, config)
+    result = Loom.Operation.result(envelope, outcome, output)
+    Map.put(result, :receipt_ref, Receipt.sign(envelope, result, config.receipt_key))
+  end
+
+  defp stage("workspace", _, repository, worktree, _, config),
+    do: {:completed, Repository.create!(repository, worktree, config)}
+
+  defp stage("plan", envelope, _, worktree, state, config) do
+    %{"plan" => plan} = agent(:plan, envelope, worktree, state, config)
+    true = is_binary(plan) and byte_size(plan) <= 1024
+    {:completed, Map.put(state, "plan", plan)}
+  end
+
+  defp stage(stage, _, _, _, %{"approved" => true} = state, _)
+       when stage in ["code", "validate", "review"],
+       do: {:completed, state}
+
+  defp stage("code", envelope, _, worktree, state, config) do
+    _ = agent(:code, envelope, worktree, state, config)
+    {:completed, state |> Map.delete("validation") |> Map.delete("tree")}
+  end
+
+  defp stage("validate", _, repository, worktree, state, config) do
+    evidence =
+      Enum.map(repository.checks, fn {program, args} ->
+        case Loom.Code.Process.run(program, args, Repository.runtime(worktree, config)) do
+          {:ok, _} ->
+            %{"passed" => true}
+
+          {:error, %{reason: :nonzero_exit} = details} ->
+            %{"passed" => false, "output" => excerpt(details.output, 128)}
+
+          {:error, details} ->
+            raise "validation interrupted: #{inspect(details)}"
+        end
+      end)
+
+    validation = %{"passed" => Enum.all?(evidence, & &1["passed"]), "checks" => evidence}
+
+    {:completed,
+     state
+     |> Map.put("validation", validation)
+     |> Map.put("tree", Repository.tree!(worktree, config))}
+  end
+
+  defp stage("review", envelope, _, worktree, state, config) do
+    %{"approved" => approved, "feedback" => feedback} =
+      agent(:review, envelope, worktree, state, config)
+
+    true = is_boolean(approved) and is_binary(feedback) and byte_size(feedback) <= 1024
+    # A reviewer may inspect files, but cannot approve a tree it changed.
+    same_tree = Repository.tree!(worktree, config) == state["tree"]
+    approved = approved and state["validation"]["passed"] and same_tree
+    {:completed, state |> Map.put("approved", approved) |> Map.put("feedback", feedback)}
+  end
+
+  defp stage("candidate", _, _, worktree, %{"approved" => true} = state, config),
+    do: {:completed, Repository.candidate!(worktree, state, config)}
+
+  defp stage("candidate", _, _, _, state, _),
+    do: {:failed, Map.put(state, "reason", "repair_limit_exhausted")}
+
+  defp stage("publish", envelope, repository, _, state, config),
+    do: {:completed, Repository.publish!(repository, envelope, state, config)}
+
+  defp agent(stage, envelope, worktree, state, config) do
+    request = %{
+      worktree: worktree,
+      objective: envelope.input["workflow"]["objective"],
+      state: state,
+      timeout_ms: config.timeout_ms,
+      max_output_bytes: config.max_output_bytes
+    }
+
+    %{module: module, options: options} = config.agent
+
+    case module.execute(stage, request, options) do
+      {:ok, output} when is_map(output) -> output
+      other -> raise "agent outcome uncertain: #{inspect(other)}"
+    end
+  end
+
+  defp excerpt(text, bytes) do
+    text
+    |> String.slice(0, bytes)
+    |> then(fn value ->
+      if byte_size(value) <= bytes,
+        do: value,
+        else: excerpt(String.slice(value, 0, div(bytes, 4)), bytes)
+    end)
+  end
+end

@@ -70,15 +70,19 @@ dispatch(Id, Entry, S) ->
                     capacity(S, release, [maps:get(ref, Entry)]), Next;
                 {ok, Envelope} ->
                     ok = loom_task:start_running(Pid),
+                    %% Persist the exact effect intent BEFORE invoking external code.
+                    %% A restart suspends this attempt; it never blindly dispatches it again.
+                    {ok, Intent} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
+                    ok = loom_store:put(store(S), executions, Intent#execution{status = running,
+                        started_at = erlang:system_time(millisecond), result = #{intent => Envelope}}),
+                    ok = loom_store:sync(store(S)),
                     Options = #{workflow_options => S#state.options, execution_id => maps:get(execution_id, Entry), completion_owner => self()},
                     case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
                         {ok, Worker} ->
-                            {ok, E} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
-                            ok = loom_store:put(store(S), executions, E#execution{status = running, started_at = erlang:system_time(millisecond)}),
                             Monitor = monitor(process, Worker),
-                            Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor}}};
+                            Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope)}}};
                         {error, Reason} ->
-                            finish(Entry, failed, #{}, S), loom_task:fail_running(Pid, Reason),
+                            finish(Entry, uncertain, #{}, S), loom_task:fail_running(Pid, Reason),
                             capacity(S, release, [maps:get(ref, Entry)]), Next
                     end
             end
@@ -104,14 +108,20 @@ cancel_step(Id, S) ->
         [{Pid, E}] ->
             demonitor(maps:get(monitor, E), [flush]),
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
-            ok = loom_task:cancel(maps:get(task_pid, E)), finish(E, cancelled, #{}, S),
+            case maps:get(effect, E) of
+                read_only -> ok = loom_task:cancel(maps:get(task_pid, E)), finish(E, cancelled, #{}, S);
+                _ -> ok = loom_task:fail_running(maps:get(task_pid, E), interrupted_effect), finish(E, uncertain, #{}, S)
+            end,
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = maps:remove(Pid, S#state.workers)};
         [] ->
             case maps:take(Id, S#state.pending) of
                 {E, Rest} ->
                     Ref = maps:get(ref, E),
                     case capacity(S, cancel, [Ref]) of ok -> ok; _ -> capacity(S, release, [Ref]) end,
-                    ok = loom_task:cancel(maps:get(task_pid, E)), finish(E, cancelled, #{}, S), S#state{pending = Rest};
+                    %% No worker has been invoked for a queued attempt, so there
+                    %% is no external effect to reconcile regardless of its class.
+                    ok = loom_task:cancel(maps:get(task_pid, E)), finish(E, cancelled, #{}, S),
+                    S#state{pending = Rest};
                 error -> ok = loom_task:cancel(loom_project_coordinator:get_task_pid(S#state.coordinator, Id)), S
             end
     end.
@@ -119,8 +129,9 @@ finish(Entry, Status, Result, S) ->
     {ok, E} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
     Now = erlang:system_time(millisecond),
     Duration = case E#execution.started_at of undefined -> undefined; Started -> max(0, Now - Started) end,
-    loom_store:put(store(S), executions, E#execution{status = Status, finished_at = Now,
-        heartbeat_at = Now, duration_ms = Duration, result = Result}).
+    ok = loom_store:put(store(S), executions, E#execution{status = Status, finished_at = Now,
+        heartbeat_at = Now, duration_ms = Duration, result = maps:merge(E#execution.result, Result)}),
+    loom_store:sync(store(S)).
 envelope(T, EId, S) ->
     P = S#state.project, W = loom_workflow:metadata(P), Step = loom_workflow:step(P, T#task.id),
     Ids = maps:get(task_ids, W),
@@ -128,7 +139,9 @@ envelope(T, EId, S) ->
         <<"dependencies">> => maps:from_list([{D, loom_workflow:output(Dep)} || D <- maps:get(dependencies, Step),
             {ok, Dep} <- [loom_store:get(store(S), tasks, maps:get(D, Ids))]])},
     case loom_protocol:digest(payload, #{schema_version => 1, value => Input}) of
-        {ok, Digest} -> {ok, (loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest}};
+        {ok, Digest} ->
+            Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, S#state.options)),
+            {ok, (loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest, effect => maps:get(effect, Entry)}};
         _ -> {error, input_limit_exceeded}
     end.
 active(S) ->

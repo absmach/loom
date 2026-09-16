@@ -17,6 +17,13 @@
 -export([open/1, open/2, put/3, get/3, list/2, list_by/3, delete/3,
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
+-export([sync/1]).
+
+%% A write-ahead barrier before dispatching external effects and acknowledging
+%% commands. ETS is explicitly ephemeral; Mnesia owns the disk log.
+sync({loom_store_mnesia, _}) -> mnesia:sync_log();
+sync({loom_store_ets, _}) -> ok;
+sync(default) -> case backend() of loom_store_mnesia -> mnesia:sync_log(); _ -> ok end.
 
 -opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | default.
 

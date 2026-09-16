@@ -1,6 +1,6 @@
 # ADR 0005 — Extract the coding application from the generic library
 
-**Status:** Accepted; package extraction implemented, SDK runner migration pending
+**Status:** Superseded by [ADR 0006](0006-native-elixir-loom-code.md); retained as extraction history
 **Date:** 2026-09-17
 **Supersedes:** The coding-profile/package ownership portions of ADR 0004 and slices 02–04
 

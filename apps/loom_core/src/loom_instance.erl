@@ -112,12 +112,13 @@ valid_notification(_) -> false.
 
 valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
     lists:all(fun
-        ({{Name, Version}, #{module := Module, options := Options, effect := read_only} = Entry}) ->
+        ({{Name, Version}, #{module := Module, options := Options, effect := Effect} = Entry}) ->
             is_binary(Name) andalso byte_size(Name) > 0 andalso byte_size(Name) =< 256 andalso
             is_binary(Version) andalso byte_size(Version) > 0 andalso byte_size(Version) =< 256 andalso
             unicode:characters_to_binary(Name, utf8, utf8) =:= Name andalso
             unicode:characters_to_binary(Version, utf8, utf8) =:= Version andalso
-            is_atom(Module) andalso is_map(Options) andalso map_size(Entry) =:= 3;
+            is_atom(Module) andalso is_map(Options) andalso map_size(Entry) =:= 3 andalso
+            lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false
     end, maps:to_list(Registry));
 valid_operations(_) -> false.

@@ -26,6 +26,7 @@ handle_event(enter, _, Status, D = #{task := T, options := O, owner := Owner}) -
     ok = loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
         project_id = T#task.project_id, task_id = T#task.id, type = task_status_changed,
         payload = #{status => Status}, at = erlang:system_time(millisecond)}),
+    ok = loom_store:sync(Store),
     case Owner of undefined -> ok; _ -> Owner ! {task_status, T#task.id, Status} end,
     {keep_state, D#{task => Next}};
 handle_event({call, From}, get_task, _, D) -> {keep_state, D, [{reply, From, maps:get(task, D)}]};

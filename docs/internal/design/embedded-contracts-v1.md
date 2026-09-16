@@ -4,16 +4,17 @@
 The generic instance rejects `profile => coding`. References below to the former
 coding profile describe the pre-extraction arrangement; see [ADR 0005](../decisions/0005-loom-code-application.md).
 
-**Status:** Native validation, instance isolation and read-only structured workflow facades implemented.
+**Status:** Native validation, instance isolation and structured workflow facades implemented.
 The [Elixir SDK](../../../packages/loom_elixir/README.md) and independent consumers
-are implemented; durable effects remain pending.
+are implemented. Local effects use flushed intentions and conservative suspension;
+transactional commits and asynchronous reconciliation remain pending (ADR 0006).
 **Date:** 2026-09-16
 **Plan:** [Embedded implementation backlog](embedded-implementation-plan.md)
 
 `loom_protocol` defines pure validators for the first native Erlang/Elixir
 boundary. These maps contain no storage records or process references. They are
 pre-release contracts: publishing the SDK will establish their compatibility
-policy. Current standalone `loom_api` methods retain their existing interfaces.
+policy. The legacy standalone coding API has been removed.
 
 ## Calling convention and trust
 
@@ -78,7 +79,7 @@ function does not look up current state or establish receipt authenticity.
 Operation steps have `id`, `kind: operation`, `dependencies`, `operation`,
 `operation_version`, `input`. Gate steps have `id`, `kind: gate`, `dependencies`,
 `policy`. Steps have unique IDs; dependencies must exist, be unique and form an
-acyclic graph. The shared topology code is also used by the standalone planner.
+acyclic graph. Topology validation is generic and independent of any product planner.
 
 `validate_definition(Definition, RegisteredOperations)` additionally requires each
 operation name/version pair in the trusted allowlist, such as:
@@ -321,8 +322,8 @@ loom_instance:child_spec(#{
 ```
 
 The registry is immutable instance configuration, keyed by `{Name, Version}`;
-entries are exactly `module`, `options` and `effect`. Only `read_only` is accepted
-currently. No module name comes from a workflow submission. A policy module
+entries are exactly `module`, `options` and `effect`. All four protocol effect
+classes are accepted. No module name comes from a workflow submission. A policy module
 implements `loom_authorization` with:
 
 ```erlang
@@ -331,8 +332,9 @@ authorize(Action, Context, Resource, PolicyOptions) -> allow | deny.
 
 Actions are `submit`, `read`, `list`, `execute`, `complete`, `gate_decision` and
 `cancel`. Resources are the submission; the query for listing; a workflow ID for
-reads; the exact operation envelope for execution/completion; or workflow ID plus
-command for decisions/cancellation. Policy must check current host authority and
+reads; the exact operation envelope for execution and read-only completion; or
+workflow ID plus command for decisions/cancellation. Effect completion receives the
+envelope with an additional `result` field so the host can verify its receipt. Policy must check current host authority and
 receipt authenticity, including exact candidate/evidence bindings for an approval.
 No policy, exceptions and any return other than `allow` deny access. The callback
 is trusted synchronous host code and must return promptly. Reads and commands are
@@ -419,11 +421,12 @@ Terminal workflows remain queryable from storage without reconstructing a tree.
 
 Mnesia writes for tasks, workflow revisions, events and command receipts are still
 individual operations. Abrupt crashes can expose partial transitions or receipts;
-atomic commits and recovery qualification belong to slice 06 onward. There is no
+atomic commits remain slice 06 work. Local SIGKILL recovery is qualified for the
+flushed-intent, suspend-without-replay profile (ADR 0006). There is no
 durable remote acceptance, effect cancellation/reconciliation, retry loop, graph
 expansion, public question API, aggregate cost reservation or completed-run retention
 policy yet. Operation declarations are trusted host code, not a sandbox enforcing
 read-only behavior. Customer execution qualification remains blocked on slices 06–10.
-The root Rebar umbrella still builds the coding runtime. The independent Mix
+The root Rebar umbrella builds only the generic Erlang library. The independent Mix
 consumer follows `loom_elixir → loom_core → loom_store` and packages Mnesia in load
 mode. Its local path and pinned Git builds and release are now qualified.

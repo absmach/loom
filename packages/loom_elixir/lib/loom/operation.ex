@@ -3,8 +3,11 @@ defmodule Loom.Operation do
   A host operation executed in a native supervised worker.
 
   Implement `execute/2`, then register the module under a binary name/version.
-  Only read-only operations are admitted in this release. Options are trusted host
-  configuration; operation input and output must be bounded JSON values.
+  Register an explicit effect: `:read_only`, `:billable`, `:idempotent_mutation`
+  or `:uncertain_mutation`. Effect intents are flushed before invocation. Interrupted
+  or unverifiable effects suspend the workflow and are never automatically retried.
+  The host's `:complete` policy receives the envelope with a `:result` field for
+  effects, and must verify receipts. Options are trusted host configuration; operation input and output must be bounded JSON values.
   """
   @callback execute(envelope :: map(), options :: map()) :: map()
 

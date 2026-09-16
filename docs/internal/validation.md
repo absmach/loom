@@ -1,5 +1,49 @@
 # Validation history
 
+## 2026-09-17 — Native Elixir Loom Code replacement
+
+Replaced the mixed-language compatibility application with 11 Elixir modules on
+`loom_elixir`. Removed its 69 Erlang modules, private records/store/scheduler,
+legacy RPC transports and corresponding legacy fixtures/tests. The retained C
+helper provides Linux process-tree cleanup. Root Rebar builds only the 33 generic
+Erlang modules. [ADR 0006](decisions/0006-native-elixir-loom-code.md) records scope,
+compatibility changes and the deliberately conservative effect profile.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Architecture boundary check passed: generic engine, Elixir product, public SDK
+  calls only, no product workflow persistence or task lifecycle.
+- `rebar3 eunit`: **28 tests passed**. Effect coverage includes all three effectful
+  classes, exact persisted envelopes, valid/forged receipts, malformed results,
+  callback exceptions, revoked authority, uncertain active cancellation and safe
+  cancellation of queued effects before invocation.
+- Loom Code `mix test`: **15 tests passed**. Real temporary Git worktrees cover
+  repair, skipped later rounds, review tampering, exact-candidate gate decisions,
+  publication, direct-SDK approval bypass rejection, process-backed cancellation,
+  provider failure, receipt binding, CLI contracts and process-tree cleanup.
+- The product suite starts a separate BEAM/Mnesia process, kills it with SIGKILL
+  after an external effect begins and verifies recovery suspends the acknowledged
+  attempt without invoking it again. No paid model is called.
+- SDK `mix test`: **8 passed**; dashboard host `mix test`: **7 passed**.
+- Independent SDK path/pinned-Git consumer tests and two-boot Mnesia release passed
+  with the C compiler disabled. Independent dashboard pinned-Git release passed
+  after asset sources were removed. Both releases exclude Loom Code.
+- Production Loom Code Mix release built and booted. Its application module list
+  contains only Elixir modules; the old scheduler, store and CLI are absent. The
+  packaged C guard successfully executes a bounded fixture command.
+- Formatting and `git diff --check` passed. `rebar3 xref` completed with unused
+  export warnings for dynamically invoked/public APIs; no undefined calls.
+
+Limitations: this does not complete atomic state/event/receipt transactions,
+automated reconciliation/resume, durable budget accounting or distributed fencing.
+The crash check covers local Mnesia log recovery, not power-loss or cluster-loss
+survival. New CLI provider profiles have deterministic contract tests, not renewed
+live-provider qualification. Legacy tables are left untouched and are not migrated.
+Legacy CLI/TUI/MCP, dynamic graph expansion, interactive questions and post-merge
+acceptance are not part of the replacement. Historical results below apply to their
+recorded implementations and must not be read as current feature qualification.
+
+
 Consolidated evidence from the September 9–11, 2026 acceptance and model investigations.
 This is a historical record, not a current benchmark or compatibility matrix.
 [Testing](testing.md) contains the reproducible commands and current runner options.

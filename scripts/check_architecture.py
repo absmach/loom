@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
-"""Enforce the generic engine/product boundary without compiling coding packages."""
+"""Enforce a generic Erlang engine and an Elixir product consuming only the SDK."""
 from pathlib import Path
 import re
 ROOT = Path(__file__).resolve().parents[1]
-product = ROOT / "packages/loom_code/src"
+product = ROOT / "packages/loom_code"
 engine_roots = [ROOT / "apps/loom_core", ROOT / "apps/loom_store"]
-product_modules = {p.stem for p in product.glob("*.erl")}
-engine_modules = {p.stem for root in engine_roots for p in (root / "src").glob("*.erl")}
-assert not (product_modules & engine_modules), "Product and engine module names overlap"
+engine = [p for root in engine_roots for p in (root / "src").glob("*.erl")]
+assert not list((product / "src").glob("*.erl")), "Loom Code must not retain an Erlang compatibility application"
+assert not list((product / "include").glob("*.hrl")), "Loom Code must not duplicate workflow records"
 for root in engine_roots:
     for directory in [root / "src", root / "include"]:
         for path in directory.glob("*"):
-            if path.suffix not in [".erl", ".hrl", ".src"]:
-                continue
-            references = set(re.findall(r"\bloom_[a-z0-9_]+\b", path.read_text()))
-            assert not (references & product_modules), f"Engine refers to coding implementation: {path}: {references & product_modules}"
-# The compatibility runner may reuse generic process primitives, never native
-# workflow internals or private workflow/store records.
-primitives = {"loom_worker", "loom_worker_sup", "loom_job", "loom_job_sup", "loom_notification_adapter"}
-for path in product.glob("*.erl"):
-    references = set(re.findall(r"\b(loom_[a-z0-9_]+)\s*:", path.read_text()))
-    assert not ((references & engine_modules) - primitives), f"Coding runner depends on engine internals: {path}: {(references & engine_modules) - primitives}"
-for root in [ROOT / "packages/loom_elixir", ROOT / "packages/loom_dashboard"]:
-    assert "loom_code" not in (root / "mix.exs").read_text(), f"Product dependency in {root}"
-print(f"Architecture boundary passed: {len(engine_modules)} generic modules; {len(product_modules)} coding modules")
+            text = path.read_text()
+            assert not re.search(r"\bloom_code\w*\b|Elixir\.Loom\.Code", text), f"Engine depends on product: {path}"
+            assert not re.search(r"\bloom_(?:repo|merge|planner|review|repair|adapter_codex)\w*\s*:", text), f"Coding policy in engine: {path}"
+modules = list((product / "lib").rglob("*.ex"))
+assert modules, "Missing Elixir product"
+for path in modules:
+    text = path.read_text()
+    assert not re.search(r":loom_\w+\s*\.", text), f"Product bypasses public SDK: {path}"
+    assert not re.search(r":(?:mnesia|ets|dets)\s*\.", text), f"Product has private workflow persistence: {path}"
+    assert not re.search(r"use\s+(?:GenServer|Supervisor)|@behaviour\s+:gen_statem", text), f"Product duplicates engine lifecycle: {path}"
+for name in ["loom_elixir", "loom_dashboard"]:
+    path = ROOT / "packages" / name / "mix.exs"
+    assert "loom_code" not in path.read_text(), f"Product dependency in {path}"
+assert '"packages/loom_code"' not in (ROOT / "rebar.config").read_text()
+print(f"Architecture boundary passed: {len(engine)} Erlang engine modules; {len(modules)} Elixir product modules, public SDK only")

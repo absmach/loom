@@ -18,11 +18,11 @@ defmodule LoomCode.MixProject do
       app: :loom_code,
       version: "0.1.0",
       elixir: "~> 1.17",
-      compilers: [:loom_code_guard] ++ Mix.compilers(),
+      compilers: [:loom_code_guard] ++ (Mix.compilers() -- [:erlang]),
       deps: [{:loom_elixir, path: Path.expand("../loom_elixir", __DIR__)}],
       releases: [loom_code: [applications: [mnesia: :load]]]
     ]
   end
 
-  def application, do: [mod: {:loom_code_app, []}, extra_applications: [:crypto, :logger]]
+  def application, do: [mod: {Loom.Code.Application, []}, extra_applications: [:crypto, :logger]]
 end

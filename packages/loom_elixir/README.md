@@ -4,10 +4,10 @@ Embed Loom in an Elixir or Phoenix application's supervision tree. The SDK calls
 the Erlang engine in the same VM. Your product owns its operations, authorization,
 business data and UI; Loom owns workflow scheduling and state.
 
-**Status:** pre-release, fixed DAGs with registered local read-only operations.
-SDK packaging is usable now. Durable effects, atomic workflow commits, retries,
-questions and customer execution qualification remain later work. The optional
-LiveView dashboard is the next slice.
+**Status:** pre-release, fixed DAGs with registered local operations. Effects are
+explicitly classified, recorded before invocation and suspended on ambiguity.
+Atomic workflow commits, automated reconciliation/retries, durable cost accounting
+and questions remain later work. The optional LiveView dashboard is available.
 
 ## Install
 
@@ -34,7 +34,7 @@ Replace the ref with the exact commit containing this package. Commit your host'
 `mix.lock`. The dependency chain is `loom_elixir → loom_core → loom_store`, with
 Mnesia supplied by OTP. All three source projects come from the same checkout.
 The engine applications have their own Mix entry points; the root Rebar build
-and its coding runtime compile hook are not used. Copying only this SDK directory
+is not used by Mix consumers. Copying only this SDK directory
 is insufficient; its two native dependencies live in `apps/` in the checkout.
 
 Mix's [`:subdir` option](https://mix.hexdocs.pm/Mix.Tasks.Deps.html)
@@ -110,6 +110,24 @@ back into the same workflow owner. Missing policy, errors and all other return
 values deny access. Read, execute and complete authority are rechecked each time.
 See the [native policy contract](../../docs/internal/design/embedded-contracts-v1.md#implemented-native-apis)
 for exact action/resource shapes.
+
+## Effectful operations
+
+Register `:billable`, `:idempotent_mutation` or `:uncertain_mutation` for operations
+that may charge or change external state. The engine flushes the exact attempt
+intention to Mnesia before starting its worker. For effects, `:complete` authorization
+receives the envelope with an additional `:result` field. Verify its evidence/receipt
+against the exact operation and current host authority; a receipt string alone does
+not prove anything. Read-only completion retains its original envelope-only shape.
+
+An exception, invalid result, deadline expiry or revoked completion after invocation
+is uncertain for effects. Cancellation during an effect suspends the workflow;
+uncertainty overrides a requested cancelled/failed outcome. Recovery suspends
+unfinished runs without replay. There are no automatic retries or reconciliation
+commands yet, and `:idempotent_mutation` does not enable replay by itself. ETS is
+ephemeral. Mnesia log barriers do not make separate state/event/command writes a
+single transaction or guarantee exactly-once external effects. See
+[ADR 0006](../../docs/internal/decisions/0006-native-elixir-loom-code.md).
 
 ## Submit and inspect
 

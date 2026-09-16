@@ -72,13 +72,21 @@ save(Project, Statuses, Options, Type, Data) ->
     ok = loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
         project_id = Project#project.id, type = Type,
         payload = #{workflow_revision => Revision, data => Data}, at = erlang:system_time(millisecond)}),
+    ok = loom_store:sync(Store),
     Updated.
 
 sync(Project, Statuses, Options) ->
     W = metadata(Project), Values = maps:values(Statuses),
     AllPresent = map_size(Statuses) =:= map_size(maps:get(task_ids, W)),
     AllSettled = AllPresent andalso lists:all(fun terminal/1, Values),
-    Target = case maps:get(stop_target, W, undefined) of
+    Target = case lists:member(uncertain, Values) of
+        true -> suspended;
+        false -> stop_target(W, Values)
+    end,
+    sync_status(Project, Statuses, Options, W, AllSettled, Target).
+
+stop_target(W, Values) ->
+    case maps:get(stop_target, W, undefined) of
         undefined -> case {lists:member(failed, Values), lists:member(rejected, Values), lists:member(uncertain, Values)} of
             {true, _, _} -> failed;
             {_, true, _} -> rejected;
@@ -86,7 +94,8 @@ sync(Project, Statuses, Options) ->
             _ -> case lists:member(cancelled, Values) of true -> cancelled; false -> undefined end
         end;
         ExistingTarget -> ExistingTarget
-    end,
+    end.
+sync_status(Project, Statuses, Options, W, AllSettled, Target) ->
     {Status, Stop} = case {Project#project.status, Target, AllSettled} of
         {active, undefined, true} -> {completed, false};
         {active, undefined, false} -> {active, false};

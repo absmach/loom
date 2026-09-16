@@ -104,7 +104,7 @@ default_deny_test() ->
         (submission(<<"deny">>, #{}))#{definition => (definition())#{steps => [#{id => <<"gate">>, kind => gate, dependencies => [], policy => <<"host">>}]}}))
     after stop(I) end,
     ?assertEqual({error, invalid_instance_options}, loom_instance:start_link(#{id => unique_id(), operations =>
-        #{{<<"mutation">>, <<"1">>} => #{module => ?MODULE, options => #{}, effect => billable}}})).
+        #{{<<"mutation">>, <<"1">>} => #{module => ?MODULE, options => #{}, effect => unclassified}}})).
 
 deadline_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
     D = definition(), Limits = maps:get(limits, D),
@@ -123,6 +123,59 @@ restart_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     ?assertNot(is_process_alive(W)),
     receive {operation_started, Id, _, _} -> error(replayed_interrupted_operation) after 100 -> ok end
 end) end}.
+
+effects_test_() -> {timeout, 30, fun() ->
+    lists:foreach(fun(Effect) ->
+        Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => Effect},
+        with_instance(#{operations => #{{<<"fixture.draft">>, <<"1">>} => Entry,
+            {<<"fixture.review">>, <<"1">>} => Entry}}, fun(I, Policy) ->
+            %% Invalid/cross-attempt results after invocation are ambiguous effects.
+            lists:foreach(fun(Mode) ->
+                {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(Mode, #{<<"mode">> => Mode})),
+                _ = await_status(I, Id, suspended)
+            end, [<<"invalid_identity">>, <<"oversized">>, <<"exception">>, <<"forged_receipt">>]),
+            {ok, #{workflow_id := Good}} = loom_control:submit(I, context(), submission(<<"effect-ok">>, #{})),
+            _ = await_status(I, Good, waiting_for_approval),
+            {ok, #{workflow_id := Revoked}} = loom_control:submit(I, context(), submission(<<"effect-revoked">>, #{<<"mode">> => <<"delayed">>})),
+            {Worker, Envelope} = worker(Revoked),
+            ?assertEqual(Effect, maps:get(effect, Envelope)),
+            Store = loom_services:store(loom_instance:dependencies(I)),
+            {ok, Intent} = loom_store:get(Store, executions, maps:get(attempt_id, Envelope)),
+            ?assertEqual(Envelope, maps:get(intent, Intent#execution.result)),
+            ets:insert(Policy, {complete, deny}), Worker ! finish,
+            _ = await_status(I, Revoked, suspended), ets:delete(Policy, complete),
+            {ok, #{workflow_id := Cancelled}} = loom_control:submit(I, context(), submission(<<"effect-cancel">>, #{<<"mode">> => <<"delayed">>})),
+            {CancelledWorker, _} = worker(Cancelled),
+            S = await_step(I, Cancelled, <<"draft">>, running),
+            {ok, _} = loom_control:cancel(I, context(), #{schema_version => 1, command_id => <<"stop">>, workflow_id => Cancelled,
+                expected_revision => maps:get(revision, S), reason => <<"stop">>}),
+            _ = await_status(I, Cancelled, suspended),
+            ?assertNot(is_process_alive(CancelledWorker))
+        end)
+    end, [billable, idempotent_mutation, uncertain_mutation])
+end}.
+
+queued_effect_cancel_test_() -> {timeout, 15, fun() ->
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => uncertain_mutation},
+    with_instance(#{capacity => #{max_workers => 1}, operations => #{
+        {<<"fixture.draft">>, <<"1">>} => Entry, {<<"fixture.review">>, <<"1">>} => Entry}}, fun(I, _) ->
+        {ok, #{workflow_id := Running}} = loom_control:submit(I, context(), submission(<<"slot-owner">>, #{<<"mode">> => <<"delayed">>})),
+        {Worker, _} = worker(Running),
+        {ok, #{workflow_id := Queued}} = loom_control:submit(I, context(), submission(<<"queued">>, #{<<"mode">> => <<"delayed">>})),
+        Store = loom_services:store(loom_instance:dependencies(I)),
+        await(fun() -> case loom_store:list_by(Store, executions, fun(E) ->
+            E#execution.project_id =:= Queued andalso E#execution.status =:= queued end) of
+                [_] -> {ok, true}; _ -> false end end),
+        Snapshot = await_step(I, Queued, <<"draft">>, ready),
+        {ok, _} = loom_control:cancel(I, context(), #{schema_version => 1, command_id => <<"cancel-queued">>,
+            workflow_id => Queued, expected_revision => maps:get(revision, Snapshot), reason => <<"cancel queued">>}),
+        _ = await_status(I, Queued, cancelled),
+        ?assert(is_process_alive(Worker)),
+        receive {operation_started, Queued, _, _} -> error(queued_effect_invoked) after 50 -> ok end,
+        Worker ! finish,
+        _ = await_status(I, Running, waiting_for_approval)
+    end)
+end}.
 
 capacity_denial_test_() -> {timeout, 15, fun() ->
     with_instance(#{capacity => #{global_budget => 0}}, fun(I, _) ->
@@ -224,8 +277,14 @@ execute(Envelope, #{test_pid := TestPid}) ->
         <<"fixture.draft">> -> #{<<"draft">> => <<"draft-v1">>};
         <<"fixture.review">> -> #{<<"approved">> => true, <<"candidate">> => maps:get(<<"draft">>, maps:get(<<"dependencies">>, maps:get(input, Envelope)))}
     end,
-    Result = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id, operation_id, generation, input_digest], Envelope))#{outcome => completed, output => Output},
+    BaseResult = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id, operation_id, generation, input_digest], Envelope))#{outcome => completed, output => Output},
+    Result = case maps:get(effect, Envelope) of
+        read_only -> BaseResult;
+        _ -> BaseResult#{receipt_ref => <<"verified-effect-receipt">>}
+    end,
     case Mode of
+        <<"exception">> -> error(provider_interrupted);
+        <<"forged_receipt">> -> Result#{receipt_ref => <<"forged">>};
         <<"failed">> -> Result#{outcome => failed};
         <<"uncertain">> -> Result#{outcome => uncertain};
         <<"running">> -> Result#{outcome => running};
@@ -239,6 +298,8 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
         {[{_, deny}], _, _} -> deny;
         {_, gate_decision, #{command := #{receipt_ref := <<"host-receipt">>}}} -> allow;
         {_, gate_decision, _} -> deny;
+        {_, complete, #{result := #{receipt_ref := <<"verified-effect-receipt">>}}} -> allow;
+        {_, complete, #{result := _}} -> deny;
         _ -> allow
     end;
 authorize(_, _, _, _) -> deny.

@@ -2,12 +2,13 @@
 
 **Status:** Slices 01–05 foundations implemented; 06–13 pending
 
-**Architecture update (2026-09-17):** [ADR 0005](../decisions/0005-loom-code-application.md)
-replaces the coding profile with the separate `packages/loom_code` application.
-Generic core/store no longer own coding modules or record fields. Historical
-slice descriptions below record the earlier implementation. The extracted runner
-is a private compatibility path; migration to SDK operations and deletion of its
-scheduler/store duplication is required after slices 06–09 qualify effects.
+**Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
+replaces the temporary coding compatibility runner with an Elixir application on
+the public SDK. Native effects now have flushed dispatch intentions, result-aware
+completion authorization and conservative uncertainty/cancellation handling. The
+application uses a fixed graph with no retry/resume. This does not mark slices
+06–09 complete: atomic commits, asynchronous reconciliation, durable budgets and
+fencing remain pending. The historical slice descriptions below record earlier work.
 
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)

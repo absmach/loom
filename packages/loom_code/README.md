@@ -1,88 +1,160 @@
 # Loom Code
 
-The coding-agent application built alongside the generic Loom library. This package
-owns repository inspection, planning, worktrees, coding-agent adapters, validation,
-review, repair, approval, merging, coding notifications, MCP context and the CLI/TUI.
-It will move to its own repository later.
+Loom Code is an **Elixir application built on the Loom Elixir SDK**. It owns Git
+workspaces, coding agents, validation, review and publication. Loom's Erlang engine
+owns scheduling, task state, capacity, persistence, approval gates and events.
+There is no private coding scheduler, task state machine or database.
 
-## Build and run
-
-From the repository root (Erlang/OTP 27+, Rebar3, Git and a C compiler):
-
-```sh
-rebar3 escriptize
-rebar3 release
-_build/default/rel/loom_code/bin/loom_code foreground
-# In another terminal:
-_build/default/bin/loom-code projects
-_build/default/bin/loom-code submit /path/to/objective.md
-_build/default/bin/loom-code tui
+```mermaid
+flowchart LR
+    Host[Host application] --> SDK[Loom Elixir SDK]
+    SDK --> Engine[Loom engine · Erlang · Mnesia]
+    Engine --> Operations[Loom Code operations · Elixir]
+    Operations --> Git[Git worktrees]
+    Operations --> Agents[Pluggable coding agents]
+    Engine --> Dashboard[Loom Dashboard]
 ```
 
-Or use the independent Elixir application (Elixir 1.17+):
+## Use from an Elixir host
+
+Add `{:loom_code, path: "../loom/packages/loom_code"}` to dependencies. Requires
+Elixir 1.17+, OTP 27+, Git, Linux and a C compiler for the process cleanup helper.
+The generic SDK does **not** require that helper or a C compiler.
+
+```elixir
+children = [
+  {Loom.Code,
+   id: "my-coding-instance",
+   name: MyApp.Coding,
+   authorization: %{module: MyApp.CodePolicy, options: %{}},
+   coding: %{
+     repositories: %{
+       "backend" => %{
+         path: "/srv/repos/backend",
+         base_ref: "main",
+         checks: [{"mix", ["test"]}]
+       }
+     },
+     workspace_root: "/srv/loom-code/worktrees",
+     timeout_ms: 300_000,
+     agent: %{
+       module: Loom.Code.CLIAgent,
+       options: %{provider: :codex}
+     }
+   }}
+]
+```
+
+Add those children to the host supervisor. Alternatively, configure
+`:loom_code, :instances` with the same option lists and let `Loom.Code.Application`
+supervise them. Choose one supervision path for each persistent instance ID.
+Mnesia is the default; `storage: :ets` is explicitly ephemeral. Configure a stable
+Mnesia directory and node identity, and include `mnesia: :load` in host releases,
+as described in the [SDK guide](../loom_elixir/README.md).
+
+The host implements `Loom.Authorization` and constructs authenticated context.
+Its `scope.resource` must be the configured repository ID. The host must authorize
+repository access and each action, including current execution/completion rights.
+For approval it must verify its own receipt against the exact gate, candidate,
+evidence, policy version and actor; an arbitrary nonempty receipt is insufficient.
+Loom Code additionally enforces its workflow shape and authenticates operation
+results using an instance-local HMAC key. A client cannot remove the approval gate
+by submitting a custom graph directly through the SDK.
+
+```elixir
+{:ok, %{workflow_id: id}} =
+  Loom.Code.submit(MyApp.Coding, trusted_context, "request-123", "backend",
+    "Add pagination to the results page", max_rounds: 2)
+
+{:ok, snapshot} = Loom.get(MyApp.Coding, trusted_context, id)
+# Once snapshot.status == :waiting_for_approval:
+{:ok, decision} = Loom.Workflow.decision(snapshot, "approval", "decision-123",
+  :approve, verified_host_receipt)
+Loom.decide_gate(MyApp.Coding, trusted_context, decision)
+```
+
+Queries, cancellation, subscriptions and the existing dashboard all use the same
+SDK and instance. There is no coding-specific query API to maintain.
+
+## Workflow and Git behavior
+
+1. Create a detached worktree at the configured base revision.
+2. Ask the agent for a bounded plan.
+3. Code, run host-configured validation commands, and review the resulting tree.
+4. Repeat explicit code/validation/review steps up to `max_rounds` (1–5). Once
+   approved, later rounds carry the approved evidence forward without agent calls.
+5. Create a candidate commit only after validation and review pass. Reviewer edits
+   invalidate that round. Exhausted repairs fail the workflow.
+6. Wait for a host-authorized decision bound to the exact candidate and evidence.
+7. Publish that commit to `refs/heads/loom-code/<workflow-id>` using create-only
+   Git compare-and-swap. The application never advances the host's main branch.
+
+Publication creates a local branch; opening a PR, pushing and merging into a shared
+branch belong to separately authorized integrations. Worktrees and Git objects are
+retained for inspection. Existing worktree paths and branch collisions fail closed;
+there is no automatic destructive cleanup. Run up to four configured validation
+commands, using executable/argv pairs; shell syntax requires an explicit host-owned
+shell invocation. Objective text is limited to 8192 bytes, plans and review feedback
+to 1024 bytes each, and process output to 64 KiB. Snapshots contain bounded evidence.
+
+## Agents and process cleanup
+
+Implement `Loom.Code.Agent.execute/3` to use another agent or service. Plan returns
+`{:ok, %{"plan" => text}}`; code returns `{:ok, json_map}`; review returns
+`{:ok, %{"approved" => boolean, "feedback" => text}}`. Errors are uncertain because
+an agent may have written files or incurred charges before reporting failure.
+
+`Loom.Code.CLIAgent` contains provider command profiles for Codex, Claude, OpenCode,
+Mistral Vibe and Antigravity, plus `:command` for custom tools. Final responses must
+follow the JSON contract. Set `:command`, `:extra_args`, `:model` and `:env` in trusted
+host configuration as needed. CLI parsing and command execution are fixture-tested;
+this migration does not claim live qualification of every provider/version.
+
+The small C process guard remains intentionally: it reaps descendants even if the
+BEAM owner or VM dies, including detached children. The application/runtime logic
+is Elixir. The guard is Linux process cleanup, not isolation from malicious code.
+
+## Effect and recovery semantics
+
+Every coding stage is registered as `:uncertain_mutation`, including agent calls
+that may bill or write. Loom flushes the exact attempt envelope to Mnesia before
+invoking it. Completion verifies identity, output bounds, current host authority
+and the application receipt. An exception, invalid result, revoked completion
+permission, timeout or cancellation during an effect suspends the workflow.
+
+Recovery preserves evidence and suspends unfinished workflows; it never reruns an
+ambiguous effect. Inspect the worktree, candidate and provider activity before
+starting a new, explicitly identified workflow. Automated reconciliation/resume,
+transactional state/event/receipt commits, durable budget accounting and multi-node
+fencing remain engine backlog items. This is not an exactly-once execution claim.
+The SIGKILL test qualifies local Mnesia log recovery, not power-loss or node-loss
+survival. ETS provides no crash durability.
+
+## Migration from the compatibility runner
+
+This replaces the mixed-language package. Its 69 Erlang modules, private records,
+scheduler/store and legacy RPC CLI/TUI/MCP transports have been removed. Existing
+compatibility-runner tables are left untouched but are not interpreted or resumed
+by the new application. Back up/archive those runs and choose a fresh Loom instance
+namespace; no automatic legacy-data migration is provided.
+
+The old dynamic multi-task planner, interactive questions and post-merge acceptance
+loop are not exposed in this fixed-workflow application. Future interfaces and
+workflow capabilities must use the central SDK/protocol instead of recreating a
+second orchestration engine. The former implementation is available in Git history
+at `b7192c3`. Run `mix clean` for existing dev/test builds and `MIX_ENV=prod mix clean`
+for existing production builds when upgrading, so obsolete Erlang BEAM files cannot enter a new release.
+
+## Build and test
 
 ```sh
 cd packages/loom_code
-mix deps.get
 mix test
-iex -S mix
+mix format --check-formatted mix.exs 'lib/**/*.ex' 'test/**/*.exs'
+MIX_ENV=prod mix release
 ```
 
-```elixir
-Loom.Code.projects()
-Loom.Code.submit(File.read!("objective.md"))
-Loom.Code.status(project_id)
-```
-
-`MIX_ENV=prod mix release` builds a `loom_code` release including its process helper.
-The Elixir facade is new; existing Erlang implementation modules remain private to
-this package. Both build systems compile the same runner and helper.
-
-## Configuration and compatibility
-
-- OTP application/configuration name: `loom_code` (formerly `loom`). Planner,
-  capacity and notification configuration moves under that application name.
-- Executable: `loom-code`; release directory: `loom_code`. The default distributed
-  node and cookie remain compatible with the existing local RPC client.
-- Erlang application facade: `loom_code_api`. Product task/coordinator/scheduler
-  modules now use the `loom_code_` prefix. The generic library does not load them.
-- Standalone records keep their original tuple layouts and physical Mnesia table
-  names under the application's private `loom_code_store*` implementation.
-  Existing `loom_store` backend configuration remains a compatibility fallback;
-  new code can configure `loom_code_store` explicitly. This does not change the
-  generic SDK's store. Keep instance IDs distinct when sharing a Mnesia schema.
-- Coding fixtures and acceptance runners now live in this package's `test/fixtures`
-  and `scripts` directories. Live runners require explicitly configured agents/models.
-
-## Current engine boundary
-
-The platform's generic core/store contain no coding states, schemas, Git commands,
-agent adapters, planning context service or coding distribution. Importing the SDK
-or dashboard does not compile or package this application.
-
-**The existing coding runner is preserved as a compatibility implementation inside
-Loom Code. It does not yet orchestrate its Git-changing operations through the
-native workflow SDK.** It currently reuses the library's generic worker/job process
-primitives, with product-owned coordination and persistence. The Mix application
-also depends on the SDK for the target integration.
-
-The SDK presently accepts only read-only registered operations. We do not relabel
-coding writes as read-only. After atomic transitions and effect/cancellation support
-are qualified, migrate coding steps to registered operations and delete the private
-compatibility scheduler/task/store implementation. The end state is one workflow
-engine for all products. See [ADR 0005](../../docs/internal/decisions/0005-loom-code-application.md).
-
-## Checks
-
-```sh
-# From the repository root:
-python3 scripts/check_architecture.py
-rebar3 eunit
-rebar3 xref
-# From this package:
-mix test
-mix format --check-formatted
-```
-
-The relocated Erlang suite covers the existing coding behavior; the Elixir test
-covers the new application facade. Paid/live model fixtures are not part of these checks.
+Tests use real temporary Git repositories and deterministic agents, including a
+repair, approval rejection/tampering, branch publication, interrupted effects,
+process-tree cleanup and abrupt-VM Mnesia recovery. No paid agents are invoked.
+The root Rebar project builds only the generic Erlang library.
