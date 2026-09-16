@@ -1,8 +1,8 @@
-%% Host-owned instance supervisor. Public SDK/facade contracts are a later layer;
-%% project helpers here reuse the existing lifecycle during its extraction.
+%% Host-owned instance supervisor. Native facades use its immutable configuration;
+%% record-based project helpers remain internal lifecycle scaffolding.
 -module(loom_instance).
 -behaviour(supervisor).
--export([start_link/1, child_spec/1, dependencies/1, service/2, start_project/3, projects/1]).
+-export([start_link/1, child_spec/1, dependencies/1, service/2, start_project/3, projects/1, options/1]).
 -export([init/1]).
 
 child_spec(Options) ->
@@ -23,7 +23,11 @@ init(Options) ->
                 context_server => {loom_service, Registry, loom_context},
                 notification_server => {loom_service, Registry, loom_notification_service},
                 capacity_manager => {loom_service, Registry, loom_capacity_manager}},
-            ProjectOptions = maps:merge(maps:get(project_options, Options, #{}), Deps),
+            Profile = maps:get(profile, Options, embedded),
+            ProjectOptions = maps:merge(maps:get(project_options, Options, #{}), Deps#{
+                profile => Profile, instance_id => maps:get(id, Options),
+                operations => maps:get(operations, Options, #{}),
+                authorization => maps:get(authorization, Options, undefined)}),
             Children = [
                 child(Registry, loom_notification_service, [unregistered,
                     (maps:get(notification, Options, #{}))#{store => Store}], worker),
@@ -64,8 +68,13 @@ start_project(Instance, Project, Tasks) ->
     loom_project_sup_sup:start_project(service(Instance, loom_project_sup_sup), Project, Tasks, Options).
 projects(Instance) -> loom_project_sup_sup:projects(service(Instance, loom_project_sup_sup)).
 
+options(Instance) ->
+    {ok, #{start := {loom_services, start_child, [_, _, _, [_, Options]]}}} =
+        supervisor:get_childspec(Instance, loom_instance_recovery),
+    Options.
+
 validate(Options) when is_map(Options) ->
-    Allowed = [id, storage, capacity, notification, project_options],
+    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -74,7 +83,10 @@ validate(Options) when is_map(Options) ->
     Valid = ValidId andalso lists:all(fun(K) -> lists:member(K, Allowed) end, maps:keys(Options))
         andalso lists:member(maps:get(storage, Options, mnesia), [mnesia, ets])
         andalso valid_capacity(Capacity) andalso valid_notification(Notification)
-        andalso is_map(maps:get(project_options, Options, #{})),
+        andalso is_map(maps:get(project_options, Options, #{}))
+        andalso lists:member(maps:get(profile, Options, embedded), [coding, embedded])
+        andalso valid_operations(maps:get(operations, Options, #{}))
+        andalso valid_authorization(maps:get(authorization, Options, undefined)),
     case Valid of true -> ok; false -> {error, invalid_instance_options} end;
 validate(_) -> {error, invalid_instance_options}.
 
@@ -92,3 +104,19 @@ valid_notification(N) when is_map(N) ->
         andalso is_atom(maps:get(adapter, N, loom_notification_adapter_log))
         andalso is_map(maps:get(adapter_options, N, #{}));
 valid_notification(_) -> false.
+
+valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
+    lists:all(fun
+        ({{Name, Version}, #{module := Module, options := Options, effect := read_only} = Entry}) ->
+            is_binary(Name) andalso byte_size(Name) > 0 andalso byte_size(Name) =< 256 andalso
+            is_binary(Version) andalso byte_size(Version) > 0 andalso byte_size(Version) =< 256 andalso
+            unicode:characters_to_binary(Name, utf8, utf8) =:= Name andalso
+            unicode:characters_to_binary(Version, utf8, utf8) =:= Version andalso
+            is_atom(Module) andalso is_map(Options) andalso map_size(Entry) =:= 3;
+        (_) -> false
+    end, maps:to_list(Registry));
+valid_operations(_) -> false.
+valid_authorization(undefined) -> true;
+valid_authorization(#{module := Module, options := Options} = Policy) ->
+    is_atom(Module) andalso is_map(Options) andalso map_size(Policy) =:= 2;
+valid_authorization(_) -> false.

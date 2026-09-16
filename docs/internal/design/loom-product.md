@@ -1,7 +1,7 @@
 # Loom product architecture
 
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
-implementation started with [contract and isolation foundations](embedded-contracts-v1.md).
+implementation includes [native contracts, isolated instances and read-only workflow facades](embedded-contracts-v1.md).
 The SDK/dashboard and product integrations remain pending. The agentic AI infrastructure direction is agreed;
 market differentiation and future extensions require validation.
 **Date:** 2026-09-16
@@ -550,7 +550,8 @@ The [embedded implementation backlog](embedded-implementation-plan.md) expands
 these milestones into sequenced implementation slices, source boundaries and
 acceptance tests. It is the execution checklist for this architecture.
 
-All milestones below are pending implementation of the new architecture. Existing
+The backlog records delivered contract, instance and structured workflow foundations.
+The broader milestones below remain unqualified until SDK and durability work passes. Existing
 standalone implementation history is recorded separately in the
 [standalone delivery plan](implementation-plan.md).
 

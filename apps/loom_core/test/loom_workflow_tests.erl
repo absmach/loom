@@ -1,0 +1,248 @@
+-module(loom_workflow_tests).
+-include_lib("eunit/include/eunit.hrl").
+-include_lib("loom_store/include/loom_store.hrl").
+-export([execute/2, authorize/4]).
+
+workflow_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
+    C = context(), Command = submission(<<"one">>, #{}),
+    {ok, Reply = #{workflow_id := Id}} = loom_control:submit(I, C, Command),
+    ?assertEqual({ok, Reply}, loom_control:submit(I, C, Command)),
+    ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:submit(I, C, Command#{input => #{<<"new">> => true}})),
+    Snapshot = await_status(I, Id, waiting_for_approval),
+    [Draft, Review, Gate] = maps:get(steps, Snapshot),
+    ?assertEqual(#{<<"draft">> => <<"draft-v1">>}, maps:get(output, Draft)),
+    ?assertEqual(#{<<"approved">> => true, <<"candidate">> => maps:get(output, Draft)}, maps:get(output, Review)),
+    GateCommand = decision(Snapshot, Gate, approve),
+    ?assertMatch({error, #{code := stale_revision}}, loom_control:decide_gate(I, C, GateCommand#{expected_revision => 0})),
+    ?assertMatch({error, #{code := stale_gate}}, loom_control:decide_gate(I, C, GateCommand#{policy_version => <<"old">>})),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:decide_gate(I, C, GateCommand#{receipt_ref => <<"invented">>})),
+    {ok, Receipt} = loom_control:decide_gate(I, C, GateCommand),
+    _ = await_status(I, Id, completed),
+    ?assertEqual({ok, Receipt}, loom_control:decide_gate(I, C, GateCommand)),
+    ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:decide_gate(I, C, GateCommand#{decision => reject})),
+    {ok, Page} = loom_query:events(I, C, #{schema_version => 1, workflow_id => Id, after_sequence => 0, limit => 2}),
+    ?assertEqual(true, maps:get(has_more, Page)),
+    Events = all_events(I, Id, 0, []),
+    ?assertEqual(lists:seq(1, length(Events)), [maps:get(sequence, E) || E <- Events]),
+    lists:foreach(fun(E) -> ?assertMatch({ok, _}, loom_protocol:validate(event, E)) end, Events),
+    ?assertEqual(workflow_submitted, binary_to_existing_atom(maps:get(type, hd(Events)))),
+    ?assert(is_binary(iolist_to_binary(json:encode(snapshot(I, Id))))),
+    {ok, Sup} = loom_project_sup_sup:project_pid(loom_instance:service(I, loom_project_sup_sup), Id),
+    Children = [Name || {Name, _, _, _} <- supervisor:which_children(Sup)],
+    ?assertEqual(lists:sort([loom_task_sup, loom_worker_sup, loom_job_sup, loom_scheduler, loom_project_coordinator]), lists:sort(Children)),
+    Store = loom_services:store(loom_instance:dependencies(I)),
+    ?assertEqual([completed, completed], [E#execution.status || E <- loom_store:list(Store, executions)]),
+    ?assertEqual([], loom_store:list(Store, merges))
+end) end}.
+
+isolation_cancel_test_() -> {timeout, 30, fun() -> with_instance(fun(A, _) -> with_instance(fun(B, _) ->
+    Cmd = submission(<<"same">>, #{<<"mode">> => <<"delayed">>}),
+    {ok, #{workflow_id := IdA}} = loom_control:submit(A, context(), Cmd),
+    {WA, _} = worker(IdA),
+    {ok, #{workflow_id := IdB}} = loom_control:submit(B, context(), Cmd),
+    {WB, _} = worker(IdB),
+    ?assertNotEqual(IdA, IdB),
+    Wrong = (context())#{scope => (maps:get(scope, context()))#{tenant => <<"other">>}},
+    ?assertMatch({error, #{code := not_found}}, loom_query:get(A, Wrong, query(IdA))),
+    ?assertMatch({error, #{code := not_found}}, loom_query:get(B, context(), query(IdA))),
+    {ok, #{workflow_id := Id2}} = loom_control:submit(A, context(), submission(<<"two">>, #{})),
+    _ = await_status(A, Id2, waiting_for_approval),
+    S = await_step(A, IdA, <<"draft">>, running),
+    Cancel = #{schema_version => 1, command_id => <<"cancel">>, workflow_id => IdA,
+        expected_revision => maps:get(revision, S), reason => <<"operator request">>},
+    {ok, Receipt} = loom_control:cancel(A, context(), Cancel),
+    _ = await_status(A, IdA, cancelled),
+    ?assertNot(is_process_alive(WA)),
+    ?assert(is_process_alive(WB)),
+    ?assertEqual({ok, Receipt}, loom_control:cancel(A, context(), Cancel)),
+    WB ! finish,
+    _ = await_status(B, IdB, waiting_for_approval),
+    {ok, List} = loom_query:list(A, context(), #{schema_version => 1, after_id => <<>>, limit => 1}),
+    ?assertEqual(1, length(maps:get(workflows, List))),
+    ?assertEqual(true, maps:get(has_more, List)),
+    {ok, Empty} = loom_query:list(A, Wrong, #{schema_version => 1, after_id => <<>>, limit => 10}),
+    ?assertEqual([], maps:get(workflows, Empty))
+end) end) end}.
+
+result_outcomes_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
+    lists:foreach(fun({Mode, Expected}) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(Mode, #{<<"mode">> => Mode})),
+        _ = await_status(I, Id, Expected)
+    end, [{<<"failed">>, failed}, {<<"uncertain">>, suspended}, {<<"running">>, suspended},
+          {<<"invalid_identity">>, failed}, {<<"oversized">>, failed}]),
+    {ok, #{workflow_id := Rejected}} = loom_control:submit(I, context(), submission(<<"rejected">>, #{})),
+    S = await_status(I, Rejected, waiting_for_approval),
+    {ok, _} = loom_control:decide_gate(I, context(), decision(S, lists:last(maps:get(steps, S)), reject)),
+    _ = await_status(I, Rejected, rejected)
+end) end}.
+
+authority_test_() -> {timeout, 30, fun() -> with_instance(fun(I, Policy) ->
+    C = context(), Command = submission(<<"authority">>, #{<<"mode">> => <<"delayed">>}),
+    Denied = C#{actor => #{id => <<"caller">>, authority_ref => <<"forged">>}},
+    ?assertMatch({error, #{code := forbidden}}, loom_control:submit(I, Denied, Command)),
+    D = maps:get(definition, Command), [First | Rest] = maps:get(steps, D),
+    Unknown = Command#{definition => D#{steps => [First#{operation => <<"unknown">>} | Rest]}},
+    ?assertMatch({error, _}, loom_control:submit(I, C, Unknown)),
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, C, Command),
+    {W, Envelope} = worker(Id),
+    ?assertMatch({ok, _}, loom_protocol:validate(operation, Envelope)),
+    {ok, Digest} = loom_protocol:digest(payload, #{schema_version => 1, value => maps:get(input, Envelope)}),
+    ?assertEqual(Digest, maps:get(input_digest, Envelope)),
+    true = ets:insert(Policy, {complete, deny}),
+    W ! finish,
+    _ = await_status(I, Id, failed),
+    true = ets:insert(Policy, {read, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_query:get(I, C, query(Id))),
+    ?assertMatch({error, #{code := forbidden}}, loom_query:events(I, C, #{schema_version => 1, workflow_id => Id, after_sequence => 0, limit => 1})),
+    {ok, Empty} = loom_query:list(I, C, #{schema_version => 1, after_id => <<>>, limit => 10}),
+    ?assertEqual([], maps:get(workflows, Empty))
+end) end}.
+
+default_deny_test() ->
+    {ok, I} = loom_instance:start_link(#{id => unique_id(), storage => ets}), unlink(I),
+    try ?assertMatch({error, #{code := forbidden}}, loom_control:submit(I, context(),
+        (submission(<<"deny">>, #{}))#{definition => (definition())#{steps => [#{id => <<"gate">>, kind => gate, dependencies => [], policy => <<"host">>}]}}))
+    after stop(I) end,
+    ?assertEqual({error, invalid_instance_options}, loom_instance:start_link(#{id => unique_id(), operations =>
+        #{{<<"mutation">>, <<"1">>} => #{module => ?MODULE, options => #{}, effect => billable}}})).
+
+deadline_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    D = definition(), Limits = maps:get(limits, D),
+    Command = (submission(<<"deadline">>, #{<<"mode">> => <<"delayed">>}))#{definition => D#{limits => Limits#{max_duration_ms => 300}}},
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Command),
+    {W, _} = worker(Id),
+    _ = await_status(I, Id, failed),
+    ?assertNot(is_process_alive(W))
+end) end}.
+
+restart_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"restart">>, #{<<"mode">> => <<"delayed">>})),
+    {W, _} = worker(Id),
+    Context = loom_instance:service(I, loom_context), exit(Context, kill),
+    _ = await_status(I, Id, suspended),
+    ?assertNot(is_process_alive(W)),
+    receive {operation_started, Id, _, _} -> error(replayed_interrupted_operation) after 100 -> ok end
+end) end}.
+
+capacity_denial_test_() -> {timeout, 15, fun() ->
+    with_instance(#{capacity => #{global_budget => 0}}, fun(I, _) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"denied">>, #{})),
+        _ = await_status(I, Id, failed)
+    end)
+end}.
+
+concurrent_submission_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    Parent = self(), C = context(), Cmd = submission(<<"concurrent">>, #{}),
+    [spawn(fun() -> Parent ! {submitted, loom_control:submit(I, C, Cmd)} end) || _ <- lists:seq(1, 10)],
+    Replies = [receive {submitted, R} -> R after 5000 -> error(submit_timeout) end || _ <- lists:seq(1, 10)],
+    ?assertMatch([{ok, #{workflow_id := _}}], lists:usort(Replies)),
+    [{ok, #{workflow_id := Id}} | _] = Replies,
+    _ = await_status(I, Id, waiting_for_approval),
+    Store = loom_services:store(loom_instance:dependencies(I)),
+    ?assertEqual(2, length(loom_store:list(Store, executions)))
+end) end}.
+
+aggregate_input_limit_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    D = definition(), Limits = maps:get(limits, D), [Draft, Review, Gate] = maps:get(steps, D),
+    Fork = Draft#{id => <<"draft2">>},
+    Base = D#{limits => Limits#{max_output_bytes => 800000}},
+    %% Each result is valid separately. Binding both into one operation or gate
+    %% would exceed the native payload limit and must never invoke a worker.
+    lists:foreach(fun({Name, Steps}) ->
+        Cmd = (submission(Name, #{<<"mode">> => <<"large_valid">>}))#{definition => Base#{steps => Steps}},
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Cmd),
+        _ = await_status(I, Id, failed)
+    end, [{<<"large-operation">>, [Draft, Fork, Review#{dependencies => [<<"draft">>, <<"draft2">>]}, Gate]},
+          {<<"large-gate">>, [Draft, Fork, Gate#{dependencies => [<<"draft">>, <<"draft2">>]}]}])
+end) end}.
+
+mnesia_recovery_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, _) ->
+        Options = loom_instance:options(I),
+        InstanceId = maps:get(instance_id, Options),
+        Cmd = submission(<<"durable">>, #{<<"mode">> => <<"delayed">>}),
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Cmd),
+        {W, _} = worker(Id),
+        stop(I), ?assertNot(is_process_alive(W)),
+        ok = application:stop(mnesia),
+        RestartOptions = (maps:with([operations, authorization], Options))#{id => InstanceId, storage => mnesia},
+        {ok, Restarted} = loom_instance:start_link(RestartOptions), unlink(Restarted),
+        try
+            _ = await_status(Restarted, Id, suspended),
+            ?assertEqual({ok, #{schema_version => 1, workflow_id => Id}}, loom_control:submit(Restarted, context(), Cmd)),
+            receive {operation_started, Id, _, _} -> error(replayed_interrupted_operation) after 100 -> ok end,
+            ?assert(lists:any(fun(E) -> maps:get(type, E) =:= <<"workflow_suspended">> end, all_events(Restarted, Id, 0, [])))
+        after stop(Restarted) end
+    end)
+end) end}.
+with_mnesia(Fun) ->
+    OldDir = application:get_env(mnesia, dir),
+    WasRunning = lists:keymember(mnesia, 1, application:which_applications()),
+    _ = application:stop(mnesia),
+    Dir = filename:join("/tmp", "loom-workflow-" ++ integer_to_list(erlang:system_time(nanosecond))),
+    ok = filelib:ensure_dir(filename:join(Dir, ".keep")),
+    ok = application:set_env(mnesia, dir, Dir),
+    try Fun() after
+        application:stop(mnesia),
+        case OldDir of {ok, Value} -> application:set_env(mnesia, dir, Value); undefined -> application:unset_env(mnesia, dir) end,
+        case WasRunning of true -> application:ensure_all_started(mnesia); false -> ok end,
+        file:del_dir_r(Dir)
+    end.
+
+execute(Envelope, #{test_pid := TestPid}) ->
+    Mode = maps:get(<<"mode">>, maps:get(<<"workflow">>, maps:get(input, Envelope)), <<"immediate">>),
+    Op = maps:get(operation, Envelope),
+    case {Op, Mode} of
+        {<<"fixture.draft">>, <<"delayed">>} -> TestPid ! {operation_started, maps:get(workflow_id, Envelope), self(), Envelope}, receive finish -> ok end;
+        _ -> ok
+    end,
+    Output = case Op of
+        <<"fixture.draft">> -> #{<<"draft">> => <<"draft-v1">>};
+        <<"fixture.review">> -> #{<<"approved">> => true, <<"candidate">> => maps:get(<<"draft">>, maps:get(<<"dependencies">>, maps:get(input, Envelope)))}
+    end,
+    Result = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id, operation_id, generation, input_digest], Envelope))#{outcome => completed, output => Output},
+    case Mode of
+        <<"failed">> -> Result#{outcome => failed};
+        <<"uncertain">> -> Result#{outcome => uncertain};
+        <<"running">> -> Result#{outcome => running};
+        <<"invalid_identity">> -> Result#{generation => 999};
+        <<"large_valid">> -> Result#{output => binary:copy(<<"x">>, 600000)};
+        <<"oversized">> -> Result#{output => binary:copy(<<"x">>, 5000)};
+        _ -> Result
+    end.
+authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{policy := Policy}) ->
+    case {ets:lookup(Policy, Action), Action, Resource} of
+        {[{_, deny}], _, _} -> deny;
+        {_, gate_decision, #{command := #{receipt_ref := <<"host-receipt">>}}} -> allow;
+        {_, gate_decision, _} -> deny;
+        _ -> allow
+    end;
+authorize(_, _, _, _) -> deny.
+
+with_instance(Fun) -> with_instance(#{}, Fun).
+with_instance(Overrides, Fun) ->
+    Policy = ets:new(workflow_policy, [public, set]),
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => read_only},
+    {ok, I} = loom_instance:start_link(maps:merge(#{id => unique_id(), storage => ets,
+        authorization => #{module => ?MODULE, options => #{policy => Policy}},
+        operations => #{{<<"fixture.draft">>, <<"1">>} => Entry, {<<"fixture.review">>, <<"1">>} => Entry}}, Overrides)),
+    unlink(I),
+    try Fun(I, Policy) after stop(I), ets:delete(Policy) end.
+unique_id() -> <<"fixture-", (integer_to_binary(erlang:unique_integer([positive, monotonic])))/binary>>.
+stop(I) -> case is_process_alive(I) of true -> gen_server:stop(I, shutdown, 10000); false -> ok end.
+context() -> #{schema_version => 1, scope => #{application => <<"fixture">>, tenant => <<"tenant">>, resource => <<"resource">>}, actor => #{id => <<"host-user">>, authority_ref => <<"host-grant">>}}.
+definition() -> {ok, [D]} = file:consult("test/fixtures/embedded_workflow.term"), D.
+submission(Id, Input) -> #{schema_version => 1, command_id => Id, host_run_id => Id, definition => definition(), input => Input}.
+query(Id) -> #{schema_version => 1, workflow_id => Id}.
+snapshot(I, Id) -> {ok, S} = loom_query:get(I, context(), query(Id)), S.
+await_status(I, Id, Status) -> await(fun() -> S = snapshot(I, Id), case maps:get(status, S) of Status -> {ok, S}; _ -> false end end).
+await_step(I, Id, Step, Status) -> await(fun() -> S = snapshot(I, Id), case [R || R <- maps:get(steps, S), maps:get(id, R) =:= Step, maps:get(status, R) =:= Status] of [_] -> {ok, S}; _ -> false end end).
+await(Fun) -> await(Fun, 500).
+await(_, 0) -> error(await_timeout);
+await(Fun, N) -> case Fun() of {ok, Value} -> Value; false -> timer:sleep(10), await(Fun, N - 1) end.
+worker(Id) -> receive {operation_started, Id, W, E} -> {W, E} after 5000 -> error(worker_timeout) end.
+decision(S, Step, Decision) -> (maps:with([gate_id, candidate_digest, evidence_digest, policy_version], maps:get(gate, Step)))#{schema_version => 1, command_id => <<"gate-decision">>, workflow_id => maps:get(workflow_id, S), expected_revision => maps:get(revision, S), decision => Decision, receipt_ref => <<"host-receipt">>}.
+all_events(I, Id, Cursor, Acc) ->
+    {ok, Page} = loom_query:events(I, context(), #{schema_version => 1, workflow_id => Id, after_sequence => Cursor, limit => 2}),
+    Next = Acc ++ maps:get(events, Page),
+    case maps:get(has_more, Page) of true -> all_events(I, Id, maps:get(next_cursor, Page), Next); false -> Next end.

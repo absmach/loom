@@ -140,7 +140,7 @@ durable_recovery() ->
     ok = loom_store:put(SB, tasks, T#task{status = ready}),
     ok = loom_store:put(SA, context_items, Q),
     ok = loom_store:put(SB, context_items, Q#context_item{planner_status = unattempted, recipient = operator}),
-    O = #{storage => mnesia, notification => #{adapter => ?MODULE}},
+    O = #{profile => coding, storage => mnesia, notification => #{adapter => ?MODULE}},
     {ok, A} = loom_instance:start_link(O#{id => <<"durable-a">>}), unlink(A),
     {ok, B} = loom_instance:start_link(O#{id => <<"durable-b">>}), unlink(B),
     try
@@ -203,7 +203,7 @@ with_instances(Fun) ->
     {ok, B} = loom_instance:start_link(options(<<"instance-b">>, <<"b">>)), unlink(B),
     try Fun(A, B) after stop(A), stop(B) end.
 options(Id, Marker) ->
-    #{id => Id, storage => ets, capacity => #{max_workers => 1},
+    #{id => Id, profile => coding, storage => ets, capacity => #{max_workers => 1},
         notification => #{adapter => ?MODULE},
         project_options => #{scheduler_enabled => true, worker_adapter => ?MODULE,
             worker_options => #{test_pid => self(), marker => Marker}}}.

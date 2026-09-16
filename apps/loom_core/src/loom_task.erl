@@ -54,6 +54,7 @@
 
 -export([
     waiting_dependencies/3,
+    waiting_gate/3, rejected/3, uncertain/3,
     ready/3,
     running/3,
     waiting_for_context/3,
@@ -154,9 +155,9 @@ waiting_dependencies({call, From}, {update_dependencies, Dependencies}, Data = #
     ok = loom_store:put(loom_services:store(Data#tstate.options), tasks, Task1),
     {keep_state, Data#tstate{task = Task1}, [{reply, From, ok}]};
 waiting_dependencies({call, From}, mark_ready, Data) ->
-    {next_state, ready, Data, [{reply, From, ok}]};
+    {next_state, ready_state(Data), Data, [{reply, From, ok}]};
 waiting_dependencies(cast, mark_ready, Data) ->
-    {next_state, ready, Data};
+    {next_state, ready_state(Data), Data};
 waiting_dependencies(EventType, EventContent, Data) ->
     common(EventType, EventContent, Data).
 
@@ -179,10 +180,18 @@ ready(EventType, EventContent, Data) ->
 
 running(enter, _Old, Data) ->
     {keep_state, persist_and_log(Data, running)};
+running({call, From}, {complete_running, #{operation_result := Result} = ExecResult},
+        Data = #tstate{task = Task, options = #{profile := embedded}}) ->
+    Next = case maps:get(outcome, Result) of
+        completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain
+    end,
+    {next_state, Next, Data#tstate{task = Task#task{execution_history = Task#task.execution_history ++ [ExecResult]}}, [{reply, From, ok}]};
 running({call, From}, {complete_running, ExecResult}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{execution_history = Task#task.execution_history ++ [ExecResult]},
     Next = case loom_services:context_call(Data#tstate.options, pending, [Task#task.id]) of [] -> validating; _ -> waiting_for_context end,
     {next_state, Next, Data#tstate{task = Task1}, [{reply, From, ok}]};
+running({call, From}, {fail_running, Reason}, Data = #tstate{task = Task, options = #{profile := embedded}}) ->
+    {next_state, uncertain, Data#tstate{task = Task#task{execution_history = Task#task.execution_history ++ [{failed, Reason}]}}, [{reply, From, ok}]};
 running({call, From}, {fail_running, Reason}, Data = #tstate{task = Task}) ->
     Task1 = Task#task{execution_history = Task#task.execution_history ++ [{failed, Reason}]},
     {Next, Data1} = failure_next(Data#tstate{task = Task1}, execution, failed),
@@ -288,6 +297,26 @@ cancelled(EventType, EventContent, Data) ->
 %% ---------------------------------------------------------------------
 %% Internal
 %% ---------------------------------------------------------------------
+
+ready_state(#tstate{task = #task{worker_type = gate}, options = #{profile := embedded}}) -> waiting_gate;
+ready_state(_) -> ready.
+waiting_gate(enter, _, Data) -> {keep_state, persist_and_log(Data, waiting_gate)};
+waiting_gate({call, From}, {gate_decision, Decision}, Data) ->
+    Next = case Decision of approve -> completed; reject -> rejected end,
+    {next_state, Next, Data, [{reply, From, ok}]};
+waiting_gate(Type, Content, Data) -> common(Type, Content, Data).
+rejected(enter, _, Data) -> {keep_state, persist_and_log(Data, rejected)};
+rejected(Type, Content, Data) -> common(Type, Content, Data).
+uncertain(enter, _, Data) -> {keep_state, persist_and_log(Data, uncertain)};
+uncertain(Type, Content, Data) -> common(Type, Content, Data).
+
+common({call, From}, operation_denied, Data = #tstate{options = #{profile := embedded}}) ->
+    {next_state, failed, Data, [{reply, From, ok}]};
+common({call, From}, cancel, Data = #tstate{options = #{profile := embedded}, task = Task}) ->
+    case loom_workflow:terminal(Task#task.status) of
+        true -> {keep_state, Data, [{reply, From, ok}]};
+        false -> {next_state, cancelled, Data, [{reply, From, ok}]}
+    end;
 
 common({call, From}, get_task, Data = #tstate{task = Task}) ->
     {keep_state, Data, [{reply, From, Task}]};

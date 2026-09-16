@@ -2,7 +2,8 @@
 
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
 implementation started with [native v1 contracts](embedded-contracts-v1.md) and
-supervised instance isolation. The full embedded facades below remain pending.
+supervised instance isolation and read-only structured workflow facades. Durable
+effects, SDK/dashboard packages and product qualification remain pending.
 **Date:** 2026-09-16
 **Inputs:** [User-supplied Lydian and Synth integration briefs](integration-briefs/README.md),
 checked against Loom and selected host source files.
@@ -261,10 +262,11 @@ browser safety, manufacturing readiness and deployment safety remains product wo
 
 ## Immediate next implementation slice
 
-Implement milestone 1 in Loom with a tiny Elixir consumer fixture: submit a
-host-defined draft/review graph, pause at a host decision, then complete or cancel.
-Run two instances in the same VM. Keep legacy standalone API calls routed through
-the explicitly configured default coding instance as their migration path.
+The native draft/review/gate fixture now completes or cancels through the public
+facades in isolated instances. Next, complete slice 04: independently buildable
+engine packages and an Elixir SDK, then run the same fixture in a clean Elixir
+consumer and its release. Keep legacy standalone API calls working while their
+coding configuration migrates to the shared boundary.
 
 After the Lydian and Synth contracts pass, provide a host integration template with
 configuration, authorization, execution, receipt handling, event projection and

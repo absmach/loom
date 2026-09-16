@@ -13,6 +13,11 @@ start_link(Project, Tasks) ->
 start_link(Project, Tasks, Options) ->
     supervisor:start_link(?MODULE, {Project, Tasks, Options}).
 
+init({Project, Tasks, #{profile := embedded} = Options}) ->
+    case loom_workflow:metadata(Project) of
+        #{definition := _} -> children(Project, Tasks, Options#{scheduler_enabled => true, merge_enabled => false, acceptance_planner => false, repair_planner => false});
+        _ -> {stop, structured_workflow_required}
+    end;
 init({Project, Tasks, Options}) ->
     case loom_repair:valid_config(maps:get(repair_planner, Options, false)) of
         true ->
@@ -62,7 +67,7 @@ children(Project, Tasks, Options) ->
         start => {loom_project_coordinator, start_link, [self(), Project, Tasks, Options#{
             acceptance_planner => maps:get(acceptance_planner, Options, false),
             repair_planner => maps:get(repair_planner, Options, false),
-            auto_complete => not maps:get(merge_enabled, Options, false),
+            auto_complete => maps:get(profile, Options, coding) =/= embedded andalso not maps:get(merge_enabled, Options, false),
             dependency_gate => case maps:get(merge_enabled, Options, false) of
                 true -> integrated;
                 false -> completed
@@ -115,5 +120,9 @@ children(Project, Tasks, Options) ->
         restart => permanent, shutdown => 5000, type => worker,
         modules => [loom_acceptance_coordinator]
     },
-    Children = [TaskSupSpec, RepositorySpec, WorkerSupSpec, JobSupSpec, CoordinatorSpec, SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec, RepairSpec, AcceptanceSpec],
+    Children = case maps:get(profile, Options, coding) of
+        embedded -> [TaskSupSpec, WorkerSupSpec, JobSupSpec, CoordinatorSpec, SchedulerSpec];
+        coding -> [TaskSupSpec, RepositorySpec, WorkerSupSpec, JobSupSpec, CoordinatorSpec,
+            SchedulerSpec, ReviewSpec, MergeSpec, QuestionSpec, RepairSpec, AcceptanceSpec]
+    end,
     {ok, {SupFlags, Children}}.

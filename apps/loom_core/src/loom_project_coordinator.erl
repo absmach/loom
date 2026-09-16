@@ -27,6 +27,7 @@
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
+    project_sup,
     options = #{},
     project :: #project{},
     task_sup,
@@ -107,13 +108,15 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
     RepairHistories = [Task#task.repair_history || TaskSpec <- BootstrapTasks, Task <- [unwrap_task(TaskSpec)]],
     State = #state{
         options = Options,
+        project_sup = ProjectSupPid,
         project = Project,
         acceptance_config = maps:get(acceptance_planner, Options, false),
         repair_config = maps:get(repair_planner, Options, false),
         added_tasks = count_added_tasks(lists:append(RepairHistories)),
         acceptance_added = count_added_tasks(maps:get(history, Project#project.acceptance, [])),
         task_pids = #{},
-        task_status = #{},
+        task_status = case loom_workflow:metadata(Project) of
+            #{statuses := StoredStatuses} -> StoredStatuses; _ -> #{} end,
         task_deps = #{},
         auto_complete = maps:get(auto_complete, Options, true),
         dependency_gate = maps:get(dependency_gate, Options, completed),
@@ -125,6 +128,10 @@ init({ProjectSupPid, Project0, Tasks, Options}) ->
         %% ever call mark_task_integrated/2 for a task that isn't merged again.
         integrated = reconcile_integrated(Options, Project#project.id)
     },
+    case loom_workflow:metadata(Project) of
+        #{deadline := Deadline} -> erlang:send_after(max(0, Deadline - erlang:system_time(millisecond)), self(), workflow_deadline);
+        _ -> ok
+    end,
     {ok, State}.
 
 reconcile_integrated(Services, ProjectId) ->
@@ -140,6 +147,12 @@ reconcile_integrated(Services, ProjectId) ->
 count_added_tasks(HistoryEntries) ->
     lists:sum([length(maps:get(added_tasks, Entry, [])) || Entry <- HistoryEntries]).
 
+initialize_project(#{profile := embedded} = Services, Project, Tasks, _Config) ->
+    Store = loom_services:store(Services),
+    case loom_store:get(Store, projects, Project#project.id) of
+        {ok, Stored} -> loom_workflow:recover(Stored, Services);
+        _ -> {loom_workflow:save(Project, #{}, Services, workflow_submitted, #{}), Tasks, none}
+    end;
 initialize_project(Services, Project, Tasks, Config) ->
     %% A one_for_all restart receives the original child specification. Replaying
     %% it would erase execution, validation, review, and (when enabled) assessment
@@ -232,6 +245,8 @@ interrupted(Stored, Reason, Event) ->
 %% live process forever, for no benefit — status/history reads already work
 %% directly from the store without one; only operator actions like
 %% resolve_acceptance need the project to be a supervised child.
+needs_restart_reconciliation(#project{status = Status, planning_context = #{workflow := _}}) ->
+    lists:member(Status, [active, cancelling]);
 needs_restart_reconciliation(#project{status = completed}) ->
     false;
 needs_restart_reconciliation(#project{status = failed, acceptance = Acceptance}) ->
@@ -253,6 +268,28 @@ new_project(Project, Config) ->
         max_rounds => maps:get(max_rounds, Config, 3),
         max_added_tasks => maps:get(max_added_tasks, Config, 20)}}.
 
+handle_call({workflow_command, Type, Context, Command}, _, State = #state{options = #{profile := embedded}}) ->
+    case loom_workflow:prepare_command(Type, State#state.project, Context, Command, State#state.options) of
+        {ok, Reply, _, replay} -> {reply, {ok, Reply}, State};
+        {ok, Reply, Project, Action} ->
+            case Action of
+                {gate, Id, Decision} ->
+                    case gen_statem:call(maps:get(Id, State#state.task_pids), {gate_decision, Decision}) of
+                        ok ->
+                            Status = case Decision of approve -> completed; reject -> rejected end,
+                            Statuses = (State#state.task_status)#{Id => Status},
+                            Updated = loom_workflow:save(Project, Statuses, State#state.options,
+                                workflow_gate_decided, #{<<"gate_id">> => maps:get(gate_id, Command),
+                                    <<"command_id">> => maps:get(command_id, Command), <<"decision">> => atom_to_binary(Decision)}),
+                            Next = workflow_status(Updated, Statuses, State),
+                            {reply, {ok, Reply}, Next};
+                        _ -> {reply, loom_workflow:error_result(gate_not_waiting), State}
+                    end;
+                stop ->
+                    {reply, {ok, Reply}, stop_workflow(State#state{project = Project}, cancelled, <<"operator_request">>)}
+            end;
+        Error -> {reply, Error, State}
+    end;
 handle_call(get_status, _From, State = #state{project = Project, task_status = Statuses, task_pids = Pids}) ->
     {reply, #{project => Project, task_status => Statuses, task_pids => Pids, task_deps => State#state.task_deps}, State};
 handle_call({subscribe, Subscriber}, _From, State) ->
@@ -304,6 +341,17 @@ handle_info({bootstrap, ProjectSupPid, Tasks}, State) ->
         || TaskSpec <- Tasks, Task <- [unwrap_task(TaskSpec)]]),
     self() ! evaluate_readiness,
     {noreply, State#state{task_sup = TaskSupPid, task_pids = TaskPids, task_deps = TaskDeps}};
+handle_info(workflow_deadline, State = #state{project = #project{status = active}, options = #{profile := embedded}}) ->
+    {noreply, stop_workflow(State, failed, <<"deadline_exceeded">>)};
+handle_info({task_status, TaskId, Status}, State = #state{options = #{profile := embedded}}) ->
+    case maps:get(TaskId, State#state.task_status, undefined) of
+        Status -> {noreply, State};
+        _ ->
+            Statuses = (State#state.task_status)#{TaskId => Status},
+            Next = workflow_status(State#state.project, Statuses, State),
+            lists:foreach(fun(Pid) -> Pid ! {task_status, TaskId, Status} end, State#state.subscribers),
+            {noreply, Next}
+    end;
 handle_info({task_status, TaskId, Status}, State) ->
     lists:foreach(fun(Pid) -> Pid ! {task_status, TaskId, Status} end, State#state.subscribers),
     State1 = State#state{task_status = maps:put(TaskId, Status, State#state.task_status)},
@@ -347,7 +395,7 @@ evaluate_readiness(State = #state{task_pids = Pids, task_status = Statuses, task
                 waiting_dependencies ->
                     TaskDeps = maps:get(TaskId, Deps, []),
                     case dependencies_satisfied(TaskDeps, State) of
-                        true -> loom_task:mark_ready_async(Pid);
+                        true -> mark_workflow_ready(TaskId, Pid, State);
                         false -> ok
                     end;
                 _ ->
@@ -552,3 +600,31 @@ resolve_acceptance_action(Round, Action, Actor, State = #state{project = Project
             {ok, Next};
         _ -> {{error, stale_acceptance_round}, State}
     end.
+
+stop_workflow(State, Target, Reason) ->
+    P = State#state.project, W = loom_workflow:metadata(P),
+    Updated = P#project{status = cancelling, planning_context = #{workflow => W#{stop_target => Target}}},
+    Saved = loom_workflow:save(Updated, State#state.task_status, State#state.options,
+        workflow_stopping, #{<<"reason">> => Reason}),
+    Next = State#state{project = Saved},
+    cancel_workflow_tasks(Next), Next.
+cancel_workflow_tasks(State) ->
+    Scheduler = find_sibling(State#state.project_sup, loom_scheduler),
+    gen_server:cast(Scheduler, {cancel_workflow, maps:keys(State#state.task_pids)}).
+
+workflow_status(Project, Statuses, State) ->
+    {Updated, Stop} = loom_workflow:sync(Project, Statuses, State#state.options),
+    Next = State#state{project = Updated, task_status = Statuses},
+    case Stop of true -> cancel_workflow_tasks(Next); false -> ok end,
+    evaluate_readiness(Next).
+
+mark_workflow_ready(Id, Pid, #state{project = P, options = #{profile := embedded} = Options}) ->
+    case loom_workflow:step(P, Id) of
+        #{kind := gate} ->
+            case loom_workflow:gate(P, Id, Options) of
+                {error, _} -> gen_statem:call(Pid, operation_denied);
+                _ -> loom_task:mark_ready_async(Pid)
+            end;
+        _ -> loom_task:mark_ready_async(Pid)
+    end;
+mark_workflow_ready(_, Pid, _) -> loom_task:mark_ready_async(Pid).

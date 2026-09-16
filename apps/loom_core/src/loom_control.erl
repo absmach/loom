@@ -1,0 +1,74 @@
+%% Native Control API. Host-built context and commands are separate arguments.
+-module(loom_control).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([submit/3, decide_gate/3, cancel/3]).
+
+submit(Instance, Context, Command) ->
+    case loom_workflow:boundary(submission, Context, Command) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            case maps:get(profile, Options, coding) of
+                embedded -> admit(Instance, Options, Context, Command);
+                _ -> loom_workflow:error_result(unsupported_profile)
+            end;
+        Error -> Error
+    end.
+
+admit(Instance, Options, Context, Command) ->
+    Definition = maps:get(definition, Command),
+    Registry = maps:get(operations, Options, #{}),
+    case loom_protocol:validate_definition(Definition, maps:keys(Registry)) of
+        {ok, _} ->
+            case loom_authorization:check(Options, submit, Context, Command) of
+                ok -> start(Instance, Options, Context, Command);
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+start(Instance, Options, Context, Command) ->
+    Project = loom_workflow:build(Options, Context, Command),
+    Store = loom_services:store(Options),
+    case loom_store:get(Store, projects, Project#project.id) of
+        {ok, Existing} -> submitted(Existing, Project);
+        {error, not_found} ->
+            case loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project)) of
+                {ok, _} -> submitted(Project, Project);
+                {error, {already_started, _}} ->
+                    {ok, Existing} = loom_store:get(Store, projects, Project#project.id), submitted(Existing, Project);
+                _ -> loom_workflow:error_result(unavailable)
+            end
+    end.
+submitted(Existing, Project) ->
+    case {loom_workflow:metadata(Existing), loom_workflow:metadata(Project)} of
+        {#{digest := Digest}, #{digest := Digest}} ->
+            {ok, #{schema_version => 1, workflow_id => Project#project.id}};
+        _ -> loom_workflow:error_result(idempotency_conflict)
+    end.
+
+decide_gate(Instance, Context, Command) -> command(gate_decision, Instance, Context, Command).
+cancel(Instance, Context, Command) -> command(cancel, Instance, Context, Command).
+command(Type, Instance, Context, Command) ->
+    case loom_workflow:boundary(Type, Context, Command) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
+                {ok, Project} ->
+                    Manager = loom_instance:service(Instance, loom_project_sup_sup),
+                    case loom_project_sup_sup:project_pid(Manager, Project#project.id) of
+                        {ok, Sup} ->
+                            {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
+                                supervisor:which_children(Sup)),
+                            gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000);
+                        _ ->
+                            %% Terminal workflows need no live coordinator, but
+                            %% an identical command receipt remains queryable.
+                            case loom_workflow:prepare_command(Type, Project, Context, Command, Options) of
+                                {ok, Reply, _, replay} -> {ok, Reply};
+                                {error, _} = Error -> Error;
+                                _ -> loom_workflow:error_result(unavailable)
+                            end
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
+    end.

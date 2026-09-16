@@ -1149,3 +1149,49 @@ Machine-local evidence: `/tmp/loom-instance-final-eunit.log`,
 `/tmp/loom-instance-packaging.log`, `/tmp/loom-instance-cli-help.log`,
 `/tmp/loom-instance-xref.log`. See the [instance lifecycle](design/embedded-contracts-v1.md#implemented-instance-lifecycle)
 and [embedded backlog](design/embedded-implementation-plan.md) for current scope.
+
+## Structured workflow facades — September 16, 2026
+
+Validated the implementation worktree based on `d89cd2d`. After `rebar3 clean`,
+the full EUnit suite passed **330 tests, 0 failures**. CLI escript packaging,
+`loom --help`, release assembly, and a fresh-BEAM standalone start/stop smoke check
+passed. `rebar3 xref` exited 1 with **174 unused-export warnings** and no undefined
+calls. Generic worker modules now compile under `loom_core`; their former source
+locations under `loom_adapters` are removed.
+
+Eleven new workflow tests execute the unchanged draft/review/gate fixture through
+native `loom_control` and `loom_query` APIs. They cover successful host acceptance,
+rejection, repeat command receipts, changed-key conflicts, ten concurrent duplicate
+submissions, expected-revision and gate-policy binding checks, receipt rejection,
+ordered paginated native events, and JSON-serializable snapshots. Embedded project
+supervision contains only task/worker/job supervisors, coordinator and scheduler;
+no repository, review, merge, planner, model CLI or TUI participates in the fixture.
+The prior coding and standalone wiring regressions remain in the full suite.
+
+Two instances and multiple runs reuse logical step IDs without sharing results.
+Wrong scopes/instances cannot query another run. Cancelling one delayed worker
+terminates it while another instance continues. Host authorization is explicit and
+default-deny; tests revoke completion/read authority, reject unknown operations and
+mismatched/oversized results, enforce capacity denial/deadlines, and suspend
+unresolved outcomes. Aggregate dependency inputs/candidates above the native limit
+fail without invoking another operation. Large projection values are omitted with
+digests so status remains readable.
+
+An instance service crash and an orderly Mnesia application restart preserve run
+identity/history and suspend interrupted read-only work without replay. Gate
+commands update the owner's task status before returning, closing the interval in
+which a second command could observe a gate whose task had already completed.
+Unfinished execution records become uncertain on recovery.
+
+Limits: this is a fixed-graph, local read-only execution foundation. Individual
+Mnesia writes do not yet atomically commit task state, workflow revision, events
+and command receipts. Remote asynchronous effects, retries, host questions,
+artifact retrieval, cost reservations, multi-node fencing and abrupt VM-loss
+qualification remain pending. The Elixir SDK, engine-only consumer build and
+LiveView dashboard are subsequent slices. No live model or paid service was used.
+
+Machine-local logs: `/tmp/loom-workflows-full-tests.log`,
+`/tmp/loom-workflows-escript.log`, `/tmp/loom-workflows-release.log`,
+`/tmp/loom-workflows-xref.log`, `/tmp/loom-workflows-startup.log` and
+`/tmp/loom-workflows-help.log`. Reproduction commands are in [Testing](testing.md);
+fields and limits are in [native contracts](design/embedded-contracts-v1.md#implemented-native-apis).

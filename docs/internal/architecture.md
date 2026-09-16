@@ -3,7 +3,8 @@
 This guide describes the current standalone implementation. The accepted target
 is the [Loom product architecture](design/loom-product.md), recorded in
 [ADR 0004](decisions/0004-embedded-engine-and-public-interfaces.md). The embedded
-engine, Elixir SDK and dashboard are pending implementation.
+engine now runs structured read-only workflows through native facades; the Elixir
+SDK, dashboard and durable effect qualification remain pending.
 
 Loom is a rebar3 umbrella composed of seven small OTP applications. The application boundaries separate
 domain control, persistence, process execution, external agents, command transport, and terminal
@@ -41,6 +42,15 @@ loom CLI / loom TUI
 The CLI and TUI are clients of `loom_api`. They do not query ETS or inspect private OTP process state.
 The API combines stored records with live coordinator status into presentation-neutral maps.
 
+
+Embedded hosts use `loom_control:submit/3`, `decide_gate/3` and `cancel/3`, with
+`loom_query:get/3`, `list/3` and `events/3`. Every call carries a host-built scope and
+actor context. An immutable operation registry chooses trusted modules; a host
+policy checks current authority. `loom_operation` runs registered read-only work
+in core-owned supervised workers. A native gate waits for a bound host decision.
+See [native API contracts](design/embedded-contracts-v1.md#implemented-native-apis)
+for fields, errors, projection limits and the temporary halt-on-restart semantics.
+
 ## OTP applications
 
 | Application | Responsibility | Direct Loom dependencies |
@@ -62,8 +72,10 @@ The tree below is the standalone composition. Embedded hosts can now supervise
 `loom_instance` children, each with context, capacity, notification, dynamic
 project supervision and scoped recovery. Each instance uses `one_for_all` and
 owns its service lookup table; one instance's restart does not stop another.
-The project subtree below is reused and still contains coding services until
-profile extraction. See [instance lifecycle](design/embedded-contracts-v1.md#implemented-instance-lifecycle).
+The same coordinator, scheduler and task lifecycle serve both profiles. The default
+embedded project tree starts only task/worker/job supervisors, coordinator and
+scheduler; coding adds the repository, review, merge, question, repair and acceptance
+services shown below. See [instance lifecycle](design/embedded-contracts-v1.md#implemented-instance-lifecycle).
 
 ```text
 loom_sup (one_for_one)

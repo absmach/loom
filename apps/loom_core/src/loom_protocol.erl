@@ -96,6 +96,9 @@ canonical(Value, Encode) -> json:encode_value(Value, Encode).
 key_binary(Key) when is_atom(Key) -> atom_to_binary(Key);
 key_binary(Key) when is_binary(Key) -> Key.
 
+schema(payload) -> object(#{schema_version => version, value => json});
+schema(workflow_get) -> object(#{schema_version => version, workflow_id => id});
+schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100}});
 schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
 schema(definition) -> object(#{schema_version => version, name => id,

@@ -1,6 +1,7 @@
 # Embedded native contracts, version 1
 
-**Status:** Validation implemented; execution and public facade wiring pending.
+**Status:** Native validation, instance isolation and read-only structured workflow facades implemented.
+Durable effects and SDK packaging remain pending.
 **Date:** 2026-09-16
 **Plan:** [Embedded implementation backlog](embedded-implementation-plan.md)
 
@@ -11,7 +12,7 @@ policy. Current standalone `loom_api` methods retain their existing interfaces.
 
 ## Calling convention and trust
 
-The planned facade takes an explicit instance reference, host-built context and
+Each native facade takes an explicit instance reference, host-built context and
 command/query as separate arguments. Instance references stay inside the VM;
 serializable envelopes carry `instance_id`. Context contains `schema_version`,
 `scope: {application, tenant, resource}` and `actor: {id, authority_ref}` (all shown
@@ -48,6 +49,9 @@ All rows include `schema_version`.
 | `question_answer` | `command_id`, `workflow_id`, `expected_revision`, `question_id`, `question_revision`, `answer` |
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
+| `workflow_get` | `workflow_id` |
+| `workflow_list` | `after_id` (empty binary for first page), `limit` (1–100) |
+| `payload` | `value` (bounded JSON, for binding inputs/outputs to digests) |
 | `query` | Event-page request: `workflow_id`, `after_sequence`, `limit` (1–500) |
 | `operation` | `instance_id`, `scope`, `workflow_id`, `task_id`, `attempt_id`, `operation_id`, `operation`, `operation_version`, `generation`, `input_digest`, `deadline_unix_ms`, `input`, `effect`, `max_output_bytes` |
 | `result` | `instance_id`, `scope`, `workflow_id`, `task_id`, `attempt_id`, `operation_id`, `generation`, `input_digest`, `outcome`, `output`, optional `receipt_ref` |
@@ -153,8 +157,8 @@ Queries select sequences strictly greater than `after_sequence`, in ascending
 order, with a bounded page. Sequence allocation, state revision, events, pending
 effects and command receipts must commit atomically. Reads and subscriptions
 require current authorization; notifications only prompt durable catch-up.
-Snapshot/list projections, subscription methods and retention cursor errors remain
-pending and must be specified before the SDK consumes them.
+Snapshot/list projections are defined below. Subscription methods, retention cursor
+errors and atomic event publication remain pending.
 
 ## Shared deterministic fixture
 
@@ -164,19 +168,21 @@ translating its definition. It contains draft → review → acceptance gate, pi
 operation/policy versions and finite limits. Input confirmation occurs in the
 host before submission. No repository, model or paid provider is required.
 
-The executor harness to be added in slice 03 will use these modes:
+The read-only executor harness in `loom_workflow_tests` exercises these modes:
 
 | Mode | Deterministic behavior / expected observation |
 | --- | --- |
 | Immediate | Draft returns `draft-v1`; review returns matching evidence; host approval completes |
-| Delayed | Draft returns running; an explicit test signal delivers completion; reads/cancel remain responsive |
+| Delayed | A supervised draft worker waits for an explicit test signal; reads/cancel remain responsive |
 | Rejected | Host rejects the exact gate occurrence; run becomes rejected |
 | Failed | Draft fails; review and gate never execute |
-| Cancelled | Cancel during delayed draft; fixture acknowledges cancellation; run settles cancelled |
-| Uncertain | Fixture reports uncertain mutation; reconciliation supplies the receipt before advancing; no second mutation |
+| Cancelled | Cancel during delayed draft; worker terminates before the run settles cancelled |
+| Uncertain | A read-only fixture reports an unresolved outcome; run suspends without retry |
 
-These modes are a shared specification. Current tests validate the graph and
-boundary envelopes; they do not execute this workflow end to end yet.
+These tests execute the unchanged graph end to end. Returning `running` from an
+operation also suspends in this slice; durable asynchronous acceptance, effect
+receipts and reconciliation are slice 08 work. The delayed fixture waits inside a
+supervised worker; it does not simulate a durable remote callback protocol.
 
 ## Extraction and storage migration
 
@@ -241,7 +247,10 @@ Startup rejects malformed IDs, unknown instance options, unsupported storage,
 invalid capacity/budgets and malformed notification settings. Instance dependencies
 override any similarly named options inside trusted `project_options`; callers
 cannot accidentally select the default store through a project option. Project
-options remain the existing coding configuration until profile extraction.
+options are internal profile configuration. `profile => embedded` is the default;
+`profile => coding` explicitly selects the existing record-based coding lifecycle.
+The standalone composition remains coding by default. Registry, policy, profile and
+instance dependencies come from root options and override `project_options`.
 
 Each configured instance ID identifies a storage namespace. Hosts must give
 independent instances different IDs and run one active owner per durable namespace;
@@ -264,6 +273,132 @@ separate from the native v1 public maps above.
 
 `dependencies/1`, `service/2` and record-based `start_project/3` are internal
 extraction helpers, exercised by `loom_instance_tests`. They are not the planned
-public Control API or Elixir SDK. Structured workflow submission, generic gates,
-optional coding supervision and the shared draft/review/gate executor fixture are
-slice 03; independent package consumption follows in slice 04.
+public Control API or Elixir SDK. Use the native facades below for structured
+workflows. Independent package consumption and the Elixir SDK follow in slice 04.
+
+
+## Implemented native APIs
+
+These are in-process, pre-release APIs. Every method returns `{ok, Map}` or
+`{error, #{schema_version => 1, code => Code, ...}}` for protocol/lifecycle errors.
+The instance reference is a host-supervised PID. The host constructs context from
+its authenticated request; accepting an untrusted client-supplied actor is unsafe.
+
+| Method | Command/query type | Result |
+| --- | --- | --- |
+| `loom_control:submit(Instance, Context, Command)` | `submission` | Version and opaque `workflow_id` |
+| `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
+| `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
+| `loom_query:get(Instance, Context, Query)` | `workflow_get` | Workflow snapshot |
+| `loom_query:list(Instance, Context, Query)` | `workflow_list` | Version, `workflows`, `next_cursor`, `has_more` |
+| `loom_query:events(Instance, Context, Query)` | `query` | Version, `events`, `next_cursor`, `has_more` |
+
+`submit` derives identity from instance, full scope and submission command ID.
+Identical submissions reuse the run; a different canonical submission under that
+key returns `idempotency_conflict`. Operation task IDs also include workflow identity,
+so separate runs can reuse logical step names. Gate/cancel receipts are keyed by
+command ID within that workflow, independently of submission IDs. Replaying an
+identical receipt still requires current authorization. This is serialized local
+idempotency; it is not yet a crash-atomic command journal or multi-node fence.
+
+Host startup example (the named host modules must implement the callbacks below):
+
+```erlang
+Entry = #{module => host_draft, options => #{}, effect => read_only},
+loom_instance:child_spec(#{
+    id => <<"clara">>, storage => mnesia,
+    authorization => #{module => host_policy, options => #{}},
+    operations => #{{<<"draft">>, <<"1">>} => Entry}
+}).
+```
+
+The registry is immutable instance configuration, keyed by `{Name, Version}`;
+entries are exactly `module`, `options` and `effect`. Only `read_only` is accepted
+currently. No module name comes from a workflow submission. A policy module
+implements `loom_authorization` with:
+
+```erlang
+authorize(Action, Context, Resource, PolicyOptions) -> allow | deny.
+```
+
+Actions are `submit`, `read`, `list`, `execute`, `complete`, `gate_decision` and
+`cancel`. Resources are the submission; the query for listing; a workflow ID for
+reads; the exact operation envelope for execution/completion; or workflow ID plus
+command for decisions/cancellation. Policy must check current host authority and
+receipt authenticity, including exact candidate/evidence bindings for an approval.
+No policy, exceptions and any return other than `allow` deny access. The callback
+is trusted synchronous host code and must return promptly. Reads and commands are
+scoped before policy evaluation; execution/completion use stored submission context
+and freshly resolve its authority reference. Logical isolation is not a VM sandbox.
+
+An operation module implements `loom_operation`:
+
+```erlang
+execute(OperationEnvelope, OperationOptions) -> ResultEnvelope.
+```
+
+It runs inside the existing supervised worker, outside the workflow owner. The
+engine validates the bound envelope before invocation, compares result identity
+and output limits afterward, and rechecks authority and deadline before accepting
+completion. Input is `#{<<"workflow">> => SubmissionInput, <<"step">> => StepInput,
+<<"dependencies">> => #{LogicalStepId => Output}}`. `input_digest` is the canonical
+`payload` digest of that exact value. Review steps are ordinary registered
+operations; they do not invoke the coding review coordinator.
+
+Snapshots include version, instance, scope, workflow/host-run IDs, name,
+definition/policy versions, revision, status, creation/deadline times and `steps`.
+Step rows include logical `id`, opaque `task_id`, kind, dependencies, status and
+output. Workflow status is `running`, `waiting_for_approval`, `cancelling`,
+`completed`, `failed`, `rejected`, `cancelled` or `suspended`. Step status is
+`waiting_dependencies`, `ready`, `running`, `waiting_gate`, `completed`, `failed`,
+`rejected`, `cancelled` or `uncertain` (with `created` transiently possible during
+bootstrap). List rows contain the same workflow metadata without steps and sort by
+opaque workflow ID; the cursor is the last returned ID. New runs may sort before
+an existing cursor, so refreshing a live list starts at the empty cursor.
+
+Outputs appear on completed/uncertain steps. Each snapshot value is capped at
+`min(4096, 262144 / step_count)` encoded bytes: a larger output becomes `null` with
+`output_omitted => true` and `output_digest`; gate candidates use corresponding
+`candidate_omitted` and `candidate_digest` fields. Full outputs stay in private
+storage. Artifact retrieval is not implemented yet. Whole responses are capped at
+1 MiB and return `output_limit_exceeded` if even their projection cannot fit.
+
+A waiting gate also supplies `gate_id`, policy, policy version, candidate, evidence
+and both digests. Candidate binds direct dependency outputs; evidence binds workflow,
+logical step, definition version and policy. Decisions must echo the gate ID,
+digests, policy version and current workflow revision, plus an authentic host
+`receipt_ref`. Core checks bindings; the policy callback verifies authority and
+receipt. Stale revision/bindings and a gate that is no longer waiting cannot advance.
+Approval and rejection update the existing task state machine.
+
+Workflow events have consecutive per-workflow revisions as sequences; internal
+coding/task record events are excluded from the native page. Poll with the last
+cursor for catch-up. There is no public subscription/stream transport yet. Relevant
+errors include `forbidden`, `not_found`, `stale_revision`, `stale_gate`,
+`gate_not_waiting`, `workflow_not_active`, `idempotency_conflict`,
+`unsupported_profile`, `unavailable` and `output_limit_exceeded`.
+
+The embedded project tree contains only task, worker and job supervisors, the
+project coordinator and scheduler. Repository, merge, planner, coding review,
+question, repair and acceptance services are absent. Completed operations satisfy
+ordinary dependencies directly; a host gate can block acceptance explicitly.
+
+### Current execution limits
+
+This slice supports fixed DAGs and one local attempt per operation. Graph/input/
+result limits, registered operations, capacity denial and an overall persisted
+wall-clock deadline are enforced. Failure/rejection stops dependent admission and
+cancels outstanding local work. Returned unresolved outcomes or worker loss suspend
+the run without automatic retries. Instance/project restart suspends interrupted
+runs and marks unfinished tasks/executions uncertain; it never replays an operation.
+Terminal workflows remain queryable from storage without reconstructing a tree.
+
+Mnesia writes for tasks, workflow revisions, events and command receipts are still
+individual operations. Abrupt crashes can expose partial transitions or receipts;
+atomic commits and recovery qualification belong to slice 06 onward. There is no
+durable remote acceptance, effect cancellation/reconciliation, retry loop, graph
+expansion, public question API, aggregate cost reservation or completed-run retention
+policy yet. Operation declarations are trusted host code, not a sandbox enforcing
+read-only behavior. Customer execution qualification remains blocked on slices 06–10.
+The root umbrella still builds the coding runtime; a clean engine-only consumer is
+slice 04 work.

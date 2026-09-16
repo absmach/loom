@@ -40,6 +40,9 @@ handle_call({cancel, TaskId, Actor, Reason}, _From, State) ->
 handle_call(_Message, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
+handle_cast({cancel_workflow, Ids}, State) ->
+    Next = lists:foldl(fun(Id, Acc) -> {_, Updated} = cancel_task(Id, <<"engine">>, <<"workflow_stopping">>, Acc), Updated end, State, Ids),
+    {noreply, Next};
 handle_cast(_Message, State) ->
     {noreply, State}.
 
@@ -79,8 +82,7 @@ handle_info({capacity_denied, Ref, TaskId, Reason}, State) ->
     case maps:get(TaskId, State#state.pending, undefined) of
         #{ref := Ref, execution_id := Id} = Entry ->
             finish_execution(State#state.options, Id, denied, #{reason => Reason}),
-            Pending = maps:put(TaskId, (maps:remove(ref, Entry))#{denied => Reason}, State#state.pending),
-            {noreply, State#state{pending = Pending}};
+            {noreply, capacity_denied(TaskId, maps:remove(ref, Entry), Reason, State)};
         _ -> {noreply, State}
     end;
 handle_info({worker_completed, WorkerPid, Result}, State) ->
@@ -113,7 +115,10 @@ find_worker_by_execution(ExecutionId, Workers) ->
         [] -> error
     end.
 
-maybe_request_capacity(TaskId, State = #state{pending = Pending}) ->
+maybe_request_capacity(TaskId, State = #state{options = #{profile := embedded}}) ->
+    case workflow_active(State) of true -> request_capacity(TaskId, State); false -> State end;
+maybe_request_capacity(TaskId, State) -> request_capacity(TaskId, State).
+request_capacity(TaskId, State = #state{pending = Pending}) ->
     AlreadyRunning = lists:any(
         fun(#{task_id := RunningTaskId}) -> RunningTaskId =:= TaskId end,
         maps:values(State#state.workers)
@@ -142,11 +147,20 @@ maybe_request_capacity(TaskId, State = #state{pending = Pending}) ->
                 {denied, Reason} ->
                     finish_execution(State#state.options, Execution#execution.id, denied, #{reason => Reason}),
                     Entry = #{denied => Reason, task_pid => TaskPid, execution_id => Execution#execution.id, queued_at => Execution#execution.queued_at},
-                    State#state{pending = maps:put(TaskId, Entry, Pending)}
+                    capacity_denied(TaskId, Entry, Reason, State)
             end
     end.
 
-dispatch(TaskId, Ref, ExecutionId0, State) ->
+dispatch(TaskId, Ref, ExecutionId0, State = #state{options = #{profile := embedded}}) ->
+    case workflow_active(State) of
+        true -> dispatch_active(TaskId, Ref, ExecutionId0, State);
+        false ->
+            release_capacity(Ref, State),
+            finish_execution(State#state.options, ExecutionId0, cancelled, #{}),
+            State#state{pending = maps:remove(TaskId, State#state.pending)}
+    end;
+dispatch(TaskId, Ref, ExecutionId0, State) -> dispatch_active(TaskId, Ref, ExecutionId0, State).
+dispatch_active(TaskId, Ref, ExecutionId0, State) ->
     TaskPid = loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId),
     Task = loom_task:get_task(TaskPid),
     ExecutionId = ensure_execution(ExecutionId0, Task, State),
@@ -154,32 +168,36 @@ dispatch(TaskId, Ref, ExecutionId0, State) ->
         {ok, PreparedTask} ->
             ok = loom_task:set_workspace(TaskPid, PreparedTask),
             ok = loom_task:start_running(TaskPid),
-            Package = task_package(PreparedTask),
-            Adapter = maps:get(worker_adapter, State#state.options, loom_adapter_opencode),
-            WorkerOptions0 = maps:merge(maps:get(worker_options, State#state.options, #{}),
-                maps:with([store, context_server], State#state.options)),
-            WorkerOptions = execution_worker_options(WorkerOptions0, ExecutionId),
-            WorkerSup = worker_sup(State),
-            case start_worker(WorkerSup, Adapter, Package, WorkerOptions) of
-                {ok, WorkerPid} ->
-                    mark_execution_running(ExecutionId, PreparedTask, WorkerPid, Adapter, WorkerOptions0),
-                    Monitor = erlang:monitor(process, WorkerPid),
-                    Entry = #{
-                        ref => Ref,
-                        task_id => TaskId,
-                        task_pid => TaskPid,
-                        execution_id => ExecutionId,
-                        worker_pid => WorkerPid,
-                        monitor => Monitor,
-                        adapter => Adapter,
-                        guard_pid => undefined,
-                        started_at => erlang:system_time(millisecond)
-                    },
-                    Pending1 = maps:remove(TaskId, State#state.pending),
-                    State#state{pending = Pending1, workers = maps:put(WorkerPid, Entry, State#state.workers)};
-                {error, Reason} ->
-                    finish_execution(State#state.options, ExecutionId, failed, #{reason => {worker_start_failed, Reason}}),
-                    fail_dispatch(TaskPid, Ref, {worker_start_failed, Reason}, State)
+            case execution_package(PreparedTask, ExecutionId, State) of
+                {error, InputError} ->
+                    finish_execution(State#state.options, ExecutionId, failed, #{reason => InputError}),
+                    ok = gen_statem:call(TaskPid, operation_denied),
+                    release_capacity(Ref, State),
+                    State#state{pending = maps:remove(TaskId, State#state.pending)};
+                {Package, Adapter, WorkerOptions0} ->
+                    WorkerOptions = execution_worker_options(WorkerOptions0, ExecutionId),
+                    WorkerSup = worker_sup(State),
+                    case start_worker(WorkerSup, Adapter, Package, WorkerOptions) of
+                        {ok, WorkerPid} ->
+                            mark_execution_running(ExecutionId, PreparedTask, WorkerPid, Adapter, WorkerOptions0),
+                            Monitor = erlang:monitor(process, WorkerPid),
+                            Entry = #{
+                                ref => Ref,
+                                task_id => TaskId,
+                                task_pid => TaskPid,
+                                execution_id => ExecutionId,
+                                worker_pid => WorkerPid,
+                                monitor => Monitor,
+                                adapter => Adapter,
+                                guard_pid => undefined,
+                                started_at => erlang:system_time(millisecond)
+                            },
+                            Pending1 = maps:remove(TaskId, State#state.pending),
+                            State#state{pending = Pending1, workers = maps:put(WorkerPid, Entry, State#state.workers)};
+                        {error, Reason} ->
+                            finish_execution(State#state.options, ExecutionId, failed, #{reason => {worker_start_failed, Reason}}),
+                            fail_dispatch(TaskPid, Ref, {worker_start_failed, Reason}, State)
+                    end
             end;
         {error, Reason} ->
             ok = loom_task:start_running(TaskPid),
@@ -187,6 +205,7 @@ dispatch(TaskId, Ref, ExecutionId0, State) ->
             fail_dispatch(TaskPid, Ref, {workspace_failed, Reason}, State)
     end.
 
+prepare_task(Task, #state{options = #{profile := embedded}}) -> {ok, Task};
 prepare_task(Task = #task{worktree = Worktree}, _State) when Worktree =/= undefined ->
     {ok, Task};
 prepare_task(Task, State) ->
@@ -207,7 +226,7 @@ finish_worker(WorkerPid, Result, State = #state{workers = Workers}) ->
             _ = erlang:demonitor(Monitor, [flush]),
             case Result of
                 {ok, ExecutionResult} ->
-                    finish_execution(State#state.options, ExecutionId, completed, ExecutionResult),
+                    finish_execution(State#state.options, ExecutionId, execution_outcome(ExecutionResult), ExecutionResult),
                     maybe_report_cost(ExecutionResult, State),
                     ok = loom_task:complete_running(TaskPid, ExecutionResult);
                 {error, Reason} ->
@@ -397,7 +416,10 @@ new_execution(Task, State) ->
         task_id = Task#task.id,
         attempt = maps:get(attempts, Task#task.retry_policy, 0) + 1,
         status = queued,
-        adapter = maps:get(worker_adapter, State#state.options, loom_adapter_opencode),
+        adapter = case maps:get(profile, State#state.options, coding) of
+            embedded -> loom_operation;
+            coding -> maps:get(worker_adapter, State#state.options, loom_adapter_opencode)
+        end,
         model = maps:get(model, WorkerOptions, undefined),
         runtime = runtime_backend(WorkerOptions),
         queued_at = Now,
@@ -537,7 +559,8 @@ cancel_unscheduled_ready(TaskId, Actor, Reason, State) ->
     try loom_project_coordinator:get_task_pid(State#state.coordinator, TaskId) of
         TaskPid ->
             case (loom_task:get_task(TaskPid))#task.status of
-                Status when Status =:= ready; Status =:= waiting_for_context; Status =:= waiting_for_repair ->
+                Status when Status =:= ready; Status =:= waiting_for_context; Status =:= waiting_for_repair;
+                            Status =:= waiting_dependencies; Status =:= waiting_gate ->
                     ok = loom_task:cancel(TaskPid),
                     log_operator_event(State, TaskId, task_cancelled_by_operator, #{actor => Actor, reason => Reason}),
                     {ok, State};
@@ -619,3 +642,36 @@ find_sibling(SupPid, ChildId) ->
         supervisor:which_children(SupPid)
     ),
     Pid.
+
+workflow_active(State) ->
+    case loom_store:get(loom_services:store(State#state.options), projects, (State#state.project)#project.id) of
+        {ok, #project{status = active}} -> true;
+        _ -> false
+    end.
+execution_package(Task, ExecutionId, State = #state{options = #{profile := embedded} = Options}) ->
+    Project = State#state.project, W = loom_workflow:metadata(Project), S = loom_workflow:step(Project, Task#task.id),
+    Store = loom_services:store(Options), Ids = maps:get(task_ids, W),
+    Inputs = #{<<"workflow">> => maps:get(input, maps:get(submission, W)), <<"step">> => maps:get(input, S),
+        <<"dependencies">> => maps:from_list([{D, loom_workflow:output(T)} || D <- maps:get(dependencies, S),
+            {ok, T} <- [loom_store:get(Store, tasks, maps:get(D, Ids))]])},
+    %% Validation of the complete bound envelope happens in the worker before
+    %% any registered operation is invoked.
+    case loom_protocol:digest(payload, #{schema_version => 1, value => Inputs}) of
+        {ok, Digest} ->
+            Envelope = (loom_workflow:envelope(Project, Task, ExecutionId))#{input => Inputs, input_digest => Digest},
+            {Envelope, loom_operation, (maps:with([store, context_server], Options))#{workflow_options => Options}};
+        _ -> {error, input_limit_exceeded}
+    end;
+execution_package(Task, _, State) ->
+    {task_package(Task), maps:get(worker_adapter, State#state.options, loom_adapter_opencode),
+        maps:merge(maps:get(worker_options, State#state.options, #{}), maps:with([store, context_server], State#state.options))}.
+
+execution_outcome(#{operation_result := #{outcome := Outcome}}) ->
+    case Outcome of completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain end;
+execution_outcome(_) -> completed.
+
+capacity_denied(TaskId, #{task_pid := TaskPid}, _Reason, State = #state{options = #{profile := embedded}}) ->
+    ok = gen_statem:call(TaskPid, operation_denied),
+    State#state{pending = maps:remove(TaskId, State#state.pending)};
+capacity_denied(TaskId, Entry, Reason, State) ->
+    State#state{pending = maps:put(TaskId, Entry#{denied => Reason}, State#state.pending)}.

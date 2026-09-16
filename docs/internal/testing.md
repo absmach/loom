@@ -37,7 +37,7 @@ worker and prints crash/supervisor reports; the suite should still end with zero
 The embedded foundation can be checked with:
 
 ```sh
-rebar3 eunit --module=loom_protocol_tests,loom_instance_foundation_tests,loom_instance_tests,loom_capacity_manager_tests
+rebar3 eunit --module=loom_protocol_tests,loom_instance_foundation_tests,loom_instance_tests,loom_workflow_tests,loom_capacity_manager_tests
 ```
 
 It validates the shared `test/fixtures/embedded_workflow.term` graph and native
@@ -46,7 +46,15 @@ context/capabilities, cancellation, notifications, costs and service recovery.
 Mnesia fixtures use temporary directories and restore application configuration.
 Run these tests sequentially with other Mnesia tests because Mnesia owns a
 node-wide schema. An orderly application restart is covered; abrupt VM loss and
-the generic public graph/gate fixture are separate, pending qualification.
+remote effect reconciliation remain separate, pending qualification.
+
+`loom_workflow_tests` runs the unchanged generic draft/review/gate fixture through
+`loom_control` and `loom_query`, with explicit test policy and registered read-only
+operations. It covers scoped status/events/listing, concurrent admission, gate
+bindings/rejection, cancellation, revocation, output/input limits, deadlines, capacity
+denial and suspended recovery across a Mnesia restart. Embedded trees contain no
+repository, merge, coding review or model worker services. Large snapshot outputs
+are omitted with a digest; status queries remain usable.
 
 The worker clarification slice adds cases in `loom_context_tests`,
 `loom_question_coordinator_tests`, and `loom_planner_adapter_claude_tests` for claim

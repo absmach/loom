@@ -1,0 +1,60 @@
+%% Native Events and Query API. Reads recheck current host authority.
+-module(loom_query).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([get/3, events/3, list/3]).
+
+get(Instance, Context, Query) ->
+    with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
+        bounded(loom_workflow:snapshot(Project, Options))
+    end).
+events(Instance, Context, Query) ->
+    with_workflow(query, Instance, Context, Query, fun(Project, Options) ->
+        W = loom_workflow:metadata(Project), After = maps:get(after_sequence, Query), Limit = maps:get(limit, Query),
+        Events = [#{schema_version => 1, instance_id => maps:get(instance_id, W),
+            scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
+            sequence => Revision, workflow_revision => Revision, type => atom_to_binary(E#event.type),
+            at_unix_ms => E#event.at, data => Data}
+            || E = #event{payload = #{workflow_revision := Revision, data := Data}} <-
+                loom_store:list_events(loom_services:store(Options), Project#project.id), Revision > After],
+        Page = lists:sublist(lists:sort(fun(A, B) -> maps:get(sequence, A) < maps:get(sequence, B) end, Events), Limit),
+        Cursor = case Page of [] -> After; _ -> maps:get(sequence, lists:last(Page)) end,
+        bounded(#{schema_version => 1, events => Page, next_cursor => Cursor, has_more => length(Events) > Limit})
+    end).
+list(Instance, Context, Query) ->
+    case loom_workflow:boundary(workflow_list, Context, Query) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            case loom_authorization:check(Options, list, Context, Query) of
+                ok ->
+                    Projects = lists:keysort(#project.id, loom_store:list(loom_services:store(Options), projects)),
+                    Visible = [P || P <- Projects, P#project.id > maps:get(after_id, Query),
+                        {ok, P} =:= loom_workflow:lookup(Options, Context, P#project.id),
+                        ok =:= loom_authorization:check(Options, read, Context, #{workflow_id => P#project.id})],
+                    Page = lists:sublist(Visible, maps:get(limit, Query)),
+                    Cursor = case Page of [] -> maps:get(after_id, Query); _ -> (lists:last(Page))#project.id end,
+                    bounded(#{schema_version => 1, workflows => [loom_workflow:summary(P) || P <- Page],
+                        next_cursor => Cursor, has_more => length(Visible) > length(Page)});
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+
+with_workflow(Type, Instance, Context, Query, Fun) ->
+    case loom_workflow:boundary(Type, Context, Query) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Query)) of
+                {ok, Project} ->
+                    case loom_authorization:check(Options, read, Context, #{workflow_id => Project#project.id}) of
+                        ok -> Fun(Project, Options);
+                        Error -> Error
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+bounded(Value) ->
+    case iolist_size(json:encode(Value)) =< 1048576 of
+        true -> {ok, Value};
+        false -> loom_workflow:error_result(output_limit_exceeded)
+    end.

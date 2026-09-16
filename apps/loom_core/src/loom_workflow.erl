@@ -1,0 +1,245 @@
+%% Generic workflow data and projections, used by the existing project owner.
+%% Writes are deliberately individual operations until the atomic commit slice.
+-module(loom_workflow).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([metadata/1, id/3, build/3, tasks/1, step/2, envelope/3, output/1,
+    save/5, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
+    boundary/3, lookup/3, error_result/1, terminal/1]).
+
+metadata(#project{planning_context = Context}) -> maps:get(workflow, Context, undefined).
+id(InstanceId, Scope, CommandId) ->
+    <<"wf-", (binary:encode_hex(crypto:hash(sha256,
+        term_to_binary({InstanceId, Scope, CommandId}, [deterministic])), lowercase))/binary>>.
+
+build(Options, Context, Command) ->
+    InstanceId = maps:get(instance_id, Options), Scope = maps:get(scope, Context),
+    Id = id(InstanceId, Scope, maps:get(command_id, Command)),
+    Definition = maps:get(definition, Command),
+    {ok, Digest} = loom_protocol:digest(submission, Command),
+    Now = erlang:system_time(millisecond),
+    TaskIds = maps:from_list([{maps:get(id, S), <<"task-", (hash([Id, maps:get(id, S)]))/binary>>}
+        || S <- maps:get(steps, Definition)]),
+    W = #{instance_id => InstanceId, context => Context, definition => Definition,
+        submission => Command, digest => Digest, revision => 0, statuses => #{}, commands => #{},
+        task_ids => TaskIds, created_at => Now,
+        deadline => Now + maps:get(max_duration_ms, maps:get(limits, Definition))},
+    #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
+        created_at = Now div 1000, planning_context = #{workflow => W}}.
+
+hash(Value) ->
+    {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
+
+tasks(Project) ->
+    W = metadata(Project), Ids = maps:get(task_ids, W),
+    [#task{id = maps:get(maps:get(id, S), Ids), project_id = Project#project.id,
+        title = maps:get(id, S), worker_type = maps:get(kind, S),
+        dependencies = [maps:get(D, Ids) || D <- maps:get(dependencies, S)],
+        retry_policy = #{max_attempts => 1, attempts => 0}, requested_by = Project#project.requested_by}
+        || S <- maps:get(steps, maps:get(definition, W))].
+
+step(Project, TaskId) ->
+    W = metadata(Project), Ids = maps:get(task_ids, W),
+    hd([S || S <- maps:get(steps, maps:get(definition, W)), maps:get(maps:get(id, S), Ids) =:= TaskId]).
+
+output(#task{execution_history = History}) ->
+    case lists:reverse(History) of
+        [#{operation_result := #{output := Output}} | _] -> Output;
+        _ -> null
+    end.
+
+envelope(Project, Task, ExecutionId) ->
+    W = metadata(Project), S = step(Project, Task#task.id),
+    %% Inputs and dependency outputs are bound to this exact operation envelope.
+    #{schema_version => 1, instance_id => maps:get(instance_id, W),
+        scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
+        task_id => Task#task.id, attempt_id => ExecutionId, operation_id => ExecutionId,
+        operation => maps:get(operation, S), operation_version => maps:get(operation_version, S),
+        generation => 1, input_digest => binary:copy(<<"0">>, 64),
+        deadline_unix_ms => maps:get(deadline, W), input => #{}, effect => read_only,
+        max_output_bytes => maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W)))}.
+
+save(Project, Statuses, Options, Type, Data) ->
+    W = metadata(Project), Revision = maps:get(revision, W) + 1,
+    Updated = Project#project{planning_context = #{workflow => W#{revision => Revision, statuses => Statuses}}},
+    Store = loom_services:store(Options),
+    ok = loom_store:put(Store, projects, Updated),
+    ok = loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
+        project_id = Project#project.id, type = Type,
+        payload = #{workflow_revision => Revision, data => Data}, at = erlang:system_time(millisecond)}),
+    Updated.
+
+sync(Project, Statuses, Options) ->
+    W = metadata(Project), Values = maps:values(Statuses),
+    AllPresent = map_size(Statuses) =:= map_size(maps:get(task_ids, W)),
+    AllSettled = AllPresent andalso lists:all(fun terminal/1, Values),
+    Target = case maps:get(stop_target, W, undefined) of
+        undefined -> case {lists:member(failed, Values), lists:member(rejected, Values), lists:member(uncertain, Values)} of
+            {true, _, _} -> failed;
+            {_, true, _} -> rejected;
+            {_, _, true} -> suspended;
+            _ -> case lists:member(cancelled, Values) of true -> cancelled; false -> undefined end
+        end;
+        ExistingTarget -> ExistingTarget
+    end,
+    {Status, Stop} = case {Project#project.status, Target, AllSettled} of
+        {active, undefined, true} -> {completed, false};
+        {active, undefined, false} -> {active, false};
+        {active, SettledTarget, true} -> {SettledTarget, false};
+        {active, _, _} -> {cancelling, true};
+        {cancelling, _, true} -> {Target, false};
+        {Other, _, _} -> {Other, false}
+    end,
+    NextW = case Target of undefined -> W; _ -> W#{stop_target => Target} end,
+    Next = Project#project{status = Status, planning_context = #{workflow => NextW}},
+    {save(Next, Statuses, Options, workflow_updated, #{<<"status">> => atom_to_binary(Status)}), Stop}.
+
+terminal(completed) -> true;
+terminal(failed) -> true;
+terminal(cancelled) -> true;
+terminal(rejected) -> true;
+terminal(uncertain) -> true;
+terminal(_) -> false.
+
+snapshot(Project, Options) ->
+    W = metadata(Project), Definition = maps:get(definition, W),
+    Statuses = maps:get(statuses, W), Ids = maps:get(task_ids, W), Store = loom_services:store(Options),
+    OutputBudget = min(4096, 262144 div length(maps:get(steps, Definition))),
+    Steps = [begin
+        Id = maps:get(maps:get(id, S), Ids), Status = maps:get(Id, Statuses, waiting_dependencies),
+        Out = case {Status, loom_store:get(Store, tasks, Id)} of
+            {completed, {ok, T}} -> output(T);
+            {uncertain, {ok, T}} -> output(T);
+            _ -> null
+        end,
+        Base = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
+            dependencies => maps:get(dependencies, S), status => Status},
+        Projected = maps:merge(Base, project_value(output, Out, OutputBudget)),
+        case Status of
+            waiting_gate ->
+                G = gate(Project, Id, Options),
+                Projected#{gate => maps:merge(G, project_value(candidate, maps:get(candidate, G), OutputBudget))};
+            _ -> Projected
+        end
+    end || S <- maps:get(steps, Definition)],
+    (summary(Project))#{steps => Steps}.
+
+summary(Project) ->
+    W = metadata(Project), Definition = maps:get(definition, W),
+    Status = case Project#project.status =:= active andalso lists:member(waiting_gate, maps:values(maps:get(statuses, W))) of
+        true -> waiting_for_approval;
+        false -> case Project#project.status of active -> running; Other -> Other end
+    end,
+    #{schema_version => 1, instance_id => maps:get(instance_id, W),
+        scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
+        host_run_id => maps:get(host_run_id, maps:get(submission, W)), name => maps:get(name, Definition),
+        definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
+        revision => maps:get(revision, W), status => Status,
+        created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W)}.
+
+gate(Project, TaskId, Options) ->
+    W = metadata(Project), S = step(Project, TaskId), Definition = maps:get(definition, W),
+    Store = loom_services:store(Options), Ids = maps:get(task_ids, W),
+    Candidate = maps:from_list([{Dependency, output(T)} || Dependency <- maps:get(dependencies, S),
+        {ok, T} <- [loom_store:get(Store, tasks, maps:get(Dependency, Ids))]]),
+    Evidence = #{<<"workflow_id">> => Project#project.id, <<"step_id">> => maps:get(id, S),
+        <<"definition_version">> => maps:get(definition_version, Definition), <<"policy">> => maps:get(policy, S)},
+    case loom_protocol:digest(payload, #{schema_version => 1, value => Candidate}) of
+        {ok, CandidateDigest} ->
+            #{gate_id => <<"gate-", (hash([Project#project.id, TaskId]))/binary>>,
+                policy => maps:get(policy, S), policy_version => maps:get(policy_version, Definition),
+                candidate_digest => CandidateDigest, evidence_digest => hash(Evidence), candidate => Candidate, evidence => Evidence};
+        Error -> Error
+    end.
+
+prepare_command(Type, Project, Context, Command, Options) ->
+    W = metadata(Project),
+    case maps:get(scope, Context) =:= maps:get(scope, maps:get(context, W)) of
+        true -> prepare_authorized(Type, Project, Context, Command, Options);
+        false -> error_result(not_found)
+    end.
+prepare_authorized(Type, Project, Context, Command, Options) ->
+    W = metadata(Project),
+    case loom_authorization:check(Options, Type, Context, #{workflow_id => Project#project.id, command => Command}) of
+        ok ->
+            {ok, Digest} = loom_protocol:digest(Type, Command),
+            Key = maps:get(command_id, Command),
+            case maps:find(Key, maps:get(commands, W)) of
+                {ok, #{digest := Digest, reply := Reply}} -> {ok, Reply, Project, replay};
+                {ok, _} -> error_result(idempotency_conflict);
+                error -> prepare_fresh(Type, Project, Command, Digest, Options)
+            end;
+        Error -> Error
+    end.
+
+prepare_fresh(Type, Project, Command, Digest, Options) ->
+    W = metadata(Project),
+    case {maps:get(expected_revision, Command) =:= maps:get(revision, W), Project#project.status} of
+        {false, _} -> error_result(stale_revision);
+        {true, active} ->
+            case command_action(Type, Project, Command, Options) of
+                {ok, Action} ->
+                    Reply = #{schema_version => 1, workflow_id => Project#project.id, command_id => maps:get(command_id, Command), accepted => true},
+                    Commands = (maps:get(commands, W))#{maps:get(command_id, Command) => #{digest => Digest, reply => Reply}},
+                    {ok, Reply, Project#project{planning_context = #{workflow => W#{commands => Commands}}}, Action};
+                Error -> Error
+            end;
+        _ -> error_result(workflow_not_active)
+    end.
+
+command_action(cancel, _, _, _) -> {ok, stop};
+command_action(gate_decision, Project, Command, Options) ->
+    W = metadata(Project),
+    Candidates = [{Id, gate(Project, Id, Options)} || {Id, waiting_gate} <- maps:to_list(maps:get(statuses, W))],
+    Matches = [{Id, G} || {Id, G} <- Candidates, maps:get(gate_id, G) =:= maps:get(gate_id, Command)],
+    case Matches of
+        [{Id, G}] ->
+            Keys = [gate_id, candidate_digest, evidence_digest, policy_version],
+            case maps:with(Keys, Command) =:= maps:with(Keys, G) of
+                true -> {ok, {gate, Id, maps:get(decision, Command)}};
+                false -> error_result(stale_gate)
+            end;
+        _ -> error_result(gate_not_waiting)
+    end.
+
+recover(Project, Options) ->
+    W = metadata(Project), Store = loom_services:store(Options),
+    case lists:member(Project#project.status, [completed, failed, cancelled, rejected, suspended]) of
+        true -> {Project, [], none};
+        false ->
+            Executions = loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Project#project.id
+                andalso lists:member(E#execution.status, [queued, running]) end),
+            lists:foreach(fun(E) -> loom_store:put(Store, executions, E#execution{status = uncertain}) end, Executions),
+            Stored = loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Project#project.id end),
+            Resumed = [case terminal(T#task.status) of true -> T; false -> T#task{status = uncertain} end || T <- Stored],
+            Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Resumed]),
+            Halted = Project#project{status = suspended, planning_context = #{workflow => W}},
+            {save(Halted, Statuses, Options, workflow_suspended, #{<<"reason">> => <<"restart_requires_reconciliation">>}),
+                [{resume, T} || T <- Resumed], none}
+    end.
+
+boundary(Type, Context, Command) ->
+    case {loom_protocol:validate(context, Context), loom_protocol:validate(Type, Command)} of
+        {{ok, _}, {ok, _}} -> ok;
+        {{error, _} = E, _} -> E;
+        {_, E} -> E
+    end.
+lookup(Options, Context, Id) ->
+    case loom_store:get(loom_services:store(Options), projects, Id) of
+        {ok, P} -> case metadata(P) of
+            #{context := #{scope := Scope}} ->
+                case Scope =:= maps:get(scope, Context) of true -> {ok, P}; false -> error_result(not_found) end;
+            _ -> error_result(not_found)
+        end;
+        _ -> error_result(not_found)
+    end.
+error_result(Code) -> {error, #{schema_version => 1, code => Code}}.
+
+%% Keep status queries usable even when several individually valid outputs would
+%% exceed a response. Retrieval of full omitted values belongs to the artifact API.
+project_value(Key, Value, Budget) ->
+    case iolist_size(json:encode(Value)) =< Budget of
+        true -> #{Key => Value};
+        false ->
+            {Omitted, Digest} = case Key of output -> {output_omitted, output_digest}; candidate -> {candidate_omitted, candidate_digest} end,
+            #{Key => null, Omitted => true, Digest => hash(Value)}
+    end.

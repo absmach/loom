@@ -1,6 +1,6 @@
 # Embedded Loom implementation backlog
 
-**Status:** Slices 01–02 foundations implemented; 03–13 pending
+**Status:** Slices 01–03 foundations implemented; 04–13 pending
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
 **Architecture:** [Loom product architecture](loom-product.md)
@@ -75,7 +75,7 @@ Lydian and Synth use the same qualified Mnesia workflow implementation.
 payloads, canonical digest vector, result correlation and a reusable fixture
 specification. See [v1 contracts](embedded-contracts-v1.md) for exact fields,
 execution invariants and the remaining facade/adapter work. Validation is not
-execution authorization; the fixture executor arrives in slice 03.
+execution authorization; slice 03 supplies the fixture executor and policy.
 
 **Work**
 
@@ -142,6 +142,23 @@ The existing standalone startup remains functional. This is logical isolation;
 it does not assert that arbitrary in-VM code is sandboxed.
 
 ## 03 — Run structured workflows without coding prerequisites
+
+**Delivered:** Native `loom_control` and `loom_query` facades; default embedded
+profile with explicit read-only operation registration and deny-by-default host
+policy; draft → review → bound host approval; scoped reads/events/listing and
+cancellation. The same project coordinator, task state machine, scheduler,
+capacity manager and supervised worker lifecycle run both profiles. Generic worker
+supervision now belongs to core. Coding services start only in the coding profile;
+legacy standalone APIs retain their existing entry points.
+
+The fixture exercises two isolated instances and multiple workflows sharing logical
+step IDs, concurrent duplicate admission, rejected/stale decisions, revocation,
+bounded results/aggregate inputs, capacity denial, deadlines and Mnesia restart.
+Interrupted or unresolved operations suspend without replay. Only local read-only
+operations are admitted in this slice: durable effects, receipt atomicity, retries,
+questions and customer qualification remain in 06–10. Independent consumer build
+closure is 04. See [implemented native APIs](embedded-contracts-v1.md#implemented-native-apis)
+and [validation evidence](../validation.md#structured-workflow-facades--september-16-2026).
 
 **Work**
 
