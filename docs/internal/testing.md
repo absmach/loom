@@ -37,6 +37,58 @@ qualification of abrupt VM loss and external effects. The current validation use
 Elixir 1.20.2 / OTP 29 on Linux. Hosts configure Mnesia's stable directory/node and
 load mode in their release; see the [SDK guide](../../packages/loom_elixir/README.md).
 
+## Dashboard checks
+
+```sh
+cd packages/loom_dashboard
+mix deps.get
+mix test
+mix format --check-formatted
+cd ../../examples/dashboard_host
+mix deps.get
+mix test
+mix format --check-formatted
+```
+
+The host tests exercise session/native authorization, revocation clearing rendered
+content, escaped output, filter bookmarks, graph selection, attempts, approval
+evidence, event paging, view teardown/reconnect and compiled static assets. The
+package test covers deterministic DAG layout, including a shared dependency.
+
+From the repository root, qualify an isolated pinned Git consumer and its release:
+
+```sh
+python3 scripts/check_dashboard_package.py
+```
+
+This resolves normal Hex dependencies (network or cache required), removes the
+original source snapshot and CSS/JS asset sources, compiles a release, boots it
+with Mnesia on a temporary loopback port, and checks the rendered page plus CSS,
+hooks and host JS. It excludes coding applications and cleans up its process and
+temporary files. Node/Tailwind are not invoked by this check.
+
+For dashboard asset development and browser checks:
+
+```sh
+cd packages/loom_dashboard
+npm ci
+npm run build
+npx playwright install chromium
+cd ../../examples/dashboard_host
+PHX_SERVER=true LOOM_MNESIA_DIR=/tmp/loom-dashboard-browser-fixture mix run --no-halt
+# In another terminal, from the repository root:
+node scripts/check_dashboard_browser.cjs
+```
+
+Use a fresh Mnesia directory for the six-run browser fixture. The script checks
+URL filters, graph selection/pan/zoom, a workflow continuing across disconnect,
+reconnection/catch-up, remount and mobile layout. It saves screenshots and a JSON
+result under `/tmp/loom-dashboard`. `CHROMIUM_PATH` may select an existing browser;
+`LOOM_DASHBOARD_URL` and `LOOM_SCREENSHOTS` override the host and output prefix.
+
+These are deterministic fixture checks, not production load, fault-injection or
+external-effect qualification. Dashboard actions remain a later implementation slice.
+
 ## Build and deterministic checks
 
 ```sh

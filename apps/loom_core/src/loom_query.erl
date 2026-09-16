@@ -29,7 +29,8 @@ list(Instance, Context, Query) ->
                     Projects = lists:keysort(#project.id, loom_store:list(loom_services:store(Options), projects)),
                     Visible = [P || P <- Projects, P#project.id > maps:get(after_id, Query),
                         {ok, P} =:= loom_workflow:lookup(Options, Context, P#project.id),
-                        ok =:= loom_authorization:check(Options, read, Context, #{workflow_id => P#project.id})],
+                        ok =:= loom_authorization:check(Options, read, Context, #{workflow_id => P#project.id}),
+                        matches(loom_workflow:summary(P), Query)],
                     Page = lists:sublist(Visible, maps:get(limit, Query)),
                     Cursor = case Page of [] -> maps:get(after_id, Query); _ -> (lists:last(Page))#project.id end,
                     bounded(#{schema_version => 1, workflows => [loom_workflow:summary(P) || P <- Page],
@@ -58,3 +59,12 @@ bounded(Value) ->
         true -> {ok, Value};
         false -> loom_workflow:error_result(output_limit_exceeded)
     end.
+
+%% Filter authorized summaries before slicing a page; a filtered page must not
+%% silently omit matches that happen to follow unfiltered records.
+matches(Summary, Query) ->
+    Status = maps:get(status, Query, maps:get(status, Summary)),
+    Search = string:casefold(maps:get(search, Query, <<>>)),
+    Text = string:casefold(iolist_to_binary(lists:join(<<" ">>,
+        [maps:get(name, Summary), maps:get(host_run_id, Summary), maps:get(workflow_id, Summary)]))),
+    Status =:= maps:get(status, Summary) andalso (Search =:= <<>> orelse binary:match(Text, Search) =/= nomatch).

@@ -1,0 +1,27 @@
+defmodule DashboardHost.Router do
+  use Phoenix.Router
+  import Phoenix.LiveView.Router
+  import Loom.Dashboard.Router
+
+  pipeline :browser do
+    plug(:accepts, ["html"])
+    plug(:fetch_session)
+    plug(:fetch_live_flash)
+    plug(:put_root_layout, html: {DashboardHost.Layouts, :root})
+    plug(:protect_from_forgery)
+    plug(:put_secure_browser_headers)
+    plug(:demo_session)
+  end
+
+  scope "/" do
+    pipe_through(:browser)
+    get("/", DashboardHost.DemoController, :index)
+    post("/demo/runs", DashboardHost.DemoController, :create)
+    loom_dashboard("/loom", resolver: DashboardHost.Access)
+  end
+
+  # Local fixture host only. Real products use their authenticated browser pipeline.
+  defp demo_session(conn, _) do
+    if get_session(conn, :demo_user), do: conn, else: put_session(conn, :demo_user, "operator")
+  end
+end

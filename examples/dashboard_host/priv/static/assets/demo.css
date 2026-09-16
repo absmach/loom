@@ -1,0 +1,4 @@
+body { margin: 0; background: #0b0e15; }
+.demo-banner { font: 11px system-ui; background: #242137; color: #d2cafa; padding: 8px 20px; display: flex; align-items: center; gap: 16px; }
+.demo-banner form { margin-left: auto; }
+.demo-banner button { background: none; border: 1px solid #796ea3; color: #e8e1ff; padding: 5px 10px; border-radius: 5px; cursor: pointer; }

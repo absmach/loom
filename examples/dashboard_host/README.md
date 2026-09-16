@@ -1,0 +1,39 @@
+# Dashboard host
+
+A small Phoenix application embedding `loom_dashboard`, the SDK and one Mnesia
+Loom instance. Deterministic draft → review → host-approval workflows demonstrate
+running, completed, failed, rejected and waiting states. No paid agents are called.
+
+```sh
+cd examples/dashboard_host
+mix deps.get
+PHX_SERVER=true mix run --no-halt
+```
+
+Open **http://localhost:4105/loom**. Compiled CSS and JavaScript are included; this
+requires neither Node nor a Tailwind build. Click **Start a sample run** to watch
+steps progress into the approval gate. That action belongs to this demo host.
+The dashboard itself is read-only.
+
+This loopback-only fixture automatically grants its demo operator session. Real
+products replace `DashboardHost.Access`, `Policy` and the demo session plug with
+their own authentication and authorization; see the [integration guide](../../packages/loom_dashboard/README.md).
+
+Data persists in `data/loom`. Use `LOOM_MNESIA_DIR=/absolute/path` to select a
+separate directory and `PORT=4106` to change the listening port. Seed data is added
+only to an empty instance. The current engine suspends unfinished runs after a
+restart; use a fresh directory for a fresh six-run demonstration. Never share the
+same Mnesia directory between concurrently running hosts.
+
+## Test or release
+
+```sh
+mix test
+MIX_ENV=prod mix release
+PHX_SERVER=true _build/prod/rel/dashboard_host/bin/dashboard_host start
+```
+
+The release loads Mnesia without starting its schema before Loom configures it.
+It serves dashboard assets from the dependency's `priv` directory and its own
+prebuilt Phoenix/LiveView client. Browser and isolated Git consumer/release checks
+are documented in the repository [testing guide](../../docs/internal/testing.md).

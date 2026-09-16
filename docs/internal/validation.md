@@ -4,6 +4,33 @@ Consolidated evidence from the September 9–11, 2026 acceptance and model inves
 This is a historical record, not a current benchmark or compatibility matrix.
 [Testing](testing.md) contains the reproducible commands and current runner options.
 
+## Embedded dashboard checkpoint — September 17, 2026
+
+Slice 05 adds an optional Phoenix LiveView package and a runnable host over the
+same SDK/native workflow fixture. Validation on Linux, Elixir 1.20.2 / OTP 29,
+Phoenix 1.8.14 / LiveView 1.2.12:
+
+- **331 Erlang tests, zero failures**, including filtered pagination and bounded
+  attempt/timing projections with terminal duration frozen.
+- **8 SDK tests, 1 dashboard graph test and 7 host integration tests passed**.
+  Host checks cover session/native authorization and revocation, escaped output,
+  bookmarks, candidate evidence, history paging, view teardown and reconnect.
+- Formatting checks passed in both new Mix projects; compiled Tailwind CSS, graph
+  hooks and the fixture's Phoenix client were rebuilt from the lockfile.
+- Chromium **151.0.7922.34** passed list filters/bookmarks, step selection, pan/zoom,
+  workflow progress during disconnection, catch-up, remount and mobile layout.
+  Desktop and mobile screenshots were visually inspected.
+- A clean consumer fetched an exact commit from a temporary local Git snapshot.
+  After removal of the original snapshot and asset source directories, its release
+  compiled and served the rendered dashboard, package CSS/hooks and host JS with
+  Mnesia. No Node/Tailwind build or coding runtime applications were needed.
+
+The dependency `phoenix_template` emitted an Elixir 1.20 bitstring pinning warning;
+Loom's new code compiled without warnings. The dashboard is read-only and uses
+bounded queries plus acknowledged cursor subscriptions. These checks qualify this
+fixture and packaging path, not large-scale performance, atomic crash recovery,
+external effects or production readiness. Atomic Mnesia transitions remain slice 06.
+
 ## Evidence boundaries
 
 | Check | What a pass establishes |

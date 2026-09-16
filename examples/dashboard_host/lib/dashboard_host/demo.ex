@@ -1,0 +1,71 @@
+defmodule DashboardHost.Demo do
+  def context do
+    %{
+      schema_version: 1,
+      scope: %{application: "dashboard-demo", tenant: "demo", resource: "workspace"},
+      actor: %{id: "demo-operator", authority_ref: "fixture-grant"}
+    }
+  end
+
+  def submit(title, mode \\ "wait", delay \\ 0) do
+    definition =
+      Loom.Testing.fixture()
+      |> Map.put(:name, title)
+      |> put_in([:limits, :max_duration_ms], 3_600_000)
+
+    id =
+      "demo-" <>
+        Integer.to_string(System.system_time(:microsecond)) <>
+        "-" <> Integer.to_string(System.unique_integer([:positive]))
+
+    command =
+      Loom.Workflow.submission(definition, id, id, %{
+        "title" => title,
+        "mode" => mode,
+        "delay_ms" => delay
+      })
+
+    Loom.submit(DashboardHost.Loom, context(), command)
+  end
+
+  def launch(title, mode, delay) do
+    {:ok, %{workflow_id: id}} = submit(title, mode, delay)
+
+    Task.Supervisor.start_child(DashboardHost.Fixtures, fn ->
+      if mode in ["complete", "reject"] do
+        {:ok, snapshot} =
+          Loom.Testing.await_status(DashboardHost.Loom, context(), id, :waiting_for_approval,
+            timeout: 90_000
+          )
+
+        {:ok, command} =
+          Loom.Workflow.decision(
+            snapshot,
+            "accept",
+            "host-decision",
+            if(mode == "complete", do: :approve, else: :reject),
+            "fixture-receipt"
+          )
+
+        {:ok, _} = Loom.decide_gate(DashboardHost.Loom, context(), command)
+      end
+    end)
+
+    id
+  end
+
+  def seed do
+    case Loom.list(DashboardHost.Loom, context(), limit: 1) do
+      {:ok, %{workflows: []}} ->
+        launch("Release notes · September", "complete", 0)
+        launch("Product brief · Studio", "wait", 500)
+        launch("Technical guide · Getting started", "wait", 1500)
+        launch("Campaign draft · Autumn launch", "fail", 500)
+        launch("Research summary · Agent workflows", "complete", 3000)
+        launch("Documentation · Integration guide", "reject", 1000)
+
+      _ ->
+        :ok
+    end
+  end
+end

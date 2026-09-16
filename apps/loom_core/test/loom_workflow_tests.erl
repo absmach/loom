@@ -189,6 +189,30 @@ with_mnesia(Fun) ->
         file:del_dir_r(Dir)
     end.
 
+dashboard_projection_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    C = context(),
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, C, submission(<<"Find-Me">>, #{})),
+    S = await_status(I, Id, waiting_for_approval),
+    {ok, _} = loom_control:submit(I, C, submission(<<"other-run">>, #{})),
+    Q = #{schema_version => 1, after_id => <<>>, limit => 1, search => <<"FIND-ME">>, status => waiting_for_approval},
+    {ok, Page} = loom_query:list(I, C, Q),
+    ?assertEqual([Id], [maps:get(workflow_id, R) || R <- maps:get(workflows, Page)]),
+    ?assertEqual(false, maps:get(has_more, Page)),
+    [Draft | _] = maps:get(steps, S),
+    [Attempt] = maps:get(attempts, Draft),
+    ?assertEqual(completed, maps:get(status, Attempt)),
+    ?assert(is_integer(maps:get(started_at_unix_ms, Attempt))),
+    ?assert(is_integer(maps:get(duration_ms, Attempt))),
+    ?assertEqual(false, maps:is_key(location, Attempt)),
+    ?assertEqual(false, maps:is_key(adapter, Attempt)),
+    {ok, _} = loom_control:decide_gate(I, C, decision(S, lists:last(maps:get(steps, S)), approve)),
+    Done = await_status(I, Id, completed),
+    timer:sleep(5),
+    ?assertEqual(maps:get(duration_ms, Done), maps:get(duration_ms, snapshot(I, Id))),
+    ?assert(is_integer(maps:get(finished_at_unix_ms, Done))),
+    ?assertMatch({ok, #{workflows := []}}, loom_query:list(I, C, Q))
+end) end}.
+
 execute(Envelope, #{test_pid := TestPid}) ->
     Mode = maps:get(<<"mode">>, maps:get(<<"workflow">>, maps:get(input, Envelope)), <<"immediate">>),
     Op = maps:get(operation, Envelope),

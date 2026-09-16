@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -i assets/dashboard.css -o priv/static/v1/dashboard.css --minify && cp assets/hooks.js priv/static/v1/hooks.js && esbuild ../../examples/dashboard_host/assets/app.js --bundle --minify --outfile=../../examples/dashboard_host/priv/static/assets/app.js",
+    "test:browser": "node ../../scripts/check_dashboard_browser.cjs"
+  },
+  "devDependencies": {"@tailwindcss/cli": "4.3.0", "tailwindcss": "4.3.0", "esbuild": "0.25.12", "playwright": "1.58.2", "prettier": "3.6.2"}
+}

@@ -51,7 +51,7 @@ All rows include `schema_version`.
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
 | `workflow_get` | `workflow_id` |
-| `workflow_list` | `after_id` (empty binary for first page), `limit` (1–100) |
+| `workflow_list` | `after_id` (empty binary for first page), `limit` (1–100), optional `search` (UTF-8, ≤256 bytes) and `status` |
 | `payload` | `value` (bounded JSON, for binding inputs/outputs to digests) |
 | `query` | Event-page request: `workflow_id`, `after_sequence`, `limit` (1–500) |
 | `operation` | `instance_id`, `scope`, `workflow_id`, `task_id`, `attempt_id`, `operation_id`, `operation`, `operation_version`, `generation`, `input_digest`, `deadline_unix_ms`, `input`, `effect`, `max_output_bytes` |
@@ -360,7 +360,22 @@ bootstrap). List rows contain the same workflow metadata without steps and sort 
 opaque workflow ID; the cursor is the last returned ID. New runs may sort before
 an existing cursor, so refreshing a live list starts at the empty cursor.
 
-Outputs appear on completed/uncertain steps. Each snapshot value is capped at
+Lists accept optional case-insensitive substring `search` over name, host-run ID
+and workflow ID, and an exact workflow `status` filter. Scope/read authorization
+and filters are applied before pagination.
+
+Workflow rows also expose `updated_at_unix_ms`, `finished_at_unix_ms` (or `null`)
+and `duration_ms`. Duration advances while active/cancelling and freezes on a
+terminal/suspended save. Historical terminal records lacking finish metadata show
+`null`, never a fabricated duration. Each step exposes up to five `attempts`, ordered
+by attempt number: `attempt_id`, `number`, `status`, `queued_at_unix_ms`,
+`started_at_unix_ms`, `finished_at_unix_ms`, `duration_ms`, `log_excerpt` and
+`log_truncated`. Missing timing is `null`. Log tails are UTF-8 safe and capped at
+`min(1024, output_projection_budget)` bytes; private execution implementation,
+process and filesystem fields are not projected. The current executor admits one
+attempt only; these fields do not enable retries.
+
+Outputs appear on completed/failed/uncertain steps. Each snapshot value is capped at
 `min(4096, 262144 / step_count)` encoded bytes: a larger output becomes `null` with
 `output_omitted => true` and `output_digest`; gate candidates use corresponding
 `candidate_omitted` and `candidate_digest` fields. Full outputs stay in private

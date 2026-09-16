@@ -209,3 +209,10 @@ local Git snapshot, tests fresh path and commit-pinned consumers, removes the
 original source checkout, builds the fetched consumer's release, and boots it twice
 against one Mnesia directory. It checks prior runs survive and coding applications
 are absent. This test needs local Mix/Git tooling and uses no network or Hex registry.
+
+## Optional dashboard
+
+Phoenix hosts can mount [Loom Dashboard](../loom_dashboard/README.md) over the same
+instance and authorization context. It supplies Runs and Run detail through this
+SDK, with packaged styles and small graph hooks. See the
+[runnable dashboard host](../../examples/dashboard_host/README.md).

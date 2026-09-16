@@ -1,0 +1,13 @@
+defmodule DashboardHost.DemoController do
+  use Phoenix.Controller, formats: [:html]
+  def index(conn, _), do: redirect(conn, to: "/loom")
+
+  def create(conn, _) do
+    if get_session(conn, :demo_user) == "operator" do
+      id = DashboardHost.Demo.launch("Live draft · New sample", "wait", 5000)
+      redirect(conn, to: "/loom/runs/" <> id)
+    else
+      send_resp(conn, 403, "Demo access denied")
+    end
+  end
+end

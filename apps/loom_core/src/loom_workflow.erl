@@ -60,7 +60,13 @@ envelope(Project, Task, ExecutionId) ->
 
 save(Project, Statuses, Options, Type, Data) ->
     W = metadata(Project), Revision = maps:get(revision, W) + 1,
-    Updated = Project#project{planning_context = #{workflow => W#{revision => Revision, statuses => Statuses}}},
+    Now = erlang:system_time(millisecond),
+    Timed = case lists:member(Project#project.status, [completed, failed, cancelled, rejected, suspended]) of
+        true -> W#{finished_at => maps:get(finished_at, W, Now)};
+        false -> W
+    end,
+    Updated = Project#project{planning_context = #{workflow => Timed#{revision => Revision,
+        statuses => Statuses, updated_at => Now}}},
     Store = loom_services:store(Options),
     ok = loom_store:put(Store, projects, Updated),
     ok = loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
@@ -104,15 +110,19 @@ snapshot(Project, Options) ->
     W = metadata(Project), Definition = maps:get(definition, W),
     Statuses = maps:get(statuses, W), Ids = maps:get(task_ids, W), Store = loom_services:store(Options),
     OutputBudget = min(4096, 262144 div length(maps:get(steps, Definition))),
+    Executions = loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Project#project.id end),
     Steps = [begin
         Id = maps:get(maps:get(id, S), Ids), Status = maps:get(Id, Statuses, waiting_dependencies),
         Out = case {Status, loom_store:get(Store, tasks, Id)} of
             {completed, {ok, T}} -> output(T);
             {uncertain, {ok, T}} -> output(T);
+            {failed, {ok, T}} -> output(T);
             _ -> null
         end,
         Base = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
-            dependencies => maps:get(dependencies, S), status => Status},
+            dependencies => maps:get(dependencies, S), status => Status,
+            attempts => [attempt(E, OutputBudget) || E <- lists:sublist(lists:keysort(#execution.attempt,
+                [E || E <- Executions, E#execution.task_id =:= Id]), 5)]},
         Projected = maps:merge(Base, project_value(output, Out, OutputBudget)),
         case Status of
             waiting_gate ->
@@ -134,7 +144,15 @@ summary(Project) ->
         host_run_id => maps:get(host_run_id, maps:get(submission, W)), name => maps:get(name, Definition),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
-        created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W)}.
+        created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),
+        updated_at_unix_ms => maps:get(updated_at, W, maps:get(created_at, W)),
+        finished_at_unix_ms => maps:get(finished_at, W, null),
+        duration_ms => case {Project#project.status, maps:find(finished_at, W)} of
+            {_, {ok, Finished}} -> max(0, Finished - maps:get(created_at, W));
+            {active, error} -> max(0, erlang:system_time(millisecond) - maps:get(created_at, W));
+            {cancelling, error} -> max(0, erlang:system_time(millisecond) - maps:get(created_at, W));
+            _ -> null
+        end}.
 
 gate(Project, TaskId, Options) ->
     W = metadata(Project), S = step(Project, TaskId), Definition = maps:get(definition, W),
@@ -243,3 +261,17 @@ project_value(Key, Value, Budget) ->
             {Omitted, Digest} = case Key of output -> {output_omitted, output_digest}; candidate -> {candidate_omitted, candidate_digest} end,
             #{Key => null, Omitted => true, Digest => hash(Value)}
     end.
+
+attempt(E, Budget) ->
+    Log = case E#execution.output of B when is_binary(B) -> B; _ -> <<>> end,
+    Size = min(byte_size(Log), min(Budget, 1024)),
+    Fragment = binary:part(Log, byte_size(Log) - Size, Size),
+    Safe = case unicode:characters_to_binary(Fragment, utf8, utf8) of
+        B0 when is_binary(B0) -> B0; _ -> <<"Log text unavailable">>
+    end,
+    #{attempt_id => E#execution.id, number => E#execution.attempt, status => E#execution.status,
+        queued_at_unix_ms => nullable(E#execution.queued_at), started_at_unix_ms => nullable(E#execution.started_at),
+        finished_at_unix_ms => nullable(E#execution.finished_at), duration_ms => nullable(E#execution.duration_ms),
+        log_excerpt => Safe, log_truncated => byte_size(Log) > Size}.
+nullable(undefined) -> null;
+nullable(Value) -> Value.

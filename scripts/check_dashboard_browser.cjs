@@ -1,0 +1,134 @@
+// Run from packages/loom_dashboard after npm ci and starting the fixture host.
+const {
+  chromium,
+} = require("../packages/loom_dashboard/node_modules/playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+(async () => {
+  const browser = await chromium.launch({
+    headless: true,
+    ...(process.env.CHROMIUM_PATH
+      ? { executablePath: process.env.CHROMIUM_PATH }
+      : {}),
+  });
+  const base = process.env.LOOM_DASHBOARD_URL || "http://127.0.0.1:4105";
+  const output = process.env.LOOM_SCREENSHOTS || "/tmp/loom-dashboard";
+  const errors = [];
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 1080 },
+    });
+    const page = await context.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(base + "/loom");
+    await page.waitForSelector("#runs-table tbody tr");
+    await page.waitForFunction(
+      () => window.liveSocket && document.querySelector(".phx-connected"),
+    );
+    assert((await page.locator("#runs-table tbody tr").count()) >= 6);
+    await page.waitForSelector("#runs-table .status-waiting_for_approval");
+    await page.screenshot({ path: output + "-runs.png", fullPage: true });
+    await page.getByLabel("Search runs").fill("Product brief");
+    await page.waitForURL("**/loom?q=Product+brief");
+    await page.reload();
+    assert.equal(await page.locator("#runs-table tbody tr").count(), 1);
+    await page.getByRole("link", { name: /^Product brief/ }).click();
+    await page.waitForSelector(
+      '#workflow-graph [data-step="accept"][aria-current="step"]',
+    );
+    await page.locator('[data-step="draft"]').click();
+    await page.waitForURL("**?step=draft");
+    await page.waitForSelector("#step-inspector pre");
+    assert(
+      (await page.locator("#step-inspector").innerText()).includes("draft-v1"),
+    );
+    const initial = await page
+      .locator("[data-viewport]")
+      .evaluate((el) => el.style.transform);
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    assert.notEqual(
+      await page
+        .locator("[data-viewport]")
+        .evaluate((el) => el.style.transform),
+      initial,
+    );
+    await page.getByRole("button", { name: "Fit graph" }).click();
+    const graph = await page.locator("#workflow-graph").boundingBox();
+    const beforePan = await page
+      .locator("[data-viewport]")
+      .evaluate((el) => el.style.transform);
+    await page.mouse.move(graph.x + 80, graph.y + graph.height - 60);
+    await page.mouse.down();
+    await page.mouse.move(graph.x + 150, graph.y + graph.height - 80);
+    await page.mouse.up();
+    assert.notEqual(
+      await page
+        .locator("[data-viewport]")
+        .evaluate((el) => el.style.transform),
+      beforePan,
+    );
+    await page.getByRole("button", { name: "Fit graph" }).click();
+    await page.locator('[data-step="accept"]').click();
+    await page.waitForURL("**?step=accept");
+    await page.screenshot({ path: output + "-detail.png", fullPage: true });
+    // The host owns this demo action. The dashboard only observes the new run.
+    await page.getByRole("button", { name: /Start a sample run/ }).click();
+    await page.waitForSelector("#workflow-graph");
+    await page.waitForFunction(
+      () => window.liveSocket && document.querySelector(".phx-connected"),
+    );
+    const runURL = page.url();
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(11_000);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector(
+      '#workflow-graph [data-step="accept"][aria-current="step"]',
+    );
+    assert.equal(page.url(), runURL);
+    assert(
+      (await page.locator("#step-inspector").innerText()).includes(
+        "Host approval",
+      ),
+    );
+    // A completely new view catches up from the engine too.
+    await page.goto(base + "/loom");
+    await page.goto(runURL);
+    await page.waitForSelector('#workflow-graph [data-step="accept"]');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(
+      () =>
+        parseInt(document.querySelector("[data-zoom-label]").textContent, 10) <
+        100,
+    );
+    await page.screenshot({ path: output + "-mobile.png", fullPage: true });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+      ),
+      "mobile layout overflows",
+    );
+    assert.deepEqual(errors, []);
+    const result = {
+      result: "passed",
+      browser: await browser.version(),
+      checks: [
+        "list",
+        "bookmarked filters",
+        "step selection",
+        "zoom",
+        "pan",
+        "live reconnect",
+        "remount",
+        "mobile",
+      ],
+      screenshots: output,
+    };
+    fs.writeFileSync(output + "-browser.json", JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
+  } finally {
+    await browser.close();
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

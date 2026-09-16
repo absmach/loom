@@ -1,0 +1,432 @@
+defmodule Loom.Dashboard.Components do
+  use Phoenix.Component
+  alias Loom.Dashboard.Live
+
+  def mark(assigns) do
+    ~H"""
+    <svg width="29" height="32" viewBox="0 0 29 32" fill="none" aria-hidden="true"><path
+      d="M3 6L14.5 0L26 6V20L14.5 27L3 20V6Z"
+      stroke="currentColor"
+      stroke-width="2"
+    /><path
+      d="M3 6L14.5 13L26 6M14.5 13V27M3 13L14.5 20L26 13"
+      stroke="currentColor"
+      stroke-width="2"
+    /></svg>
+    """
+  end
+
+  attr(:name, :string, required: true)
+
+  def icon(assigns) do
+    ~H"""
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path :if={@name == "runs"} d="M4 5h16v14H4zM8 9h8M8 13h5" />
+      <path :if={@name == "attention"} d="M12 3L2 21h20L12 3zM12 9v5m0 3v.2" />
+      <path :if={@name == "search"} d="M21 21l-5-5M18 10a8 8 0 1 1-16 0a8 8 0 0 1 16 0" />
+      <path :if={@name == "operation"} d="M13 2L4 14h7l-1 8 10-13h-7l0-7z" />
+      <path :if={@name == "gate"} d="M12 2l8 4v6c0 5-8 10-8 10S4 17 4 12V6l8-4zM8 12l3 3 5-6" />
+    </svg>
+    """
+  end
+
+  attr(:status, :atom, required: true)
+
+  def badge(assigns) do
+    ~H"""
+    <span class={"loom-badge status-#{@status}"}><span></span>{label(@status)}</span>
+    """
+  end
+
+  attr(:runs, :list, required: true)
+  attr(:params, :map, required: true)
+  attr(:base, :string, required: true)
+  attr(:next_cursor, :string, required: true)
+  attr(:has_more, :boolean, required: true)
+
+  def runs(assigns) do
+    ~H"""
+    <div class="loom-heading">
+      <div>
+        <p class="loom-eyebrow">WORKFLOW OBSERVABILITY</p><h1>
+          Runs<span class="loom-count">{length(@runs)}</span>
+        </h1><p>Follow every step. Understand what happens next.</p>
+      </div><span class="loom-page-label">Current page · live</span>
+    </div>
+    <div class="loom-stats">
+      <div class="loom-stat">
+        <span>Runs on this page</span><strong>{length(@runs)}</strong><small>Within your authorized scope</small>
+      </div>
+      <div class="loom-stat">
+        <span><i class="loom-dot status-running"></i>Running</span><strong>{count(@runs, [:running])}</strong><small>Operations in progress</small>
+      </div>
+      <div class="loom-stat">
+        <span><i class="loom-dot status-waiting_for_approval"></i>Waiting for approval</span><strong>{count(
+          @runs,
+          [:waiting_for_approval]
+        )}</strong><small>A host decision is needed</small>
+      </div>
+      <div class="loom-stat">
+        <span><i class="loom-dot status-completed"></i>Completed</span><strong>{count(@runs, [
+          :completed
+        ])}</strong><small>All required steps finished</small>
+      </div>
+    </div>
+    <div class="loom-panel">
+      <div class="loom-panel-title">
+        <h2>Workflow runs</h2><span>Updates automatically</span>
+      </div>
+      <form phx-change="filter" phx-submit="filter" id="run-filters" class="loom-filters">
+        <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search runs</span><input
+          name="filters[q]"
+          value={@params["q"]}
+          placeholder="Search workflows or run IDs…"
+          phx-debounce="250"
+          maxlength="64"
+        /></label>
+        <label class="loom-select"><span>Status</span><select
+          name="filters[status]"
+          aria-label="Filter by status"
+        ><option value="">All statuses</option><option
+          :for={status <- statuses()}
+          value={to_string(status)}
+          selected={@params["status"] == to_string(status)}
+        >
+          {label(status)}
+        </option></select></label>
+        <.link
+          :if={@params["q"] != "" || @params["status"] != ""}
+          patch={@base}
+          class="loom-text-link"
+        >Clear filters</.link>
+      </form>
+      <div class="loom-table-scroll">
+        <table class="loom-table" id="runs-table">
+          <thead>
+            <tr>
+              <th>Workflow / run</th><th>Status</th><th>Version</th><th>Duration</th><th>Started</th><th>
+                <span class="loom-sr-only">Inspect</span>
+              </th>
+            </tr>
+          </thead><tbody>
+            <tr :for={run <- @runs} id={"run-#{run.workflow_id}"}>
+              <td>
+                <.link navigate={Live.run_path(@base, run.workflow_id)} class="loom-run-name"><span class="loom-run-icon"><.icon name="runs" /></span><span><strong>{run.name}</strong><small>{run.host_run_id}</small></span></.link>
+              </td>
+              <td><.badge status={run.status} /></td><td>
+                <span class="loom-version">v{run.definition_version}</span>
+              </td><td class="loom-mono">{duration(run.duration_ms)}</td><td class="loom-muted">
+                <time datetime={iso(run.created_at_unix_ms)}>{timestamp(run.created_at_unix_ms)}</time>
+              </td><td>
+                <.link
+                  navigate={Live.run_path(@base, run.workflow_id)}
+                  class="loom-row-arrow"
+                  aria-label={"Inspect #{run.name}"}
+                >↗</.link>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div :if={@runs == []} class="loom-empty">
+        <.icon name="runs" /><h3>No runs found</h3><p>
+          Try another filter, or submit a workflow from your product.
+        </p>
+      </div>
+      <div class="loom-pagination">
+        <span>{length(@runs)} runs shown</span><div>
+          <.link
+            :if={@params["after"] != ""}
+            patch={Live.path(@base, Map.take(@params, ["q", "status"]))}
+            class="loom-button"
+          >First page</.link><.link
+            :if={@has_more}
+            patch={
+              Live.path(@base, Map.put(Map.take(@params, ["q", "status"]), "after", @next_cursor))
+            }
+            class="loom-button"
+          >Next page →</.link>
+        </div>
+      </div>
+    </div>
+    <div class="loom-note">
+      <span class="loom-note-symbol">i</span><p>
+        Each run stays with its host. Closing this dashboard leaves your workflows running.
+      </p>
+    </div>
+    """
+  end
+
+  attr(:run, :map, required: true)
+  attr(:selected, :map, required: true)
+  attr(:graph, :map, required: true)
+  attr(:events, :list, required: true)
+  attr(:base, :string, required: true)
+  attr(:params, :map, required: true)
+  attr(:event_more, :boolean, required: true)
+  attr(:event_cursor, :integer, required: true)
+
+  def detail(assigns) do
+    ~H"""
+    <.link navigate={@base} class="loom-back">← All runs</.link>
+    <div class="loom-heading">
+      <div>
+        <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">
+          {@run.host_run_id}
+        </p>
+      </div><.badge status={@run.status} />
+    </div>
+    <div class="loom-run-meta">
+      <div><span>Started</span><strong>{timestamp(@run.created_at_unix_ms)}</strong></div><div>
+        <span>Duration</span><strong>{duration(@run.duration_ms)}</strong>
+      </div><div>
+        <span>Progress</span><strong>{count(@run.steps, [:completed])}<span> / {length(@run.steps)} steps</span></strong>
+      </div><div><span>Definition</span><strong>v{@run.definition_version}</strong></div><div>
+        <span>Policy</span><strong>v{@run.policy_version}</strong>
+      </div>
+    </div>
+    <div
+      :if={@run.status in [:waiting_for_approval, :suspended, :failed]}
+      class={"loom-callout status-#{@run.status}"}
+    >
+      <.icon name="attention" /><div>
+        <strong>{label(@run.status)}</strong><p>{run_reason(@run.status)}</p>
+      </div>
+    </div>
+    <section class="loom-panel loom-graph-panel">
+      <div class="loom-panel-title">
+        <h2>Workflow graph <span class="loom-count">{length(@run.steps)}</span></h2><span>Select a step to inspect its result</span>
+      </div>
+      <div
+        id="workflow-graph"
+        class="loom-graph"
+        phx-hook="LoomGraph"
+        data-width={@graph.width}
+        data-height={@graph.height}
+      >
+        <div class="loom-graph-controls" role="group" aria-label="Graph view">
+          <button type="button" data-zoom="out" aria-label="Zoom out">−</button><span data-zoom-label>100%</span><button
+            type="button"
+            data-zoom="in"
+            aria-label="Zoom in"
+          >+</button><button type="button" data-zoom="reset" aria-label="Fit graph">Fit</button>
+        </div>
+        <div
+          class="loom-graph-viewport"
+          data-viewport
+          style={"width: #{@graph.width}px; height: #{@graph.height}px"}
+        >
+          <svg class="loom-graph-edges" width={@graph.width} height={@graph.height} aria-hidden="true"><path
+            :for={edge <- @graph.edges}
+            d={edge.path}
+          /></svg>
+          <.link
+            :for={node <- @graph.nodes}
+            patch={
+              Live.run_path(
+                @base,
+                @run.workflow_id,
+                Map.put(Map.take(@params, ["event_after"]), "step", node.id)
+              )
+            }
+            class={["loom-node", "status-#{node.status}", @selected.id == node.id && "is-selected"]}
+            style={"left: #{node.x}px; top: #{node.y}px"}
+            aria-current={if @selected.id == node.id, do: "step", else: "false"}
+            data-step={node.id}
+          >
+            <span class="loom-node-icon"><.icon name={to_string(node.kind)} /></span><div>
+              <strong>{node.id}</strong><span>{label(node.status)}</span>
+            </div><span class="loom-node-state">{if node.status == :completed, do: "✓", else: "•"}</span>
+          </.link>
+        </div>
+        <span class="loom-graph-hint">Drag to pan · use + / − to zoom</span>
+      </div>
+    </section>
+    <div class="loom-detail-grid">
+      <section class="loom-panel" id="step-inspector">
+        <div class="loom-panel-title">
+          <h2><.icon name={to_string(@selected.kind)} /> {@selected.id}</h2><.badge status={
+            @selected.status
+          } />
+        </div><div class="loom-inspector">
+          <p class="loom-step-reason">{step_reason(@selected)}</p>
+          <div :if={Map.has_key?(@selected, :gate)} class="loom-gate-evidence">
+            <h3>Host approval</h3><dl>
+              <dt>Policy</dt><dd>{@selected.gate.policy}</dd><dt>Candidate digest</dt><dd class="loom-digest">
+                {@selected.gate.candidate_digest}
+              </dd><dt>Evidence digest</dt><dd class="loom-digest">
+                {@selected.gate.evidence_digest}
+              </dd>
+            </dl><h3>Candidate</h3><pre>{json(@selected.gate.candidate)}</pre><p
+              :if={Map.get(@selected.gate, :candidate_omitted, false)}
+              class="loom-muted"
+            >
+              Candidate exceeds the inline display limit. Its digest identifies the full value.
+            </p><h3>Evidence</h3><pre>{json(@selected.gate.evidence)}</pre>
+          </div>
+          <div :if={@selected.kind == :operation}>
+            <h3>Attempts <span class="loom-count">{length(@selected.attempts)}</span></h3><p
+              :if={@selected.attempts == []}
+              class="loom-muted"
+            >
+              This step has not started.
+            </p><div :for={attempt <- @selected.attempts} class="loom-attempt">
+              <div>
+                <strong>Attempt {attempt.number}</strong><.badge status={attempt.status} /><span class="loom-mono">{duration(
+                  attempt.duration_ms
+                )}</span>
+              </div><small>Started {timestamp(attempt.started_at_unix_ms)}</small><pre :if={
+                attempt.log_excerpt != ""
+              }>{attempt.log_excerpt}</pre><p :if={attempt.log_truncated} class="loom-muted">
+                Showing the end of the captured log.
+              </p>
+            </div><h3>Result</h3><pre :if={@selected.output != :null}>{json(@selected.output)}</pre><p
+              :if={@selected.output == :null}
+              class="loom-muted"
+            >
+              {if Map.get(@selected, :output_omitted, false),
+                do: "The result exceeds the inline display limit.",
+                else: "No result available yet."}
+            </p><p :if={Map.get(@selected, :output_digest)} class="loom-digest">
+              {@selected.output_digest}
+            </p><p
+              :if={Enum.all?(@selected.attempts, &(&1.log_excerpt == ""))}
+              class="loom-muted loom-log-note"
+            >
+              No captured logs for this step.
+            </p>
+          </div>
+        </div>
+      </section>
+      <section class="loom-panel" id="event-history">
+        <div class="loom-panel-title">
+          <h2>Event history</h2><span>Revision {@run.revision}</span>
+        </div><ol class="loom-timeline" tabindex="0" aria-label="Workflow events">
+          <li :for={event <- @events} id={"event-#{event.sequence}"}>
+            <span class="loom-timeline-dot"></span><div>
+              <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p><time datetime={
+                iso(event.at_unix_ms)
+              }>{timestamp(event.at_unix_ms)} <span>· #{event.sequence}</span></time>
+            </div>
+          </li>
+        </ol><div class="loom-pagination">
+          <span>Ordered by sequence</span><div>
+            <.link
+              :if={@params["event_after"] > 0}
+              patch={Live.run_path(@base, @run.workflow_id, %{"step" => @selected.id})}
+              class="loom-button"
+            >First</.link><.link
+              :if={@event_more}
+              patch={
+                Live.run_path(@base, @run.workflow_id, %{
+                  "step" => @selected.id,
+                  "event_after" => @event_cursor
+                })
+              }
+              class="loom-button"
+            >Next →</.link>
+          </div>
+        </div>
+      </section>
+    </div>
+    <details class="loom-run-identity">
+      <summary>Run identity</summary><dl>
+        <dt>Workflow</dt><dd>{@run.workflow_id}</dd><dt>Instance</dt><dd>{@run.instance_id}</dd><dt>
+          Resource
+        </dt><dd>{@run.scope.resource}</dd>
+      </dl>
+    </details>
+    """
+  end
+
+  def statuses,
+    do: [
+      :running,
+      :waiting_for_approval,
+      :completed,
+      :failed,
+      :rejected,
+      :cancelled,
+      :suspended,
+      :cancelling
+    ]
+
+  def label(:waiting_for_approval), do: "Waiting for approval"
+  def label(:waiting_gate), do: "Waiting for approval"
+  def label(:waiting_dependencies), do: "Waiting for dependencies"
+  def label(status), do: status |> to_string() |> String.replace("_", " ") |> String.capitalize()
+  def count(rows, statuses), do: Enum.count(rows, &(&1.status in statuses))
+  def duration(value) when is_integer(value) and value < 1000, do: "#{value} ms"
+
+  def duration(value) when is_integer(value) and value < 60_000,
+    do: "#{Float.round(value / 1000, 1)} s"
+
+  def duration(value) when is_integer(value),
+    do: "#{div(value, 60_000)}m #{div(rem(value, 60_000), 1000)}s"
+
+  def duration(_), do: "—"
+
+  def timestamp(ms) when is_integer(ms),
+    do: ms |> DateTime.from_unix!(:millisecond) |> Calendar.strftime("%b %d, %H:%M:%S UTC")
+
+  def timestamp(_), do: "—"
+
+  def iso(ms) when is_integer(ms),
+    do: ms |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
+
+  def iso(_), do: nil
+
+  def json(value),
+    do:
+      value
+      |> :json.encode()
+      |> IO.iodata_to_binary()
+      |> Jason.decode!()
+      |> Jason.encode!(pretty: true)
+
+  def event_name(name),
+    do: name |> String.replace("workflow_", "") |> String.replace("_", " ") |> String.capitalize()
+
+  def event_description(%{data: %{"status" => status}}), do: label(status)
+  def event_description(%{data: %{"decision" => decision}}), do: "Host decision: #{decision}"
+  def event_description(%{data: %{"reason" => reason}}), do: label(reason)
+  def event_description(_), do: "Workflow accepted by Loom"
+
+  def run_reason(:waiting_for_approval),
+    do: "Execution has reached a host approval gate. Inspect the candidate and evidence below."
+
+  def run_reason(:suspended),
+    do:
+      "Execution is paused with an unresolved outcome. The host must reconcile it before work can continue."
+
+  def run_reason(:failed),
+    do: "An operation failed. Dependent work has stopped; inspect the step for details."
+
+  def step_reason(%{status: :waiting_gate}), do: "This step needs an approval from its host."
+  def step_reason(%{status: :waiting_dependencies}), do: "Waiting for upstream steps to complete."
+
+  def step_reason(%{status: :uncertain}),
+    do: "The outcome is uncertain. No automatic retry will be attempted."
+
+  def step_reason(%{status: :running}), do: "The registered operation is executing."
+  def step_reason(%{status: :completed}), do: "This step completed successfully."
+  def step_reason(%{status: status}), do: "Step is #{String.downcase(label(status))}."
+
+  def error_text(:forbidden),
+    do: "Your host has not authorized this view, or your access has expired."
+
+  def error_text(:not_found), do: "This run is not available in your current scope."
+
+  def error_text(_),
+    do: "The engine is temporarily unavailable. This page will try again automatically."
+end

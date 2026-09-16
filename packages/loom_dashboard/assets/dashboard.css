@@ -1,0 +1,966 @@
+@reference "tailwindcss";
+/* No preflight or global selectors: this package must coexist with its host. */
+.loom-dashboard {
+  --spacing: 0.25rem;
+  --loom-bg: #0b0e15;
+  --loom-panel: #121620;
+  --loom-border: #252c3b;
+  --loom-text: #e7ebf4;
+  --loom-muted: #8993a8;
+  --loom-accent: #a398ff;
+  --loom-green: #61d3ab;
+  --loom-amber: #ebc071;
+  --loom-red: #f48792;
+  @apply flex;
+  min-height: 100vh;
+  background: var(--loom-bg);
+  color: var(--loom-text);
+  font:
+    14px/1.5 Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  text-align: left;
+  color-scheme: dark;
+}
+.loom-dashboard * {
+  box-sizing: border-box;
+}
+.loom-dashboard a {
+  color: inherit;
+  text-decoration: none;
+}
+.loom-dashboard button,
+.loom-dashboard input,
+.loom-dashboard select {
+  font: inherit;
+}
+.loom-dashboard button,
+.loom-dashboard a,
+.loom-dashboard select {
+  touch-action: manipulation;
+}
+.loom-dashboard button {
+  cursor: pointer;
+}
+.loom-dashboard :focus-visible {
+  outline: 2px solid var(--loom-accent);
+  outline-offset: 4px;
+}
+.loom-dashboard h1,
+.loom-dashboard h2,
+.loom-dashboard h3,
+.loom-dashboard p {
+  margin: 0;
+}
+.loom-dashboard .loom-sidebar {
+  width: 224px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--loom-border);
+  padding: 30px 18px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  background: #0e111a;
+  @apply flex flex-col;
+}
+.loom-dashboard .loom-brand {
+  @apply flex items-center gap-3;
+  font-size: 31px;
+  font-weight: 700;
+  letter-spacing: -1.8px;
+  padding: 0 13px 36px;
+}
+.loom-dashboard .loom-brand svg,
+.loom-dashboard .loom-brand-dot {
+  color: var(--loom-accent);
+}
+.loom-dashboard .loom-workspace {
+  @apply flex items-center gap-3;
+  border: 1px solid var(--loom-border);
+  padding: 12px;
+  border-radius: 9px;
+  margin-bottom: 32px;
+}
+.loom-dashboard .loom-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: #292641;
+  color: #c1baff;
+  font-weight: 600;
+}
+.loom-dashboard .loom-workspace strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.loom-dashboard .loom-workspace small {
+  display: block;
+  font-size: 10px;
+  color: var(--loom-muted);
+}
+.loom-dashboard .loom-nav-label {
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  color: #5e6a82;
+  padding: 0 12px;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.loom-dashboard .loom-nav-item {
+  @apply flex items-center gap-3;
+  border-radius: 7px;
+  padding: 11px 13px;
+  margin-bottom: 4px;
+  color: var(--loom-muted);
+  font-size: 13px;
+}
+.loom-dashboard .loom-nav-item span {
+  margin-left: auto;
+}
+.loom-dashboard .loom-nav-item:hover {
+  background: #171b28;
+  color: #fff;
+}
+.loom-dashboard .loom-nav-item.is-active {
+  background: #242137;
+  color: #c7c0ff;
+}
+.loom-dashboard .loom-sidebar-bottom {
+  margin-top: auto;
+  font-size: 11px;
+  color: #a3adc1;
+  padding: 18px 10px 0;
+}
+.loom-dashboard .loom-sidebar-bottom p {
+  color: #59667f;
+  font-size: 10px;
+  margin-top: 7px;
+}
+.loom-dashboard .loom-live-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: var(--loom-green);
+  box-shadow: 0 0 9px #61d3ab40;
+  margin-right: 6px;
+}
+.loom-dashboard .loom-main {
+  flex: 1;
+  min-width: 0;
+  @apply flex flex-col;
+}
+.loom-dashboard .loom-topbar {
+  @apply flex items-center justify-between;
+  min-height: 69px;
+  border-bottom: 1px solid var(--loom-border);
+  padding: 0 38px;
+  font-size: 12px;
+  color: var(--loom-muted);
+}
+.loom-dashboard .loom-topbar div span {
+  color: #555e72;
+  margin: 0 12px;
+}
+.loom-dashboard .loom-connection {
+  font-size: 11px;
+  color: #b3bdce;
+}
+.loom-dashboard .loom-content {
+  padding: 38px;
+  max-width: 1600px;
+  width: 100%;
+  margin: 0 auto;
+  flex: 1;
+}
+.loom-dashboard .loom-heading {
+  @apply flex items-center justify-between;
+  gap: 20px;
+  margin-bottom: 29px;
+}
+.loom-dashboard .loom-eyebrow {
+  font-size: 10px !important;
+  letter-spacing: 1.8px;
+  color: #697791 !important;
+  font-weight: 600;
+  margin-bottom: 8px !important;
+}
+.loom-dashboard h1 {
+  font-size: 30px;
+  letter-spacing: -1px;
+  font-weight: 600;
+  @apply flex items-center gap-3;
+}
+.loom-dashboard .loom-heading p {
+  font-size: 13px;
+  color: var(--loom-muted);
+  margin-top: 7px;
+}
+.loom-dashboard .loom-count {
+  font-size: 11px;
+  border: 1px solid #333a4c;
+  display: inline-block;
+  border-radius: 5px;
+  line-height: 20px;
+  padding: 0 7px;
+  color: #b3bbce;
+  font-weight: 500;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
+.loom-dashboard .loom-page-label {
+  font-size: 11px;
+  color: #758199;
+}
+.loom-dashboard .loom-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.loom-dashboard .loom-stat {
+  border: 1px solid var(--loom-border);
+  border-radius: 10px;
+  padding: 20px;
+  background: linear-gradient(150deg, #151a26, #10141d);
+}
+.loom-dashboard .loom-stat > span {
+  font-size: 12px;
+  color: #aeb7ca;
+}
+.loom-dashboard .loom-stat strong {
+  display: block;
+  font-size: 29px;
+  line-height: 1.5;
+  font-weight: 500;
+  letter-spacing: -0.8px;
+  margin: 9px 0 4px;
+}
+.loom-dashboard .loom-stat small {
+  font-size: 10px;
+  color: #65728a;
+}
+.loom-dashboard .loom-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.loom-dashboard .loom-panel {
+  background: var(--loom-panel);
+  border: 1px solid var(--loom-border);
+  border-radius: 11px;
+  overflow: hidden;
+}
+.loom-dashboard .loom-panel-title {
+  @apply flex items-center justify-between;
+  gap: 12px;
+  padding: 19px 23px;
+  border-bottom: 1px solid var(--loom-border);
+}
+.loom-dashboard h2 {
+  font-size: 13px;
+  font-weight: 600;
+  @apply flex items-center gap-2;
+}
+.loom-dashboard .loom-panel-title > span {
+  font-size: 10px;
+  color: #718099;
+}
+.loom-dashboard .loom-filters {
+  @apply flex items-center gap-3;
+  padding: 17px 23px;
+  border-bottom: 1px solid var(--loom-border);
+  flex-wrap: wrap;
+}
+.loom-dashboard .loom-search {
+  @apply flex items-center gap-3;
+  max-width: 380px;
+  flex: 1;
+  min-width: 190px;
+  padding: 9px 12px;
+  background: #0c1018;
+  border: 1px solid #2b3344;
+  border-radius: 7px;
+  color: #64728a;
+}
+.loom-dashboard .loom-search input {
+  background: none;
+  border: 0;
+  outline: 0;
+  min-width: 0;
+  width: 100%;
+  color: #d7ddec;
+  font-size: 12px;
+}
+.loom-dashboard input::placeholder {
+  color: #68768e;
+}
+.loom-dashboard .loom-select {
+  @apply flex items-center gap-2;
+  border: 1px solid #2b3344;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 11px;
+  color: #75829c;
+  background: #10141e;
+}
+.loom-dashboard select {
+  background: transparent;
+  border: 0;
+  color: #c3ccde;
+  font-size: 11px;
+  max-width: 185px;
+}
+.loom-dashboard .loom-table-scroll {
+  overflow: auto;
+}
+.loom-dashboard .loom-table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+.loom-dashboard th {
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  font-size: 9px;
+  color: #72819b;
+  font-weight: 500;
+  background: #10141d;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--loom-border);
+}
+.loom-dashboard td {
+  border-bottom: 1px solid #212737;
+  padding: 18px 20px;
+  font-size: 11px;
+}
+.loom-dashboard tbody tr:last-child td {
+  border-bottom: 0;
+}
+.loom-dashboard tbody tr:hover {
+  background: #181e2b;
+}
+.loom-dashboard .loom-run-name {
+  @apply flex items-center gap-3;
+}
+.loom-dashboard .loom-run-name strong {
+  font-size: 12px;
+  font-weight: 550;
+}
+.loom-dashboard .loom-run-name small {
+  display: block;
+  font-size: 10px;
+  color: #73819a;
+  margin-top: 3px;
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.loom-dashboard .loom-run-icon {
+  color: #8c88b3;
+  background: #1c2031;
+  border: 1px solid #2a2e42;
+  border-radius: 8px;
+  padding: 9px;
+  display: flex;
+}
+.loom-dashboard .loom-badge {
+  @apply inline-flex items-center gap-2;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.loom-dashboard .loom-badge > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.loom-dashboard .status-completed {
+  color: var(--loom-green);
+}
+.loom-dashboard .status-running,
+.loom-dashboard .status-ready {
+  color: #9f9aff;
+}
+.loom-dashboard .status-waiting_for_approval,
+.loom-dashboard .status-waiting_gate,
+.loom-dashboard .status-suspended,
+.loom-dashboard .status-uncertain {
+  color: var(--loom-amber);
+}
+.loom-dashboard .status-failed,
+.loom-dashboard .status-rejected {
+  color: var(--loom-red);
+}
+.loom-dashboard .status-cancelled,
+.loom-dashboard .status-waiting_dependencies,
+.loom-dashboard .status-created,
+.loom-dashboard .status-cancelling,
+.loom-dashboard .status-queued,
+.loom-dashboard .status-denied {
+  color: #8895ac;
+}
+.loom-dashboard .loom-version {
+  font:
+    10px ui-monospace,
+    monospace;
+  color: #9cabc4;
+  background: #1c2230;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.loom-dashboard .loom-mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.loom-dashboard .loom-muted {
+  color: var(--loom-muted);
+  font-size: 12px;
+}
+.loom-dashboard .loom-row-arrow {
+  color: #8795ad;
+  font-size: 17px;
+}
+.loom-dashboard .loom-pagination {
+  @apply flex items-center justify-between;
+  gap: 12px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--loom-border);
+  font-size: 10px;
+  color: #77849d;
+}
+.loom-dashboard .loom-pagination > div {
+  @apply flex gap-2;
+}
+.loom-dashboard .loom-button {
+  display: inline-block;
+  padding: 6px 11px;
+  border: 1px solid #343e52;
+  border-radius: 6px;
+  color: #bdc6da;
+  font-size: 11px;
+  background: #192030;
+}
+.loom-dashboard .loom-button:hover {
+  background: #272e44;
+}
+.loom-dashboard .loom-empty {
+  text-align: center;
+  padding: 60px 20px;
+  color: #7d8aa2;
+}
+.loom-dashboard .loom-empty h3 {
+  margin: 14px 0 6px;
+  color: #c2cbda;
+  font-size: 15px;
+}
+.loom-dashboard .loom-empty p {
+  font-size: 12px;
+}
+.loom-dashboard .loom-note {
+  @apply flex items-center gap-3;
+  font-size: 11px;
+  color: #748199;
+  margin-top: 23px;
+}
+.loom-dashboard .loom-note-symbol {
+  display: grid;
+  place-items: center;
+  border: 1px solid #3b455c;
+  border-radius: 100%;
+  width: 15px;
+  height: 15px;
+  font-size: 10px;
+}
+.loom-dashboard .loom-footer {
+  @apply flex items-center gap-4;
+  border-top: 1px solid #202634;
+  padding: 17px 38px;
+  font-size: 9px;
+  color: #53617a;
+  letter-spacing: 1.1px;
+}
+.loom-dashboard .loom-footer span {
+  letter-spacing: 0;
+}
+.loom-dashboard .loom-footer span:last-child {
+  margin-left: auto;
+}
+.loom-dashboard .loom-back {
+  font-size: 11px;
+  color: #8794ae;
+  display: inline-block;
+  margin-bottom: 24px;
+}
+.loom-dashboard .loom-run-meta {
+  @apply flex;
+  gap: 40px;
+  padding: 0 0 28px;
+  flex-wrap: wrap;
+}
+.loom-dashboard .loom-run-meta > div > span {
+  display: block;
+  color: #6f7d97;
+  font-size: 10px;
+  margin-bottom: 6px;
+}
+.loom-dashboard .loom-run-meta strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.loom-dashboard .loom-run-meta strong span {
+  color: #708099;
+}
+.loom-dashboard .loom-callout {
+  @apply flex items-center gap-3;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  padding: 14px 18px;
+  border-radius: 8px;
+  margin-bottom: 22px;
+}
+.loom-dashboard .loom-callout strong {
+  font-size: 12px;
+}
+.loom-dashboard .loom-callout p {
+  font-size: 11px;
+  color: #9faabc;
+  margin-top: 3px;
+}
+.loom-dashboard .loom-graph-panel {
+  margin-bottom: 22px;
+}
+.loom-dashboard .loom-graph {
+  position: relative;
+  height: 280px;
+  overflow: hidden;
+  background-color: #0e131e;
+  background-image: radial-gradient(#273044 1px, transparent 1px);
+  background-size: 18px 18px;
+  touch-action: none;
+}
+.loom-dashboard .loom-graph.is-panning {
+  cursor: grabbing;
+}
+.loom-dashboard .loom-graph-viewport {
+  position: absolute;
+  transform-origin: 0 0;
+}
+.loom-dashboard .loom-graph-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.loom-dashboard .loom-graph-edges path {
+  stroke: #4b526b;
+  stroke-width: 1.5;
+  fill: none;
+}
+.loom-dashboard .loom-node {
+  position: absolute;
+  @apply flex items-center gap-3;
+  width: 220px;
+  height: 86px;
+  border: 1px solid #353c50;
+  border-radius: 10px;
+  background: #171d2b;
+  padding: 16px;
+  box-shadow: 0 5px 15px #0003;
+}
+.loom-dashboard .loom-node:hover {
+  border-color: #9990f8;
+}
+.loom-dashboard .loom-node.is-selected {
+  border-color: var(--loom-accent);
+  box-shadow: 0 0 0 3px #9f91ff18;
+}
+.loom-dashboard .loom-node strong {
+  display: block;
+  font-size: 13px;
+  color: #e2e6f0;
+  margin-bottom: 5px;
+  max-width: 138px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.loom-dashboard .loom-node div > span {
+  display: block;
+  font-size: 9px;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.loom-dashboard .loom-node-icon {
+  display: flex;
+}
+.loom-dashboard .loom-node-state {
+  position: absolute;
+  right: 12px;
+  top: 9px;
+  font-size: 11px;
+}
+.loom-dashboard .loom-graph-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  background: #161c2b;
+  border: 1px solid #35405a;
+  border-radius: 7px;
+  overflow: hidden;
+  font-size: 10px;
+}
+.loom-dashboard .loom-graph-controls button {
+  background: none;
+  border: 0;
+  color: #b9c5dc;
+  padding: 7px 11px;
+  min-width: 32px;
+}
+.loom-dashboard .loom-graph-controls button:hover {
+  background: #29324a;
+}
+.loom-dashboard .loom-graph-controls span {
+  min-width: 40px;
+  text-align: center;
+  color: #8e9bb5;
+}
+.loom-dashboard .loom-graph-hint {
+  position: absolute;
+  left: 20px;
+  bottom: 21px;
+  color: #687b98;
+  font-size: 10px;
+  pointer-events: none;
+}
+.loom-dashboard .loom-detail-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 22px;
+  align-items: start;
+}
+.loom-dashboard .loom-inspector {
+  padding: 22px;
+  min-width: 0;
+}
+.loom-dashboard .loom-step-reason {
+  font-size: 12px;
+  color: #adb8cb;
+  margin-bottom: 24px;
+}
+.loom-dashboard h3 {
+  font-size: 11px;
+  font-weight: 500;
+  color: #b9c5da;
+  margin: 22px 0 10px;
+}
+.loom-dashboard pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
+  background: #0b1019;
+  border: 1px solid #262f40;
+  padding: 15px;
+  border-radius: 7px;
+  font:
+    11px/1.75 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  color: #a6c4c3;
+  margin: 10px 0;
+}
+.loom-dashboard dl {
+  font-size: 11px;
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 12px;
+}
+.loom-dashboard dt {
+  color: #71809c;
+}
+.loom-dashboard dd {
+  margin: 0;
+  color: #b1bfd5;
+  overflow-wrap: anywhere;
+}
+.loom-dashboard .loom-digest {
+  font:
+    10px/1.7 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  color: #8c9bb5;
+}
+.loom-dashboard .loom-attempt {
+  border: 1px solid #2a3447;
+  border-radius: 7px;
+  padding: 13px;
+  margin-bottom: 10px;
+}
+.loom-dashboard .loom-attempt > div {
+  @apply flex items-center gap-3;
+  font-size: 11px;
+}
+.loom-dashboard .loom-attempt > div > span:last-child {
+  margin-left: auto;
+  color: #74859f;
+}
+.loom-dashboard .loom-attempt small {
+  display: block;
+  font-size: 10px;
+  color: #7686a1;
+  margin-top: 8px;
+}
+.loom-dashboard .loom-log-note {
+  font-size: 10px;
+  border-top: 1px solid #222c3d;
+  margin-top: 25px;
+  padding-top: 14px;
+}
+.loom-dashboard .loom-timeline {
+  max-height: 520px;
+  overflow-y: auto;
+  list-style: none;
+  padding: 22px 24px;
+  margin: 0;
+}
+.loom-dashboard .loom-timeline li {
+  display: flex;
+  gap: 14px;
+  position: relative;
+  padding-bottom: 23px;
+}
+.loom-dashboard .loom-timeline li:last-child {
+  padding-bottom: 0;
+}
+.loom-dashboard .loom-timeline li:not(:last-child):before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 12px;
+  bottom: 0;
+  width: 1px;
+  background: #2e374b;
+}
+.loom-dashboard .loom-timeline-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  margin-top: 5px;
+  border: 1px solid #9186cf;
+  border-radius: 50%;
+  background: #24203d;
+}
+.loom-dashboard .loom-timeline strong {
+  font-size: 11px;
+  font-weight: 500;
+  color: #c5cfe0;
+}
+.loom-dashboard .loom-timeline p {
+  font-size: 10px;
+  color: #8e9bb1;
+  margin: 3px 0;
+}
+.loom-dashboard .loom-timeline time {
+  font-size: 9px;
+  color: #5f708d;
+}
+.loom-dashboard .loom-timeline time span {
+  color: #7d8daa;
+}
+.loom-dashboard .loom-run-identity {
+  font-size: 11px;
+  color: #7889a5;
+  margin-top: 24px;
+}
+.loom-dashboard .loom-run-identity summary {
+  cursor: pointer;
+}
+.loom-dashboard .loom-text-link {
+  font-size: 11px;
+  color: #afa4ff;
+}
+.loom-dashboard .loom-error {
+  text-align: center;
+  padding: 80px 10px;
+}
+.loom-dashboard .loom-error svg {
+  color: var(--loom-amber);
+}
+.loom-dashboard .loom-error h1 {
+  justify-content: center;
+  font-size: 22px;
+  margin-top: 15px;
+}
+.loom-dashboard .loom-error p {
+  color: #8f9db5;
+  font-size: 13px;
+  margin: 12px 0 24px;
+}
+.loom-dashboard .loom-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.loom-dashboard .loom-offline-label {
+  display: none;
+}
+.phx-disconnected .loom-dashboard .loom-online-label {
+  display: none;
+}
+.phx-disconnected .loom-dashboard .loom-offline-label {
+  display: inline;
+}
+.phx-disconnected .loom-dashboard .loom-connection .loom-live-dot {
+  background: #ebc071;
+}
+@media (max-width: 1100px) {
+  .loom-dashboard .loom-sidebar {
+    width: 188px;
+  }
+  .loom-dashboard .loom-content {
+    padding: 26px;
+  }
+  .loom-dashboard .loom-topbar {
+    padding: 0 26px;
+  }
+  .loom-dashboard .loom-stat {
+    padding: 15px;
+  }
+  .loom-dashboard .loom-stat small {
+    font-size: 9px;
+  }
+  .loom-dashboard .loom-detail-grid {
+    grid-template-columns: 1fr;
+  }
+  .loom-dashboard .loom-run-meta {
+    gap: 28px;
+  }
+}
+@media (max-width: 720px) {
+  .loom-dashboard {
+    display: block;
+  }
+  .loom-dashboard .loom-sidebar {
+    position: relative;
+    width: 100%;
+    height: auto;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--loom-border);
+    gap: 16px;
+  }
+  .loom-dashboard .loom-brand {
+    padding: 0;
+    font-size: 25px;
+    gap: 8px;
+  }
+  .loom-dashboard .loom-brand svg {
+    width: 23px;
+  }
+  .loom-dashboard .loom-workspace,
+  .loom-dashboard .loom-nav-label,
+  .loom-dashboard .loom-sidebar-bottom {
+    display: none;
+  }
+  .loom-dashboard nav {
+    display: flex;
+    margin-left: auto;
+  }
+  .loom-dashboard .loom-nav-item {
+    font-size: 11px;
+    padding: 8px;
+  }
+  .loom-dashboard .loom-nav-item span {
+    display: none;
+  }
+  .loom-dashboard .loom-topbar {
+    min-height: 48px;
+    padding: 0 20px;
+    font-size: 10px;
+  }
+  .loom-dashboard .loom-content {
+    padding: 24px 18px;
+  }
+  .loom-dashboard h1 {
+    font-size: 25px;
+  }
+  .loom-dashboard .loom-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .loom-dashboard .loom-stat {
+    padding: 14px;
+  }
+  .loom-dashboard .loom-stat > span {
+    font-size: 10px;
+  }
+  .loom-dashboard .loom-stat strong {
+    font-size: 25px;
+  }
+  .loom-dashboard .loom-heading > span.loom-page-label {
+    display: none;
+  }
+  .loom-dashboard .loom-filters,
+  .loom-dashboard .loom-panel-title {
+    padding: 15px;
+  }
+  .loom-dashboard .loom-search {
+    max-width: 100%;
+  }
+  .loom-dashboard .loom-panel-title > span {
+    font-size: 9px;
+  }
+  .loom-dashboard .loom-footer {
+    padding: 16px 18px;
+    font-size: 8px;
+  }
+  .loom-dashboard .loom-footer span:last-child {
+    display: none;
+  }
+  .loom-dashboard .loom-graph {
+    height: 230px;
+  }
+  .loom-dashboard .loom-graph-hint {
+    display: none;
+  }
+  .loom-dashboard .loom-run-meta {
+    gap: 18px;
+  }
+  .loom-dashboard .loom-run-meta > div {
+    min-width: 90px;
+  }
+  .loom-dashboard .loom-heading {
+    align-items: flex-start;
+  }
+  .loom-dashboard .loom-heading .loom-badge {
+    margin-top: 27px;
+  }
+}

@@ -1,6 +1,6 @@
 # Embedded Loom implementation backlog
 
-**Status:** Slices 01–04 foundations implemented; 05–13 pending
+**Status:** Slices 01–05 foundations implemented; 06–13 pending
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
 **Architecture:** [Loom product architecture](loom-product.md)
@@ -221,6 +221,13 @@ receives scoped events and builds a release without the coding runtime. The SDK
 calls the engine in-process and owns no second scheduler or workflow database.
 
 ## 05 — Deliver the first visible dashboard
+
+**Implemented:** optional `packages/loom_dashboard` and `examples/dashboard_host`.
+Read-only Runs/Run detail use the SDK, a host session resolver, scoped compiled
+styles, SVG graph hooks and bounded native timing/attempt/result projections.
+Browser checks cover filters, selection, pan/zoom, disconnect/catch-up and mobile
+layout. A clean Git consumer release serves packaged assets after removal of asset
+sources. See the [integration guide](../../../packages/loom_dashboard/README.md).
 
 **Work**
 

@@ -20,8 +20,10 @@ See [Loom product architecture](docs/internal/design/loom-product.md) for the
 diagrams, package layout, dashboard design, product ownership and delivery plan.
 The [Elixir SDK](packages/loom_elixir/README.md) now embeds isolated instances and
 runs registered read-only workflows. Try the [two-instance host](examples/embedded_host).
-The dashboard, durable effects and product integrations remain pending. FluxMQ,
-Propeller and a standalone remote server are deferred.
+The optional [dashboard](packages/loom_dashboard/README.md) now provides Runs and
+Run detail; try the [Phoenix host](examples/dashboard_host/README.md). Durable
+effects and product integrations remain pending. FluxMQ, Propeller and a standalone
+remote server are deferred.
 
 ## Get started
 
