@@ -1,0 +1,130 @@
+%% Host-owned instance supervisor. Native facades use its immutable configuration;
+%% record-based project helpers remain internal lifecycle scaffolding.
+-module(loom_code_instance).
+-behaviour(supervisor).
+-export([start_link/1, start_link/2, child_spec/1, dependencies/1, service/2, start_project/3, projects/1, options/1]).
+-export([init/1]).
+
+child_spec(Options) ->
+    #{id => {?MODULE, maps:get(id, Options)}, start => {?MODULE, start_link, [Options]},
+      type => supervisor, restart => permanent, shutdown => infinity}.
+
+start_link(Options) ->
+    case validate(Options) of
+        ok -> supervisor:start_link(?MODULE, Options);
+        Error -> Error
+    end.
+
+%% An explicit OTP registration lets host supervision keep a stable reference.
+%% The name is lifecycle configuration, never part of a serializable command.
+start_link(Name, Options) ->
+    case validate(Options) of
+        ok -> supervisor:start_link(Name, ?MODULE, Options);
+        Error -> Error
+    end.
+
+init(Options) ->
+    case loom_code_store:open(maps:get(id, Options), maps:get(storage, Options, mnesia)) of
+        {ok, Store} ->
+            Registry = ets:new(loom_instance_services, [protected, set, {read_concurrency, true}]),
+            Deps = #{store => Store,
+                context_server => {loom_service, Registry, loom_context},
+                notification_server => {loom_service, Registry, loom_code_notification_service},
+                capacity_manager => {loom_service, Registry, loom_code_capacity_manager}},
+            Profile = maps:get(profile, Options, coding),
+            ProjectOptions = maps:merge(maps:get(project_options, Options, #{}), Deps#{
+                profile => Profile, instance_id => maps:get(id, Options),
+                operations => maps:get(operations, Options, #{}),
+                authorization => maps:get(authorization, Options, undefined)}),
+            Children = [
+                child(Registry, loom_code_notification_service, [unregistered,
+                    (maps:get(notification, Options, #{}))#{store => Store}], worker),
+                child(Registry, loom_code_capacity_manager, [unregistered,
+                    (maps:get(capacity, Options, #{}))#{store => Store}], worker),
+                child(Registry, loom_context, [unregistered, Deps], worker),
+                child(Registry, loom_code_project_sup_sup, [unregistered], supervisor),
+                child(Registry, loom_code_instance_recovery, [Registry, ProjectOptions], worker)
+            ],
+            %% Losing capabilities/capacity restarts every dependent workflow.
+            %% The existing restart reconciler preserves evidence and prevents
+            %% blindly replaying interrupted coding executions.
+            {ok, {#{strategy => one_for_all, intensity => 5, period => 10}, Children}};
+        {error, Reason} -> {stop, Reason}
+    end.
+
+child(Registry, Module, Args, Type) ->
+    #{id => Module, start => {loom_code_services, start_child, [Registry, Module, Module, Args]},
+      type => Type, restart => permanent,
+      shutdown => case Type of supervisor -> infinity; worker -> 5000 end}.
+
+%% Read immutable child-spec configuration only at the external entry point.
+%% Running services receive dependencies directly and never call their parent.
+dependencies(Instance) ->
+    {ok, #{start := {loom_code_services, start_child, [_, _, _, [unregistered, Deps]]}}} =
+        supervisor:get_childspec(Instance, loom_context),
+    Deps.
+
+service(Instance, Name) ->
+    {ok, #{start := {loom_code_services, start_child, [Registry, Name, _, _]}}} =
+        supervisor:get_childspec(Instance, Name),
+    loom_code_services:resolve({loom_service, Registry, Name}).
+
+start_project(Instance, Project, Tasks) ->
+    ok = gen_server:call(service(Instance, loom_code_instance_recovery), ready, 30000),
+    {ok, #{start := {loom_code_services, start_child, [_, _, _, [_, Options]]}}} =
+        supervisor:get_childspec(Instance, loom_code_instance_recovery),
+    loom_code_project_sup_sup:start_project(service(Instance, loom_code_project_sup_sup), Project, Tasks, Options).
+projects(Instance) -> loom_code_project_sup_sup:projects(service(Instance, loom_code_project_sup_sup)).
+
+options(Instance) ->
+    {ok, #{start := {loom_code_services, start_child, [_, _, _, [_, Options]]}}} =
+        supervisor:get_childspec(Instance, loom_code_instance_recovery),
+    Options.
+
+validate(Options) when is_map(Options) ->
+    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization],
+    Id = maps:get(id, Options, undefined),
+    ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
+        andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
+    Capacity = maps:get(capacity, Options, #{}),
+    Notification = maps:get(notification, Options, #{}),
+    Valid = ValidId andalso lists:all(fun(K) -> lists:member(K, Allowed) end, maps:keys(Options))
+        andalso lists:member(maps:get(storage, Options, mnesia), [mnesia, ets])
+        andalso valid_capacity(Capacity) andalso valid_notification(Notification)
+        andalso is_map(maps:get(project_options, Options, #{}))
+        andalso lists:member(maps:get(profile, Options, coding), [coding])
+        andalso valid_operations(maps:get(operations, Options, #{}))
+        andalso valid_authorization(maps:get(authorization, Options, undefined)),
+    case Valid of true -> ok; false -> {error, invalid_instance_options} end;
+validate(_) -> {error, invalid_instance_options}.
+
+valid_capacity(C) when is_map(C) ->
+    Max = maps:get(max_workers, C, 4), Budgets = maps:get(project_budgets, C, #{}),
+    lists:all(fun(K) -> lists:member(K, [max_workers, global_budget, project_budgets]) end, maps:keys(C))
+        andalso is_integer(Max) andalso Max > 0 andalso Max =< 1024
+        andalso valid_budget(maps:get(global_budget, C, infinity))
+        andalso is_map(Budgets) andalso lists:all(fun valid_budget/1, maps:values(Budgets));
+valid_capacity(_) -> false.
+valid_budget(infinity) -> true;
+valid_budget(B) -> is_number(B) andalso B >= 0.
+valid_notification(N) when is_map(N) ->
+    lists:all(fun(K) -> lists:member(K, [adapter, adapter_options]) end, maps:keys(N))
+        andalso is_atom(maps:get(adapter, N, loom_code_notification_adapter_log))
+        andalso is_map(maps:get(adapter_options, N, #{}));
+valid_notification(_) -> false.
+
+valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
+    lists:all(fun
+        ({{Name, Version}, #{module := Module, options := Options, effect := read_only} = Entry}) ->
+            is_binary(Name) andalso byte_size(Name) > 0 andalso byte_size(Name) =< 256 andalso
+            is_binary(Version) andalso byte_size(Version) > 0 andalso byte_size(Version) =< 256 andalso
+            unicode:characters_to_binary(Name, utf8, utf8) =:= Name andalso
+            unicode:characters_to_binary(Version, utf8, utf8) =:= Version andalso
+            is_atom(Module) andalso is_map(Options) andalso map_size(Entry) =:= 3;
+        (_) -> false
+    end, maps:to_list(Registry));
+valid_operations(_) -> false.
+valid_authorization(undefined) -> true;
+valid_authorization(#{module := Module, options := Options} = Policy) ->
+    is_atom(Module) andalso is_map(Options) andalso map_size(Policy) =:= 2;
+valid_authorization(_) -> false.

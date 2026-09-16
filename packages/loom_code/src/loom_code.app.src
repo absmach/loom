@@ -1,0 +1,6 @@
+{application, loom_code, [
+ {description, "Loom Code: coding-agent application"}, {vsn, "0.1.0"},
+ {registered, []}, {mod, {loom_code_app, []}},
+ {applications, [kernel, stdlib, crypto, loom_core]},
+ {env, []}, {modules, []}, {licenses, ["Apache-2.0"]}
+]}.

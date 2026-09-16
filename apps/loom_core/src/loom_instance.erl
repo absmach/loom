@@ -28,7 +28,6 @@ init(Options) ->
         {ok, Store} ->
             Registry = ets:new(loom_instance_services, [protected, set, {read_concurrency, true}]),
             Deps = #{store => Store,
-                context_server => {loom_service, Registry, loom_context},
                 notification_server => {loom_service, Registry, loom_notification_service},
                 capacity_manager => {loom_service, Registry, loom_capacity_manager}},
             Profile = maps:get(profile, Options, embedded),
@@ -41,13 +40,11 @@ init(Options) ->
                     (maps:get(notification, Options, #{}))#{store => Store}], worker),
                 child(Registry, loom_capacity_manager, [unregistered,
                     (maps:get(capacity, Options, #{}))#{store => Store}], worker),
-                child(Registry, loom_context, [unregistered, Deps], worker),
                 child(Registry, loom_project_sup_sup, [unregistered], supervisor),
                 child(Registry, loom_instance_recovery, [Registry, ProjectOptions], worker)
             ],
             %% Losing capabilities/capacity restarts every dependent workflow.
-            %% The existing restart reconciler preserves evidence and prevents
-            %% blindly replaying interrupted coding executions.
+            %% Recovery preserves evidence and prevents blind operation replay.
             {ok, {#{strategy => one_for_all, intensity => 5, period => 10}, Children}};
         {error, Reason} -> {stop, Reason}
     end.
@@ -61,8 +58,8 @@ child(Registry, Module, Args, Type) ->
 %% Running services receive dependencies directly and never call their parent.
 dependencies(Instance) ->
     {ok, #{start := {loom_services, start_child, [_, _, _, [unregistered, Deps]]}}} =
-        supervisor:get_childspec(Instance, loom_context),
-    Deps.
+        supervisor:get_childspec(Instance, loom_notification_service),
+    maps:with([store], Deps).
 
 service(Instance, Name) ->
     {ok, #{start := {loom_services, start_child, [Registry, Name, _, _]}}} =
@@ -92,7 +89,7 @@ validate(Options) when is_map(Options) ->
         andalso lists:member(maps:get(storage, Options, mnesia), [mnesia, ets])
         andalso valid_capacity(Capacity) andalso valid_notification(Notification)
         andalso is_map(maps:get(project_options, Options, #{}))
-        andalso lists:member(maps:get(profile, Options, embedded), [coding, embedded])
+        andalso lists:member(maps:get(profile, Options, embedded), [embedded])
         andalso valid_operations(maps:get(operations, Options, #{}))
         andalso valid_authorization(maps:get(authorization, Options, undefined)),
     case Valid of true -> ok; false -> {error, invalid_instance_options} end;

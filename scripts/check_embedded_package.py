@@ -30,7 +30,7 @@ def main():
         source = scratch / "source"
         source.mkdir()
         roots = ["apps/loom_store", "apps/loom_core", "packages/loom_elixir",
-                 "examples/embedded_host", "rebar.config", "scripts/build_runtime.sh"]
+                 "examples/embedded_host", "rebar.config"]
         paths = subprocess.check_output(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots], cwd=ROOT
         ).split(b"\0")
@@ -81,7 +81,7 @@ def main():
                 release = consumer / "_build" / "prod" / "rel" / "embedded_host"
                 libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
                 assert {"loom_store", "loom_core", "loom_elixir", "mnesia"} <= libraries
-                assert not ({"loom", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
+                assert not ({"loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
                 # Boot twice against the same disk schema. This checks release
                 # inclusion/start order, durable namespace recovery and queries.
                 evaluation = '''
@@ -94,12 +94,19 @@ def main():
                   :ok = EmbeddedHost.run()
                   true = :mnesia.system_info(:is_running) == :yes
                   :non_existing = :code.which(:loom_runtime_local)
+                  :non_existing = :code.which(:loom_planner)
+                  :non_existing = :code.which(:loom_repo_manager)
+                  :non_existing = :code.which(:loom_context)
+                  :non_existing = :code.which(:loom_code_api)
                   {:ok, %{workflows: runs}} = Loom.list(EmbeddedHost.A, EmbeddedHost.context())
                   true = length(runs) == EXPECTED_RUNS
                   true = Enum.all?(runs, &(&1.status == :completed))
                   if EXPECTED_RUNS == 2 do
                     [{:host_owned, :sentinel, :preserved}] = :mnesia.dirty_read(:host_owned, :sentinel)
                   end
+                  :ok = :mnesia.sync_log()
+                  :ok = Application.stop(:embedded_host)
+                  :stopped = :mnesia.stop()
                   IO.puts("Mnesia release fixture passed")
                 '''
                 boot = dict(production, RELEASE_DISTRIBUTION="none")

@@ -216,3 +216,12 @@ Phoenix hosts can mount [Loom Dashboard](../loom_dashboard/README.md) over the s
 instance and authorization context. It supplies Runs and Run detail through this
 SDK, with packaged styles and small graph hooks. See the
 [runnable dashboard host](../../examples/dashboard_host/README.md).
+
+## Coding application
+
+Coding belongs to [Loom Code](../loom_code/README.md), not an engine profile. Generic
+instances reject `profile: :coding`. SDK dependencies contain no repository, agent,
+review, merge or coding-context modules. Existing native workflows keep the same
+public API; pre-extraction generic Mnesia records are projected into the smaller
+record schema on read. Back up persisted hosts before upgrading; see
+[ADR 0005](../../docs/internal/decisions/0005-loom-code-application.md).

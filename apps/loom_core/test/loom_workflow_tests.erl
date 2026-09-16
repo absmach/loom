@@ -32,7 +32,7 @@ workflow_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     ?assertEqual(lists:sort([loom_task_sup, loom_worker_sup, loom_job_sup, loom_scheduler, loom_project_coordinator]), lists:sort(Children)),
     Store = loom_services:store(loom_instance:dependencies(I)),
     ?assertEqual([completed, completed], [E#execution.status || E <- loom_store:list(Store, executions)]),
-    ?assertEqual([], loom_store:list(Store, merges))
+    ?assertEqual(false, lists:member(loom_repo_manager, Children))
 end) end}.
 
 isolation_cancel_test_() -> {timeout, 30, fun() -> with_instance(fun(A, _) -> with_instance(fun(B, _) ->
@@ -118,7 +118,7 @@ end) end}.
 restart_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"restart">>, #{<<"mode">> => <<"delayed">>})),
     {W, _} = worker(Id),
-    Context = loom_instance:service(I, loom_context), exit(Context, kill),
+    Context = loom_instance:service(I, loom_capacity_manager), exit(Context, kill),
     _ = await_status(I, Id, suspended),
     ?assertNot(is_process_alive(W)),
     receive {operation_started, Id, _, _} -> error(replayed_interrupted_operation) after 100 -> ok end

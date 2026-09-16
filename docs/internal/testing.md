@@ -4,6 +4,27 @@ Run commands from the repository root. Deterministic checks require no live agen
 live fixtures require their explicitly selected CLIs and credentials. Results and
 previous investigations belong in [Validation history](validation.md).
 
+## Architecture and Loom Code
+
+```sh
+python3 scripts/check_architecture.py
+rebar3 eunit
+cd packages/loom_code
+mix test
+mix format --check-formatted
+MIX_ENV=prod mix release
+```
+
+The root workspace contains `loom_store`, `loom_core` and `loom_code`. The coding
+suite, agent adapters, CLI/TUI, process helper and live fixtures belong to
+`packages/loom_code`. The architecture check rejects product references in generic
+core/store and native workflow-internal calls from the compatibility runner.
+The generic store fixture also backs up and reads pre-extraction workflow tuples.
+
+The native engine supports only read-only registered operations. The preserved
+coding runner remains private to the product until effects are qualified; see
+[ADR 0005](decisions/0005-loom-code-application.md).
+
 ## Elixir SDK and consumer checks
 
 ```sh
@@ -101,19 +122,19 @@ rebar3 release
 
 | Check | Coverage |
 | --- | --- |
-| `compile` | Seven umbrella applications and dependency ordering |
+| `compile` | Three workspace applications and dependency ordering |
 | `eunit` | Deterministic application contracts and top-level wiring |
 | `xref` | Undefined calls; public/callback/dynamic exports also produce expected unused-export warnings |
-| `escriptize` | Client packaging, including `loom_cli` and `loom_tui` |
+| `escriptize` | Client packaging, the Loom Code CLI and TUI |
 | `release` | All Loom applications and required OTP dependencies |
 
 Default `xref` also exits nonzero for unused public/callback exports. Record whether
 undefined calls were found separately from those expected export warnings.
 
 Tests live in `apps/*/test`. Cross-application wiring is covered by
-[`loom_wiring_tests.erl`](../../apps/loom/test/loom_wiring_tests.erl). Git behavior uses
+[`loom_wiring_tests.erl`](../../packages/loom_code/test/loom_wiring_tests.erl). Git behavior uses
 [`toy_repo`](../../test/fixtures/toy_repo); the live objective is
-[`toy_objective.md`](../../test/fixtures/toy_objective.md).
+[`toy_objective.md`](../../packages/loom_code/test/fixtures/toy_objective.md).
 
 EUnit uses fake adapters and temporary repositories and should not call cloud agents,
 Ollama, or the network. The scheduler crash test deliberately terminates a supervised
@@ -122,12 +143,13 @@ worker and prints crash/supervisor reports; the suite should still end with zero
 The embedded foundation can be checked with:
 
 ```sh
-rebar3 eunit --module=loom_protocol_tests,loom_instance_foundation_tests,loom_instance_tests,loom_workflow_tests,loom_capacity_manager_tests
+rebar3 eunit --module=loom_protocol_tests,loom_workflow_tests,loom_store_generic_tests
 ```
 
 It validates the shared `test/fixtures/embedded_workflow.term` graph and native
-contracts, then exercises two supervised workflows with colliding IDs, scoped
-context/capabilities, cancellation, notifications, costs and service recovery.
+contracts, scoped native workflow execution and pre-extraction generic record
+compatibility. The relocated coding instance tests separately cover legacy
+context/capabilities, notifications, costs and coding service recovery.
 Mnesia fixtures use temporary directories and restore application configuration.
 Run these tests sequentially with other Mnesia tests because Mnesia owns a
 node-wide schema. An orderly application restart is covered; abrupt VM loss and
@@ -193,21 +215,21 @@ kills a project sibling to trigger a live one_for_all restart, and asserts the
 restarted project stops as `failed`/`interrupted` with no tasks recreated and
 the pre-restart stored task record untouched.
 
-After packaging, check `_build/default/bin/loom --help`. With the release running,
+After packaging, check `_build/default/bin/loom-code --help`. With the release running,
 check its `ping` command, client `projects`, and `tui` in a real terminal. Redirected
 TUI output should produce one snapshot. Startup commands are in
 [Getting started](../getting-started.md).
 
 ## Full workflow acceptance
 
-[`run_live_acceptance.py`](../../scripts/run_live_acceptance.py) creates a disposable
+[`run_live_acceptance.py`](../../packages/loom_code/scripts/run_live_acceptance.py) creates a disposable
 copy of the toy repository and starts a separately named Loom node from release
 artifacts. It uses real Claude planning and review with a selectable coding worker.
 
 ```sh
 rebar3 escriptize
 rebar3 release
-python3 scripts/run_live_acceptance.py --worker claude --approve-fixture
+python3 packages/loom_code/scripts/run_live_acceptance.py --worker claude --approve-fixture
 ```
 
 `--worker` accepts `claude`, `codex`, `opencode`, `antigravity`, or `mistral`.
@@ -224,7 +246,7 @@ requires `result.json` with `status: passed`.
 Use `--repository-planning` to run the repository-aware variant:
 
 ```sh
-python3 scripts/run_live_acceptance.py --repository-planning --worker claude --approve-fixture
+python3 packages/loom_code/scripts/run_live_acceptance.py --repository-planning --worker claude --approve-fixture
 ```
 
 It supplies a fixture with an existing response helper and requests a new health
@@ -252,14 +274,14 @@ unique fixture workspace. This cleanup does not prove general Loom runtime recov
 
 ## Phase 3 feedback acceptance
 
-[`run_phase3_acceptance.py`](../../scripts/run_phase3_acceptance.py) exercises real
+[`run_phase3_acceptance.py`](../../packages/loom_code/scripts/run_phase3_acceptance.py) exercises real
 Claude repair, coding, review, and independent objective assessment in two separate
 disposable repositories:
 
 ```sh
 rebar3 escriptize
 rebar3 release
-python3 scripts/run_phase3_acceptance.py --approve-fixture --timeout 600
+python3 packages/loom_code/scripts/run_phase3_acceptance.py --approve-fixture --timeout 600
 ```
 
 Initial graphs are deterministic fixture inputs. The repair scenario injects one
@@ -284,7 +306,7 @@ durable recovery. See the dated [validation history](validation.md) for actual r
 
 ## Worker-to-planner clarification acceptance
 
-[`run_clarification_acceptance.py`](../../scripts/run_clarification_acceptance.py)
+[`run_clarification_acceptance.py`](../../packages/loom_code/scripts/run_clarification_acceptance.py)
 exercises a real Claude worker asking a blocking clarification question addressed
 to the planner (`loom_ask_question`, `recipient: "planner"`) and a real Claude
 `question_planner` answering it, in a disposable repository:
@@ -292,7 +314,7 @@ to the planner (`loom_ask_question`, `recipient: "planner"`) and a real Claude
 ```sh
 rebar3 escriptize
 rebar3 release
-python3 scripts/run_clarification_acceptance.py --approve-fixture --timeout 600
+python3 packages/loom_code/scripts/run_clarification_acceptance.py --approve-fixture --timeout 600
 ```
 
 The fixture objective states a policy (single-region jobs use a 3-attempt retry
@@ -316,12 +338,12 @@ denied Bash write attempt that the worker misreported as a success).
 
 ## MCP acceptance
 
-[`run_mcp_acceptance.py`](../../scripts/run_mcp_acceptance.py) uses built escript and
+[`run_mcp_acceptance.py`](../../packages/loom_code/scripts/run_mcp_acceptance.py) uses built escript and
 release artifacts:
 
 ```sh
-python3 scripts/run_mcp_acceptance.py
-python3 scripts/run_mcp_acceptance.py --live --timeout 300
+python3 packages/loom_code/scripts/run_mcp_acceptance.py
+python3 packages/loom_code/scripts/run_mcp_acceptance.py --live --timeout 300
 ```
 
 The default mode opens worker and planning stdio clients against a disposable node.
@@ -349,12 +371,12 @@ It is separate from `--live`, which retains the Claude task-lifecycle fixture.
 
 ## Local OpenCode checks
 
-The bounded [`run_small_model_acceptance.py`](../../scripts/run_small_model_acceptance.py)
+The bounded [`run_small_model_acceptance.py`](../../packages/loom_code/scripts/run_small_model_acceptance.py)
 requires Linux with a systemd user session, installed OpenCode/Ollama/Git, and existing
 model weights. It downloads no weights and changes no global model configuration.
 
 ```sh
-python3 scripts/run_small_model_acceptance.py --model qwen3.5:0.8b --task coding --threads 2 --batch 16 --timeout 300
+python3 packages/loom_code/scripts/run_small_model_acceptance.py --model qwen3.5:0.8b --task coding --threads 2 --batch 16 --timeout 300
 ```
 
 Use `--models-dir /path/to/ollama/models` for another local store. Available profile
@@ -377,7 +399,7 @@ much memory is currently available on the host.
 
 The runner captures tool schemas, rendered prompts, HTTP streams, and native tool
 events, and independently checks files and Git history. Task text goes through stdin.
-The compact plugin in [`opencode_phi4_compact.mjs`](../../scripts/opencode_phi4_compact.mjs)
+The compact plugin in [`opencode_phi4_compact.mjs`](../../packages/loom_code/scripts/opencode_phi4_compact.mjs)
 reduces tool descriptions and exposes native Bash exit status to the model. Native
 Bash is allowed inside the disposable fixture.
 
@@ -408,11 +430,11 @@ dependency caches are removed afterward.
 
 ## Provider and Phi diagnostics
 
-The lightweight [`run_e2e.sh`](../../scripts/run_e2e.sh) checks only one no-tools
+The lightweight [`run_e2e.sh`](../../packages/loom_code/scripts/run_e2e.sh) checks only one no-tools
 OpenCode response containing `LOOM_OK`:
 
 ```sh
-LOOM_OLLAMA_MODEL=already-installed-model scripts/run_e2e.sh
+LOOM_OLLAMA_MODEL=already-installed-model packages/loom_code/scripts/run_e2e.sh
 ```
 
 It starts no Loom project and performs no coding. By default it creates a private
@@ -431,7 +453,7 @@ unload. It does not impose the small-model runner's systemd resource ceiling.
 To inspect the outgoing Phi request without loading any model:
 
 ```sh
-python3 scripts/check_phi4_request.py
+python3 packages/loom_code/scripts/check_phi4_request.py
 ```
 
 This requires OpenCode and Git. A loopback HTTP capture server deliberately returns
@@ -440,20 +462,20 @@ limit, and Bash tool. It stops its processes and retains evidence in a private
 `/tmp/loom-phi4-request-*` directory.
 
 The historical full-workflow diagnostic remains available as
-`python3 scripts/run_phi4_acceptance.py --timeout 180 --approve-fixture`. It requires
+`python3 packages/loom_code/scripts/run_phi4_acceptance.py --timeout 180 --approve-fixture`. It requires
 installed Phi-4 Mini weights, Linux/systemd, OpenCode/Ollama, and cloud Claude planning
 and review. Its private profile uses a 4 GiB/no-swap/two-core ceiling, 2048 context
 tokens, and 128 output tokens. That ceiling describes this test profile, not the
 host's installed RAM. It has not passed complete coding acceptance.
 
-[`run_local_acceptance.py`](../../scripts/run_local_acceptance.py) attempts a
+[`run_local_acceptance.py`](../../packages/loom_code/scripts/run_local_acceptance.py) attempts a
 *fully* local workflow — `loom_planner_adapter_ollama` and
 `loom_review_adapter_ollama` against a private Ollama server, not just the
 coding worker — using the same toy fixture as `run_live_acceptance.py`:
 
 ```sh
 rebar3 escriptize && rebar3 release
-python3 scripts/run_local_acceptance.py --approve-fixture --timeout 900
+python3 packages/loom_code/scripts/run_local_acceptance.py --approve-fixture --timeout 900
 ```
 
 It stages a second private model profile (`qwen3.5:4b`, already installed)

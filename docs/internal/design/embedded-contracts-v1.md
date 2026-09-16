@@ -1,5 +1,9 @@
 # Embedded native contracts, version 1
 
+**Package boundary update:** Coding is now the separate [Loom Code application](../../../packages/loom_code/README.md).
+The generic instance rejects `profile => coding`. References below to the former
+coding profile describe the pre-extraction arrangement; see [ADR 0005](../decisions/0005-loom-code-application.md).
+
 **Status:** Native validation, instance isolation and read-only structured workflow facades implemented.
 The [Elixir SDK](../../../packages/loom_elixir/README.md) and independent consumers
 are implemented; durable effects remain pending.

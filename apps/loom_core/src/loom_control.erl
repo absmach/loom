@@ -7,7 +7,7 @@ submit(Instance, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
-            case maps:get(profile, Options, coding) of
+            case maps:get(profile, Options, embedded) of
                 embedded -> admit(Instance, Options, Context, Command);
                 _ -> loom_workflow:error_result(unsupported_profile)
             end;

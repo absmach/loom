@@ -4,6 +4,32 @@ Consolidated evidence from the September 9–11, 2026 acceptance and model inves
 This is a historical record, not a current benchmark or compatibility matrix.
 [Testing](testing.md) contains the reproducible commands and current runner options.
 
+## Loom Code extraction — September 17, 2026
+
+The generic library and coding application are now separate source/build boundaries.
+`packages/loom_code` owns coding modules, schemas, agents, runtime, CLI/TUI, fixtures
+and acceptance tooling, with a Mix entry point and `Loom.Code` Elixir facade.
+
+- **333 Erlang tests passed**, preserving the relocated coding suite and adding
+  generic store isolation and pre-extraction record compatibility checks.
+- **8 SDK, 7 dashboard-host and 1 Loom Code Elixir tests passed**.
+- The architecture check found **33 generic modules and 69 coding modules**, with
+  no engine-to-product references and no coding calls into native workflow internals.
+- Clean path and pinned Git SDK consumers passed. Their Mnesia release completed
+  two boots with explicit orderly shutdown and no coding modules available.
+- The pinned Git dashboard consumer release compiled/served packaged assets with
+  the coding application excluded.
+- The relocated CLI/MCP deterministic fixture passed stdio and OpenCode discovery
+  checks without running a model.
+- Both Rebar coding packaging commands passed; the independent Mix `loom_code`
+  release booted and exercised its Elixir facade. Xref reported no undefined calls.
+
+This extraction does not qualify abrupt-VM durability or mutate-through-SDK behavior.
+The existing coding runner remains application-private compatibility code, reusing
+generic worker/job primitives; its migration to SDK effects and removal is explicitly
+required by [ADR 0005](decisions/0005-loom-code-application.md). No paid coding agents
+were invoked for this extraction.
+
 ## Embedded dashboard checkpoint — September 17, 2026
 
 Slice 05 adds an optional Phoenix LiveView package and a runnable host over the
@@ -592,7 +618,7 @@ run against the code with the counter-reconstruction fix removed to confirm
 it actually fails without the fix (it does, on exactly that test) before
 confirming it passes with the fix restored — evidence the test would have
 caught the bug, not just that it currently passes.
-[loom_wiring_tests](../../apps/loom/test/loom_wiring_tests.erl) needed a
+[loom_wiring_tests](../../packages/loom_code/test/loom_wiring_tests.erl) needed a
 matching update: `api_interrupted_project_suppresses_stale_task_actions_test`
 depended on the removed carve-out (it restarted a plain `active`
 acceptance-enabled project — one that had not even started a round — and

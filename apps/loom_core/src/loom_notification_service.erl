@@ -110,64 +110,10 @@ build_notification(Store, Type, Project, TaskId) ->
         at = At
     }.
 
-report(Store, Project, At) ->
-    ProjectId = Project#project.id,
-    Tasks = lists:sort(fun(A, B) -> A#task.id =< B#task.id end,
-        loom_store:list_by(Store, tasks, fun(Task) -> Task#task.project_id =:= ProjectId end)),
-    Merges = lists:sort(fun(A, B) -> A#merge.at =< B#merge.at end,
-        loom_store:list_by(Store, merges, fun(Merge) ->
-            Merge#merge.project_id =:= ProjectId andalso Merge#merge.status =:= completed
-        end)),
-    Events = loom_store:list_events(Store, ProjectId),
-    #{
-        objective_summary => objective_summary(Project#project.objective_document),
-        objective_acceptance => Project#project.acceptance,
-        merged_branches => [merge_summary(Merge) || Merge <- Merges],
-        tasks => [task_summary(Task) || Task <- Tasks],
-        cost_and_time => cost_and_time(Project, At),
-        escalations => escalation_summaries(Events, Tasks)
-    }.
-
-objective_summary(#objective_document{objective = Objective}) -> Objective;
-objective_summary(#{objective := Objective}) -> Objective;
-objective_summary(#{<<"objective">> := Objective}) -> Objective;
-objective_summary(Objective) when is_binary(Objective) -> Objective;
-objective_summary(_) -> undefined.
-
-merge_summary(Merge) ->
-    #{
-        task_id => Merge#merge.task_id,
-        source_branch => Merge#merge.source_branch,
-        target_branch => Merge#merge.target_branch,
-        commit_sha => Merge#merge.commit_sha
-    }.
-
-task_summary(Task) ->
-    #{
-        id => Task#task.id,
-        title => Task#task.title,
-        status => Task#task.status,
-        execution_history => Task#task.execution_history,
-        validation_history => Task#task.validation_history,
-        review_history => Task#task.review_history
-    }.
-
-cost_and_time(Project, At) ->
-    CreatedAt = Project#project.created_at,
-    Elapsed = case CreatedAt of
-        Started when is_integer(Started) -> max(0, At - Started);
-        _ -> undefined
-    end,
-    #{elapsed_seconds => Elapsed, cost => #{status => not_recorded, total => 0}}.
-
-escalation_summaries(Events, Tasks) ->
-    Statuses = maps:from_list([{Task#task.id, Task#task.status} || Task <- Tasks]),
-    [#{
-        task_id => Event#event.task_id,
-        at => Event#event.at,
-        status => maps:get(Event#event.task_id, Statuses, unknown),
-        resolved => maps:get(Event#event.task_id, Statuses, unknown) =/= escalated_for_human_review
-    } || Event <- Events, Event#event.type =:= escalated_for_human_review].
+report(Store, Project, _At) ->
+    #{workflow => loom_workflow:summary(Project),
+      tasks => [#{id => T#task.id, title => T#task.title, status => T#task.status}
+        || T <- loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Project#project.id end)]}.
 
 notification_package(Notification) ->
     #{

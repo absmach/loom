@@ -71,7 +71,7 @@ def main():
         release = consumer / "_build/prod/rel/dashboard_host"
         libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
         assert {"loom_store", "loom_core", "loom_elixir", "loom_dashboard", "mnesia"} <= libraries
-        assert not ({"loom", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
+        assert not ({"loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

@@ -1,6 +1,14 @@
 # Embedded Loom implementation backlog
 
 **Status:** Slices 01–05 foundations implemented; 06–13 pending
+
+**Architecture update (2026-09-17):** [ADR 0005](../decisions/0005-loom-code-application.md)
+replaces the coding profile with the separate `packages/loom_code` application.
+Generic core/store no longer own coding modules or record fields. Historical
+slice descriptions below record the earlier implementation. The extracted runner
+is a private compatibility path; migration to SDK operations and deletion of its
+scheduler/store duplication is required after slices 06–09 qualify effects.
+
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
 **Architecture:** [Loom product architecture](loom-product.md)
@@ -42,8 +50,8 @@ FluxMQ, Propeller and a plugin marketplace are outside this backlog.
 
 Reuse current state machines and extract responsibilities incrementally. Do not
 create a parallel generic engine that leaves the coding scheduler permanently
-behind. Where existing behavior is coding-specific, move it behind the coding
-profile and preserve its regression tests.
+behind. Move coding behavior into Loom Code and preserve its regression tests. Its private
+compatibility runner must be retired after the generic effects contract is qualified.
 
 ## Dependency order
 
@@ -201,8 +209,8 @@ snapshot; no Hex package or public SDK version has been published. See the
 Subscriptions poll the existing native event API and require acknowledgment of
 one page before reading another. They own no scheduling or durable workflow state.
 Atomic commits, remote effects, minimum-version CI and customer qualification
-remain later work; coding-specific helper code still resides in core during the
-incremental extraction, but its runtime applications are absent from the consumer.
+remain later work. The subsequent Loom Code extraction removed the remaining
+coding helper modules from core and preserved them inside the product package.
 
 **Work**
 

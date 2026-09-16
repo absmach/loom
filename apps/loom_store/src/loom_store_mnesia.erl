@@ -89,13 +89,13 @@ put({?MODULE, Instance}, Table, Record) ->
 get({?MODULE, Instance}, Table, Key) ->
     ok = valid_scoped_table(Table),
     case mnesia:dirty_read(?SCOPED_RECORDS, {Instance, Table, Key}) of
-        [{loom_scoped_record, _, _, Record}] -> {ok, Record};
+        [{loom_scoped_record, _, _, Record}] -> {ok, loom_store_legacy:record(element(1, Record), Record)};
         [] -> {error, not_found}
     end.
 
 list({?MODULE, Instance}, Table) ->
     ok = valid_scoped_table(Table),
-    [Record || {loom_scoped_record, _, _, Record} <-
+    [loom_store_legacy:record(element(1, Record), Record) || {loom_scoped_record, _, _, Record} <-
         mnesia:dirty_index_read(?SCOPED_RECORDS, {Instance, Table}, namespace)].
 
 delete({?MODULE, Instance}, Table, Key) ->
@@ -128,13 +128,9 @@ next_event_id({?MODULE, Instance}) ->
 -define(TABLE_SPECS, [
     {projects, project, record_info(fields, project)},
     {tasks, task, record_info(fields, task)},
-    {reviews, review, record_info(fields, review)},
     {notifications, notification, record_info(fields, notification)},
     {executions, execution, record_info(fields, execution)},
-    {merges, merge, record_info(fields, merge)},
     {cost_ledger, cost_ledger_entry, record_info(fields, cost_ledger_entry)},
-    {context_items, context_item, record_info(fields, context_item)},
-    {intakes, intake, record_info(fields, intake)},
     {?EVENTS_TABLE, event, record_info(fields, event)}
 ]).
 
@@ -154,7 +150,7 @@ valid_scoped_record(Table, Record) ->
     end.
 
 mnesia_table(LogicalName) ->
-    list_to_atom("loom_mnesia_" ++ atom_to_list(LogicalName)).
+    list_to_atom("loom_engine_" ++ atom_to_list(LogicalName)).
 
 init() ->
     ok = ensure_schema(),

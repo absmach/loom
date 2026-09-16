@@ -6,8 +6,8 @@ _vendor
 *.o
 *.beam
 __pycache__/
-apps/loom_runtime/priv/loom_process_guard
-apps/loom_runtime/priv/loom_process_guard.tmp
+packages/loom_code/priv/loom_process_guard
+packages/loom_code/priv/loom_process_guard.tmp
 *.plt
 *.swp
 *.swo
