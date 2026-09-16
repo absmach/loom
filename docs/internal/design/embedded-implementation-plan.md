@@ -1,6 +1,6 @@
 # Embedded Loom implementation backlog
 
-**Status:** Slices 01–03 foundations implemented; 04–13 pending
+**Status:** Slices 01–04 foundations implemented; 05–13 pending
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
 **Architecture:** [Loom product architecture](loom-product.md)
@@ -181,6 +181,28 @@ Standalone graph, approval, Git and merge regressions pass. All fixtures use an
 explicit test authorization policy; durable customer execution is still unavailable.
 
 ## 04 — Package the engine and ship the Elixir SDK
+
+**Delivered:** Separate Mix entry points for store/core; `packages/loom_elixir`
+with native facade calls, named supervision, graph/command builders, operation and
+policy behaviours, bounded authorized event subscriptions and fixture/test helpers.
+The SDK imports only core/store and OTP dependencies. Mnesia is packaged through
+store metadata without starting a schema on library load. Generic log notifications
+now belong to core; coding runtime hooks remain in the standalone Rebar build.
+
+`examples/embedded_host` runs two scoped instances, completes/cancels the unchanged
+fixture and consumes events. `scripts/check_embedded_package.py` verifies fresh path
+and exact-commit Git consumers, builds the fetched consumer after removing its
+original checkout, and boots its release twice against Mnesia. No coding runtime,
+adapters, CLI or TUI application is included. The test uses a temporary local Git
+snapshot; no Hex package or public SDK version has been published. See the
+[SDK guide](../../../packages/loom_elixir/README.md) and
+[validation evidence](../validation.md#elixir-sdk-and-independent-consumers--september-16-2026).
+
+Subscriptions poll the existing native event API and require acknowledgment of
+one page before reading another. They own no scheduling or durable workflow state.
+Atomic commits, remote effects, minimum-version CI and customer qualification
+remain later work; coding-specific helper code still resides in core during the
+incremental extraction, but its runtime applications are absent from the consumer.
 
 **Work**
 

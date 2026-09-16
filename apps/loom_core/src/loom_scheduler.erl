@@ -246,7 +246,7 @@ worker_down(Monitor, WorkerPid, Reason, State = #state{workers = Workers}) ->
            execution_id := ExecutionId, guard_pid := GuardPid}, Workers1} ->
             Failure = #{reason => {worker_crashed, Reason}},
             finish_execution(State#state.options, ExecutionId, failed, Failure),
-            _ = catch loom_task:fail_running(TaskPid, {worker_crashed, Reason}),
+            _ = try loom_task:fail_running(TaskPid, {worker_crashed, Reason}) catch _:_ -> ok end,
             State1 = State#state{workers = Workers1},
             schedule_capacity_release(Ref, GuardPid, ExecutionId, TaskId, State1);
         _ -> State
@@ -458,7 +458,7 @@ execution_worker_options(Options, ExecutionId) ->
 
 emit_existing_log(undefined, _Data) -> ok;
 emit_existing_log(LogFun, Data) when is_function(LogFun, 1) ->
-    _ = catch LogFun(Data),
+    _ = try LogFun(Data) catch _:_ -> ok end,
     ok.
 
 mark_execution_running(ExecutionId, Task, WorkerPid, Adapter, Options) ->

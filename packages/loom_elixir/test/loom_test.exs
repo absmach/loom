@@ -1,0 +1,241 @@
+defmodule LoomSDKTest do
+  use ExUnit.Case, async: false
+
+  defmodule Policy do
+    @behaviour Loom.Authorization
+    def authorize(action, %{actor: %{authority_ref: "grant"}}, resource, %{policy: table}) do
+      case {:ets.lookup(table, action), action, resource} do
+        {[{_, :deny}], _, _} -> :deny
+        {_, :gate_decision, %{command: %{receipt_ref: "receipt"}}} -> :allow
+        {_, :gate_decision, _} -> :deny
+        _ -> :allow
+      end
+    end
+
+    def authorize(_, _, _, _), do: :deny
+  end
+
+  defmodule Operation do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner}) do
+      if envelope.input["workflow"]["mode"] == "delayed" and envelope.operation == "fixture.draft" do
+        send(owner, {:worker, self()})
+        receive do: (:finish -> :ok)
+      end
+
+      output =
+        case envelope.operation do
+          "fixture.draft" ->
+            %{"draft" => "draft-v1"}
+
+          "fixture.review" ->
+            %{"candidate" => envelope.input["dependencies"]["draft"], "approved" => true}
+        end
+
+      Loom.Operation.result(envelope, :completed, output)
+    end
+  end
+
+  setup do
+    table = :ets.new(:policy, [:set, :public])
+    entry = %{module: Operation, options: %{owner: self()}, effect: :read_only}
+
+    instance =
+      start_supervised!(
+        {Loom,
+         [
+           id: "sdk-test",
+           name: __MODULE__.Instance,
+           storage: :ets,
+           authorization: %{module: Policy, options: %{policy: table}},
+           operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
+         ]}
+      )
+
+    context = %{
+      schema_version: 1,
+      scope: %{application: "sdk", tenant: "t", resource: "doc"},
+      actor: %{id: "user", authority_ref: "grant"}
+    }
+
+    %{instance: instance, context: context, policy: table}
+  end
+
+  test "builders produce the canonical fixture and an authorized gate completes", %{context: c} do
+    fixture = Loom.Testing.fixture()
+
+    definition =
+      Loom.Workflow.new("draft-review",
+        definition_version: "1",
+        policy_version: "1",
+        limits: fixture.limits
+      )
+      |> Loom.Workflow.operation("draft", "fixture.draft", "1",
+        input: %{"mode" => "deterministic"}
+      )
+      |> Loom.Workflow.operation("review", "fixture.review", "1", dependencies: ["draft"])
+      |> Loom.Workflow.gate("accept", "host-acceptance-v1", dependencies: ["review"])
+
+    assert definition == fixture
+    assert {:ok, ^definition} = Loom.Workflow.validate(definition)
+    command = Loom.Workflow.submission(definition, "one", "host-one", %{})
+    assert {:ok, %{workflow_id: id}} = Loom.submit(__MODULE__.Instance, c, command)
+    assert {:ok, %{workflow_id: ^id}} = Loom.submit(__MODULE__.Instance, c, command)
+
+    assert {:ok, snapshot} =
+             Loom.Testing.await_status(__MODULE__.Instance, c, id, :waiting_for_approval)
+
+    assert {:ok, decision} =
+             Loom.Workflow.decision(snapshot, "accept", "approve", :approve, "receipt")
+
+    assert {:ok, _} = Loom.decide_gate(__MODULE__.Instance, c, decision)
+    assert {:ok, done} = Loom.Testing.await_status(__MODULE__.Instance, c, id, :completed)
+    assert {:ok, %{workflows: [%{workflow_id: ^id}]}} = Loom.list(__MODULE__.Instance, c)
+
+    assert {:error, %{code: :gate_not_waiting}} =
+             Loom.Workflow.decision(done, "accept", "late", :approve, "receipt")
+
+    assert {:error, %{code: :invalid_input}} = Loom.events(__MODULE__.Instance, c, id, limit: 0)
+  end
+
+  test "cancellation reaches the native worker", %{instance: i, context: c} do
+    command =
+      Loom.Workflow.submission(Loom.Testing.fixture(), "cancel", "host", %{"mode" => "delayed"})
+
+    {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+    assert_receive {:worker, worker}
+    # Status revision can still advance while startup notifications drain.
+    {:ok, snapshot} = Loom.get(i, c, id)
+    result = Loom.cancel(i, c, Loom.Workflow.cancellation(snapshot, "cancel-command", "stop"))
+
+    if match?({:error, %{code: :stale_revision}}, result) do
+      {:ok, newer} = Loom.get(i, c, id)
+
+      assert {:ok, _} =
+               Loom.cancel(i, c, Loom.Workflow.cancellation(newer, "cancel-command", "stop"))
+    else
+      assert {:ok, _} = result
+    end
+
+    assert {:ok, _} = Loom.Testing.await_status(i, c, id, :cancelled)
+    refute Process.alive?(worker)
+  end
+
+  test "subscriptions bound delivery, recheck authorization and reconnect from an acknowledged cursor",
+       %{instance: i, context: c, policy: policy} do
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(i, c, Loom.Workflow.submission(Loom.Testing.fixture(), "events", "host", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+    {:ok, subscription} = Loom.subscribe(i, c, id, limit: 1, interval: 10)
+    assert_receive {:loom_events, ^subscription, [first], 1}
+    assert first.workflow_id == id
+    refute_receive {:loom_events, ^subscription, _, _}, 40
+    assert {:error, :invalid_ack} = Loom.Subscription.ack(subscription, 2)
+
+    assert Task.async(fn -> Loom.Subscription.ack(subscription, 1) end) |> Task.await() ==
+             {:error, :invalid_ack}
+
+    :ets.insert(policy, {:read, :deny})
+    assert :ok = Loom.Subscription.ack(subscription, 1)
+    assert_receive {:loom_subscription_error, ^subscription, %{code: :forbidden}}
+    :ets.delete(policy, :read)
+    {:ok, resumed} = Loom.subscribe(i, c, id, after_sequence: 1, limit: 2, interval: 10)
+    assert_receive {:loom_events, ^resumed, events, 3}
+    assert Enum.map(events, & &1.sequence) == [2, 3]
+    GenServer.stop(resumed)
+
+    assert {:error, %{code: :invalid_subscription_options}} =
+             Loom.subscribe(i, c, id, interval: 0)
+  end
+
+  test "subscriber death stops polling and a foreign scope is rejected", %{
+    instance: i,
+    context: c
+  } do
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(i, c, Loom.Workflow.submission(Loom.Testing.fixture(), "scope", "host", %{}))
+
+    wrong = put_in(c.scope.tenant, "other")
+    assert {:error, %{code: :not_found}} = Loom.get(i, wrong, id)
+    assert {:error, %{code: :not_found}} = Loom.events(i, wrong, id)
+    assert {:error, %{code: :not_found}} = Loom.subscribe(i, wrong, id)
+    parent = self()
+
+    client =
+      spawn(fn ->
+        {:ok, sub} = Loom.subscribe(i, c, id)
+        send(parent, {:subscription, sub})
+        receive do: (:quit -> :ok)
+      end)
+
+    assert_receive {:subscription, sub}
+    monitor = Process.monitor(sub)
+    send(client, :quit)
+    assert_receive {:DOWN, ^monitor, :process, ^sub, :normal}
+  end
+
+  test "subscription reports instance shutdown without terminating its caller", %{
+    instance: i,
+    context: c
+  } do
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(i, c, Loom.Workflow.submission(Loom.Testing.fixture(), "shutdown", "host", %{}))
+
+    {:ok, subscription} = Loom.subscribe(i, c, id, limit: 1)
+    assert_receive {:loom_events, ^subscription, _, cursor}
+    monitor = Process.monitor(subscription)
+    stop_supervised!({Loom.Instance, "sdk-test"})
+    assert :ok = Loom.Subscription.ack(subscription, cursor)
+    assert_receive {:loom_subscription_error, ^subscription, %{code: :unavailable}}
+    assert_receive {:DOWN, ^monitor, :process, ^subscription, :normal}
+  end
+
+  test "loading the SDK includes Mnesia without starting a schema" do
+    refute :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
+    assert :code.which(:mnesia) != :non_existing
+    assert Application.spec(:loom_store, :included_applications) == [:mnesia]
+  end
+
+  test "dead instances yield a structured lifecycle error", %{context: c} do
+    assert {:error, %{code: :unavailable}} = Loom.get(__MODULE__.Missing, c, "missing")
+  end
+
+  test "OTP via names and normal supervisor restarts retain a stable reference", %{
+    context: c,
+    policy: policy
+  } do
+    start_supervised!({Registry, keys: :unique, name: __MODULE__.Registry})
+    name = {:via, Registry, {__MODULE__.Registry, "registered"}}
+
+    first =
+      start_supervised!(
+        {Loom,
+         [
+           id: "via-instance",
+           name: name,
+           storage: :ets,
+           authorization: %{module: Policy, options: %{policy: policy}}
+         ]}
+      )
+
+    assert GenServer.whereis(name) == first
+    assert {:ok, %{workflows: []}} = Loom.list(name, c)
+    Process.exit(first, :kill)
+
+    replacement =
+      Enum.reduce_while(1..100, nil, fn _, _ ->
+        case GenServer.whereis(name) do
+          pid when is_pid(pid) and pid != first ->
+            {:halt, pid}
+
+          _ ->
+            Process.sleep(5)
+            {:cont, nil}
+        end
+      end)
+
+    assert is_pid(replacement)
+    assert {:ok, %{workflows: []}} = Loom.list(name, c)
+  end
+end

@@ -3,8 +3,9 @@
 This guide describes the current standalone implementation. The accepted target
 is the [Loom product architecture](design/loom-product.md), recorded in
 [ADR 0004](decisions/0004-embedded-engine-and-public-interfaces.md). The embedded
-engine now runs structured read-only workflows through native facades; the Elixir
-SDK, dashboard and durable effect qualification remain pending.
+engine now runs structured read-only workflows through native facades and an
+[Elixir SDK](../../packages/loom_elixir/README.md). Dashboard and durable effect
+qualification remain pending.
 
 Loom is a rebar3 umbrella composed of seven small OTP applications. The application boundaries separate
 domain control, persistence, process execution, external agents, command transport, and terminal
@@ -65,6 +66,22 @@ for fields, errors, projection limits and the temporary halt-on-restart semantic
 
 Some runtime calls cross these compile-time boundaries through behaviours or configured modules. This is
 intentional: core orchestration depends on contracts, while concrete adapters are selected in options.
+
+## Embedded build boundary
+
+`packages/loom_elixir` is a Mix project depending on the independent Mix entry point
+in `apps/loom_core`, which depends on `apps/loom_store`. The same Erlang sources
+still build in the standalone Rebar umbrella. Engine consumers do not load the root
+Rebar config or compile `loom_runtime`'s C helper. Generic worker and log notification
+modules belong to core. Coding helper modules remain in core during extraction,
+but the embedded profile never starts coding services or resolves their adapters.
+
+Store metadata includes Mnesia for packaging without automatically starting it;
+the host configures its directory/node and uses load mode in releases. `Loom.Instance`
+wraps native supervision directly, including optional OTP registration. `Loom`
+client functions call the native APIs. `Loom.Subscription` performs bounded,
+authorized cursor reads and acknowledges pages; it owns no workflow scheduling.
+The [embedded host](../../examples/embedded_host) is the runnable consumer fixture.
 
 ## Supervision
 

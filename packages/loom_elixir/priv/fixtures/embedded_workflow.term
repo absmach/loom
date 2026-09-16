@@ -1,0 +1,14 @@
+%% Contract fixture: deterministic operations, no model, shell or repository.
+#{schema_version => 1,
+  name => <<"draft-review">>, definition_version => <<"1">>, policy_version => <<"1">>,
+  limits => #{max_steps => 8, max_attempts => 2, max_duration_ms => 60000,
+              max_output_bytes => 4096, max_cost_microunits => 0},
+  steps => [
+      #{id => <<"draft">>, kind => operation, dependencies => [],
+        operation => <<"fixture.draft">>, operation_version => <<"1">>,
+        input => #{<<"mode">> => <<"deterministic">>}},
+      #{id => <<"review">>, kind => operation, dependencies => [<<"draft">>],
+        operation => <<"fixture.review">>, operation_version => <<"1">>, input => #{}},
+      #{id => <<"accept">>, kind => gate, dependencies => [<<"review">>],
+        policy => <<"host-acceptance-v1">>}
+  ]}.

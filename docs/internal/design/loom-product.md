@@ -2,7 +2,7 @@
 
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
 implementation includes [native contracts, isolated instances and read-only workflow facades](embedded-contracts-v1.md).
-The SDK/dashboard and product integrations remain pending. The agentic AI infrastructure direction is agreed;
+The Elixir SDK and consumer build are implemented; dashboard and product integrations remain pending. The agentic AI infrastructure direction is agreed;
 market differentiation and future extensions require validation.
 **Date:** 2026-09-16
 
@@ -250,8 +250,10 @@ maps; internal Erlang records stay private. Builders offer convenient constructi
 but the engine must still validate all commands and graphs. Scheduling, persistence
 and authoritative workflow validation do not move into the SDK.
 
-Exact function signatures and schemas are implementation deliverables. No example
-package name or directory in this plan asserts a currently available release.
+The initial SDK is implemented in `packages/loom_elixir`; see its
+[guide](../../../packages/loom_elixir/README.md) for exact signatures and tested
+consumer installation. Builders currently cover fixed operation/gate DAGs; branches
+and questions await engine support. No Hex release has been published.
 
 ## Storage and correctness baseline
 

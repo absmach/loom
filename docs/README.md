@@ -6,8 +6,9 @@ workflow for your repository.
 
 For the agreed future direction, see [Loom product architecture](internal/design/loom-product.md):
 embedded engine, Elixir SDK, optional dashboard and shared product integrations.
-Those interfaces are pending implementation; the guides below cover today's
-standalone coding application.
+The [Elixir SDK guide](../packages/loom_elixir/README.md) covers the implemented
+native workflow APIs and embedded consumer. The guides below cover the standalone
+coding application; the dashboard and durable effects remain pending.
 
 | Guide | What it covers |
 | --- | --- |
@@ -27,8 +28,8 @@ local environment.
 [Automatic repair and follow-up replanning](configuration.md#automatic-repair-and-replanning)
 and [independent objective acceptance](configuration.md#objective-acceptance) are
 available as opt-in workflows. Acceptance can add missing work or escalate before
-declaring success. Generic embedded execution and external-effect reconciliation
-remain planned work.
+declaring success. Read-only embedded workflows are available through the SDK; external-effect
+reconciliation remains planned work.
 
 Contributor guides, architecture, plans, decisions, and historical test results are
 kept in [Internal documentation](internal/README.md).

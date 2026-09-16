@@ -1,7 +1,8 @@
 # Embedded native contracts, version 1
 
 **Status:** Native validation, instance isolation and read-only structured workflow facades implemented.
-Durable effects and SDK packaging remain pending.
+The [Elixir SDK](../../../packages/loom_elixir/README.md) and independent consumers
+are implemented; durable effects remain pending.
 **Date:** 2026-09-16
 **Plan:** [Embedded implementation backlog](embedded-implementation-plan.md)
 
@@ -193,12 +194,14 @@ supervised worker; it does not simulate a durable remote callback protocol.
 | `loom_store`, Mnesia backend | Engine-private persistence and atomic transition implementation |
 | Git/merge services, Markdown planning, coding review/acceptance rules, shell/CLI adapters | Optional coding profile |
 | TUI and standalone CLI startup | Standalone composition root |
-| `packages/loom_elixir` | Planned SDK → engine only |
+| `packages/loom_elixir` | Implemented SDK → engine only |
 | `packages/loom_dashboard` | Planned UI → SDK + Phoenix/LiveView |
 | `examples/dashboard_host` | Planned host → SDK + dashboard |
 
 No engine dependency may point to the dashboard, a product, or the optional coding
-runtime. Physical extraction and consumer builds are slice 04 work.
+runtime. Store/core have separate Mix build entry points; the SDK consumer build
+excludes coding applications and the root native compile hook. Remaining coding
+helper source extraction follows the incremental profile migration.
 
 The initial explicit store handle is `loom_store:open(InstanceId)`, with Mnesia
 configured by the host. Scoped records use fixed tables, keys containing instance
@@ -274,7 +277,8 @@ separate from the native v1 public maps above.
 `dependencies/1`, `service/2` and record-based `start_project/3` are internal
 extraction helpers, exercised by `loom_instance_tests`. They are not the planned
 public Control API or Elixir SDK. Use the native facades below for structured
-workflows. Independent package consumption and the Elixir SDK follow in slice 04.
+workflows, or their Elixir SDK wrappers. See the [SDK guide](../../../packages/loom_elixir/README.md)
+for named supervision, installation, subscriptions and consumer qualification.
 
 
 ## Implemented native APIs
@@ -373,7 +377,8 @@ Approval and rejection update the existing task state machine.
 
 Workflow events have consecutive per-workflow revisions as sequences; internal
 coding/task record events are excluded from the native page. Poll with the last
-cursor for catch-up. There is no public subscription/stream transport yet. Relevant
+cursor for catch-up. The SDK supplies acknowledged cursor polling through this API; no native push or
+remote stream transport is implemented. Relevant
 errors include `forbidden`, `not_found`, `stale_revision`, `stale_gate`,
 `gate_not_waiting`, `workflow_not_active`, `idempotency_conflict`,
 `unsupported_profile`, `unavailable` and `output_limit_exceeded`.
@@ -400,5 +405,6 @@ durable remote acceptance, effect cancellation/reconciliation, retry loop, graph
 expansion, public question API, aggregate cost reservation or completed-run retention
 policy yet. Operation declarations are trusted host code, not a sandbox enforcing
 read-only behavior. Customer execution qualification remains blocked on slices 06–10.
-The root umbrella still builds the coding runtime; a clean engine-only consumer is
-slice 04 work.
+The root Rebar umbrella still builds the coding runtime. The independent Mix
+consumer follows `loom_elixir → loom_core → loom_store` and packages Mnesia in load
+mode. Its local path and pinned Git builds and release are now qualified.

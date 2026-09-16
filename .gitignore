@@ -21,3 +21,7 @@ logs
 *.iml
 rebar3.crashdump
 *~
+
+# Mix consumer builds (lockfiles remain versioned).
+deps/
+examples/embedded_host/data/

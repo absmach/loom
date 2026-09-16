@@ -1,0 +1,211 @@
+# Loom Elixir SDK
+
+Embed Loom in an Elixir or Phoenix application's supervision tree. The SDK calls
+the Erlang engine in the same VM. Your product owns its operations, authorization,
+business data and UI; Loom owns workflow scheduling and state.
+
+**Status:** pre-release, fixed DAGs with registered local read-only operations.
+SDK packaging is usable now. Durable effects, atomic workflow commits, retries,
+questions and customer execution qualification remain later work. The optional
+LiveView dashboard is the next slice.
+
+## Install
+
+Requires Elixir 1.17+ and Erlang/OTP 27+ (`json` is part of OTP). This slice was
+validated with Elixir 1.20.2 / OTP 29; a minimum-version CI matrix is still pending.
+No Hex dependency, model CLI, C compiler or coding runtime is needed for the SDK.
+
+From a local Loom checkout, add this dependency to your product's `mix.exs`:
+
+```elixir
+{:loom_elixir, path: "../loom/packages/loom_elixir"}
+```
+
+For a committed SDK revision, use a pinned Git dependency:
+
+```elixir
+{:loom_elixir,
+ git: "https://github.com/absmach/loom.git",
+ ref: "COMMIT_WITH_SDK",
+ subdir: "packages/loom_elixir"}
+```
+
+Replace the ref with the exact commit containing this package. Commit your host's
+`mix.lock`. The dependency chain is `loom_elixir → loom_core → loom_store`, with
+Mnesia supplied by OTP. All three source projects come from the same checkout.
+The engine applications have their own Mix entry points; the root Rebar build
+and its coding runtime compile hook are not used. Copying only this SDK directory
+is insufficient; its two native dependencies live in `apps/` in the checkout.
+
+Mix's [`:subdir` option](https://mix.hexdocs.pm/Mix.Tasks.Deps.html)
+selects the SDK project while retaining the full checkout for those dependencies.
+Use that option for Git consumption. Separate Hex packages have not been published.
+
+## Supervise an instance
+
+Add an instance to your application's children:
+
+```elixir
+entry = %{module: MyProduct.Draft, options: %{}, effect: :read_only}
+
+children = [
+  {Loom,
+   id: "my-product",
+   name: MyProduct.Loom,
+   authorization: %{module: MyProduct.LoomPolicy, options: %{}},
+   operations: %{{"draft", "1"} => entry}}
+]
+
+Supervisor.start_link(children, strategy: :one_for_one)
+```
+
+`id` is a persistent binary storage namespace. `name` is an optional OTP name;
+local atoms, `{:global, term}` and `{:via, Registry, {registry, key}}` are supported.
+Client methods accept the name or returned PID. Distinct instances need distinct
+IDs, and each namespace has one active owner. A stable name follows supervisor
+restarts; a PID refers to that particular instance lifetime.
+
+Mnesia is the default. The host owns its node identity and storage directory:
+
+```elixir
+# config/runtime.exs
+config :mnesia, dir: ~c"/var/lib/my-product/loom"
+
+# mix.exs project/0
+releases: [my_product: [applications: [mnesia: :load]]]
+```
+
+`loom_store` includes Mnesia for dependency/release packaging without starting it
+at library load. An instance prepares the schema before starting Mnesia, or uses
+the host's existing disk schema. Keep node identity and directory stable. Loading
+the SDK starts no workflow instance and resets no store. Stopping an instance
+leaves Mnesia's stored runs available. `storage: :ets` explicitly selects ephemeral
+test/development storage that disappears when its owning instance stops.
+
+## Implement operations and policy
+
+```elixir
+defmodule MyProduct.Draft do
+  @behaviour Loom.Operation
+
+  @impl true
+  def execute(envelope, _options) do
+    title = envelope.input["workflow"]["title"]
+    Loom.Operation.result(envelope, :completed, %{"draft" => title})
+  end
+end
+```
+
+`envelope.input` contains `"workflow"` submission input, `"step"` input, and
+`"dependencies"` keyed by logical step IDs. Results are correlated to the exact
+operation; native code checks identity, bounds, deadline and current authority.
+Use binary keys for JSON objects and `:null` for JSON null. Module names/options
+come from trusted instance configuration, never submitted workflow data.
+
+Implement `Loom.Authorization.authorize/4` in your host policy module. It receives
+an action, trusted context, resource and configured policy options, and returns
+`:allow` or `:deny`. Resolve current permissions and verify approval receipts in
+your product. The callback must return promptly and must not synchronously call
+back into the same workflow owner. Missing policy, errors and all other return
+values deny access. Read, execute and complete authority are rechecked each time.
+See the [native policy contract](../../docs/internal/design/embedded-contracts-v1.md#implemented-native-apis)
+for exact action/resource shapes.
+
+## Submit and inspect
+
+```elixir
+context = %{
+  schema_version: 1,
+  scope: %{application: "my-product", tenant: "tenant-123", resource: "document-456"},
+  actor: %{id: "user-789", authority_ref: "host-authority-reference"}
+}
+
+workflow =
+  Loom.Workflow.new("draft",
+    definition_version: "1",
+    policy_version: "1",
+    limits: %{max_steps: 2, max_attempts: 1, max_duration_ms: 60_000,
+              max_output_bytes: 4096, max_cost_microunits: 0})
+  |> Loom.Workflow.operation("draft", "draft", "1")
+  |> Loom.Workflow.gate("accept", "host-acceptance-v1", dependencies: ["draft"])
+
+command = Loom.Workflow.submission(workflow, "submit-123", "host-run-123", %{"title" => "Hello"})
+{:ok, %{workflow_id: id}} = Loom.submit(MyProduct.Loom, context, command)
+{:ok, snapshot} = Loom.get(MyProduct.Loom, context, id)
+```
+
+Construct context from authenticated host state. The policy must validate the
+shown authority reference; it is not a built-in grant. Reusing a submission command
+ID with identical content returns the same workflow; different content conflicts.
+
+| Control API | Events and Query API |
+| --- | --- |
+| `Loom.submit(instance, context, command)` | `Loom.get(instance, context, workflow_id)` |
+| `Loom.decide_gate(instance, context, command)` | `Loom.list(instance, context, after_id: "", limit: 50)` |
+| `Loom.cancel(instance, context, command)` | `Loom.events(instance, context, workflow_id, after_sequence: 0, limit: 100)` |
+
+When a snapshot contains a waiting gate, build a decision from that exact snapshot:
+
+```elixir
+{:ok, decision} = Loom.Workflow.decision(snapshot, "accept", "decision-123", :approve, host_receipt_ref)
+{:ok, receipt} = Loom.decide_gate(MyProduct.Loom, context, decision)
+```
+
+The builder binds revision, gate, candidate, evidence and policy version. Your host
+must obtain the receipt for that exact approval. A stale decision returns an error;
+refresh the snapshot and re-evaluate authorization before deciding again.
+`Loom.Workflow.cancellation(snapshot, command_id, reason)` similarly retains the
+expected revision. Native command errors remain structured versioned maps.
+
+## Subscribe with bounded delivery
+
+```elixir
+{:ok, subscription} = Loom.subscribe(MyProduct.Loom, context, id, after_sequence: saved_cursor)
+
+receive do
+  {:loom_events, ^subscription, events, cursor} ->
+    process_events(events)
+    :ok = Loom.Subscription.ack(subscription, cursor)
+end
+```
+
+A subscription is linked to its caller and monitors its subscriber. It reads
+through the authorized Events and Query API, and holds at most one unacknowledged
+page. Only the subscriber can acknowledge the exact delivered cursor. Processing
+and acknowledging batches allows the next authorized read. The default poll
+interval is 250 ms; no polling occurs while acknowledgment is pending.
+
+On failure it sends `{:loom_subscription_error, pid, error}` and stops normally.
+Reconnect with fresh context and your last processed cursor. Deduplicate by
+workflow ID and event sequence when replaying a page. Cursor persistence belongs
+to the consumer; these subscriptions are not a durable message broker. Existing
+event/state writes still await atomic commit qualification. Already delivered
+content cannot be retracted after permission revocation.
+
+For host supervision, `Loom.Subscription.child_spec/1` requires an explicit
+`:subscriber` PID and uses temporary restart semantics. This lets a view own its
+subscription while the host chooses when and under which authority to reconnect.
+
+## Run the consumer fixture
+
+The [embedded host](../../examples/embedded_host) starts two instances, executes
+draft → review → approval, cancels the other run, and consumes scoped events.
+Its policy is explicitly a fixture policy. Product integration must supply real
+authorization and receipt handling.
+
+```sh
+cd examples/embedded_host
+mix test
+LOOM_MNESIA_DIR=/tmp/loom-example mix run -e ':ok = EmbeddedHost.run()'
+MIX_ENV=prod mix release
+```
+
+`Loom.Testing.fixture/0` loads the same definition used by Erlang tests.
+`Loom.Testing.await_status/5` provides bounded test polling. These helpers install
+no policy. For the SDK's own tests, run `mix test` in `packages/loom_elixir`.
+
+From the repository root, `python3 scripts/check_embedded_package.py` creates a
+local Git snapshot, tests fresh path and commit-pinned consumers, removes the
+original source checkout, builds the fetched consumer's release, and boots it twice
+against one Mnesia directory. It checks prior runs survive and coding applications
+are absent. This test needs local Mix/Git tooling and uses no network or Hex registry.

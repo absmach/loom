@@ -2,7 +2,7 @@
 %% record-based project helpers remain internal lifecycle scaffolding.
 -module(loom_instance).
 -behaviour(supervisor).
--export([start_link/1, child_spec/1, dependencies/1, service/2, start_project/3, projects/1, options/1]).
+-export([start_link/1, start_link/2, child_spec/1, dependencies/1, service/2, start_project/3, projects/1, options/1]).
 -export([init/1]).
 
 child_spec(Options) ->
@@ -12,6 +12,14 @@ child_spec(Options) ->
 start_link(Options) ->
     case validate(Options) of
         ok -> supervisor:start_link(?MODULE, Options);
+        Error -> Error
+    end.
+
+%% An explicit OTP registration lets host supervision keep a stable reference.
+%% The name is lifecycle configuration, never part of a serializable command.
+start_link(Name, Options) ->
+    case validate(Options) of
+        ok -> supervisor:start_link(Name, ?MODULE, Options);
         Error -> Error
     end.
 

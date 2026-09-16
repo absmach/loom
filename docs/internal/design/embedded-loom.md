@@ -3,7 +3,8 @@
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
 implementation started with [native v1 contracts](embedded-contracts-v1.md) and
 supervised instance isolation and read-only structured workflow facades. Durable
-effects, SDK/dashboard packages and product qualification remain pending.
+effects, dashboard packages and product qualification remain pending. The
+[Elixir SDK](../../../packages/loom_elixir/README.md) now has qualified consumer builds.
 **Date:** 2026-09-16
 **Inputs:** [User-supplied Lydian and Synth integration briefs](integration-briefs/README.md),
 checked against Loom and selected host source files.
@@ -262,10 +263,10 @@ browser safety, manufacturing readiness and deployment safety remains product wo
 
 ## Immediate next implementation slice
 
-The native draft/review/gate fixture now completes or cancels through the public
-facades in isolated instances. Next, complete slice 04: independently buildable
-engine packages and an Elixir SDK, then run the same fixture in a clean Elixir
-consumer and its release. Keep legacy standalone API calls working while their
+The native draft/review/gate fixture now completes or cancels through the Elixir SDK
+in two isolated instances, including a clean consumer release. Next, complete slice
+05: a small Phoenix dashboard host with Runs and Run detail using the same SDK and
+authorization boundary. Keep legacy standalone API calls working while their
 coding configuration migrates to the shared boundary.
 
 After the Lydian and Synth contracts pass, provide a host integration template with

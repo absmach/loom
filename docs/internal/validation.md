@@ -1195,3 +1195,58 @@ Machine-local logs: `/tmp/loom-workflows-full-tests.log`,
 `/tmp/loom-workflows-xref.log`, `/tmp/loom-workflows-startup.log` and
 `/tmp/loom-workflows-help.log`. Reproduction commands are in [Testing](testing.md);
 fields and limits are in [native contracts](design/embedded-contracts-v1.md#implemented-native-apis).
+
+
+## Elixir SDK and independent consumers — September 16, 2026
+
+Validated the worktree based on `6aeb683`. The clean standalone Rebar suite passed
+**330 tests, 0 failures**. The SDK passed **8 ExUnit tests**, and its two fresh
+consumer builds each passed the host integration test. CLI packaging, `loom --help`,
+release assembly and a fresh-BEAM standalone start/stop smoke check passed. Default
+`xref` exited 1 with **175 unused-export warnings** and no undefined calls.
+
+Store and core now have independent Mix projects using their existing Erlang source.
+The SDK dependency closure contains only core/store and OTP/Elixir applications;
+Mnesia is included by store metadata for loading/packaging before an instance starts
+its disk schema. The root Rebar coding/runtime build remains intact. Generic log
+notification modules moved to core, and three OTP 29 deprecation warnings in shared
+core source were corrected. The canonical fixture now ships in SDK `priv`; the
+existing Erlang fixture path is a symlink to those same contents.
+
+SDK evidence covers builders matching the unchanged native fixture, direct native
+Control/Query calls, local and Registry names, supervisor restart, cancellation,
+scoped event delivery and cursor reconnect. Subscriptions recheck current authority,
+send one unacknowledged page, reject acknowledgments from another process or cursor,
+stop on subscriber death, and report denial/unavailability without terminating the
+caller. Startup validation/authorization happens before linking a subscription.
+Loading the SDK alone includes Mnesia without starting a schema or workflow instance.
+
+`python3 scripts/check_embedded_package.py` created a local Git snapshot, then built
+fresh path and exact-commit Git consumers with the C compiler disabled. The Git
+consumer resolved the SDK via `subdir` and its native dependencies from that same
+checkout. After removing the original source directory, it assembled a production
+release from the fetched dependency. The release included Mnesia/core/store/SDK and
+excluded `loom`, `loom_runtime`, `loom_adapters`, `loom_cli` and `loom_tui`.
+
+The release booted twice against one Mnesia directory: first boot completed one
+run in instance A and cancelled its counterpart in B; second boot retained the
+first completed run and added another. Before starting the host on the second boot,
+the fixture started Mnesia and wrote a sentinel into a host-owned disk table; the
+sentinel survived SDK/instance startup and execution. Each run consumed scoped
+native events through the SDK subscription. The temporary snapshot commit was
+`5fd44262b9d24050e913339fe7ab865427cafa3c`; it is a local qualification artifact,
+not a published SDK revision. No remote Git access, Hex registry or paid model was
+used. Toolchain: Elixir 1.20.2 / Erlang/OTP 29 on Linux.
+
+Remaining boundaries: no Hex publication, minimum-version CI matrix, dashboard,
+remote effect protocol or customer release qualification. Existing coding helper
+modules still reside in core during incremental extraction; the consumer neither
+loads their runtime applications nor starts their coding services. Poll subscriptions
+own no workflow scheduler/database and do not add atomic event/state commits.
+Mnesia transition atomicity, crash-consistent receipts, multi-node fencing and
+abrupt VM-loss/effect recovery remain later slices.
+
+Machine-local logs: `/tmp/loom-sdk-tests.log`, `/tmp/loom-package-qualification.log`,
+`/tmp/loom-sdk-full-eunit.log`, `/tmp/loom-sdk-packaging.log`, `/tmp/loom-sdk-xref.log`,
+`/tmp/loom-sdk-startup.log` and `/tmp/loom-sdk-help.log`. See [Testing](testing.md#elixir-sdk-and-consumer-checks)
+for reproduction and the [SDK guide](../../packages/loom_elixir/README.md) for use.

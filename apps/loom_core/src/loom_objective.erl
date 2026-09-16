@@ -93,7 +93,7 @@ scalar(Name, Sections) ->
 
 list_section(Name, Sections) ->
     Lines = maps:get(Name, Sections, []),
-    [Item || Line <- Lines, (Item = list_item(Line)) =/= <<>>].
+    [Item || Line <- Lines, Item <- [list_item(Line)], Item =/= <<>>].
 
 list_item(Line) ->
     Trimmed = string:trim(Line),

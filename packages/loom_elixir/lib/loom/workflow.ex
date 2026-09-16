@@ -1,0 +1,76 @@
+defmodule Loom.Workflow do
+  @moduledoc """
+  Builders for the versioned native workflow maps. Builders do not authorize work.
+
+  Pass explicit versions, finite limits and command IDs. `validate/1` uses the
+  engine's graph validator; submission also checks the instance operation registry.
+  """
+
+  def new(name, options) do
+    options |> Map.new() |> Map.merge(%{schema_version: 1, name: name, steps: []})
+  end
+
+  def operation(workflow, id, operation, version, options \\ []) do
+    step = Map.merge(%{dependencies: [], input: %{}}, Map.new(options))
+
+    step =
+      Map.merge(step, %{
+        id: id,
+        kind: :operation,
+        operation: operation,
+        operation_version: version
+      })
+
+    Map.update!(workflow, :steps, &(&1 ++ [step]))
+  end
+
+  def gate(workflow, id, policy, options \\ []) do
+    step = Map.merge(%{dependencies: []}, Map.new(options))
+    step = Map.merge(step, %{id: id, kind: :gate, policy: policy})
+    Map.update!(workflow, :steps, &(&1 ++ [step]))
+  end
+
+  def validate(workflow), do: :loom_protocol.validate(:definition, workflow)
+
+  def submission(workflow, command_id, host_run_id, input) do
+    %{
+      schema_version: 1,
+      definition: workflow,
+      command_id: command_id,
+      host_run_id: host_run_id,
+      input: input
+    }
+  end
+
+  @doc "Builds a decision bound to a waiting gate from a previously authorized snapshot."
+  def decision(snapshot, step_id, command_id, decision, receipt_ref) do
+    case Enum.find(snapshot.steps, &(&1.id == step_id)) do
+      %{status: :waiting_gate, gate: gate} ->
+        command =
+          Map.take(gate, [:gate_id, :candidate_digest, :evidence_digest, :policy_version])
+          |> Map.merge(%{
+            schema_version: 1,
+            workflow_id: snapshot.workflow_id,
+            expected_revision: snapshot.revision,
+            command_id: command_id,
+            decision: decision,
+            receipt_ref: receipt_ref
+          })
+
+        :loom_protocol.validate(:gate_decision, command)
+
+      _ ->
+        {:error, %{schema_version: 1, code: :gate_not_waiting}}
+    end
+  end
+
+  def cancellation(snapshot, command_id, reason) do
+    %{
+      schema_version: 1,
+      workflow_id: snapshot.workflow_id,
+      expected_revision: snapshot.revision,
+      command_id: command_id,
+      reason: reason
+    }
+  end
+end

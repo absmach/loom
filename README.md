@@ -18,7 +18,9 @@ The public boundaries are **Control API**, **Events and Query API**, and
 
 See [Loom product architecture](docs/internal/design/loom-product.md) for the
 diagrams, package layout, dashboard design, product ownership and delivery plan.
-This architecture is accepted; SDK/dashboard implementation is pending. FluxMQ,
+The [Elixir SDK](packages/loom_elixir/README.md) now embeds isolated instances and
+runs registered read-only workflows. Try the [two-instance host](examples/embedded_host).
+The dashboard, durable effects and product integrations remain pending. FluxMQ,
 Propeller and a standalone remote server are deferred.
 
 ## Get started

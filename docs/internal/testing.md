@@ -4,6 +4,39 @@ Run commands from the repository root. Deterministic checks require no live agen
 live fixtures require their explicitly selected CLIs and credentials. Results and
 previous investigations belong in [Validation history](validation.md).
 
+## Elixir SDK and consumer checks
+
+```sh
+cd packages/loom_elixir
+mix test
+mix format --check-formatted
+```
+
+The eight SDK tests cover native facade/builders, named/via supervision, cancellation,
+event scope, one-page delivery/acknowledgment, reconnect, authority revocation,
+subscriber death, instance shutdown and loading Mnesia without starting a schema.
+The supervisor restart test intentionally kills an instance and emits a report.
+
+From the repository root:
+
+```sh
+python3 scripts/check_embedded_package.py
+```
+
+This creates a temporary local Git snapshot of the current engine/SDK sources.
+Fresh consumers use either a path or the exact Git commit with `subdir`. Both
+compile and run `examples/embedded_host` through normal Mix dependency resolution.
+The original checkout is removed before the fetched consumer builds its production
+release. Its release contains core/store/SDK and Mnesia, with no standalone coding
+applications. Two boots prove previous runs remain queryable and that an already
+running Mnesia instance retains a host-owned sentinel table. The fixture disables
+the C compiler, uses no network/Hex packages, and cleans up its temporary files.
+
+This is a source/build qualification, not publication of that temporary commit or
+qualification of abrupt VM loss and external effects. The current validation uses
+Elixir 1.20.2 / OTP 29 on Linux. Hosts configure Mnesia's stable directory/node and
+load mode in their release; see the [SDK guide](../../packages/loom_elixir/README.md).
+
 ## Build and deterministic checks
 
 ```sh
