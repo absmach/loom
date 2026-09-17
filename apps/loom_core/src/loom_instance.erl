@@ -34,6 +34,7 @@ init(Options) ->
             ProjectOptions = maps:merge(maps:get(project_options, Options, #{}), Deps#{
                 profile => Profile, instance_id => maps:get(id, Options),
                 operations => maps:get(operations, Options, #{}),
+                operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
                 activity => maps:get(activity, Options, undefined),
                 authorization => maps:get(authorization, Options, undefined)}),
             Children = [
@@ -101,11 +102,14 @@ validate(_) -> {error, invalid_instance_options}.
 
 valid_capacity(C) when is_map(C) ->
     Max = maps:get(max_workers, C, 4), Budgets = maps:get(project_budgets, C, #{}),
-    lists:all(fun(K) -> lists:member(K, [max_workers, global_budget, project_budgets]) end, maps:keys(C))
+    lists:all(fun(K) -> lists:member(K, [max_workers, max_outstanding, global_budget, project_budgets]) end, maps:keys(C))
         andalso is_integer(Max) andalso Max > 0 andalso Max =< 1024
+        andalso valid_outstanding(maps:get(max_outstanding, C, infinity))
         andalso valid_budget(maps:get(global_budget, C, infinity))
         andalso is_map(Budgets) andalso lists:all(fun valid_budget/1, maps:values(Budgets));
 valid_capacity(_) -> false.
+valid_outstanding(infinity) -> true;
+valid_outstanding(N) -> is_integer(N) andalso N >= 0 andalso N =< 1000000.
 valid_budget(infinity) -> true;
 valid_budget(B) -> is_number(B) andalso B >= 0.
 valid_notification(N) when is_map(N) ->

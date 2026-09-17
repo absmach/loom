@@ -52,6 +52,8 @@ request(Id, S) ->
                                 {queued, Ref} -> S#state{pending = (S#state.pending)#{Id => Entry#{ref => Ref}}};
                                 {denied, _} -> settle(Entry, denied, #{}, operation_denied, S), S
                             end;
+                        {denied, EId} ->
+                            settle(#{execution_id => EId, task_pid => Pid}, denied, #{}, operation_denied, S), S;
                         inactive -> S
                     end;
                 _ -> S
@@ -63,12 +65,15 @@ enqueue(T, S) ->
             {ok, P = #project{status = active}} ->
                 EId = loom_store:next_id(store(S), "execution"),
                 Now = erlang:system_time(millisecond),
+                Admission = loom_operation_capacity:admit(store(S), maps:get(operation_limit, S#state.options, infinity)),
+                Granted = maps:get(reserved, Admission),
                 E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
-                    status = queued, queued_at = Now, heartbeat_at = Now},
+                    status = queued, queued_at = Now, heartbeat_at = Now, result = #{capacity => Admission}},
                 W = loom_workflow:metadata(P),
-                loom_workflow:save(P, maps:get(statuses, W), S#state.options, operation_queued,
+                Event = case Granted of true -> operation_queued; false -> operation_capacity_denied end,
+                loom_workflow:save(P, maps:get(statuses, W), S#state.options, Event,
                     #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, E}]),
-                {ok, EId};
+                case Granted of true -> {ok, EId}; false -> {denied, EId} end;
             _ -> inactive
         end
     end).
@@ -90,7 +95,7 @@ dispatch(Id, Entry, S) ->
                         maps:get(operations, S#state.options)),
                     _ = code:ensure_loaded(Module),
                     ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
-                        started_at = erlang:system_time(millisecond), result = #{intent => Envelope,
+                        started_at = erlang:system_time(millisecond), result = (Intent#execution.result)#{intent => Envelope,
                             adapter => #{module => Module, protocol_version => 1, dispatch => maps:get(dispatch, Registration, execute),
                                 inspection_supported => erlang:function_exported(Module, inspect, 2),
                                 cancellation_supported => erlang:function_exported(Module, cancel, 3)}}}),

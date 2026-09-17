@@ -1,5 +1,63 @@
 # Validation history
 
+## 2026-09-17 — D3 durable outstanding-operation capacity
+
+Added optional instance `capacity.max_outstanding` (default unlimited, zero closes
+new operation admission), separate from local worker leases. The admission transaction
+counts durable execution records and stores a reservation or explicit capacity denial
+before adapter invocation. Queued and unresolved dispatched work count across restart;
+terminal settlement releases capacity without a separate decrement. Unknown and
+retry-safe outcomes remain held. Undispatched interrupted queues can release, while
+legacy uncertain records with missing dispatch evidence remain conservatively held.
+
+SDK attempt projections and the dashboard **Operation capacity** panel expose held,
+released and denied evidence plus the historical finite admission limit. At the ceiling,
+the new attempt/step fails before dispatch; no automatic wait/retry/resume is introduced.
+Current instance startup configuration owns the ceiling. No cross-scope occupancy,
+provider usage or currency cost is inferred from operation counts.
+
+Final validation exposed an intermittent missing-intent recovery failure. A focused
+regression reproduced its cause: synchronous `gen_statem` reply actions could acknowledge
+dispatch before state-entry persistence ran. Task calls now persist their transition
+before replying. Holding the store transaction lock verifies that dispatch cannot be
+acknowledged before the intent commits. The regression failed before the fix and passes
+with it; all integration/release checks below were repeated after the fix.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **70 passed**, SDK **18 passed**, Loom Code **29 passed**, dashboard
+  **12 passed**, host **33 passed** — **162 tests** total.
+- Eight competing admissions with one slot invoke exactly one adapter on both ETS
+  and Mnesia. Tests cover invalid/zero configuration, independent instances, queued
+  cancellation/restart, live remote cancellation, legacy records, Mnesia reopen,
+  revoked recovery evidence, unresolved/retry-safe outcomes and duplicate release.
+- Two separate host VMs passed abrupt-exit qualification with a ceiling of three:
+  local lost response, acknowledged remote work and lost remote acknowledgement
+  remain reserved after restart, block another admission, then release after verified
+  inspection. Fresh work can then reach its gate without replaying recovered work.
+- Chromium **151.0.7922.34** passed held/released capacity evidence, keyboard recovery,
+  mobile/reload and the full dashboard scenario. Mobile screenshot inspected without
+  horizontal overflow. Existing styles were reused; no asset changes were required.
+- Isolated SDK path/pinned-Git consumers and two Mnesia release boots passed; isolated
+  dashboard release served packaged assets with source assets removed. Generic
+  releases contain no coding applications.
+- Mix formatting (including the recovery script), architecture and `git diff --check`
+  passed. Architecture: **37 Erlang engine / 12 Elixir product modules**, public SDK
+  only. Xref exits 1 for **111 unused exports**, with no undefined calls.
+- No provider/LLM calls were made. The disposable port-4107 fixture was stopped;
+  existing preview servers were preserved.
+
+Evidence: `/tmp/loom-d3-capacity-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d3-capacity-{sdk,dashboard}-package.log`,
+`/tmp/loom-d3-capacity-recovery.log`, browser log/JSON and screenshots under
+`/tmp/loom-d3-capacity-*`. The dispatch-barrier log records the pre-fix failure;
+the final EUnit log includes its passing regression.
+
+This completes the [outstanding-operation capacity checkpoint](design/operation-capacity.md).
+Admission currently scans scoped attempts; fleet throughput/indexing/retention are
+not qualified. Durable budget/usage settlement, retry schedules, safe continuation,
+production remote delivery/fencing and standalone import/restore remain open in D3.
+
 ## 2026-09-17 — D3 explicit remote submission adapters
 
 Added opt-in registry `dispatch => submit` and optional operation `submit/2`, while

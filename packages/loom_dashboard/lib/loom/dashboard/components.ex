@@ -409,6 +409,7 @@ defmodule Loom.Dashboard.Components do
       </p>
       <div :if={@evidence} id="attempt-evidence">
         <.live_activity :if={@activity} activity={@activity} params={@params} />
+        <.operation_capacity :if={Map.has_key?(@evidence, :capacity)} capacity={@evidence.capacity} />
         <.remote_submission
           :if={Map.get(Map.get(@evidence, :submission, %{}), :dispatch) == :submit}
           submission={@evidence.submission}
@@ -701,6 +702,37 @@ defmodule Loom.Dashboard.Components do
   defp failure_reason(_),
     do: "No structured failure reason was captured. Inspect the output and workflow events."
 
+  attr(:capacity, :map, required: true)
+
+  def operation_capacity(assigns) do
+    ~H"""
+    <section
+      id="operation-capacity"
+      class="loom-panel loom-reconciliation"
+      aria-label="Operation capacity"
+    >
+      <h3>Operation capacity</h3>
+      <p role="status">{capacity_message(@capacity)}</p>
+      <p :if={@capacity.limit_at_admission != :null}>
+        Outstanding operation limit at admission: <strong>{@capacity.limit_at_admission}</strong>
+      </p>
+      <p :if={@capacity.status == :held} class="loom-muted">
+        This reservation remains while queued or while the outcome is unresolved, even after a local worker stops.
+      </p>
+    </section>
+    """
+  end
+
+  defp capacity_message(%{status: :denied}),
+    do: "The outstanding operation limit was reached. This attempt was not dispatched."
+
+  defp capacity_message(%{status: :held}), do: "One operation reservation is held."
+
+  defp capacity_message(%{reason: :not_dispatched}),
+    do: "No operation reservation is held. This attempt was not dispatched."
+
+  defp capacity_message(_), do: "The operation settled and its reservation was released."
+
   attr(:submission, :map, required: true)
 
   def remote_submission(assigns) do
@@ -979,6 +1011,9 @@ defmodule Loom.Dashboard.Components do
 
   def event_description(%{type: "operation_cancellation_requested"}),
     do: "External cancellation requested for the selected attempt."
+
+  def event_description(%{type: "operation_capacity_denied"}),
+    do: "Operation admission denied: outstanding capacity limit reached"
 
   def event_description(%{type: "operation_reconciliation_requested"}),
     do: "Host outcome check requested"

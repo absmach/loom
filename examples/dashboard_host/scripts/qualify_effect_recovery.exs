@@ -2,6 +2,7 @@
 # Two distinct VMs prove a lost host response can be inspected after abrupt exit.
 [mode, evidence_path] = System.argv()
 Application.put_env(:dashboard_host, :seed, false)
+Application.put_env(:dashboard_host, :capacity, %{max_outstanding: 3})
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
 context = DashboardHost.Demo.context()
 
@@ -27,6 +28,7 @@ case mode do
 
         {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
         [attempt] = hd(snapshot.steps).attempts
+        :held = attempt.capacity.status
         if profile != "uncertain", do: Process.sleep(400)
         %{workflow_id: id, attempt_id: attempt.attempt_id, profile: profile}
       end
@@ -38,10 +40,17 @@ case mode do
   "verify" ->
     runs = evidence_path |> File.read!() |> Jason.decode!()
 
+    {:ok, %{workflow_id: denied}} =
+      DashboardHost.Demo.submit("Capacity after abrupt exit", "success")
+
+    {:ok, blocked} = Loom.Testing.await_status(DashboardHost.Loom, context, denied, :failed)
+    :denied = hd(hd(blocked.steps).attempts).capacity.status
+
     for %{"workflow_id" => id, "attempt_id" => attempt_id, "profile" => profile} <- runs do
       {:ok, snapshot} = Loom.get(DashboardHost.Loom, context, id)
       :suspended = snapshot.status
       :uncertain = hd(snapshot.steps).status
+      :held = hd(hd(snapshot.steps).attempts).capacity.status
       submission = hd(hd(snapshot.steps).attempts).submission
 
       case profile do
@@ -74,6 +83,7 @@ case mode do
 
       expected = if profile == "uncertain", do: "Recovered draft", else: "Remote draft"
       ^expected = evidence.output["draft"]
+      :released = evidence.capacity.status
       if profile == "remote_lost", do: :recovered = evidence.submission.status
       {:ok, ^receipt} = Loom.reconcile(DashboardHost.Loom, context, command)
       {:ok, after_check} = Loom.get(DashboardHost.Loom, context, id)
@@ -81,4 +91,12 @@ case mode do
       1 = hd(after_check.steps).attempt_count
       IO.puts("Recovered #{profile} after abrupt VM exit; no workflow replay")
     end
+
+    {:ok, %{workflow_id: admitted}} =
+      DashboardHost.Demo.submit("Capacity after recovery", "success")
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, context, admitted, :waiting_for_approval)
+
+    IO.puts("Outstanding capacity survives abrupt exit and is released by verified recovery")
 end

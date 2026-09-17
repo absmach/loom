@@ -554,6 +554,24 @@ a mismatched returned reference is rejected. Attempt projections expose only
 [remote submission contract](remote-submission.md) for exact semantics and fixture
 qualification limits. Local worker slots do not measure remote capacity or usage.
 
+### Outstanding operation reservations
+
+Optional instance `capacity.max_outstanding` (integer 0..1,000,000, default
+`infinity`) limits admitted queued and unresolved dispatched attempts separately
+from local `max_workers`. The admission transaction counts persisted attempts and
+records either its reservation or `operation_capacity_denied`. Denial fails the
+step without invoking its adapter or retrying automatically. Terminal settlement
+releases capacity; uncertain and retry-safe evidence retain it. An undispatched
+queue can release on cancellation/restart. Older attempts count when enabling a
+limit. There is no restart-time capacity reset or separate release decrement.
+
+Attempt projections expose `capacity.status` (`held`, `released`, `denied`),
+`reason` and `limit_at_admission` (integer or null). They expose no cross-scope
+occupancy. The current startup ceiling controls new admissions; the projected
+limit describes historical admission. See the [capacity contract](operation-capacity.md)
+for atomicity, queued recovery and the current scan-based implementation. This
+is operation count accounting, not durable money/token budget settlement.
+
 ### Optional host Mnesia boundary
 
 `loom_effects_mnesia` / `Loom.Effects` offers `open/2`, `accept/2`, `complete/3`,

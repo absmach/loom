@@ -144,7 +144,9 @@ The opt-in [host Mnesia effect helper](host-effect-boundary.md) now atomically c
 host mutations/receipts and retains cancellation fences across abrupt VM restarts.
 Opt-in [remote submission adapters](remote-submission.md) now persist verified work
 references, enforce separate authority and bounded invocation, and recover lost
-acknowledgements without resubmission. D3 is not complete: standalone import/restore
+acknowledgements without resubmission. Opt-in [outstanding-operation capacity](operation-capacity.md)
+now reserves across queued/uncertain attempts and restart, with atomic denial and
+terminal release visible in the dashboard. D3 is not complete: standalone import/restore
 qualification, production external fence/inbox/outbox delivery, persisted retry/budget
 semantics and safe resume
 controls remain.

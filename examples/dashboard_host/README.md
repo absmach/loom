@@ -79,3 +79,10 @@ The release loads Mnesia without starting its schema before Loom configures it.
 It serves dashboard assets from the dependency's `priv` directory and its own
 prebuilt Phoenix/LiveView client. Browser and isolated Git consumer/release checks
 are documented in the repository [testing guide](../../docs/internal/testing.md).
+
+The **Operation capacity** panel shows reservations held by unresolved work and
+released after **Check outcome** records a terminal result. Hosts can set
+`capacity: %{max_outstanding: n}` on their Loom instance; this fixture reads its
+optional `:dashboard_host, :capacity` application setting. The abrupt recovery
+script uses a ceiling of three and verifies it remains full across VM exit, then
+admits fresh work after recovery. Normal browser seeds retain the unlimited default.

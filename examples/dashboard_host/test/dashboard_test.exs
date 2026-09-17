@@ -29,6 +29,7 @@ defmodule DashboardHostTest do
     assert attempt.submission.handle_available
     {:ok, view, html} = live(build_conn(), path(id) <> "?step=draft")
     assert has_element?(view, "#remote-submission", "host acknowledged")
+    assert has_element?(view, "#operation-capacity", "One operation reservation is held")
     refute html =~ "remote_ref"
     refute html =~ "receipt_ref"
     Process.sleep(350)
@@ -46,6 +47,7 @@ defmodule DashboardHostTest do
     assert hd(current.steps).status == :completed
     {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
     assert has_element?(reconnected, "#remote-submission", "host acknowledged")
+    assert has_element?(reconnected, "#operation-capacity", "reservation was released")
   end
 
   test "a lost remote acknowledgement is recovered without another submission" do

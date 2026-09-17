@@ -3,6 +3,19 @@ defmodule Loom.Dashboard.EvidenceTest do
   import Phoenix.LiveViewTest
   alias Loom.Dashboard.Components
 
+  test "capacity denial explains that work was not dispatched without offering a retry" do
+    html =
+      render_component(&Components.operation_capacity/1,
+        capacity: %{status: :denied, reason: :outstanding_limit_reached, limit_at_admission: 2}
+      )
+
+    assert html =~ "outstanding operation limit was reached"
+    assert html =~ "was not dispatched"
+    assert html =~ "<strong>2</strong>"
+    refute html =~ "<button"
+    refute html =~ "reservation was released"
+  end
+
   test "log search is literal, case insensitive and preserves excerpt line numbers" do
     evidence = %{
       log_excerpt:

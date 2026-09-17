@@ -298,3 +298,9 @@ Only dashboard development needs Node/Tailwind. Commit the resulting
 `priv/static/v1` assets and the example host's compiled client together. The
 repository [testing guide](../../docs/internal/testing.md) includes browser and
 clean Git consumer/release checks.
+
+The attempt **Operation capacity** panel displays durable held/released/denied
+reservations and the finite limit recorded at admission. It explains capacity denial
+before dispatch and preserves a held reservation while remote outcomes are unresolved.
+The current host-wide count and other scopes' workflows are not exposed. See the
+[capacity contract](../../docs/internal/design/operation-capacity.md).

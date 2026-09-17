@@ -416,3 +416,18 @@ review, merge or coding-context modules. Existing native workflows keep the same
 public API; pre-extraction generic Mnesia records are projected into the smaller
 record schema on read. Back up persisted hosts before upgrading; see
 [ADR 0005](../../docs/internal/decisions/0005-loom-code-application.md).
+
+### Outstanding operation capacity
+
+Set `capacity: %{max_workers: 4, max_outstanding: 20}` on the instance to bound
+outstanding attempts independently of local worker slots. `max_outstanding` defaults
+to `:infinity`; zero closes new operation admission. Queued and unresolved dispatched
+attempts hold capacity across Mnesia restart. At the limit, the new attempt is denied
+before dispatch and its step fails; no automatic retry is performed. Confirmed terminal
+settlement releases capacity. Retry-safe but unresolved attempts retain their slot.
+
+Attempt summaries and `Loom.attempt/5` expose `capacity.status` (`:held`, `:released`,
+`:denied`), `reason` and `limit_at_admission` (integer or `:null`). Changing the host's
+startup ceiling affects new admissions. This is operation accounting; unknown usage
+and provider costs remain unknown. See the [capacity contract](../../docs/internal/design/operation-capacity.md)
+for restart, legacy records, scope and current scan-based admission limits.

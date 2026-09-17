@@ -61,7 +61,12 @@ handle_event(Type, cancel, Status, D) ->
     case loom_workflow:terminal(Status) of true -> reply(Type, D); false -> transition(Type, cancelled, D) end;
 handle_event({call, From}, _, _, D) -> {keep_state, D, [{reply, From, {error, stale_task_state}}]};
 handle_event(_, _, _, D) -> {keep_state, D}.
-transition({call, From}, Status, D) -> {next_state, Status, D, [{reply, From, ok}]};
+transition({call, From}, Status, D = #{task := T, options := O}) ->
+    %% gen_statem emits reply actions before invoking the state-enter callback.
+    %% Commit here so the scheduler cannot dispatch or settle against stale intent.
+    Next = T#task{status = Status},
+    loom_store:transaction(loom_services:store(O), fun() -> persist(Next, D) end),
+    {next_state, Status, D#{task => Next, committed => true}, [{reply, From, ok}]};
 transition(cast, Status, D) -> {next_state, Status, D}.
 reply({call, From}, D) -> {keep_state, D, [{reply, From, ok}]};
 reply(_, D) -> {keep_state, D}.

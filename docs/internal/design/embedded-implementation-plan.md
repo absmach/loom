@@ -1,6 +1,6 @@
 # Embedded Loom implementation backlog
 
-**Status:** Slices 01–05 foundations implemented; 06–08 in progress; 09–13 pending
+**Status:** Slices 01–05 foundations implemented; 06–09 in progress; 10–13 pending
 
 **Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
 replaces the temporary coding compatibility runner with an Elixir application on
@@ -341,6 +341,12 @@ terminated BEAM process nor a sent cancel message counts as remote cleanup evide
 
 ## 09 — Preserve limits and execution semantics across recovery
 
+**Progress (2026-09-17):** opt-in [outstanding-operation capacity](operation-capacity.md)
+uses durable attempts as reservations, counts queued/uncertain work across restart,
+and releases only settled or undispatched work. Admission and denial are atomic;
+SDK/dashboard expose held/released/denied evidence. Budgets/usage settlement, durable
+retry schedules, safe continuation and retention remain open.
+
 **Work**
 
 - Reserve capacity/budget by operation, settle once, release when appropriate and
@@ -432,12 +438,10 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Start **03**: introduce structured submission and scoped reads through the public
-facades, make coding services optional, and execute the shared graph fixture with
-host gates. The existing instance/task/coordinator paths now carry explicit
-dependencies. Preserve standalone coding behavior through the extraction.
-
-The first demonstration to the user is **03–05 together**: an Elixir host starts
-a workflow, the dashboard shows draft → review → waiting for approval, and another
-instance runs independently. This provides a visible checkpoint before completing
-the durable product integrations. No new product decision is needed to start.
+Continue **D3 / 09** with durable operation budget reservations and usage settlement.
+Outstanding operation counts now survive restart, but they do not reserve currency,
+tokens or host-defined usage units. Unknown usage must remain reserved/unknown;
+replay must never charge or release twice. Qualify cumulative limits before exposing
+retry/resume controls. Production remote delivery/fencing and standalone import/restore
+qualification remain open alongside this work. See the dashboard roadmap for the
+full D3 completion gate.

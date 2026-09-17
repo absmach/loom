@@ -13,6 +13,7 @@ defmodule DashboardHost.Application do
        id: "dashboard-demo",
        name: DashboardHost.Loom,
        storage: Application.fetch_env!(:dashboard_host, :storage),
+       capacity: Application.get_env(:dashboard_host, :capacity, %{}),
        authorization: %{module: DashboardHost.Policy, options: %{}},
        activity: %{module: DashboardHost.Redactor, options: %{}},
        operations: %{

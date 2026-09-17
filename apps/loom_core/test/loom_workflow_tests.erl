@@ -3,6 +3,169 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2]).
 
+dispatch_acknowledgement_barrier_test() ->
+    {ok, Store} = loom_store:open(<<"dispatch-barrier">>, ets),
+    T = #task{id = <<"task">>, project_id = <<"project">>, status = ready},
+    ok = loom_store:put(Store, tasks, T),
+    E = #execution{id = <<"attempt">>, project_id = <<"project">>, task_id = T#task.id, status = running,
+        result = #{intent => #{operation_id => <<"committed-before-dispatch">>}}},
+    {ok, Task} = loom_task:resume_link(T, undefined, #{store => Store}),
+    _ = loom_task:get_task(Task),
+    Parent = self(),
+    try
+        loom_store:transaction(Store, fun() ->
+            spawn(fun() -> Parent ! {dispatch_acknowledged, loom_task:with_execution(Task, start_running, E)} end),
+            %% The writer cannot commit while this transaction owns the lock.
+            %% A reply here would allow the scheduler to invoke external work early.
+            receive {dispatch_acknowledged, _} -> error(dispatch_acknowledged_before_commit)
+            after 100 -> ok end
+        end),
+        receive {dispatch_acknowledged, ok} -> ok after 5000 -> error(dispatch_ack_timeout) end,
+        ?assertEqual({ok, E}, loom_store:get(Store, executions, E#execution.id))
+    after gen_statem:stop(Task) end.
+
+outstanding_admission_race_test_() -> {timeout, 40, fun() ->
+    lists:foreach(fun(Storage) ->
+        Run = fun() -> with_remote(#{storage => Storage, capacity => #{max_outstanding => 1}}, fun(I, _) ->
+            Parent = self(),
+            [spawn(fun() -> Parent ! {admitted, loom_control:submit(I, context(), submission(integer_to_binary(N),
+                #{<<"remote">> => true}))} end) || N <- lists:seq(1, 8)],
+            Ids = [receive {admitted, {ok, #{workflow_id := Id}}} -> Id after 5000 -> error(admission_timeout) end || _ <- lists:seq(1, 8)],
+            Snapshots = [await(fun() -> S = snapshot(I, Id), case maps:get(status, S) of
+                Status when Status =:= suspended; Status =:= failed -> {ok, S}; _ -> false end end) || Id <- Ids],
+            ?assertEqual(1, length([S || S <- Snapshots, maps:get(status, S) =:= suspended])),
+            ?assertEqual(7, length([S || S <- Snapshots, maps:get(status, S) =:= failed])),
+            [Winner] = [S || S <- Snapshots, maps:get(status, S) =:= suspended],
+            _ = submitted_worker(maps:get(workflow_id, Winner)),
+            receive {submission_started, _, _, _} -> error(over_admitted) after 30 -> ok end,
+            lists:foreach(fun(S) ->
+                [A] = maps:get(attempts, hd(maps:get(steps, S))),
+                Expected = case maps:get(status, S) of suspended -> held; failed -> denied end,
+                ?assertMatch(#{status := Expected, limit_at_admission := 1}, maps:get(capacity, A))
+            end, Snapshots)
+        end) end,
+        case Storage of ets -> Run(); mnesia -> with_mnesia(Run) end
+    end, [ets, mnesia])
+end}.
+
+outstanding_recovery_test_() -> {timeout, 30, fun() ->
+    lists:foreach(fun(Outcome) -> with_remote(#{capacity => #{max_outstanding => 1}}, fun(I, Policy) ->
+        {Id, C} = suspended_attempt(I, <<"held">>, #{<<"remote">> => true, <<"inspect_outcome">> => atom_to_binary(Outcome)}),
+        _ = submitted_worker(Id),
+        Denied = denied_outstanding(I, <<"before-check">>),
+        ?assertMatch(#{status := denied, reason := outstanding_limit_reached}, maps:get(capacity, Denied)),
+        %% Revoking evidence authority cannot free the reservation.
+        ets:insert(Policy, {reconcile_complete, deny}),
+        {ok, _} = loom_control:reconcile(I, context(), C),
+        ?assertMatch(#{status := held}, maps:get(capacity, await_inspection(I, Id, C, failed))),
+        _ = denied_outstanding(I, <<"forbidden-check">>),
+        ets:delete(Policy, reconcile_complete),
+        Next = C#{command_id => <<"verified-check">>, expected_revision => maps:get(revision, snapshot(I, Id))},
+        {ok, Receipt} = loom_control:reconcile(I, context(), Next),
+        E = await_inspection(I, Id, Next, checked),
+        ?assertEqual({ok, Receipt}, loom_control:reconcile(I, context(), Next)),
+        case lists:member(Outcome, [completed, failed, cancelled]) of
+            true ->
+                ?assertMatch(#{status := released}, maps:get(capacity, E)),
+                {New, _} = suspended_attempt(I, <<"after-check">>, #{<<"remote">> => true}),
+                _ = submitted_worker(New),
+                _ = denied_outstanding(I, <<"no-double-release">>);
+            false ->
+                ?assertMatch(#{status := held}, maps:get(capacity, E)),
+                _ = denied_outstanding(I, <<"still-held">>)
+        end
+    end) end, [completed, failed, cancelled, running, uncertain, safely_retryable])
+end}.
+
+outstanding_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_remote(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = suspended_attempt(I, <<"before-limit-enabled">>, #{<<"remote">> => true}),
+        _ = submitted_worker(Id), O = loom_instance:options(I),
+        %% Simulate a pre-reservation attempt: enabling a limit must count it.
+        Store = loom_services:store(O), {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+        ok = loom_store:put(Store, executions, E#execution{result = maps:remove(capacity, E#execution.result)}),
+        stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia,
+            capacity => #{max_outstanding => 1}},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            ?assertMatch(#{status := held}, maps:get(capacity, evidence(I2, Id, C))),
+            _ = denied_outstanding(I2, <<"after-restart">>),
+            %% Incomplete legacy intent evidence must not silently free a slot.
+            Reopened = loom_services:store(loom_instance:options(I2)),
+            {ok, Legacy} = loom_store:get(Reopened, executions, maps:get(attempt_id, C)),
+            ok = loom_store:put(Reopened, executions, Legacy#execution{result = maps:remove(intent, Legacy#execution.result)}),
+            ?assertMatch(#{status := held}, maps:get(capacity, evidence(I2, Id, C))),
+            _ = denied_outstanding(I2, <<"legacy-missing-intent">>),
+            ok = loom_store:put(Reopened, executions, Legacy),
+            {ok, _} = loom_control:reconcile(I2, context(), C#{expected_revision => maps:get(revision, snapshot(I2, Id))}),
+            ?assertMatch(#{status := released}, maps:get(capacity, await_inspection(I2, Id, C, checked))),
+            {New, _} = suspended_attempt(I2, <<"capacity-restored">>, #{<<"remote">> => true}),
+            _ = submitted_worker(New)
+        after stop(I2) end
+    end)
+end) end}.
+
+outstanding_queue_cancel_test_() -> {timeout, 20, fun() ->
+    with_instance(#{capacity => #{max_workers => 1, max_outstanding => 2}}, fun(I, _) ->
+        {ok, #{workflow_id := Active}} = loom_control:submit(I, context(), submission(<<"active-slot">>, #{<<"mode">> => <<"delayed">>})),
+        _ = worker(Active),
+        {ok, #{workflow_id := Queued}} = loom_control:submit(I, context(), submission(<<"queued-slot">>, #{})),
+        S = await(fun() -> S0 = snapshot(I, Queued), case maps:get(attempts, hd(maps:get(steps, S0))) of
+            [#{status := queued}] -> {ok, S0}; _ -> false end end),
+        _ = denied_outstanding(I, <<"queue-full">>),
+        {ok, _} = loom_control:cancel(I, context(), #{schema_version => 1, command_id => <<"cancel-queue">>,
+            workflow_id => Queued, expected_revision => maps:get(revision, S), reason => <<"cancel queued work">>}),
+        Cancelled = await_status(I, Queued, cancelled),
+        [A] = maps:get(attempts, hd(maps:get(steps, Cancelled))),
+        ?assertMatch(#{status := released, reason := not_dispatched}, maps:get(capacity, A)),
+        {ok, #{workflow_id := New}} = loom_control:submit(I, context(), submission(<<"new-queue">>, #{})),
+        _ = await(fun() -> S1 = snapshot(I, New), case maps:get(attempts, hd(maps:get(steps, S1))) of
+            [#{capacity := #{status := held}}] -> {ok, S1}; _ -> false end end)
+    end)
+end}.
+
+outstanding_queued_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia, capacity => #{max_workers => 1, max_outstanding => 2}}, fun(I, _) ->
+        {ok, #{workflow_id := Active}} = loom_control:submit(I, context(), submission(<<"crash-active">>, #{<<"mode">> => <<"delayed">>})),
+        _ = worker(Active),
+        {ok, #{workflow_id := Queued}} = loom_control:submit(I, context(), submission(<<"crash-queued">>, #{})),
+        _ = await(fun() -> S = snapshot(I, Queued), case maps:get(attempts, hd(maps:get(steps, S))) of
+            [#{status := queued}] -> {ok, S}; _ -> false end end),
+        O = loom_instance:options(I), stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia,
+            capacity => #{max_workers => 1, max_outstanding => 2}},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            ActiveS = await_status(I2, Active, suspended), QueuedS = await_status(I2, Queued, suspended),
+            ?assertMatch(#{status := held}, maps:get(capacity, hd(maps:get(attempts, hd(maps:get(steps, ActiveS)))))),
+            ?assertMatch(#{status := released, reason := not_dispatched}, maps:get(capacity, hd(maps:get(attempts, hd(maps:get(steps, QueuedS)))))),
+            {ok, #{workflow_id := New}} = loom_control:submit(I2, context(), submission(<<"after-queued-crash">>, #{<<"mode">> => <<"delayed">>})),
+            _ = worker(New), _ = denied_outstanding(I2, <<"post-crash-full">>)
+        after stop(I2) end
+    end)
+end) end}.
+
+outstanding_configuration_test() ->
+    lists:foreach(fun(Limit) ->
+        ?assertEqual({error, invalid_instance_options}, loom_instance:start_link(#{id => <<"invalid">>, capacity => #{max_outstanding => Limit}}))
+    end, [-1, 1.5, 1000001, <<"1">>]),
+    with_instance(#{capacity => #{max_outstanding => 0}}, fun(I, _) ->
+        _ = denied_outstanding(I, <<"closed">>),
+        with_instance(#{capacity => #{max_outstanding => 1}}, fun(Other, _) ->
+            {ok, #{workflow_id := Id}} = loom_control:submit(Other, context(), submission(<<"independent">>, #{})),
+            _ = await_status(Other, Id, waiting_for_approval)
+        end)
+    end).
+
+denied_outstanding(I, Name) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(Name, #{})),
+    S = await_status(I, Id, failed), [A] = maps:get(attempts, hd(maps:get(steps, S))),
+    {ok, Evidence} = loom_query:attempt(I, context(), #{schema_version => 1, workflow_id => Id,
+        step_id => <<"draft">>, attempt_id => maps:get(attempt_id, A)}),
+    ?assertEqual(false, maps:get(input_available, Evidence)),
+    Evidence.
+
 remote_submission_test_() -> {timeout, 30, fun() -> with_remote(#{}, fun(I, _) ->
     {Id, C} = suspended_attempt(I, <<"remote">>, #{<<"remote">> => true}),
     _ = submitted_worker(Id),
@@ -84,7 +247,7 @@ end) end}.
 
 remote_read_only_cancellation_test_() -> {timeout, 15, fun() ->
     Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => read_only, dispatch => submit},
-    with_instance(#{operations => #{{<<"fixture.draft">>, <<"1">>} => Entry, {<<"fixture.review">>, <<"1">>} => Entry}}, fun(I, _) ->
+    with_instance(#{capacity => #{max_outstanding => 1}, operations => #{{<<"fixture.draft">>, <<"1">>} => Entry, {<<"fixture.review">>, <<"1">>} => Entry}}, fun(I, _) ->
         {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"remote-read-only">>,
             #{<<"remote">> => true, <<"remote_mode">> => <<"blocked">>})),
         Pid = submitted_worker(Id), S = snapshot(I, Id),
@@ -92,7 +255,8 @@ remote_read_only_cancellation_test_() -> {timeout, 15, fun() ->
             workflow_id => Id, expected_revision => maps:get(revision, S), reason => <<"stop local submission">>}),
         After = await_status(I, Id, suspended),
         ?assertNot(is_process_alive(Pid)),
-        ?assertEqual(uncertain, maps:get(status, hd(maps:get(steps, After))))
+        ?assertEqual(uncertain, maps:get(status, hd(maps:get(steps, After)))),
+        _ = denied_outstanding(I, <<"remote-cancel-still-held">>)
     end)
 end}.
 

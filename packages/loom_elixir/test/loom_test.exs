@@ -145,6 +145,7 @@ defmodule LoomSDKTest do
         {Loom,
          id: "remote-sdk",
          storage: :ets,
+         capacity: %{max_outstanding: 1},
          authorization: %{module: Policy, options: %{policy: policy}},
          operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}}
       )
@@ -156,6 +157,20 @@ defmodule LoomSDKTest do
     {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :suspended)
     [attempt] = hd(snapshot.steps).attempts
     assert attempt.submission.status == :acknowledged
+
+    assert attempt.capacity == %{
+             status: :held,
+             reason: :unresolved_operation,
+             limit_at_admission: 1
+           }
+
+    {:ok, %{workflow_id: denied}} =
+      Loom.submit(i, c, Loom.Workflow.submission(Loom.Testing.fixture(), "full", "full", %{}))
+
+    {:ok, failed} = Loom.Testing.await_status(i, c, denied, :failed)
+    assert hd(hd(failed.steps).attempts).capacity.status == :denied
+    refute_receive {:submitted, _}
+
     refute :erlang.term_to_binary(snapshot) =~ "private-handle"
 
     command =

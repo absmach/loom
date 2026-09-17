@@ -173,3 +173,15 @@ activity, redaction, pause/resume, loss/duplicate-free reconnect within retentio
 level filters, keyboard artifact downloads and mobile evidence layout. The host must have Python 3, its default
 deterministic fixtures and action callbacks
 enabled.
+
+Outstanding-capacity tests race eight admissions on both stores, retain uncertain
+reservations through restart and revoked inspection, count legacy attempts, release
+undispatched queues, isolate instances and prevent duplicate release. The two-VM host
+recovery qualification also configures a finite ceiling, proves it remains full after
+abrupt exit, and admits fresh work only after verified recovery. SDK, LiveView and
+browser checks expose held/released/denied capacity without retry/resume controls.
+
+A task-dispatch regression holds the store transaction lock and asserts that no
+start-running acknowledgement arrives before the intent can commit. This catches
+reply-before-state-entry ordering that could otherwise let fast completion overwrite
+a still-uncommitted intent. Synchronous transitions persist before replying.

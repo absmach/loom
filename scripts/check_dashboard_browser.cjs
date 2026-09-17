@@ -255,6 +255,7 @@ const fs = require("node:fs");
     await page.goto(base + "/loom?q=Remote+draft");
     await page.getByRole("link", {name: /^Remote draft/}).click();
     await page.waitForSelector("#remote-submission");
+    assert((await page.locator("#operation-capacity").innerText()).includes("One operation reservation is held"));
     assert((await page.locator("#remote-submission").innerText()).includes("host acknowledged"));
     await page.locator("#action-reconcile").focus();
     await page.keyboard.press("Enter");
@@ -265,6 +266,7 @@ const fs = require("node:fs");
     await page.reload();
     await page.waitForSelector("#remote-submission");
     assert((await page.locator("#remote-submission").innerText()).includes("host acknowledged"));
+    assert((await page.locator("#operation-capacity").innerText()).includes("reservation was released"));
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "remote submission overflows mobile");
     await page.screenshot({path: output + "-remote-submission-mobile.png", fullPage: true});
@@ -273,7 +275,7 @@ const fs = require("node:fs");
       result: "passed",
       browser: await browser.version(),
       checks: [
-        "remote submission acknowledgement, private handle, outcome inspection and mobile reload",
+        "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
         "list",
         "bookmarked filters",
         "step selection",

@@ -100,3 +100,8 @@ UI reload. The two-VM host qualification now exercises synchronous lost response
 acknowledged remote submissions and lost remote acknowledgements across abrupt exit,
 recovering through the public SDK while retaining one suspended attempt. Chromium
 covers keyboard inspection and the submission panel at mobile size and after reload.
+
+Optional [outstanding-operation capacity](operation-capacity.md) now bounds queued
+and unresolved remote attempts independently of local submission worker slots.
+Unknown results retain reservations through restart; terminal reconciliation frees
+them atomically. This does not provide currency budgets or remote executor scheduling.
