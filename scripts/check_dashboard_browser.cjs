@@ -60,6 +60,25 @@ const fs = require("node:fs");
     assert.equal(report.input, undefined);
     await page.locator(".loom-evidence-input summary").click();
     assert((await page.locator(".loom-evidence-input").innerText()).includes("Product brief"));
+    // Native details state belongs to the browser. Timer patches must preserve it
+    // while still refreshing the contents and enforcing read revocation.
+    await page.evaluate(() => {
+      window.disclosurePatches = 0;
+      document.addEventListener("phx:update", () => window.disclosurePatches++);
+    });
+    const identity = page.locator(".loom-run-identity");
+    const input = page.locator(".loom-evidence-input");
+    await identity.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.disclosurePatches >= 2);
+    assert(await identity.evaluate(el => el.open), "run identity collapsed on refresh");
+    assert(await input.evaluate(el => el.open), "attempt input collapsed on refresh");
+    await identity.locator("summary").click();
+    await input.locator("summary").click();
+    await page.evaluate(() => { window.disclosurePatches = 0; });
+    await page.waitForFunction(() => window.disclosurePatches >= 2);
+    assert(!(await identity.evaluate(el => el.open)), "closed run identity reopened on refresh");
+    assert(!(await input.evaluate(el => el.open)), "closed attempt input reopened on refresh");
     await page.getByLabel("Search captured logs").fill("fixture");
     await page.waitForURL("**&log_q=fixture&step=draft");
     const evidenceURL = page.url();
@@ -197,6 +216,7 @@ const fs = require("node:fs");
         "bookmarked filters",
         "step selection",
         "keyboard attempt selection",
+        "disclosures preserve open and closed state across live refreshes",
         "keyboard artifact download with matching workflow/step/attempt",
         "bookmarked attempt evidence and log search",
         "mobile attempt evidence",

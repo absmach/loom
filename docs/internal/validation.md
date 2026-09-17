@@ -1,5 +1,19 @@
 # Validation history
 
+## 2026-09-17 — Preserve disclosure state during dashboard refresh
+
+Reproduced Run identity opening and then closing after two live patches on an
+active run. Native `details.open` was being removed by server DOM updates. Run
+identity, attempt input, decision records and activity metadata now use stable
+identity-scoped DOM IDs and ignore patches to only the `open` attribute. Contents
+and permission-driven removal remain live.
+
+Dashboard **11 passed**; host **20 passed**. Chromium **151.0.7922.34** passed the
+full dashboard scenario, including a new regression that opens Run identity with
+the keyboard, checks both identity/input across two actual patches, closes them,
+and verifies they remain closed through two further patches. Formatting and diff
+checks passed. Evidence: `/tmp/loom-disclosures-{dashboard,host,browser}.log`.
+
 ## 2026-09-17 — D2 complete: provider qualification and final acceptance
 
 D2's [acceptance matrix](d2-qualification.md) is complete. Added provider-specific

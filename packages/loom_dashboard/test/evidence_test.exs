@@ -20,6 +20,8 @@ defmodule Loom.Dashboard.EvidenceTest do
       paused: true,
       gap: true,
       page: %{
+        workflow_id: "workflow-1",
+        attempt_id: "attempt-1",
         gap: true,
         capture_enabled: true,
         retained_limit: 64,

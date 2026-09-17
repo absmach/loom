@@ -1,6 +1,7 @@
 defmodule Loom.Dashboard.Components do
   use Phoenix.Component
   alias Loom.Dashboard.Live
+  alias Phoenix.LiveView.JS
 
   def mark(assigns) do
     ~H"""
@@ -299,7 +300,12 @@ defmodule Loom.Dashboard.Components do
           <li :for={event <- @events} id={"event-#{event.sequence}"}>
             <span class="loom-timeline-dot"></span><div>
               <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p>
-              <details :if={event.data["command_id"]} class="loom-audit-details">
+              <details
+                :if={event.data["command_id"]}
+                id={"decision-details-#{@run.workflow_id}-#{event.sequence}"}
+                phx-mounted={JS.ignore_attributes("open")}
+                class="loom-audit-details"
+              >
                 <summary>Decision record</summary><pre>{json(event.data)}</pre>
               </details><time datetime={iso(event.at_unix_ms)}>{timestamp(event.at_unix_ms)}
               <span>· #{event.sequence}</span></time>
@@ -336,7 +342,11 @@ defmodule Loom.Dashboard.Components do
         </div>
       </section>
     </div>
-    <details class="loom-run-identity">
+    <details
+      id={"run-identity-#{@run.workflow_id}"}
+      phx-mounted={JS.ignore_attributes("open")}
+      class="loom-run-identity"
+    >
       <summary>Run identity</summary><dl>
         <dt>Workflow</dt><dd>{@run.workflow_id}</dd><dt>Instance</dt><dd>{@run.instance_id}</dd><dt>
           Resource
@@ -431,7 +441,11 @@ defmodule Loom.Dashboard.Components do
           <strong>{label(@evidence.status)}</strong>
           <p>{failure_reason(@evidence)}</p>
         </div>
-        <details class="loom-evidence-input">
+        <details
+          id={"attempt-input-#{@run.workflow_id}-#{@evidence.attempt_id}"}
+          phx-mounted={JS.ignore_attributes("open")}
+          class="loom-evidence-input"
+        >
           <summary>Input</summary>
           <.evidence_value evidence={@evidence} field={:input} />
         </details>
@@ -607,7 +621,11 @@ defmodule Loom.Dashboard.Components do
             )}</time><span class={"loom-level-#{entry.level}"}>{label(entry.level)}</span>
           </header>
           <pre>{entry.text}</pre>
-          <details :if={Map.get(entry, :metadata, %{}) != %{}}>
+          <details
+            :if={Map.get(entry, :metadata, %{}) != %{}}
+            id={"activity-metadata-#{@activity.page.workflow_id}-#{@activity.page.attempt_id}-#{entry.sequence}"}
+            phx-mounted={JS.ignore_attributes("open")}
+          >
             <summary>Event metadata</summary><pre>{json(entry.metadata)}</pre>
           </details>
           <small>{if entry.redaction == :withheld,
