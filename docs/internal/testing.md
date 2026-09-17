@@ -199,3 +199,11 @@ and three abrupt exits. After budget recovery it explicitly resumes verified wor
 then proves outputs/charges/attempt counts survive interruption and receipt replay
 starts nothing. The dashboard browser script also confirms continuation with keyboard
 and mobile checks and reopens the preserved draft before proceeding to cancellation.
+
+For the D3 backup/restore checkpoint, run `python3 scripts/check_host_restore.py`.
+Five disposable VMs back up a quiescent full database, restore it into a fresh
+directory, reopen after an abrupt exit, and reject corrupt/missing-receipt artifacts.
+The launcher disables seeding and HTTP serving and makes no provider calls. It owns
+all temporary databases and accepts no production restore target. Native EUnit also
+restores version-zero/future-version artifacts to verify migration, counters, scope
+isolation and fail-closed schema handling. See [the restore boundary](design/backup-restore.md).

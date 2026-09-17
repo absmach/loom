@@ -1,5 +1,41 @@
 # Validation history
 
+## 2026-09-18 — D3 quiescent backup and restore qualification
+
+Added a reproducible full Mnesia backup/restore fixture and a host recovery runbook.
+The qualified profile is one local node, unchanged node identity, quiesced engine
+and host writers, and a fresh restore directory. It covers scoped records plus host
+mutations, receipts, cancellation fences and remote acknowledgements. It does not
+qualify partial restore, standalone import or rollback past newer external effects.
+Runtime engine and dashboard behavior are unchanged by this checkpoint.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **84 passed**. New tests restore actual version-zero/future-version
+  backup artifacts, check migration with a new backup, preserve command data/scope/
+  counter high-water marks, isolate another instance and reject unsupported versions.
+- `python3 scripts/check_host_restore.py` **passed across five VMs**. Before starting
+  the restored host, the fresh database matches every backed-up row and relevant
+  table property. Public SDK checks then preserve two isolated instances, completed
+  output/approval, command receipts/current authority, original deadlines, attempt
+  counts, unresolved reservations, verified charges and a host cancellation fence.
+- A fresh explicit continuation and remote inspection succeed without repeating
+  operations. Reopening the restored database after an abrupt VM exit keeps unfinished
+  work suspended and rejects automatic replay through an old continuation receipt.
+- Corrupt backup installation rejects; a deliberately missing host receipt table is
+  detected by fixture inventory preflight before application startup. This preflight
+  is a host administrative responsibility, not a new automatic runtime restore guard.
+- The final formatted five-VM fixture passed again. Python compilation, Mix script
+  formatting, architecture and `git diff --check` passed. Architecture remains
+  **39 Erlang engine / 12 Elixir product modules**, public SDK only.
+- No LLM/provider calls or HTTP servers were used. Temporary restore databases were
+  removed by the launcher; existing dashboard previews were not touched.
+
+Evidence: `/tmp/loom-d3-restore-eunit.log`, `/tmp/loom-d3-restore-host.log`.
+The [backup and restore runbook](design/backup-restore.md) defines the recovery-point
+boundary and remaining host responsibilities. D3 remains in progress for standalone
+import, production external delivery/fencing and dispatched-work retry/repair.
+
 ## 2026-09-18 — D3 explicit continuation after verified success
 
 Added `Loom.resume/3`, a revision-bound SDK builder, native host authorization and

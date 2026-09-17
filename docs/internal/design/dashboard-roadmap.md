@@ -151,8 +151,9 @@ now reserve integer microunits, persist verified charges and recover late usage 
 without changing accepted work. [Explicit continuation](workflow-continuation.md) now
 preserves verified completed work and admits only never-dispatched steps, with durable
 attempt limits, original deadlines and authorized dashboard confirmation. D3 is not
-complete: standalone import/restore qualification, production external fence/inbox/outbox
-delivery, and retry/repair semantics for previously dispatched work remain.
+complete: [quiescent full backup/restore](backup-restore.md) is now qualified, while
+standalone-to-scoped import, production external fence/inbox/outbox delivery, and
+retry/repair semantics for previously dispatched work remain.
 
 **Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia
 commits over state/events/intents/command outcomes; schema migrations; acknowledged

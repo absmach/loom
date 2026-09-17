@@ -250,6 +250,9 @@ before migration. Stop old writers before upgrading; mixed-version writers and o
 migration are not supported. Existing standalone tables are preserved; importing
 those into an explicitly configured scope is still pending. Keep backups under host
 retention policy; opening an already-upgraded instance does not create another backup.
+[Backup/restore qualification](backup-restore.md) now covers full quiescent scoped
+backups, host receipt/fence tables, restored schema upgrades and counter preservation.
+It does not cover standalone import or arbitrary historical rollback.
 Never erase persisted projects to make a new layout fit.
 
 

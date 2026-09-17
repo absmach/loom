@@ -89,6 +89,45 @@ schema_upgrade_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
     ?assertMatch({ok, #project{}}, loom_store:get(Store, projects, <<"run">>))
 end) end}.
 
+restore_schema_upgrade_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    {ok, Store} = loom_store:open(<<"restore-upgrade">>),
+    {ok, Other} = loom_store:open(<<"restore-untouched">>),
+    OtherProject = #project{id = <<"same-id">>, status = completed},
+    ok = loom_store:put(Other, projects, OtherProject),
+    Context = #{workflow => #{context => #{scope => #{tenant => <<"retained">>}},
+        commands => #{<<"accepted">> => #{digest => <<"original">>, reply => accepted}}, revision => 7}},
+    Old = {project, <<"same-id">>, undefined, <<"actor">>, supervised, completed, 123, Context, #{}},
+    Row = {loom_scoped_record, {<<"restore-upgrade">>, projects, <<"same-id">>},
+        {<<"restore-upgrade">>, projects}, Old},
+    ok = mnesia:dirty_write(loom_scoped_records, Row),
+    ok = loom_store:put(Store, events, #event{id = 900, project_id = <<"same-id">>}),
+    ok = loom_store:put(Store, executions, #execution{id = <<"execution-905">>, project_id = <<"same-id">>}),
+    mnesia:dirty_delete(loom_scoped_schemas, <<"restore-upgrade">>),
+    Dir = mnesia:system_info(directory),
+    Backup = filename:join(Dir, "quiescent-v0.backup"),
+    ok = mnesia:backup(Backup),
+    %% Prove actual rollback from a backup, not simply reading existing files.
+    {ok, Store} = loom_store:open(<<"restore-upgrade">>),
+    ok = loom_store:delete(Store, projects, <<"same-id">>),
+    {atomic, _} = mnesia:restore(Backup, [{default_op, recreate_tables}]),
+    ok = mnesia:wait_for_tables([loom_scoped_records, loom_scoped_counters, loom_scoped_schemas], 10000),
+    ?assertEqual([Row], mnesia:dirty_read(loom_scoped_records, {<<"restore-upgrade">>, projects, <<"same-id">>})),
+    ?assertEqual([], mnesia:dirty_read(loom_scoped_schemas, <<"restore-upgrade">>)),
+    {ok, Store} = loom_store:open(<<"restore-upgrade">>),
+    ?assertMatch({ok, #project{planning_context = Context, status = completed}}, loom_store:get(Store, projects, <<"same-id">>)),
+    ?assertEqual(906, loom_store:next_event_id(Store)),
+    ?assertEqual({ok, OtherProject}, loom_store:get(Other, projects, <<"same-id">>)),
+    ?assertEqual(2, length(filelib:wildcard(filename:join(Dir, "loom-before-schema-1-*.backup")))),
+    %% Restoring a future version must not bypass the fail-closed version check.
+    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 999}),
+    Future = filename:join(Dir, "future.backup"), ok = mnesia:backup(Future),
+    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 1}),
+    {atomic, _} = mnesia:restore(Future, [{default_op, recreate_tables}]),
+    ?assertEqual({error, {unsupported_schema_version, 999}}, loom_store:open(<<"restore-upgrade">>)),
+    ?assertMatch({ok, #project{planning_context = Context}}, loom_store:get(Store, projects, <<"same-id">>)),
+    ?assertEqual({ok, OtherProject}, loom_store:get(Other, projects, <<"same-id">>))
+end) end}.
+
 with_mnesia(Fun) ->
     _ = application:stop(mnesia),
     Previous = application:get_env(mnesia, dir),

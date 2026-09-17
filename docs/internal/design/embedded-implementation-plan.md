@@ -6,11 +6,13 @@
 replaces the temporary coding compatibility runner with an Elixir application on
 the public SDK. Native effects now have flushed dispatch intentions, result-aware
 completion authorization and conservative uncertainty/cancellation handling. The
-application uses a fixed graph with no retry/resume. This does not mark slices
+application uses a fixed graph. Explicit continuation of never-dispatched work is
+available after verified completion; retrying dispatched work remains pending. This does not mark slices
 06–09 complete. Atomic commits, explicit outcome inspection and external cancellation
 are implemented; local host Mnesia effect/receipt helpers are also qualified.
-Import/restore qualification, remote effect delivery, budgets and safe continuation
-remain pending. The historical slice descriptions below record earlier work.
+Durable budgets and safe continuation are implemented. A quiescent full scoped
+[backup/restore profile](backup-restore.md) is qualified. Standalone import,
+production remote effect delivery and dispatched-work retry/repair remain pending. The historical slice descriptions below record earlier work.
 
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
@@ -268,7 +270,9 @@ LiveView exits. This is the first demo checkpoint, not a production-readiness cl
 Generic admission, task/attempt transitions, gate/cancel receipts and restart suspension
 use transactions; scoped version-zero migration backs up and preserves IDs/counters.
 Competing commits, rollback, racing gate decisions and abrupt VM exit are tested.
-Standalone-to-scoped import and restore qualification remain before closing this slice.
+Quiescent full scoped backup/restore, restored schema upgrades and host receipt/fence
+preservation are now qualified; see [backup and restore](backup-restore.md).
+Standalone-to-scoped import remains before closing this slice.
 
 **Work**
 
@@ -318,7 +322,8 @@ optional host `cancel/3` once, records cancellation intent separately and verifi
 its outcome. Host fixtures race cancellation fences with late completion. Opt-in
 [remote submission](remote-submission.md) now provides bounded `submit/2`, private
 persisted work references, separate authority and recovery without resubmission.
-Production external fence/inbox/outbox delivery and safe continuation remain open.
+Explicit continuation after verified completion is implemented. Production external
+fence/inbox/outbox delivery and retrying dispatched work remain open.
 The [host Mnesia helper](host-effect-boundary.md) now commits local host mutations,
 receipts and fences durably with bounded admission and crash/race qualification.
 
@@ -345,8 +350,10 @@ terminated BEAM process nor a sent cancel message counts as remote cleanup evide
 uses durable attempts as reservations, counts queued/uncertain work across restart,
 and releases only settled or undispatched work. Admission and denial are atomic;
 SDK/dashboard expose held/released/denied evidence. [Budget reservations and verified usage](operation-budgets.md) now enforce instance/workflow
-microunit ceilings and preserve unknown usage through restart. Durable retry schedules,
-safe continuation, budget correction/import and retention remain open.
+microunit ceilings and preserve unknown usage through restart. Explicit continuation
+preserves completed work, cumulative admission limits and original deadlines. The
+quiescent full backup/restore profile retains these values and host effect evidence.
+Durable retry/repair schedules, budget correction/import and retention remain open.
 
 **Work**
 
@@ -439,10 +446,11 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 09** with persisted retry/repair limits and safe continuation semantics.
-Operation capacity and microunit reservations now survive restart; verified usage
-settles once, while unknown usage remains reserved. Retry must transfer or acquire
-reservations without resetting cumulative limits, and unknown effects must never
-trigger replay. Qualify the native command semantics before exposing resume controls.
-Production remote delivery/fencing and standalone import/restore remain open. See
-the dashboard roadmap for the full D3 completion gate.
+Continue **D3 / 09** with explicit, host-verified retry of previously dispatched work
+and persisted repair scheduling. Existing continuation admits only never-dispatched
+steps after successful verification; it does not consume a safely-retryable outcome.
+Retry must retain prior evidence and acquire reservations without resetting cumulative
+limits, and unknown effects must never trigger replay. Production remote delivery/
+fencing and standalone-to-scoped import also remain open. Full quiescent scoped
+backup/restore is qualified under its documented recovery-point boundary; arbitrary
+historical rollback is not. See the dashboard roadmap for the full D3 completion gate.

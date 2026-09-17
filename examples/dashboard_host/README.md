@@ -100,3 +100,12 @@ Run `LOOM_BUDGET_MICROUNITS=1000000 mix test` to include budget LiveView coverag
 (the default suite excludes that opt-in case). For browser coverage set
 `LOOM_CHECK_BUDGET=1` against the budget-enabled disposable host. The recovery script
 now uses three VMs and two abrupt exits to retain both charges and unknown reservations.
+
+## Backup and restore qualification
+
+From the repository root, run `python3 scripts/check_host_restore.py` to validate a
+quiescent full Mnesia backup across five disposable VMs. It checks both engine and
+host receipt/fence tables, two instances, command replay, preserved budgets and
+explicit continuation. No HTTP server or provider is used. The script is a test
+fixture, not a production restore command. The [host procedure and recovery limits](../../docs/internal/design/backup-restore.md)
+explain the qualified same-node, fresh-directory restore profile.
