@@ -6,7 +6,7 @@ no scheduler, worker pool, database, endpoint or authentication system.
 
 The dashboard supplies **Runs** and **Run detail**: URL filters, page cursors,
 step graph with pan/zoom, selectable attempt timeline, input/output inspection,
-failure details, searchable captured log excerpts, approval candidate/evidence and
+failure details, searchable captured log excerpts, opt-in artifact links, approval candidate/evidence and
 ordered event history. Hosts can opt into
 approve/reject/cancel controls through the Control API. Existing integrations
 remain read-only until they supply the action callbacks described below.
@@ -174,6 +174,46 @@ atomic state/event/command commits land.
 The loopback demo uses a signature bound to its exact command and context, with a
 key generated for that application lifetime. Its automatic operator session and
 receipt implementation are fixtures, not a production identity/receipt service.
+
+## 5. Link host-owned artifacts
+
+The session resolver can optionally implement `artifact_links/2`. It receives the
+freshly resolved access and an identity bound by a successful native attempt read:
+
+```elixir
+@impl true
+def artifact_links(access, %{workflow_id: workflow, step_id: step, attempt_id: attempt}) do
+  # Query your catalog by instance, authorized scope and the full attempt identity.
+  # Apply artifact-specific permissions before returning any labels or links.
+  MyApp.Artifacts.dashboard_links(access, workflow, step, attempt)
+  # {:ok, [%{label: "Validation report", path: "/workflow-artifacts/opaque-id"}]}
+end
+```
+
+Return `{:ok, links}` with at most 20 entries, each containing only a display
+`label` (1–160 UTF-8 bytes) and a root-relative `path` (1–2048 UTF-8 bytes). The
+dashboard rejects external URLs, protocol-relative URLs, backslashes, whitespace,
+control characters and fragments; it also checks decoded paths. Malformed or
+oversized catalogs, errors and exceptions clear links and show an unavailable
+message without host error details. `{:ok, []}` shows an empty state. Omit the
+callback to hide the panel. Like the session resolver, this synchronous callback
+must return promptly and runs again on each refresh.
+
+Every linked endpoint must resolve the **current host session**, reauthorize
+`Loom.attempt/5` for the full workflow/step/attempt identity, and check artifact
+ownership and permissions before serving bytes. A saved URL conveys no authority.
+Use an authenticated host route; do not return credentials, filesystem paths or
+presigned external URLs in the catalog. The host owns download headers, caching,
+retention, redaction and any short-lived storage redirect after authorization.
+The dashboard never reads files or follows URLs from operation output.
+
+The [example host](../../examples/dashboard_host/lib/dashboard_host/artifact_controller.ex)
+serves an attachment with `private, no-store` and fresh native authorization. Its
+JSON report contains the selected attempt's available bounded output; it disappears
+when output is absent or omitted. This is a generated report, not an artifact
+store or a way to recover output omitted by the engine's inline limit. Native
+operation-result schemas and persistence are unchanged; products own their
+catalogs and can link full artifacts stored under their own policies.
 
 ## Updates, limits and ownership
 

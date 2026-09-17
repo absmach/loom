@@ -9,6 +9,20 @@ defmodule DashboardHost.Access do
   def resolve(_), do: {:error, :forbidden}
 
   @impl true
+  def artifact_links(access, target) do
+    case DashboardHost.Artifacts.fetch(access, target) do
+      {:ok, _report} ->
+        {:ok, [%{label: "Execution report · JSON", path: DashboardHost.Artifacts.path(target)}]}
+
+      {:error, :not_found} ->
+        {:ok, []}
+
+      error ->
+        error
+    end
+  end
+
+  @impl true
   def actions(_, _) do
     if Application.get_env(:dashboard_host, :allow_actions, true),
       do: [:approve, :reject, :cancel],

@@ -45,6 +45,19 @@ const fs = require("node:fs");
     await page.locator(".loom-attempt-link").focus();
     await page.keyboard.press("Enter");
     await page.waitForURL("**?attempt=*&step=draft");
+    const artifact = page.locator("#attempt-artifacts a");
+    assert.equal(await artifact.locator("span").first().innerText(), "Execution report · JSON");
+    await artifact.focus();
+    const downloadPromise = page.waitForEvent("download");
+    await page.keyboard.press("Enter");
+    const download = await downloadPromise;
+    assert.equal(download.suggestedFilename(), "execution-report.json");
+    const report = JSON.parse(fs.readFileSync(await download.path(), "utf8"));
+    assert.equal(report.attempt_id, new URL(page.url()).searchParams.get("attempt"));
+    assert.equal(report.step_id, "draft");
+    assert.equal(report.output.version, "draft-v1");
+    assert.equal(report.workflow_id, new URL(page.url()).pathname.split("/").pop());
+    assert.equal(report.input, undefined);
     await page.locator(".loom-evidence-input summary").click();
     assert((await page.locator(".loom-evidence-input").innerText()).includes("Product brief"));
     await page.getByLabel("Search captured logs").fill("fixture");
@@ -184,6 +197,7 @@ const fs = require("node:fs");
         "bookmarked filters",
         "step selection",
         "keyboard attempt selection",
+        "keyboard artifact download with matching workflow/step/attempt",
         "bookmarked attempt evidence and log search",
         "mobile attempt evidence",
         "real process activity with pre-storage redaction",

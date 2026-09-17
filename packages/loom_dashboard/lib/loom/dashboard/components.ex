@@ -179,6 +179,7 @@ defmodule Loom.Dashboard.Components do
   attr(:evidence, :any, default: nil)
   attr(:evidence_error, :any, default: nil)
   attr(:activity, :any, default: nil)
+  attr(:artifacts, :any, default: nil)
 
   def detail(assigns) do
     ~H"""
@@ -287,6 +288,7 @@ defmodule Loom.Dashboard.Components do
             base={@base}
             params={@params}
             activity={@activity}
+            artifacts={@artifacts}
           />
         </div>
       </section>
@@ -348,6 +350,7 @@ defmodule Loom.Dashboard.Components do
   attr(:evidence, :any, default: nil)
   attr(:error, :any, default: nil)
   attr(:activity, :any, default: nil)
+  attr(:artifacts, :any, default: nil)
   attr(:run, :map, required: true)
   attr(:base, :string, required: true)
   attr(:params, :map, required: true)
@@ -434,6 +437,7 @@ defmodule Loom.Dashboard.Components do
         </details>
         <h3>Output</h3>
         <.evidence_value evidence={@evidence} field={:output} />
+        <.artifact_links :if={@artifacts} artifacts={@artifacts} />
         <div
           :if={is_nil(@activity) || @activity.entries == [] || @evidence.log_captured_bytes > 0}
           id="captured-logs"
@@ -490,6 +494,29 @@ defmodule Loom.Dashboard.Components do
         </div>
       </div>
     </div>
+    """
+  end
+
+  attr(:artifacts, :map, required: true)
+
+  def artifact_links(assigns) do
+    ~H"""
+    <section id="attempt-artifacts" aria-label="Attempt artifacts">
+      <h3>Artifacts</h3>
+      <p :if={@artifacts.error} role="status" class="loom-muted">
+        Artifact links are currently unavailable.
+      </p>
+      <p :if={!@artifacts.error && @artifacts.entries == []} class="loom-muted">
+        No artifacts available for this attempt.
+      </p>
+      <ul :if={@artifacts.entries != []} class="loom-artifact-list">
+        <li :for={artifact <- @artifacts.entries}>
+          <.link href={artifact.path} class="loom-artifact-link">
+            <span>{artifact.label}</span><span aria-hidden="true">↗</span>
+          </.link>
+        </li>
+      </ul>
+    </section>
     """
   end
 

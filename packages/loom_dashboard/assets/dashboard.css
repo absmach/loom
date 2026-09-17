@@ -1,5 +1,24 @@
 @reference "tailwindcss";
 /* No preflight or global selectors: this package must coexist with its host. */
+.loom-dashboard .loom-artifact-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 16px;
+}
+.loom-dashboard .loom-artifact-link {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-top: 6px;
+  border: 1px solid var(--loom-border);
+  border-radius: 8px;
+  color: var(--loom-accent);
+  overflow-wrap: anywhere;
+}
+.loom-dashboard .loom-artifact-link:hover {
+  background: var(--loom-panel);
+}
 .loom-dashboard {
   --spacing: 0.25rem;
   --loom-bg: #0b0e15;

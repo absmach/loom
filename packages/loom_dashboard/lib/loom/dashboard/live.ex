@@ -1,7 +1,7 @@
 defmodule Loom.Dashboard.Live do
   use Phoenix.LiveView, layout: false
   import Loom.Dashboard.Components
-  alias Loom.Dashboard.{Access, Actions, Graph}
+  alias Loom.Dashboard.{Access, Actions, Artifacts, Graph}
 
   @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)
 
@@ -26,6 +26,7 @@ defmodule Loom.Dashboard.Live do
        evidence: nil,
        evidence_error: nil,
        activity: nil,
+       artifacts: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -331,23 +332,30 @@ defmodule Loom.Dashboard.Live do
     if attempt_id do
       case Loom.attempt(access.instance, access.context, run.workflow_id, step.id, attempt_id) do
         {:ok, evidence} ->
+          artifacts =
+            Artifacts.list(socket.assigns.resolver, access, %{
+              workflow_id: run.workflow_id,
+              step_id: step.id,
+              attempt_id: evidence.attempt_id
+            })
+
           socket
-          |> assign(evidence: evidence, evidence_error: nil)
+          |> assign(evidence: evidence, evidence_error: nil, artifacts: artifacts)
           |> load_activity(access, run, step, evidence)
 
         {:error, %{code: :not_found}} ->
-          assign(socket, evidence: nil, evidence_error: :not_found, activity: nil)
+          assign(socket, evidence: nil, evidence_error: :not_found, activity: nil, artifacts: nil)
 
         {:error, error} ->
           clear(socket, error)
       end
     else
-      assign(socket, evidence: nil, evidence_error: nil, activity: nil)
+      assign(socket, evidence: nil, evidence_error: nil, activity: nil, artifacts: nil)
     end
   end
 
   defp load_evidence(socket, _, _, _),
-    do: assign(socket, evidence: nil, evidence_error: nil, activity: nil)
+    do: assign(socket, evidence: nil, evidence_error: nil, activity: nil, artifacts: nil)
 
   defp load_activity(socket, access, run, step, evidence) do
     identity = {Actions.identity(access), run.workflow_id, step.id, evidence.attempt_id}
@@ -437,6 +445,7 @@ defmodule Loom.Dashboard.Live do
       evidence: nil,
       evidence_error: nil,
       activity: nil,
+      artifacts: nil,
       graph: nil,
       events: [],
       has_more: false,
@@ -555,6 +564,7 @@ defmodule Loom.Dashboard.Live do
             evidence={@evidence}
             evidence_error={@evidence_error}
             activity={@activity}
+            artifacts={@artifacts}
           />
         </section>
         <footer class="loom-footer">

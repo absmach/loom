@@ -4,8 +4,9 @@
 Loom an excellent operational interface for agentic systems. Deliver working
 vertical slices through the dashboard, SDK and generic Erlang engine together.
 **Current milestone:** D1 operator actions implemented and validated; D2 execution
-evidence is in progress: bounded attempt inspection and opt-in live activity are
-implemented; scoped artifact links remain. See the
+evidence is in progress: bounded attempt inspection, opt-in live activity and
+host-owned scoped artifact links are implemented; broader provider qualification
+remains. See the
 [validation record](../validation.md).
 
 ## Product principles
@@ -89,6 +90,15 @@ validation output lines and allowlisted public provider lifecycle labels. Unknow
 provider events/private reasoning are excluded. Broader provider qualification and
 scoped artifact links remain; D2 is not yet complete. Bounds are per attempt, not
 fleet-wide storage retention or throughput qualification.
+
+**Third slice, 2026-09-17:** optional host artifact catalogs supply bounded labels
+and local links for a natively authorized workflow/step/attempt. The demo download
+route resolves the current session and rechecks native read and artifact permission
+before returning a JSON attachment; saved links fail after revocation or identity
+substitution. Catalog failures clear links, and hosts without the callback retain
+their existing view. Artifact bytes, ownership, retention and download routes remain
+host-owned. Native full-output retrieval and product-specific renderers are not
+implemented. Broader provider qualification remains; D2 is not marked complete.
 
 **Dashboard:** attempt timeline, searchable/filterable logs, error details, inputs,
 outputs and artifact links. Follow-tail and paused inspection; reconnect from a

@@ -17,6 +17,13 @@ defmodule DashboardHost.Router do
     pipe_through(:browser)
     get("/", DashboardHost.DemoController, :index)
     post("/demo/runs", DashboardHost.DemoController, :create)
+
+    get(
+      "/demo/artifacts/:workflow_id/:step_id/:attempt_id/:artifact",
+      DashboardHost.ArtifactController,
+      :show
+    )
+
     loom_dashboard("/loom", resolver: DashboardHost.Access)
   end
 

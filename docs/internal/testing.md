@@ -98,12 +98,17 @@ check builds a pinned-Git consumer, removes asset sources and serves compiled as
 from its release. Hex cache/network is required for dashboard dependencies. Both
 checks verify that generic releases exclude Loom Code.
 
+Artifact checks cover bounded/escaped catalogs, unsafe link rejection, callback
+failures, identity binding, native and artifact-permission revocation on saved URLs,
+download headers and reconnect. The demo report uses only available bounded output;
+these checks do not qualify a production artifact store.
+
 For browser UI changes, also use `scripts/check_dashboard_browser.cjs` against the
 running fixture host described in [its guide](../../examples/dashboard_host/README.md).
 It checks approval, rejection and cancellation with a reason, confirmation keyboard
 focus, mobile overflow, filters, graph interaction, reconnect and remount. It also
 exercises keyboard attempt selection, evidence/search bookmarks, actual process
 activity, redaction, pause/resume, loss/duplicate-free reconnect within retention,
-level filters and mobile evidence layout. The host must have Python 3, its default
+level filters, keyboard artifact downloads and mobile evidence layout. The host must have Python 3, its default
 deterministic fixtures and action callbacks
 enabled.

@@ -22,6 +22,13 @@ The demo also enables **Approve step**, **Reject step** and **Cancel run** with
 explicit confirmation and a required cancellation reason. Other hosts remain
 read-only unless they opt into these callbacks.
 
+Select a completed operation attempt to open **Artifacts → Execution report · JSON**.
+The host generates an attachment from the available bounded output and rechecks
+the session, native attempt read and artifact permission on every download.
+Saved links cannot bypass revocation or cross workflow/step/attempt boundaries.
+This report fixture does not store artifact bytes or recover omitted full outputs;
+production hosts supply their own scoped catalog and authenticated download routes.
+
 This loopback-only fixture automatically grants its demo operator session. Real
 products replace `DashboardHost.Access`, `Policy` and the demo session plug with
 their own authentication and authorization; see the [integration guide](../../packages/loom_dashboard/README.md).

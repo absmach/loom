@@ -1,5 +1,41 @@
 # Validation history
 
+## 2026-09-17 — Scoped host artifact links (third D2 slice)
+
+Added an optional dashboard artifact catalog callback bound to a successfully
+authorized workflow/step/attempt. Catalogs contain at most 20 labels and local
+paths; malformed entries, unsafe destinations and callback failures expose no
+links or host error details. The demo host materializes a JSON report from available
+bounded output and rechecks the current session, native attempt read and artifact
+permission on every download. Responses use attachment and no-store headers.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Dashboard: **11 passed**. New cases cover opt-in behavior, identity forwarding,
+  label escaping, field filtering, catalog/string bounds, unsafe URLs and callback
+  errors/exceptions. Empty and unavailable catalogs remain distinct.
+- Host: **20 passed**. Reports carry the selected identity and output, survive
+  reconnect and reject mismatched workflow/step/attempt IDs, unknown artifacts,
+  foreign scopes and unauthorized sessions. Saved URLs fail after either native
+  read or artifact permission revocation, and refresh removes rendered links.
+- Chromium **151.0.7922.34** passed keyboard download with matching report identity
+  and content, plus existing graph, activity, reconnect and operator-action checks.
+  Desktop/mobile evidence screenshots were inspected; no page errors or horizontal
+  overflow were observed.
+- Compiled assets rebuilt. The isolated pinned-Git consumer/release check passed
+  after removing source assets, serving packaged CSS/hooks and host JavaScript.
+- Architecture boundary, formatting and diff checks passed. No engine, SDK or
+  coding adapter behavior changed; their separate suites were not rerun.
+
+Limits: catalogs/download routes and artifact bytes remain host-owned. The demo
+report is available only for inline output and is not a persistent artifact store,
+full-output retrieval API or product-specific renderer. Synchronous host callbacks
+must enforce ownership and return promptly. Broader provider qualification remains;
+D2 is not marked complete.
+
+Machine-local evidence: `/tmp/loom-artifacts-{dashboard,host,package}.log`,
+`/tmp/loom-artifacts-browser.json` and `/tmp/loom-artifacts-evidence*.png`.
+
 ## 2026-09-17 — Bounded live execution activity (second D2 slice)
 
 Added opt-in native activity capture, an authorized cursor query, acknowledged SDK

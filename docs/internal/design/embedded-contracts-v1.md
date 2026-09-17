@@ -387,7 +387,11 @@ Outputs appear on completed/failed/uncertain steps. Each snapshot value is cappe
 `min(4096, 262144 / step_count)` encoded bytes: a larger output becomes `null` with
 `output_omitted => true` and `output_digest`; gate candidates use corresponding
 `candidate_omitted` and `candidate_digest` fields. Full outputs stay in private
-storage. Artifact retrieval is not implemented yet. Whole responses are capped at
+storage. Native full-output/artifact retrieval is not implemented. The dashboard's
+optional host-owned artifact catalog links authenticated host routes for a natively
+authorized workflow/step/attempt; it does not change result schemas or expose private
+engine storage. Hosts must reauthorize each download and enforce artifact ownership.
+Whole responses are capped at
 1 MiB and return `output_limit_exceeded` if even their projection cannot fit.
 
 `attempt_get` requires `schema_version => 1`, `workflow_id`, logical `step_id` and

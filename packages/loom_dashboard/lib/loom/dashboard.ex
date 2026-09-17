@@ -26,5 +26,23 @@ defmodule Loom.Dashboard do
               command :: map()
             ) ::
               :ok | {:ok, String.t()} | {:error, term()}
-  @optional_callbacks actions: 2, authorize_action: 3
+  @doc """
+  List host-owned artifacts for an authorized workflow/step/attempt identity.
+  Return at most 20 maps with a UTF-8 `label` (1–160 bytes) and a root-relative
+  `path` (1–2048 bytes). This synchronous callback must return promptly, enforce
+  artifact-specific permissions and bind its catalog lookup to the supplied
+  access and full target. Return `{:ok, []}` when no artifacts are available.
+
+  Paths must lead to host endpoints that resolve the current session and recheck
+  native attempt access plus artifact permissions on every request. A rendered
+  link is not authorization. Do not return credentials, filesystem paths or
+  external/signed object-store URLs; the host endpoint owns byte delivery,
+  redaction, retention and any authorized storage redirect.
+  """
+  @callback artifact_links(
+              access :: map(),
+              target :: %{workflow_id: String.t(), step_id: String.t(), attempt_id: String.t()}
+            ) :: {:ok, [%{label: String.t(), path: String.t()}]} | {:error, term()}
+
+  @optional_callbacks actions: 2, authorize_action: 3, artifact_links: 2
 end
