@@ -121,6 +121,30 @@ defmodule LoomSDKTest do
     refute Process.alive?(worker)
   end
 
+  test "attempt evidence binds workflow, step and attempt and rechecks authority", %{
+    instance: i,
+    context: c,
+    policy: policy
+  } do
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        i,
+        c,
+        Loom.Workflow.submission(Loom.Testing.fixture(), "evidence", "host", %{"source" => "test"})
+      )
+
+    {:ok, %{steps: [draft, review | _]}} =
+      Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+
+    [attempt] = draft.attempts
+    assert {:ok, evidence} = Loom.attempt(i, c, id, draft.id, attempt.attempt_id)
+    assert evidence.input["workflow"] == %{"source" => "test"}
+    assert evidence.output == %{"draft" => "draft-v1"}
+    assert {:error, %{code: :not_found}} = Loom.attempt(i, c, id, review.id, attempt.attempt_id)
+    :ets.insert(policy, {:read, :deny})
+    assert {:error, %{code: :forbidden}} = Loom.attempt(i, c, id, draft.id, attempt.attempt_id)
+  end
+
   test "subscriptions bound delivery, recheck authorization and reconnect from an acknowledged cursor",
        %{instance: i, context: c, policy: policy} do
     {:ok, %{workflow_id: id}} =

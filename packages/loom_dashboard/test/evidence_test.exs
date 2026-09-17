@@ -1,0 +1,107 @@
+defmodule Loom.Dashboard.EvidenceTest do
+  use ExUnit.Case, async: true
+  import Phoenix.LiveViewTest
+  alias Loom.Dashboard.Components
+
+  test "log search is literal, case insensitive and preserves excerpt line numbers" do
+    evidence = %{
+      log_excerpt:
+        "INFO starting\nwarning [tool] unavailable\n<script>alert(1)</script>\nINFO done"
+    }
+
+    assert Components.log_lines(evidence, "INFO") == [{"INFO starting", 1}, {"INFO done", 4}]
+    assert Components.log_lines(evidence, "[tool]") == [{"warning [tool] unavailable", 2}]
+    assert Components.log_lines(evidence, "absent") == []
+    assert Components.log_lines(%{log_excerpt: :null}, "") == []
+  end
+
+  test "captured null values differ from missing and omitted evidence and are escaped" do
+    html =
+      render_component(&Components.evidence_value/1,
+        evidence: %{output: :null, output_available: true},
+        field: :output
+      )
+
+    assert html =~ "null"
+    refute html =~ "No output captured"
+
+    html =
+      render_component(&Components.evidence_value/1,
+        evidence: %{output: :null, output_available: false},
+        field: :output
+      )
+
+    assert html =~ "No output captured"
+
+    html =
+      render_component(&Components.evidence_value/1,
+        evidence: %{
+          output: :null,
+          output_available: true,
+          output_omitted: true,
+          output_digest: "digest"
+        },
+        field: :output
+      )
+
+    assert html =~ "16 KiB inline limit"
+    assert html =~ "Digest: digest"
+
+    html =
+      render_component(&Components.evidence_value/1,
+        evidence: %{output: "<script>bad</script>", output_available: true},
+        field: :output
+      )
+
+    refute html =~ "<script>"
+    assert html =~ "&lt;script&gt;"
+  end
+
+  test "log rendering exposes truncation, escapes text and scopes empty search results" do
+    evidence = %{
+      attempt_id: "attempt-1",
+      number: 1,
+      status: :failed,
+      duration_ms: :null,
+      operation: "fixture",
+      operation_version: "1",
+      effect: :read_only,
+      queued_at_unix_ms: :null,
+      started_at_unix_ms: :null,
+      finished_at_unix_ms: :null,
+      input: :null,
+      input_available: false,
+      output_available: true,
+      output: %{"reason" => "<script>failure</script>"},
+      log_excerpt: "INFO start\n<script>log</script>",
+      log_captured_bytes: 20000,
+      log_excerpt_bytes: 32,
+      log_truncated: true,
+      log_text_available: true
+    }
+
+    assigns = [
+      evidence: evidence,
+      step: %{id: "step", attempts: [evidence]},
+      run: %{workflow_id: "run"},
+      base: "/loom",
+      params: %{"log_q" => ""}
+    ]
+
+    html = render_component(&Components.execution_evidence/1, assigns)
+    assert html =~ "Showing only the end"
+    assert html =~ "redaction status is unknown"
+    refute html =~ "<script>"
+    assert html =~ "&lt;script&gt;log&lt;/script&gt;"
+    assert html =~ "&lt;script&gt;failure&lt;/script&gt;"
+
+    html =
+      render_component(
+        &Components.execution_evidence/1,
+        Keyword.put(assigns, :params, %{"log_q" => "absent"})
+      )
+
+    assert html =~ "No matching lines in this excerpt"
+    refute html =~ "&lt;script&gt;log&lt;/script&gt;"
+  end
+end

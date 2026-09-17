@@ -38,10 +38,28 @@ const fs = require("node:fs");
     );
     await page.locator('[data-step="draft"]').click();
     await page.waitForURL("**?step=draft");
-    await page.waitForSelector("#step-inspector pre");
+    await page.waitForSelector("#attempt-evidence > pre");
     assert(
       (await page.locator("#step-inspector").innerText()).includes("draft-v1"),
     );
+    await page.locator(".loom-attempt-link").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL("**?attempt=*&step=draft");
+    await page.locator(".loom-evidence-input summary").click();
+    assert((await page.locator(".loom-evidence-input").innerText()).includes("Product brief"));
+    await page.getByLabel("Search captured logs").fill("fixture");
+    await page.waitForURL("**&log_q=fixture&step=draft");
+    const evidenceURL = page.url();
+    await page.reload();
+    assert.equal(await page.getByLabel("Search captured logs").inputValue(), "fixture");
+    assert((await page.locator("#captured-logs").innerText()).includes("No captured logs"));
+    await page.screenshot({ path: output + "-evidence.png", fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".loom-evidence-input summary").click();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "attempt evidence overflows mobile");
+    await page.screenshot({ path: output + "-evidence-mobile.png", fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 1080 });
+    assert.equal(page.url(), evidenceURL);
     const initial = await page
       .locator("[data-viewport]")
       .evaluate((el) => el.style.transform);
@@ -136,6 +154,9 @@ const fs = require("node:fs");
         "list",
         "bookmarked filters",
         "step selection",
+        "keyboard attempt selection",
+        "bookmarked attempt evidence and log search",
+        "mobile attempt evidence",
         "zoom",
         "pan",
         "live reconnect",

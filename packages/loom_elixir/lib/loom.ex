@@ -40,6 +40,24 @@ defmodule Loom do
     call(fn -> :loom_query.list(instance, context, query) end)
   end
 
+  @doc """
+  Reads bounded evidence for an exact attempt of a workflow step. Inputs and
+  outputs are limited to 16 KiB each (omitted values retain their digest); logs
+  contain at most the last 16 KiB. Every call rechecks current read authority.
+  This reads captured evidence; it is not a process-output subscription.
+  """
+  @spec attempt(instance(), context(), binary(), binary(), binary()) :: result()
+  def attempt(instance, context, workflow_id, step_id, attempt_id) do
+    call(fn ->
+      :loom_query.attempt(instance, context, %{
+        schema_version: 1,
+        workflow_id: workflow_id,
+        step_id: step_id,
+        attempt_id: attempt_id
+      })
+    end)
+  end
+
   @spec events(instance(), context(), binary(), keyword()) :: result()
   def events(instance, context, workflow_id, options \\ []) do
     query = Map.merge(%{schema_version: 1, after_sequence: 0, limit: 100}, Map.new(options))

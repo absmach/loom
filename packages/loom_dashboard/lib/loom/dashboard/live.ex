@@ -23,6 +23,8 @@ defmodule Loom.Dashboard.Live do
        subscription: nil,
        params: %{},
        selected: nil,
+       evidence: nil,
+       evidence_error: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -41,6 +43,8 @@ defmodule Loom.Dashboard.Live do
       "after" => text(params["after"], 256),
       "event_after" => cursor(params["event_after"]),
       "step" => text(params["step"], 256),
+      "attempt" => text(params["attempt"], 256),
+      "log_q" => text(params["log_q"], 128),
       "id" => params["id"]
     }
 
@@ -55,6 +59,19 @@ defmodule Loom.Dashboard.Live do
   def handle_event("filter", %{"filters" => filters}, socket) when is_map(filters) do
     params = %{"q" => text(filters["q"], 64), "status" => valid_status(filters["status"])}
     {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
+  end
+
+  def handle_event("filter_logs", %{"logs" => filters}, socket)
+      when is_map(filters) and not is_nil(socket.assigns.run) do
+    params =
+      socket.assigns.params
+      |> Map.take(["step", "attempt", "event_after"])
+      |> Map.put("log_q", text(filters["q"], 128))
+
+    {:noreply,
+     push_patch(socket,
+       to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
+     )}
   end
 
   def handle_event(
@@ -244,10 +261,37 @@ defmodule Loom.Dashboard.Live do
         event_more: page.has_more,
         page_title: "Loom · #{run.name}"
       )
+      |> load_evidence(access, run, step)
     else
       {:error, error} -> clear(socket, error)
     end
   end
+
+  defp load_evidence(socket, access, run, %{kind: :operation} = step) do
+    attempt_id =
+      case socket.assigns.params["attempt"] do
+        "" ->
+          case List.last(step.attempts) do
+            nil -> nil
+            attempt -> attempt.attempt_id
+          end
+
+        id ->
+          id
+      end
+
+    if attempt_id do
+      case Loom.attempt(access.instance, access.context, run.workflow_id, step.id, attempt_id) do
+        {:ok, evidence} -> assign(socket, evidence: evidence, evidence_error: nil)
+        {:error, %{code: :not_found}} -> assign(socket, evidence: nil, evidence_error: :not_found)
+        {:error, error} -> clear(socket, error)
+      end
+    else
+      assign(socket, evidence: nil, evidence_error: nil)
+    end
+  end
+
+  defp load_evidence(socket, _, _, _), do: assign(socket, evidence: nil, evidence_error: nil)
 
   defp subscribe(%{assigns: %{live_action: :show, error: nil, run: run, access: access}} = socket)
        when not is_nil(run) do
@@ -286,6 +330,8 @@ defmodule Loom.Dashboard.Live do
       run: nil,
       runs: [],
       selected: nil,
+      evidence: nil,
+      evidence_error: nil,
       graph: nil,
       events: [],
       has_more: false,
@@ -399,6 +445,8 @@ defmodule Loom.Dashboard.Live do
             params={@params}
             event_more={@event_more}
             event_cursor={@event_cursor}
+            evidence={@evidence}
+            evidence_error={@evidence_error}
           />
         </section>
         <footer class="loom-footer">

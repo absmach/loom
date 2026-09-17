@@ -4,7 +4,8 @@
 Loom an excellent operational interface for agentic systems. Deliver working
 vertical slices through the dashboard, SDK and generic Erlang engine together.
 **Current milestone:** D1 operator actions implemented and validated; D2 execution
-evidence is next. See the [validation record](../validation.md).
+evidence is in progress, starting with bounded attempt inspection. See the
+[validation record](../validation.md).
 
 ## Product principles
 
@@ -67,6 +68,15 @@ work; host receipt errors deny; replay produces one action event; browser/mobile
 checks and independent package release checks pass.
 
 ### D2 — Execution evidence and live activity
+
+**First slice, 2026-09-17:** selectable attempt timeline and separately authorized
+attempt evidence reads through the native API/SDK. Inspect the persisted input,
+output, failure reason and timestamps; search the bounded captured log tail with
+bookmarkable attempt/search selection. Missing values, inline omission, invalid
+UTF-8, log truncation and unknown redaction are explicit. No new output capture is
+enabled by this slice. Live append/query/subscription, producer backpressure,
+retention, redaction before storage, follow-tail/pause and scoped artifact links
+remain required before marking D2 complete.
 
 **Dashboard:** attempt timeline, searchable/filterable logs, error details, inputs,
 outputs and artifact links. Follow-tail and paused inspection; reconnect from a

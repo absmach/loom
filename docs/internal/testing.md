@@ -71,6 +71,12 @@ stale confirmations. Package tests verify failure handling and preservation of
 prepared commands for retries after an ambiguous response. Native tests check
 decision audit fields and one decision event on replay.
 
+Attempt evidence checks cover exact workflow/step binding, revoked reads, bounded
+input/output omission, UTF-8 log tails, missing historical evidence and Mnesia
+recovery of persisted input. Dashboard checks exercise literal log search,
+HTML escaping, missing versus null values, bookmark/reconnect and evidence removal
+after revocation. These checks use captured fixtures, not live process streaming.
+
 From the repository root, isolated consumer/release checks use temporary local
 Git snapshots; they never commit to the working repository:
 
@@ -88,5 +94,7 @@ checks verify that generic releases exclude Loom Code.
 For browser UI changes, also use `scripts/check_dashboard_browser.cjs` against the
 running fixture host described in [its guide](../../examples/dashboard_host/README.md).
 It checks approval, rejection and cancellation with a reason, confirmation keyboard
-focus, mobile overflow, filters, graph interaction, reconnect and remount. The host
-must have its default deterministic fixtures and action callbacks enabled.
+focus, mobile overflow, filters, graph interaction, reconnect and remount. It also
+exercises keyboard attempt selection, evidence/search bookmarks and mobile evidence
+layout. The host must have its default deterministic fixtures and action callbacks
+enabled.

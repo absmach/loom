@@ -1,5 +1,46 @@
 # Validation history
 
+## 2026-09-17 — Dashboard attempt evidence (first D2 slice)
+
+Added the authorized native `attempt_get` query and `Loom.attempt/5`, plus a
+selectable dashboard attempt timeline with persisted input, correlated output,
+failure details, timing and literal search over captured log excerpts. Attempt and
+search selection survive bookmark/reconnect. Snapshot projections show the latest
+five attempts and total count; separate evidence reads bound input/output and log
+tails to 16 KiB each. Missing, omitted, null and invalid UTF-8 values remain distinct.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit: **29 passed**, including workflow/step/attempt isolation, malformed
+  queries, revoked reads, bounded evidence, UTF-8 boundary handling, omitted-value
+  digests, private receipt exclusion, missing historical input and latest-attempt
+  projection. Mnesia recovery preserves the exact dispatch input.
+- SDK: **9 passed**; Loom Code regression suite: **15 passed**.
+- Dashboard: **7 passed**; host LiveView: **14 passed**. Evidence is escaped,
+  search remains literal and scoped to its excerpt, malformed/cross-step browser
+  targets cannot expose unrelated attempts, and revocation clears the inspector.
+- Chromium **151.0.7922.34** passed the existing operator-action/graph checks plus
+  keyboard attempt selection, evidence/search bookmarks and mobile evidence
+  layout. Desktop/mobile screenshots were visually inspected; no page errors or
+  horizontal mobile overflow. The browser fixture's preformatted-text selector
+  was updated to target visible output after input became a collapsed section.
+- SDK path/pinned-Git consumer builds and two Mnesia release boots passed. The
+  dashboard pinned-Git release served packaged assets after source asset removal.
+  The dashboard release's existing `phoenix_template` dependency warning remains.
+- Architecture boundary, package formatting and `git diff --check` passed.
+  Xref reports **99 unused exports** and no undefined calls (exit 1 for warnings).
+
+This completes bounded attempt inspection, not D2. No producer capture, stream
+cursor/append contract, retention policy, automatic redaction, follow-tail/pause or
+artifact retrieval was added. The fixture browser correctly shows absent logs;
+native/component tests supply captured log records. Existing captured bytes report
+unknown redaction. No paid providers or external logging services were used.
+
+Machine-local evidence: `/tmp/loom-evidence-eunit.log`,
+`/tmp/loom-evidence-xref.log`, `/tmp/loom-evidence-code.log`,
+`/tmp/loom-evidence-sdk-package.log`, `/tmp/loom-evidence-dashboard-package.log`,
+`/tmp/loom-evidence-browser.json` and `/tmp/loom-evidence-evidence*.png`.
+
 ## 2026-09-17 — Dashboard operator actions and competitive roadmap
 
 Preserved the dashboard's visual language and added host-opt-in approval, rejection

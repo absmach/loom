@@ -78,6 +78,38 @@ defmodule DashboardHostTest do
     assert has_element?(reconnected, "#event-history #event-1")
   end
 
+  test "attempt evidence is bookmarkable, survives refresh and rejects a foreign step attempt" do
+    id = submit("Attempt evidence")
+    {:ok, %{steps: [draft, review | _]}} = ready(id)
+    [attempt] = draft.attempts
+    [other] = review.attempts
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(view, "#attempt-evidence", "fixture.draft")
+    assert has_element?(view, ".loom-evidence-input", "Attempt evidence")
+    assert has_element?(view, "#captured-logs", "No captured logs for this attempt")
+    view |> element(".loom-attempt-link") |> render_click()
+    assert_patch(view, path(id) <> "?attempt=#{attempt.attempt_id}&step=draft")
+    view |> form("#log-filters", logs: %{q: "missing"}) |> render_change()
+    bookmark = path(id) <> "?attempt=#{attempt.attempt_id}&log_q=missing&step=draft"
+    assert_patch(view, bookmark)
+    send(view.pid, :refresh)
+    assert has_element?(view, "#log-filters input[value='missing']")
+    GenServer.stop(view.pid, :normal)
+    {:ok, reconnected, _} = live(build_conn(), bookmark)
+    assert has_element?(reconnected, "#attempt-evidence", attempt.attempt_id)
+    assert has_element?(reconnected, "#log-filters input[value='missing']")
+    render_patch(reconnected, path(id) <> "?attempt=#{other.attempt_id}&step=draft")
+    assert has_element?(reconnected, "#execution-evidence", "unavailable for the selected step")
+    refute has_element?(reconnected, "#attempt-evidence")
+    render_patch(reconnected, path(id) <> "?step=draft&attempt[x]=bad&log_q[x]=bad")
+    assert has_element?(reconnected, "#attempt-evidence", attempt.attempt_id)
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
+    send(reconnected.pid, :refresh)
+    refute render(reconnected) =~ "Attempt evidence"
+    refute has_element?(reconnected, "#attempt-evidence")
+  end
+
   test "revocation removes rendered data and a forged actor or tenant URL does not change scope" do
     title = "Private-title-#{System.unique_integer([:positive])}"
     id = submit(title)

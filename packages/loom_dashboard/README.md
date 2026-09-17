@@ -5,8 +5,9 @@ its Loom instance. All engine reads go through the Elixir SDK. The dashboard own
 no scheduler, worker pool, database, endpoint or authentication system.
 
 The dashboard supplies **Runs** and **Run detail**: URL filters, page cursors,
-step graph with pan/zoom, selected step, attempts, elapsed time, bounded results/log
-excerpts, approval candidate/evidence and ordered event history. Hosts can opt into
+step graph with pan/zoom, selectable attempt timeline, input/output inspection,
+failure details, searchable captured log excerpts, approval candidate/evidence and
+ordered event history. Hosts can opt into
 approve/reject/cancel controls through the Control API. Existing integrations
 remain read-only until they supply the action callbacks described below.
 
@@ -182,11 +183,22 @@ receipt implementation are fixtures, not a production identity/receipt service.
 - List pages contain 20 rows; status/name/run-ID filters apply before paging. Stats
   describe the current page. Native ordering is by opaque workflow ID, not time.
 - History pages contain 12 ordered events. The URL stores `q`, `status`, `after`,
-  `step` and `event_after`, so views can be bookmarked. Starting from the first
+  `step`, `attempt`, `log_q` and `event_after`, so views can be bookmarked. Starting from the first
   page is necessary to see new rows that sort before the current cursor.
 - Results/candidates and log excerpts use the native bounded projection. An omitted
   result shows its digest; the dashboard does not invent an artifact download.
   Unknown timing is shown as `—`; logs are absent unless captured by the worker.
+- The timeline shows up to five latest attempts and the total attempt count.
+  Selecting an attempt reads `Loom.attempt/5` with fresh native authorization.
+  Inputs and outputs each have a 16 KiB inline limit; omitted values show a digest.
+  Input is the persisted dispatch envelope's input, never reconstructed from the
+  current workflow. Older records without it show missing evidence. Logs show at
+  most the last 16 KiB of already captured text, with literal case-insensitive
+  search over that excerpt only. Line numbers are relative to the excerpt.
+  Invalid UTF-8 and unknown redaction status are explicit. Reconnect reads the
+  latest retained evidence and preserves the attempt/search URL; this is not a
+  streamed log cursor or historical snapshot. Hosts own safe input/output/log
+  capture; the inspector does not redact already stored values.
 - Approve/reject/cancel controls are host opt-in. Retry/replay, worker-management,
   schedules, streamed agent activity, historical metrics and cost screens remain
   roadmap work. The sample launch button belongs to the demo host.

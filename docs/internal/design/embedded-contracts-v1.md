@@ -299,6 +299,7 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
 | `loom_query:get(Instance, Context, Query)` | `workflow_get` | Workflow snapshot |
+| `loom_query:attempt(Instance, Context, Query)` | `attempt_get` | Bounded evidence for an exact workflow/step/attempt |
 | `loom_query:list(Instance, Context, Query)` | `workflow_list` | Version, `workflows`, `next_cursor`, `has_more` |
 | `loom_query:events(Instance, Context, Query)` | `query` | Version, `events`, `next_cursor`, `has_more` |
 
@@ -373,7 +374,7 @@ and filters are applied before pagination.
 Workflow rows also expose `updated_at_unix_ms`, `finished_at_unix_ms` (or `null`)
 and `duration_ms`. Duration advances while active/cancelling and freezes on a
 terminal/suspended save. Historical terminal records lacking finish metadata show
-`null`, never a fabricated duration. Each step exposes up to five `attempts`, ordered
+`null`, never a fabricated duration. Each step exposes `attempt_count` and up to five latest `attempts`, ordered
 by attempt number: `attempt_id`, `number`, `status`, `queued_at_unix_ms`,
 `started_at_unix_ms`, `finished_at_unix_ms`, `duration_ms`, `log_excerpt` and
 `log_truncated`. Missing timing is `null`. Log tails are UTF-8 safe and capped at
@@ -387,6 +388,24 @@ Outputs appear on completed/failed/uncertain steps. Each snapshot value is cappe
 `candidate_omitted` and `candidate_digest` fields. Full outputs stay in private
 storage. Artifact retrieval is not implemented yet. Whole responses are capped at
 1 MiB and return `output_limit_exceeded` if even their projection cannot fit.
+
+`attempt_get` requires `schema_version => 1`, `workflow_id`, logical `step_id` and
+`attempt_id`. Workflow scope and native `read` authorization are checked before
+looking up the execution; its workflow and task must match. A mismatched or absent
+attempt returns `not_found`. The response contains version, workflow/task/attempt
+identity, attempt timing/status, operation/version/effect and the exact persisted
+`input` and correlated `output`. Each value has a 16384-byte encoded inline limit,
+with `input_omitted`/`input_digest` or `output_omitted`/`output_digest` on omission.
+`input_available` and `output_available` distinguish missing fields from actual
+JSON `null`. Input is not reconstructed for old records lacking an intent. Native
+authority references, worker internals and completion receipts are excluded.
+
+The attempt query's `log_excerpt` contains at most the last 16384 captured bytes.
+An incomplete leading UTF-8 character is skipped; otherwise invalid text produces
+`null` and `log_text_available => false`. `log_captured_bytes`, `log_excerpt_bytes`
+and `log_truncated` identify available bytes and truncation. `log_redaction => unknown`
+does not assert that legacy captured bytes were redacted. This read contract adds
+no append protocol, storage retention, automatic redaction or process streaming.
 
 A waiting gate also supplies `gate_id`, policy, policy version, candidate, evidence
 and both digests. Candidate binds direct dependency outputs; evidence binds workflow,

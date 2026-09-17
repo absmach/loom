@@ -4,7 +4,7 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([metadata/1, id/3, build/3, tasks/1, step/2, envelope/3, output/1,
     save/5, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
-    boundary/3, lookup/3, error_result/1, terminal/1]).
+    boundary/3, lookup/3, error_result/1, terminal/1, attempt_evidence/1]).
 
 metadata(#project{planning_context = Context}) -> maps:get(workflow, Context, undefined).
 id(InstanceId, Scope, CommandId) ->
@@ -122,6 +122,8 @@ snapshot(Project, Options) ->
     Executions = loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Project#project.id end),
     Steps = [begin
         Id = maps:get(maps:get(id, S), Ids), Status = maps:get(Id, Statuses, waiting_dependencies),
+        Attempts = lists:keysort(#execution.attempt, [E || E <- Executions, E#execution.task_id =:= Id]),
+        Latest = lists:reverse(lists:sublist(lists:reverse(Attempts), 5)),
         Out = case {Status, loom_store:get(Store, tasks, Id)} of
             {completed, {ok, T}} -> output(T);
             {uncertain, {ok, T}} -> output(T);
@@ -130,8 +132,7 @@ snapshot(Project, Options) ->
         end,
         Base = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
             dependencies => maps:get(dependencies, S), status => Status,
-            attempts => [attempt(E, OutputBudget) || E <- lists:sublist(lists:keysort(#execution.attempt,
-                [E || E <- Executions, E#execution.task_id =:= Id]), 5)]},
+            attempt_count => length(Attempts), attempts => [attempt(E, OutputBudget) || E <- Latest]},
         Projected = maps:merge(Base, project_value(output, Out, OutputBudget)),
         case Status of
             waiting_gate ->
@@ -267,7 +268,7 @@ project_value(Key, Value, Budget) ->
     case iolist_size(json:encode(Value)) =< Budget of
         true -> #{Key => Value};
         false ->
-            {Omitted, Digest} = case Key of output -> {output_omitted, output_digest}; candidate -> {candidate_omitted, candidate_digest} end,
+            {Omitted, Digest} = case Key of input -> {input_omitted, input_digest}; output -> {output_omitted, output_digest}; candidate -> {candidate_omitted, candidate_digest} end,
             #{Key => null, Omitted => true, Digest => hash(Value)}
     end.
 
@@ -284,3 +285,36 @@ attempt(E, Budget) ->
         log_excerpt => Safe, log_truncated => byte_size(Log) > Size}.
 nullable(undefined) -> null;
 nullable(Value) -> Value.
+
+%% Evidence is read separately from workflow snapshots. Only the public values
+%% are projected: never expose worker options, authority or completion receipts.
+attempt_evidence(E) ->
+    Intent = maps:get(intent, E#execution.result, #{}),
+    Result = maps:get(operation_result, E#execution.result, #{}),
+    Log = case E#execution.output of B when is_binary(B) -> B; _ -> <<>> end,
+    Size = min(byte_size(Log), 16384),
+    Fragment = binary:part(Log, byte_size(Log) - Size, Size),
+    Safe = utf8_tail(Fragment, byte_size(Log) > Size, 3),
+    Base = (attempt(E, 1024))#{schema_version => 1,
+        workflow_id => E#execution.project_id, task_id => E#execution.task_id,
+        input_available => maps:is_key(input, Intent), output_available => maps:is_key(output, Result),
+        operation => maps:get(operation, Intent, null),
+        operation_version => maps:get(operation_version, Intent, null),
+        effect => maps:get(effect, Intent, null),
+        input_digest => maps:get(input_digest, Intent, null),
+        log_excerpt => Safe, log_captured_bytes => byte_size(Log),
+        log_excerpt_bytes => case Safe of null -> 0; _ -> byte_size(Safe) end,
+        log_truncated => byte_size(Log) > Size,
+        log_text_available => Safe =/= null, log_redaction => unknown},
+    maps:merge(maps:merge(Base, project_value(input, maps:get(input, Intent, null), 16384)),
+        project_value(output, maps:get(output, Result, null), 16384)).
+
+%% A byte-bounded tail may begin inside a code point. Drop only the partial
+%% leading character; invalid text elsewhere stays explicitly unavailable.
+utf8_tail(Bytes, Trim, Left) ->
+    case unicode:characters_to_binary(Bytes, utf8, utf8) of
+        Valid when is_binary(Valid) -> Valid;
+        {error, <<>>, <<Byte, Rest/binary>>} when Trim, Left > 0, Byte >= 128, Byte < 192 ->
+            utf8_tail(Rest, Trim, Left - 1);
+        _ -> null
+    end.

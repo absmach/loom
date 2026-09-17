@@ -176,6 +176,9 @@ defmodule Loom.Dashboard.Components do
   attr(:event_more, :boolean, required: true)
   attr(:event_cursor, :integer, required: true)
 
+  attr(:evidence, :any, default: nil)
+  attr(:evidence_error, :any, default: nil)
+
   def detail(assigns) do
     ~H"""
     <.link navigate={@base} class="loom-back">← All runs</.link>
@@ -274,38 +277,15 @@ defmodule Loom.Dashboard.Components do
               Candidate exceeds the inline display limit. Its digest identifies the full value.
             </p><h3>Evidence</h3><pre>{json(@selected.gate.evidence)}</pre>
           </div>
-          <div :if={@selected.kind == :operation}>
-            <h3>Attempts <span class="loom-count">{length(@selected.attempts)}</span></h3><p
-              :if={@selected.attempts == []}
-              class="loom-muted"
-            >
-              This step has not started.
-            </p><div :for={attempt <- @selected.attempts} class="loom-attempt">
-              <div>
-                <strong>Attempt {attempt.number}</strong><.badge status={attempt.status} /><span class="loom-mono">{duration(
-                  attempt.duration_ms
-                )}</span>
-              </div><small>Started {timestamp(attempt.started_at_unix_ms)}</small><pre :if={
-                attempt.log_excerpt != ""
-              }>{attempt.log_excerpt}</pre><p :if={attempt.log_truncated} class="loom-muted">
-                Showing the end of the captured log.
-              </p>
-            </div><h3>Result</h3><pre :if={@selected.output != :null}>{json(@selected.output)}</pre><p
-              :if={@selected.output == :null}
-              class="loom-muted"
-            >
-              {if Map.get(@selected, :output_omitted, false),
-                do: "The result exceeds the inline display limit.",
-                else: "No result available yet."}
-            </p><p :if={Map.get(@selected, :output_digest)} class="loom-digest">
-              {@selected.output_digest}
-            </p><p
-              :if={Enum.all?(@selected.attempts, &(&1.log_excerpt == ""))}
-              class="loom-muted loom-log-note"
-            >
-              No captured logs for this step.
-            </p>
-          </div>
+          <.execution_evidence
+            :if={@selected.kind == :operation}
+            step={@selected}
+            evidence={@evidence}
+            error={@evidence_error}
+            run={@run}
+            base={@base}
+            params={@params}
+          />
         </div>
       </section>
       <section class="loom-panel" id="event-history">
@@ -325,15 +305,26 @@ defmodule Loom.Dashboard.Components do
           <span>Ordered by sequence</span><div>
             <.link
               :if={@params["event_after"] > 0}
-              patch={Live.run_path(@base, @run.workflow_id, %{"step" => @selected.id})}
+              patch={
+                Live.run_path(
+                  @base,
+                  @run.workflow_id,
+                  Map.delete(Map.drop(@params, ["id", "q", "status", "after"]), "event_after")
+                )
+              }
               class="loom-button"
             >First</.link><.link
               :if={@event_more}
               patch={
-                Live.run_path(@base, @run.workflow_id, %{
-                  "step" => @selected.id,
-                  "event_after" => @event_cursor
-                })
+                Live.run_path(
+                  @base,
+                  @run.workflow_id,
+                  Map.put(
+                    Map.drop(@params, ["id", "q", "status", "after"]),
+                    "event_after",
+                    @event_cursor
+                  )
+                )
               }
               class="loom-button"
             >Next →</.link>
@@ -350,6 +341,198 @@ defmodule Loom.Dashboard.Components do
     </details>
     """
   end
+
+  attr(:step, :map, required: true)
+  attr(:evidence, :any, default: nil)
+  attr(:error, :any, default: nil)
+  attr(:run, :map, required: true)
+  attr(:base, :string, required: true)
+  attr(:params, :map, required: true)
+
+  def execution_evidence(assigns) do
+    assigns = assign(assigns, :log_lines, log_lines(assigns.evidence, assigns.params["log_q"]))
+
+    ~H"""
+    <div id="execution-evidence">
+      <h3>
+        Attempt timeline
+        <span class="loom-count">{Map.get(@step, :attempt_count, length(@step.attempts))}</span>
+      </h3>
+      <p :if={@step.attempts == []} class="loom-muted">This step has not started.</p>
+      <p :if={Map.get(@step, :attempt_count, 0) > length(@step.attempts)} class="loom-muted">
+        Showing the latest {length(@step.attempts)} attempts.
+      </p>
+      <ol class="loom-attempt-list" aria-label="Execution attempts">
+        <li :for={attempt <- @step.attempts}>
+          <.link
+            patch={
+              Live.run_path(
+                @base,
+                @run.workflow_id,
+                Map.merge(Map.take(@params, ["event_after", "log_q"]), %{
+                  "step" => @step.id,
+                  "attempt" => attempt.attempt_id
+                })
+              )
+            }
+            class={[
+              "loom-attempt-link",
+              @evidence && @evidence.attempt_id == attempt.attempt_id && "is-selected"
+            ]}
+            aria-current={
+              if @evidence && @evidence.attempt_id == attempt.attempt_id, do: "true", else: "false"
+            }
+          >
+            <strong>Attempt {attempt.number}</strong><.badge status={attempt.status} />
+            <span class="loom-mono">{duration(attempt.duration_ms)}</span>
+          </.link>
+        </li>
+      </ol>
+      <p :if={@error} role="status" class="loom-muted">
+        This attempt is unavailable for the selected step. Select an attempt from the timeline.
+      </p>
+      <div :if={@evidence} id="attempt-evidence">
+        <dl class="loom-evidence-meta">
+          <dt>Operation</dt><dd>
+            {if @evidence.operation == :null, do: "—", else: @evidence.operation}<span :if={
+              @evidence.operation_version != :null
+            }> · v{@evidence.operation_version}</span>
+          </dd>
+          <dt>Effect</dt><dd>
+            {if @evidence.effect == :null, do: "—", else: label(@evidence.effect)}
+          </dd>
+          <dt>Queued</dt><dd>
+            <time datetime={iso(@evidence.queued_at_unix_ms)}>{timestamp(@evidence.queued_at_unix_ms)}</time>
+          </dd>
+          <dt>Started</dt><dd>
+            <time datetime={iso(@evidence.started_at_unix_ms)}>{timestamp(
+              @evidence.started_at_unix_ms
+            )}</time>
+          </dd>
+          <dt>Finished</dt><dd>
+            <time datetime={iso(@evidence.finished_at_unix_ms)}>{timestamp(
+              @evidence.finished_at_unix_ms
+            )}</time>
+          </dd>
+          <dt>Attempt ID</dt><dd class="loom-digest">{@evidence.attempt_id}</dd>
+        </dl>
+        <div
+          :if={@evidence.status in [:failed, :uncertain, :denied]}
+          class="loom-evidence-failure"
+          role="status"
+        >
+          <strong>{label(@evidence.status)}</strong>
+          <p>{failure_reason(@evidence)}</p>
+        </div>
+        <details class="loom-evidence-input">
+          <summary>Input</summary>
+          <.evidence_value evidence={@evidence} field={:input} />
+        </details>
+        <h3>Output</h3>
+        <.evidence_value evidence={@evidence} field={:output} />
+        <div id="captured-logs">
+          <h3>Captured logs</h3>
+          <p class="loom-muted loom-log-scope">
+            {if @evidence.log_truncated,
+              do: "Showing only the end of the captured log.",
+              else: "Showing the available captured excerpt."}
+            {@evidence.log_excerpt_bytes} of {@evidence.log_captured_bytes} bytes · up to 16 KiB.
+            Capture and redaction are supplied by the host; redaction status is unknown.
+          </p>
+          <form
+            id="log-filters"
+            phx-change="filter_logs"
+            phx-submit="filter_logs"
+            class="loom-filters loom-log-filters"
+          >
+            <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search captured logs</span><input
+              type="search"
+              name="logs[q]"
+              value={@params["log_q"]}
+              placeholder="Search this excerpt…"
+              phx-debounce="250"
+              maxlength="128"
+            /></label>
+          </form>
+          <p :if={@evidence.log_captured_bytes == 0} class="loom-muted">
+            No captured logs for this attempt.
+          </p>
+          <p :if={!@evidence.log_text_available} class="loom-muted">
+            Captured bytes are not valid UTF-8. Log text is unavailable.
+          </p>
+          <p
+            :if={@evidence.log_captured_bytes > 0 && @evidence.log_text_available && @log_lines == []}
+            class="loom-muted"
+          >
+            No matching lines in this excerpt.
+          </p>
+          <div
+            :if={@log_lines != []}
+            class="loom-log-lines"
+            tabindex="0"
+            role="region"
+            aria-label="Captured log excerpt"
+          >
+            <div :for={{line, number} <- @log_lines} class="loom-log-line">
+              <span aria-label={"Excerpt line #{number}"}>{number}</span><code>{line}</code>
+            </div>
+          </div>
+          <p :if={@params["log_q"] != "" && @log_lines != []} class="loom-muted">
+            {length(@log_lines)} matching lines in this excerpt.
+          </p>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:evidence, :map, required: true)
+  attr(:field, :atom, required: true)
+
+  def evidence_value(assigns) do
+    {available, omitted, digest} =
+      case assigns.field do
+        :input -> {:input_available, :input_omitted, :input_digest}
+        :output -> {:output_available, :output_omitted, :output_digest}
+      end
+
+    assigns =
+      assign(assigns,
+        available: assigns.evidence[available],
+        omitted: Map.get(assigns.evidence, omitted, false),
+        digest: Map.get(assigns.evidence, digest),
+        value: assigns.evidence[assigns.field]
+      )
+
+    ~H"""
+    <pre :if={@available && !@omitted}>{json(@value)}</pre>
+    <p :if={!@available} class="loom-muted">No {@field} captured for this attempt.</p>
+    <p :if={@omitted} class="loom-muted">
+      This value exceeds the 16 KiB inline limit. Its digest identifies the full value.
+    </p>
+    <p :if={@digest && @digest != :null} class="loom-digest">Digest: {@digest}</p>
+    """
+  end
+
+  def log_lines(%{log_excerpt: log}, query) when is_binary(log) and log != "" do
+    query = String.downcase(query || "")
+
+    log
+    |> String.split("\n")
+    |> Enum.with_index(1)
+    |> Enum.filter(fn {line, _} -> String.contains?(String.downcase(line), query) end)
+  end
+
+  def log_lines(_, _), do: []
+
+  defp failure_reason(%{output_available: true, output: %{"reason" => reason}})
+       when is_binary(reason), do: reason
+
+  defp failure_reason(%{status: :uncertain}),
+    do: "The outcome is unresolved. No automatic retry will be attempted."
+
+  defp failure_reason(_),
+    do: "No structured failure reason was captured. Inspect the output and workflow events."
 
   attr(:run, :map, required: true)
   attr(:selected, :map, required: true)

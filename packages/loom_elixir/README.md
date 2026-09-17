@@ -162,6 +162,17 @@ ID with identical content returns the same workflow; different content conflicts
 | `Loom.decide_gate(instance, context, command)` | `Loom.list(instance, context, after_id: "", limit: 50)` |
 | `Loom.cancel(instance, context, command)` | `Loom.events(instance, context, workflow_id, after_sequence: 0, limit: 100)` |
 
+`Loom.attempt(instance, context, workflow_id, step_id, attempt_id)` reads the exact
+attempt's persisted input, output, timing and captured log tail with fresh read
+authorization. Attempt IDs come from the snapshot step's `attempts`; snapshots show
+the latest five, with `attempt_count` for the total. Inputs/outputs exceeding 16 KiB
+are omitted with a digest. Logs are capped at the last 16 KiB; `log_truncated`,
+byte counts, `log_text_available` and `log_redaction: :unknown` describe their
+limits. `input_available`/`output_available` distinguish missing evidence from a
+captured JSON `null`. This query adds no live output capture or stream retention;
+hosts must supply safe values before storage. Authority references and operation
+completion receipts are excluded from the projection.
+
 When a snapshot contains a waiting gate, build a decision from that exact snapshot:
 
 ```elixir

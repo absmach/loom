@@ -1,11 +1,21 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
--export([get/3, events/3, list/3]).
+-export([get/3, attempt/3, events/3, list/3]).
 
 get(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
         bounded(loom_workflow:snapshot(Project, Options))
+    end).
+attempt(Instance, Context, Query) ->
+    with_workflow(attempt_get, Instance, Context, Query, fun(Project, Options) ->
+        W = loom_workflow:metadata(Project),
+        TaskId = maps:get(maps:get(step_id, Query), maps:get(task_ids, W), undefined),
+        case loom_store:get(loom_services:store(Options), executions, maps:get(attempt_id, Query)) of
+            {ok, E = #execution{project_id = ProjectId, task_id = TaskId}} when ProjectId =:= Project#project.id ->
+                bounded(loom_workflow:attempt_evidence(E));
+            _ -> loom_workflow:error_result(not_found)
+        end
     end).
 events(Instance, Context, Query) ->
     with_workflow(query, Instance, Context, Query, fun(Project, Options) ->

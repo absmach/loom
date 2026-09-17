@@ -983,3 +983,19 @@
 .loom-dashboard .loom-audit-details { margin: 8px 0; font-size: 11px; }
 .loom-dashboard .loom-audit-details summary { cursor: pointer; color: var(--loom-muted); }
 .loom-dashboard .loom-audit-details pre { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; }
+
+.loom-dashboard .loom-attempt-list { list-style: none; margin: 0 0 20px; padding: 0; }
+.loom-dashboard .loom-attempt-link { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-left: 2px solid #35405a; padding: 12px; font-size: 11px; }
+.loom-dashboard .loom-attempt-link.is-selected { background: #9f91ff10; border-color: var(--loom-accent); }
+.loom-dashboard .loom-attempt-link > span:last-child { margin-left: auto; color: var(--loom-muted); }
+.loom-dashboard .loom-evidence-meta { margin: 18px 0; }
+.loom-dashboard .loom-evidence-input { margin-top: 22px; font-size: 12px; }
+.loom-dashboard .loom-evidence-input summary { cursor: pointer; color: #b9c5da; }
+.loom-dashboard .loom-evidence-failure { border-left: 2px solid #f38f9c; background: #f38f9c08; padding: 12px; font-size: 12px; overflow-wrap: anywhere; }
+.loom-dashboard .loom-evidence-failure p { margin: 8px 0 0; }
+.loom-dashboard .loom-log-scope { font-size: 11px; line-height: 1.7; }
+.loom-dashboard .loom-log-filters { padding: 12px 0; border: 0; }
+.loom-dashboard .loom-log-lines { max-height: 320px; overflow: auto; padding: 10px; background: #0b1019; border: 1px solid #262f40; border-radius: 7px; font: 11px/1.75 ui-monospace, monospace; }
+.loom-dashboard .loom-log-line { display: grid; grid-template-columns: 4ch minmax(0, 1fr); gap: 12px; }
+.loom-dashboard .loom-log-line > span { color: #71809c; text-align: right; user-select: none; }
+.loom-dashboard .loom-log-line code { white-space: pre-wrap; overflow-wrap: anywhere; color: #a6c4c3; }
