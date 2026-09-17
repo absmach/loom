@@ -97,6 +97,35 @@ const fs = require("node:fs");
       () => window.liveSocket && document.querySelector(".phx-connected"),
     );
     const runURL = page.url();
+    await page.locator('[data-step="draft"]').click();
+    await page.waitForSelector("#activity-1");
+    assert((await page.locator("#activity-1").innerText()).includes("[REDACTED]"));
+    await page.locator("#toggle-activity").click();
+    const frozen = await page.locator(".loom-activity-entries").innerText();
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator(".loom-activity-entries").innerText(), frozen);
+    assert.equal(await page.locator("#live-activity").getAttribute("data-follow"), "false");
+    await page.locator("#toggle-activity").click();
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector("#activity-12");
+    assert.equal(await page.locator(".loom-activity-entry").count(), 12);
+    const sequences = await page.locator(".loom-activity-entry").evaluateAll(rows => rows.map(row => Number(row.dataset.sequence)));
+    assert.deepEqual(sequences, Array.from({length: 12}, (_, i) => i + 1));
+    assert(!(await page.locator("#live-activity").innerText()).includes("fixture-secret"));
+    await page.getByLabel("Activity level").selectOption("warning");
+    await page.waitForFunction(() => document.querySelectorAll(".loom-activity-entry").length === 1);
+    assert((await page.locator(".loom-activity-entry").innerText()).includes("progress 06"));
+    await page.getByLabel("Activity level").selectOption("");
+    await page.waitForSelector("#activity-12");
+    await page.screenshot({path: output + "-activity.png", fullPage: true});
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "activity overflows mobile");
+    await page.screenshot({path: output + "-activity-mobile.png", fullPage: true});
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.goto(runURL);
+    await page.waitForFunction(() => window.liveSocket && document.querySelector(".phx-connected"));
     await page.evaluate(() => window.liveSocket.disconnect());
     await page.waitForTimeout(11_000);
     await page.evaluate(() => window.liveSocket.connect());
@@ -157,6 +186,10 @@ const fs = require("node:fs");
         "keyboard attempt selection",
         "bookmarked attempt evidence and log search",
         "mobile attempt evidence",
+        "real process activity with pre-storage redaction",
+        "pause and resume following",
+        "activity reconnect without loss or duplicates",
+        "activity level filtering and mobile layout",
         "zoom",
         "pan",
         "live reconnect",

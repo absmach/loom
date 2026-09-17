@@ -48,7 +48,7 @@ defmodule Loom.Code.Process do
       end
 
       try do
-        collect(port, [], previous)
+        collect(port, [], previous, Loom.Activity.LineBuffer.new(Map.get(options, :on_output)))
       after
         close(port)
       end
@@ -57,27 +57,34 @@ defmodule Loom.Code.Process do
     end
   end
 
-  defp collect(port, chunks, previous) do
+  defp collect(port, chunks, previous, buffer) do
     receive do
       {^port, {:data, "P" <> _}} ->
-        collect(port, chunks, previous)
+        collect(port, chunks, previous, buffer)
 
       {^port, {:data, "D" <> bytes}} ->
+        buffer = Loom.Activity.LineBuffer.push(buffer, bytes)
         command(port, "A")
-        collect(port, [bytes | chunks], previous)
+        collect(port, [bytes | chunks], previous, buffer)
 
       {^port, {:data, "Xexit:0"}} ->
-        {:ok, %{output: text(chunks), exit_status: 0}}
+        finish({:ok, %{output: text(chunks), exit_status: 0}}, buffer)
 
       {^port, {:data, "Xexit:" <> status}} ->
-        {:error,
-         %{reason: :nonzero_exit, exit_status: String.to_integer(status), output: text(chunks)}}
+        finish(
+          {:error,
+           %{reason: :nonzero_exit, exit_status: String.to_integer(status), output: text(chunks)}},
+          buffer
+        )
 
       {^port, {:data, "X" <> reason}} ->
-        {:error, %{reason: reason, output: text(chunks)}}
+        finish({:error, %{reason: reason, output: text(chunks)}}, buffer)
 
       {^port, {:exit_status, status}} ->
-        {:error, %{reason: :guard_failed, exit_status: status, output: text(chunks)}}
+        finish(
+          {:error, %{reason: :guard_failed, exit_status: status, output: text(chunks)}},
+          buffer
+        )
 
       {:EXIT, _, reason} when previous == false and reason != :normal ->
         command(port, "C")
@@ -85,8 +92,13 @@ defmodule Loom.Code.Process do
         exit(reason)
 
       {:EXIT, _, :normal} when previous == false ->
-        collect(port, chunks, previous)
+        collect(port, chunks, previous, buffer)
     end
+  end
+
+  defp finish({status, result}, buffer) do
+    buffer = Loom.Activity.LineBuffer.finish(buffer)
+    {status, if(buffer.error, do: Map.put(result, :activity_error, buffer.error), else: result)}
   end
 
   defp cleanup(port) do

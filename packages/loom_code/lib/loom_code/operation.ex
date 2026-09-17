@@ -36,7 +36,18 @@ defmodule Loom.Code.Operation do
   defp stage("validate", _, repository, worktree, state, config) do
     evidence =
       Enum.map(repository.checks, fn {program, args} ->
-        case Loom.Code.Process.run(program, args, Repository.runtime(worktree, config)) do
+        runtime =
+          Map.put(Repository.runtime(worktree, config), :on_output, fn line ->
+            Loom.Activity.emit(config, %{
+              schema_version: 1,
+              kind: :log,
+              level: :info,
+              text: line,
+              metadata: %{"source" => "validation", "program" => program}
+            })
+          end)
+
+        case Loom.Code.Process.run(program, args, runtime) do
           {:ok, _} ->
             %{"passed" => true}
 
@@ -86,6 +97,8 @@ defmodule Loom.Code.Operation do
     }
 
     %{module: module, options: options} = config.agent
+
+    options = Map.put(options, :loom_activity, Map.get(config, :loom_activity))
 
     case module.execute(stage, request, options) do
       {:ok, output} when is_map(output) -> output

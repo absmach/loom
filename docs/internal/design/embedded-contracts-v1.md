@@ -300,6 +300,7 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
 | `loom_query:get(Instance, Context, Query)` | `workflow_get` | Workflow snapshot |
 | `loom_query:attempt(Instance, Context, Query)` | `attempt_get` | Bounded evidence for an exact workflow/step/attempt |
+| `loom_query:activity(Instance, Context, Query)` | `activity_query` | Bounded, sequenced activity and retention metadata |
 | `loom_query:list(Instance, Context, Query)` | `workflow_list` | Version, `workflows`, `next_cursor`, `has_more` |
 | `loom_query:events(Instance, Context, Query)` | `query` | Version, `events`, `next_cursor`, `has_more` |
 
@@ -331,9 +332,9 @@ implements `loom_authorization` with:
 authorize(Action, Context, Resource, PolicyOptions) -> allow | deny.
 ```
 
-Actions are `submit`, `read`, `list`, `execute`, `complete`, `gate_decision` and
+Actions are `submit`, `read`, `list`, `execute`, `complete`, `activity_append`, `gate_decision` and
 `cancel`. Resources are the submission; the query for listing; a workflow ID for
-reads; the exact operation envelope for execution and read-only completion; or
+reads; the exact operation envelope for execution, activity append and read-only completion; or
 workflow ID plus command for decisions/cancellation. Effect completion receives the
 envelope with an additional `result` field so the host can verify its receipt. Policy must check current host authority and
 receipt authenticity, including exact candidate/evidence bindings for an approval.
@@ -406,6 +407,39 @@ An incomplete leading UTF-8 character is skipped; otherwise invalid text produce
 and `log_truncated` identify available bytes and truncation. `log_redaction => unknown`
 does not assert that legacy captured bytes were redacted. This read contract adds
 no append protocol, storage retention, automatic redaction or process streaming.
+
+The separate opt-in **activity contract** accepts `schema_version => 1`,
+`kind => log | event`, `level => debug | info | warning | error`, UTF-8 `text` up to
+2048 bytes and optional JSON `metadata`; the encoded record is at most 4096 bytes.
+Instances configure `activity => #{module => Redactor, options => #{}}`. The
+engine injects `loom_activity` into operation options: a one-argument synchronous
+callback valid only in the executing worker during that invocation. It verifies an
+active workflow/execution and native `activity_append` permission, calls
+`Redactor:redact(Record, Options)` and accepts only `{ok, SafeRecord}` or `drop`.
+Safe records are revalidated; `drop` stores a content-free withheld notice.
+Exceptions or invalid returns deny capture. Hosts own secret/private-reasoning
+removal from both text and metadata. Raw records never enter a service mailbox or
+storage. Host modules remain trusted in-process code, not sandboxed extensions.
+
+Each attempt's single writer persists one `activity` record in its instance-scoped
+store namespace. The record contains sequence state and the most recent 64 entries;
+accepted writes are flushed before acknowledgement. After 1024 accepted records,
+further capture returns `capture_limit_reached` without further writes. There is no
+unbounded producer queue. The scoped Mnesia table layout and execution tuples are
+unchanged; the new logical record type is additive. ETS is still ephemeral.
+These are per-attempt bounds; no time-based or fleet-wide deletion is introduced.
+
+`activity_query` binds version/workflow/logical step/attempt and requires
+`after_sequence >= 0`, `limit` in 1..64. Reads reuse exact-attempt scope and native
+read checks. The page contains `entries`, `next_cursor`, `has_more`,
+`first_sequence`, `last_sequence`, `gap`, `cursor_ahead`, `retained_limit`,
+`capture_limit`, `capture_limit_reached` and `capture_enabled`. Entries add sequence,
+capture timestamp and `redaction => applied | withheld`; page identity binds the
+attempt. Sequence is independent of workflow revision and survives Mnesia reopen.
+An evicted range is explicit, never silently represented as complete. The SDK
+subscription sends one unacknowledged page, then resumes authorized polling from
+the acknowledged cursor. A new dashboard view reconstructs its bounded retained
+window, preserving URL filters/pause mode rather than a durable browser snapshot.
 
 A waiting gate also supplies `gate_id`, policy, policy version, candidate, evidence
 and both digests. Candidate binds direct dependency outputs; evidence binds workflow,

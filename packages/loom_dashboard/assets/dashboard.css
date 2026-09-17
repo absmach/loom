@@ -999,3 +999,14 @@
 .loom-dashboard .loom-log-line { display: grid; grid-template-columns: 4ch minmax(0, 1fr); gap: 12px; }
 .loom-dashboard .loom-log-line > span { color: #71809c; text-align: right; user-select: none; }
 .loom-dashboard .loom-log-line code { white-space: pre-wrap; overflow-wrap: anywhere; color: #a6c4c3; }
+.loom-dashboard .loom-activity { margin-bottom: 24px; }
+.loom-dashboard .loom-activity-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.loom-dashboard .loom-activity-heading h3 { margin: 0; }
+.loom-dashboard .loom-activity > p { font-size: 11px; line-height: 1.7; }
+.loom-dashboard .loom-activity-entries { max-height: 320px; overflow: auto; overflow-anchor: none; }
+.loom-dashboard .loom-activity-entry { padding: 12px 0; border-bottom: 1px solid var(--loom-border); }
+.loom-dashboard .loom-activity-entry header { display: flex; flex-wrap: wrap; gap: 10px; color: var(--loom-muted); font-size: 10px; }
+.loom-dashboard .loom-activity-entry pre { margin: 8px 0; }
+.loom-dashboard .loom-activity-entry small, .loom-dashboard .loom-activity-entry summary { color: var(--loom-muted); font-size: 10px; }
+.loom-dashboard .loom-activity-warning, .loom-dashboard .loom-level-warning { color: #ebc071; }
+.loom-dashboard .loom-level-error { color: #f38f9c; }

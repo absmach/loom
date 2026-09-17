@@ -20,7 +20,7 @@
 
 -export([open/0, put/3, get/3, list/2, delete/3, append_event/2, list_events/2, next_id/2, next_event_id/1]).
 
--define(TABLES, [projects, tasks, notifications, executions, cost_ledger]).
+-define(TABLES, [projects, tasks, notifications, executions, cost_ledger, activity]).
 -define(EVENTS_TABLE, events).
 
 %% This backend is explicitly "no durability, no crash recovery" (see module

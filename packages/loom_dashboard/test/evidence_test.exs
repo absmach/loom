@@ -15,6 +15,47 @@ defmodule Loom.Dashboard.EvidenceTest do
     assert Components.log_lines(%{log_excerpt: :null}, "") == []
   end
 
+  test "activity makes pause, retention and capture limits visible and escapes metadata" do
+    activity = %{
+      paused: true,
+      gap: true,
+      page: %{
+        gap: true,
+        capture_enabled: true,
+        retained_limit: 64,
+        capture_limit: 1024,
+        capture_limit_reached: true,
+        cursor_ahead: false
+      },
+      entries: [
+        %{
+          sequence: 1024,
+          at_unix_ms: 1,
+          level: :warning,
+          text: "<script>bad</script>",
+          redaction: :applied,
+          metadata: %{"tool" => "<img src=x>"}
+        }
+      ]
+    }
+
+    html = render_component(&Components.live_activity/1, activity: activity, params: %{})
+    assert html =~ "Resume following"
+    assert html =~ "no longer retained"
+    assert html =~ "Capture stopped"
+    assert html =~ "Host redaction applied"
+    refute html =~ "<script>"
+    refute html =~ "<img src=x>"
+
+    html =
+      render_component(&Components.live_activity/1,
+        activity: activity,
+        params: %{"activity_level" => "info"}
+      )
+
+    assert html =~ "No matching records in this window"
+  end
+
   test "captured null values differ from missing and omitted evidence and are escaped" do
     html =
       render_component(&Components.evidence_value/1,

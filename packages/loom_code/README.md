@@ -5,6 +5,18 @@ workspaces, coding agents, validation, review and publication. Loom's Erlang eng
 owns scheduling, task state, capacity, persistence, approval gates and events.
 There is no private coding scheduler, task state machine or database.
 
+Optional live activity uses the SDK's [execution activity contract](../loom_elixir/README.md#execution-activity).
+Supply a host `:activity` redactor in the instance options and grant native
+`:activity_append` authority. Validation commands forward complete bounded output
+lines synchronously through that redactor. The CLI agent forwards only recognized
+public lifecycle labels (`thread`/`turn` and supported command/tool/message item
+events), with provider/model metadata. It never publishes raw provider JSON,
+message text, reasoning items, tool arguments or raw tool output. Unknown provider
+events are ignored; this is not complete provider-event coverage. Custom agent
+adapters receive the injected activity callback in their options and own their
+public-field selection. A process callback error stops forwarding and appears as
+`activity_error` on the process result; it does not change the command exit status.
+
 ```mermaid
 flowchart LR
     Host[Host application] --> SDK[Loom Elixir SDK]

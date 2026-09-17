@@ -287,4 +287,82 @@ defmodule DashboardHostTest do
 
     Enum.filter(events, &(&1.type == type))
   end
+
+  test "a deterministic process streams redacted activity, pauses, catches up and reconnects" do
+    id = submit("Streaming evidence", "stream")
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#activity-1", "progress 00 [REDACTED]")
+    end)
+
+    view |> element("#toggle-activity") |> render_click()
+    assert has_element?(view, "#toggle-activity", "Resume following")
+    frozen = view |> element(".loom-activity-entries") |> render()
+    {:ok, _} = ready(id)
+    send(view.pid, :refresh)
+    assert view |> element(".loom-activity-entries") |> render() == frozen
+    view |> element("#toggle-activity") |> render_click()
+    assert has_element?(view, "#activity-12", "progress 11 [REDACTED]")
+    refute render(view) =~ "fixture-secret"
+
+    view
+    |> form("#activity-filters", activity: %{q: "progress", level: "warning"})
+    |> render_change()
+
+    assert has_element?(view, "#activity-7", "progress 06")
+    refute has_element?(view, "#activity-1")
+    GenServer.stop(view.pid, :normal)
+    {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
+    for sequence <- 1..12, do: assert(has_element?(reconnected, "#activity-#{sequence}"))
+    assert length(Regex.scan(~r/id="activity-\d+"/, render(reconnected))) == 12
+    {:ok, paused, _} = live(build_conn(), path(id) <> "?activity_paused=1&step=draft")
+    assert has_element?(paused, "#toggle-activity", "Resume following")
+    assert has_element?(paused, "#activity-12")
+    GenServer.stop(paused.pid, :normal)
+    render_click(reconnected, "filter_activity", %{"activity" => "invalid"})
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
+    send(reconnected.pid, :refresh)
+    refute render(reconnected) =~ "progress 00"
+    refute has_element?(reconnected, "#live-activity")
+  end
+
+  test "forged activity filters on a gate do not crash the view" do
+    id = submit("Gate activity")
+    {:ok, _} = ready(id)
+    {:ok, view, _} = live(build_conn(), path(id))
+    render_click(view, "filter_activity", %{"activity" => %{"q" => "forged"}})
+    assert has_element?(view, "#step-inspector", "Host approval")
+  end
+
+  test "the UI retains a bounded activity window and reports the retention gap" do
+    id = submit("Burst evidence", "burst")
+    {:ok, _} = ready(id)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(view, "#live-activity", "no longer retained")
+    assert has_element?(view, "#activity-17", "burst 17")
+    assert has_element?(view, "#activity-80", "burst 80")
+    refute has_element?(view, "#activity-1")
+    assert length(Regex.scan(~r/id="activity-\d+"/, render(view))) == 64
+
+    for _ <- 1..3 do
+      send(view.pid, :refresh)
+      assert length(Regex.scan(~r/id="activity-\d+"/, render(view))) == 64
+    end
+
+    view |> form("#activity-filters", activity: %{q: "missing", level: ""}) |> render_change()
+    assert has_element?(view, "#live-activity", "No matching records in this window")
+  end
+
+  defp eventually(fun, remaining \\ 200)
+  defp eventually(_, 0), do: flunk("activity did not arrive")
+
+  defp eventually(fun, remaining) do
+    unless fun.() do
+      Process.sleep(20)
+      eventually(fun, remaining - 1)
+    end
+  end
 end

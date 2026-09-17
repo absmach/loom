@@ -59,4 +59,7 @@
     data = #{}
 }).
 
+%% Separate bounded activity history; execution state is still scheduler-owned.
+-record(activity, {id, data = #{}}).
+
 -endif.

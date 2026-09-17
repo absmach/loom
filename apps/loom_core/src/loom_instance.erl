@@ -34,6 +34,7 @@ init(Options) ->
             ProjectOptions = maps:merge(maps:get(project_options, Options, #{}), Deps#{
                 profile => Profile, instance_id => maps:get(id, Options),
                 operations => maps:get(operations, Options, #{}),
+                activity => maps:get(activity, Options, undefined),
                 authorization => maps:get(authorization, Options, undefined)}),
             Children = [
                 child(Registry, loom_notification_service, [unregistered,
@@ -79,7 +80,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization],
+    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -91,6 +92,7 @@ validate(Options) when is_map(Options) ->
         andalso is_map(maps:get(project_options, Options, #{}))
         andalso lists:member(maps:get(profile, Options, embedded), [embedded])
         andalso valid_operations(maps:get(operations, Options, #{}))
+        andalso valid_authorization(maps:get(activity, Options, undefined))
         andalso valid_authorization(maps:get(authorization, Options, undefined)),
     case Valid of true -> ok; false -> {error, invalid_instance_options} end;
 validate(_) -> {error, invalid_instance_options}.

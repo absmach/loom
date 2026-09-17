@@ -25,6 +25,7 @@ defmodule Loom.Dashboard.Live do
        selected: nil,
        evidence: nil,
        evidence_error: nil,
+       activity: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -45,6 +46,9 @@ defmodule Loom.Dashboard.Live do
       "step" => text(params["step"], 256),
       "attempt" => text(params["attempt"], 256),
       "log_q" => text(params["log_q"], 128),
+      "activity_q" => text(params["activity_q"], 128),
+      "activity_level" => activity_level(params["activity_level"]),
+      "activity_paused" => if(params["activity_paused"] == "1", do: "1", else: ""),
       "id" => params["id"]
     }
 
@@ -65,13 +69,57 @@ defmodule Loom.Dashboard.Live do
       when is_map(filters) and not is_nil(socket.assigns.run) do
     params =
       socket.assigns.params
-      |> Map.take(["step", "attempt", "event_after"])
+      |> Map.drop(["id", "q", "status", "after"])
       |> Map.put("log_q", text(filters["q"], 128))
 
     {:noreply,
      push_patch(socket,
        to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
      )}
+  end
+
+  def handle_event("filter_activity", %{"activity" => filters}, socket)
+      when is_map(filters) and not is_nil(socket.assigns.evidence) do
+    params =
+      socket.assigns.params
+      |> Map.drop(["id", "q", "status", "after"])
+      |> Map.put("activity_q", text(filters["q"], 128))
+      |> Map.put("activity_level", activity_level(filters["level"]))
+      |> Map.put("step", socket.assigns.selected.id)
+      |> Map.put("attempt", socket.assigns.evidence.attempt_id)
+
+    {:noreply,
+     push_patch(socket,
+       to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
+     )}
+  end
+
+  def handle_event("toggle_activity", _, %{assigns: %{activity: activity}} = socket)
+      when not is_nil(activity) do
+    params =
+      socket.assigns.params
+      |> Map.put("step", socket.assigns.selected.id)
+      |> Map.put("attempt", socket.assigns.evidence.attempt_id)
+      |> Map.put("activity_paused", if(activity.paused, do: "", else: "1"))
+
+    socket =
+      assign(socket, activity: %{activity | paused: !activity.paused}, params: params)
+      |> refresh()
+
+    if socket.assigns.evidence do
+      params =
+        socket.assigns.params
+        |> Map.drop(["id", "q", "status", "after"])
+        |> Map.put("step", socket.assigns.selected.id)
+        |> Map.put("attempt", socket.assigns.evidence.attempt_id)
+
+      {:noreply,
+       push_patch(socket,
+         to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
+       )}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event(
@@ -282,16 +330,72 @@ defmodule Loom.Dashboard.Live do
 
     if attempt_id do
       case Loom.attempt(access.instance, access.context, run.workflow_id, step.id, attempt_id) do
-        {:ok, evidence} -> assign(socket, evidence: evidence, evidence_error: nil)
-        {:error, %{code: :not_found}} -> assign(socket, evidence: nil, evidence_error: :not_found)
-        {:error, error} -> clear(socket, error)
+        {:ok, evidence} ->
+          socket
+          |> assign(evidence: evidence, evidence_error: nil)
+          |> load_activity(access, run, step, evidence)
+
+        {:error, %{code: :not_found}} ->
+          assign(socket, evidence: nil, evidence_error: :not_found, activity: nil)
+
+        {:error, error} ->
+          clear(socket, error)
       end
     else
-      assign(socket, evidence: nil, evidence_error: nil)
+      assign(socket, evidence: nil, evidence_error: nil, activity: nil)
     end
   end
 
-  defp load_evidence(socket, _, _, _), do: assign(socket, evidence: nil, evidence_error: nil)
+  defp load_evidence(socket, _, _, _),
+    do: assign(socket, evidence: nil, evidence_error: nil, activity: nil)
+
+  defp load_activity(socket, access, run, step, evidence) do
+    identity = {Actions.identity(access), run.workflow_id, step.id, evidence.attempt_id}
+
+    activity =
+      case socket.assigns.activity do
+        %{identity: ^identity} = existing -> existing
+        _ -> %{identity: identity, entries: [], cursor: 0, paused: false, gap: false, page: nil}
+      end
+
+    activity = %{activity | paused: socket.assigns.params["activity_paused"] == "1"}
+    frozen = activity.paused and not is_nil(activity.page)
+
+    case Loom.activity(
+           access.instance,
+           access.context,
+           run.workflow_id,
+           step.id,
+           evidence.attempt_id,
+           after_sequence: activity.cursor,
+           limit: if(frozen, do: 1, else: 64)
+         ) do
+      {:ok, page} ->
+        updated =
+          if frozen do
+            %{activity | page: page}
+          else
+            entries =
+              (activity.entries ++ page.entries)
+              |> Enum.uniq_by(& &1.sequence)
+              |> Enum.sort_by(& &1.sequence)
+              |> Enum.take(-64)
+
+            %{
+              activity
+              | page: page,
+                entries: entries,
+                cursor: page.next_cursor,
+                gap: activity.gap || page.gap
+            }
+          end
+
+        assign(socket, activity: updated)
+
+      {:error, error} ->
+        clear(socket, error)
+    end
+  end
 
   defp subscribe(%{assigns: %{live_action: :show, error: nil, run: run, access: access}} = socket)
        when not is_nil(run) do
@@ -332,6 +436,7 @@ defmodule Loom.Dashboard.Live do
       selected: nil,
       evidence: nil,
       evidence_error: nil,
+      activity: nil,
       graph: nil,
       events: [],
       has_more: false,
@@ -343,6 +448,8 @@ defmodule Loom.Dashboard.Live do
 
   defp valid_status(s) when s in @statuses, do: s
   defp valid_status(_), do: ""
+  defp activity_level(level) when level in ~w(debug info warning error), do: level
+  defp activity_level(_), do: ""
   defp text(value, size) when is_binary(value), do: String.slice(value, 0, size)
   defp text(_, _), do: ""
 
@@ -447,6 +554,7 @@ defmodule Loom.Dashboard.Live do
             event_cursor={@event_cursor}
             evidence={@evidence}
             evidence_error={@evidence_error}
+            activity={@activity}
           />
         </section>
         <footer class="loom-footer">

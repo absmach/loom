@@ -52,4 +52,47 @@ defmodule Loom.Code.CLIAgentTest do
                ]
              })
   end
+
+  test "activity forwards public provider labels without private reasoning or raw tool output" do
+    owner = self()
+
+    request = %{
+      worktree: System.tmp_dir!(),
+      objective: "fixture",
+      state: %{},
+      timeout_ms: 2000,
+      max_output_bytes: 4096
+    }
+
+    documents = [
+      %{
+        "type" => "item.completed",
+        "item" => %{"type" => "reasoning", "text" => "PRIVATE REASONING"}
+      },
+      %{
+        "type" => "item.completed",
+        "item" => %{"type" => "command_execution", "output" => "SECRET OUTPUT"}
+      },
+      %{"plan" => "fixture plan"}
+    ]
+
+    output = Enum.map_join(documents, "\n", &IO.iodata_to_binary(:json.encode(&1)))
+
+    options = %{
+      provider: :command,
+      command: "printf",
+      extra_args: ["%s\n", output],
+      loom_activity: fn record ->
+        send(owner, {:activity, record})
+        {:ok, %{sequence: 1}}
+      end
+    }
+
+    assert {:ok, %{"plan" => "fixture plan"}} = CLIAgent.execute(:plan, request, options)
+    assert_receive {:activity, record}
+    assert record.text == "item.completed:command_execution"
+    refute inspect(record) =~ "SECRET"
+    refute inspect(record) =~ "PRIVATE"
+    refute_receive {:activity, _}
+  end
 end

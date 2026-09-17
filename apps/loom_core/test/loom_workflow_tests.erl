@@ -1,7 +1,7 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, authorize/4]).
+-export([execute/2, authorize/4, redact/2]).
 
 workflow_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     C = context(), Command = submission(<<"one">>, #{}),
@@ -337,11 +337,106 @@ attempt_evidence_test_() -> {timeout, 15, fun() -> with_instance(fun(I, Policy) 
     ?assertMatch({ok, _}, loom_query:attempt(I, C, Q))
 end) end}.
 
-execute(Envelope, #{test_pid := TestPid}) ->
+activity_test_() -> {timeout, 30, fun() ->
+    with_instance(#{activity => #{module => ?MODULE, options => #{}}}, fun(I, Policy) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"activity">>, #{<<"mode">> => <<"activity">>})),
+        {Worker, Emit, AttemptId} = activity_worker(Id),
+        Record = #{schema_version => 1, kind => log, level => info, text => <<"secret-value">>},
+        Q = #{schema_version => 1, workflow_id => Id, step_id => <<"draft">>, attempt_id => AttemptId, after_sequence => 0, limit => 64},
+        ?assertMatch({error, #{code := forbidden}}, Emit(Record)),
+        ?assertMatch({ok, #{sequence := 1}}, emit(Worker, Record)),
+        {ok, Page} = loom_query:activity(I, context(), Q),
+        [First] = maps:get(entries, Page),
+        ?assertEqual(<<"[REDACTED]">>, maps:get(text, First)),
+        ?assertEqual(applied, maps:get(redaction, First)),
+        ?assertEqual(false, maps:get(gap, Page)),
+        ?assertEqual(1, maps:get(next_cursor, Page)),
+        ?assertMatch({error, #{code := invalid_activity}}, emit(Worker, Record#{text => binary:copy(<<"x">>, 2049)})),
+        ?assertMatch({error, #{code := invalid_activity}}, emit(Worker, Record#{metadata => #{<<"x">> => binary:copy(<<"y">>, 5000)}})),
+        ?assertMatch({error, #{code := redaction_failed}}, emit(Worker, Record#{text => <<"redactor-error">>})),
+        ?assertMatch({error, #{code := redaction_failed}}, emit(Worker, Record#{text => <<"redactor-invalid">>})),
+        ?assertMatch({ok, #{sequence := 2}}, emit(Worker, Record#{text => <<"private-reasoning">>})),
+        {ok, Withheld} = loom_query:activity(I, context(), Q#{after_sequence => 1}),
+        ?assertEqual(withheld, maps:get(redaction, hd(maps:get(entries, Withheld)))),
+        ets:insert(Policy, {activity_append, deny}),
+        ?assertMatch({error, #{code := forbidden}}, emit(Worker, Record)),
+        ets:delete(Policy, activity_append),
+        ets:insert(Policy, {read, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_query:activity(I, context(), Q)),
+        ets:delete(Policy, read),
+        Wrong = (context())#{scope => (maps:get(scope, context()))#{tenant => <<"other">>}},
+        ?assertMatch({error, #{code := not_found}}, loom_query:activity(I, Wrong, Q)),
+        ?assertMatch({error, #{code := not_found}}, loom_query:activity(I, context(), Q#{step_id => <<"review">>})),
+        ?assertMatch({error, #{code := invalid_input}}, loom_query:activity(I, context(), Q#{limit => 65})),
+        ?assertMatch({error, #{code := invalid_input}}, loom_query:activity(I, context(), Q#{after_sequence => -1})),
+        Worker ! {burst, self(), 1023, Record#{text => binary:copy(<<"x">>, 2048)}},
+        receive {burst_result, Last} -> ?assertMatch({error, #{code := capture_limit_reached}}, Last) after 10000 -> error(burst_timeout) end,
+        {ok, Bounded} = loom_query:activity(I, context(), Q),
+        ?assertEqual(64, length(maps:get(entries, Bounded))),
+        ?assertEqual(961, maps:get(first_sequence, Bounded)),
+        ?assertEqual(1024, maps:get(next_cursor, Bounded)),
+        ?assertEqual(true, maps:get(gap, Bounded)),
+        ?assertEqual(true, maps:get(capture_limit_reached, Bounded)),
+        ?assert(iolist_size(json:encode(Bounded)) < 262144),
+        {ok, Catchup} = loom_query:activity(I, context(), Q#{after_sequence => 1000, limit => 2}),
+        ?assertEqual([1001, 1002], [maps:get(sequence, E) || E <- maps:get(entries, Catchup)]),
+        ?assertEqual(true, maps:get(has_more, Catchup)),
+        ?assertEqual(false, maps:get(gap, Catchup)),
+        {ok, Ahead} = loom_query:activity(I, context(), Q#{after_sequence => 2000}),
+        ?assertEqual(true, maps:get(cursor_ahead, Ahead)),
+        Worker ! finish,
+        _ = await_status(I, Id, waiting_for_approval),
+        ?assertEqual({ok, Bounded}, loom_query:activity(I, context(), Q))
+    end),
+    with_instance(fun(I, _) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"disabled">>, #{})),
+        S = await_status(I, Id, waiting_for_approval),
+        [Draft | _] = maps:get(steps, S), [Attempt] = maps:get(attempts, Draft),
+        ?assertMatch({ok, #{capture_enabled := false, entries := []}}, loom_query:activity(I, context(),
+            #{schema_version => 1, workflow_id => Id, step_id => <<"draft">>, attempt_id => maps:get(attempt_id, Attempt), after_sequence => 0, limit => 64}))
+    end)
+end}.
+
+activity_recovery_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia, activity => #{module => ?MODULE, options => #{}}}, fun(I, _) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"activity-durable">>, #{<<"mode">> => <<"activity">>})),
+        {Worker, _, AttemptId} = activity_worker(Id),
+        ?assertMatch({ok, #{sequence := 1}}, emit(Worker, #{schema_version => 1, kind => log, level => info, text => <<"secret-value">>})),
+        Options = loom_instance:options(I),
+        stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization, activity], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            _ = await_status(I2, Id, suspended),
+            {ok, Page} = loom_query:activity(I2, context(), #{schema_version => 1, workflow_id => Id,
+                step_id => <<"draft">>, attempt_id => AttemptId, after_sequence => 0, limit => 64}),
+            ?assertEqual([<<"[REDACTED]">>], [maps:get(text, E) || E <- maps:get(entries, Page)]),
+            ?assertEqual(1, maps:get(next_cursor, Page))
+        after stop(I2) end
+    end)
+end) end}.
+
+activity_worker(Id) -> receive {activity_started, Id, Worker, Emit, AttemptId} -> {Worker, Emit, AttemptId} after 5000 -> error(activity_timeout) end.
+emit(Worker, Record) -> Worker ! {emit, self(), Record}, receive {emitted, Result} -> Result after 5000 -> error(emit_timeout) end.
+activity_loop(Emit) -> receive
+    {emit, From, Record} -> From ! {emitted, Emit(Record)}, activity_loop(Emit);
+    {burst, From, Count, Record} -> Last = lists:foldl(fun(_, _) -> Emit(Record) end, undefined, lists:seq(1, Count)), From ! {burst_result, Last}, activity_loop(Emit);
+    finish -> ok
+end.
+redact(#{text := <<"redactor-error">>}, _) -> error(secret_failure);
+redact(#{text := <<"redactor-invalid">>}, _) -> {ok, #{private => secret}};
+redact(#{text := <<"private-reasoning">>}, _) -> drop;
+redact(#{text := Text} = Record, _) -> {ok, Record#{text => binary:replace(Text, <<"secret-value">>, <<"[REDACTED]">>, [global])}}.
+
+execute(Envelope, #{test_pid := TestPid} = OperationOptions) ->
     Mode = maps:get(<<"mode">>, maps:get(<<"workflow">>, maps:get(input, Envelope)), <<"immediate">>),
     Op = maps:get(operation, Envelope),
     case {Op, Mode} of
         {<<"fixture.draft">>, <<"delayed">>} -> TestPid ! {operation_started, maps:get(workflow_id, Envelope), self(), Envelope}, receive finish -> ok end;
+        {<<"fixture.draft">>, <<"activity">>} ->
+            Emit = maps:get(loom_activity, OperationOptions),
+            TestPid ! {activity_started, maps:get(workflow_id, Envelope), self(), Emit, maps:get(attempt_id, Envelope)},
+            activity_loop(Emit);
         _ -> ok
     end,
     Output = case Op of

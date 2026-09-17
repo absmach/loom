@@ -14,6 +14,37 @@ defmodule Loom.Code.ProcessTest do
              Command.run("sleep", ["10"], %{options() | timeout_ms: 50})
   end
 
+  test "streams complete lines before process completion and reports capture errors" do
+    parent = self()
+
+    task =
+      Task.async(fn ->
+        Command.run(
+          "python3",
+          [
+            "-c",
+            "import sys,time; sys.stdout.write('sec'); sys.stdout.flush(); time.sleep(.1); print('ret', flush=True); time.sleep(.3); print('done')"
+          ],
+          Map.put(options(), :on_output, fn line ->
+            send(parent, {:line, line})
+            :ok
+          end)
+        )
+      end)
+
+    assert_receive {:line, "secret"}, 1000
+    assert Task.yield(task, 0) == nil
+    assert {:ok, %{output: "secret\ndone\n"}} = Task.await(task)
+    assert_receive {:line, "done"}
+
+    assert {:ok, %{activity_error: :forbidden}} =
+             Command.run(
+               "printf",
+               ["line\n"],
+               Map.put(options(), :on_output, fn _ -> {:error, :forbidden} end)
+             )
+  end
+
   test "owner kill tears down descendants, including detached processes" do
     path = Path.join(System.tmp_dir!(), "loom-child-#{System.unique_integer([:positive])}")
     parent = self()

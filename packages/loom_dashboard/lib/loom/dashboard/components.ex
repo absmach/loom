@@ -178,6 +178,7 @@ defmodule Loom.Dashboard.Components do
 
   attr(:evidence, :any, default: nil)
   attr(:evidence_error, :any, default: nil)
+  attr(:activity, :any, default: nil)
 
   def detail(assigns) do
     ~H"""
@@ -285,6 +286,7 @@ defmodule Loom.Dashboard.Components do
             run={@run}
             base={@base}
             params={@params}
+            activity={@activity}
           />
         </div>
       </section>
@@ -345,6 +347,7 @@ defmodule Loom.Dashboard.Components do
   attr(:step, :map, required: true)
   attr(:evidence, :any, default: nil)
   attr(:error, :any, default: nil)
+  attr(:activity, :any, default: nil)
   attr(:run, :map, required: true)
   attr(:base, :string, required: true)
   attr(:params, :map, required: true)
@@ -392,6 +395,7 @@ defmodule Loom.Dashboard.Components do
         This attempt is unavailable for the selected step. Select an attempt from the timeline.
       </p>
       <div :if={@evidence} id="attempt-evidence">
+        <.live_activity :if={@activity} activity={@activity} params={@params} />
         <dl class="loom-evidence-meta">
           <dt>Operation</dt><dd>
             {if @evidence.operation == :null, do: "—", else: @evidence.operation}<span :if={
@@ -430,7 +434,10 @@ defmodule Loom.Dashboard.Components do
         </details>
         <h3>Output</h3>
         <.evidence_value evidence={@evidence} field={:output} />
-        <div id="captured-logs">
+        <div
+          :if={is_nil(@activity) || @activity.entries == [] || @evidence.log_captured_bytes > 0}
+          id="captured-logs"
+        >
           <h3>Captured logs</h3>
           <p class="loom-muted loom-log-scope">
             {if @evidence.log_truncated,
@@ -483,6 +490,110 @@ defmodule Loom.Dashboard.Components do
         </div>
       </div>
     </div>
+    """
+  end
+
+  attr(:activity, :map, required: true)
+  attr(:params, :map, required: true)
+
+  def live_activity(assigns) do
+    query = String.downcase(assigns.params["activity_q"] || "")
+    level = assigns.params["activity_level"] || ""
+
+    rows =
+      Enum.filter(assigns.activity.entries, fn entry ->
+        (level == "" or to_string(entry.level) == level) and
+          String.contains?(String.downcase(entry.text), query)
+      end)
+
+    assigns = assign(assigns, rows: rows)
+
+    ~H"""
+    <section
+      id="live-activity"
+      class="loom-activity"
+      aria-label="Execution activity"
+      phx-hook="LoomActivity"
+      data-follow={to_string(!@activity.paused)}
+    >
+      <div class="loom-activity-heading">
+        <h3>Live activity</h3>
+        <button
+          type="button"
+          class="loom-button"
+          id="toggle-activity"
+          phx-click="toggle_activity"
+          aria-pressed={to_string(@activity.paused)}
+        >{if @activity.paused, do: "Resume following", else: "Pause activity"}</button>
+      </div>
+      <p class="loom-muted" role="status">
+        {if @activity.paused, do: "Paused for inspection.", else: "Following activity."}
+        {length(@activity.entries)} records shown · latest {@activity.page.retained_limit} retained per attempt.
+      </p>
+      <p :if={!@activity.page.capture_enabled} class="loom-muted">
+        Activity capture is disabled by the host.
+      </p>
+      <p :if={@activity.gap || @activity.page.gap} class="loom-activity-warning" role="status">
+        Some earlier activity is no longer retained. The available window may contain a gap.
+      </p>
+      <p :if={@activity.page.cursor_ahead} class="loom-activity-warning" role="status">
+        The cursor is ahead of stored history. Reload to read the available activity.
+      </p>
+      <p :if={@activity.page.capture_limit_reached} class="loom-activity-warning" role="status">
+        Capture stopped at the per-attempt limit of {@activity.page.capture_limit} records. Execution may continue.
+      </p>
+      <form
+        id="activity-filters"
+        phx-change="filter_activity"
+        phx-submit="filter_activity"
+        class="loom-filters loom-log-filters"
+      >
+        <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search activity</span><input
+          type="search"
+          name="activity[q]"
+          value={@params["activity_q"] || ""}
+          maxlength="128"
+          phx-debounce="250"
+          placeholder="Search retained activity…"
+        /></label>
+        <label class="loom-select"><span>Level</span><select
+          name="activity[level]"
+          aria-label="Activity level"
+        ><option value="">All levels</option><option
+          :for={level <- ~w(debug info warning error)}
+          value={level}
+          selected={@params["activity_level"] == level}
+        >
+          {String.capitalize(level)}
+        </option></select></label>
+      </form>
+      <div class="loom-activity-entries" tabindex="0" role="region" aria-label="Retained activity">
+        <article
+          :for={entry <- @rows}
+          id={"activity-#{entry.sequence}"}
+          class="loom-activity-entry"
+          data-sequence={entry.sequence}
+        >
+          <header>
+            <span>#{entry.sequence}</span><time datetime={iso(entry.at_unix_ms)}>{timestamp(
+              entry.at_unix_ms
+            )}</time><span class={"loom-level-#{entry.level}"}>{label(entry.level)}</span>
+          </header>
+          <pre>{entry.text}</pre>
+          <details :if={Map.get(entry, :metadata, %{}) != %{}}>
+            <summary>Event metadata</summary><pre>{json(entry.metadata)}</pre>
+          </details>
+          <small>{if entry.redaction == :withheld,
+            do: "Withheld by host",
+            else: "Host redaction applied"}</small>
+        </article>
+      </div>
+      <p :if={@rows == []} class="loom-muted">
+        {if @activity.entries == [],
+          do: "No activity captured yet.",
+          else: "No matching records in this window."}
+      </p>
+    </section>
     """
   end
 

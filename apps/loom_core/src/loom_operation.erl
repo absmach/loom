@@ -24,7 +24,7 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
         {maps:get(operation, Envelope), maps:get(operation_version, Envelope)}, Registry),
     case execution_authority(Project, Options, Context, Envelope) of
         ok ->
-            Result = try Module:execute(Envelope, OperationOptions)
+            Result = try loom_activity:execute(Module, Envelope, OperationOptions, Options, Context)
                 catch
                     exit:shutdown -> exit(shutdown);
                     exit:{shutdown, _} = Shutdown -> exit(Shutdown);

@@ -13,6 +13,11 @@ PHX_SERVER=true mix run --no-halt
 Open **http://localhost:4105/loom**. Compiled CSS and JavaScript are included; this
 requires neither Node nor a Tailwind build. Click **Start a sample run** to watch
 steps progress into the approval gate. That action belongs to this demo host.
+The sample requires Python 3 and streams 12 deterministic process records into the
+draft attempt's **Live activity** panel. A synthetic secret is replaced before
+storage. Use pause/resume, search and level filters, or reconnect while it runs.
+The fixture redactor handles only its known synthetic token; production hosts own
+their redaction policy. No paid provider is invoked.
 The demo also enables **Approve step**, **Reject step** and **Cancel run** with
 explicit confirmation and a required cancellation reason. Other hosts remain
 read-only unless they opt into these callbacks.

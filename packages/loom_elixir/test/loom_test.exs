@@ -17,7 +17,13 @@ defmodule LoomSDKTest do
 
   defmodule Operation do
     @behaviour Loom.Operation
-    def execute(envelope, %{owner: owner}) do
+    def execute(envelope, %{owner: owner} = options) do
+      if envelope.input["workflow"]["mode"] == "activity" and
+           envelope.operation == "fixture.draft" do
+        send(owner, {:activity_worker, self(), envelope.attempt_id})
+        activity_loop(options)
+      end
+
       if envelope.input["workflow"]["mode"] == "delayed" and envelope.operation == "fixture.draft" do
         send(owner, {:worker, self()})
         receive do: (:finish -> :ok)
@@ -34,6 +40,33 @@ defmodule LoomSDKTest do
 
       Loom.Operation.result(envelope, :completed, output)
     end
+
+    defp activity_loop(options) do
+      receive do
+        {:emit, owner, text} ->
+          send(
+            owner,
+            {:emitted,
+             Loom.Activity.emit(options, %{
+               schema_version: 1,
+               kind: :log,
+               level: :info,
+               text: text
+             })}
+          )
+
+          activity_loop(options)
+
+        :finish ->
+          :ok
+      end
+    end
+  end
+
+  defmodule Redactor do
+    @behaviour Loom.Activity
+    def redact(record, _),
+      do: {:ok, %{record | text: String.replace(record.text, "secret", "[REDACTED]")}}
   end
 
   setup do
@@ -48,6 +81,7 @@ defmodule LoomSDKTest do
            name: __MODULE__.Instance,
            storage: :ets,
            authorization: %{module: Policy, options: %{policy: table}},
+           activity: %{module: Redactor, options: %{}},
            operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
          ]}
       )
@@ -219,6 +253,73 @@ defmodule LoomSDKTest do
     refute :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     assert :code.which(:mnesia) != :non_existing
     assert Application.spec(:loom_store, :included_applications) == [:mnesia]
+  end
+
+  test "activity subscriptions bound delivery, resume from cursors and recheck authorization", %{
+    instance: i,
+    context: c,
+    policy: policy
+  } do
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        i,
+        c,
+        Loom.Workflow.submission(Loom.Testing.fixture(), "activity", "host", %{
+          "mode" => "activity"
+        })
+      )
+
+    assert_receive {:activity_worker, worker, attempt}, 1000
+    {:ok, empty} = Loom.subscribe_activity(i, c, id, "draft", attempt, interval: 10)
+    assert_receive {:loom_activity, ^empty, %{entries: [], next_cursor: 0, capture_enabled: true}}
+    assert :ok = Loom.ActivitySubscription.ack(empty, 0)
+    refute_receive {:loom_activity, ^empty, _}, 40
+    GenServer.stop(empty)
+    send(worker, {:emit, self(), "secret"})
+    assert_receive {:emitted, {:ok, %{sequence: 1}}}
+
+    {:ok, subscription} =
+      Loom.subscribe_activity(i, c, id, "draft", attempt, limit: 1, interval: 10)
+
+    assert_receive {:loom_activity, ^subscription, page}
+    assert [%{sequence: 1, text: "[REDACTED]"}] = page.entries
+    send(worker, {:emit, self(), "second"})
+    assert_receive {:emitted, {:ok, %{sequence: 2}}}
+    refute_receive {:loom_activity, ^subscription, _}, 40
+    assert {:error, :invalid_ack} = Loom.ActivitySubscription.ack(subscription, 2)
+
+    assert Task.async(fn -> Loom.ActivitySubscription.ack(subscription, 1) end) |> Task.await() ==
+             {:error, :invalid_ack}
+
+    GenServer.stop(subscription)
+
+    {:ok, resumed} =
+      Loom.subscribe_activity(i, c, id, "draft", attempt, after_sequence: 1, interval: 10)
+
+    assert_receive {:loom_activity, ^resumed, %{entries: [%{sequence: 2}], next_cursor: 2}}
+    :ets.insert(policy, {:read, :deny})
+    assert :ok = Loom.ActivitySubscription.ack(resumed, 2)
+    assert_receive {:loom_subscription_error, ^resumed, %{code: :forbidden}}
+    :ets.delete(policy, :read)
+    assert {:error, %{code: :not_found}} = Loom.activity(i, c, id, "review", attempt)
+
+    assert {:error, %{code: :invalid_subscription_options}} =
+             Loom.subscribe_activity(i, c, id, "draft", attempt, interval: 0)
+
+    parent = self()
+
+    client =
+      spawn(fn ->
+        {:ok, sub} = Loom.subscribe_activity(i, c, id, "draft", attempt, after_sequence: 2)
+        send(parent, {:activity_sub, sub})
+        receive do: (:quit -> :ok)
+      end)
+
+    assert_receive {:activity_sub, sub}
+    monitor = Process.monitor(sub)
+    send(client, :quit)
+    assert_receive {:DOWN, ^monitor, :process, ^sub, :normal}
+    send(worker, :finish)
   end
 
   test "dead instances yield a structured lifecycle error", %{context: c} do

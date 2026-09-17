@@ -8,6 +8,8 @@ defmodule Loom.Operation do
   or unverifiable effects suspend the workflow and are never automatically retried.
   The host's `:complete` policy receives the envelope with a `:result` field for
   effects, and must verify receipts. Options are trusted host configuration; operation input and output must be bounded JSON values.
+  When activity is enabled, options also contain the engine-owned `:loom_activity`
+  callback. Use `Loom.Activity.emit/2` synchronously within this invocation.
   """
   @callback execute(envelope :: map(), options :: map()) :: map()
 

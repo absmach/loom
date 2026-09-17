@@ -15,12 +15,51 @@ defmodule Loom.Code.CLIAgent do
       cwd: request.worktree,
       timeout_ms: request.timeout_ms,
       max_output_bytes: request.max_output_bytes,
+      on_output: fn line -> activity(line, options) end,
       env: env
     }
 
     with {:ok, %{output: output}} <- Loom.Code.Process.run(command, args, runtime),
          {:ok, result} <- decode(stage, output) do
       {:ok, result}
+    end
+  end
+
+  # Publish only explicitly recognized public lifecycle labels. Never forward raw
+  # provider JSON/text: it may contain private reasoning, prompts or tool secrets.
+  defp activity(line, options) do
+    document = json(line)
+
+    type =
+      case document do
+        %{"type" => type}
+        when type in ["thread.started", "turn.started", "turn.completed", "turn.failed"] ->
+          type
+
+        %{"type" => type, "item" => %{"type" => item}}
+        when type in ["item.started", "item.completed"] and
+               item in ["command_execution", "mcp_tool_call", "agent_message"] ->
+          type <> ":" <> item
+
+        _ ->
+          nil
+      end
+
+    if type do
+      metadata = %{"provider" => to_string(options.provider), "event" => type}
+
+      metadata =
+        if model = Map.get(options, :model), do: Map.put(metadata, "model", model), else: metadata
+
+      Loom.Activity.emit(options, %{
+        schema_version: 1,
+        kind: :event,
+        level: if(type == "turn.failed", do: :error, else: :info),
+        text: type,
+        metadata: metadata
+      })
+    else
+      :ok
     end
   end
 

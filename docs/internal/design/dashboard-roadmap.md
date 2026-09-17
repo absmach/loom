@@ -4,7 +4,8 @@
 Loom an excellent operational interface for agentic systems. Deliver working
 vertical slices through the dashboard, SDK and generic Erlang engine together.
 **Current milestone:** D1 operator actions implemented and validated; D2 execution
-evidence is in progress, starting with bounded attempt inspection. See the
+evidence is in progress: bounded attempt inspection and opt-in live activity are
+implemented; scoped artifact links remain. See the
 [validation record](../validation.md).
 
 ## Product principles
@@ -77,6 +78,17 @@ UTF-8, log truncation and unknown redaction are explicit. No new output capture 
 enabled by this slice. Live append/query/subscription, producer backpressure,
 retention, redaction before storage, follow-tail/pause and scoped artifact links
 remain required before marking D2 complete.
+
+**Second slice, 2026-09-17:** opt-in, owner-bound synchronous activity capture with
+host redaction before storage, per-attempt sequence/retention/capture bounds,
+authorized cursor queries and acknowledged SDK subscriptions. Dashboard follow/pause,
+text/level filters and explicit retention-gap/capture-limit notices are implemented.
+A deterministic Python process streams 12 redacted records through the real browser;
+pause/resume and reconnect preserve those records within retention. Loom Code forwards
+validation output lines and allowlisted public provider lifecycle labels. Unknown
+provider events/private reasoning are excluded. Broader provider qualification and
+scoped artifact links remain; D2 is not yet complete. Bounds are per attempt, not
+fleet-wide storage retention or throughput qualification.
 
 **Dashboard:** attempt timeline, searchable/filterable logs, error details, inputs,
 outputs and artifact links. Follow-tail and paused inspection; reconnect from a

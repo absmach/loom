@@ -100,6 +100,11 @@ schema(payload) -> object(#{schema_version => version, value => json});
 schema(workflow_get) -> object(#{schema_version => version, workflow_id => id});
 schema(attempt_get) -> object(#{schema_version => version, workflow_id => id,
     step_id => id, attempt_id => id});
+schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
+    step_id => id, attempt_id => id, after_sequence => revision, limit => {integer, 1, 64}});
+schema(activity) -> object(#{schema_version => version, kind => {enum, [log, event]},
+    level => {enum, [debug, info, warning, error]}, text => {text, 2048},
+    metadata => {optional, json}});
 schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100},
     search => {optional, {text, 256}}, status => {optional, {enum, [running, waiting_for_approval,
         cancelling, completed, failed, rejected, cancelled, suspended]}}});

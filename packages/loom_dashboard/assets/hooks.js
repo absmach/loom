@@ -67,3 +67,13 @@ export const LoomGraph = {
     this.el.removeEventListener("pointercancel", this.up);
   },
 };
+
+export const LoomActivity = {
+  mounted() { this.follow(); },
+  updated() { this.follow(); },
+  follow() {
+    if (this.el.dataset.follow !== "true") return;
+    const entries = this.el.querySelector(".loom-activity-entries");
+    if (entries) entries.scrollTop = entries.scrollHeight;
+  },
+};

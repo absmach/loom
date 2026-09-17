@@ -67,6 +67,38 @@ defmodule Loom do
     end)
   end
 
+  @doc "Reads a bounded, authorized page of activity for an exact attempt."
+  def activity(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
+    query = Map.merge(%{schema_version: 1, after_sequence: 0, limit: 64}, Map.new(options))
+
+    call(fn ->
+      :loom_query.activity(
+        instance,
+        context,
+        Map.merge(query, %{
+          workflow_id: workflow_id,
+          step_id: step_id,
+          attempt_id: attempt_id
+        })
+      )
+    end)
+  end
+
+  @doc "Starts acknowledged activity polling; see `Loom.ActivitySubscription`."
+  def subscribe_activity(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
+    options = options |> Map.new() |> Map.put_new(:subscriber, self())
+
+    Loom.ActivitySubscription.start_link(
+      Map.merge(options, %{
+        instance: instance,
+        context: context,
+        workflow_id: workflow_id,
+        step_id: step_id,
+        attempt_id: attempt_id
+      })
+    )
+  end
+
   @doc """
   Starts a linked event subscription for the caller. Acknowledge each batch with
   `Loom.Subscription.ack/2`. See `Loom.Subscription` for delivery and recovery rules.

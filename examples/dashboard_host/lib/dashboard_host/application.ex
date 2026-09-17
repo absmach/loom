@@ -14,6 +14,7 @@ defmodule DashboardHost.Application do
        name: DashboardHost.Loom,
        storage: Application.fetch_env!(:dashboard_host, :storage),
        authorization: %{module: DashboardHost.Policy, options: %{}},
+       activity: %{module: DashboardHost.Redactor, options: %{}},
        operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}},
       DashboardHost.Endpoint
     ]

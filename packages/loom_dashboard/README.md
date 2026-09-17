@@ -104,10 +104,10 @@ Register the graph hook in the host's existing LiveSocket client. A browser modu
 can import the served hook directly:
 
 ```javascript
-import { LoomGraph } from "/loom-assets/v1/hooks.js";
+import { LoomGraph, LoomActivity } from "/loom-assets/v1/hooks.js";
 const liveSocket = new LiveSocket("/live", Socket, {
   params: { _csrf_token: csrfToken },
-  hooks: { ...existingHooks, LoomGraph }
+  hooks: { ...existingHooks, LoomGraph, LoomActivity }
 });
 liveSocket.connect();
 ```
@@ -119,6 +119,8 @@ The example includes a prebuilt host bundle. CSS is scoped below `.loom-dashboar
 and contains no global reset. The host can override its CSS variables. No host
 Tailwind configuration or package asset rebuild is needed for release deployment.
 The graph uses SVG plus small JS hooks; all reads and page rendering remain LiveView.
+`LoomActivity` follows the bottom of the activity window while following is enabled.
+Register both hooks when upgrading a host from the earlier graph-only package.
 
 ## 4. Opt into operator actions
 
@@ -183,7 +185,8 @@ receipt implementation are fixtures, not a production identity/receipt service.
 - List pages contain 20 rows; status/name/run-ID filters apply before paging. Stats
   describe the current page. Native ordering is by opaque workflow ID, not time.
 - History pages contain 12 ordered events. The URL stores `q`, `status`, `after`,
-  `step`, `attempt`, `log_q` and `event_after`, so views can be bookmarked. Starting from the first
+  `step`, `attempt`, `log_q`, `activity_q`, `activity_level`, `activity_paused` and
+  `event_after`, so views can be bookmarked. Starting from the first
   page is necessary to see new rows that sort before the current cursor.
 - Results/candidates and log excerpts use the native bounded projection. An omitted
   result shows its digest; the dashboard does not invent an artifact download.
@@ -199,8 +202,18 @@ receipt implementation are fixtures, not a production identity/receipt service.
   latest retained evidence and preserves the attempt/search URL; this is not a
   streamed log cursor or historical snapshot. Hosts own safe input/output/log
   capture; the inspector does not redact already stored values.
+- Live activity uses the separate authorized `Loom.activity/6` cursor query on each
+  refresh. The view retains at most 64 records, deduplicated by attempt/sequence,
+  with text and level filters over that window. Pause freezes the displayed records
+  and cursor while authorization and retention metadata keep refreshing. Resume
+  reads after that cursor and reports gaps if records were evicted. A remounted view
+  reconstructs the retained window; URL filters and pause mode survive, but a
+  previously frozen historical window does not. Capture stops after 1024 records
+  per attempt and the UI shows that limit. These records are separate from legacy
+  captured log excerpts and never expand workflow snapshots. Enable capture with a
+  host redactor and `:activity_append` permission; see the [SDK guide](../loom_elixir/README.md#execution-activity).
 - Approve/reject/cancel controls are host opt-in. Retry/replay, worker-management,
-  schedules, streamed agent activity, historical metrics and cost screens remain
+  schedules, rich agent/tool views, historical metrics and cost screens remain
   roadmap work. The sample launch button belongs to the demo host.
 - Effects now use flushed dispatch intentions and conservative uncertainty handling.
   Atomic Mnesia transitions, reconciliation, retries and production scaling/recovery

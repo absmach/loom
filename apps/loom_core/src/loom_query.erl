@@ -1,19 +1,29 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
--export([get/3, attempt/3, events/3, list/3]).
+-export([get/3, attempt/3, activity/3, events/3, list/3]).
 
 get(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
         bounded(loom_workflow:snapshot(Project, Options))
     end).
 attempt(Instance, Context, Query) ->
-    with_workflow(attempt_get, Instance, Context, Query, fun(Project, Options) ->
+    with_attempt(attempt_get, Instance, Context, Query, fun(E, _) ->
+        bounded(loom_workflow:attempt_evidence(E))
+    end).
+activity(Instance, Context, Query) ->
+    with_attempt(activity_query, Instance, Context, Query, fun(E, Options) ->
+        bounded((loom_activity:page(loom_services:store(Options), E#execution.id, Query))#{
+            workflow_id => E#execution.project_id, step_id => maps:get(step_id, Query),
+            capture_enabled => maps:get(activity, Options, undefined) =/= undefined})
+    end).
+with_attempt(Type, Instance, Context, Query, Fun) ->
+    with_workflow(Type, Instance, Context, Query, fun(Project, Options) ->
         W = loom_workflow:metadata(Project),
         TaskId = maps:get(maps:get(step_id, Query), maps:get(task_ids, W), undefined),
         case loom_store:get(loom_services:store(Options), executions, maps:get(attempt_id, Query)) of
             {ok, E = #execution{project_id = ProjectId, task_id = TaskId}} when ProjectId =:= Project#project.id ->
-                bounded(loom_workflow:attempt_evidence(E));
+                Fun(E, Options);
             _ -> loom_workflow:error_result(not_found)
         end
     end).

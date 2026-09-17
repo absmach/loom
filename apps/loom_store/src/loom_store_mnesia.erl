@@ -131,6 +131,7 @@ next_event_id({?MODULE, Instance}) ->
     {notifications, notification, record_info(fields, notification)},
     {executions, execution, record_info(fields, execution)},
     {cost_ledger, cost_ledger_entry, record_info(fields, cost_ledger_entry)},
+    {activity, activity, record_info(fields, activity)},
     {?EVENTS_TABLE, event, record_info(fields, event)}
 ]).
 

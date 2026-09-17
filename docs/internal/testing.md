@@ -75,7 +75,14 @@ Attempt evidence checks cover exact workflow/step binding, revoked reads, bounde
 input/output omission, UTF-8 log tails, missing historical evidence and Mnesia
 recovery of persisted input. Dashboard checks exercise literal log search,
 HTML escaping, missing versus null values, bookmark/reconnect and evidence removal
-after revocation. These checks use captured fixtures, not live process streaming.
+after revocation. Activity tests additionally exercise a real deterministic Python
+process, pause/catch-up, level filtering and remount. Native tests check owner-bound
+append callbacks, revoked writers/readers, redaction failures, retained sequence gaps,
+the 1024-record capture ceiling, payload bounds and Mnesia reopen. SDK tests verify
+one unacknowledged activity page, cursor reconnect, invalid acknowledgments,
+subscriber death, bounded line framing and withheld overlong/invalid UTF-8 lines.
+Loom Code checks pre-completion process output and exclusion of private provider
+reasoning/raw tool content. None require paid agents.
 
 From the repository root, isolated consumer/release checks use temporary local
 Git snapshots; they never commit to the working repository:
@@ -95,6 +102,8 @@ For browser UI changes, also use `scripts/check_dashboard_browser.cjs` against t
 running fixture host described in [its guide](../../examples/dashboard_host/README.md).
 It checks approval, rejection and cancellation with a reason, confirmation keyboard
 focus, mobile overflow, filters, graph interaction, reconnect and remount. It also
-exercises keyboard attempt selection, evidence/search bookmarks and mobile evidence
-layout. The host must have its default deterministic fixtures and action callbacks
+exercises keyboard attempt selection, evidence/search bookmarks, actual process
+activity, redaction, pause/resume, loss/duplicate-free reconnect within retention,
+level filters and mobile evidence layout. The host must have Python 3, its default
+deterministic fixtures and action callbacks
 enabled.

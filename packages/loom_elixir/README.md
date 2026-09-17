@@ -215,6 +215,66 @@ For host supervision, `Loom.Subscription.child_spec/1` requires an explicit
 `:subscriber` PID and uses temporary restart semantics. This lets a view own its
 subscription while the host chooses when and under which authority to reconnect.
 
+## Execution activity
+
+Enable activity by supplying `activity: %{module: MyRedactor, options: %{}}` in the
+instance options. `MyRedactor` implements `Loom.Activity.redact/2`; it receives a
+complete record and must return `{:ok, safe_record}` or `:drop`. Dropped records
+become content-free notices. Exceptions and invalid returns deny capture. The host
+must sanitize text **and metadata**, and exclude private model reasoning. This is
+an explicit host policy boundary, not a built-in universal secret detector.
+
+Inside an operation's `execute/2`, the engine injects a callback in the options:
+
+```elixir
+Loom.Activity.emit(options, %{
+  schema_version: 1, kind: :log, level: :info,
+  text: "Validation started", metadata: %{"tool" => "test-runner"}
+})
+```
+
+Only the owning worker can invoke this callback, during its active execution.
+Every append rechecks native `:activity_append` authority with the exact operation
+envelope. Grant this action separately in host policies. A synchronous append is
+acknowledged after the redacted history is written and synced; no producer mailbox
+or detached background logger is created. A record permits `:log`/`:event`, levels
+`:debug`/`:info`/`:warning`/`:error`, up to 2048 UTF-8 text bytes and optional JSON
+metadata, with a 4096-byte encoded record limit. The last **64 records** per attempt
+are retained; further capture is rejected after **1024 accepted records**. Producers
+must handle errors such as `:forbidden`, `:redaction_failed`, `:invalid_activity`
+and `:capture_limit_reached`. Retention is by record count, not wall-clock age;
+completed-attempt cleanup remains host lifecycle work. Total storage across an
+unbounded number of workflows is not bounded by these per-attempt limits.
+
+```elixir
+{:ok, page} = Loom.activity(instance, context, workflow_id, step_id, attempt_id,
+  after_sequence: 0, limit: 64)
+
+{:ok, sub} = Loom.subscribe_activity(instance, context, workflow_id, step_id, attempt_id,
+  after_sequence: last_processed_cursor, limit: 32)
+receive do
+  {:loom_activity, ^sub, page} ->
+    # Process entries, including page.gap/cursor_ahead; deduplicate by attempt/sequence.
+    :ok = Loom.ActivitySubscription.ack(sub, page.next_cursor)
+end
+```
+
+Queries bind workflow, logical step and attempt, and recheck `:read` authority.
+Pages report first/last sequence, retention gaps, a cursor ahead of history,
+capture limits and whether capture is configured. The subscription permits one
+unacknowledged page; even its first empty page carries capture metadata. Reconnect
+from a processed cursor with fresh authority. An evicted range is reported rather
+than silently presented as complete. Activity is stored independently of workflow
+revisions and snapshots; it does not advance the workflow event cursor.
+
+Process adapters can use `Loom.Activity.LineBuffer` to frame byte chunks into
+complete lines before redaction. It bounds partial lines to 2048 bytes and withholds
+an entire overlong/invalid line instead of leaking separately redacted fragments.
+This cannot detect secrets deliberately spread across separate logical records;
+the host must choose an appropriate policy. Callback errors stop further delivery
+and are available in `buffer.error`. Never route raw provider reasoning through this
+generic line API; adapt provider events using an explicit public-field allowlist.
+
 ## Run the consumer fixture
 
 The [embedded host](../../examples/embedded_host) starts two instances, executes

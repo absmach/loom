@@ -1,5 +1,62 @@
 # Validation history
 
+## 2026-09-17 — Bounded live execution activity (second D2 slice)
+
+Added opt-in native activity capture, an authorized cursor query, acknowledged SDK
+subscriptions, process line framing and dashboard follow/pause plus text/level
+filters. A callback bound to the executing worker invokes the host redactor before
+any storage write. Activity uses a separate instance-scoped record and does not
+enlarge workflow snapshots or advance workflow revisions. Disabled instances keep
+their original operation options unchanged. Loom Code forwards validation output
+lines and explicitly allowlisted public provider lifecycle labels.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit: **31 passed**. New coverage includes foreign callback callers,
+  revoked append/read permission, malformed records/cursors, redactor exception
+  and invalid-return denial, content-free withheld records, scope/step isolation,
+  cursor pagination and Mnesia reopen with redacted history intact.
+- Producer bound fixture attempted 1025 appends: 1024 were accepted; subsequent
+  capture was rejected. Only sequences 961–1024 remained, with an explicit gap and
+  capture-limit flag. For this fixture's 2048-byte text records, the encoded query
+  response was below 256 KiB. SDK line framing consumed 1000 × 1024-byte chunks
+  without retaining an overlong line and withheld its entire tail.
+- SDK: **13 passed**, covering one unacknowledged page (including the initial
+  empty metadata page), cursor reconnect, invalid/cross-process acknowledgments,
+  revocation, subscriber death, split UTF-8/secret boundaries and callback errors.
+- Loom Code: **17 passed**, including output before a real process finishes,
+  capture-error reporting, exclusion of reasoning/raw tool content and existing
+  process-tree/effect recovery regressions. No paid provider was invoked.
+- Dashboard: **8 passed**; host LiveView: **17 passed**. A deterministic Python
+  process emits 12 records with a synthetic token replaced before storage. Tests
+  cover frozen paused records, resume, reconnect without duplicates, filters,
+  bookmarked pause mode, forged events, revocation and a 64-record rendered window
+  after an 80-record burst. HTML text and structured metadata remain escaped.
+- Chromium **151.0.7922.34** passed real process capture/redaction, pause/resume,
+  all 12 records after disconnect/reconnect, level filtering and mobile activity
+  layout, plus existing graph/operator-action checks. Desktop and mobile screenshots
+  were visually inspected; no page errors or horizontal overflow were observed.
+- Isolated path/pinned-Git SDK consumers and two Mnesia release boots passed. The
+  dashboard pinned-Git release served compiled assets after source asset removal.
+  Existing dependency warning in `phoenix_template` remains.
+- Architecture boundary and formatting/diff checks passed. Xref reports **100
+  unused exports**, including SDK-facing APIs, and no undefined calls (exit 1 for
+  warnings).
+
+Limits: retention is the latest 64 records per attempt; each submitted/redacted
+record is limited to 4096 encoded bytes with at most 2048 text bytes. Capture stops
+at 1024 accepted records. These are per-attempt bounds, not fleet-wide storage or
+throughput qualification. There is no time-based deletion policy. Host redactors
+are trusted synchronous callbacks, not universal secret detectors or a sandbox.
+Paused browser windows are not durable: remount rebuilds retained history while
+preserving filters/pause mode. Legacy input/output/log excerpts are not retroactively
+redacted. Unknown provider events are ignored; live provider qualification and scoped
+artifact links remain. D2 is not marked complete, and no recovery/retry claims changed.
+
+Machine-local evidence: `/tmp/loom-activity-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-activity-{sdk,dashboard}-package.log`, `/tmp/loom-activity-browser.json`
+and `/tmp/loom-activity-activity*.png`.
+
 ## 2026-09-17 — Dashboard attempt evidence (first D2 slice)
 
 Added the authorized native `attempt_get` query and `Loom.attempt/5`, plus a
