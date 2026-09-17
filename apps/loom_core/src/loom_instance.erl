@@ -42,6 +42,8 @@ init(Options) ->
                 child(Registry, loom_capacity_manager, [unregistered,
                     (maps:get(capacity, Options, #{}))#{store => Store}], worker),
                 child(Registry, loom_project_sup_sup, [unregistered], supervisor),
+                child(Registry, loom_job_sup, [unregistered], supervisor),
+                child(Registry, loom_reconciler, [Registry, ProjectOptions], worker),
                 child(Registry, loom_instance_recovery, [Registry, ProjectOptions], worker)
             ],
             %% Losing capabilities/capacity restarts every dependent workflow.

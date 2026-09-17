@@ -7,7 +7,8 @@ coding profile describe the pre-extraction arrangement; see [ADR 0005](../decisi
 **Status:** Native validation, instance isolation and structured workflow facades implemented.
 The [Elixir SDK](../../../packages/loom_elixir/README.md) and independent consumers
 are implemented. Local effects use flushed intentions and conservative suspension;
-transactional lifecycle commits are implemented; asynchronous reconciliation remains pending.
+transactional lifecycle commits and explicit asynchronous outcome inspection are implemented.
+Remote effect cancellation/fencing and safe retry/resume remain pending.
 **Date:** 2026-09-17
 **Plan:** [Embedded implementation backlog](embedded-implementation-plan.md)
 
@@ -55,6 +56,7 @@ All rows include `schema_version`.
 | `question_answer` | `command_id`, `workflow_id`, `expected_revision`, `question_id`, `question_revision`, `answer` |
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
+| `reconcile` | `command_id`, `workflow_id`, `expected_revision`, `step_id`, `attempt_id` |
 | `workflow_get` | `workflow_id` |
 | `workflow_list` | `after_id` (empty binary for first page), `limit` (1–100), optional `search` (UTF-8, ≤256 bytes) and `status` |
 | `payload` | `value` (bounded JSON, for binding inputs/outputs to digests) |
@@ -187,7 +189,8 @@ The read-only executor harness in `loom_workflow_tests` exercises these modes:
 
 These tests execute the unchanged graph end to end. Returning `running` from an
 operation also suspends in this slice; durable asynchronous acceptance, effect
-receipts and reconciliation are slice 08 work. The delayed fixture waits inside a
+cancellation and safe continuation remain slice 08 work. Explicit outcome inspection
+is implemented separately below. The delayed fixture waits inside a
 supervised worker; it does not simulate a durable remote callback protocol.
 
 ## Extraction and storage migration
@@ -294,8 +297,8 @@ instance supervisor. A child restart replaces its PID in that table. Children do
 not synchronously query a supervisor that may be waiting for them to stop. An
 instance uses `one_for_all`: loss of context/capacity restarts dependent workflows,
 recovers costs and reconstructs open projects using existing task reconciliation.
-Other instances continue running. This does not implement durable asynchronous
-effect reconciliation or power-loss qualification.
+Other instances continue running. This does not implement automatic effect recovery
+or power-loss qualification. Explicit outcome inspection is described below.
 
 The existing coding MCP bridge carries the issuing context process locator along
 with its capability. Requests still validate that capability; a stale locator fails
@@ -321,6 +324,7 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:submit(Instance, Context, Command)` | `submission` | Version and opaque `workflow_id` |
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
+| `loom_control:reconcile(Instance, Context, Command)` | `reconcile` | Same receipt shape; inspect an uncertain attempt in a suspended workflow asynchronously |
 | `loom_query:get(Instance, Context, Query)` | `workflow_get` | Workflow snapshot |
 | `loom_query:attempt(Instance, Context, Query)` | `attempt_get` | Bounded evidence for an exact workflow/step/attempt |
 | `loom_query:activity(Instance, Context, Query)` | `activity_query` | Bounded, sequenced activity and retention metadata |
@@ -355,8 +359,8 @@ implements `loom_authorization` with:
 authorize(Action, Context, Resource, PolicyOptions) -> allow | deny.
 ```
 
-Actions are `submit`, `read`, `list`, `execute`, `complete`, `activity_append`, `gate_decision` and
-`cancel`. Resources are the submission; the query for listing; a workflow ID for
+Actions are `submit`, `read`, `list`, `execute`, `complete`, `activity_append`,
+`gate_decision`, `cancel`, `reconcile` and `reconcile_complete`. Resources are the submission; the query for listing; a workflow ID for
 reads; the exact operation envelope for execution, activity append and read-only completion; or
 workflow ID plus command for decisions/cancellation. Effect completion receives the
 envelope with an additional `result` field so the host can verify its receipt. Policy must check current host authority and
@@ -490,6 +494,24 @@ project coordinator and scheduler. Repository, merge, planner, coding review,
 question, repair and acceptance services are absent. Completed operations satisfy
 ordinary dependencies directly; a host gate can block acceptance explicitly.
 
+### Explicit outcome inspection
+
+Suspended attempts can be inspected using optional host `inspect/2` and an authorized
+`reconcile` command. Admission checks current scope/revision and commits the command
+receipt with the pending inspection. The separate `reconcile_complete` policy verifies
+correlated observations and receipts. Jobs are bounded to eight per instance, five
+seconds per check and 32 checks per attempt. Restart interrupts pending checks and
+never repeats them automatically. Confirmed final outcomes settle the task/attempt;
+all checks leave the workflow suspended. No retry/resume or new effect is dispatched.
+
+Public attempt evidence adds `reconciliation`: `supported`, `status`, `outcome`,
+`checks`, `limit`, `requested_at_unix_ms`, `checked_at_unix_ms` and sanitized `error`.
+Check status is `not_checked`, `checking`, `checked`, `failed` or `interrupted`.
+Absent outcomes/times/errors are `null`. `reconcile` authorization receives workflow
+ID plus command; `reconcile_complete` receives the original envelope plus result.
+See [outcome inspection](effect-reconciliation.md) for identity pinning, receipts,
+error states, lifecycle guarantees and remaining D3 work.
+
 ### Current execution limits
 
 This slice supports fixed DAGs and one local attempt per operation. Graph/input/
@@ -509,7 +531,7 @@ workers. Restart suspension commits affected tasks/executions and its event toge
 The coordinator derives aggregate completion from persisted step statuses, and stale
 revision races reject the command without crashing its owner. Local SIGKILL recovery
 also remains qualified for the suspend-without-replay profile (ADR 0006). There is no
-durable remote acceptance, effect cancellation/reconciliation, retry loop, graph
+durable remote acceptance, effect cancellation/fencing, retry loop, graph
 expansion, public question API, aggregate cost reservation or completed-run retention
 policy yet. Operation declarations are trusted host code, not a sandbox enforcing
 read-only behavior. Customer execution qualification remains blocked on slices 06–10.
@@ -527,5 +549,5 @@ Accepted `workflow_gate_decided` events include `actor_id`, `command_id`,
 submitted cancellation reason. Engine-triggered stopping events retain their
 engine reason and do not invent a user actor. Trusted context supplies actor ID;
 authority references are not projected. Replaying an accepted command does not
-append a second action event. These fields improve auditability but do not change
-the documented split-write durability profile.
+append a second action event. Audit events commit with the corresponding state and
+command receipt under the documented transactional durability profile.

@@ -1,7 +1,190 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, authorize/4, redact/2]).
+-export([execute/2, inspect/2, authorize/4, redact/2]).
+
+inspection_limit_and_compatibility_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"bounded-checks">>, #{<<"inspect_outcome">> => <<"uncertain">>}),
+    lists:foreach(fun(N) ->
+        Cmd = C#{command_id => integer_to_binary(N), expected_revision => maps:get(revision, snapshot(I, Id))},
+        {ok, _} = loom_control:reconcile(I, context(), Cmd),
+        E = await_inspection(I, Id, Cmd, checked),
+        ?assertEqual(N, maps:get(checks, maps:get(reconciliation, E)))
+    end, lists:seq(1, 32)),
+    ?assertMatch({error, #{code := reconciliation_limit_reached}}, loom_control:reconcile(I, context(),
+        C#{expected_revision => maps:get(revision, snapshot(I, Id))})),
+    ?assertMatch({error, #{code := invalid_input}}, loom_control:reconcile(I, context(), C#{result => #{}})),
+    {OtherId, OtherC} = suspended_attempt(I, <<"old-adapter">>, #{}),
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, OtherC)),
+    loom_store:put(Store, executions, E#execution{result = maps:remove(adapter, E#execution.result)}),
+    ?assertMatch({error, #{code := inspection_unsupported}}, loom_control:reconcile(I, context(), OtherC)),
+    Adapter = maps:get(adapter, E#execution.result),
+    loom_store:put(Store, executions, E#execution{result = (E#execution.result)#{adapter => Adapter#{module => loom_operation}}}),
+    ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(I, context(), OtherC)),
+    Intent = maps:get(intent, E#execution.result),
+    WrongIntent = Intent#{scope => (maps:get(scope, Intent))#{tenant => <<"other">>}},
+    loom_store:put(Store, executions, E#execution{result = (E#execution.result)#{intent => WrongIntent}}),
+    ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(I, context(), OtherC)),
+    ?assertEqual(suspended, maps:get(status, snapshot(I, OtherId)))
+end) end}.
+
+inspection_fencing_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"fenced-check">>, #{<<"inspect_mode">> => <<"blocked">>, <<"inspect_outcome">> => <<"running">>}),
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    First = inspection_worker(Id), First ! finish,
+    E = await_inspection(I, Id, C, checked),
+    S = snapshot(I, Id), Next = C#{command_id => <<"new-check">>, expected_revision => maps:get(revision, S)},
+    {ok, _} = loom_control:reconcile(I, context(), Next),
+    Second = inspection_worker(Id),
+    %% A delayed duplicate from an earlier job must not finish this check.
+    loom_instance:service(I, loom_reconciler) ! {inspected, First, {error, invalid_inspection}},
+    Pending = await_inspection(I, Id, C, checking),
+    ?assertEqual(maps:get(outcome, maps:get(reconciliation, E)), maps:get(outcome, maps:get(reconciliation, Pending))),
+    ?assertEqual(2, maps:get(checks, maps:get(reconciliation, Pending))),
+    Second ! finish,
+    _ = await_inspection(I, Id, C, checked)
+end) end}.
+
+inspection_capacity_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    Active = [begin
+        {Id, C} = suspended_attempt(I, integer_to_binary(N), #{<<"inspect_mode">> => <<"blocked">>}),
+        {ok, _} = loom_control:reconcile(I, context(), C),
+        {Id, C, inspection_worker(Id)}
+    end || N <- lists:seq(1, 8)],
+    {Id, C} = suspended_attempt(I, <<"ninth-check">>, #{}),
+    ?assertMatch({error, #{code := reconciliation_busy}}, loom_control:reconcile(I, context(), C)),
+    [{FirstId, FirstC, First} | Rest] = Active,
+    First ! finish, _ = await_inspection(I, FirstId, FirstC, checked),
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    _ = await_inspection(I, Id, C, checked),
+    lists:foreach(fun({_, _, Pid}) -> Pid ! finish end, Rest)
+end) end}.
+
+reconciliation_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, _) ->
+        {Id, Command} = suspended_attempt(I, <<"inspect">>, #{}),
+        {ok, Receipt} = loom_control:reconcile(I, context(), Command),
+        Evidence = await_inspection(I, Id, Command, checked),
+        ?assertEqual(completed, maps:get(status, Evidence)),
+        ?assertEqual(#{<<"verified">> => true}, maps:get(output, Evidence)),
+        ?assertEqual({ok, Receipt}, loom_control:reconcile(I, context(), Command)),
+        ?assertMatch({error, #{code := idempotency_conflict}},
+            loom_control:reconcile(I, context(), Command#{attempt_id => <<"other">>})),
+        ?assertEqual(suspended, maps:get(status, snapshot(I, Id))),
+        ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, snapshot(I, Id))))),
+        ?assertNot(maps:is_key(receipt_ref, Evidence)),
+        Events = all_events(I, Id, 0, []),
+        ?assertEqual(1, length([E || E <- Events, maps:get(type, E) =:= <<"operation_reconciled">>])),
+        receive {operation_started, Id, _, _} -> error(replayed_operation) after 30 -> ok end
+    end,
+    with_instance(Check),
+    with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+end}.
+
+inspection_outcomes_test_() -> {timeout, 30, fun() -> with_instance(fun(I, Policy) ->
+    lists:foreach(fun(Outcome) ->
+        {Id, C} = suspended_attempt(I, atom_to_binary(Outcome), #{<<"inspect_outcome">> => atom_to_binary(Outcome)}),
+        {ok, _} = loom_control:reconcile(I, context(), C),
+        Evidence = await_inspection(I, Id, C, checked),
+        ?assertEqual(Outcome, maps:get(outcome, maps:get(reconciliation, Evidence))),
+        Expected = case Outcome of failed -> failed; cancelled -> cancelled; _ -> uncertain end,
+        ?assertEqual(Expected, maps:get(status, Evidence)),
+        ?assertEqual(suspended, maps:get(status, snapshot(I, Id)))
+    end, [running, uncertain, safely_retryable, failed, cancelled]),
+    lists:foreach(fun(Mode) ->
+        {Id, C} = suspended_attempt(I, Mode, #{<<"inspect_mode">> => Mode}),
+        {ok, _} = loom_control:reconcile(I, context(), C),
+        Evidence = await_inspection(I, Id, C, failed),
+        ?assertEqual(uncertain, maps:get(status, Evidence))
+    end, [<<"exception">>, <<"wrong_generation">>, <<"oversized">>, <<"missing_receipt">>, <<"forged_receipt">>]),
+    {Id, C} = suspended_attempt(I, <<"authority-check">>, #{<<"inspect_mode">> => <<"blocked">>}),
+    Wrong = (context())#{scope => (maps:get(scope, context()))#{tenant => <<"wrong">>}},
+    ?assertMatch({error, #{code := not_found}}, loom_control:reconcile(I, Wrong, C)),
+    ?assertMatch({error, #{code := stale_revision}}, loom_control:reconcile(I, context(), C#{expected_revision => 0})),
+    ?assertMatch({error, #{code := attempt_not_reconcilable}}, loom_control:reconcile(I, context(), C#{step_id => <<"review">>})),
+    ets:insert(Policy, {reconcile, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:reconcile(I, context(), C)),
+    ets:delete(Policy, reconcile),
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    Inspector = inspection_worker(Id),
+    Current = snapshot(I, Id),
+    ?assertMatch({error, #{code := reconciliation_in_progress}}, loom_control:reconcile(I, context(),
+        C#{command_id => <<"second">>, expected_revision => maps:get(revision, Current)})),
+    ets:insert(Policy, {reconcile_complete, deny}), Inspector ! finish,
+    Evidence = await_inspection(I, Id, C, failed),
+    ?assertEqual(forbidden, maps:get(error, maps:get(reconciliation, Evidence))),
+    ?assertEqual(uncertain, maps:get(status, Evidence))
+end) end}.
+
+inspection_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = suspended_attempt(I, <<"restart-inspection">>, #{<<"inspect_mode">> => <<"blocked">>}),
+        {ok, Receipt} = loom_control:reconcile(I, context(), C),
+        Inspector = inspection_worker(Id), Options = loom_instance:options(I),
+        stop(I),
+        ?assertNot(is_process_alive(Inspector)),
+        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            E = await_inspection(I2, Id, C, interrupted),
+            ?assertEqual(uncertain, maps:get(status, E)),
+            ?assertEqual({ok, Receipt}, loom_control:reconcile(I2, context(), C)),
+            receive {inspection_started, Id, _, _} -> error(replayed_inspection) after 50 -> ok end,
+            NewC = C#{command_id => <<"explicit-new-check">>, expected_revision => maps:get(revision, snapshot(I2, Id))},
+            {ok, NewReceipt} = loom_control:reconcile(I2, context(), NewC),
+            NewInspector = inspection_worker(Id), NewInspector ! finish,
+            _ = await_inspection(I2, Id, NewC, checked),
+            stop(I2),
+            {ok, I3} = loom_instance:start_link(Restart), unlink(I3),
+            try
+                Settled = await_inspection(I3, Id, NewC, checked),
+                ?assertEqual(completed, maps:get(status, Settled)),
+                ?assertEqual({ok, NewReceipt}, loom_control:reconcile(I3, context(), NewC)),
+                ?assertEqual(suspended, maps:get(status, snapshot(I3, Id)))
+            after stop(I3) end
+        after stop(I2) end
+    end)
+end) end}.
+
+inspection_timeout_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"inspection-timeout">>, #{<<"inspect_mode">> => <<"blocked">>}),
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    Inspector = inspection_worker(Id),
+    timer:sleep(5050),
+    E = await_inspection(I, Id, C, failed),
+    ?assertEqual(inspection_timeout, maps:get(error, maps:get(reconciliation, E))),
+    ?assertNot(is_process_alive(Inspector))
+end) end}.
+
+suspended_attempt(I, Name, Input) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(Name, Input#{<<"mode">> => <<"uncertain">>})),
+    S = await_status(I, Id, suspended), [Step | _] = maps:get(steps, S), [Attempt] = maps:get(attempts, Step),
+    {Id, #{schema_version => 1, command_id => <<"inspect-command">>, workflow_id => Id,
+        expected_revision => maps:get(revision, S), step_id => maps:get(id, Step), attempt_id => maps:get(attempt_id, Attempt)}}.
+await_inspection(I, Id, C, Status) -> await(fun() ->
+    {ok, E} = loom_query:attempt(I, context(), #{schema_version => 1, workflow_id => Id,
+        step_id => maps:get(step_id, C), attempt_id => maps:get(attempt_id, C)}),
+    case maps:get(status, maps:get(reconciliation, E)) of Status -> {ok, E}; _ -> false end
+end).
+inspection_worker(Id) -> receive {inspection_started, Id, Pid, _} -> Pid after 5000 -> error(inspector_timeout) end.
+
+inspect(Envelope, #{test_pid := TestPid}) ->
+    TestPid ! {inspection_started, maps:get(workflow_id, Envelope), self(), Envelope},
+    Input = maps:get(<<"workflow">>, maps:get(input, Envelope)),
+    Mode = maps:get(<<"inspect_mode">>, Input, <<>>),
+    case Mode of <<"blocked">> -> receive finish -> ok end; <<"exception">> -> error(private_exception); _ -> ok end,
+    Outcome = binary_to_existing_atom(maps:get(<<"inspect_outcome">>, Input, <<"completed">>)),
+    R = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+        operation_id, generation, input_digest], Envelope))#{outcome => Outcome,
+            output => #{<<"verified">> => true}, receipt_ref => <<"verified-inspection">>},
+    case Mode of
+        <<"wrong_generation">> -> R#{generation => 999};
+        <<"oversized">> -> R#{output => binary:copy(<<"x">>, 5000)};
+        <<"missing_receipt">> -> maps:remove(receipt_ref, R);
+        <<"forged_receipt">> -> R#{receipt_ref => <<"forged">>};
+        _ -> R
+    end.
 
 stale_cancel_during_completion_test_() -> {timeout, 30, fun() ->
     Check = fun(I, Policy) ->
@@ -539,6 +722,8 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
             receive continue_authorization -> allow after 5000 -> deny end;
         {_, gate_decision, #{command := #{receipt_ref := <<"host-receipt">>}}} -> allow;
         {_, gate_decision, _} -> deny;
+        {_, reconcile_complete, #{result := #{receipt_ref := <<"verified-inspection">>}}} -> allow;
+        {_, reconcile_complete, _} -> deny;
         {_, complete, #{result := #{receipt_ref := <<"verified-effect-receipt">>}}} -> allow;
         {_, complete, #{result := _}} -> deny;
         _ -> allow

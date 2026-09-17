@@ -125,10 +125,10 @@ defmodule Loom.Dashboard.Live do
 
   def handle_event(
         "begin_action",
-        %{"action" => name, "revision" => revision, "step" => step},
+        %{"action" => name, "revision" => revision, "step" => step} = params,
         socket
       ) do
-    action = Enum.find([:approve, :reject, :cancel], &(to_string(&1) == name))
+    action = Enum.find([:approve, :reject, :cancel, :reconcile], &(to_string(&1) == name))
     run = socket.assigns.run
     selected = socket.assigns.selected
 
@@ -137,8 +137,15 @@ defmodule Loom.Dashboard.Live do
            check(revision == to_string(run.revision) and step == selected.id, :stale_revision),
          {:ok, access} <- Access.resolve(socket),
          true <- Actions.identity(access) == Actions.identity(socket.assigns.access),
-         true <- action in Actions.available(socket.assigns.resolver, access, run, selected),
-         {:ok, pending} <- Actions.begin(action, run, selected, access) do
+         evidence <- socket.assigns.evidence,
+         :ok <-
+           check(
+             action != :reconcile or (evidence && params["attempt"] == evidence.attempt_id),
+             :stale_revision
+           ),
+         true <-
+           action in Actions.available(socket.assigns.resolver, access, run, selected, evidence),
+         {:ok, pending} <- Actions.begin(action, run, selected, access, evidence) do
       {:noreply, assign(socket, pending_action: pending, action_notice: nil)}
     else
       {:error, error} ->
@@ -166,10 +173,11 @@ defmodule Loom.Dashboard.Live do
              :stale_revision
            ),
          selected <- Enum.find(run.steps, &(&1.id == pending.step_id)),
+         evidence <- reconciliation_evidence(access, run, pending),
          allowed <-
            if(pending.prepared,
              do: Actions.permissions(socket.assigns.resolver, access, run),
-             else: Actions.available(socket.assigns.resolver, access, run, selected)
+             else: Actions.available(socket.assigns.resolver, access, run, selected, evidence)
            ),
          :ok <- check(pending.action in allowed, :forbidden),
          {:ok, command} <-
@@ -197,6 +205,9 @@ defmodule Loom.Dashboard.Live do
 
               :cancel ->
                 "Cancellation requested. Active effects may still require reconciliation."
+
+              :reconcile ->
+                "Outcome check requested. This run remains paused."
             end
 
           {:noreply, socket |> assign(pending_action: nil, action_notice: notice) |> refresh()}
@@ -210,6 +221,21 @@ defmodule Loom.Dashboard.Live do
   end
 
   def handle_event(_, _, socket), do: {:noreply, socket}
+
+  defp reconciliation_evidence(access, run, %{action: :reconcile, command: command}) do
+    case Loom.attempt(
+           access.instance,
+           access.context,
+           run.workflow_id,
+           command.step_id,
+           command.attempt_id
+         ) do
+      {:ok, evidence} -> evidence
+      _ -> nil
+    end
+  end
+
+  defp reconciliation_evidence(_, _, _), do: nil
 
   defp check(true, _), do: :ok
   defp check(_, code), do: {:error, %{code: code}}
@@ -340,7 +366,12 @@ defmodule Loom.Dashboard.Live do
             })
 
           socket
-          |> assign(evidence: evidence, evidence_error: nil, artifacts: artifacts)
+          |> assign(
+            evidence: evidence,
+            evidence_error: nil,
+            artifacts: artifacts,
+            actions: Actions.available(socket.assigns.resolver, access, run, step, evidence)
+          )
           |> load_activity(access, run, step, evidence)
 
         {:error, %{code: :not_found}} ->
@@ -549,6 +580,7 @@ defmodule Loom.Dashboard.Live do
             run={@run}
             selected={@selected}
             actions={@actions}
+            evidence={@evidence}
             pending={@pending_action}
           />
           <.detail

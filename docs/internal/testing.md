@@ -28,6 +28,15 @@ ordering. Three disposable Erlang VMs verify an acknowledged commit and an inter
 transaction across abrupt `halt` calls without orderly Mnesia shutdown. Workflow tests
 also race approvals and exercise parallel operation admission on both ETS and Mnesia.
 
+Outcome inspection tests cover scope/attempt bindings, command replay/conflicts,
+adapter compatibility, correlated generations, forged/missing receipts, output
+bounds, current authority, duplicate job results, eight-job capacity and the
+32-check attempt limit. Timeout/restart tests verify that inspection is stopped,
+interrupted requests are not replayed, and confirmed evidence survives a fresh
+instance. No inspection resumes work. The host/Chromium scenario recovers a lost
+fixture response through **Check outcome**, including keyboard confirmation and
+mobile/reconnect views. See the [inspection contract](design/effect-reconciliation.md).
+
 ## Loom Code
 
 ```sh

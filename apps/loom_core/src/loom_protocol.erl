@@ -124,6 +124,8 @@ schema(gate_decision) -> object(#{schema_version => version, command_id => id,
     decision => {enum, [approve, reject]}, receipt_ref => id});
 schema(cancel) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, reason => {text, 4096}});
+schema(reconcile) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => revision, step_id => id, attempt_id => id});
 schema(query) -> object(#{schema_version => version,
     workflow_id => id, after_sequence => revision, limit => {integer, 1, 500}});
 schema(operation) -> object(#{schema_version => version, instance_id => id,

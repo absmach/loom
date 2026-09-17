@@ -11,17 +11,19 @@ defmodule Loom.Dashboard do
               | {:error, term()}
 
   @doc "Optional UI capability hints. Native authorization remains authoritative."
-  @callback actions(access :: map(), snapshot :: map()) :: [:approve | :reject | :cancel]
+  @callback actions(access :: map(), snapshot :: map()) :: [
+              :approve | :reject | :cancel | :reconcile
+            ]
 
   @doc """
   Recheck current permission and authorize a server-built command. Gate commands
   omit `receipt_ref`: return `{:ok, receipt_ref}` backed by a host decision record
-  bound to the full command and actor. Cancellation returns `:ok`. All other
+  bound to the full command and actor. Cancellation and outcome inspection return `:ok`. All other
   returns deny. Do not dispatch the command here; the dashboard uses the SDK.
   This callback must return promptly and be idempotent for the command ID.
   """
   @callback authorize_action(
-              action :: :approve | :reject | :cancel,
+              action :: :approve | :reject | :cancel | :reconcile,
               access :: map(),
               command :: map()
             ) ::

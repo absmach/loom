@@ -1,15 +1,24 @@
 defmodule Loom.Dashboard.Actions do
   @moduledoc false
 
-  def available(resolver, access, run, selected) do
+  def available(resolver, access, run, selected, evidence \\ nil) do
     legal =
       if selected && selected.status == :waiting_gate,
         do: [:approve, :reject, :cancel],
         else: [:cancel]
 
-    if run.status in [:running, :waiting_for_approval],
-      do: Enum.filter(legal, &(&1 in permissions(resolver, access, run))),
-      else: []
+    offered = permissions(resolver, access, run)
+
+    cond do
+      run.status in [:running, :waiting_for_approval] ->
+        Enum.filter(legal, &(&1 in offered))
+
+      run.status == :suspended and reconcilable?(evidence) and :reconcile in offered ->
+        [:reconcile]
+
+      true ->
+        []
+    end
   end
 
   def permissions(resolver, access, run) do
@@ -18,7 +27,7 @@ defmodule Loom.Dashboard.Actions do
       offered = resolver.actions(access, run)
 
       if is_list(offered),
-        do: Enum.filter([:approve, :reject, :cancel], &(&1 in offered)),
+        do: Enum.filter([:approve, :reject, :cancel, :reconcile], &(&1 in offered)),
         else: []
     else
       []
@@ -31,11 +40,14 @@ defmodule Loom.Dashboard.Actions do
 
   def identity(access), do: {access.instance, access.context}
 
-  def begin(action, run, selected, access) do
+  def begin(action, run, selected, access, evidence \\ nil) do
     id = "dashboard-" <> Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false)
 
     command =
       case action do
+        :reconcile ->
+          {:ok, Loom.Workflow.reconciliation(run, selected.id, evidence.attempt_id, id)}
+
         :cancel ->
           {:ok, Loom.Workflow.cancellation(run, id, "Operator cancellation")}
 
@@ -64,7 +76,7 @@ defmodule Loom.Dashboard.Actions do
   def prepare(resolver, access, %{prepared: nil} = pending, reason) do
     with {:ok, command} <- reason(pending, reason) do
       case {pending.action, resolver.authorize_action(pending.action, access, command)} do
-        {:cancel, :ok} ->
+        {action, :ok} when action in [:cancel, :reconcile] ->
           {:ok, command}
 
         {decision, {:ok, receipt}}
@@ -95,10 +107,32 @@ defmodule Loom.Dashboard.Actions do
   defp reason(%{action: :cancel}, _), do: {:error, %{code: :invalid_reason}}
   defp reason(%{command: command}, _), do: {:ok, command}
 
+  defp reconcilable?(%{status: :uncertain, reconciliation: %{supported: true} = check}),
+    do: check.status != :checking and check.checks < check.limit
+
+  defp reconcilable?(_), do: false
+
+  def dispatch(access, :reconcile, command),
+    do: Loom.reconcile(access.instance, access.context, command)
+
   def dispatch(access, :cancel, command),
     do: Loom.cancel(access.instance, access.context, command)
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
+
+  def error(:inspection_unsupported),
+    do: "The host has not enabled outcome checks for this attempt."
+
+  def error(:incompatible_adapter),
+    do: "The registered operation has changed. The host must restore a compatible inspector."
+
+  def error(:reconciliation_in_progress),
+    do: "An outcome check is already running for this attempt."
+
+  def error(:reconciliation_busy), do: "All outcome check slots are busy. Try again shortly."
+
+  def error(:reconciliation_limit_reached),
+    do: "This attempt has reached its outcome check limit."
 
   def error(:invalid_reason), do: "Enter a cancellation reason (1–4096 bytes)."
   def error(:forbidden), do: "You are not authorized to perform this action."
@@ -107,7 +141,14 @@ defmodule Loom.Dashboard.Actions do
     do: "The outcome could not be confirmed. Retry uses the same command ID."
 
   def error(code)
-      when code in [:stale_revision, :stale_gate, :gate_not_waiting, :workflow_not_active],
+      when code in [
+             :stale_revision,
+             :stale_gate,
+             :gate_not_waiting,
+             :workflow_not_active,
+             :workflow_not_suspended,
+             :attempt_not_reconcilable
+           ],
       do: "This run changed. Review its current state and choose the action again."
 
   def error(_), do: "The action was not accepted. Review the run before trying again."

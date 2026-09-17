@@ -9,6 +9,7 @@ defmodule DashboardHost.Application do
     children = [
       {Phoenix.PubSub, name: DashboardHost.PubSub},
       {Task.Supervisor, name: DashboardHost.Fixtures},
+      DashboardHost.EffectReceipts,
       {Loom,
        id: "dashboard-demo",
        name: DashboardHost.Loom,

@@ -13,6 +13,18 @@ defmodule Loom.Operation do
   """
   @callback execute(envelope :: map(), options :: map()) :: map()
 
+  @doc """
+  Inspect the original operation using its persisted identity and generation.
+  This optional callback must only look up existing work/evidence, never execute,
+  resubmit or cancel it. It runs in a supervised job with a five-second timeout.
+  Return a correlated result; final and safely retryable outcomes require a
+  `receipt_ref`, verified by the host's separate `:reconcile_complete` policy.
+  Unknown or still-running effects remain unresolved. Inspection never resumes
+  the workflow. Hosts must version changes to adapter semantics/configuration.
+  """
+  @callback inspect(envelope :: map(), options :: map()) :: map()
+  @optional_callbacks inspect: 2
+
   @identity ~w(schema_version instance_id scope workflow_id task_id attempt_id operation_id generation input_digest)a
 
   @doc "Builds a correlated result. The engine still validates bounds and authority."

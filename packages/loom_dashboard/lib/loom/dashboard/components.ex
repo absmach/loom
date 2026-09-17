@@ -409,6 +409,13 @@ defmodule Loom.Dashboard.Components do
       </p>
       <div :if={@evidence} id="attempt-evidence">
         <.live_activity :if={@activity} activity={@activity} params={@params} />
+        <.recovery_evidence
+          :if={
+            Map.has_key?(@evidence, :reconciliation) and
+              (@evidence.status == :uncertain or @evidence.reconciliation.status != :not_checked)
+          }
+          check={Map.get(@evidence, :reconciliation)}
+        />
         <dl class="loom-evidence-meta">
           <dt>Operation</dt><dd>
             {if @evidence.operation == :null, do: "—", else: @evidence.operation}<span :if={
@@ -690,9 +697,62 @@ defmodule Loom.Dashboard.Components do
   defp failure_reason(_),
     do: "No structured failure reason was captured. Inspect the output and workflow events."
 
+  attr(:check, :map, required: true)
+
+  def recovery_evidence(assigns) do
+    ~H"""
+    <section
+      id="attempt-reconciliation"
+      class="loom-panel loom-reconciliation"
+      aria-label="Outcome check"
+    >
+      <h3>Outcome check</h3>
+      <p role="status">{reconciliation_message(@check)}</p>
+      <p :if={@check.outcome != :null}>
+        Last observed outcome: <strong>{label(@check.outcome)}</strong>
+      </p>
+      <p :if={@check.checked_at_unix_ms != :null} class="loom-muted">
+        Checked
+        <time datetime={iso(@check.checked_at_unix_ms)}>{timestamp(@check.checked_at_unix_ms)}</time>
+      </p>
+      <p class="loom-muted">
+        Checking records evidence from the host. It does not restart the attempt or resume this run.
+      </p>
+    </section>
+    """
+  end
+
+  defp reconciliation_message(%{status: :checking}),
+    do: "The host is checking the original operation."
+
+  defp reconciliation_message(%{status: :checked}),
+    do: "The host's observation has been recorded."
+
+  defp reconciliation_message(%{status: :interrupted}),
+    do: "The check was interrupted by a restart. Its outcome is unknown; a new check is required."
+
+  defp reconciliation_message(%{status: :failed, error: :forbidden}),
+    do: "Current host permission did not allow this evidence to be accepted."
+
+  defp reconciliation_message(%{status: :failed, error: :inspection_timeout}),
+    do: "The host did not respond in time. The attempt remains unresolved."
+
+  defp reconciliation_message(%{status: :failed}),
+    do: "The host could not supply valid evidence. The attempt remains unresolved."
+
+  defp reconciliation_message(%{supported: false}),
+    do: "The host has not enabled outcome checks for this attempt."
+
+  defp reconciliation_message(%{checks: checks, limit: limit}) when checks >= limit,
+    do: "This attempt has reached its outcome check limit."
+
+  defp reconciliation_message(_),
+    do: "No outcome check has been recorded. An authorized operator can request one."
+
   attr(:run, :map, required: true)
   attr(:selected, :map, required: true)
   attr(:actions, :list, required: true)
+  attr(:evidence, :any, default: nil)
   attr(:pending, :any, default: nil)
 
   def operator_actions(assigns) do
@@ -708,6 +768,7 @@ defmodule Loom.Dashboard.Components do
           phx-value-action={action}
           phx-value-revision={@run.revision}
           phx-value-step={@selected.id}
+          phx-value-attempt={@evidence && @evidence.attempt_id}
         >
           {action_label(action)}
         </button>
@@ -721,10 +782,7 @@ defmodule Loom.Dashboard.Components do
           {action_label(@pending.action)} — confirm
         </h2>
         <p>
-          {if @pending.action == :cancel,
-            do:
-              "Stop admitting new work for this run. An active external effect may remain uncertain.",
-            else: "This decision applies only to the candidate and evidence you reviewed."}
+          {action_explanation(@pending.action)}
         </p>
         <dl>
           <dt>Run</dt><dd>{@pending.run_name}</dd>
@@ -732,12 +790,16 @@ defmodule Loom.Dashboard.Components do
             {@pending.step_id}
           </dd>
           <dt>Reviewed revision</dt><dd>{@pending.command.expected_revision}</dd>
-          <dt :if={@pending.action != :cancel}>Candidate digest</dt>
-          <dd :if={@pending.action != :cancel} class="loom-digest">
+          <dt :if={@pending.action == :reconcile}>Attempt</dt>
+          <dd :if={@pending.action == :reconcile} class="loom-digest">
+            {@pending.command.attempt_id}
+          </dd>
+          <dt :if={@pending.action in [:approve, :reject]}>Candidate digest</dt>
+          <dd :if={@pending.action in [:approve, :reject]} class="loom-digest">
             {@pending.command.candidate_digest}
           </dd>
-          <dt :if={@pending.action != :cancel}>Evidence digest</dt>
-          <dd :if={@pending.action != :cancel} class="loom-digest">
+          <dt :if={@pending.action in [:approve, :reject]}>Evidence digest</dt>
+          <dd :if={@pending.action in [:approve, :reject]} class="loom-digest">
             {@pending.command.evidence_digest}
           </dd>
         </dl>
@@ -783,9 +845,21 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  defp action_explanation(:reconcile),
+    do:
+      "Ask the host to inspect this exact attempt. This records evidence without restarting work."
+
+  defp action_explanation(:cancel),
+    do: "Stop admitting new work for this run. An active external effect may remain uncertain."
+
+  defp action_explanation(_),
+    do: "This decision applies only to the candidate and evidence you reviewed."
+
+  defp action_label(:reconcile), do: "Check outcome"
   defp action_label(:approve), do: "Approve step"
   defp action_label(:reject), do: "Reject step"
   defp action_label(:cancel), do: "Cancel run"
+  defp action_word(:reconcile), do: "outcome check"
   defp action_word(:approve), do: "approval"
   defp action_word(:reject), do: "rejection"
   defp action_word(:cancel), do: "cancellation"
@@ -845,6 +919,16 @@ defmodule Loom.Dashboard.Components do
     do: "#{actor}: #{reason}"
 
   def event_description(%{data: %{"status" => status}}), do: label(status)
+
+  def event_description(%{type: "operation_reconciliation_requested"}),
+    do: "Host outcome check requested"
+
+  def event_description(%{type: "operation_reconciled", data: %{"outcome" => outcome}}),
+    do: "Host observed: #{label(outcome)}"
+
+  def event_description(%{type: "operation_reconciled", data: %{"error" => error}}),
+    do: "Outcome check: #{label(error)}"
+
   def event_description(%{data: %{"decision" => decision}}), do: "Host decision: #{decision}"
   def event_description(%{data: %{"reason" => reason}}), do: label(reason)
   def event_description(_), do: "Workflow accepted by Loom"
@@ -854,7 +938,7 @@ defmodule Loom.Dashboard.Components do
 
   def run_reason(:suspended),
     do:
-      "Execution is paused with an unresolved outcome. The host must reconcile it before work can continue."
+      "Execution is paused for recovery. Review the outcome evidence below. Confirming an outcome does not resume work."
 
   def run_reason(:failed),
     do: "An operation failed. Dependent work has stopped; inspect the step for details."

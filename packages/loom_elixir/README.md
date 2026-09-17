@@ -6,8 +6,9 @@ business data and UI; Loom owns workflow scheduling and state.
 
 **Status:** pre-release, fixed DAGs with registered local operations. Effects are
 explicitly classified, recorded before invocation and suspended on ambiguity.
-Atomic workflow commits, automated reconciliation/retries, durable cost accounting
-and questions remain later work. The optional LiveView dashboard is available.
+Atomic workflow commits and explicit outcome inspection are implemented. Safe
+retry/resume, remote effect cancellation, durable cost accounting and questions
+remain later work. The optional LiveView dashboard is available.
 
 ## Install
 
@@ -123,11 +124,30 @@ not prove anything. Read-only completion retains its original envelope-only shap
 An exception, invalid result, deadline expiry or revoked completion after invocation
 is uncertain for effects. Cancellation during an effect suspends the workflow;
 uncertainty overrides a requested cancelled/failed outcome. Recovery suspends
-unfinished runs without replay. There are no automatic retries or reconciliation
-commands yet, and `:idempotent_mutation` does not enable replay by itself. ETS is
-ephemeral. Mnesia log barriers do not make separate state/event/command writes a
-single transaction or guarantee exactly-once external effects. See
-[ADR 0006](../../docs/internal/decisions/0006-native-elixir-loom-code.md).
+unfinished runs without replay. There are no automatic retries, and
+`:idempotent_mutation` does not enable replay by itself. Mnesia commits lifecycle
+state/events/command receipts transactionally and synchronizes its local log before
+acknowledgement. ETS is ephemeral. Neither profile guarantees exactly-once external
+effects; the host owns its effect/receipt boundary.
+
+A host operation may implement optional `inspect/2` to look up existing evidence
+using the original envelope, without resubmitting or cancelling work. Request it with:
+
+```elixir
+command = Loom.Workflow.reconciliation(snapshot, "draft", attempt_id, "check-123")
+{:ok, _request_receipt} = Loom.reconcile(MyProduct.Loom, context, command)
+{:ok, evidence} = Loom.attempt(MyProduct.Loom, context, snapshot.workflow_id, "draft", attempt_id)
+# evidence.reconciliation reports checking/checked/failed/interrupted and the outcome.
+```
+
+Only an uncertain attempt in a suspended run qualifies. The host must authorize
+`:reconcile` and verify the correlated result through `:reconcile_complete`, which
+receives the original envelope with `:result` added. Final/safely-retryable observations
+require a host receipt. Checks run asynchronously in supervised jobs (five seconds,
+eight concurrent per instance, 32 per attempt). An accepted request never resumes the
+run. Identical replay does not invoke the inspector twice. Restart interrupts pending
+checks; a fresh command ID and revision are required for a new check. See the
+[outcome inspection contract](../../docs/internal/design/effect-reconciliation.md).
 
 ## Submit and inspect
 

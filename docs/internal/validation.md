@@ -1,5 +1,53 @@
 # Validation history
 
+## 2026-09-17 — D3 authorized outcome inspection
+
+Implemented native `reconcile`, SDK builders/facade and optional operation `inspect/2`.
+An uncertain attempt in a suspended workflow can now be checked against existing
+host evidence. Admission commits its command receipt and pending check atomically;
+supervised jobs recheck authority and validate the original scope/attempt/generation,
+adapter identity and bounded result. Final/retry-safe observations need a receipt
+verified by the separate `reconcile_complete` policy. Confirmed final outcomes settle
+the attempt/task but never resume or retry the workflow.
+
+Checks are limited to eight concurrent jobs per instance, five seconds per job and
+32 checks per attempt. Duplicate/late job results are ignored. Restart marks pending
+checks interrupted; replay retains the original acknowledgement without another
+inspection. Confirmed evidence and command receipts survive a fresh Mnesia instance.
+
+The dashboard's opt-in **Check outcome** action binds confirmation to the selected
+attempt and revision. It shows checking, failed/interrupted and confirmed evidence,
+including after reconnect. The example host records a bounded ephemeral fixture
+receipt before simulating a lost response; lookup never invents missing evidence.
+Production host persistence and remaining boundaries are explicit in the
+[inspection contract](design/effect-reconciliation.md).
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **44 passed**, SDK **15 passed**, Loom Code **29 passed**, dashboard
+  **11 passed**, host **22 passed** — **121 tests** total.
+- New coverage includes replay/conflicts, scope/attempt binding, invalid generations,
+  forged/missing receipts, output bounds, adapter mismatch, legacy unsupported
+  attempts, authority revocation, duplicate results, capacity/check limits, timeout,
+  interruption, durable evidence/replay and no automatic continuation.
+- Chromium **151.0.7922.34** passed the expanded full dashboard scenario, including
+  keyboard outcome confirmation, recovered output, reconnect and mobile layout.
+  The final mobile recovery panel was visually inspected; no page errors or overflow.
+- SDK path/pinned-Git consumers and two Mnesia release boots passed. The dashboard
+  isolated release served rebuilt CSS with source assets removed, without coding
+  applications. Formatting, asset build and architecture checks passed (35 generic
+  Erlang modules / 12 Elixir product modules). Xref reports **105 unused exports**
+  and no undefined calls. No live LLM provider or API calls were used.
+
+Evidence: `/tmp/loom-d3-reconcile-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d3-reconcile-{sdk,dashboard}-package.log`,
+`/tmp/loom-d3-reconcile-browser.log`, `/tmp/loom-d3-reconcile-browser.json`, and
+`/tmp/loom-d3-reconcile-reconciliation{,-mobile}.png`.
+
+**D3 remains in progress.** This is outcome inspection, not remote submit/cancel or
+effect fencing. Safe retry/resume, persisted budgets, standalone import/restore and
+durable host effect/receipt helpers remain open.
+
 ## 2026-09-17 — D3 atomic storage foundation
 
 Added conditional commits and backend capability reporting. Mnesia transactions

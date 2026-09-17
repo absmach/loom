@@ -13,7 +13,7 @@ defmodule DashboardHost.Policy do
       action in [:read, :list] and not Application.get_env(:dashboard_host, :allow_reads, true) ->
         :deny
 
-      action in [:gate_decision, :cancel] and
+      action in [:gate_decision, :cancel, :reconcile, :reconcile_complete] and
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
         :deny
 
@@ -21,6 +21,12 @@ defmodule DashboardHost.Policy do
         if resource.command.receipt_ref == receipt(context, resource.command),
           do: :allow,
           else: :deny
+
+      action == :reconcile_complete ->
+        if resource.result.outcome == :uncertain or
+             resource.result == DashboardHost.EffectReceipts.lookup(resource),
+           do: :allow,
+           else: :deny
 
       true ->
         :allow

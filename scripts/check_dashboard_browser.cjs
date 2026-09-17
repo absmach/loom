@@ -207,6 +207,27 @@ const fs = require("node:fs");
     await page.getByRole("button", { name: "Confirm cancellation", exact: true }).click();
     await page.waitForSelector(".loom-heading .status-cancelled");
     assert((await page.locator("#action-notice").innerText()).includes("Cancellation requested"));
+    await page.goto(base + "/loom?q=Recovered+draft");
+    await page.getByRole("link", {name: /^Recovered draft/}).click();
+    await page.waitForSelector("#action-reconcile");
+    await page.locator("#action-reconcile").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
+    assert((await page.locator("#action-confirmation").innerText()).includes("without restarting work"));
+    await page.getByRole("button", {name: "Confirm outcome check", exact: true}).click();
+    await page.waitForFunction(() => document.querySelector("#attempt-reconciliation")?.textContent.includes("observation has been recorded"));
+    assert((await page.locator("#attempt-reconciliation").innerText()).includes("Completed"));
+    await page.waitForSelector(".loom-heading .status-suspended");
+    assert.equal(await page.locator("#action-reconcile").count(), 0);
+    const recoveryURL = page.url();
+    await page.reload();
+    await page.waitForSelector("#attempt-reconciliation");
+    assert.equal(page.url(), recoveryURL);
+    assert((await page.locator("#attempt-evidence").innerText()).includes("Recovered draft"));
+    await page.screenshot({path: output + "-reconciliation.png", fullPage: true});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.screenshot({path: output + "-reconciliation-mobile.png", fullPage: true});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "reconciliation overflows mobile");
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
@@ -232,6 +253,7 @@ const fs = require("node:fs");
         "approval with keyboard focus",
         "rejection",
         "cancellation with reason",
+        "authorized outcome check, durable evidence on reconnect, no automatic resume",
       ],
       screenshots: output,
     };

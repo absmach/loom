@@ -1,5 +1,6 @@
 defmodule DashboardHost.Operation do
   @behaviour Loom.Operation
+  @impl true
   def execute(envelope, options) do
     input = envelope.input["workflow"]
 
@@ -18,6 +19,16 @@ defmodule DashboardHost.Operation do
     Process.sleep(input["delay_ms"] || 0)
 
     case {envelope.operation, input["mode"]} do
+      {"fixture.draft", "uncertain"} ->
+        DashboardHost.EffectReceipts.commit(envelope, %{
+          "draft" => "Recovered draft",
+          "version" => "draft-v1"
+        })
+
+        Loom.Operation.result(envelope, :uncertain, %{
+          "reason" => "The original response was lost."
+        })
+
       {"fixture.draft", "fail"} ->
         Loom.Operation.result(envelope, :failed, %{
           "reason" => "The source document is missing a required section."
@@ -37,6 +48,12 @@ defmodule DashboardHost.Operation do
           "candidate" => envelope.input["dependencies"]["draft"]
         })
     end
+  end
+
+  @impl true
+  def inspect(envelope, _) do
+    DashboardHost.EffectReceipts.lookup(envelope) ||
+      Loom.Operation.result(envelope, :uncertain, %{"reason" => "No host receipt is available."})
   end
 
   defp stream(options) do

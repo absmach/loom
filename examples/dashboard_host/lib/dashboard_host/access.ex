@@ -25,7 +25,7 @@ defmodule DashboardHost.Access do
   @impl true
   def actions(_, _) do
     if Application.get_env(:dashboard_host, :allow_actions, true),
-      do: [:approve, :reject, :cancel],
+      do: [:approve, :reject, :cancel, :reconcile],
       else: []
   end
 
@@ -38,7 +38,7 @@ defmodule DashboardHost.Access do
       Application.get_env(:dashboard_host, :receipt_failure, false) ->
         {:error, :unavailable}
 
-      action == :cancel ->
+      action in [:cancel, :reconcile] ->
         :ok
 
       action in [:approve, :reject] ->

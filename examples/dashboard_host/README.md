@@ -22,6 +22,12 @@ The demo also enables **Approve step**, **Reject step** and **Cancel run** with
 explicit confirmation and a required cancellation reason. Other hosts remain
 read-only unless they opt into these callbacks.
 
+The **Recovered draft · Outcome check** sample simulates losing a response after the
+host recorded its result. Select **Check outcome** to recover that evidence. The
+attempt settles while the run stays suspended; inspection does not resume or retry.
+The fixture's host receipt store is bounded and ephemeral: missing/evicted receipts
+stay unknown. Production hosts need durable atomic effect/receipt storage.
+
 Select a completed operation attempt to open **Artifacts → Execution report · JSON**.
 The host generates an attachment from the available bounded output and rechecks
 the session, native attempt read and artifact permission on every download.

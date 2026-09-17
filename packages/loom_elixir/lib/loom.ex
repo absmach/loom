@@ -27,6 +27,11 @@ defmodule Loom do
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)
 
+  @doc "Requests a bounded inspection of a suspended attempt; never retries or resumes work."
+  @spec reconcile(instance(), context(), map()) :: result()
+  def reconcile(instance, context, command),
+    do: call(fn -> :loom_control.reconcile(instance, context, command) end)
+
   @spec get(instance(), context(), binary()) :: result()
   def get(instance, context, workflow_id),
     do:

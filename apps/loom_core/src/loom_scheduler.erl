@@ -86,8 +86,13 @@ dispatch(Id, Entry, S) ->
                     %% Persist the exact effect intent BEFORE invoking external code.
                     %% A restart suspends this attempt; it never blindly dispatches it again.
                     {ok, Intent} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
+                    #{module := Module} = maps:get({maps:get(operation, Envelope), maps:get(operation_version, Envelope)},
+                        maps:get(operations, S#state.options)),
+                    _ = code:ensure_loaded(Module),
                     ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
-                        started_at = erlang:system_time(millisecond), result = #{intent => Envelope}}),
+                        started_at = erlang:system_time(millisecond), result = #{intent => Envelope,
+                            adapter => #{module => Module, protocol_version => 1,
+                                inspection_supported => erlang:function_exported(Module, inspect, 2)}}}),
                     Options = #{workflow_options => S#state.options, execution_id => maps:get(execution_id, Entry), completion_owner => self()},
                     case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
                         {ok, Worker} ->

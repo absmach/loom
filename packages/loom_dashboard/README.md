@@ -130,7 +130,7 @@ The existing session resolver can implement two optional callbacks:
 @impl true
 def actions(%{context: context}, snapshot) do
   MyApp.WorkflowPolicy.allowed_actions(context, snapshot)
-  # A subset of [:approve, :reject, :cancel], based on current permissions.
+  # A subset of [:approve, :reject, :cancel, :reconcile], based on current permissions.
 end
 
 @impl true
@@ -168,8 +168,16 @@ available, so a retry reuses its ID and receipt. A lost view is recovered by que
 the engine; there is no browser-owned durable command queue. Double submission
 after success performs no further mutation. Accepted decisions and cancellation
 requests appear in native events with actor, command, revision and binding/reason
-details. This audit trail still shares the engine's split-write limitation until
-atomic state/event/command commits land.
+details. Native state/event/command receipts commit atomically.
+
+To enable **Check outcome**, offer `:reconcile` and implement
+`authorize_action(:reconcile, access, command)` returning `:ok` for current permission.
+The operation must implement `Loom.Operation.inspect/2`; native policy independently
+checks `:reconcile` and `:reconcile_complete`. The action binds to the exact selected
+attempt and reviewed revision. It starts a bounded host lookup, never resubmits work,
+and leaves the workflow suspended. The outcome panel shows progress, failure and
+verified observations after reconnect. Read-only integrations gain no actions by
+upgrading. See [outcome inspection](../../docs/internal/design/effect-reconciliation.md).
 
 The loopback demo uses a signature bound to its exact command and context, with a
 key generated for that application lifetime. Its automatic operator session and

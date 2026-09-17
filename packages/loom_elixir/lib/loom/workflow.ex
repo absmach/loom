@@ -73,4 +73,15 @@ defmodule Loom.Workflow do
       reason: reason
     }
   end
+
+  def reconciliation(snapshot, step_id, attempt_id, command_id) do
+    %{
+      schema_version: 1,
+      workflow_id: snapshot.workflow_id,
+      expected_revision: snapshot.revision,
+      command_id: command_id,
+      step_id: step_id,
+      attempt_id: attempt_id
+    }
+  end
 end

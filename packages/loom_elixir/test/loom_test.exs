@@ -38,8 +38,15 @@ defmodule LoomSDKTest do
             %{"candidate" => envelope.input["dependencies"]["draft"], "approved" => true}
         end
 
-      Loom.Operation.result(envelope, :completed, output)
+      outcome =
+        if envelope.input["workflow"]["mode"] == "uncertain", do: :uncertain, else: :completed
+
+      Loom.Operation.result(envelope, outcome, output)
     end
+
+    def inspect(envelope, _),
+      do:
+        Loom.Operation.result(envelope, :completed, %{"verified" => true}, receipt_ref: "receipt")
 
     defp activity_loop(options) do
       receive do
@@ -61,6 +68,24 @@ defmodule LoomSDKTest do
           :ok
       end
     end
+  end
+
+  test "reconciliation inspects a suspended attempt without resuming", %{instance: i, context: c} do
+    command =
+      Loom.Workflow.submission(Loom.Testing.fixture(), "reconcile", "host", %{
+        "mode" => "uncertain"
+      })
+
+    {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+    {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :suspended)
+    [attempt] = hd(snapshot.steps).attempts
+    command = Loom.Workflow.reconciliation(snapshot, "draft", attempt.attempt_id, "inspect")
+    assert {:ok, receipt} = Loom.reconcile(i, c, command)
+    assert {:ok, ^receipt} = Loom.reconcile(i, c, command)
+    assert {:ok, %{status: :suspended}} = Loom.get(i, c, id)
+    assert {:ok, evidence} = Loom.attempt(i, c, id, "draft", attempt.attempt_id)
+    assert evidence.reconciliation.status in [:checking, :checked]
+    assert evidence.reconciliation.checks == 1
   end
 
   defmodule Redactor do

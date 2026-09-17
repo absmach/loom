@@ -307,6 +307,13 @@ enforcement, and invalid approval cannot become acceptance via a delayed result.
 
 ## 08 — Qualify asynchronous effects and cancellation
 
+**Progress (2026-09-17):** explicit, authorized outcome inspection is implemented
+through optional host `inspect/2`, native/SDK commands and dashboard confirmation.
+Checks are bounded, supervised, idempotent and interrupted on restart; correlated
+host evidence can settle an attempt without resuming its run. See the
+[outcome inspection contract](effect-reconciliation.md). Remote submit/cancel,
+effect fencing, durable host receipt helpers and safe continuation remain open.
+
 **Work**
 
 - Dispatch only committed intents. Persist stable handles, operation/attempt IDs,

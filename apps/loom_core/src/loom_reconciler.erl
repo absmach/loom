@@ -1,0 +1,210 @@
+%% Inspects committed intents without resubmitting work. Jobs are supervised,
+%% bounded and fenced by their durable command ID; restart never repeats a check.
+-module(loom_reconciler).
+-behaviour(gen_server).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([start_link/2, projection/1]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+
+start_link(Registry, Options) -> gen_server:start_link(?MODULE, {Registry, Options}, []).
+init({Registry, Options}) ->
+    Store = loom_services:store(Options),
+    lists:foreach(fun(E) ->
+        case maps:get(reconciliation, E#execution.result, #{}) of
+            #{status := checking, command_id := Id} ->
+                record(Options, E#execution.id, Id, {error, interrupted});
+            _ -> ok
+        end
+    end, loom_store:list(Store, executions)),
+    {ok, #{registry => Registry, options => Options, jobs => #{}}}.
+
+handle_call({reconcile, Context, Command}, _, S = #{options := Options, jobs := Jobs}) ->
+    case prepare(Options, Context, Command, map_size(Jobs) < 8) of
+        {replay, Reply} -> {reply, {ok, Reply}, S};
+        {start, Reply, E, Entry} ->
+            Owner = self(), Envelope = maps:get(intent, E#execution.result),
+            Sup = loom_services:resolve({loom_service, maps:get(registry, S), loom_job_sup}),
+            case loom_job_sup:start_job(Sup, fun() ->
+                Result = case loom_authorization:check(Options, reconcile, Context,
+                        #{workflow_id => maps:get(workflow_id, Command), command => Command}) of
+                    ok -> inspect(Envelope, Entry);
+                    _ -> {error, forbidden}
+                end,
+                Owner ! {inspected, self(), Result}
+            end) of
+                {ok, Pid} ->
+                    Ref = monitor(process, Pid), Timer = erlang:send_after(5000, self(), {inspection_timeout, Pid}),
+                    Job = #{attempt_id => E#execution.id, command_id => maps:get(command_id, Command),
+                        context => Context, command => Command, envelope => Envelope, monitor => Ref, timer => Timer},
+                    {reply, {ok, Reply}, S#{jobs => Jobs#{Pid => Job}}};
+                _ ->
+                    record(Options, E#execution.id, maps:get(command_id, Command), {error, inspection_unavailable}),
+                    {reply, {ok, Reply}, S}
+            end;
+        Error -> {reply, Error, S}
+    end;
+handle_call(_, _, S) -> {reply, {error, unknown_call}, S}.
+handle_cast(_, S) -> {noreply, S}.
+handle_info({inspected, Pid, Result}, S) -> {noreply, finish(Pid, Result, S)};
+handle_info({inspection_timeout, Pid}, S) -> {noreply, finish(Pid, {error, inspection_timeout}, S)};
+handle_info({'DOWN', _, process, Pid, _}, S) -> {noreply, finish(Pid, {error, inspection_failed}, S)};
+handle_info(_, S) -> {noreply, S}.
+
+prepare(Options, Context, Command, Capacity) ->
+    case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
+        {ok, P} ->
+            Resource = #{workflow_id => P#project.id, command => Command},
+            case loom_authorization:check(Options, reconcile, Context, Resource) of
+                ok ->
+                    {ok, Digest} = loom_protocol:digest(reconcile, Command),
+                    Store = loom_services:store(Options),
+                    %% Module loading can run a host on_load function. Keep it
+                    %% outside the retryable transaction and scope it to the target.
+                    case loom_store:get(Store, executions, maps:get(attempt_id, Command)) of
+                        {ok, #execution{project_id = PId, result = #{adapter := #{module := Module}}}}
+                                when PId =:= P#project.id, is_atom(Module) -> _ = code:ensure_loaded(Module);
+                        _ -> ok
+                    end,
+                    loom_store:transaction(Store, fun() ->
+                        {ok, Current} = loom_workflow:lookup(Options, Context, P#project.id),
+                        W = loom_workflow:metadata(Current),
+                        case maps:find(maps:get(command_id, Command), maps:get(commands, W)) of
+                            {ok, #{digest := Digest, reply := Reply}} -> {replay, Reply};
+                            {ok, _} -> err(idempotency_conflict);
+                            error -> admit(Options, Context, Current, Command, Digest, Capacity)
+                        end
+                    end);
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+
+admit(Options, Context, P, Command, Digest, Capacity) ->
+    W = loom_workflow:metadata(P), Store = loom_services:store(Options),
+    TaskId = maps:get(maps:get(step_id, Command), maps:get(task_ids, W), undefined),
+    case {maps:get(expected_revision, Command) =:= maps:get(revision, W), P#project.status,
+          loom_store:get(Store, executions, maps:get(attempt_id, Command))} of
+        {false, _, _} -> err(stale_revision);
+        {true, suspended, {ok, E = #execution{project_id = ProjectId, task_id = TaskId, status = uncertain}}}
+                when ProjectId =:= P#project.id ->
+            Check = maps:get(reconciliation, E#execution.result, #{}),
+            case {maps:get(status, Check, not_checked), maps:get(checks, Check, 0) < 32, Capacity, inspector(E, P, Options)} of
+                {checking, _, _, _} -> err(reconciliation_in_progress);
+                {_, false, _, _} -> err(reconciliation_limit_reached);
+                {_, _, false, _} -> err(reconciliation_busy);
+                {_, _, _, {error, Code}} -> err(Code);
+                {_, _, _, {ok, Entry}} ->
+                    Id = maps:get(command_id, Command), Now = erlang:system_time(millisecond),
+                    Reply = #{schema_version => 1, workflow_id => P#project.id, command_id => Id, accepted => true},
+                    Commands = (maps:get(commands, W))#{Id => #{digest => Digest, reply => Reply}},
+                    Started = (maps:without([error], Check))#{status => checking, command_id => Id,
+                        checks => maps:get(checks, Check, 0) + 1, requested_at => Now},
+                    NextE = E#execution{result = (E#execution.result)#{reconciliation => Started}},
+                    NextP = P#project{planning_context = #{workflow => W#{commands => Commands}}},
+                    loom_workflow:save(NextP, maps:get(statuses, W), Options, operation_reconciliation_requested,
+                        (audit(Context, Command))#{<<"attempt_id">> => E#execution.id}, [{executions, NextE}]),
+                    {start, Reply, NextE, Entry}
+            end;
+        {true, suspended, _} -> err(attempt_not_reconcilable);
+        _ -> err(workflow_not_suspended)
+    end.
+
+inspector(E = #execution{result = #{intent := Envelope, adapter := #{module := Module, protocol_version := 1}}}, P, Options)
+        when is_map(Envelope), is_atom(Module) ->
+    W = loom_workflow:metadata(P),
+    Expected = #{instance_id => maps:get(instance_id, Options), workflow_id => E#execution.project_id,
+        task_id => E#execution.task_id, attempt_id => E#execution.id, scope => maps:get(scope, maps:get(context, W))},
+    Valid = maps:with(maps:keys(Expected), Envelope) =:= Expected andalso
+        element(1, loom_protocol:validate(operation, Envelope)) =:= ok,
+    Key = {maps:get(operation, Envelope, undefined), maps:get(operation_version, Envelope, undefined)},
+    case maps:get(Key, maps:get(operations, Options), undefined) of
+        #{module := Module, effect := Effect} = Entry when Valid ->
+            case Effect =:= maps:get(effect, Envelope) andalso erlang:function_exported(Module, inspect, 2) of
+                true -> {ok, Entry}; false -> {error, inspection_unsupported}
+            end;
+        _ -> {error, incompatible_adapter}
+    end;
+inspector(_, _, _) -> {error, inspection_unsupported}.
+
+inspect(Envelope, #{module := Module, options := Options}) ->
+    try Module:inspect(Envelope, Options) of
+        Result ->
+            case loom_protocol:validate_result(Envelope, Result) of
+                {ok, Valid} ->
+                    %% An asserted final/retry-safe outcome needs host-verifiable
+                    %% evidence, including failures/cancellation of read-only work.
+                    NeedsReceipt = lists:member(maps:get(outcome, Valid), [completed, failed, cancelled, safely_retryable]),
+                    case NeedsReceipt andalso not maps:is_key(receipt_ref, Valid) of
+                        true -> {error, invalid_inspection}; false -> {ok, Valid}
+                    end;
+                _ -> {error, invalid_inspection}
+            end
+    catch _:_ -> {error, inspection_failed} end.
+
+finish(Pid, Result, S = #{jobs := Jobs, options := Options}) ->
+    case maps:take(Pid, Jobs) of
+        error -> S;
+        {Job, Remaining} ->
+            demonitor(maps:get(monitor, Job), [flush]), erlang:cancel_timer(maps:get(timer, Job)),
+            exit(Pid, kill),
+            Verified = authorize_result(Options, Job, Result),
+            record(Options, maps:get(attempt_id, Job), maps:get(command_id, Job), Verified),
+            S#{jobs => Remaining}
+    end.
+
+authorize_result(Options, #{context := Context, command := Command, envelope := Envelope}, {ok, Result}) ->
+    case {loom_authorization:check(Options, reconcile, Context,
+            #{workflow_id => maps:get(workflow_id, Command), command => Command}),
+          loom_authorization:check(Options, reconcile_complete, Context, Envelope#{result => Result})} of
+        {ok, ok} -> {ok, Result};
+        _ -> {error, forbidden}
+    end;
+authorize_result(_, _, Error) -> Error.
+
+record(Options, AttemptId, CommandId, Result) ->
+    Store = loom_services:store(Options),
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, executions, AttemptId) of
+            {ok, E = #execution{status = uncertain, result = #{reconciliation := #{status := checking, command_id := CommandId} = Check}}} ->
+                {ok, P = #project{status = suspended}} = loom_store:get(Store, projects, E#execution.project_id),
+                W = loom_workflow:metadata(P), Now = erlang:system_time(millisecond),
+                {Status, NextCheck, Extra, Data} = observation(Result, Check, Now),
+                NextE = E#execution{status = Status, result = maps:merge(E#execution.result,
+                    Extra#{reconciliation => NextCheck})},
+                {Statuses, Tasks} = case lists:member(Status, [completed, failed, cancelled]) of
+                    false -> {maps:get(statuses, W), []};
+                    true ->
+                        {ok, T} = loom_store:get(Store, tasks, E#execution.task_id),
+                        NextT = T#task{status = Status, execution_history = T#task.execution_history ++ [Extra]},
+                        {(maps:get(statuses, W))#{T#task.id => Status}, [{tasks, NextT}]}
+                end,
+                %% Evidence can settle the attempt, never resume the run. No
+                %% admission message is sent to a task owner or scheduler here.
+                loom_workflow:save(P, Statuses, Options, operation_reconciled,
+                    Data#{<<"attempt_id">> => AttemptId, <<"command_id">> => CommandId},
+                    [{executions, NextE} | Tasks]), ok;
+            _ -> ok
+        end
+    end).
+
+observation({ok, Result}, Check, Now) ->
+    Outcome = maps:get(outcome, Result),
+    Status = case lists:member(Outcome, [completed, failed, cancelled]) of true -> Outcome; false -> uncertain end,
+    {Status, Check#{status => checked, outcome => Outcome, checked_at => Now},
+        #{operation_result => Result}, #{<<"outcome">> => atom_to_binary(Outcome)}};
+observation({error, Code}, Check, Now) ->
+    Status = case Code of interrupted -> interrupted; _ -> failed end,
+    {uncertain, Check#{status => Status, error => Code, checked_at => Now}, #{},
+        #{<<"error">> => atom_to_binary(Code)}}.
+
+projection(#execution{result = Result}) ->
+    Check = maps:get(reconciliation, Result, #{}), Adapter = maps:get(adapter, Result, #{}),
+    #{supported => maps:get(inspection_supported, Adapter, false),
+        status => maps:get(status, Check, not_checked), outcome => maps:get(outcome, Check, null),
+        checks => maps:get(checks, Check, 0), limit => 32,
+        requested_at_unix_ms => maps:get(requested_at, Check, null),
+        checked_at_unix_ms => maps:get(checked_at, Check, null), error => maps:get(error, Check, null)}.
+
+audit(Context, Command) -> #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
+    <<"command_id">> => maps:get(command_id, Command), <<"expected_revision">> => maps:get(expected_revision, Command)}.
+err(Code) -> loom_workflow:error_result(Code).

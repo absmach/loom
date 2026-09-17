@@ -4,6 +4,8 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([run/2]).
 -callback execute(map(), map()) -> map().
+-callback inspect(map(), map()) -> map().
+-optional_callbacks([inspect/2]).
 
 run(Envelope, WorkerOptions) ->
     case loom_protocol:validate(operation, Envelope) of

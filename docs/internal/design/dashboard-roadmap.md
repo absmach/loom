@@ -135,9 +135,12 @@ exhaust engine/UI memory. No mandatory external logging service.
 
 **Status: in progress.** The atomic storage foundation is implemented: conditional
 commits, transactional admission/transitions/receipts, coherent reads, scoped schema
-upgrades with backups, and abrupt-VM rollback/durability tests. D3 is not complete:
-standalone import qualification, effect reconciliation and fencing, persisted
-retry/budget semantics, and dashboard recovery controls remain.
+upgrades with backups, and abrupt-VM rollback/durability tests. Authorized
+[outcome inspection](effect-reconciliation.md) now records verified host evidence
+through the SDK and dashboard, with bounded supervised checks and restart handling.
+D3 is not complete: standalone import/restore qualification, remote effect
+submission/fencing/cancellation, persisted retry/budget semantics and safe resume
+controls remain.
 
 **Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia
 commits over state/events/intents/command outcomes; schema migrations; acknowledged

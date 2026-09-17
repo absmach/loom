@@ -20,6 +20,70 @@ defmodule DashboardHostTest do
 
   defp path(id), do: "/loom/runs/" <> id
 
+  test "an outcome check records host evidence without resuming the run" do
+    id = submit("Lost response", "uncertain")
+    context = DashboardHost.Demo.context()
+    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    attempt = hd(hd(snapshot.steps).attempts)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(view, "#attempt-reconciliation", "No outcome check")
+    assert has_element?(view, "#action-reconcile", "Check outcome")
+
+    render_click(view, "begin_action", %{
+      "action" => "reconcile",
+      "revision" => to_string(snapshot.revision),
+      "step" => "draft",
+      "attempt" => "forged"
+    })
+
+    refute has_element?(view, "#action-confirmation")
+
+    view |> element("#action-reconcile") |> render_click()
+    assert has_element?(view, "#action-confirmation", attempt.attempt_id)
+    assert has_element?(view, "#action-confirmation", "without restarting work")
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#attempt-reconciliation", "observation has been recorded")
+    end)
+
+    assert has_element?(view, "#attempt-reconciliation", "Completed")
+    assert has_element?(view, "#attempt-evidence", "Recovered draft")
+    refute has_element?(view, "#action-reconcile")
+    {:ok, after_check} = Loom.get(DashboardHost.Loom, context, id)
+    assert after_check.status == :suspended
+    assert hd(after_check.steps).attempt_count == 1
+    assert hd(after_check.steps).status == :completed
+    assert length(action_events(id, "operation_reconciled")) == 1
+    {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(reconnected, "#attempt-reconciliation", "observation has been recorded")
+  end
+
+  test "outcome checks enforce host and native permission at confirmation" do
+    id = submit("Protected inspection", "uncertain")
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :suspended)
+
+    on_exit(fn ->
+      Application.delete_env(:dashboard_host, :allow_actions)
+      Application.delete_env(:dashboard_host, :allow_native_actions)
+    end)
+
+    Application.put_env(:dashboard_host, :allow_actions, false)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    refute has_element?(view, "#action-reconcile")
+    Application.put_env(:dashboard_host, :allow_actions, true)
+    send(view.pid, :refresh)
+    render(view)
+    view |> element("#action-reconcile") |> render_click()
+    Application.put_env(:dashboard_host, :allow_native_actions, false)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "operation_reconciliation_requested") == []
+  end
+
   test "filtered pages are scoped, bookmarkable and handle empty or malformed input" do
     title = "FindMe-#{System.unique_integer([:positive])}"
     id = submit(title)
