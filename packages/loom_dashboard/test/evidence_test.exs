@@ -3,6 +3,29 @@ defmodule Loom.Dashboard.EvidenceTest do
   import Phoenix.LiveViewTest
   alias Loom.Dashboard.Components
 
+  test "unknown usage is distinct from a verified zero charge" do
+    budget = %{
+      status: :reserved,
+      reason: :admitted,
+      reserved_microunits: 60,
+      usage_microunits: :null,
+      limit_at_admission: 100,
+      workflow_limit: 100
+    }
+
+    unknown = render_component(&Components.operation_budget/1, budget: budget)
+    assert unknown =~ "Unknown"
+    refute unknown =~ "0 microunits"
+
+    zero =
+      render_component(&Components.operation_budget/1,
+        budget: %{budget | status: :settled, usage_microunits: 0}
+      )
+
+    assert zero =~ "0 microunits"
+    refute zero =~ "Unknown"
+  end
+
   test "capacity denial explains that work was not dispatched without offering a retry" do
     html =
       render_component(&Components.operation_capacity/1,

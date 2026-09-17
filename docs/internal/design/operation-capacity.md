@@ -90,3 +90,7 @@ This is a correctness foundation, not a fleet throughput/latency or retention
 qualification. Production indexing, durable budgets/usage, fair durable waiting,
 runtime capacity commands and retry/resume remain open. Existing legacy cost-report
 APIs are not an operation budget-reservation contract.
+
+Opt-in [microunit budgets](operation-budgets.md) now account for reserved and verified
+usage independently of outstanding-operation slots. A settled operation can release
+its capacity slot while unknown usage keeps its budget reserved.

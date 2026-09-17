@@ -270,10 +270,34 @@ const fs = require("node:fs");
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "remote submission overflows mobile");
     await page.screenshot({path: output + "-remote-submission-mobile.png", fullPage: true});
+    if (process.env.LOOM_CHECK_BUDGET === "1") {
+      await page.setViewportSize({width: 1440, height: 1080});
+      await page.goto(base + "/loom?q=Usage+report");
+      await page.getByRole("link", {name: /^Usage report/}).click();
+      await page.locator('[data-step="draft"]').click();
+      await page.waitForSelector("#operation-budget");
+      assert((await page.locator("#operation-budget").innerText()).includes("Unknown"));
+      await page.getByRole("button", {name: "Check usage", exact: true}).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
+      assert((await page.locator("#action-confirmation-title").innerText()).includes("Check usage"));
+      await page.getByRole("button", {name: "Confirm usage check", exact: true}).click();
+      await page.waitForFunction(() => document.querySelector("#operation-budget")?.textContent.includes("7 microunits"));
+      await page.waitForSelector(".loom-heading .status-waiting_for_approval");
+      assert((await page.locator("#attempt-evidence").innerText()).includes("Usage fixture draft"));
+      assert.equal(await page.locator("#action-reconcile").count(), 0);
+      await page.reload();
+      await page.waitForSelector("#operation-budget");
+      assert((await page.locator("#operation-budget").innerText()).includes("7 microunits"));
+      await page.setViewportSize({width: 390, height: 844});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "budget evidence overflows mobile");
+      await page.screenshot({path: output + "-budget-mobile.png", fullPage: true});
+    }
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
       browser: await browser.version(),
+      budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
         "list",

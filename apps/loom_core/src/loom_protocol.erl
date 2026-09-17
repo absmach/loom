@@ -135,12 +135,13 @@ schema(operation) -> object(#{schema_version => version, instance_id => id,
     generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
     deadline_unix_ms => {integer, 1, ?MAX_INTEGER}, input => json,
     effect => {enum, [read_only, billable, idempotent_mutation, uncertain_mutation]},
-    max_output_bytes => {integer, 1, ?MAX_BYTES}});
+    max_output_bytes => {integer, 1, ?MAX_BYTES},
+    budget => {optional, object(#{reserved_microunits => {integer, 0, ?MAX_INTEGER}})}});
 schema(result) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,
     operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
     outcome => {enum, [running, completed, failed, cancelled, safely_retryable, uncertain]},
-    output => json, receipt_ref => {optional, id}, remote_ref => {optional, id}});
+    output => json, receipt_ref => {optional, id}, remote_ref => {optional, id}, usage_microunits => {optional, {integer, 0, ?MAX_INTEGER}}});
 schema(event) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, sequence => {integer, 1, ?MAX_INTEGER},
     workflow_revision => revision, type => id,

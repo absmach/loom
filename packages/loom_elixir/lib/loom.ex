@@ -32,7 +32,7 @@ defmodule Loom do
   def cancel_effect(instance, context, command),
     do: call(fn -> :loom_control.cancel_effect(instance, context, command) end)
 
-  @doc "Inspect an uncertain attempt without resuming its workflow."
+  @doc "Inspect an uncertain outcome or missing usage for a settled attempt, without rerunning work."
   @spec reconcile(instance(), context(), map()) :: result()
   def reconcile(instance, context, command),
     do: call(fn -> :loom_control.reconcile(instance, context, command) end)

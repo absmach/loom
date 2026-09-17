@@ -21,10 +21,34 @@ defmodule DashboardHost.Policy do
         :cancel_effect,
         :cancel_effect_complete,
         :submit_operation,
-        :submit_complete
+        :submit_complete,
+        :settle_usage
       ] and
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
         :deny
+
+      action == :settle_usage ->
+        expected =
+          case resource.operation do
+            "fixture.remote" ->
+              DashboardHost.RemoteOperation.evidence(resource)
+
+            "fixture.effect" ->
+              DashboardHost.Operation.with_usage(
+                resource,
+                DashboardHost.EffectReceipts.lookup(resource)
+              )
+
+            _ ->
+              nil
+          end
+
+        free =
+          resource.operation in ["fixture.draft", "fixture.review"] and
+            resource.result[:usage_microunits] == 0 and
+            resource.result[:receipt_ref] == "fixture-free-usage"
+
+        if free or (expected != nil and expected == resource.result), do: :allow, else: :deny
 
       action == :gate_decision ->
         if resource.command.receipt_ref == receipt(context, resource.command),
@@ -48,7 +72,13 @@ defmodule DashboardHost.Policy do
       action in [:reconcile_complete, :cancel_effect_complete] or
           (action == :complete and resource[:operation] == "fixture.effect") ->
         if resource.result.outcome == :uncertain or
-             resource.result == DashboardHost.EffectReceipts.lookup(resource),
+             resource.result ==
+               DashboardHost.Operation.with_usage(
+                 resource,
+                 DashboardHost.EffectReceipts.lookup(resource)
+               ) or
+             (action == :complete and
+                resource.result == DashboardHost.EffectReceipts.lookup(resource)),
            do: :allow,
            else: :deny
 

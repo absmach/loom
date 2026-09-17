@@ -57,7 +57,12 @@ defmodule Loom.Operation do
 
   @identity ~w(schema_version instance_id scope workflow_id task_id attempt_id operation_id generation input_digest)a
 
-  @doc "Builds a correlated result. The engine still validates bounds and authority."
+  @doc """
+  Builds a correlated result. Optional `usage_microunits` is a nonnegative integer.
+  For a budgeted attempt, terminal usage requires a receipt and fresh host
+  `:settle_usage` verification. Missing or rejected usage keeps the reservation;
+  operation completion alone never means zero usage.
+  """
   def result(envelope, outcome, output, options \\ []) do
     Map.merge(Map.new(options), Map.take(envelope, @identity))
     |> Map.merge(%{outcome: outcome, output: output})

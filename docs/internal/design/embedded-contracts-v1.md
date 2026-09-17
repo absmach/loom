@@ -572,6 +572,22 @@ limit describes historical admission. See the [capacity contract](operation-capa
 for atomicity, queued recovery and the current scan-based implementation. This
 is operation count accounting, not durable money/token budget settlement.
 
+### Optional durable microunit budgets
+
+An instance may set `budget_microunits`; its operations then require an explicit
+`reserve_microunits` and admission enforces both instance and workflow
+`limits.max_cost_microunits` ceilings. The optional operation `budget` object carries
+`reserved_microunits`. The optional result `usage_microunits` is a nonnegative bounded
+integer. A terminal result, receipt and separate `settle_usage` host verification are
+required before replacing the reservation with its actual total usage. Unknown usage
+stays reserved; overruns count in full. Zero is never inferred from missing evidence.
+
+Attempt `budget` projections expose accounting states and known microunit amounts,
+never private receipts. `reconcile` also accepts terminal attempts with pending usage:
+these checks preserve accepted work/gate evidence and record only usage/check metadata.
+See [operation budgets](operation-budgets.md) for exact admission, authority, legacy
+history, restart and qualification boundaries.
+
 ### Optional host Mnesia boundary
 
 `loom_effects_mnesia` / `Loom.Effects` offers `open/2`, `accept/2`, `complete/3`,

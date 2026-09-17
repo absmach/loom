@@ -66,11 +66,21 @@ enqueue(T, S) ->
                 EId = loom_store:next_id(store(S), "execution"),
                 Now = erlang:system_time(millisecond),
                 Admission = loom_operation_capacity:admit(store(S), maps:get(operation_limit, S#state.options, infinity)),
-                Granted = maps:get(reserved, Admission),
+                {Granted, Budget} = case maps:get(reserved, Admission) of
+                    false -> {false, #{}};
+                    true -> loom_budget:admit(store(S), P, T, S#state.options)
+                end,
+                Capacity = case maps:get(reserved, Admission) andalso not Granted of
+                    true -> Admission#{reserved => false, reason => budget_denied}; false -> Admission
+                end,
                 E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
-                    status = queued, queued_at = Now, heartbeat_at = Now, result = #{capacity => Admission}},
+                    status = queued, queued_at = Now, heartbeat_at = Now, result = Budget#{capacity => Capacity}},
                 W = loom_workflow:metadata(P),
-                Event = case Granted of true -> operation_queued; false -> operation_capacity_denied end,
+                Event = case {Granted, maps:is_key(budget, Budget)} of
+                    {true, _} -> operation_queued;
+                    {false, true} -> operation_budget_denied;
+                    _ -> operation_capacity_denied
+                end,
                 loom_workflow:save(P, maps:get(statuses, W), S#state.options, Event,
                     #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, E}]),
                 case Granted of true -> {ok, EId}; false -> {denied, EId} end;
@@ -172,7 +182,10 @@ envelope(T, EId, S) ->
     case loom_protocol:digest(payload, #{schema_version => 1, value => Input}) of
         {ok, Digest} ->
             Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, S#state.options)),
-            {ok, (loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest, effect => maps:get(effect, Entry)}};
+            {ok, E} = loom_store:get(store(S), executions, EId),
+            Budget = loom_budget:envelope(E),
+            {ok, maps:merge((loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest,
+                effect => maps:get(effect, Entry)}, Budget)};
         _ -> {error, input_limit_exceeded}
     end.
 active(S) ->

@@ -18,55 +18,82 @@ defmodule DashboardHost.Operation do
     if input["mode"] == "stream" and envelope.operation == "fixture.draft", do: stream(options)
     Process.sleep(input["delay_ms"] || 0)
 
-    case {envelope.operation, input["mode"]} do
-      {"fixture.effect", "external"} ->
-        DashboardHost.EffectReceipts.start(envelope)
+    result =
+      case {envelope.operation, input["mode"]} do
+        {"fixture.effect", "usage_late"} ->
+          DashboardHost.EffectReceipts.start(envelope)
 
-        Loom.Operation.result(envelope, :uncertain, %{
-          "reason" => "The external operation is still running."
-        })
+          DashboardHost.EffectReceipts.commit(envelope, %{
+            "draft" => "Usage fixture draft",
+            "version" => "usage-v1"
+          })
 
-      {"fixture.effect", "uncertain"} ->
-        DashboardHost.EffectReceipts.start(envelope)
+        {"fixture.effect", "external"} ->
+          DashboardHost.EffectReceipts.start(envelope)
 
-        DashboardHost.EffectReceipts.commit(envelope, %{
-          "draft" => "Recovered draft",
-          "version" => "draft-v1"
-        })
+          Loom.Operation.result(envelope, :uncertain, %{
+            "reason" => "The external operation is still running."
+          })
 
-        Loom.Operation.result(envelope, :uncertain, %{
-          "reason" => "The original response was lost."
-        })
+        {"fixture.effect", "uncertain"} ->
+          DashboardHost.EffectReceipts.start(envelope)
 
-      {"fixture.draft", "fail"} ->
-        Loom.Operation.result(envelope, :failed, %{
-          "reason" => "The source document is missing a required section."
-        })
+          DashboardHost.EffectReceipts.commit(envelope, %{
+            "draft" => "Recovered draft",
+            "version" => "draft-v1"
+          })
 
-      {"fixture.draft", _} ->
-        Loom.Operation.result(envelope, :completed, %{
-          "title" => input["title"] || "A draft",
-          "draft" => "A clear first draft, ready for review.",
-          "version" => "draft-v1"
-        })
+          Loom.Operation.result(envelope, :uncertain, %{
+            "reason" => "The original response was lost."
+          })
 
-      {"fixture.review", _} ->
-        Loom.Operation.result(envelope, :completed, %{
-          "approved" => true,
-          "checks" => ["structure", "completeness"],
-          "candidate" => envelope.input["dependencies"]["draft"]
-        })
-    end
+        {"fixture.draft", "fail"} ->
+          Loom.Operation.result(envelope, :failed, %{
+            "reason" => "The source document is missing a required section."
+          })
+
+        {"fixture.draft", _} ->
+          Loom.Operation.result(envelope, :completed, %{
+            "title" => input["title"] || "A draft",
+            "draft" => "A clear first draft, ready for review.",
+            "version" => "draft-v1"
+          })
+
+        {"fixture.review", _} ->
+          Loom.Operation.result(envelope, :completed, %{
+            "approved" => true,
+            "checks" => ["structure", "completeness"],
+            "candidate" => envelope.input["dependencies"]["draft"]
+          })
+      end
+
+    if input["mode"] == "usage_late" and envelope.operation == "fixture.effect",
+      do: result,
+      else: with_usage(envelope, result)
   end
 
   @impl true
   def inspect(envelope, _) do
-    DashboardHost.EffectReceipts.lookup(envelope) ||
+    with_usage(envelope, DashboardHost.EffectReceipts.lookup(envelope)) ||
       Loom.Operation.result(envelope, :uncertain, %{"reason" => "No host receipt is available."})
   end
 
   @impl true
-  def cancel(envelope, _request, _options), do: DashboardHost.EffectReceipts.cancel(envelope)
+  def cancel(envelope, _request, _options),
+    do: with_usage(envelope, DashboardHost.EffectReceipts.cancel(envelope))
+
+  # Explicit fixture accounting: local read-only calls cost zero; host effect
+  # acceptance costs seven test microunits. No provider or currency is involved.
+  def with_usage(%{budget: _} = envelope, %{outcome: outcome} = result)
+      when outcome in [:completed, :failed, :cancelled] do
+    if envelope.operation in ["fixture.draft", "fixture.review"] do
+      Map.merge(result, %{usage_microunits: 0, receipt_ref: "fixture-free-usage"})
+    else
+      Map.put(result, :usage_microunits, 7)
+    end
+  end
+
+  def with_usage(_, result), do: result
 
   defp stream(options) do
     # Fixed process fixture, independent of Loom Code and any paid provider.

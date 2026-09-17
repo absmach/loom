@@ -86,3 +86,15 @@ released after **Check outcome** records a terminal result. Hosts can set
 optional `:dashboard_host, :capacity` application setting. The abrupt recovery
 script uses a ceiling of three and verifies it remains full across VM exit, then
 admits fresh work after recovery. Normal browser seeds retain the unlimited default.
+
+For the opt-in budget fixture, start with a fresh `LOOM_MNESIA_DIR` and
+`LOOM_BUDGET_MICROUNITS=1000000`. Existing unaccounted history deliberately blocks
+budget admission. The extra **Usage report · Pending receipt** sample reaches its
+gate with unknown usage; **Check usage** records seven test microunits while preserving
+the draft and gate. Local read-only fixtures report verified zero. These are explicit
+fixture amounts, with no providers, real currency or API calls.
+
+Run `LOOM_BUDGET_MICROUNITS=1000000 mix test` to include budget LiveView coverage
+(the default suite excludes that opt-in case). For browser coverage set
+`LOOM_CHECK_BUDGET=1` against the budget-enabled disposable host. The recovery script
+now uses three VMs and two abrupt exits to retain both charges and unknown reservations.

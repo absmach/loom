@@ -14,6 +14,53 @@ defmodule Loom.Dashboard.ActionsTest do
     def authorize_action(_, _, _), do: :allow
   end
 
+  defmodule UsageHost do
+    def actions(_, _), do: [:reconcile, :cancel_effect]
+    def authorize_action(_, _, _), do: :ok
+  end
+
+  test "terminal usage recovery requires a host action and remains bounded" do
+    Code.ensure_loaded!(UsageHost)
+    Code.ensure_loaded!(ReadOnlyHost)
+
+    evidence = %{
+      status: :completed,
+      budget: %{usage_check_available: true},
+      reconciliation: %{supported: true, status: :not_checked, checks: 0, limit: 32}
+    }
+
+    assert Actions.available(
+             UsageHost,
+             %{},
+             %{status: :completed},
+             %{status: :completed},
+             evidence
+           ) == [:reconcile]
+
+    assert Actions.available(
+             ReadOnlyHost,
+             %{},
+             %{status: :completed},
+             %{status: :completed},
+             evidence
+           ) == []
+
+    busy = put_in(evidence, [:reconciliation, :status], :checking)
+
+    assert Actions.available(UsageHost, %{}, %{status: :completed}, %{status: :completed}, busy) ==
+             []
+
+    exhausted = put_in(evidence, [:reconciliation, :checks], 32)
+
+    assert Actions.available(
+             UsageHost,
+             %{},
+             %{status: :completed},
+             %{status: :completed},
+             exhausted
+           ) == []
+  end
+
   test "existing read-only resolvers do not implicitly gain operator actions" do
     Code.ensure_loaded!(ReadOnlyHost)
 

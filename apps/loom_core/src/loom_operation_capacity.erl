@@ -26,7 +26,7 @@ held(_) -> false.
 projection(E = #execution{result = Result}) ->
     Admission = maps:get(capacity, Result, #{}),
     {Status, Reason} = case maps:get(reserved, Admission, legacy) of
-        false -> {denied, outstanding_limit_reached};
+        false -> {denied, maps:get(reason, Admission, outstanding_limit_reached)};
         _ -> case held(E) of
             true -> {held, unresolved_operation};
             false -> case maps:is_key(capacity, Result) andalso not maps:is_key(intent, Result) of

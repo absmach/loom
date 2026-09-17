@@ -15,3 +15,7 @@ mnesia_dir =
   end
 
 config :mnesia, dir: String.to_charlist(mnesia_dir)
+
+if limit = System.get_env("LOOM_BUDGET_MICROUNITS") do
+  config :dashboard_host, budget_microunits: String.to_integer(limit)
+end

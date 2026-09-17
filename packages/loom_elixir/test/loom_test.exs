@@ -125,7 +125,10 @@ defmodule LoomSDKTest do
     end
 
     def inspect(envelope, %{loom_remote_ref: "private-handle"}) do
-      Loom.Operation.result(envelope, :completed, %{"remote" => true}, receipt_ref: "completed")
+      Loom.Operation.result(envelope, :completed, %{"remote" => true},
+        receipt_ref: "completed",
+        usage_microunits: 25
+      )
     end
   end
 
@@ -177,6 +180,65 @@ defmodule LoomSDKTest do
       Loom.Workflow.reconciliation(snapshot, "draft", attempt.attempt_id, "inspect-remote")
 
     assert {:ok, _} = Loom.reconcile(i, c, command)
+    assert {:ok, %{status: :suspended}} = Loom.get(i, c, id)
+  end
+
+  test "budget reservations settle through the public recovery boundary", %{
+    context: c,
+    policy: policy
+  } do
+    entry = %{
+      module: RemoteOperation,
+      options: %{owner: self()},
+      effect: :idempotent_mutation,
+      dispatch: :submit,
+      reserve_microunits: 60
+    }
+
+    i =
+      start_supervised!(
+        {Loom,
+         id: "budget-sdk",
+         storage: :ets,
+         budget_microunits: 100,
+         authorization: %{module: Policy, options: %{policy: policy}},
+         operations: %{{"fixture.draft", "1"} => entry}}
+      )
+
+    fixture = Loom.Testing.fixture()
+
+    fixture = %{
+      fixture
+      | steps: [hd(fixture.steps)],
+        limits: %{fixture.limits | max_cost_microunits: 1000}
+    }
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(i, c, Loom.Workflow.submission(fixture, "budget", "budget", %{}))
+
+    {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :suspended)
+    [attempt] = hd(snapshot.steps).attempts
+    assert attempt.budget.status == :reserved
+    assert attempt.budget.usage_microunits == :null
+    command = Loom.Workflow.reconciliation(snapshot, "draft", attempt.attempt_id, "settle-budget")
+    assert {:ok, receipt} = Loom.reconcile(i, c, command)
+
+    result =
+      Enum.reduce_while(1..100, nil, fn _, _ ->
+        {:ok, e} = Loom.attempt(i, c, id, "draft", attempt.attempt_id)
+
+        if e.budget.status == :settled,
+          do: {:halt, e},
+          else:
+            (
+              Process.sleep(10)
+              {:cont, nil}
+            )
+      end)
+
+    assert result.budget.usage_microunits == 25
+    refute :erlang.term_to_binary(result) =~ "budget_receipt"
+    assert {:ok, ^receipt} = Loom.reconcile(i, c, command)
     assert {:ok, %{status: :suspended}} = Loom.get(i, c, id)
   end
 

@@ -1,4 +1,6 @@
-ExUnit.start()
+ExUnit.start(
+  exclude: if(Application.get_env(:dashboard_host, :budget_microunits), do: [], else: [:budget])
+)
 
 ExUnit.after_suite(fn _ ->
   dir = Application.fetch_env!(:mnesia, :dir) |> List.to_string()

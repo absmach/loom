@@ -4,29 +4,48 @@ defmodule DashboardHost.Application do
   def start(_, _) do
     # Fixture-only receipt authority. Real hosts persist their decision receipts.
     Application.put_env(:dashboard_host, :receipt_key, :crypto.strong_rand_bytes(32))
-    entry = %{module: DashboardHost.Operation, options: %{}, effect: :read_only}
+
+    entry = %{
+      module: DashboardHost.Operation,
+      options: %{},
+      effect: :read_only,
+      reserve_microunits: 0
+    }
+
+    budget =
+      case Application.get_env(:dashboard_host, :budget_microunits) do
+        nil -> []
+        limit -> [budget_microunits: limit]
+      end
 
     children = [
       {Phoenix.PubSub, name: DashboardHost.PubSub},
       {Task.Supervisor, name: DashboardHost.Fixtures},
       {Loom,
-       id: "dashboard-demo",
-       name: DashboardHost.Loom,
-       storage: Application.fetch_env!(:dashboard_host, :storage),
-       capacity: Application.get_env(:dashboard_host, :capacity, %{}),
-       authorization: %{module: DashboardHost.Policy, options: %{}},
-       activity: %{module: DashboardHost.Redactor, options: %{}},
-       operations: %{
-         {"fixture.draft", "1"} => entry,
-         {"fixture.review", "1"} => entry,
-         {"fixture.effect", "1"} => %{entry | effect: :idempotent_mutation},
-         {"fixture.remote", "1"} => %{
-           module: DashboardHost.RemoteOperation,
-           options: %{},
-           effect: :idempotent_mutation,
-           dispatch: :submit
+       [
+         id: "dashboard-demo",
+         name: DashboardHost.Loom,
+         storage: Application.fetch_env!(:dashboard_host, :storage),
+         capacity: Application.get_env(:dashboard_host, :capacity, %{}),
+         authorization: %{module: DashboardHost.Policy, options: %{}},
+         activity: %{module: DashboardHost.Redactor, options: %{}},
+         operations: %{
+           {"fixture.draft", "1"} => entry,
+           {"fixture.review", "1"} => entry,
+           {"fixture.effect", "1"} => %{
+             entry
+             | effect: :idempotent_mutation,
+               reserve_microunits: 20
+           },
+           {"fixture.remote", "1"} => %{
+             module: DashboardHost.RemoteOperation,
+             options: %{},
+             effect: :idempotent_mutation,
+             dispatch: :submit,
+             reserve_microunits: 20
+           }
          }
-       }},
+       ] ++ budget},
       DashboardHost.EffectReceipts,
       DashboardHost.Endpoint
     ]

@@ -34,6 +34,7 @@ init(Options) ->
             ProjectOptions = maps:merge(maps:get(project_options, Options, #{}), Deps#{
                 profile => Profile, instance_id => maps:get(id, Options),
                 operations => maps:get(operations, Options, #{}),
+                budget_microunits => maps:get(budget_microunits, Options, undefined),
                 operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
                 activity => maps:get(activity, Options, undefined),
                 authorization => maps:get(authorization, Options, undefined)}),
@@ -83,7 +84,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity],
+    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, budget_microunits],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -91,6 +92,7 @@ validate(Options) when is_map(Options) ->
     Notification = maps:get(notification, Options, #{}),
     Valid = ValidId andalso lists:all(fun(K) -> lists:member(K, Allowed) end, maps:keys(Options))
         andalso lists:member(maps:get(storage, Options, mnesia), [mnesia, ets])
+        andalso (not maps:is_key(budget_microunits, Options) orelse valid_units(maps:get(budget_microunits, Options)))
         andalso valid_capacity(Capacity) andalso valid_notification(Notification)
         andalso is_map(maps:get(project_options, Options, #{}))
         andalso lists:member(maps:get(profile, Options, embedded), [embedded])
@@ -126,7 +128,8 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             unicode:characters_to_binary(Name, utf8, utf8) =:= Name andalso
             unicode:characters_to_binary(Version, utf8, utf8) =:= Version andalso
             is_atom(Module) andalso is_map(Options) andalso
-            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch]) end, maps:keys(Entry)) andalso
+            (not maps:is_key(reserve_microunits, Entry) orelse valid_units(maps:get(reserve_microunits, Entry))) andalso
+            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits]) end, maps:keys(Entry)) andalso
             lists:member(maps:get(dispatch, Entry, execute), [execute, submit]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false
@@ -136,3 +139,5 @@ valid_authorization(undefined) -> true;
 valid_authorization(#{module := Module, options := Options} = Policy) ->
     is_atom(Module) andalso is_map(Options) andalso map_size(Policy) =:= 2;
 valid_authorization(_) -> false.
+
+valid_units(N) -> is_integer(N) andalso N >= 0 andalso N =< 9007199254740991.

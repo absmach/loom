@@ -146,8 +146,10 @@ Opt-in [remote submission adapters](remote-submission.md) now persist verified w
 references, enforce separate authority and bounded invocation, and recover lost
 acknowledgements without resubmission. Opt-in [outstanding-operation capacity](operation-capacity.md)
 now reserves across queued/uncertain attempts and restart, with atomic denial and
-terminal release visible in the dashboard. D3 is not complete: standalone import/restore
-qualification, production external fence/inbox/outbox delivery, persisted retry/budget
+terminal release visible in the dashboard. Opt-in [operation budgets](operation-budgets.md)
+now reserve integer microunits, persist verified charges and recover late usage receipts
+without changing accepted work. D3 is not complete: standalone import/restore
+qualification, production external fence/inbox/outbox delivery, persisted retry/repair
 semantics and safe resume
 controls remain.
 

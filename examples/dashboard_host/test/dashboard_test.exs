@@ -20,6 +20,35 @@ defmodule DashboardHostTest do
 
   defp path(id), do: "/loom/runs/" <> id
 
+  @tag :budget
+  test "usage checks settle budget without changing an accepted draft or its gate" do
+    id = submit("Usage receipt", "usage_late")
+    {:ok, before} = ready(id)
+    [attempt] = hd(before.steps).attempts
+    assert attempt.budget.status == :reserved
+    assert attempt.budget.usage_microunits == :null
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(view, "#operation-budget", "Unknown")
+    assert has_element?(view, "#action-reconcile", "Check usage")
+    view |> element("#action-reconcile") |> render_click()
+    assert has_element?(view, "#action-confirmation-title", "Check usage")
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#operation-budget", "7 microunits")
+    end)
+
+    {:ok, after_check} = ready(id)
+    assert hd(after_check.steps).output == hd(before.steps).output
+    assert hd(after_check.steps).attempt_count == 1
+    assert hd(hd(after_check.steps).attempts).budget.status == :settled
+    assert List.last(after_check.steps).gate == List.last(before.steps).gate
+    {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(reconnected, "#operation-budget", "7 microunits")
+    refute has_element?(reconnected, "#action-reconcile")
+  end
+
   test "remote submission keeps the handle private and inspects asynchronous work" do
     id = submit("Remote job", "remote")
     context = DashboardHost.Demo.context()

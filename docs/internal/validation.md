@@ -1,5 +1,66 @@
 # Validation history
 
+## 2026-09-17 — D3 durable budget reservations and verified usage
+
+Added opt-in instance `budget_microunits` and operation `reserve_microunits`, with
+atomic admission against both instance and workflow `max_cost_microunits` ceilings.
+The original envelope pins its reservation. Verified final usage replaces the
+reservation exactly once; missing/rejected usage remains unknown and reserved,
+including after operation completion/cancellation and restart. Verified overruns
+count in full. Private receipt references persist with the accepted usage.
+
+Settlement requires a correlated terminal result, receipt and fresh separate
+`settle_usage` authorization. Existing bounded `reconcile` can also inspect missing
+usage for a terminal attempt. Those checks preserve accepted output/task/workflow
+state and gate evidence, record their own audit metadata, and never rerun work.
+Interrupted usage checks retain reservations and require an explicit fresh command.
+Budget denial consumes no outstanding-operation slot. Legacy dispatched history
+without accounting fails closed rather than being treated as zero usage.
+
+SDK projections and the dashboard **Operation budget** panel distinguish reserved,
+released, settled, overrun and denied evidence, including unknown versus verified
+zero. **Check usage** uses current host inspection/action authority with exact-attempt
+confirmation. The opt-in host fixture uses zero/seven test microunits; it makes no
+provider calls. Default host operation remains unbudgeted.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **78 passed**, SDK **19 passed**, Loom Code **29 passed**, dashboard
+  **14 passed**, budget-enabled host **34 passed** — **174 tests** total. Default
+  host also passed **33**, excluding the one opt-in budget case. The final wording
+  refinement passed all **25** host LiveView tests again.
+- Native budget tests cover eight competing admissions on both ETS/Mnesia, cumulative
+  workflow limits, missing reservations, legacy accounting, unknown/zero/overrun and
+  invalid usage, separate revoked settlement permission, idempotent submission/checks,
+  Mnesia reopen and interruption of terminal usage checks. Existing operation-capacity,
+  dispatch acknowledgement, authorization and effect recovery regressions remain green.
+- Three separate host VMs passed two abrupt exits: three unknown reservations persist,
+  recovered receipts charge seven each, budget denial holds despite a free local slot,
+  and both the cumulative charges and a new unknown reservation survive another exit.
+- Chromium **151.0.7922.34** passed the full dashboard scenario plus opt-in usage
+  recovery, keyboard confirmation, draft/gate preservation, reload and mobile layout.
+  A focused final check passed the usage-specific heading/button wording. Mobile
+  screenshot inspected; no horizontal overflow. Existing packaged styles were reused.
+- Isolated SDK path/pinned-Git consumers and two Mnesia release boots passed. Isolated
+  dashboard release served packaged assets with source assets removed. Generic release
+  closures contain no coding applications.
+- Mix formatting, including the host recovery script, and `git diff --check` passed.
+  Architecture remains **38 Erlang engine / 12 Elixir product modules**, public SDK
+  only. Xref exits 1 with **111 unused exports**, no undefined calls.
+- No LLM/provider calls were made. The disposable port-4107 browser fixture was stopped;
+  existing preview servers were preserved.
+
+Evidence: `/tmp/loom-d3-budget-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d3-budget-host-default.log`, `-ui-final.log`,
+`/tmp/loom-d3-budget-{sdk,dashboard}-package.log`, `-recovery.log`,
+browser log/JSON/final focused log and screenshots under `/tmp/loom-d3-budget-*`.
+
+This completes the [budget and usage checkpoint](design/operation-budgets.md).
+Amounts are host-defined microunits, not inferred provider pricing or a physical
+billing cap. Scoped admission scans are not fleet throughput qualification. Receipt
+correction/backfill, retention/import/restore, persisted retry/repair semantics,
+safe continuation and production remote delivery/fencing remain open in D3.
+
 ## 2026-09-17 — D3 durable outstanding-operation capacity
 
 Added optional instance `capacity.max_outstanding` (default unlimited, zero closes

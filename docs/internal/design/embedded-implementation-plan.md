@@ -344,8 +344,9 @@ terminated BEAM process nor a sent cancel message counts as remote cleanup evide
 **Progress (2026-09-17):** opt-in [outstanding-operation capacity](operation-capacity.md)
 uses durable attempts as reservations, counts queued/uncertain work across restart,
 and releases only settled or undispatched work. Admission and denial are atomic;
-SDK/dashboard expose held/released/denied evidence. Budgets/usage settlement, durable
-retry schedules, safe continuation and retention remain open.
+SDK/dashboard expose held/released/denied evidence. [Budget reservations and verified usage](operation-budgets.md) now enforce instance/workflow
+microunit ceilings and preserve unknown usage through restart. Durable retry schedules,
+safe continuation, budget correction/import and retention remain open.
 
 **Work**
 
@@ -438,10 +439,10 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 09** with durable operation budget reservations and usage settlement.
-Outstanding operation counts now survive restart, but they do not reserve currency,
-tokens or host-defined usage units. Unknown usage must remain reserved/unknown;
-replay must never charge or release twice. Qualify cumulative limits before exposing
-retry/resume controls. Production remote delivery/fencing and standalone import/restore
-qualification remain open alongside this work. See the dashboard roadmap for the
-full D3 completion gate.
+Continue **D3 / 09** with persisted retry/repair limits and safe continuation semantics.
+Operation capacity and microunit reservations now survive restart; verified usage
+settles once, while unknown usage remains reserved. Retry must transfer or acquire
+reservations without resetting cumulative limits, and unknown effects must never
+trigger replay. Qualify the native command semantics before exposing resume controls.
+Production remote delivery/fencing and standalone import/restore remain open. See
+the dashboard roadmap for the full D3 completion gate.

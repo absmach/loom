@@ -431,3 +431,18 @@ Attempt summaries and `Loom.attempt/5` expose `capacity.status` (`:held`, `:rele
 startup ceiling affects new admissions. This is operation accounting; unknown usage
 and provider costs remain unknown. See the [capacity contract](../../docs/internal/design/operation-capacity.md)
 for restart, legacy records, scope and current scan-based admission limits.
+
+### Durable operation budgets
+
+Opt in with instance `budget_microunits: 1_000_000` and an explicit
+`reserve_microunits` on each operation registration. Admission also enforces the
+workflow's `limits.max_cost_microunits`. Values are nonnegative integers; the host
+owns their denomination. Omission leaves budgeting disabled.
+
+Return final `usage_microunits` using `Loom.Operation.result/4`, with a receipt.
+The separate `:settle_usage` policy must verify its final total. Verified usage replaces
+the reservation once; unknown usage keeps it reserved and overruns count in full.
+`Loom.reconcile/3` can also check missing usage for a terminal attempt without changing
+its accepted result or rerunning work. Attempt `budget` evidence distinguishes unknown
+from verified zero and exposes no receipts. See the [budget contract](../../docs/internal/design/operation-budgets.md)
+for examples, legacy-history admission denial, restart and current limitations.

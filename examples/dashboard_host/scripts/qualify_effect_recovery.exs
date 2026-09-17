@@ -1,8 +1,9 @@
 # Run through scripts/check_host_effect_recovery.py in a disposable Mnesia directory.
-# Two distinct VMs prove a lost host response can be inspected after abrupt exit.
+# Three VMs prove effect and budget recovery across abrupt exits.
 [mode, evidence_path] = System.argv()
 Application.put_env(:dashboard_host, :seed, false)
 Application.put_env(:dashboard_host, :capacity, %{max_outstanding: 3})
+Application.put_env(:dashboard_host, :budget_microunits, 60)
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
 context = DashboardHost.Demo.context()
 
@@ -29,6 +30,7 @@ case mode do
         {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
         [attempt] = hd(snapshot.steps).attempts
         :held = attempt.capacity.status
+        :reserved = attempt.budget.status
         if profile != "uncertain", do: Process.sleep(400)
         %{workflow_id: id, attempt_id: attempt.attempt_id, profile: profile}
       end
@@ -84,12 +86,21 @@ case mode do
       expected = if profile == "uncertain", do: "Recovered draft", else: "Remote draft"
       ^expected = evidence.output["draft"]
       :released = evidence.capacity.status
+      :settled = evidence.budget.status
+      7 = evidence.budget.usage_microunits
       if profile == "remote_lost", do: :recovered = evidence.submission.status
       {:ok, ^receipt} = Loom.reconcile(DashboardHost.Loom, context, command)
       {:ok, after_check} = Loom.get(DashboardHost.Loom, context, id)
       :suspended = after_check.status
       1 = hd(after_check.steps).attempt_count
       IO.puts("Recovered #{profile} after abrupt VM exit; no workflow replay")
+
+      if profile == "uncertain" do
+        # One local slot is free, but 7 used + 40 reserved + 20 requested exceeds 60.
+        {:ok, %{workflow_id: over}} = DashboardHost.Demo.submit("Budget still reserved", "remote")
+        {:ok, failed} = Loom.Testing.await_status(DashboardHost.Loom, context, over, :failed)
+        :instance_budget_exhausted = hd(hd(failed.steps).attempts).budget.reason
+      end
     end
 
     {:ok, %{workflow_id: admitted}} =
@@ -99,4 +110,22 @@ case mode do
       Loom.Testing.await_status(DashboardHost.Loom, context, admitted, :waiting_for_approval)
 
     IO.puts("Outstanding capacity survives abrupt exit and is released by verified recovery")
+    {:ok, %{workflow_id: held}} = DashboardHost.Demo.submit("New budget reservation", "remote")
+    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, held, :suspended)
+    :reserved = hd(hd(snapshot.steps).attempts).budget.status
+    :erlang.halt(0, flush: false)
+
+  "verify_budget" ->
+    for %{"workflow_id" => id, "attempt_id" => attempt_id} <-
+          evidence_path |> File.read!() |> Jason.decode!() do
+      {:ok, evidence} = Loom.attempt(DashboardHost.Loom, context, id, "draft", attempt_id)
+      :settled = evidence.budget.status
+      7 = evidence.budget.usage_microunits
+    end
+
+    # Persisted charges 21 + unresolved reservation 20 leave only 19 available.
+    {:ok, %{workflow_id: denied}} = DashboardHost.Demo.submit("No restored budget", "remote")
+    {:ok, failed} = Loom.Testing.await_status(DashboardHost.Loom, context, denied, :failed)
+    :instance_budget_exhausted = hd(hd(failed.steps).attempts).budget.reason
+    IO.puts("Verified charges and unknown reservations survive a second abrupt VM exit")
 end

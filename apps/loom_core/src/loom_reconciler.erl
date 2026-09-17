@@ -86,32 +86,41 @@ admit(Action, Options, Context, P, Command, Digest, Capacity) ->
     case {maps:get(expected_revision, Command) =:= maps:get(revision, W), P#project.status,
           loom_store:get(Store, executions, maps:get(attempt_id, Command))} of
         {false, _, _} -> err(stale_revision);
-        {true, suspended, {ok, E = #execution{project_id = ProjectId, task_id = TaskId, status = uncertain}}}
+        {true, ProjectStatus, {ok, E = #execution{project_id = ProjectId, task_id = TaskId}}}
                 when ProjectId =:= P#project.id ->
-            Check = maps:get(reconciliation, E#execution.result, #{}),
-            case {maps:get(status, Check, not_checked), maps:get(checks, Check, 0) < 32, Capacity, adapter(Action, E, P, Options)} of
-                {checking, _, _, _} -> err(reconciliation_in_progress);
-                {_, false, _, _} -> err(reconciliation_limit_reached);
-                {_, _, false, _} -> err(reconciliation_busy);
-                {_, _, _, {error, Code}} -> err(Code);
-                {_, _, _, {ok, Entry}} ->
-                    Id = maps:get(command_id, Command), Now = erlang:system_time(millisecond),
-                    Reply = #{schema_version => 1, workflow_id => P#project.id, command_id => Id, accepted => true},
-                    Commands = (maps:get(commands, W))#{Id => #{digest => Digest, reply => Reply}},
-                    Started = (maps:without([error], Check))#{status => checking, action => Action, command_id => Id,
-                        checks => maps:get(checks, Check, 0) + 1, requested_at => Now},
-                    Result = case Action of
-                        reconcile -> E#execution.result;
-                        cancel_effect -> (E#execution.result)#{cancellation => #{command_id => Id, requested_at => Now}}
-                    end,
-                    NextE = E#execution{result = Result#{reconciliation => Started}},
-                    NextP = P#project{planning_context = #{workflow => W#{commands => Commands}}},
-                    loom_workflow:save(NextP, maps:get(statuses, W), Options, request_event(Action),
-                        (audit(Context, Command))#{<<"attempt_id">> => E#execution.id}, [{executions, NextE}]),
-                    {start, Reply, NextE, Entry}
+            case {ProjectStatus =:= suspended andalso E#execution.status =:= uncertain,
+                  Action =:= reconcile andalso loom_budget:pending(E)} of
+                {false, false} -> case ProjectStatus of suspended -> err(attempt_not_reconcilable); _ -> err(workflow_not_suspended) end;
+                _ -> admit_attempt(Action, Options, Context, P, Command, Digest, Capacity, E)
             end;
         {true, suspended, _} -> err(attempt_not_reconcilable);
         _ -> err(workflow_not_suspended)
+    end.
+
+admit_attempt(Action, Options, Context, P, Command, Digest, Capacity, E) ->
+    W = loom_workflow:metadata(P),
+    Check = maps:get(reconciliation, E#execution.result, #{}),
+    case {maps:get(status, Check, not_checked), maps:get(checks, Check, 0) < 32, Capacity, adapter(Action, E, P, Options)} of
+        {checking, _, _, _} -> err(reconciliation_in_progress);
+        {_, false, _, _} -> err(reconciliation_limit_reached);
+        {_, _, false, _} -> err(reconciliation_busy);
+        {_, _, _, {error, Code}} -> err(Code);
+        {_, _, _, {ok, Entry}} ->
+            Id = maps:get(command_id, Command), Now = erlang:system_time(millisecond),
+            Reply = #{schema_version => 1, workflow_id => P#project.id, command_id => Id, accepted => true},
+            Commands = (maps:get(commands, W))#{Id => #{digest => Digest, reply => Reply}},
+            Started = (maps:without([error], Check))#{status => checking, action => Action, command_id => Id,
+                checks => maps:get(checks, Check, 0) + 1, requested_at => Now,
+                usage_only => E#execution.status =/= uncertain},
+            Result = case Action of
+                reconcile -> E#execution.result;
+                cancel_effect -> (E#execution.result)#{cancellation => #{command_id => Id, requested_at => Now}}
+            end,
+            NextE = E#execution{result = Result#{reconciliation => Started}},
+            NextP = P#project{planning_context = #{workflow => W#{commands => Commands}}},
+            loom_workflow:save(NextP, maps:get(statuses, W), Options, request_event(Action),
+                (audit(Context, Command))#{<<"attempt_id">> => E#execution.id}, [{executions, NextE}]),
+            {start, Reply, NextE, Entry}
     end.
 
 adapter(Action, E = #execution{result = #{intent := Envelope, adapter := #{module := Module, protocol_version := 1} = Adapter}}, P, Options)
@@ -182,7 +191,11 @@ finish(Pid, Result, S = #{jobs := Jobs, options := Options}) ->
             demonitor(maps:get(monitor, Job), [flush]), erlang:cancel_timer(maps:get(timer, Job)),
             exit(Pid, kill),
             Verified = authorize_result(Options, Job, Result),
-            record(Options, maps:get(attempt_id, Job), maps:get(command_id, Job), Verified),
+            Usage = case Verified of
+                {ok, R} -> loom_budget:verified(maps:get(envelope, Job), R, Options, maps:get(context, Job));
+                _ -> #{}
+            end,
+            record(Options, maps:get(attempt_id, Job), maps:get(command_id, Job), Verified, Usage),
             S#{jobs => Remaining}
     end.
 
@@ -198,18 +211,22 @@ authorize_result(_, _, Error) -> Error.
 completion_action(reconcile) -> reconcile_complete;
 completion_action(cancel_effect) -> cancel_effect_complete.
 
-record(Options, AttemptId, CommandId, Result) ->
+record(Options, AttemptId, CommandId, Result) -> record(Options, AttemptId, CommandId, Result, #{}).
+record(Options, AttemptId, CommandId, Result, Usage) ->
     Store = loom_services:store(Options),
     loom_store:transaction(Store, fun() ->
         case loom_store:get(Store, executions, AttemptId) of
-            {ok, E = #execution{status = uncertain, result = #{reconciliation := #{status := checking, command_id := CommandId} = Check}}} ->
-                {ok, P = #project{status = suspended}} = loom_store:get(Store, projects, E#execution.project_id),
+            {ok, E = #execution{result = #{reconciliation := #{status := checking, command_id := CommandId} = Check}}} ->
+                {ok, P} = loom_store:get(Store, projects, E#execution.project_id),
                 W = loom_workflow:metadata(P), Now = erlang:system_time(millisecond),
-                {Status, NextCheck, Extra, Data} = observation(Result, Check, Now),
+                {ObservedStatus, NextCheck, ObservedExtra, Data} = observation(Result, Check, Now),
+                UsageOnly = maps:get(usage_only, Check, false),
+                Status = case UsageOnly of true -> E#execution.status; false -> ObservedStatus end,
+                Extra = case UsageOnly of true -> #{}; false -> ObservedExtra end,
                 Remote = case Result of {ok, ValidResult} -> loom_operation:recovered_submission(E, ValidResult); _ -> #{} end,
                 NextE = E#execution{status = Status, result = maps:merge(E#execution.result,
-                    maps:merge(Extra#{reconciliation => NextCheck}, Remote))},
-                {Statuses, Tasks} = case lists:member(Status, [completed, failed, cancelled]) of
+                    maps:merge(maps:merge(Extra#{reconciliation => NextCheck}, Remote), Usage))},
+                {Statuses, Tasks} = case not UsageOnly andalso lists:member(Status, [completed, failed, cancelled]) of
                     false -> {maps:get(statuses, W), []};
                     true ->
                         {ok, T} = loom_store:get(Store, tasks, E#execution.task_id),
@@ -218,7 +235,8 @@ record(Options, AttemptId, CommandId, Result) ->
                 end,
                 %% Evidence can settle the attempt, never resume the run. No
                 %% admission message is sent to a task owner or scheduler here.
-                loom_workflow:save(P, Statuses, Options, operation_reconciled,
+                Event = case UsageOnly of true -> operation_usage_checked; false -> operation_reconciled end,
+                loom_workflow:save(P, Statuses, Options, Event,
                     Data#{<<"attempt_id">> => AttemptId, <<"command_id">> => CommandId,
                         <<"action">> => atom_to_binary(maps:get(action, Check, reconcile))},
                     [{executions, NextE} | Tasks]), ok;
@@ -242,7 +260,7 @@ projection(#execution{result = Result}) ->
     #{supported => maps:get(inspection_supported, Adapter, false),
         cancellation_supported => maps:get(cancellation_supported, Adapter, false),
         cancellation_requested_at_unix_ms => maps:get(requested_at, Cancellation, null),
-        action => maps:get(action, Check, reconcile),
+        action => maps:get(action, Check, reconcile), usage_only => maps:get(usage_only, Check, false),
         status => maps:get(status, Check, not_checked), outcome => maps:get(outcome, Check, null),
         checks => maps:get(checks, Check, 0), limit => 32,
         requested_at_unix_ms => maps:get(requested_at, Check, null),

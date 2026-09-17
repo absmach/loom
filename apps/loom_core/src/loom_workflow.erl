@@ -296,7 +296,7 @@ attempt(E, Budget) ->
     end,
     #{attempt_id => E#execution.id, number => E#execution.attempt, status => E#execution.status,
         reconciliation => loom_reconciler:projection(E), submission => loom_operation:submission(E),
-        capacity => loom_operation_capacity:projection(E),
+        capacity => loom_operation_capacity:projection(E), budget => loom_budget:projection(E),
         queued_at_unix_ms => nullable(E#execution.queued_at), started_at_unix_ms => nullable(E#execution.started_at),
         finished_at_unix_ms => nullable(E#execution.finished_at), duration_ms => nullable(E#execution.duration_ms),
         log_excerpt => Safe, log_truncated => byte_size(Log) > Size}.

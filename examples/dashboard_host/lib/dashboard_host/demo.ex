@@ -12,9 +12,10 @@ defmodule DashboardHost.Demo do
       Loom.Testing.fixture()
       |> Map.put(:name, title)
       |> put_in([:limits, :max_duration_ms], 3_600_000)
+      |> put_in([:limits, :max_cost_microunits], 1000)
 
     definition =
-      if mode in ["uncertain", "external", "remote", "remote_lost"] do
+      if mode in ["uncertain", "external", "remote", "remote_lost", "usage_late"] do
         update_in(definition, [:steps], fn steps ->
           Enum.map(steps, fn
             %{id: "draft"} = step ->
@@ -89,6 +90,9 @@ defmodule DashboardHost.Demo do
         launch("Recovered draft · Outcome check", "uncertain", 0)
         launch("External draft · Stop work", "external", 0)
         launch("Remote draft · Submitted work", "remote", 0)
+
+        if Application.get_env(:dashboard_host, :budget_microunits),
+          do: launch("Usage report · Pending receipt", "usage_late", 0)
 
       _ ->
         :ok

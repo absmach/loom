@@ -3,6 +3,167 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2]).
 
+budget_race_test_() -> {timeout, 30, fun() ->
+    lists:foreach(fun(Storage) ->
+        Run = fun() -> with_budget(#{storage => Storage}, fun(I, _) ->
+            Parent = self(),
+            [spawn(fun() -> Parent ! {budget_admitted, loom_control:submit(I, context(), budget_submission(integer_to_binary(N), #{}))} end)
+                || N <- lists:seq(1, 8)],
+            Ids = [receive {budget_admitted, {ok, #{workflow_id := Id}}} -> Id after 5000 -> error(timeout) end || _ <- lists:seq(1, 8)],
+            States = [await(fun() -> S = snapshot(I, Id), case maps:get(status, S) of
+                V when V =:= suspended; V =:= failed -> {ok, S}; _ -> false end end) || Id <- Ids],
+            ?assertEqual(1, length([S || S <- States, maps:get(status, S) =:= suspended])),
+            ?assertEqual(7, length([S || S <- States, maps:get(status, S) =:= failed])),
+            [Winner] = [S || S <- States, maps:get(status, S) =:= suspended],
+            _ = submitted_worker(maps:get(workflow_id, Winner)),
+            receive {submission_started, _, _, _} -> error(overspent) after 30 -> ok end
+        end) end,
+        case Storage of ets -> Run(); mnesia -> with_mnesia(Run) end
+    end, [ets, mnesia])
+end}.
+
+budget_usage_test_() -> {timeout, 30, fun() ->
+    lists:foreach(fun(Used) -> with_budget(#{}, fun(I, _) ->
+        {Id, C} = budget_attempt(I, <<"usage">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => Used}),
+        B = maps:get(budget, evidence(I, Id, C)),
+        Expected = case Used > 60 of true -> overrun; false -> settled end,
+        ?assertMatch(#{status := Expected, usage_microunits := Used, reserved_microunits := 60}, B),
+        Command = budget_submission(<<"usage">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => Used}),
+        ?assertEqual({ok, #{schema_version => 1, workflow_id => Id}}, loom_control:submit(I, context(), Command)),
+        {New, Next} = budget_attempt(I, <<"next">>, #{}),
+        NextB = maps:get(budget, evidence(I, New, Next)),
+        case Used + 60 =< 100 of
+            true -> ?assertMatch(#{status := reserved}, NextB);
+            false -> ?assertMatch(#{status := denied, reason := instance_budget_exhausted}, NextB)
+        end
+    end) end, [0, 25, 60, 150])
+end}.
+
+budget_late_usage_test_() -> {timeout, 20, fun() -> with_budget(#{}, fun(I, Policy) ->
+    {Id, C} = budget_attempt(I, <<"late">>, #{<<"remote_mode">> => <<"completed">>, <<"inspect_usage">> => 25}),
+    Before = evidence(I, Id, C),
+    ?assertMatch(#{status := reserved, usage_microunits := null, usage_check_available := true}, maps:get(budget, Before)),
+    ?assertMatch(#{status := released}, maps:get(capacity, Before)),
+    ets:insert(Policy, {settle_usage, deny}),
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    Denied = await_inspection(I, Id, C, checked),
+    ?assertMatch(#{status := reserved}, maps:get(budget, Denied)),
+    {DeniedId, DeniedC} = budget_attempt(I, <<"held-cost">>, #{}),
+    ?assertMatch(#{status := denied}, maps:get(budget, evidence(I, DeniedId, DeniedC))),
+    ets:delete(Policy, settle_usage),
+    Next = C#{command_id => <<"check-usage">>, expected_revision => maps:get(revision, snapshot(I, Id))},
+    {ok, Receipt} = loom_control:reconcile(I, context(), Next),
+    After = await_inspection(I, Id, Next, checked),
+    ?assertMatch(#{status := settled, usage_microunits := 25}, maps:get(budget, After)),
+    ?assertEqual(maps:get(output, Before), maps:get(output, After)),
+    ?assertEqual(completed, maps:get(status, snapshot(I, Id))),
+    ?assertEqual({ok, Receipt}, loom_control:reconcile(I, context(), Next)),
+    {Allowed, AllowedC} = budget_attempt(I, <<"released-cost">>, #{}),
+    ?assertMatch(#{status := reserved}, maps:get(budget, evidence(I, Allowed, AllowedC)))
+end) end}.
+
+budget_unknown_and_bounds_test_() -> {timeout, 20, fun() ->
+    lists:foreach(fun(Input) -> with_budget(#{}, fun(I, _) ->
+        {Id, C} = budget_attempt(I, <<"unknown">>, Input),
+        ?assertMatch(#{status := reserved, usage_microunits := null}, maps:get(budget, evidence(I, Id, C)))
+    end) end, [#{<<"usage">> => 0}, #{<<"remote_mode">> => <<"completed">>},
+        #{<<"remote_mode">> => <<"completed">>, <<"usage">> => -1},
+        #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 0.5}]),
+    with_budget(#{}, fun(I, _) ->
+        Command = budget_submission(<<"workflow-cap">>, #{}), D = maps:get(definition, Command),
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Command#{definition => D#{limits => (maps:get(limits, D))#{max_cost_microunits => 59}}}),
+        S = await_status(I, Id, failed),
+        ?assertMatch(#{status := denied, reason := workflow_budget_exhausted}, maps:get(budget, hd(maps:get(attempts, hd(maps:get(steps, S))))))
+    end),
+    lists:foreach(fun(N) -> ?assertEqual({error, invalid_instance_options}, loom_instance:start_link(#{id => <<"bad-budget">>, budget_microunits => N})) end,
+        [-1, 0.5, 9007199254740992])
+end}.
+
+budget_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_budget(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = budget_attempt(I, <<"restart-budget">>, #{<<"remote_mode">> => <<"completed">>, <<"inspect_usage">> => 25}),
+        O = loom_instance:options(I), stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization, budget_microunits], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            {Blocked, BC} = budget_attempt(I2, <<"not-replenished">>, #{}),
+            ?assertMatch(#{status := denied}, maps:get(budget, evidence(I2, Blocked, BC))),
+            {ok, _} = loom_control:reconcile(I2, context(), C),
+            ?assertMatch(#{status := settled, usage_microunits := 25}, maps:get(budget, await_inspection(I2, Id, C, checked))),
+            {Allowed, AC} = budget_attempt(I2, <<"after-recovery">>, #{}),
+            ?assertMatch(#{status := reserved}, maps:get(budget, evidence(I2, Allowed, AC)))
+        after stop(I2) end
+    end)
+end) end}.
+
+budget_admission_safety_test_() -> {timeout, 25, fun() ->
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => read_only},
+    with_instance(#{budget_microunits => 100, operations => #{{<<"fixture.draft">>, <<"1">>} => Entry}}, fun(I, _) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), budget_submission(<<"no-reservation">>, #{})),
+        S = await_status(I, Id, failed),
+        ?assertMatch(#{reason := reservation_not_configured}, maps:get(budget, hd(maps:get(attempts, hd(maps:get(steps, S))))))
+    end),
+    with_mnesia(fun() -> with_budget(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = budget_attempt(I, <<"legacy-spend">>, #{<<"remote_mode">> => <<"completed">>}),
+        O = loom_instance:options(I), Store = loom_services:store(O),
+        {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+        ok = loom_store:put(Store, executions, E#execution{result = maps:remove(budget, E#execution.result)}),
+        {Blocked, BC} = budget_attempt(I, <<"unknown-history">>, #{}),
+        ?assertMatch(#{reason := budget_history_unknown}, maps:get(budget, evidence(I, Blocked, BC))),
+        ?assertEqual(completed, maps:get(status, snapshot(I, Id)))
+    end) end)
+end}.
+
+budget_workflow_cumulative_test_() -> {timeout, 20, fun() ->
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => read_only, reserve_microunits => 60},
+    with_instance(#{budget_microunits => 1000, operations => #{{<<"fixture.draft">>, <<"1">>} => Entry,
+        {<<"fixture.review">>, <<"1">>} => Entry}}, fun(I, _) ->
+        Command = submission(<<"cumulative-budget">>, #{}), D = maps:get(definition, Command),
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Command#{definition => D#{limits => (maps:get(limits, D))#{max_cost_microunits => 100}}}),
+        S = await_status(I, Id, failed), [Draft, Review | _] = maps:get(steps, S),
+        ?assertEqual(completed, maps:get(status, Draft)),
+        ?assertMatch(#{status := reserved, usage_microunits := null}, maps:get(budget, hd(maps:get(attempts, Draft)))),
+        ?assertMatch(#{reason := workflow_budget_exhausted}, maps:get(budget, hd(maps:get(attempts, Review))))
+    end)
+end}.
+
+budget_interrupted_usage_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_budget(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = budget_attempt(I, <<"usage-interrupted">>, #{<<"remote_mode">> => <<"completed">>,
+            <<"inspect_mode">> => <<"blocked">>, <<"inspect_usage">> => 25}),
+        {ok, Receipt} = loom_control:reconcile(I, context(), C),
+        Pid = inspection_worker(Id), O = loom_instance:options(I), stop(I),
+        ?assertNot(is_process_alive(Pid)), application:stop(mnesia),
+        {ok, I2} = loom_instance:start_link((maps:with([operations, authorization, budget_microunits], O))#{id => maps:get(instance_id, O), storage => mnesia}), unlink(I2),
+        try
+            After = await_inspection(I2, Id, C, interrupted),
+            ?assertEqual(completed, maps:get(status, After)),
+            ?assertMatch(#{status := reserved, usage_microunits := null}, maps:get(budget, After)),
+            ?assertEqual({ok, Receipt}, loom_control:reconcile(I2, context(), C)),
+            Next = C#{command_id => <<"fresh-usage">>, expected_revision => maps:get(revision, snapshot(I2, Id))},
+            {ok, _} = loom_control:reconcile(I2, context(), Next),
+            Inspector = inspection_worker(Id), Inspector ! finish,
+            ?assertMatch(#{status := settled, usage_microunits := 25}, maps:get(budget, await_inspection(I2, Id, Next, checked))),
+            ?assertEqual(completed, maps:get(status, snapshot(I2, Id)))
+        after stop(I2) end
+    end)
+end) end}.
+
+with_budget(Overrides, Fun) ->
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => idempotent_mutation, dispatch => submit, reserve_microunits => 60},
+    with_instance(maps:merge(#{budget_microunits => 100, operations => #{{<<"fixture.draft">>, <<"1">>} => Entry}}, Overrides), Fun).
+budget_submission(Name, Input) ->
+    D = definition(), [Step | _] = maps:get(steps, D),
+    (submission(Name, Input))#{definition => D#{steps => [Step], limits => (maps:get(limits, D))#{max_cost_microunits => 1000}}}.
+budget_attempt(I, Name, Input) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), budget_submission(Name, Input)),
+    S = await(fun() -> Current = snapshot(I, Id), case maps:get(status, Current) of
+        running -> false; _ -> {ok, Current} end end),
+    [A] = maps:get(attempts, hd(maps:get(steps, S))),
+    case maps:get(status, maps:get(budget, A)) of denied -> ok; _ -> _ = submitted_worker(Id) end,
+    {Id, #{schema_version => 1, workflow_id => Id, step_id => <<"draft">>, attempt_id => maps:get(attempt_id, A),
+        command_id => <<"budget-check">>, expected_revision => maps:get(revision, S)}}.
+
 dispatch_acknowledgement_barrier_test() ->
     {ok, Store} = loom_store:open(<<"dispatch-barrier">>, ets),
     T = #task{id = <<"task">>, project_id = <<"project">>, status = ready},
@@ -293,10 +454,12 @@ submit(Envelope, #{test_pid := Parent}) ->
     Parent ! {submission_started, maps:get(workflow_id, Envelope), self(), Envelope},
     Mode = maps:get(<<"remote_mode">>, maps:get(<<"workflow">>, maps:get(input, Envelope)), <<>>),
     case Mode of <<"blocked">> -> receive finish -> ok end; <<"exception">> -> error(private_exception); _ -> ok end,
-    R = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+    Base = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
         operation_id, generation, input_digest], Envelope))#{outcome => running, output => 0,
             remote_ref => <<"private-remote-id">>, receipt_ref => <<"verified-submission">>},
+    R = fixture_usage(Envelope, Base, <<"usage">>),
     case Mode of
+        <<"completed">> -> R#{outcome => completed};
         <<"lost">> -> maps:without([remote_ref, receipt_ref], R#{outcome => uncertain});
         <<"missing_ref">> -> maps:remove(remote_ref, R);
         <<"missing_receipt">> -> maps:remove(receipt_ref, R);
@@ -603,9 +766,10 @@ inspect(Envelope, #{test_pid := TestPid} = Options) ->
     R0 = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
         operation_id, generation, input_digest], Envelope))#{outcome => Outcome,
             output => #{<<"verified">> => true}, receipt_ref => <<"verified-inspection">>},
+    WithUsage = fixture_usage(Envelope, R0, <<"inspect_usage">>),
     R = case maps:get(<<"remote">>, Input, false) of
-        true -> TestPid ! {remote_inspection, maps:get(workflow_id, Envelope), Options}, R0#{remote_ref => <<"private-remote-id">>};
-        false -> R0
+        true -> TestPid ! {remote_inspection, maps:get(workflow_id, Envelope), Options}, WithUsage#{remote_ref => <<"private-remote-id">>};
+        false -> WithUsage
     end,
     case Mode of
         <<"wrong_remote_ref">> -> R#{remote_ref => <<"different-remote-id">>};
@@ -1150,6 +1314,8 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
         {[{_, {pause, TestPid}}], _, _} ->
             TestPid ! {authorization_waiting, self()},
             receive continue_authorization -> allow after 5000 -> deny end;
+        {_, settle_usage, #{result := #{receipt_ref := Ref}}} when Ref =:= <<"verified-submission">>; Ref =:= <<"verified-inspection">> -> allow;
+        {_, settle_usage, _} -> deny;
         {_, submit_complete, #{result := #{receipt_ref := <<"verified-submission">>}}} -> allow;
         {_, submit_complete, _} -> deny;
         {_, gate_decision, #{command := #{receipt_ref := <<"host-receipt">>}}} -> allow;
@@ -1190,3 +1356,8 @@ all_events(I, Id, Cursor, Acc) ->
     {ok, Page} = loom_query:events(I, context(), #{schema_version => 1, workflow_id => Id, after_sequence => Cursor, limit => 2}),
     Next = Acc ++ maps:get(events, Page),
     case maps:get(has_more, Page) of true -> all_events(I, Id, maps:get(next_cursor, Page), Next); false -> Next end.
+
+fixture_usage(Envelope, Result, Key) ->
+    case maps:find(Key, maps:get(<<"workflow">>, maps:get(input, Envelope))) of
+        {ok, Usage} -> Result#{usage_microunits => Usage}; error -> Result
+    end.

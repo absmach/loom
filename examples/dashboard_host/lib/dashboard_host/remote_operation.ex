@@ -47,14 +47,22 @@ defmodule DashboardHost.RemoteOperation do
   def cancel(envelope, _, options) do
     if compatible?(envelope, options),
       do:
-        DashboardHost.EffectReceipts.cancel(envelope) |> Map.put(:remote_ref, reference(envelope)),
+        DashboardHost.EffectReceipts.cancel(envelope)
+        |> Map.put(:remote_ref, reference(envelope))
+        |> then(&DashboardHost.Operation.with_usage(envelope, &1)),
       else: unknown(envelope)
   end
 
   def evidence(envelope) do
     case DashboardHost.EffectReceipts.lookup(envelope) do
-      nil -> unknown(envelope)
-      result -> Map.put(result, :remote_ref, reference(envelope))
+      nil ->
+        unknown(envelope)
+
+      result ->
+        DashboardHost.Operation.with_usage(
+          envelope,
+          Map.put(result, :remote_ref, reference(envelope))
+        )
     end
   end
 

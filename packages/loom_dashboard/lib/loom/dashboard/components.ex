@@ -409,6 +409,10 @@ defmodule Loom.Dashboard.Components do
       </p>
       <div :if={@evidence} id="attempt-evidence">
         <.live_activity :if={@activity} activity={@activity} params={@params} />
+        <.operation_budget
+          :if={Map.get(Map.get(@evidence, :budget, %{}), :status, :not_configured) != :not_configured}
+          budget={@evidence.budget}
+        />
         <.operation_capacity :if={Map.has_key?(@evidence, :capacity)} capacity={@evidence.capacity} />
         <.remote_submission
           :if={Map.get(Map.get(@evidence, :submission, %{}), :dispatch) == :submit}
@@ -702,6 +706,63 @@ defmodule Loom.Dashboard.Components do
   defp failure_reason(_),
     do: "No structured failure reason was captured. Inspect the output and workflow events."
 
+  attr(:budget, :map, required: true)
+
+  def operation_budget(assigns) do
+    ~H"""
+    <section
+      id="operation-budget"
+      class="loom-panel loom-reconciliation"
+      aria-label="Operation budget"
+    >
+      <h3>Operation budget</h3>
+      <p role="status">{budget_message(@budget)}</p>
+      <dl>
+        <dt>Reservation at admission</dt><dd>
+          {if @budget.reserved_microunits == :null,
+            do: "Not configured",
+            else: @budget.reserved_microunits}
+        </dd>
+        <dt>Verified usage</dt><dd>
+          {if @budget.usage_microunits == :null,
+            do: "Unknown",
+            else: "#{@budget.usage_microunits} microunits"}
+        </dd>
+        <dt>Instance limit at admission</dt><dd>{@budget.limit_at_admission}</dd>
+        <dt>Workflow limit</dt><dd>{@budget.workflow_limit}</dd>
+      </dl>
+      <p :if={@budget.status == :reserved} class="loom-muted">
+        Unverified usage keeps the budget reserved, even after the operation finishes.
+      </p>
+    </section>
+    """
+  end
+
+  defp budget_message(%{status: :reserved}),
+    do: "Budget remains reserved until usage is verified."
+
+  defp budget_message(%{status: :released}),
+    do: "The attempt was not dispatched. Its budget reservation was released."
+
+  defp budget_message(%{status: :settled}),
+    do: "Verified usage was charged once and the unused reservation released."
+
+  defp budget_message(%{status: :overrun}),
+    do: "Verified usage exceeded the reservation. The full amount is charged against the budget."
+
+  defp budget_message(%{reason: :instance_budget_exhausted}),
+    do: "The instance budget cannot cover this reservation. The attempt was not dispatched."
+
+  defp budget_message(%{reason: :workflow_budget_exhausted}),
+    do: "The workflow budget cannot cover this reservation. The attempt was not dispatched."
+
+  defp budget_message(%{reason: :budget_history_unknown}),
+    do:
+      "Earlier work has no budget evidence. Admission is blocked until its accounting is resolved."
+
+  defp budget_message(_),
+    do: "The host has not configured a budget reservation for this operation."
+
   attr(:capacity, :map, required: true)
 
   def operation_capacity(assigns) do
@@ -722,6 +783,9 @@ defmodule Loom.Dashboard.Components do
     </section>
     """
   end
+
+  defp capacity_message(%{reason: :budget_denied}),
+    do: "No operation reservation was created because budget admission was denied."
 
   defp capacity_message(%{status: :denied}),
     do: "The outstanding operation limit was reached. This attempt was not dispatched."
@@ -771,9 +835,9 @@ defmodule Loom.Dashboard.Components do
     <section
       id="attempt-reconciliation"
       class="loom-panel loom-reconciliation"
-      aria-label="Outcome check"
+      aria-label={if Map.get(@check, :usage_only, false), do: "Usage check", else: "Outcome check"}
     >
-      <h3>Outcome check</h3>
+      <h3>{if Map.get(@check, :usage_only, false), do: "Usage check", else: "Outcome check"}</h3>
       <p :if={Map.get(@check, :cancellation_requested_at_unix_ms, :null) != :null}>
         External cancellation requested <time datetime={iso(@check.cancellation_requested_at_unix_ms)}>{timestamp(@check.cancellation_requested_at_unix_ms)}</time>.
         A request alone does not prove the operation stopped.
@@ -786,13 +850,22 @@ defmodule Loom.Dashboard.Components do
         Checked
         <time datetime={iso(@check.checked_at_unix_ms)}>{timestamp(@check.checked_at_unix_ms)}</time>
       </p>
-      <p class="loom-muted">
+      <p :if={not Map.get(@check, :usage_only, false)} class="loom-muted">
         Recovery records evidence from the host. It does not restart the attempt or resume this run.
         External cleanup is not tracked here.
       </p>
     </section>
     """
   end
+
+  defp reconciliation_message(%{usage_only: true, status: :checking}),
+    do: "The host is checking usage evidence."
+
+  defp reconciliation_message(%{usage_only: true, status: :checked}),
+    do: "The usage check finished. See the budget panel for verified usage."
+
+  defp reconciliation_message(%{usage_only: true}),
+    do: "Usage verification did not finish. The accepted operation outcome is unchanged."
 
   defp reconciliation_message(%{status: :checking, action: :cancel_effect}),
     do: "The host is processing the cancellation request. The outcome is not yet confirmed."
@@ -853,7 +926,10 @@ defmodule Loom.Dashboard.Components do
           phx-value-step={@selected.id}
           phx-value-attempt={@evidence && @evidence.attempt_id}
         >
-          {action_label(action)}
+          {if (action == :reconcile and @evidence) &&
+                Map.get(Map.get(@evidence, :budget, %{}), :usage_check_available, false),
+              do: "Check usage",
+              else: action_label(action)}
         </button>
       </div>
       <div :if={@pending} class="loom-panel loom-confirmation" id="action-confirmation">
@@ -862,10 +938,15 @@ defmodule Loom.Dashboard.Components do
           tabindex="-1"
           phx-mounted={Phoenix.LiveView.JS.focus(to: "#action-confirmation-title")}
         >
-          {action_label(@pending.action)} — confirm
+          {if Map.get(@pending, :usage_only, false),
+            do: "Check usage",
+            else: action_label(@pending.action)} — confirm
         </h2>
         <p>
-          {action_explanation(@pending.action)}
+          {if Map.get(@pending, :usage_only, false),
+            do:
+              "Inspect the host’s usage receipt for this attempt. This does not rerun work or change its accepted outcome.",
+            else: action_explanation(@pending.action)}
         </p>
         <dl>
           <dt>Run</dt><dd>{@pending.run_name}</dd>
@@ -919,7 +1000,11 @@ defmodule Loom.Dashboard.Components do
             >
               {if @pending.prepared,
                 do: "Retry confirmation",
-                else: "Confirm " <> action_word(@pending.action)}
+                else:
+                  if(Map.get(@pending, :usage_only, false),
+                    do: "Confirm usage check",
+                    else: "Confirm " <> action_word(@pending.action)
+                  )}
             </button>
           </div>
         </form>
@@ -1011,6 +1096,12 @@ defmodule Loom.Dashboard.Components do
 
   def event_description(%{type: "operation_cancellation_requested"}),
     do: "External cancellation requested for the selected attempt."
+
+  def event_description(%{type: "operation_budget_denied"}),
+    do: "Operation admission denied by its budget"
+
+  def event_description(%{type: "operation_usage_checked"}),
+    do: "Usage evidence checked without rerunning work"
 
   def event_description(%{type: "operation_capacity_denied"}),
     do: "Operation admission denied: outstanding capacity limit reached"

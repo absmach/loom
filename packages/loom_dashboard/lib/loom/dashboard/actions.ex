@@ -8,16 +8,17 @@ defmodule Loom.Dashboard.Actions do
         else: [:cancel]
 
     offered = permissions(resolver, access, run)
+    usage = if usage_pending?(evidence) and :reconcile in offered, do: [:reconcile], else: []
 
     cond do
       run.status in [:running, :waiting_for_approval] ->
-        Enum.filter(legal, &(&1 in offered))
+        Enum.filter(legal, &(&1 in offered)) ++ usage
 
       run.status == :suspended ->
         Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1)))
 
       true ->
-        []
+        usage
     end
   end
 
@@ -70,7 +71,8 @@ defmodule Loom.Dashboard.Actions do
          prepared: nil,
          binding: identity(access),
          step_id: selected.id,
-         run_name: run.name
+         run_name: run.name,
+         usage_only: action == :reconcile and usage_pending?(evidence)
        }}
     end
   end
@@ -125,7 +127,13 @@ defmodule Loom.Dashboard.Actions do
     supported and check.status != :checking and check.checks < check.limit
   end
 
+  defp recoverable?(evidence, :reconcile), do: usage_pending?(evidence)
   defp recoverable?(_, _), do: false
+
+  defp usage_pending?(%{budget: %{usage_check_available: true}, reconciliation: check}),
+    do: check.supported and check.status != :checking and check.checks < check.limit
+
+  defp usage_pending?(_), do: false
 
   def dispatch(access, :cancel_effect, command),
     do: Loom.cancel_effect(access.instance, access.context, command)

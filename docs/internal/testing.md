@@ -185,3 +185,11 @@ A task-dispatch regression holds the store transaction lock and asserts that no
 start-running acknowledgement arrives before the intent can commit. This catches
 reply-before-state-entry ordering that could otherwise let fast completion overwrite
 a still-uncommitted intent. Synchronous transitions persist before replying.
+
+Budget checks add competing integer reservations on both stores, cumulative workflow
+limits, verified zero/overrun charges, unknown and malformed usage, separately revoked
+settlement authority, legacy-history denial, replay and interrupted terminal usage
+inspection. The host recovery script now runs three VMs/two abrupt exits and verifies
+both pending reservations and settled charges. Enable budget host tests with
+`LOOM_BUDGET_MICROUNITS=1000000 mix test`; default tests preserve disabled compatibility.
+Browser budget coverage uses `LOOM_CHECK_BUDGET=1` with a fresh budget-enabled host.

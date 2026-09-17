@@ -304,3 +304,10 @@ reservations and the finite limit recorded at admission. It explains capacity de
 before dispatch and preserves a held reservation while remote outcomes are unresolved.
 The current host-wide count and other scopes' workflows are not exposed. See the
 [capacity contract](../../docs/internal/design/operation-capacity.md).
+
+Opt-in engine budgets add an **Operation budget** panel with admission reservation,
+limits, verified microunits, unknown usage and overruns. **Check usage** reuses host-
+authorized `:reconcile` for a terminal attempt with pending usage; it preserves the
+accepted result and gate. Hosts without inspection/actions gain no controls. Unknown
+usage retains budget even when operation capacity has been released. See the
+[budget contract](../../docs/internal/design/operation-budgets.md).

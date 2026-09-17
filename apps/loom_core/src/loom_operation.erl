@@ -52,7 +52,8 @@ accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
                     Final = case erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope) of
                         true -> Valid; false -> ambiguous_dispatch(Dispatch, Envelope, <<"deadline_exceeded">>) end,
                     {ok, maps:merge(#{operation_result => Final, execution_id => ExecutionId},
-                        acknowledged(Dispatch, Valid, acknowledged))};
+                        maps:merge(acknowledged(Dispatch, Valid, acknowledged),
+                            loom_budget:verified(Envelope, Final, Options, Context)))};
                 {{error, _}, _} -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"invalid_result">>)}};
                 {_, _} -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"authority_revoked">>)}}
     end.
