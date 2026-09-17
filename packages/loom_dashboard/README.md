@@ -4,10 +4,14 @@ An optional Phoenix LiveView workflow explorer, embedded in the product that own
 its Loom instance. All engine reads go through the Elixir SDK. The dashboard owns
 no scheduler, worker pool, database, endpoint or authentication system.
 
-This first slice supplies **Runs** and **Run detail**: URL filters, page cursors,
+The dashboard supplies **Runs** and **Run detail**: URL filters, page cursors,
 step graph with pan/zoom, selected step, attempts, elapsed time, bounded results/log
-excerpts, approval candidate/evidence and ordered event history. It is read-only;
-hosts still submit workflows and make decisions through the Control API.
+excerpts, approval candidate/evidence and ordered event history. Hosts can opt into
+approve/reject/cancel controls through the Control API. Existing integrations
+remain read-only until they supply the action callbacks described below.
+
+The [dashboard and engine roadmap](../../docs/internal/design/dashboard-roadmap.md)
+tracks the remaining deliveries and dated Oban Pro/Web and Hatchet comparisons.
 
 Try the [runnable host](../../examples/dashboard_host/README.md). Current qualification:
 Elixir 1.20.2 / OTP 29, Phoenix 1.8.14 and LiveView 1.2.12.
@@ -115,6 +119,59 @@ and contains no global reset. The host can override its CSS variables. No host
 Tailwind configuration or package asset rebuild is needed for release deployment.
 The graph uses SVG plus small JS hooks; all reads and page rendering remain LiveView.
 
+## 4. Opt into operator actions
+
+The existing session resolver can implement two optional callbacks:
+
+```elixir
+@impl true
+def actions(%{context: context}, snapshot) do
+  MyApp.WorkflowPolicy.allowed_actions(context, snapshot)
+  # A subset of [:approve, :reject, :cancel], based on current permissions.
+end
+
+@impl true
+def authorize_action(:cancel, %{context: context}, command) do
+  MyApp.WorkflowPolicy.authorize_cancel(context, command) # :ok or {:error, reason}
+end
+
+def authorize_action(decision, %{context: context}, command)
+    when decision in [:approve, :reject] do
+  # Check current authority and record the exact decision idempotently using
+  # command.command_id. The host owns this durable receipt.
+  with {:ok, receipt} <- MyApp.Decisions.record(context, command) do
+    {:ok, receipt.reference}
+  end
+end
+```
+
+These functions are synchronous and must return promptly. `actions/2` provides
+capability hints, not authorization. `authorize_action/3` authorizes a server-built
+command; it must not dispatch it. Gate commands arrive without `receipt_ref`; the
+host must return a reference bound to the actor/scope, command ID, revision, gate,
+candidate, evidence, policy and decision. A receipt is an opaque reference, never
+a bearer credential. The native `Loom.Authorization` policy independently verifies
+current authority and the receipt on `:gate_decision`; it also checks `:cancel`.
+
+The operator selects an action, reviews its confirmation, then submits. Cancellation
+requires a reason. Candidate and revision are frozen from the reviewed snapshot;
+auto-refresh does not replace the pending decision with a newer candidate. Browser
+parameters cannot supply the actor, instance, target, receipt or command ID.
+Session resolution, read permission and action capabilities are rechecked at
+confirmation. Native authorization and revision checks remain authoritative.
+
+An ambiguous SDK response retains the prepared command while the view remains
+available, so a retry reuses its ID and receipt. A lost view is recovered by querying
+the engine; there is no browser-owned durable command queue. Double submission
+after success performs no further mutation. Accepted decisions and cancellation
+requests appear in native events with actor, command, revision and binding/reason
+details. This audit trail still shares the engine's split-write limitation until
+atomic state/event/command commits land.
+
+The loopback demo uses a signature bound to its exact command and context, with a
+key generated for that application lifetime. Its automatic operator session and
+receipt implementation are fixtures, not a production identity/receipt service.
+
 ## Updates, limits and ownership
 
 - Detail views subscribe through `Loom.Subscription`; notification pages trigger
@@ -130,10 +187,12 @@ The graph uses SVG plus small JS hooks; all reads and page rendering remain Live
 - Results/candidates and log excerpts use the native bounded projection. An omitted
   result shows its digest; the dashboard does not invent an artifact download.
   Unknown timing is shown as `—`; logs are absent unless captured by the worker.
-- No approval/cancellation buttons, worker-management or cost screens yet. The
-  sample launch button belongs to the demo host, not the dashboard package.
-- This is the first dashboard checkpoint. Atomic Mnesia transitions, durable effect
-  dispatch, retries and production scaling/recovery qualification remain later slices.
+- Approve/reject/cancel controls are host opt-in. Retry/replay, worker-management,
+  schedules, streamed agent activity, historical metrics and cost screens remain
+  roadmap work. The sample launch button belongs to the demo host.
+- Effects now use flushed dispatch intentions and conservative uncertainty handling.
+  Atomic Mnesia transitions, reconciliation, retries and production scaling/recovery
+  qualification remain later slices.
   In particular, the current engine suspends unfinished runs after instance restart.
 
 ## Develop and check

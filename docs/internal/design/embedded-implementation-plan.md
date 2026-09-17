@@ -20,6 +20,12 @@ owns product scope; this document owns implementation order and completion gates
 The [standalone plan](implementation-plan.md) retains existing delivery history.
 Do not mark an item complete until its stated evidence is recorded.
 
+## Dashboard delivery track
+
+The [dashboard and engine roadmap](dashboard-roadmap.md) turns operator needs and
+competitive observations into vertical deliveries. Its UI milestones do not waive
+the durability, authorization or recovery completion gates in this backlog.
+
 ## Outcome and boundaries
 
 Build Loom as independent infrastructure for agentic AI development. Its public

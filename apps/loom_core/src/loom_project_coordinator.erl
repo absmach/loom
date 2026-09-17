@@ -35,14 +35,19 @@ handle_call({workflow_command, Type, Context, Command}, _, State = #state{option
                             Status = case Decision of approve -> completed; reject -> rejected end,
                             Statuses = (State#state.task_status)#{Id => Status},
                             Updated = loom_workflow:save(Project, Statuses, State#state.options,
-                                workflow_gate_decided, #{<<"gate_id">> => maps:get(gate_id, Command),
-                                    <<"command_id">> => maps:get(command_id, Command), <<"decision">> => atom_to_binary(Decision)}),
+                                workflow_gate_decided, (command_audit(Context, Command))#{
+                                    <<"gate_id">> => maps:get(gate_id, Command),
+                                    <<"candidate_digest">> => maps:get(candidate_digest, Command),
+                                    <<"evidence_digest">> => maps:get(evidence_digest, Command),
+                                    <<"policy_version">> => maps:get(policy_version, Command),
+                                    <<"receipt_ref">> => maps:get(receipt_ref, Command),
+                                    <<"decision">> => atom_to_binary(Decision)}),
                             Next = workflow_status(Updated, Statuses, State),
                             {reply, {ok, Reply}, Next};
                         _ -> {reply, loom_workflow:error_result(gate_not_waiting), State}
                     end;
                 stop ->
-                    {reply, {ok, Reply}, stop_workflow(State#state{project = Project}, cancelled, <<"operator_request">>)}
+                    {reply, {ok, Reply}, stop_workflow(State#state{project = Project}, cancelled, maps:get(reason, Command), command_audit(Context, Command))}
             end;
         Error -> {reply, Error, State}
     end;
@@ -95,11 +100,17 @@ evaluate_readiness(S = #state{project = #project{status = active}}) ->
     end, S#state.task_pids), S;
 evaluate_readiness(S) -> S.
 
-stop_workflow(State, Target, Reason) ->
+command_audit(Context, Command) ->
+    #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
+      <<"command_id">> => maps:get(command_id, Command),
+      <<"expected_revision">> => maps:get(expected_revision, Command)}.
+
+stop_workflow(State, Target, Reason) -> stop_workflow(State, Target, Reason, #{}).
+stop_workflow(State, Target, Reason, Audit) ->
     P = State#state.project, W = loom_workflow:metadata(P),
     Updated = P#project{status = cancelling, planning_context = #{workflow => W#{stop_target => Target}}},
     Saved = loom_workflow:save(Updated, State#state.task_status, State#state.options,
-        workflow_stopping, #{<<"reason">> => Reason}),
+        workflow_stopping, Audit#{<<"reason">> => Reason}),
     Next = State#state{project = Saved},
     cancel_workflow_tasks(Next), Next.
 cancel_workflow_tasks(State) ->

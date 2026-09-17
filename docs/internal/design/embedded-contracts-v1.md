@@ -430,3 +430,16 @@ read-only behavior. Customer execution qualification remains blocked on slices 0
 The root Rebar umbrella builds only the generic Erlang library. The independent Mix
 consumer follows `loom_elixir → loom_core → loom_store` and packages Mnesia in load
 mode. Its local path and pinned Git builds and release are now qualified.
+
+
+### Operator audit events (2026-09-17)
+
+Accepted `workflow_gate_decided` events include `actor_id`, `command_id`,
+`expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`,
+`policy_version`, `receipt_ref` and `decision` in their JSON data. An operator's
+`workflow_stopping` event includes actor, command, reviewed revision and the exact
+submitted cancellation reason. Engine-triggered stopping events retain their
+engine reason and do not invent a user actor. Trusted context supplies actor ID;
+authority references are not projected. Replaying an accepted command does not
+append a second action event. These fields improve auditability but do not change
+the documented split-write durability profile.

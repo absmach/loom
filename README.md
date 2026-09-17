@@ -37,6 +37,12 @@ there is no automatic replay. Atomic Mnesia transitions, reconciliation and dura
 budget accounting remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
 FluxMQ, Propeller and a standalone remote server are deferred.
 
+## Dashboard direction
+
+The [dashboard and engine roadmap](docs/internal/design/dashboard-roadmap.md) tracks
+operator controls, execution evidence, recovery, fleet visibility and agent-specific
+product extensions, with dated Oban Pro/Web and Hatchet comparisons.
+
 ## Develop
 
 ```sh

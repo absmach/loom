@@ -1,5 +1,42 @@
 # Validation history
 
+## 2026-09-17 — Dashboard operator actions and competitive roadmap
+
+Preserved the dashboard's visual language and added host-opt-in approval, rejection
+and cancellation through the public SDK. Confirmation binds the server-owned
+command to the reviewed revision, candidate and evidence. Native event data now
+records the actor, command ID, expected revision and decision bindings or actual
+cancellation reason. The [dashboard roadmap](design/dashboard-roadmap.md) records
+the dated Oban Pro/Web and Hatchet baseline and subsequent engine/UI deliveries.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit: **28 passed**, including exactly one decision audit event on replay.
+- SDK: **8 passed**; Loom Code: **15 passed**.
+- Dashboard package: **4 passed**; dashboard host: **13 passed**. New checks cover
+  approvals/rejections/cancellation, forged browser fields, revoked UI permissions,
+  native-policy denial, failed receipt issuance, stale confirmation, malformed
+  cancellation input and duplicate submission. Package tests verify that retrying
+  a prepared command preserves its command ID, receipt and reason.
+- Chromium **151.0.7922.34** passed filters/bookmarks, graph selection/pan/zoom,
+  disconnected progress/catch-up, remount, mobile layout, approval with keyboard
+  focus, rejection and cancellation with a reason. Desktop and mobile confirmation
+  screenshots were visually inspected; no browser errors were recorded.
+- Compiled CSS rebuilt. An independent pinned-Git consumer compiled and served its
+  Mnesia release after asset sources were removed. It includes no coding apps.
+  The initial strict compile found a missing host callback annotation; after the
+  fix the complete check passed. The pre-existing `phoenix_template` dependency
+  warning remains; the host compiles with `--warnings-as-errors`.
+- Architecture boundary, Elixir formatting and `git diff --check` passed.
+
+Limits: state, events and command receipts still use separate writes; this is not
+crash-atomic audit qualification. Cancellation acceptance does not prove an
+external effect stopped. Retry preservation is local to a surviving LiveView, not
+a durable browser command queue. Demo receipts use an ephemeral signature key;
+production hosts own their identity and durable receipt services. No retry/replay
+controls, live log streaming, fleet metrics or scale/competitor benchmarks were
+added, and no paid agents were invoked.
+
 ## 2026-09-17 — Native Elixir Loom Code replacement
 
 Replaced the mixed-language compatibility application with 11 Elixir modules on

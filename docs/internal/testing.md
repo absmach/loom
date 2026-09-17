@@ -64,7 +64,12 @@ mix test
 SDK tests cover native commands/builders, named/via supervision, event cursors,
 acknowledgment/reconnect, revocation and instance lifecycle. Dashboard host tests
 cover scoped LiveView access, filters, workflow/attempt/evidence rendering,
-escaping, reconnect and compiled static assets.
+escaping, reconnect and compiled static assets. Operator-action coverage includes
+approve/reject/cancel, exact reviewed revision/evidence, read-only hosts, revoked
+permissions, native-policy denial, forged browser fields, receipt failures and
+stale confirmations. Package tests verify failure handling and preservation of
+prepared commands for retries after an ambiguous response. Native tests check
+decision audit fields and one decision event on replay.
 
 From the repository root, isolated consumer/release checks use temporary local
 Git snapshots; they never commit to the working repository:
@@ -82,3 +87,6 @@ checks verify that generic releases exclude Loom Code.
 
 For browser UI changes, also use `scripts/check_dashboard_browser.cjs` against the
 running fixture host described in [its guide](../../examples/dashboard_host/README.md).
+It checks approval, rejection and cancellation with a reason, confirmation keyboard
+focus, mobile overflow, filters, graph interaction, reconnect and remount. The host
+must have its default deterministic fixtures and action callbacks enabled.

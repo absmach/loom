@@ -13,7 +13,9 @@ PHX_SERVER=true mix run --no-halt
 Open **http://localhost:4105/loom**. Compiled CSS and JavaScript are included; this
 requires neither Node nor a Tailwind build. Click **Start a sample run** to watch
 steps progress into the approval gate. That action belongs to this demo host.
-The dashboard itself is read-only.
+The demo also enables **Approve step**, **Reject step** and **Cancel run** with
+explicit confirmation and a required cancellation reason. Other hosts remain
+read-only unless they opt into these callbacks.
 
 This loopback-only fixture automatically grants its demo operator session. Real
 products replace `DashboardHost.Access`, `Policy` and the demo session plug with

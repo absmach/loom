@@ -5,7 +5,7 @@ defmodule DashboardHost.Policy do
         %{
           scope: %{application: "dashboard-demo", tenant: "demo"},
           actor: %{authority_ref: "fixture-grant"}
-        },
+        } = context,
         resource,
         _
       ) do
@@ -13,8 +13,14 @@ defmodule DashboardHost.Policy do
       action in [:read, :list] and not Application.get_env(:dashboard_host, :allow_reads, true) ->
         :deny
 
+      action in [:gate_decision, :cancel] and
+          not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
+        :deny
+
       action == :gate_decision ->
-        if resource.command.receipt_ref == "fixture-receipt", do: :allow, else: :deny
+        if resource.command.receipt_ref == receipt(context, resource.command),
+          do: :allow,
+          else: :deny
 
       true ->
         :allow
@@ -22,4 +28,14 @@ defmodule DashboardHost.Policy do
   end
 
   def authorize(_, _, _, _), do: :deny
+
+  # A deterministic fixture receipt bound to actor, scope and every command field.
+  # It is valid only for this demo application's lifetime; production hosts own
+  # durable receipts and their own identity/permission system.
+  def receipt(context, command) do
+    data = :erlang.term_to_binary({context, Map.delete(command, :receipt_ref)}, [:deterministic])
+
+    :crypto.mac(:hmac, :sha256, Application.fetch_env!(:dashboard_host, :receipt_key), data)
+    |> Base.encode16(case: :lower)
+  end
 end

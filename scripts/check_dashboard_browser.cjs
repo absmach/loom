@@ -71,6 +71,7 @@ const fs = require("node:fs");
     await page.locator('[data-step="accept"]').click();
     await page.waitForURL("**?step=accept");
     await page.screenshot({ path: output + "-detail.png", fullPage: true });
+    const awaitingURL = page.url();
     // The host owns this demo action. The dashboard only observes the new run.
     await page.getByRole("button", { name: /Start a sample run/ }).click();
     await page.waitForSelector("#workflow-graph");
@@ -107,6 +108,26 @@ const fs = require("node:fs");
       ),
       "mobile layout overflows",
     );
+    // Real operator actions go through the dashboard's host-authorized SDK path.
+    await page.locator("#action-approve").click();
+    await page.waitForSelector("#action-confirmation");
+    await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
+    await page.screenshot({ path: output + "-confirmation.png", fullPage: true });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "confirmation overflows mobile");
+    await page.getByRole("button", { name: "Confirm approval", exact: true }).click();
+    await page.waitForSelector(".loom-heading .status-completed");
+    assert((await page.locator("#action-notice").innerText()).includes("Approval accepted"));
+    await page.setViewportSize({ width: 1440, height: 1080 });
+    await page.goto(awaitingURL);
+    await page.locator("#action-reject").click();
+    await page.getByRole("button", { name: "Confirm rejection", exact: true }).click();
+    await page.waitForSelector(".loom-heading .status-rejected");
+    await page.getByRole("button", { name: /Start a sample run/ }).click();
+    await page.locator("#action-cancel").click();
+    await page.getByLabel("Cancellation reason").fill("Browser operator fixture");
+    await page.getByRole("button", { name: "Confirm cancellation", exact: true }).click();
+    await page.waitForSelector(".loom-heading .status-cancelled");
+    assert((await page.locator("#action-notice").innerText()).includes("Cancellation requested"));
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
@@ -120,6 +141,9 @@ const fs = require("node:fs");
         "live reconnect",
         "remount",
         "mobile",
+        "approval with keyboard focus",
+        "rejection",
+        "cancellation with reason",
       ],
       screenshots: output,
     };

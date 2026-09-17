@@ -1,0 +1,155 @@
+# Dashboard and engine roadmap
+
+**Direction accepted:** 2026-09-17. Preserve the current visual language and make
+Loom an excellent operational interface for agentic systems. Deliver working
+vertical slices through the dashboard, SDK and generic Erlang engine together.
+**Current milestone:** D1 operator actions implemented and validated; D2 execution
+evidence is next. See the [validation record](../validation.md).
+
+## Product principles
+
+- Keep the existing dark theme, typography, graph interaction and embeddable
+  Phoenix LiveView architecture. Improve density, accessibility and responsiveness
+  as real workflows expose problems; a redesign is not the priority.
+- The dashboard uses the Control API and Events and Query API. The engine owns
+  correctness, state, scheduling and durable history. UI permissions never replace
+  native authorization. Products own identity, approval receipts and business policy.
+- Keep Loom generic. Agents, compilers, browsers and services share execution
+  contracts. Coding diffs and repository details belong in Loom Code extensions;
+  other products supply their own artifact views through the same extension model.
+- Mnesia remains the durable store. No PostgreSQL compatibility project. FluxMQ
+  and Propeller remain deferred until concrete requirements justify integration.
+- Compete on measurable operator outcomes: find a failure, understand its cause,
+  inspect evidence, make a safe decision, recover work and account for cost.
+  UI screenshots and feature counts alone do not demonstrate superiority.
+- Preserve uncertainty. Cancel acceptance is a request, not proof an external
+  effect stopped. Never expose retry/resume controls without qualified engine
+  semantics. Missing metrics stay unknown rather than displaying invented zeros.
+
+## Competitive baseline — checked 2026-09-17
+
+Vendor documentation is evidence of advertised capabilities, not an independent
+performance or reliability benchmark. Features/editions may change; record dates
+and links whenever refreshing this comparison.
+
+| Reference | Relevant capabilities to study | Loom consequence |
+| --- | --- | --- |
+| [Oban Web](https://oban.pro/web) | Job inspection and individual/bulk actions; queue/node controls; crons; metrics; Pro workflow graphs and retry | Complete operational controls and historical visibility alongside our graph |
+| [Oban Pro](https://oban.pro/) | Durable workflows, retries, nested composition, distributed concurrency, rate limits and partitioning | Qualify engine recovery, capacity and fairness before claiming comparable operation |
+| [Hatchet observability](https://hatchet.run/platform/observability) | Execution traces, inputs/outputs, searchable logs and OpenTelemetry | Make every attempt explainable with bounded, scoped execution evidence |
+| [Hatchet actions](https://docs.hatchet.run/v1/bulk-retries-and-cancellations) | Manual replay and bulk cancellation/replay by IDs or filters | Define auditable, bounded bulk operations and exact replay scope |
+
+Before D1, Loom had live runs/filtering, a selectable graph, attempt/result
+inspection, gate evidence, event history and reconnect. It had no operator buttons,
+streamed coding-agent activity, worker pages, historical metrics, schedules or
+artifact browser. Page counters are not fleet-wide metrics. Existing browser tests
+exercise six fixture runs; this is not large-workload qualification.
+
+## Delivery sequence and completion gates
+
+### D1 — Operator actions (first delivery)
+
+**Status:** implemented and validated on 2026-09-17. This completes the operator
+action scope below, not the atomic recovery work in D3.
+
+**Dashboard:** approve/reject the selected gate; cancel an active workflow with a
+reason; explicit confirmation; fresh authorization; preserve exact reviewed
+revision/candidate/evidence; handle stale views and duplicate submission clearly.
+Existing host integrations remain read-only unless they opt into actions.
+
+**Core/SDK:** retain native command validation, revision and idempotency checks.
+Record the acting user, command ID, target revision and approval bindings or cancel
+reason in queryable events. Keep sensitive authority references out of the audit UI.
+
+**Done when:** authorized actions work through a real LiveView; read-only users,
+revoked permissions, forged browser targets and stale confirmations cannot mutate
+work; host receipt errors deny; replay produces one action event; browser/mobile
+checks and independent package release checks pass.
+
+### D2 — Execution evidence and live activity
+
+**Dashboard:** attempt timeline, searchable/filterable logs, error details, inputs,
+outputs and artifact links. Follow-tail and paused inspection; reconnect from a
+cursor; explicit truncation/retention/redaction indicators.
+
+**Core/SDK:** versioned append/query/subscription contracts for bounded log chunks
+and structured execution events; sequence/attempt identity; backpressure, retention,
+redaction and authorization. Do not put unlimited stdout into workflow snapshots.
+
+**Adapters:** Loom Code forwards process output and structured provider events.
+Provider/model/tool names are adapter-supplied metadata, not engine enums. Never
+collect or display model-private reasoning. Secrets must be redacted before storage.
+
+**Done when:** a real deterministic process streams into the UI, survives a browser
+reconnect without loss/duplication within retention, and an abusive producer cannot
+exhaust engine/UI memory. No mandatory external logging service.
+
+### D3 — Atomic transitions and recovery
+
+**Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia
+commits over state/events/intents/command outcomes; schema migrations; acknowledged
+crash durability; effect reconciliation, fences and cancellation outcome; persisted
+retry/limit/budget semantics. ETS remains explicitly ephemeral.
+
+**Dashboard:** explain suspended runs and recovery evidence; show authorized
+reconciliation choices, then retry/replay scope, cost implications and provenance.
+
+**Done when:** crash injection, duplicate/lost completion and racing decisions have
+one truthful outcome. Unknown effects never trigger blind replay. UI actions cannot
+bypass reconciliation. No claim of exactly-once external effects without a matching
+host effect boundary.
+
+### D4 — Fleet and historical observability
+
+**Dashboard:** workers/executors, capacity, queued/running work, wait reasons,
+throughput, failure rate and latency over an explicit time range; instance/product
+navigation scoped to host authority; useful filters and stable time-based ordering.
+
+**Core/SDK:** authorized aggregate queries, telemetry and bounded retention/indexes;
+executor health and capacity/reservation projections; no dashboard scans of private
+store tables. OpenTelemetry/Prometheus adapters where useful.
+
+**Done when:** aggregates cover the selected authorized scope and time range across
+pagination; display missing/stale data honestly; measure query/render latency and
+storage/memory growth at a documented workload.
+
+### D5 — Bulk operations and scheduling
+
+Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
+Queue admission controls and runtime capacity changes require explicit engine
+commands. Add schedules, trigger history and manual triggering only with durable
+schedule ownership, misfire/timezone policy and idempotent occurrence IDs.
+
+**Done when:** retries of a bulk command do not multiply effects; scoped filters
+cannot change the confirmed target set; scheduler restart cannot lose or duplicate
+an occurrence beyond documented delivery guarantees.
+
+### D6 — Agent operations and product extensions
+
+Agent/model/tool activity, token/usage/cost accounting, budget reservations,
+artifact/evaluation views and human decision history. Unknown provider usage stays
+unknown. Aggregate repairs/retries and failed/uncertain calls rather than showing
+only successful-call costs. Mount product-owned artifact renderers with scoped
+access; Loom Code adds diffs, checks and candidate/branch evidence.
+
+**Done when:** a coding workflow and a non-coding product workflow use the same
+contracts and dashboard; neither adds product fields or policies to the engine.
+
+## Continuous comparison and release discipline
+
+For each milestone, and before release qualification:
+
+1. Revisit the official Oban Pro/Web and Hatchet docs and changelogs. Record the
+   review date, links, edition constraints and material changes here or in a dated
+   follow-up. This is an engineering review cadence, not a background monitoring job.
+2. Choose a concrete operator scenario and reproduce it in our fixtures. Compare
+   steps needed, failure explanation, recovery safety and measured responsiveness.
+   Mark untested competitor behavior unknown; do not infer absence from silence.
+3. Add the required generic contracts/core tests before exposing dependent controls.
+4. Validate commands/auth/revocation, keyboard/mobile behavior, reconnect, assets and
+   isolated SDK/dashboard consumers. Use paid-agent fixtures only when authorized.
+5. Record measured evidence and remaining limitations in `docs/internal/validation.md`.
+   Mark a milestone complete only when its acceptance checks pass.
+
+No deadlines or parity percentages are promised without measurement. The first
+priority is useful operator control, followed by execution evidence and recovery.

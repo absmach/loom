@@ -1,7 +1,7 @@
 defmodule Loom.Dashboard.Live do
   use Phoenix.LiveView, layout: false
   import Loom.Dashboard.Components
-  alias Loom.Dashboard.{Access, Graph}
+  alias Loom.Dashboard.{Access, Actions, Graph}
 
   @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)
 
@@ -14,6 +14,9 @@ defmodule Loom.Dashboard.Live do
        page_title: "Loom · Runs",
        access: nil,
        error: nil,
+       actions: [],
+       pending_action: nil,
+       action_notice: nil,
        runs: [],
        run: nil,
        events: [],
@@ -41,7 +44,11 @@ defmodule Loom.Dashboard.Live do
       "id" => params["id"]
     }
 
-    {:noreply, socket |> assign(params: params) |> refresh() |> subscribe()}
+    {:noreply,
+     socket
+     |> assign(params: params, pending_action: nil, action_notice: nil)
+     |> refresh()
+     |> subscribe()}
   end
 
   @impl true
@@ -50,7 +57,105 @@ defmodule Loom.Dashboard.Live do
     {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
   end
 
+  def handle_event(
+        "begin_action",
+        %{"action" => name, "revision" => revision, "step" => step},
+        socket
+      ) do
+    action = Enum.find([:approve, :reject, :cancel], &(to_string(&1) == name))
+    run = socket.assigns.run
+    selected = socket.assigns.selected
+
+    with true <- not is_nil(run) and not is_nil(selected),
+         :ok <-
+           check(revision == to_string(run.revision) and step == selected.id, :stale_revision),
+         {:ok, access} <- Access.resolve(socket),
+         true <- Actions.identity(access) == Actions.identity(socket.assigns.access),
+         true <- action in Actions.available(socket.assigns.resolver, access, run, selected),
+         {:ok, pending} <- Actions.begin(action, run, selected, access) do
+      {:noreply, assign(socket, pending_action: pending, action_notice: nil)}
+    else
+      {:error, error} ->
+        {:noreply, action_error(socket, error)}
+
+      _ ->
+        {:noreply,
+         socket
+         |> assign(pending_action: nil, action_notice: Actions.error(:forbidden))
+         |> refresh()}
+    end
+  end
+
+  def handle_event("dismiss_action", _, socket),
+    do: {:noreply, assign(socket, pending_action: nil, action_notice: nil)}
+
+  def handle_event("confirm_action", params, %{assigns: %{pending_action: pending}} = socket)
+      when not is_nil(pending) do
+    with {:ok, access} <- Access.resolve(socket),
+         :ok <- check(Actions.identity(access) == pending.binding, :forbidden),
+         {:ok, run} <- Loom.get(access.instance, access.context, pending.command.workflow_id),
+         :ok <-
+           check(
+             not is_nil(pending.prepared) or run.revision == pending.command.expected_revision,
+             :stale_revision
+           ),
+         selected <- Enum.find(run.steps, &(&1.id == pending.step_id)),
+         allowed <-
+           if(pending.prepared,
+             do: Actions.permissions(socket.assigns.resolver, access, run),
+             else: Actions.available(socket.assigns.resolver, access, run, selected)
+           ),
+         :ok <- check(pending.action in allowed, :forbidden),
+         {:ok, command} <-
+           Actions.prepare(
+             socket.assigns.resolver,
+             access,
+             pending,
+             case params do
+               %{"action" => %{"reason" => reason}} -> reason
+               _ -> nil
+             end
+           ) do
+      pending = %{pending | prepared: command}
+      socket = assign(socket, pending_action: pending)
+
+      case Actions.dispatch(access, pending.action, command) do
+        {:ok, _} ->
+          notice =
+            case pending.action do
+              :approve ->
+                "Approval accepted."
+
+              :reject ->
+                "Rejection accepted."
+
+              :cancel ->
+                "Cancellation requested. Active effects may still require reconciliation."
+            end
+
+          {:noreply, socket |> assign(pending_action: nil, action_notice: notice) |> refresh()}
+
+        {:error, error} ->
+          {:noreply, action_error(socket, error)}
+      end
+    else
+      {:error, error} -> {:noreply, action_error(socket, error)}
+    end
+  end
+
   def handle_event(_, _, socket), do: {:noreply, socket}
+
+  defp check(true, _), do: :ok
+  defp check(_, code), do: {:error, %{code: code}}
+
+  defp action_error(socket, error) do
+    code = if is_map(error), do: Map.get(error, :code), else: :forbidden
+
+    pending =
+      if code in [:unavailable, :invalid_reason], do: socket.assigns.pending_action, else: nil
+
+    socket |> assign(pending_action: pending, action_notice: Actions.error(code)) |> refresh()
+  end
 
   @impl true
   def handle_info(:refresh, socket) do
@@ -74,6 +179,12 @@ defmodule Loom.Dashboard.Live do
 
   defp refresh(socket) do
     with {:ok, access} <- Access.resolve(socket) do
+      socket =
+        if socket.assigns.access &&
+             Actions.identity(socket.assigns.access) != Actions.identity(access),
+           do: assign(socket, pending_action: nil, action_notice: nil),
+           else: socket
+
       socket = assign(socket, access: access)
 
       case socket.assigns.live_action do
@@ -125,6 +236,7 @@ defmodule Loom.Dashboard.Live do
       assign(socket,
         error: nil,
         run: run,
+        actions: Actions.available(socket.assigns.resolver, access, run, step),
         selected: step,
         graph: Graph.layout(run.steps),
         events: page.events,
@@ -168,6 +280,9 @@ defmodule Loom.Dashboard.Live do
     |> stop_subscription()
     |> assign(
       error: Map.get(error, :code, :unavailable),
+      actions: [],
+      pending_action: nil,
+      action_notice: nil,
       run: nil,
       runs: [],
       selected: nil,
@@ -234,7 +349,7 @@ defmodule Loom.Dashboard.Live do
         </nav>
         <div class="loom-sidebar-bottom">
           <span class="loom-live-dot"></span>
-          Embedded in your product<p>Read-only workflow explorer</p>
+          Embedded in your product<p>Workflow operations</p>
         </div>
       </aside>
       <main class="loom-main">
@@ -258,6 +373,21 @@ defmodule Loom.Dashboard.Live do
             base={@base_path}
             next_cursor={@next_cursor}
             has_more={@has_more}
+          />
+          <p
+            :if={@action_notice && !@error}
+            id="action-notice"
+            role="status"
+            class="loom-action-notice"
+          >
+            {@action_notice}
+          </p>
+          <.operator_actions
+            :if={is_nil(@error) && @run}
+            run={@run}
+            selected={@selected}
+            actions={@actions}
+            pending={@pending_action}
           />
           <.detail
             :if={is_nil(@error) && @run}

@@ -314,9 +314,11 @@ defmodule Loom.Dashboard.Components do
         </div><ol class="loom-timeline" tabindex="0" aria-label="Workflow events">
           <li :for={event <- @events} id={"event-#{event.sequence}"}>
             <span class="loom-timeline-dot"></span><div>
-              <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p><time datetime={
-                iso(event.at_unix_ms)
-              }>{timestamp(event.at_unix_ms)} <span>· #{event.sequence}</span></time>
+              <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p>
+              <details :if={event.data["command_id"]} class="loom-audit-details">
+                <summary>Decision record</summary><pre>{json(event.data)}</pre>
+              </details><time datetime={iso(event.at_unix_ms)}>{timestamp(event.at_unix_ms)}
+              <span>· #{event.sequence}</span></time>
             </div>
           </li>
         </ol><div class="loom-pagination">
@@ -348,6 +350,106 @@ defmodule Loom.Dashboard.Components do
     </details>
     """
   end
+
+  attr(:run, :map, required: true)
+  attr(:selected, :map, required: true)
+  attr(:actions, :list, required: true)
+  attr(:pending, :any, default: nil)
+
+  def operator_actions(assigns) do
+    ~H"""
+    <section :if={@actions != [] || @pending} class="loom-operator-actions" aria-label="Run actions">
+      <div :if={is_nil(@pending)} class="loom-action-buttons">
+        <button
+          :for={action <- @actions}
+          type="button"
+          id={"action-#{action}"}
+          class={"loom-button loom-action-#{action}"}
+          phx-click="begin_action"
+          phx-value-action={action}
+          phx-value-revision={@run.revision}
+          phx-value-step={@selected.id}
+        >
+          {action_label(action)}
+        </button>
+      </div>
+      <div :if={@pending} class="loom-panel loom-confirmation" id="action-confirmation">
+        <h2
+          id="action-confirmation-title"
+          tabindex="-1"
+          phx-mounted={Phoenix.LiveView.JS.focus(to: "#action-confirmation-title")}
+        >
+          {action_label(@pending.action)} — confirm
+        </h2>
+        <p>
+          {if @pending.action == :cancel,
+            do:
+              "Stop admitting new work for this run. An active external effect may remain uncertain.",
+            else: "This decision applies only to the candidate and evidence you reviewed."}
+        </p>
+        <dl>
+          <dt>Run</dt><dd>{@pending.run_name}</dd>
+          <dt :if={@pending.action != :cancel}>Step</dt><dd :if={@pending.action != :cancel}>
+            {@pending.step_id}
+          </dd>
+          <dt>Reviewed revision</dt><dd>{@pending.command.expected_revision}</dd>
+          <dt :if={@pending.action != :cancel}>Candidate digest</dt>
+          <dd :if={@pending.action != :cancel} class="loom-digest">
+            {@pending.command.candidate_digest}
+          </dd>
+          <dt :if={@pending.action != :cancel}>Evidence digest</dt>
+          <dd :if={@pending.action != :cancel} class="loom-digest">
+            {@pending.command.evidence_digest}
+          </dd>
+        </dl>
+        <p
+          :if={@run.revision != @pending.command.expected_revision && is_nil(@pending.prepared)}
+          class="loom-action-notice"
+        >
+          This run changed since you selected the action. Go back and review its current state.
+        </p>
+        <form
+          id="confirm-action"
+          phx-submit="confirm_action"
+          aria-labelledby="action-confirmation-title"
+        >
+          <label :if={@pending.action == :cancel} for="cancellation-reason">Cancellation reason</label>
+          <textarea
+            :if={@pending.action == :cancel}
+            id="cancellation-reason"
+            name="action[reason]"
+            required
+            maxlength="4096"
+            rows="2"
+            readonly={not is_nil(@pending.prepared)}
+          >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
+          <div class="loom-action-buttons">
+            <button type="button" class="loom-button" phx-click="dismiss_action">Go back</button>
+            <button
+              type="submit"
+              class={"loom-button loom-action-#{@pending.action}"}
+              phx-disable-with="Submitting…"
+              disabled={
+                @run.revision != @pending.command.expected_revision && is_nil(@pending.prepared)
+              }
+            >
+              {if @pending.prepared,
+                do: "Retry confirmation",
+                else: "Confirm " <> action_word(@pending.action)}
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+    """
+  end
+
+  defp action_label(:approve), do: "Approve step"
+  defp action_label(:reject), do: "Reject step"
+  defp action_label(:cancel), do: "Cancel run"
+  defp action_word(:approve), do: "approval"
+  defp action_word(:reject), do: "rejection"
+  defp action_word(:cancel), do: "cancellation"
 
   def statuses,
     do: [
@@ -396,6 +498,12 @@ defmodule Loom.Dashboard.Components do
 
   def event_name(name),
     do: name |> String.replace("workflow_", "") |> String.replace("_", " ") |> String.capitalize()
+
+  def event_description(%{data: %{"actor_id" => actor, "decision" => decision}}),
+    do: "#{actor}: #{decision}"
+
+  def event_description(%{data: %{"actor_id" => actor, "reason" => reason}}),
+    do: "#{actor}: #{reason}"
 
   def event_description(%{data: %{"status" => status}}), do: label(status)
   def event_description(%{data: %{"decision" => decision}}), do: "Host decision: #{decision}"

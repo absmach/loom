@@ -2,6 +2,8 @@ defmodule DashboardHost.Application do
   use Application
   @impl true
   def start(_, _) do
+    # Fixture-only receipt authority. Real hosts persist their decision receipts.
+    Application.put_env(:dashboard_host, :receipt_key, :crypto.strong_rand_bytes(32))
     entry = %{module: DashboardHost.Operation, options: %{}, effect: :read_only}
 
     children = [

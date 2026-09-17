@@ -53,6 +53,11 @@ defmodule DashboardHostTest do
     {:ok, decision} =
       Loom.Workflow.decision(snapshot, "accept", "approve", :approve, "fixture-receipt")
 
+    decision = %{
+      decision
+      | receipt_ref: DashboardHost.Policy.receipt(DashboardHost.Demo.context(), decision)
+    }
+
     {:ok, _} = Loom.decide_gate(DashboardHost.Loom, DashboardHost.Demo.context(), decision)
 
     {:ok, _} =
@@ -119,5 +124,135 @@ defmodule DashboardHostTest do
     {:ok, view, html} = live(build_conn(), path(id) <> "?step=draft")
     refute html =~ "<script>alert"
     assert has_element?(view, "#step-inspector", "missing a required section")
+  end
+
+  test "approve and reject use bound host receipts and record one native decision" do
+    for {action, status} <- [{:approve, :completed}, {:reject, :rejected}] do
+      id = submit("Decision #{action}")
+      {:ok, before} = ready(id)
+      {:ok, view, _} = live(build_conn(), path(id))
+      view |> element("#action-#{action}") |> render_click()
+      assert has_element?(view, "#action-confirmation", "Reviewed revision")
+      # Browser values cannot replace the server's command, actor or decision.
+      render_submit(view, "confirm_action", %{
+        "workflow_id" => "other",
+        "actor" => "admin",
+        "decision" => "invented",
+        "receipt_ref" => "forged"
+      })
+
+      assert has_element?(view, "#action-notice", "accepted")
+
+      {:ok, _} =
+        Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, status)
+
+      render_submit(view, "confirm_action", %{})
+      [event] = action_events(id, "workflow_gate_decided")
+      assert event.data["actor_id"] == "demo-operator"
+      assert event.data["decision"] == to_string(action)
+      assert event.data["expected_revision"] == before.revision
+      assert event.data["candidate_digest"] == List.last(before.steps).gate.candidate_digest
+      assert byte_size(event.data["receipt_ref"]) == 64
+      refute Map.has_key?(event.data, "authority_ref")
+      render_patch(view, path(id) <> "?event_after=10")
+      assert has_element?(view, ".loom-audit-details", "Decision record")
+    end
+  end
+
+  test "cancellation requires a reason, ignores malformed form data and audits the reason" do
+    id = submit("Cancel this run")
+    {:ok, _} = ready(id)
+    {:ok, view, _} = live(build_conn(), path(id))
+    view |> element("#action-cancel") |> render_click()
+    render_submit(view, "confirm_action", %{"action" => "malformed"})
+    assert has_element?(view, "#action-notice", "cancellation reason")
+    assert has_element?(view, "#action-confirmation")
+
+    view
+    |> form("#confirm-action", action: %{reason: "Superseded by the new request"})
+    |> render_submit()
+
+    assert has_element?(view, "#action-notice", "Cancellation requested")
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :cancelled)
+
+    [event] = action_events(id, "workflow_stopping")
+    assert event.data["reason"] == "Superseded by the new request"
+    assert event.data["actor_id"] == "demo-operator"
+  end
+
+  test "read access does not confer operator permissions and permission revocation is immediate" do
+    id = submit("Read only")
+    {:ok, snapshot} = ready(id)
+    Application.put_env(:dashboard_host, :allow_actions, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_actions) end)
+    {:ok, view, _} = live(build_conn(), path(id))
+    refute has_element?(view, "#action-approve")
+
+    render_click(view, "begin_action", %{
+      "action" => "approve",
+      "revision" => to_string(snapshot.revision),
+      "step" => "accept"
+    })
+
+    refute has_element?(view, "#action-confirmation")
+    assert has_element?(view, "#action-notice", "not authorized")
+    Application.put_env(:dashboard_host, :allow_actions, true)
+    send(view.pid, :refresh)
+    render(view)
+    view |> element("#action-approve") |> render_click()
+    Application.put_env(:dashboard_host, :allow_actions, false)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "workflow_gate_decided") == []
+  end
+
+  test "native policy remains authoritative even when the UI offers actions" do
+    id = submit("Native authority")
+    {:ok, _} = ready(id)
+    {:ok, view, _} = live(build_conn(), path(id))
+    view |> element("#action-approve") |> render_click()
+    Application.put_env(:dashboard_host, :allow_native_actions, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_native_actions) end)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "workflow_gate_decided") == []
+  end
+
+  test "receipt service failure cannot become approval" do
+    id = submit("Receipt authority")
+    {:ok, _} = ready(id)
+    {:ok, view, _} = live(build_conn(), path(id))
+    view |> element("#action-approve") |> render_click()
+    Application.put_env(:dashboard_host, :receipt_failure, true)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :receipt_failure) end)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "workflow_gate_decided") == []
+  end
+
+  test "a confirmation cannot approve a run changed by another operator" do
+    id = submit("Stale confirmation")
+    {:ok, snapshot} = ready(id)
+    {:ok, view, _} = live(build_conn(), path(id))
+    view |> element("#action-approve") |> render_click()
+    command = Loom.Workflow.cancellation(snapshot, "other-operator", "Already stopped")
+    {:ok, _} = Loom.cancel(DashboardHost.Loom, DashboardHost.Demo.context(), command)
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :cancelled)
+
+    render_submit(view, "confirm_action", %{})
+    assert has_element?(view, "#action-notice", "run changed")
+    refute has_element?(view, "#action-confirmation")
+    assert action_events(id, "workflow_gate_decided") == []
+  end
+
+  defp action_events(id, type) do
+    {:ok, %{events: events}} =
+      Loom.events(DashboardHost.Loom, DashboardHost.Demo.context(), id, limit: 500)
+
+    Enum.filter(events, &(&1.type == type))
   end
 end

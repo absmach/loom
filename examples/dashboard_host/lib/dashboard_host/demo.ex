@@ -47,6 +47,7 @@ defmodule DashboardHost.Demo do
             "fixture-receipt"
           )
 
+        command = %{command | receipt_ref: DashboardHost.Policy.receipt(context(), command)}
         {:ok, _} = Loom.decide_gate(DashboardHost.Loom, context(), command)
       end
     end)
