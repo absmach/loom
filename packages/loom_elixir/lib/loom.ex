@@ -27,6 +27,11 @@ defmodule Loom do
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)
 
+  @doc "Retry one exact attempt only after verified retry-safe evidence and fresh host authorization."
+  @spec retry(instance(), context(), map()) :: result()
+  def retry(instance, context, command),
+    do: call(fn -> :loom_control.retry(instance, context, command) end)
+
   @doc "Explicitly continue never-dispatched work after verified completion."
   @spec resume(instance(), context(), map()) :: result()
   def resume(instance, context, command),

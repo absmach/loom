@@ -248,6 +248,34 @@ const fs = require("node:fs");
     assert.equal(await page.locator(".loom-attempt-list li").count(), 1);
     await page.screenshot({path: output + "-resumed-mobile.png", fullPage: true});
     await page.setViewportSize({width: 1440, height: 1080});
+    await page.goto(base + "/loom?q=Retryable+draft");
+    await page.getByRole("link", {name: /^Retryable draft/}).click();
+    await page.waitForSelector("#action-reconcile");
+    assert.equal(await page.locator("#action-retry").count(), 0);
+    await page.locator("#action-reconcile").click();
+    await page.getByRole("button", {name: "Confirm outcome check", exact: true}).click();
+    await page.waitForSelector("#action-retry");
+    await page.locator("#action-retry").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
+    assert((await page.locator("#action-confirmation").innerText()).includes("own budget reservation"));
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "retry confirmation overflows mobile");
+    await page.screenshot({path: output + "-retry-confirmation-mobile.png", fullPage: true});
+    await page.getByRole("button", {name: "Confirm retry", exact: true}).click();
+    await page.waitForSelector(".loom-heading .status-waiting_for_approval");
+    const retriedURL = new URL(page.url()); retriedURL.searchParams.set("step", "draft");
+    await page.goto(retriedURL.toString());
+    await page.waitForSelector("#attempt-retry");
+    assert.equal(await page.locator(".loom-attempt-list li").count(), 2);
+    assert((await page.locator("#attempt-evidence").innerText()).includes("Retried draft"));
+    await page.reload();
+    await page.waitForSelector("#attempt-retry");
+    await page.screenshot({path: output + "-retried-mobile.png", fullPage: true});
+    await page.locator(".loom-attempt-list li").first().getByRole("link").click();
+    await page.waitForFunction(() => document.querySelector("#attempt-retry")?.textContent.includes("superseded"));
+    assert.equal(await page.locator("#action-retry").count(), 0);
+    await page.setViewportSize({width: 1440, height: 1080});
     await page.goto(base + "/loom?q=External+draft");
     await page.getByRole("link", {name: /^External draft/}).click();
     await page.waitForSelector("#action-cancel_effect");
@@ -342,6 +370,7 @@ const fs = require("node:fs");
         "external cancellation with keyboard confirmation, mobile and reload evidence; run remains suspended",
         "authorized outcome check, durable evidence on reconnect, no automatic resume",
         "explicit continuation with keyboard/mobile confirmation, next approval and preserved draft on reload",
+        "verified retry with exact confirmation, two retained attempts, keyboard/mobile and reload",
       ],
       screenshots: output,
     };

@@ -19,6 +19,28 @@ defmodule Loom.Dashboard.ActionsTest do
     def authorize_action(_, _, _), do: :ok
   end
 
+  defmodule RetryHost do
+    def actions(_, _), do: [:retry]
+    def authorize_action(_, _, _), do: :ok
+  end
+
+  test "retry requires the exact eligible attempt and tolerates evidence loading" do
+    Code.ensure_loaded!(RetryHost)
+
+    run = %{
+      status: :suspended,
+      continuation: %{retry: %{eligible: true, step_id: "draft", attempt_id: "one"}}
+    }
+
+    step = %{id: "draft", status: :uncertain}
+    assert Actions.available(RetryHost, %{}, run, step, nil) == []
+    assert Actions.available(RetryHost, %{}, run, nil, %{attempt_id: "one"}) == []
+    assert Actions.available(RetryHost, %{}, run, step, %{attempt_id: "old"}) == []
+    assert Actions.available(RetryHost, %{}, run, step, %{attempt_id: "one"}) == [:retry]
+    blocked = put_in(run, [:continuation, :retry, :eligible], false)
+    assert Actions.available(RetryHost, %{}, blocked, step, %{attempt_id: "one"}) == []
+  end
+
   test "terminal usage recovery requires a host action and remains bounded" do
     Code.ensure_loaded!(UsageHost)
     Code.ensure_loaded!(ReadOnlyHost)

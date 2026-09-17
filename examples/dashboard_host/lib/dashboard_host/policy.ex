@@ -19,6 +19,7 @@ defmodule DashboardHost.Policy do
         :reconcile,
         :reconcile_complete,
         :resume,
+        :retry,
         :cancel_effect,
         :cancel_effect_complete,
         :submit_operation,
@@ -28,6 +29,14 @@ defmodule DashboardHost.Policy do
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
         :deny
 
+      action == :retry ->
+        original = Map.drop(resource, [:result, :command, :definition])
+        expected = DashboardHost.Operation.recovery_evidence(original)
+
+        if match?(%{outcome: :safely_retryable}, expected) and expected == resource.result,
+          do: :allow,
+          else: :deny
+
       action == :settle_usage ->
         expected =
           case resource.operation do
@@ -35,10 +44,13 @@ defmodule DashboardHost.Policy do
               DashboardHost.RemoteOperation.evidence(resource)
 
             "fixture.effect" ->
-              DashboardHost.Operation.with_usage(
-                resource,
-                DashboardHost.EffectReceipts.lookup(resource)
-              )
+              if resource.result.outcome == :safely_retryable,
+                do: DashboardHost.Operation.recovery_evidence(resource),
+                else:
+                  DashboardHost.Operation.with_usage(
+                    resource,
+                    DashboardHost.EffectReceipts.lookup(resource)
+                  )
 
             _ ->
               nil
@@ -73,6 +85,8 @@ defmodule DashboardHost.Policy do
       action in [:reconcile_complete, :cancel_effect_complete] or
           (action == :complete and resource[:operation] == "fixture.effect") ->
         if resource.result.outcome == :uncertain or
+             resource.result ==
+               DashboardHost.Operation.recovery_evidence(resource) or
              resource.result ==
                DashboardHost.Operation.with_usage(
                  resource,

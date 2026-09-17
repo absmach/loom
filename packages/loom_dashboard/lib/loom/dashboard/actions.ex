@@ -8,6 +8,13 @@ defmodule Loom.Dashboard.Actions do
         else: [:cancel]
 
     offered = permissions(resolver, access, run)
+    retry = get_in(run, [:continuation, :retry])
+
+    retry_actions =
+      if :retry in offered and is_map(retry) and retry.eligible and is_map(evidence) and
+           is_map(selected) and retry.attempt_id == evidence.attempt_id and
+           retry.step_id == selected.id, do: [:retry], else: []
+
     usage = if usage_pending?(evidence) and :reconcile in offered, do: [:reconcile], else: []
 
     cond do
@@ -16,6 +23,7 @@ defmodule Loom.Dashboard.Actions do
 
       run.status == :suspended ->
         Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1))) ++
+          retry_actions ++
           if(:resume in offered and get_in(run, [:continuation, :eligible]) == true,
             do: [:resume],
             else: []
@@ -34,7 +42,7 @@ defmodule Loom.Dashboard.Actions do
       if is_list(offered),
         do:
           Enum.filter(
-            [:approve, :reject, :cancel, :reconcile, :cancel_effect, :resume],
+            [:approve, :reject, :cancel, :reconcile, :cancel_effect, :resume, :retry],
             &(&1 in offered)
           ),
         else: []
@@ -54,6 +62,9 @@ defmodule Loom.Dashboard.Actions do
 
     command =
       case action do
+        :retry ->
+          {:ok, Loom.Workflow.retry(run, selected.id, evidence.attempt_id, id)}
+
         :resume ->
           {:ok, Loom.Workflow.resumption(run, id)}
 
@@ -93,7 +104,7 @@ defmodule Loom.Dashboard.Actions do
   def prepare(resolver, access, %{prepared: nil} = pending, reason) do
     with {:ok, command} <- reason(pending, reason) do
       case {pending.action, resolver.authorize_action(pending.action, access, command)} do
-        {action, :ok} when action in [:cancel, :reconcile, :cancel_effect, :resume] ->
+        {action, :ok} when action in [:cancel, :reconcile, :cancel_effect, :resume, :retry] ->
           {:ok, command}
 
         {decision, {:ok, receipt}}
@@ -146,6 +157,9 @@ defmodule Loom.Dashboard.Actions do
 
   defp usage_pending?(_), do: false
 
+  def dispatch(access, :retry, command),
+    do: Loom.retry(access.instance, access.context, command)
+
   def dispatch(access, :resume, command),
     do: Loom.resume(access.instance, access.context, command)
 
@@ -159,6 +173,9 @@ defmodule Loom.Dashboard.Actions do
     do: Loom.cancel(access.instance, access.context, command)
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
+
+  def error(:attempt_not_retryable),
+    do: "Retry requires a verified retry-safe observation for the latest dispatched attempt."
 
   def error(:incomplete_operation),
     do: "Previously dispatched work must have verified successful completion."

@@ -649,6 +649,164 @@ inspection_capacity_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
     lists:foreach(fun({_, _, Pid}) -> Pid ! finish end, Rest)
 end) end}.
 
+explicit_retry_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, Policy) ->
+        {Id, C} = suspended_attempt(I, <<"retry-safe">>, #{<<"inspect_outcome">> => <<"safely_retryable">>,
+            <<"retry_success">> => true, <<"resume_review">> => true}),
+        ?assertMatch({error, #{code := attempt_not_retryable}}, loom_control:retry(I, context(), C)),
+        {ok, _} = loom_control:reconcile(I, context(), C),
+        BeforeEvidence = await_inspection(I, Id, C, checked), Before = snapshot(I, Id), RC = retry_command(Before),
+        ?assertMatch(#{retry := #{eligible := true, next_attempt := 2}, eligible := false}, maps:get(continuation, Before)),
+        ets:insert(Policy, {retry, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_control:retry(I, context(), RC)),
+        ets:delete(Policy, retry),
+        ?assertMatch({error, #{code := stale_revision}}, loom_control:retry(I, context(), RC#{expected_revision => 0})),
+        ?assertMatch({error, #{code := attempt_not_retryable}}, loom_control:retry(I, context(), RC#{step_id => <<"review">>})),
+        ?assertMatch({error, #{code := invalid_input}}, loom_control:retry(I, context(), RC#{input => #{}})),
+        ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:retry(I, context(), RC#{command_id => maps:get(command_id, C)})),
+        Parent = self(), [spawn(fun() -> Parent ! {retry_reply, loom_control:retry(I, context(), RC)} end) || _ <- lists:seq(1, 3)],
+        Replies = [receive {retry_reply, R} -> R after 5000 -> error(retry_timeout) end || _ <- lists:seq(1, 3)],
+        ?assertMatch([{ok, _}], lists:usort(Replies)),
+        After = await_status(I, Id, waiting_for_approval),
+        [Old, New] = maps:get(attempts, hd(maps:get(steps, After))),
+        ?assertEqual(superseded, maps:get(status, Old)), ?assertEqual(2, maps:get(number, New)),
+        ?assertMatch(#{status := released}, maps:get(capacity, Old)),
+        ?assertEqual(maps:get(output, BeforeEvidence), maps:get(output, evidence(I, Id, C))),
+        ?assertMatch(#{status := retry}, maps:get(retry, New)),
+        ?assertEqual(maps:get(deadline_unix_ms, maps:get(continuation, Before)), maps:get(deadline_unix_ms, maps:get(continuation, After))),
+        Envelope = receive {retry_started, Id, E} -> E after 5000 -> error(no_retry_dispatch) end,
+        ?assertMatch(#{generation := 2, retry_of := #{generation := 1, receipt_ref := <<"verified-inspection">>}}, Envelope),
+        ?assertEqual(maps:get(attempt_id, C), maps:get(attempt_id, maps:get(retry_of, Envelope))),
+        ?assertNotEqual(maps:get(attempt_id, C), maps:get(operation_id, Envelope)),
+        ?assertEqual(hd(Replies), loom_control:retry(I, context(), RC)),
+        ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:retry(I, context(), RC#{expected_revision => 0})),
+        ets:insert(Policy, {retry, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_control:retry(I, context(), RC)),
+        Events = all_events(I, Id, 0, []),
+        ?assertEqual(1, length([E || E <- Events, maps:get(type, E) =:= <<"workflow_retry_requested">>]))
+    end,
+    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+end}.
+
+retry_rejects_unverified_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
+    lists:foreach(fun(Outcome) ->
+        {Id, C} = suspended_attempt(I, Outcome, #{<<"inspect_outcome">> => Outcome}),
+        {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+        ?assertMatch({error, #{code := attempt_not_retryable}}, loom_control:retry(I, context(),
+            C#{command_id => <<"retry">>, expected_revision => maps:get(revision, snapshot(I, Id))}))
+    end, [<<"running">>, <<"uncertain">>, <<"failed">>, <<"cancelled">>, <<"completed">>])
+end) end}.
+
+retry_budget_test_() -> {timeout, 30, fun() ->
+    lists:foreach(fun(Usage) -> with_budget(#{capacity => #{max_outstanding => 1}}, fun(I, Policy) ->
+        Input = #{<<"inspect_usage">> => 25},
+        case Usage of unknown -> ets:insert(Policy, {settle_usage, deny}); _ -> ok end,
+        {Id, C} = budget_attempt(I, <<"retry-budget">>, Input#{<<"inspect_outcome">> => <<"safely_retryable">>}),
+        {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+        {ok, _} = loom_control:retry(I, context(), retry_command(snapshot(I, Id))),
+        Expected = case Usage of unknown -> failed; _ -> suspended end,
+        S = await_status(I, Id, Expected), [Old, New] = maps:get(attempts, hd(maps:get(steps, S))),
+        ?assertEqual(superseded, maps:get(status, Old)),
+        ?assertMatch(#{status := released}, maps:get(capacity, Old)),
+        case Usage of
+            unknown ->
+                ?assertMatch(#{status := reserved, usage_microunits := null}, maps:get(budget, Old)),
+                ?assertMatch(#{status := denied, reason := instance_budget_exhausted}, maps:get(budget, New)),
+                ets:delete(Policy, settle_usage),
+                Late = C#{command_id => <<"late-retry-usage">>, expected_revision => maps:get(revision, S)},
+                {ok, _} = loom_control:reconcile(I, context(), Late),
+                Settled = await_inspection(I, Id, Late, checked),
+                ?assertEqual(superseded, maps:get(status, Settled)),
+                ?assertMatch(#{status := settled, usage_microunits := 25}, maps:get(budget, Settled));
+            _ ->
+                ?assertMatch(#{status := settled, usage_microunits := 25}, maps:get(budget, Old)),
+                ?assertMatch(#{status := reserved, reserved_microunits := 60}, maps:get(budget, New)),
+                _ = submitted_worker(Id)
+        end
+    end) end, [unknown, 25])
+end}.
+
+retry_activation_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+        {Id, C} = suspended_attempt(I, <<"retry-activation-crash">>, #{<<"inspect_outcome">> => <<"safely_retryable">>,
+            <<"retry_success">> => true, <<"resume_review">> => true}),
+        {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+        RC = retry_command(snapshot(I, Id)), Parent = self(), O = loom_instance:options(I),
+        ets:insert(Policy, {retry, {pause, Parent}}),
+        spawn(fun() -> Parent ! {retry_interrupted, loom_control:retry(I, context(), RC)} end),
+        lists:foreach(fun(_) -> receive {authorization_waiting, Pid} -> Pid ! continue_authorization
+            after 5000 -> error(retry_authorization_timeout) end end, [1, 2]),
+        receive {authorization_waiting, Coordinator} -> exit(Coordinator, kill)
+            after 5000 -> error(activation_timeout) end,
+        Reply = receive {retry_interrupted, R} -> R after 5000 -> error(retry_timeout) end,
+        ?assertMatch({ok, _}, Reply), ets:delete(Policy, retry),
+        _ = await_status(I, Id, suspended), stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            S = await_status(I2, Id, suspended),
+            ?assertMatch(#{eligible := false, count := 1, retry := #{eligible := true}}, maps:get(continuation, S)),
+            ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, S)))),
+            ?assertEqual(Reply, loom_control:retry(I2, context(), RC)),
+            ?assertMatch({error, #{code := incomplete_operation}}, loom_control:resume(I2, context(), resume_command(S))),
+            {ok, _} = loom_control:retry(I2, context(), (retry_command(S))#{command_id => <<"fresh-retry">>}),
+            After = await_status(I2, Id, waiting_for_approval),
+            ?assertEqual(2, maps:get(attempt_count, hd(maps:get(steps, After)))),
+            receive {retry_started, Id, _} -> ok after 5000 -> error(no_retry) end,
+            receive {retry_started, Id, _} -> error(duplicate_retry) after 30 -> ok end
+        after stop(I2) end
+    end)
+end) end}.
+
+retry_dispatch_revocation_test_() -> {timeout, 30, fun() -> with_instance(fun(I, Policy) ->
+    {Id, C} = suspended_attempt(I, <<"retry-revoked">>, #{<<"inspect_outcome">> => <<"safely_retryable">>, <<"retry_success">> => true}),
+    {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+    RC = retry_command(snapshot(I, Id)), Parent = self(),
+    ets:insert(Policy, {retry, {pause, Parent}}),
+    spawn(fun() -> Parent ! {retry_accepted, loom_control:retry(I, context(), RC)} end),
+    lists:foreach(fun(_) -> receive {authorization_waiting, Pid} -> Pid ! continue_authorization
+        after 5000 -> error(retry_authorization_timeout) end end, [1, 2, 3]),
+    %% Revoke after the scheduler's pre-intent check. The worker must independently
+    %% recheck retry authority before invoking the registered operation.
+    receive {authorization_waiting, Scheduler} ->
+        ets:insert(Policy, {retry, deny}), Scheduler ! continue_authorization
+    after 5000 -> error(dispatch_authorization_timeout) end,
+    receive {retry_accepted, R} -> ?assertMatch({ok, _}, R) after 5000 -> error(retry_timeout) end,
+    _ = await_status(I, Id, failed),
+    receive {retry_started, Id, _} -> error(revoked_retry_dispatched) after 30 -> ok end
+end) end}.
+
+retry_attempt_limit_test_() -> {timeout, 20, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"retry-limits">>, #{<<"inspect_outcome">> => <<"safely_retryable">>}),
+    {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+    {ok, _} = loom_control:retry(I, context(), retry_command(snapshot(I, Id))),
+    _ = receive {retry_started, Id, E} -> E after 5000 -> error(retry_timeout) end,
+    S = await_status(I, Id, suspended), [_, New] = maps:get(attempts, hd(maps:get(steps, S))),
+    NextC = C#{command_id => <<"inspect-second">>, expected_revision => maps:get(revision, S), attempt_id => maps:get(attempt_id, New)},
+    {ok, _} = loom_control:reconcile(I, context(), NextC), _ = await_inspection(I, Id, NextC, checked),
+    After = snapshot(I, Id),
+    ?assertMatch(#{retry := #{eligible := false, reason := attempt_limit_reached}}, maps:get(continuation, After)),
+    ?assertMatch({error, #{code := attempt_limit_reached}}, loom_control:retry(I, context(), (retry_command(After))#{command_id => <<"third">>})),
+    ?assertMatch({error, #{code := attempt_not_retryable}}, loom_control:retry(I, context(),
+        C#{command_id => <<"old-attempt">>, expected_revision => maps:get(revision, After)}))
+end) end}.
+
+retry_step_limit_test_() -> {timeout, 20, fun() -> with_budget(#{}, fun(I, _) ->
+    Cmd = budget_submission(<<"one-step-limit">>, #{<<"inspect_outcome">> => <<"safely_retryable">>, <<"inspect_usage">> => 0}),
+    D = maps:get(definition, Cmd),
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Cmd#{definition => D#{limits => (maps:get(limits, D))#{max_steps => 1}}}),
+    S = await_status(I, Id, suspended), _ = submitted_worker(Id), [A] = maps:get(attempts, hd(maps:get(steps, S))),
+    C = #{schema_version => 1, command_id => <<"check">>, workflow_id => Id, expected_revision => maps:get(revision, S),
+        step_id => <<"draft">>, attempt_id => maps:get(attempt_id, A)},
+    {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+    ?assertMatch({error, #{code := step_limit_reached}}, loom_control:retry(I, context(), retry_command(snapshot(I, Id))))
+end) end}.
+
+retry_command(S) ->
+    #{step_id := Step, attempt_id := Attempt} = maps:get(retry, maps:get(continuation, S)),
+    #{schema_version => 1, command_id => <<"retry-command">>, workflow_id => maps:get(workflow_id, S),
+        expected_revision => maps:get(revision, S), step_id => Step, attempt_id => Attempt}.
+
 continuation_test_() -> {timeout, 30, fun() ->
     Check = fun(I, Policy) ->
         {Id, C} = suspended_attempt(I, <<"continue">>, #{<<"resume_review">> => true}),
@@ -1410,7 +1568,10 @@ redact(#{text := Text} = Record, _) -> {ok, Record#{text => binary:replace(Text,
 execute(Envelope, #{test_pid := TestPid} = OperationOptions) ->
     Input = maps:get(<<"workflow">>, maps:get(input, Envelope)),
     Op = maps:get(operation, Envelope),
-    Mode = case Op =:= <<"fixture.review">> andalso maps:get(<<"resume_review">>, Input, false) of
+    Retry = maps:is_key(retry_of, Envelope),
+    case Retry of true -> TestPid ! {retry_started, maps:get(workflow_id, Envelope), Envelope}; false -> ok end,
+    Mode = case (Retry andalso maps:get(<<"retry_success">>, Input, false)) orelse
+            (Op =:= <<"fixture.review">> andalso maps:get(<<"resume_review">>, Input, false)) of
         true -> <<"immediate">>; false -> maps:get(<<"mode">>, Input, <<"immediate">>) end,
     case {Op, Mode} of
         {<<"fixture.draft">>, <<"delayed">>} -> TestPid ! {operation_started, maps:get(workflow_id, Envelope), self(), Envelope}, receive finish -> ok end;

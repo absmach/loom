@@ -20,6 +20,29 @@ defmodule DashboardHost.Operation do
 
     result =
       case {envelope.operation, input["mode"]} do
+        {"fixture.effect", "retryable"} ->
+          if Map.has_key?(envelope, :retry_of) do
+            if valid_retry?(envelope) do
+              DashboardHost.EffectReceipts.start(envelope)
+
+              DashboardHost.EffectReceipts.commit(envelope, %{
+                "draft" => "Retried draft",
+                "version" => "retry-v2"
+              })
+            else
+              Loom.Operation.result(envelope, :uncertain, %{
+                "reason" => "Retry fence could not be verified."
+              })
+            end
+          else
+            DashboardHost.EffectReceipts.start(envelope)
+            DashboardHost.EffectReceipts.cancel(envelope)
+
+            Loom.Operation.result(envelope, :uncertain, %{
+              "reason" => "The original response was lost before a draft was committed."
+            })
+          end
+
         {"fixture.effect", "usage_late"} ->
           DashboardHost.EffectReceipts.start(envelope)
 
@@ -74,7 +97,7 @@ defmodule DashboardHost.Operation do
 
   @impl true
   def inspect(envelope, _) do
-    with_usage(envelope, DashboardHost.EffectReceipts.lookup(envelope)) ||
+    recovery_evidence(envelope) ||
       Loom.Operation.result(envelope, :uncertain, %{"reason" => "No host receipt is available."})
   end
 
@@ -85,7 +108,7 @@ defmodule DashboardHost.Operation do
   # Explicit fixture accounting: local read-only calls cost zero; host effect
   # acceptance costs seven test microunits. No provider or currency is involved.
   def with_usage(%{budget: _} = envelope, %{outcome: outcome} = result)
-      when outcome in [:completed, :failed, :cancelled] do
+      when outcome in [:completed, :failed, :cancelled, :safely_retryable] do
     if envelope.operation in ["fixture.draft", "fixture.review"] do
       Map.merge(result, %{usage_microunits: 0, receipt_ref: "fixture-free-usage"})
     else
@@ -94,6 +117,34 @@ defmodule DashboardHost.Operation do
   end
 
   def with_usage(_, result), do: result
+
+  # Only this deterministic fixture translates a durable cancellation fence into
+  # retry-safe evidence: the original mutation cannot commit after this receipt.
+  def recovery_evidence(envelope) do
+    result = DashboardHost.EffectReceipts.lookup(envelope)
+
+    result =
+      if envelope.input["workflow"]["mode"] == "retryable" and
+           envelope.generation == 1 and match?(%{outcome: :cancelled}, result),
+         do: %{result | outcome: :safely_retryable},
+         else: result
+
+    with_usage(envelope, result)
+  end
+
+  defp valid_retry?(envelope) do
+    proof = envelope.retry_of
+
+    original =
+      envelope
+      |> Map.delete(:retry_of)
+      |> Map.merge(Map.take(proof, [:attempt_id, :operation_id, :generation]))
+
+    case DashboardHost.EffectReceipts.lookup(original) do
+      %{outcome: :cancelled, receipt_ref: ref} -> ref == proof.receipt_ref
+      _ -> false
+    end
+  end
 
   defp stream(options) do
     # Fixed process fixture, independent of Loom Code and any paid provider.

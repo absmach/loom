@@ -408,6 +408,19 @@ defmodule Loom.Dashboard.Components do
         This attempt is unavailable for the selected step. Select an attempt from the timeline.
       </p>
       <div :if={@evidence} id="attempt-evidence">
+        <section
+          :if={get_in(@evidence, [:retry, :status]) in [:retry, :superseded]}
+          id="attempt-retry"
+          class="loom-panel"
+        >
+          <h3>Retry history</h3>
+          <p :if={@evidence.retry.status == :superseded}>
+            This attempt was superseded by an authorized retry. Its outcome evidence and costs are retained.
+          </p>
+          <p :if={@evidence.retry.status == :retry}>
+            This attempt retries <span class="loom-digest">{Map.get(@evidence.retry, :previous_attempt_id)}</span>.
+          </p>
+        </section>
         <.live_activity :if={@activity} activity={@activity} params={@params} />
         <.operation_budget
           :if={Map.get(Map.get(@evidence, :budget, %{}), :status, :not_configured) != :not_configured}
@@ -922,7 +935,12 @@ defmodule Loom.Dashboard.Components do
       <p :if={@run.continuation.eligible}>
         Completed work is verified. The remaining {@run.continuation.pending_steps} steps can continue with host authorization.
       </p>
-      <p :if={not @run.continuation.eligible}>
+      <p :if={get_in(@run, [:continuation, :retry, :eligible]) == true}>
+        One operation has verified retry-safe evidence. Select that attempt to review a retry.
+      </p>
+      <p :if={
+        not @run.continuation.eligible and get_in(@run, [:continuation, :retry, :eligible]) != true
+      }>
         {Loom.Dashboard.Actions.error(@run.continuation.reason)}
       </p>
       <p class="loom-muted">
@@ -974,8 +992,8 @@ defmodule Loom.Dashboard.Components do
           <dt :if={@pending.action == :resume}>Remaining steps</dt>
           <dd :if={@pending.action == :resume}>{@pending.continuation.pending_steps}</dd>
           <dt>Reviewed revision</dt><dd>{@pending.command.expected_revision}</dd>
-          <dt :if={@pending.action in [:reconcile, :cancel_effect]}>Attempt</dt>
-          <dd :if={@pending.action in [:reconcile, :cancel_effect]} class="loom-digest">
+          <dt :if={@pending.action in [:reconcile, :cancel_effect, :retry]}>Attempt</dt>
+          <dd :if={@pending.action in [:reconcile, :cancel_effect, :retry]} class="loom-digest">
             {@pending.command.attempt_id}
           </dd>
           <dt :if={@pending.action in [:approve, :reject]}>Candidate digest</dt>
@@ -1033,6 +1051,10 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  defp action_explanation(:retry),
+    do:
+      "Retry this exact operation using the host’s verified retry-safe evidence, then continue eligible remaining steps. The new attempt needs its own budget reservation. Prior costs, attempt limits and the original deadline remain in force. Completed work is preserved."
+
   defp action_explanation(:resume),
     do:
       "Continue only work that has never been dispatched. Completed outputs and approvals are preserved. The original deadline, budget and attempt limits still apply."
@@ -1051,12 +1073,14 @@ defmodule Loom.Dashboard.Components do
   defp action_explanation(_),
     do: "This decision applies only to the candidate and evidence you reviewed."
 
+  defp action_label(:retry), do: "Retry operation"
   defp action_label(:resume), do: "Resume workflow"
   defp action_label(:cancel_effect), do: "Stop external work"
   defp action_label(:reconcile), do: "Check outcome"
   defp action_label(:approve), do: "Approve step"
   defp action_label(:reject), do: "Reject step"
   defp action_label(:cancel), do: "Cancel run"
+  defp action_word(:retry), do: "retry"
   defp action_word(:resume), do: "continuation"
   defp action_word(:cancel_effect), do: "external cancellation"
   defp action_word(:reconcile), do: "outcome check"
@@ -1111,6 +1135,9 @@ defmodule Loom.Dashboard.Components do
 
   def event_name(name),
     do: name |> String.replace("workflow_", "") |> String.replace("_", " ") |> String.capitalize()
+
+  def event_description(%{type: "workflow_retry_requested"}),
+    do: "Retry authorized for the reviewed attempt"
 
   def event_description(%{type: "workflow_resume_requested"}),
     do: "Workflow continuation requested"

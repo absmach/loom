@@ -299,6 +299,7 @@ attempt(E, Budget) ->
         B0 when is_binary(B0) -> B0; _ -> <<"Log text unavailable">>
     end,
     #{attempt_id => E#execution.id, number => E#execution.attempt, status => E#execution.status,
+        retry => loom_continuation:attempt_retry(E),
         reconciliation => loom_reconciler:projection(E), submission => loom_operation:submission(E),
         capacity => loom_operation_capacity:projection(E), budget => loom_budget:projection(E),
         queued_at_unix_ms => nullable(E#execution.queued_at), started_at_unix_ms => nullable(E#execution.started_at),

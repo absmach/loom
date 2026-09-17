@@ -605,6 +605,16 @@ never by evicting old receipts/fences. The callback cannot perform nontransactio
 external effects. See [host effect boundary](host-effect-boundary.md) for the exact
 schema, callback, deadline, capacity, durability and qualification limits.
 
+### Explicit retry
+
+`retry` takes the same exact-target fields as `reconcile` but has its own command
+digest and host authority. Only verified `safely_retryable` evidence qualifies.
+The new operation envelope optionally includes `retry_of` with original attempt,
+operation ID, generation and private receipt reference. Public attempt projections
+show `retry` provenance; the old attempt becomes `superseded`. Budget charges and
+unknown usage are retained, and a new admission acquires a separate reservation.
+See [explicit retry](explicit-retry.md) for lifecycle, authority and restart bounds.
+
 ### Current execution limits
 
 This slice supports fixed DAGs and explicit continuation of never-dispatched work
@@ -626,7 +636,7 @@ workers. Restart suspension commits affected tasks/executions and its event toge
 The coordinator derives aggregate completion from persisted step statuses, and stale
 revision races reject the command without crashing its owner. Local SIGKILL recovery
 also remains qualified for the suspend-without-replay profile (ADR 0006). Opt-in remote submission, host effect cancellation/fencing and operation budgets
-are documented above. Retrying dispatched work, graph expansion, a public question
+are documented above. Delayed retry/repair scheduling, graph expansion, a public question
 API and completed-run retention remain future work. Operation declarations are trusted host code, not a sandbox enforcing
 read-only behavior. Customer execution qualification remains blocked on slices 06–10.
 The root Rebar umbrella builds only the generic Erlang library. The independent Mix

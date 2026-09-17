@@ -3,8 +3,12 @@
 Status: implemented D3 checkpoint, 2026-09-18. A suspended fixed DAG can continue
 only when every dispatched operation has verified successful completion. Outcome
 inspection itself still leaves the run suspended. Retrying dispatched failed,
-cancelled, uncertain or safely-retryable work remains a separate, unimplemented
-contract.
+cancelled or uncertain work is not authorized by continuation. A retry-safe
+observation requires a separate explicit retry contract.
+
+The subsequent [explicit retry checkpoint](explicit-retry.md) now handles one
+verified `safely_retryable` target through a separate command and authority. The
+`resume` command retains the stricter no-dispatched-work retry boundary below.
 
 ## Command and authorization
 

@@ -15,7 +15,7 @@ defmodule DashboardHost.Demo do
       |> put_in([:limits, :max_cost_microunits], 1000)
 
     definition =
-      if mode in ["uncertain", "external", "remote", "remote_lost", "usage_late"] do
+      if mode in ["uncertain", "external", "remote", "remote_lost", "usage_late", "retryable"] do
         update_in(definition, [:steps], fn steps ->
           Enum.map(steps, fn
             %{id: "draft"} = step ->
@@ -88,6 +88,7 @@ defmodule DashboardHost.Demo do
         launch("Research summary · Agent workflows", "complete", 3000)
         launch("Documentation · Integration guide", "reject", 1000)
         launch("Recovered draft · Outcome check", "uncertain", 0)
+        launch("Retryable draft · Verified retry", "retryable", 0)
         launch("External draft · Stop work", "external", 0)
         launch("Remote draft · Submitted work", "remote", 0)
 

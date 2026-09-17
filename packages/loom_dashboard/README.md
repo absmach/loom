@@ -320,3 +320,12 @@ after all dispatched operations have verified successful completion. Confirmatio
 reviews the workflow revision and remaining steps. Completed outputs/approvals and
 the original deadline, budgets and attempt counts remain in force. This action does
 not retry previously dispatched work. The continuation panel explains ineligibility.
+
+### Retry after verified safety
+
+Hosts explicitly offer `:retry` and approve confirmation with `:ok`; native retry
+authority is independent. **Retry operation** appears only for the exact eligible
+attempt identified by `snapshot.continuation.retry`. Confirmation reviews the attempt,
+revision and new reservation requirement. Both old and new attempts remain selectable,
+with public retry provenance. The original deadline, cumulative limits and prior costs
+remain unchanged. The action does not schedule automatic retries.

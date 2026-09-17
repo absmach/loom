@@ -207,3 +207,10 @@ The launcher disables seeding and HTTP serving and makes no provider calls. It o
 all temporary databases and accepts no production restore target. Native EUnit also
 restores version-zero/future-version artifacts to verify migration, counters, scope
 isolation and fail-closed schema handling. See [the restore boundary](design/backup-restore.md).
+
+For explicit retry, run `python3 scripts/check_host_retry.py`. Three disposable VMs
+qualify the original host fence, retry-safe receipt, separate attempt/usage records,
+receipt replay and original deadline across two abrupt exits. Native tests also crash
+between request commit and activation and revoke retry authority before invocation.
+The dashboard browser script now covers retry confirmation and both retained attempts
+on keyboard, mobile and reload. No provider calls are required.

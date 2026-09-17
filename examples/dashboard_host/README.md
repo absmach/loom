@@ -109,3 +109,12 @@ host receipt/fence tables, two instances, command replay, preserved budgets and
 explicit continuation. No HTTP server or provider is used. The script is a test
 fixture, not a production restore command. The [host procedure and recovery limits](../../docs/internal/design/backup-restore.md)
 explain the qualified same-node, fresh-directory restore profile.
+
+## Verified retry fixture
+
+**Retryable draft · Verified retry** creates a durable cancellation fence before any
+draft write. **Check outcome** verifies retry-safe evidence; **Retry operation** then
+creates a separate attempt that verifies the old fence before writing its draft.
+Both attempts and their costs remain visible. This is a local transactional fixture,
+not a guarantee about arbitrary external APIs. Run `python3 scripts/check_host_retry.py`
+from the repository root for three-VM/two-abrupt-exit qualification without providers.

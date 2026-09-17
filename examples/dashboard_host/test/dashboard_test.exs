@@ -230,6 +230,74 @@ defmodule DashboardHostTest do
     assert has_element?(reconnected, "#attempt-reconciliation", "observation has been recorded")
   end
 
+  test "explicit cancellation of a retry fixture does not itself authorize retry" do
+    id = submit("Cancel retry fixture", "retryable")
+    context = DashboardHost.Demo.context()
+    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    attempt = hd(hd(snapshot.steps).attempts)
+
+    command =
+      Loom.Workflow.effect_cancellation(snapshot, "draft", attempt.attempt_id, "explicit-stop")
+
+    assert {:ok, _} = Loom.cancel_effect(DashboardHost.Loom, context, command)
+
+    eventually(fn ->
+      {:ok, run} = Loom.get(DashboardHost.Loom, context, id)
+      hd(run.steps).status == :cancelled
+    end)
+
+    {:ok, run} = Loom.get(DashboardHost.Loom, context, id)
+    refute run.continuation.retry.eligible
+    assert hd(hd(run.steps).attempts).reconciliation.outcome == :cancelled
+  end
+
+  test "verified retry uses an exact confirmation and preserves both attempts" do
+    id = submit("Retry after fenced work", "retryable")
+    context = DashboardHost.Demo.context()
+    {:ok, _} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    refute has_element?(view, "#action-retry")
+    view |> element("#action-reconcile") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#action-retry")
+    end)
+
+    {:ok, before_retry} = Loom.get(DashboardHost.Loom, context, id)
+    original = hd(hd(before_retry.steps).attempts)
+    view |> element("#action-retry") |> render_click()
+    assert has_element?(view, "#action-confirmation", original.attempt_id)
+    assert has_element?(view, "#action-confirmation", "own budget reservation")
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_native_actions) end)
+    Application.put_env(:dashboard_host, :allow_native_actions, false)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "workflow_retry_requested") == []
+    Application.put_env(:dashboard_host, :allow_native_actions, true)
+    view |> element("#action-retry") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    {:ok, after_retry} =
+      Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+
+    [old, new] = hd(after_retry.steps).attempts
+    assert old.attempt_id == original.attempt_id
+    assert old.status == :superseded
+    assert old.reconciliation.outcome == :safely_retryable
+    assert new.number == 2
+    assert new.retry.previous_attempt_id == old.attempt_id
+    assert after_retry.continuation.deadline_unix_ms == before_retry.continuation.deadline_unix_ms
+    {:ok, reloaded, _} = live(build_conn(), path(id) <> "?step=draft&attempt=" <> new.attempt_id)
+    assert has_element?(reloaded, "#attempt-evidence", "Retried draft")
+    assert has_element?(reloaded, "#attempt-retry", old.attempt_id)
+    assert length(action_events(id, "workflow_retry_requested")) == 1
+    {:ok, old_view, _} = live(build_conn(), path(id) <> "?step=draft&attempt=" <> old.attempt_id)
+    assert has_element?(old_view, "#attempt-retry", "superseded")
+    refute has_element?(old_view, "#action-retry")
+  end
+
   test "explicit continuation preserves recovered output and reaches the next approval" do
     id = submit("Resume recovered draft", "uncertain")
     context = DashboardHost.Demo.context()

@@ -44,7 +44,8 @@ workers. Interrupted effects and unfinished workflows after restart suspend for
 inspection; they are never blindly replayed. State, events, intents and command
 receipts commit atomically. Explicit inspection, durable budgets and
 [continuation after verified success](design/workflow-continuation.md) are implemented.
-Retries of dispatched work and production distributed delivery/fencing remain on the
+[Explicit retry](design/explicit-retry.md) requires verified retry-safe evidence.
+Delayed retry/repair scheduling and production distributed delivery/fencing remain on the
 [implementation backlog](design/embedded-implementation-plan.md).
 
 See [ADR 0006](decisions/0006-native-elixir-loom-code.md), the

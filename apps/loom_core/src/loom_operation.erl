@@ -137,6 +137,9 @@ completion_resource(Envelope, Result) -> Envelope#{result => Result}.
 ambiguous(#{effect := read_only} = Envelope, Reason) -> failed(Envelope, Reason);
 ambiguous(Envelope, Reason) -> (failed(Envelope, Reason))#{outcome => uncertain}.
 
-execution_authority(#project{status = active}, Options, Context, Envelope) ->
-    loom_authorization:check(Options, execute, Context, Envelope);
+execution_authority(P = #project{status = active}, Options, Context, Envelope) ->
+    case loom_continuation:retry_authority(P, Envelope, Options) of
+        ok -> loom_authorization:check(Options, execute, Context, Envelope);
+        Error -> Error
+    end;
 execution_authority(_, _, _, _) -> denied.

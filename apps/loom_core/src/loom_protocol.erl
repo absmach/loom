@@ -124,6 +124,7 @@ schema(gate_decision) -> object(#{schema_version => version, command_id => id,
     decision => {enum, [approve, reject]}, receipt_ref => id});
 schema(cancel) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, reason => {text, 4096}});
+schema(retry) -> schema(reconcile);
 schema(resume) -> object(#{schema_version => version, command_id => id, workflow_id => id, expected_revision => revision});
 schema(cancel_effect) -> schema(reconcile);
 schema(reconcile) -> object(#{schema_version => version, command_id => id,
@@ -137,6 +138,7 @@ schema(operation) -> object(#{schema_version => version, instance_id => id,
     deadline_unix_ms => {integer, 1, ?MAX_INTEGER}, input => json,
     effect => {enum, [read_only, billable, idempotent_mutation, uncertain_mutation]},
     max_output_bytes => {integer, 1, ?MAX_BYTES},
+    retry_of => {optional, object(#{attempt_id => id, operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, receipt_ref => id})},
     budget => {optional, object(#{reserved_microunits => {integer, 0, ?MAX_INTEGER}})}});
 schema(result) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,

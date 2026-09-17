@@ -54,7 +54,7 @@ It is a host-enforced execution allowance, not proof that an external provider w
 honor a billing ceiling. The host must bound billable work at its own boundary.
 
 The result schema optionally carries `usage_microunits`. To settle it, the engine
-requires a correlated terminal result (`completed`, `failed` or `cancelled`), a
+requires a correlated terminal result (`completed`, `failed`, `cancelled` or verified `safely_retryable`), a
 `receipt_ref`, accepted outcome authority and the separate current host
 `settle_usage` permission. That policy receives the original envelope plus `result`
 and must verify the receipt and final total amount. Even zero requires verification.
@@ -118,5 +118,14 @@ settlement, and persistence of both charges and pending reservations across anot
 abrupt exit. Fixtures use test microunits and no provider calls. Browser checks cover
 keyboard confirmation, accepted draft/gate preservation, reload and mobile layout.
 
-D3 remains open for persisted retry/deadline/repair semantics, safe continuation,
-production external delivery/fencing, and standalone accounting import/restore.
+D3 remains open for persisted delayed retry/repair scheduling, production external
+delivery/fencing and standalone accounting import. Explicit continuation/retry and
+the quiescent full backup/restore profile are now qualified.
+
+## Explicit retry
+
+[Explicit retry](explicit-retry.md) preserves the superseded attempt's charge or
+unknown reservation and admits a new reservation for the new attempt. A retry-safe
+certificate alone does not settle unknown usage. Separate `settle_usage` authority
+must verify the final total; usage-only checks can also settle a superseded attempt
+later without changing its retry certificate or newer task/output evidence.

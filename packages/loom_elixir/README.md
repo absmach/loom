@@ -7,8 +7,9 @@ business data and UI; Loom owns workflow scheduling and state.
 **Status:** pre-release, fixed DAGs with registered local operations. Effects are
 explicitly classified, recorded before invocation and suspended on ambiguity.
 Atomic commits, outcome inspection, external cancellation, durable budgets and
-explicit continuation after verified success are implemented. Retrying dispatched
-work, repair scheduling and questions remain later work. The optional LiveView
+explicit continuation after verified success are implemented. Explicit retry requires
+a verified retry-safe certificate and fresh host authority. Delayed retry/repair
+scheduling and questions remain later work. The optional LiveView
 dashboard is available.
 
 ## Install
@@ -465,3 +466,23 @@ eligibility and remaining limits. Unknown/failed/cancelled dispatched work canno
 resumed. Restart requires another explicit command; old receipt replay starts no work.
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [workflow continuation](../../docs/internal/design/workflow-continuation.md).
+
+## Explicit retry
+
+```elixir
+{:ok, snapshot} = Loom.get(instance, context, workflow_id)
+command = Loom.Workflow.retry(snapshot, step_id, attempt_id, "retry-command-id")
+Loom.retry(instance, context, command)
+```
+
+Only a host-verified `safely_retryable` inspection of the exact latest dispatched
+attempt qualifies. The host separately authorizes `:retry` against the original
+envelope, `result` certificate, `command` and `definition`. Executors receive an
+optional private `retry_of` proof and must verify the original fence at their effect
+boundary. Unknown/failed/cancelled status alone never grants retry.
+
+The original attempt is retained as `:superseded`; the new attempt gets its own ID,
+generation and reservation. Prior charges, unknown usage, attempt limits and the
+original deadline remain in force. One retry target is supported per command; other
+unresolved dispatched work blocks acceptance. There is no automatic retry schedule.
+See [explicit retry](../../docs/internal/design/explicit-retry.md).

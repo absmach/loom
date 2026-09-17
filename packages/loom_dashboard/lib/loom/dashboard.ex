@@ -12,7 +12,7 @@ defmodule Loom.Dashboard do
 
   @doc "Optional UI capability hints. Native authorization remains authoritative."
   @callback actions(access :: map(), snapshot :: map()) :: [
-              :approve | :reject | :cancel | :reconcile | :cancel_effect | :resume
+              :approve | :reject | :cancel | :reconcile | :cancel_effect | :resume | :retry
             ]
 
   @doc """
@@ -23,7 +23,8 @@ defmodule Loom.Dashboard do
   This callback must return promptly and be idempotent for the command ID.
   """
   @callback authorize_action(
-              action :: :approve | :reject | :cancel | :reconcile | :cancel_effect | :resume,
+              action ::
+                :approve | :reject | :cancel | :reconcile | :cancel_effect | :resume | :retry,
               access :: map(),
               command :: map()
             ) ::

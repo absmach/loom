@@ -10,6 +10,8 @@ handle_continue(recover, {Registry, Options} = State) ->
     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
     ok = loom_project_sup_sup:reconcile_from_store(Manager, Options),
     {noreply, State}.
+handle_call({retry, Context, Command}, _, {Registry, Options} = State) ->
+    {reply, loom_continuation:retry(Registry, Options, Context, Command), State};
 handle_call({resume, Context, Command}, _, {Registry, Options} = State) ->
     {reply, loom_continuation:resume(Registry, Options, Context, Command), State};
 handle_call(ready, _, State) -> {reply, ok, State};

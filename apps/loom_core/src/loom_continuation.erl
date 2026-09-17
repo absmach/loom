@@ -1,8 +1,8 @@
 %% Explicit continuation of never-dispatched work after verified completion.
-%% This is not retry/replay: every previously dispatched attempt must be completed.
+%% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([resume/4, bootstrap/2, contract/2, projection/2, admission/3]).
+-export([resume/4, bootstrap/2, contract/2, projection/2, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3]).
 
 contract(Definition, Options) ->
     Registry = maps:get(operations, Options, #{}),
@@ -15,24 +15,27 @@ contract(Definition, Options) ->
 binding(missing) -> missing;
 binding(Entry) -> (maps:with([module, effect, reserve_microunits], Entry))#{dispatch => maps:get(dispatch, Entry, execute)}.
 
-resume(Registry, Options, Context, Command) ->
-    case prepare(Options, Context, Command) of
+resume(Registry, Options, Context, Command) -> command(resume, Registry, Options, Context, Command).
+retry(Registry, Options, Context, Command) -> command(retry, Registry, Options, Context, Command).
+
+command(Action, Registry, Options, Context, Command) ->
+    case prepare(Action, Options, Context, Command) of
         {ready, _, _} ->
             Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
             Id = maps:get(workflow_id, Command),
             %% Only a suspended, fully quiescent run passes prepare. Terminate its
             %% stale task processes before changing durable state, then recheck.
             case loom_project_sup_sup:stop_project(Manager, Id) of
-                ok -> resume_stopped(Manager, Options, Context, Command);
+                ok -> resume_stopped(Action, Manager, Options, Context, Command);
                 _ -> err(unavailable)
             end;
         Other -> reply(Other)
     end.
 
-resume_stopped(Manager, Options, Context, Command) ->
-    case prepare(Options, Context, Command) of
+resume_stopped(Action, Manager, Options, Context, Command) ->
+    case prepare(Action, Options, Context, Command) of
         {ready, P, Digest} ->
-            case commit(P, Digest, Options, Context, Command) of
+            case commit(Action, P, Digest, Options, Context, Command) of
                 {ok, Next, Reply} ->
                     StartOptions = Options#{continuation_command => maps:get(command_id, Command)},
                     case loom_project_sup_sup:start_project(Manager, Next, [], StartOptions) of
@@ -47,19 +50,19 @@ resume_stopped(Manager, Options, Context, Command) ->
 reply({replay, Reply}) -> {ok, Reply};
 reply(Error) -> Error.
 
-prepare(Options, Context, Command) ->
+prepare(Action, Options, Context, Command) ->
     case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
         {ok, P} ->
-            case authority(Options, Context, Command, P) of
+            case authority(Action, Options, Context, Command, P) of
                 ok ->
-                    {ok, Digest} = loom_protocol:digest(resume, Command),
+                    {ok, Digest} = loom_protocol:digest(Action, Command),
                     loom_store:transaction(loom_services:store(Options), fun() ->
                         {ok, Current} = loom_workflow:lookup(Options, Context, P#project.id),
                         W = loom_workflow:metadata(Current),
                         case maps:find(maps:get(command_id, Command), maps:get(commands, W)) of
                             {ok, #{digest := Digest, reply := Reply}} -> {replay, Reply};
                             {ok, _} -> err(idempotency_conflict);
-                            error -> case check(Current, Options, Command) of
+                            error -> case check(Action, Current, Options, Command) of
                                 ok -> {ready, Current, Digest}; Error -> Error end
                         end
                     end);
@@ -68,23 +71,35 @@ prepare(Options, Context, Command) ->
         Error -> Error
     end.
 
-authority(Options, Context, Command, P) ->
+authority(retry, Options, Context, Command, P) ->
+    case loom_store:get(loom_services:store(Options), executions, maps:get(attempt_id, Command)) of
+        {ok, E = #execution{project_id = Id, result = #{intent := Envelope}}} when Id =:= P#project.id ->
+            W = loom_workflow:metadata(P),
+            loom_authorization:check(Options, retry, Context, Envelope#{result => certificate(E),
+                command => Command, definition => maps:get(definition, W)});
+        _ -> err(attempt_not_retryable)
+    end;
+authority(resume, Options, Context, Command, P) ->
     W = loom_workflow:metadata(P),
     loom_authorization:check(Options, resume, Context, #{workflow_id => P#project.id,
         command => Command, definition => maps:get(definition, W)}).
 
-check(P, Options, Command) ->
+check(Action, P, Options, Command) ->
     W = loom_workflow:metadata(P),
     case maps:get(expected_revision, Command) =:= maps:get(revision, W) of
         false -> err(stale_revision);
-        true -> case maps:get(reason, projection(P, Options)) of ready -> ok; Code -> err(Code) end
+        true ->
+            case target(Action, P, Options, Command) of
+                {error, _} = Error -> Error;
+                Target -> case maps:get(reason, projection_for(P, Options, Target)) of ready -> ok; Code -> err(Code) end
+            end
     end.
 
-commit(P, Digest, Options, Context, Command) ->
+commit(Action, P, Digest, Options, Context, Command) ->
     Store = loom_services:store(Options),
     loom_store:transaction(Store, fun() ->
         {ok, Current} = loom_store:get(Store, projects, P#project.id),
-        case check(Current, Options, Command) of
+        case check(Action, Current, Options, Command) of
             ok ->
                 W = loom_workflow:metadata(Current), Id = maps:get(command_id, Command),
                 Reply = #{schema_version => 1, workflow_id => P#project.id, command_id => Id, accepted => true},
@@ -92,13 +107,15 @@ commit(P, Digest, Options, Context, Command) ->
                 Tasks = tasks(Current, Store),
                 NextTasks = [case T#task.status of completed -> T; _ -> T#task{status = waiting_dependencies} end || T <- Tasks],
                 Statuses = maps:from_list([{T#task.id, T#task.status} || T <- NextTasks]),
-                Continuation = #{status => requested, command_id => Id, command => Command, context => Context,
+                Continuation = #{status => requested, action => Action, command_id => Id, command => Command, context => Context,
                     count => maps:get(count, maps:get(continuation, W, #{}), 0) + 1},
-                NextW = (maps:without([finished_at, stop_target], W))#{commands => Commands, continuation => Continuation},
+                {RetryW, RetryWrites, RetryAudit} = retry_commit(Action, Current, Options, Context, Command),
+                NextW = (maps:without([finished_at, stop_target], RetryW))#{commands => Commands, continuation => Continuation},
                 Next = Current#project{status = active, planning_context = #{workflow => NextW}},
-                Saved = loom_workflow:save(Next, Statuses, Options, workflow_resume_requested,
-                    #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)), <<"command_id">> => Id,
-                        <<"expected_revision">> => maps:get(expected_revision, Command)}, [{tasks, T} || T <- NextTasks]),
+                Saved = loom_workflow:save(Next, Statuses, Options, request_event(Action),
+                    maps:merge(#{<<"actor_id">> => maps:get(id, maps:get(actor, Context)), <<"command_id">> => Id,
+                        <<"expected_revision">> => maps:get(expected_revision, Command), <<"action">> => atom_to_binary(Action)},
+                    RetryAudit), RetryWrites ++ [{tasks, T} || T <- NextTasks]),
                 {ok, Saved, Reply};
             Error -> Error
         end
@@ -110,11 +127,12 @@ commit(P, Digest, Options, Context, Command) ->
 bootstrap(P, Options) ->
     W = loom_workflow:metadata(P),
     case maps:get(continuation, W, #{}) of
-        #{status := requested, command_id := Id, command := Command, context := Context} ->
+        #{status := requested, command_id := Id, command := Command, context := Context} = C ->
+            Action = maps:get(action, C, resume),
             case maps:get(continuation_command, Options, undefined) =:= Id andalso
                     P#project.status =:= active andalso compatible(W, Options) andalso
                     erlang:system_time(millisecond) < maps:get(deadline, W) of
-                true -> case authority(Options, Context, Command, P) of
+                true -> case authority(Action, Options, Context, Command, P) of
                     ok -> activate(P, Options, Id);
                     _ -> loom_workflow:recover(P, Options)
                 end;
@@ -134,7 +152,7 @@ activate(P, Options, Id) ->
             true ->
                 Next = Current#project{planning_context = #{workflow => W#{continuation => C#{status => activated}}}},
                 Saved = loom_workflow:save(Next, maps:get(statuses, W), Options, workflow_resumed,
-                    #{<<"command_id">> => Id}, []),
+                    #{<<"command_id">> => Id, <<"action">> => atom_to_binary(maps:get(action, C, resume))}, []),
                 {Saved, [{resume, T} || T <- tasks(Saved, Store)], none};
             false -> {interrupted, Current}
         end
@@ -142,6 +160,10 @@ activate(P, Options, Id) ->
     case Result of {interrupted, Current} -> loom_workflow:recover(Current, Options); _ -> Result end.
 
 projection(P, Options) ->
+    Base = projection_for(P, Options, none),
+    Base#{retry => retry_projection(P, Options)}.
+
+projection_for(P, Options, Target) ->
     W = loom_workflow:metadata(P), Store = loom_services:store(Options),
     Attempts = attempts(P, Store), Tasks = tasks(P, Store),
     Pending = [T || T <- Tasks, T#task.status =/= completed],
@@ -153,8 +175,8 @@ projection(P, Options) ->
         {erlang:system_time(millisecond) < maps:get(deadline, W), deadline_exceeded},
         {maps:get(count, C, 0) < 32, resume_limit_reached},
         {not lists:any(fun(E) -> maps:get(status, maps:get(reconciliation, E#execution.result, #{}), none) =:= checking end, Attempts), reconciliation_in_progress},
-        {lists:all(fun safe_attempt/1, Attempts), incomplete_operation},
-        {lists:all(fun(T) -> safe_task(T, Attempts) end, Tasks), incomplete_operation},
+        {lists:all(fun(E) -> safe_attempt(E, Target) end, Attempts), incomplete_operation},
+        {lists:all(fun(T) -> safe_task(T, Attempts, Target) end, Tasks), incomplete_operation},
         {length(Attempts) + length(Operations) =< maps:get(max_steps, Limits), step_limit_reached},
         {lists:all(fun(T) -> count(T, Attempts) < maps:get(max_attempts, Limits) end, Operations), attempt_limit_reached}],
     Reason = case [Code || {false, Code} <- Checks] of [] -> ready; [Code | _] -> Code end,
@@ -164,14 +186,17 @@ projection(P, Options) ->
         max_steps => maps:get(max_steps, Limits), max_attempts => maps:get(max_attempts, Limits),
         deadline_unix_ms => maps:get(deadline, W)}.
 
-safe_attempt(#execution{status = Status, result = R}) ->
+safe_attempt(#execution{id = Id}, #execution{id = Id}) -> true;
+safe_attempt(E = #execution{status = superseded}, _) -> is_map(certificate(E));
+safe_attempt(#execution{status = Status, result = R}, _) ->
     case maps:is_key(intent, R) of
         true -> Status =:= completed;
         false -> maps:is_key(capacity, R) andalso not lists:member(Status, [queued, running])
     end.
-safe_task(#task{status = completed}, _) -> true;
-safe_task(#task{worker_type = gate, status = Status}, _) when Status =:= rejected; Status =:= failed -> false;
-safe_task(T, Attempts) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso maps:is_key(intent, E#execution.result) end, Attempts).
+safe_task(#task{status = completed}, _, _) -> true;
+safe_task(#task{worker_type = gate, status = Status}, _, _) when Status =:= rejected; Status =:= failed -> false;
+safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
+safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso maps:is_key(intent, E#execution.result) end, Attempts).
 compatible(W, Options) -> maps:get(resume_contract, W, missing) =:= contract(maps:get(definition, W), Options).
 tasks(P, Store) -> loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= P#project.id end).
 attempts(P, Store) -> loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= P#project.id end).
@@ -188,3 +213,97 @@ admission(P, T, Store) ->
         _ -> {ok, Count + 1}
     end.
 err(Code) -> loom_workflow:error_result(Code).
+
+request_event(resume) -> workflow_resume_requested;
+request_event(retry) -> workflow_retry_requested.
+
+target(resume, _, _, _) -> none;
+target(retry, P, Options, Command) ->
+    Store = loom_services:store(Options), W = loom_workflow:metadata(P),
+    TaskId = maps:get(maps:get(step_id, Command), maps:get(task_ids, W), missing),
+    case loom_store:get(Store, executions, maps:get(attempt_id, Command)) of
+        {ok, E = #execution{project_id = Id, task_id = TaskId}} when Id =:= P#project.id ->
+            case valid_target(E, tasks(P, Store), attempts(P, Store)) of
+                true -> E; false -> err(attempt_not_retryable)
+            end;
+        _ -> err(attempt_not_retryable)
+    end.
+
+%% A successful inspection is evidence, never automatic permission to retry.
+%% Once superseded, freeze that certificate so later usage-only checks cannot
+%% reinterpret the operation outcome or erase the original retry provenance.
+certificate(#execution{status = superseded, result = #{retry := #{certificate := R}}}) -> R;
+certificate(#execution{result = #{reconciliation := #{status := checked, outcome := safely_retryable},
+        operation_result := R = #{outcome := safely_retryable, receipt_ref := _}}}) -> R;
+certificate(_) -> undefined.
+
+valid_target(E, Tasks, Attempts) ->
+    R = certificate(E), Intent = maps:get(intent, E#execution.result, undefined),
+    lists:member(E#execution.status, [uncertain, superseded]) andalso is_map(R) andalso is_map(Intent)
+        andalso maps:is_key(receipt_ref, R) andalso maps:get(outcome, R) =:= safely_retryable
+        andalso element(1, loom_protocol:validate_result(Intent, R)) =:= ok
+        andalso lists:any(fun(T) -> T#task.id =:= E#execution.task_id andalso
+            T#task.worker_type =:= operation andalso T#task.status =/= completed end, Tasks)
+        andalso not lists:any(fun(Newer) -> Newer#execution.task_id =:= E#execution.task_id
+            andalso Newer#execution.attempt > E#execution.attempt
+            andalso maps:is_key(intent, Newer#execution.result) end, Attempts).
+
+retry_projection(P, Options) ->
+    Store = loom_services:store(Options), Tasks = tasks(P, Store), Attempts = attempts(P, Store),
+    Candidates = [E || E <- Attempts, valid_target(E, Tasks, Attempts)],
+    Projections = [begin
+        Base = projection_for(P, Options, E),
+        [T] = [Task || Task <- Tasks, Task#task.id =:= E#execution.task_id],
+        (maps:with([eligible, reason], Base))#{step_id => T#task.title, attempt_id => E#execution.id,
+            next_attempt => count(T, Attempts) + 1}
+    end || E <- Candidates],
+    case [R || R = #{eligible := true} <- Projections] ++ Projections of
+        [First | _] -> First;
+        [] -> #{eligible => false, reason => attempt_not_retryable, step_id => null, attempt_id => null, next_attempt => null}
+    end.
+
+retry_commit(resume, P, _, _, _) -> {loom_workflow:metadata(P), [], #{}};
+retry_commit(retry, P, Options, Context, Command) ->
+    E = target(retry, P, Options, Command), W = loom_workflow:metadata(P),
+    Id = maps:get(command_id, Command),
+    Proof = #{certificate => certificate(E), command_id => Id,
+        requested_at => erlang:system_time(millisecond)},
+    %% A repeated authorization after interrupted activation keeps the first
+    %% supersession receipt, while the workflow command log retains every request.
+    Frozen = maps:get(retry, E#execution.result, Proof),
+    NextE = E#execution{status = superseded, result = (E#execution.result)#{retry => Frozen}},
+    Pending = #{task_id => E#execution.task_id, attempt_id => E#execution.id, command => Command, context => Context},
+    {W#{pending_retry => Pending}, [{executions, NextE}],
+        #{<<"step_id">> => maps:get(step_id, Command), <<"attempt_id">> => E#execution.id}}.
+
+retry_admission(P, T) ->
+    case maps:get(pending_retry, loom_workflow:metadata(P), none) of
+        #{task_id := Id, attempt_id := Attempt} when Id =:= T#task.id -> #{retry_of => Attempt};
+        _ -> #{}
+    end.
+
+retry_envelope(P, #execution{result = #{retry_of := Attempt}}, Base, Options) ->
+    Store = loom_services:store(Options),
+    {ok, E} = loom_store:get(Store, executions, Attempt),
+    #{intent := Original} = E#execution.result,
+    #{command := Command, context := Context} = maps:get(pending_retry, loom_workflow:metadata(P)),
+    case maps:get(input_digest, Base) =:= maps:get(input_digest, Original) of
+        false -> err(incompatible_retry_input);
+        true -> case authority(retry, Options, Context, Command, P) of
+            ok ->
+                Proof = (maps:with([attempt_id, operation_id, generation], Original))#{receipt_ref => maps:get(receipt_ref, certificate(E))},
+                {ok, Base#{retry_of => Proof}};
+            Error -> Error
+        end
+    end;
+retry_envelope(_, _, Base, _) -> {ok, Base}.
+
+attempt_retry(#execution{status = superseded, result = #{retry := #{command_id := Id}}}) ->
+    #{status => superseded, command_id => Id};
+attempt_retry(#execution{result = #{retry_of := Id}}) -> #{status => retry, previous_attempt_id => Id};
+attempt_retry(_) -> #{status => original}.
+
+retry_authority(P, #{retry_of := _}, Options) ->
+    #{command := Command, context := Context} = maps:get(pending_retry, loom_workflow:metadata(P)),
+    authority(retry, Options, Context, Command, P);
+retry_authority(_, _, _) -> ok.

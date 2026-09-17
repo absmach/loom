@@ -64,6 +64,10 @@ defmodule Loom.Workflow do
     end
   end
 
+  @doc "Build a retry request bound to the reviewed revision and original attempt."
+  def retry(snapshot, step_id, attempt_id, command_id),
+    do: reconciliation(snapshot, step_id, attempt_id, command_id)
+
   @doc "Build a continuation command bound to the reviewed workflow revision."
   def resumption(snapshot, command_id) do
     %{

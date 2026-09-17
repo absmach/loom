@@ -1,5 +1,51 @@
 # Validation history
 
+## 2026-09-18 — D3 explicit verified retry
+
+Added the exact-attempt `retry` command, SDK builder/facade and **Retry operation**
+dashboard confirmation. A successful host inspection must report `safely_retryable`
+with a correlated receipt, and current host retry authority is checked through actual
+invocation. Unknown, failed or cancelled status alone grants no retry. The old attempt
+is retained as superseded; the new attempt has a new ID/generation, private retry
+proof and its own reservation. Original deadlines, cumulative attempts, completed
+work and prior charges/unknown usage remain binding. There is no automatic schedule.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **91 passed**, SDK **19**, Loom Code **29**, dashboard **15** and
+  budget-enabled host **37** — **191 tests** total.
+- Native retry tests cover ETS/Mnesia, concurrent command replay, stale/conflicting
+  commands, invalid targets/input, unverified outcome rejection, revoked authority,
+  per-step/total admission limits, new reservations with retained unknown charges,
+  late usage settlement of superseded work, and interruption after durable acceptance
+  but before activation followed by Mnesia reopen. Resume cannot bypass pending retry
+  authority; the worker rechecks retry authorization before adapter invocation.
+- Three separate host VMs passed two abrupt exits with a real local Mnesia fence:
+  retry-safe evidence survives, the original mutation cannot commit late, separate
+  attempts each retain verified charges, receipt replay starts nothing, and fresh
+  continuation preserves completed work. The final formatted fixture passed again
+  after clarifying cancellation versus retry-safe observation in the host policy.
+- The five-VM full backup/restore regression passed, including exact records/counters,
+  scope isolation, private host evidence, budgets, current authority and incomplete/
+  corrupt backup rejection under the qualified quiescent profile.
+- Chromium **151.0.7922.34** passed the full dashboard/budget scenario plus exact retry
+  confirmation, keyboard focus, mobile overflow checks, both retained attempts and
+  reload. The mobile retry confirmation screenshot was visually inspected.
+- Isolated SDK path/pinned-Git consumers and two Mnesia release boots passed. The
+  isolated dashboard release served packaged assets with source assets removed.
+- Mix formatting, Python compilation, browser script syntax, architecture and
+  `git diff --check` passed. Architecture remains **39 Erlang engine / 12 Elixir
+  product modules**, public SDK only. Xref reports **113 unused exports**, including
+  the new public command, with no undefined calls.
+- No paid provider or LLM API calls were made. The disposable port-4107 server was
+  stopped; existing preview servers were preserved.
+
+Evidence: `/tmp/loom-d3-retry-{eunit,sdk,code,dashboard,host,xref,architecture}.log`,
+`/tmp/loom-d3-retry-{sdk,dashboard}-package.log`, `-recovery.log`, `-restore.log`,
+`-browser.log`, `-retry-confirmation-mobile.png` and `-retried-mobile.png`.
+See [explicit retry](design/explicit-retry.md) for its one-target scope, host fence
+obligations, interruption behavior and remaining D3 delayed retry/repair work.
+
 ## 2026-09-18 — D3 quiescent backup and restore qualification
 
 Added a reproducible full Mnesia backup/restore fixture and a host recovery runbook.

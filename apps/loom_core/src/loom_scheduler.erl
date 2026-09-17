@@ -78,7 +78,7 @@ enqueue(T, S) ->
                             true -> Admission#{reserved => false, reason => budget_denied}; false -> Admission
                         end,
                         E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
-                            attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = Budget#{capacity => Capacity}},
+                            attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = maps:merge(Budget#{capacity => Capacity}, loom_continuation:retry_admission(P, T))},
                         W = loom_workflow:metadata(P),
                         Event = case {Granted, maps:is_key(budget, Budget)} of
                             {true, _} -> operation_queued;
@@ -189,8 +189,9 @@ envelope(T, EId, S) ->
             Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, S#state.options)),
             {ok, E} = loom_store:get(store(S), executions, EId),
             Budget = loom_budget:envelope(E),
-            {ok, maps:merge((loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest,
-                effect => maps:get(effect, Entry), generation => E#execution.attempt}, Budget)};
+            Base = maps:merge((loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest,
+                effect => maps:get(effect, Entry), generation => E#execution.attempt}, Budget),
+            loom_continuation:retry_envelope(P, E, Base, S#state.options);
         _ -> {error, input_limit_exceeded}
     end.
 active(S) ->
