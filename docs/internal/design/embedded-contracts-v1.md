@@ -530,6 +530,20 @@ counter includes both inspection and cancellation. External cleanup is untracked
 and durable external fences remain the host's responsibility. See the linked
 recovery contract for lifecycle and fixture qualification boundaries.
 
+### Optional host Mnesia boundary
+
+`loom_effects_mnesia` / `Loom.Effects` offers `open/2`, `accept/2`, `complete/3`,
+`cancel/2` and `inspect/2` for a dedicated host-owned local `disc_copies` table.
+It is separate from engine workflow storage and authorization. Acceptance binds
+the entire original envelope; completion runs transactional host Mnesia writes
+and stores the correlated receipt in one transaction. Cancellation fences the
+same write boundary. First terminal result wins; replay never repeats a mutation.
+Results synchronize the local log, nested transactions fail, and missing evidence
+is an error. Receipt retention is bounded by rejecting new admissions at capacity,
+never by evicting old receipts/fences. The callback cannot perform nontransactional
+external effects. See [host effect boundary](host-effect-boundary.md) for the exact
+schema, callback, deadline, capacity, durability and qualification limits.
+
 ### Current execution limits
 
 This slice supports fixed DAGs and one local attempt per operation. Graph/input/

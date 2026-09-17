@@ -1,5 +1,64 @@
 # Validation history
 
+## 2026-09-17 — D3 durable host Mnesia effects
+
+Added opt-in native `loom_effects_mnesia` and public `Loom.Effects`: a dedicated
+host-owned accepted-operation ledger, atomic mutation/receipt completion and
+cancellation fences. The complete original envelope/input digest is bound to the
+scoped operation ID; changed generation/attempt/input/settings conflict. Completion
+and cancellation take the same lock and retain the first terminal result. Replays
+return receipts without repeating a mutation. Missing evidence never implies stopped
+work. Callbacks may perform only transactional Mnesia writes in the same database.
+
+The helper creates/verifies a local `disc_copies` table with persisted schema and
+capacity, rejects nested transactions, and synchronizes the local log before success.
+No receipt/fence eviction occurs; new admission fails at capacity. Callback exceptions,
+invalid/oversized output and elapsed deadlines roll back staged host writes. This
+qualifies a local host mutation boundary, not remote delivery or external cleanup.
+
+The dashboard host uses the helper for the explicit `fixture.effect` mutation and
+writes a draft in the same transaction as its receipt. Both lost-response recovery
+and cancellation now retain evidence across restart. Ordinary read-only fixture
+operations retain their identities and behavior. Host tests use fresh temporary
+Mnesia directories and clean them up; old Agent-only evidence is not reconstructed.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **56 passed**, SDK **17 passed**, Loom Code **29 passed**, dashboard
+  **11 passed**, host **30 passed** — **143 tests** total.
+- Native coverage includes atomic host writes/receipts, twenty completion/cancellation
+  races, late completion fencing, concurrent admission at the last capacity slot,
+  binding mismatches, missing evidence, nested transactions, deadline/output/callback
+  rollback and incompatible schemas/layouts. Three disposable VMs abruptly halt after
+  acknowledged completion/cancellation and during a staged mutation; reopening preserves
+  committed host rows/receipts/fences with no partial mutation or automatic replay.
+- SDK tests use the public helper across Mnesia reopen. Host tests verify real draft
+  writes, both race outcomes, missing evidence and receipt-service restart.
+- `scripts/check_host_effect_recovery.py` passed: two separate host VMs recover a
+  lost draft response after abrupt exit through authorized SDK outcome inspection.
+  The run stays suspended with one attempt and duplicate inspection receipt replay.
+- Chromium **152.0.7977.82** passed the full dashboard scenario against the durable
+  fixture, including outcome checks, external cancellation, keyboard confirmation,
+  mobile and reconnect. Mobile evidence screenshot inspected; no horizontal overflow.
+- Isolated SDK path and pinned-Git consumers passed, including two Mnesia release
+  boots. Isolated dashboard release passed with asset sources removed and packaged
+  assets served. No coding applications entered the generic releases.
+- Formatting and `git diff --check` passed. Architecture remains **36 Erlang engine /
+  12 Elixir product modules**, public SDK only. Xref has **111 unused exports**
+  (including the five new host-facing functions), no undefined calls; its exit is 1.
+- No provider/LLM calls were used. The disposable browser server on port 4107 was
+  stopped after qualification; existing previews were preserved.
+
+Evidence: `/tmp/loom-d3-receipts-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d3-receipts-{sdk,dashboard}-package.log`,
+`/tmp/loom-d3-receipts-host-recovery.log`, browser log/JSON and screenshots under
+`/tmp/loom-d3-receipts-*`.
+
+D3 remains in progress: remote submission and external inbox/outbox delivery/fencing,
+persistent budgets/retry admission, safe continuation and import/restore qualification
+remain open. The [host effect contract](design/host-effect-boundary.md) documents
+retention, callback and local-log boundaries; no cross-system exactly-once claim.
+
 ## 2026-09-17 — D3 explicit external cancellation
 
 Added strict native `cancel_effect`, SDK facade/builder, optional operation `cancel/3`

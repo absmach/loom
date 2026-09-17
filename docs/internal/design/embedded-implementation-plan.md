@@ -8,8 +8,9 @@ the public SDK. Native effects now have flushed dispatch intentions, result-awar
 completion authorization and conservative uncertainty/cancellation handling. The
 application uses a fixed graph with no retry/resume. This does not mark slices
 06–09 complete. Atomic commits, explicit outcome inspection and external cancellation
-are implemented; import/restore qualification, durable host effect helpers, budgets
-and safe continuation remain pending. The historical slice descriptions below record earlier work.
+are implemented; local host Mnesia effect/receipt helpers are also qualified.
+Import/restore qualification, remote effect delivery, budgets and safe continuation
+remain pending. The historical slice descriptions below record earlier work.
 
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
@@ -315,7 +316,9 @@ host evidence can settle an attempt without resuming its run. See the
 [recovery contract](effect-reconciliation.md). Explicit `cancel_effect` now calls the
 optional host `cancel/3` once, records cancellation intent separately and verifies
 its outcome. Host fixtures race cancellation fences with late completion. Remote
-submission, durable host fence/receipt helpers and safe continuation remain open.
+submission, external fence/inbox/outbox delivery and safe continuation remain open.
+The [host Mnesia helper](host-effect-boundary.md) now commits local host mutations,
+receipts and fences durably with bounded admission and crash/race qualification.
 
 **Work**
 

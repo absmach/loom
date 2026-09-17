@@ -25,15 +25,19 @@ read-only unless they opt into these callbacks.
 The **Recovered draft · Outcome check** sample simulates losing a response after the
 host recorded its result. Select **Check outcome** to recover that evidence. The
 attempt settles while the run stays suspended; inspection does not resume or retry.
-The fixture's host receipt store is bounded and ephemeral: missing/evicted receipts
-stay unknown. Production hosts need durable atomic effect/receipt storage.
+The fixture now writes its draft and receipt atomically in host-owned Mnesia tables
+using `Loom.Effects`. Evidence survives an abrupt host restart. The 4096-operation
+ledger refuses new admissions at capacity and never evicts cancellation fences.
+Missing older Agent evidence stays unknown; it cannot be recovered retroactively.
 
 The **External draft · Stop work** fixture simulates a running external operation.
-Choose **Stop external work** to request cancellation. Its Agent atomically retains
+Choose **Stop external work** to request cancellation. Its host Mnesia ledger retains
 whichever completion/cancellation result wins; late completion cannot overwrite a
 cancelled receipt. The UI records the request separately from the observed outcome,
 keeps the run suspended, and does not claim resource cleanup. No real remote process
-or paid provider is used. This ephemeral fence is a fixture, not production storage.
+or paid provider is used. The fence protects only the host's transactional Mnesia
+draft write. It does not fence remote network calls or deliver an outbox. See the
+[host effect boundary](../../docs/internal/design/host-effect-boundary.md).
 
 Select a completed operation attempt to open **Artifacts → Execution report · JSON**.
 The host generates an attachment from the available bounded output and rechecks
@@ -56,10 +60,13 @@ same Mnesia directory between concurrently running hosts.
 
 ```sh
 mix test
+# From the repository root: two disposable host VMs, including abrupt exit.
+# python3 scripts/check_host_effect_recovery.py
 MIX_ENV=prod mix release
 PHX_SERVER=true _build/prod/rel/dashboard_host/bin/dashboard_host start
 ```
 
+Host tests use fresh temporary Mnesia directories and remove them after the suite.
 The release loads Mnesia without starting its schema before Loom configures it.
 It serves dashboard assets from the dependency's `priv` directory and its own
 prebuilt Phoenix/LiveView client. Browser and isolated Git consumer/release checks

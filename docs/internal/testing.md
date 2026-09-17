@@ -47,6 +47,17 @@ LiveView/Chromium verify exact-attempt confirmation, revoked permissions, keyboa
 mobile and reloaded cancellation evidence. These fixtures use no paid providers and
 do not qualify a durable remote executor or production cleanup mechanism.
 
+The optional `Loom.Effects` host Mnesia helper adds atomic mutation/receipt and
+cancellation-fence tests, twenty completion/cancellation races, concurrent capacity
+admission, exact intent/input bindings, callback/output/deadline rollback, nested
+transaction rejection and schema/layout compatibility. Three disposable Erlang VMs
+halt after acknowledged writes and during another mutation, then verify no partial
+host row or resurrected effect. SDK/host tests reopen the public ledger and restart
+the host receipt service. `python3 scripts/check_host_effect_recovery.py` runs two
+separate dashboard host VMs and recovers a lost draft response after abrupt exit
+through the authorized public SDK, leaving the workflow suspended with one attempt.
+See the [host effect contract](design/host-effect-boundary.md).
+
 ## Loom Code
 
 ```sh

@@ -13,6 +13,18 @@ defmodule DashboardHost.Demo do
       |> Map.put(:name, title)
       |> put_in([:limits, :max_duration_ms], 3_600_000)
 
+    definition =
+      if mode in ["uncertain", "external"] do
+        update_in(definition, [:steps], fn steps ->
+          Enum.map(steps, fn
+            %{id: "draft"} = step -> %{step | operation: "fixture.effect"}
+            step -> step
+          end)
+        end)
+      else
+        definition
+      end
+
     id =
       "demo-" <>
         Integer.to_string(System.system_time(:microsecond)) <>

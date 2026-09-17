@@ -9,14 +9,18 @@ defmodule DashboardHost.Application do
     children = [
       {Phoenix.PubSub, name: DashboardHost.PubSub},
       {Task.Supervisor, name: DashboardHost.Fixtures},
-      DashboardHost.EffectReceipts,
       {Loom,
        id: "dashboard-demo",
        name: DashboardHost.Loom,
        storage: Application.fetch_env!(:dashboard_host, :storage),
        authorization: %{module: DashboardHost.Policy, options: %{}},
        activity: %{module: DashboardHost.Redactor, options: %{}},
-       operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}},
+       operations: %{
+         {"fixture.draft", "1"} => entry,
+         {"fixture.review", "1"} => entry,
+         {"fixture.effect", "1"} => %{entry | effect: :idempotent_mutation}
+       }},
+      DashboardHost.EffectReceipts,
       DashboardHost.Endpoint
     ]
 

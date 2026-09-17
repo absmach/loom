@@ -3,8 +3,9 @@
 D3 now supports explicit inspection of an uncertain attempt in a suspended run.
 Inspection does not resubmit, cancel, retry or resume the operation. A separate
 explicit cancellation command can ask the host to stop the original effect. Remote
-submission, durable host fence/inbox/outbox helpers and persisted retry/budget
-admission remain later D3 work.
+submission, external fence/inbox/outbox delivery and persisted retry/budget
+admission remain later D3 work. An opt-in [host Mnesia effect boundary](host-effect-boundary.md)
+now provides durable receipts and fences for local host mutations.
 
 ## Request and authority
 
@@ -77,11 +78,12 @@ prepared retries retain the exact command ID. The outcome panel shows progress,
 errors, last observed outcome and check time, including after reconnect.
 
 The example host's **Recovered draft · Outcome check** fixture records its output
-and receipt in one bounded Agent update, then simulates a lost response. Inspection
-looks up that receipt and host policy compares the exact result. This evidence store
-is explicitly ephemeral (256 retained receipts); after eviction/restart, missing
-evidence remains unknown. Real hosts must commit effects and receipts atomically in
-their durable store. Loom does not provide exactly-once external effects.
+and receipt in one host Mnesia transaction, then simulates a lost response. Inspection
+looks up that durable receipt and host policy compares the exact result, including
+after an abrupt host restart. The opt-in helper retains up to 4096 operations in this
+fixture and refuses new operations at capacity; it never evicts fences. Missing
+older Agent evidence stays unknown. See the [host effect boundary](host-effect-boundary.md)
+for atomicity and retention limits. Loom does not provide exactly-once external effects.
 
 Native tests cover both storage profiles, replay/conflicts, wrong scope/attempt,
 stale revisions/generations, forged/missing receipts, bounds, revocation, duplicate
@@ -141,9 +143,9 @@ the exact attempt/revision. The evidence panel retains the request time and last
 observed outcome across reloads. It never offers another cancellation for that attempt.
 
 The **External draft · Stop work** demo registers a simulated running effect in its
-bounded ephemeral Agent. Completion and cancellation settle it in a single Agent
-update, retaining the first terminal outcome/receipt. Tests verify both orderings,
-concurrent settlement, duplicate cancellation, wrong generations and missing receipts.
-This models the host boundary only: real remote products must implement the fence,
-effect and receipt atomically in their own durable system. Fixture eviction/restart
-loses evidence and cannot qualify a production fence or inbox/outbox implementation.
+bounded host Mnesia ledger. Completion writes a draft and its receipt atomically;
+cancellation takes the same lock and prevents that write. Tests verify both orderings,
+concurrent settlement, duplicate cancellation, wrong generations, missing receipts
+and restart. This qualifies the local host mutation boundary only: real remote
+products must implement the external fence, effect and receipt in their own system.
+Remote execution/delivery and resource cleanup are not provided by this fixture.

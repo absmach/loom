@@ -3,6 +3,8 @@ defmodule DashboardHost.EffectReceiptsTest do
   alias DashboardHost.EffectReceipts, as: Receipts
 
   defp envelope do
+    {:ok, digest} = :loom_protocol.digest(:payload, %{schema_version: 1, value: %{}})
+
     %{
       schema_version: 1,
       instance_id: "fixture",
@@ -10,9 +12,15 @@ defmodule DashboardHost.EffectReceiptsTest do
       workflow_id: "race-#{System.unique_integer([:positive])}",
       task_id: "task",
       attempt_id: "attempt",
-      operation_id: "operation",
+      operation_id: "operation-#{System.unique_integer([:positive])}",
+      operation: "fixture.draft",
+      operation_version: "1",
+      effect: :idempotent_mutation,
+      deadline_unix_ms: System.system_time(:millisecond) + 60_000,
+      max_output_bytes: 4096,
+      input: %{},
       generation: 1,
-      input_digest: String.duplicate("a", 64)
+      input_digest: digest
     }
   end
 
@@ -23,6 +31,7 @@ defmodule DashboardHost.EffectReceiptsTest do
     assert Receipts.commit(e, %{"late" => true}) == receipt
     assert Receipts.cancel(e) == receipt
     assert Receipts.lookup(e) == receipt
+    assert Receipts.document(e) == nil
   end
 
   test "cancellation returns the original completion when completion wins" do
@@ -31,6 +40,7 @@ defmodule DashboardHost.EffectReceiptsTest do
     assert %{outcome: :completed} = receipt = Receipts.commit(e, %{"done" => true})
     assert Receipts.cancel(e) == receipt
     assert Receipts.lookup(e) == receipt
+    assert Receipts.document(e) == %{"done" => true}
   end
 
   test "concurrent completion and cancellation converge to one host receipt" do
@@ -61,6 +71,9 @@ defmodule DashboardHost.EffectReceiptsTest do
       assert first == second
       assert first.outcome in [:completed, :cancelled]
       assert Receipts.lookup(e) == first
+
+      assert Receipts.document(e) ==
+               if(first.outcome == :completed, do: %{"done" => true}, else: nil)
     end
   end
 
@@ -71,5 +84,20 @@ defmodule DashboardHost.EffectReceiptsTest do
     Receipts.start(e)
     assert %{outcome: :uncertain} = Receipts.cancel(%{e | generation: 2})
     assert %{outcome: :running} = Receipts.lookup(e)
+  end
+
+  test "host receipt service restart preserves the mutation and cancellation fence" do
+    done = envelope()
+    stopped = envelope()
+    Receipts.start(done)
+    Receipts.start(stopped)
+    completed = Receipts.commit(done, %{"durable" => true})
+    cancelled = Receipts.cancel(stopped)
+    :ok = Supervisor.terminate_child(DashboardHost.Supervisor, Receipts)
+    {:ok, _} = Supervisor.restart_child(DashboardHost.Supervisor, Receipts)
+    assert Receipts.lookup(done) == completed
+    assert Receipts.document(done) == %{"durable" => true}
+    assert Receipts.commit(stopped, %{"late" => true}) == cancelled
+    assert Receipts.document(stopped) == nil
   end
 end

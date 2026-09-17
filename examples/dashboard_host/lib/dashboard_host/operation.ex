@@ -19,14 +19,14 @@ defmodule DashboardHost.Operation do
     Process.sleep(input["delay_ms"] || 0)
 
     case {envelope.operation, input["mode"]} do
-      {"fixture.draft", "external"} ->
+      {"fixture.effect", "external"} ->
         DashboardHost.EffectReceipts.start(envelope)
 
         Loom.Operation.result(envelope, :uncertain, %{
           "reason" => "The external operation is still running."
         })
 
-      {"fixture.draft", "uncertain"} ->
+      {"fixture.effect", "uncertain"} ->
         DashboardHost.EffectReceipts.start(envelope)
 
         DashboardHost.EffectReceipts.commit(envelope, %{

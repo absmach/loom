@@ -29,7 +29,8 @@ defmodule DashboardHost.Policy do
           do: :allow,
           else: :deny
 
-      action in [:reconcile_complete, :cancel_effect_complete] ->
+      action in [:reconcile_complete, :cancel_effect_complete] or
+          (action == :complete and resource[:operation] == "fixture.effect") ->
         if resource.result.outcome == :uncertain or
              resource.result == DashboardHost.EffectReceipts.lookup(resource),
            do: :allow,

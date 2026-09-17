@@ -166,7 +166,41 @@ never sends it again, including after restart or timeout. Use inspection for a l
 response. Both actions share the 32-action limit and leave the workflow suspended.
 Attempt evidence retains `cancellation_requested_at_unix_ms` independently of later
 observations. This does not track external resource cleanup or provide durable host
-fence/receipt storage.
+fence/receipt storage by itself. Hosts using Mnesia for the mutation can opt into
+the helper below.
+
+## Durable host Mnesia effects
+
+`Loom.Effects` offers an accepted-operation ledger and durable receipts/fences for
+host-owned transactional Mnesia mutations. The host starts Mnesia and chooses a
+dedicated table; its data is separate from engine workflow tables.
+
+```elixir
+{:ok, effects} = Loom.Effects.open(:my_host_effect_receipts, 4096)
+{:ok, _accepted} = Loom.Effects.accept(effects, envelope)
+{:ok, result} = Loom.Effects.complete(effects, envelope, fn ->
+  # Only transactional writes to host Mnesia tables belong in this callback.
+  :mnesia.write({:my_host_documents, envelope.operation_id, "saved"})
+  %{"document" => "saved"}
+end)
+{:ok, ^result} = Loom.Effects.inspect(effects, envelope)
+# Cancellation returns that completed result if completion already won.
+{:ok, ^result} = Loom.Effects.cancel(effects, envelope)
+```
+
+The callback may be retried by Mnesia. Never make network, file, subprocess or
+dirty writes there. Invalid output, callback failure and elapsed deadlines abort
+its transactional writes. Cancellation before completion prevents the callback;
+missing evidence never proves cancellation. Changed identity/generation/input
+under an existing scoped operation ID conflicts. Successful results synchronize
+the local log. Nested transactions are rejected.
+
+The persisted table limit must match on reopen. New admissions fail at capacity;
+old receipts/fences are never evicted. Host policy must verify the full result
+against `inspect/2`, and native action permissions still apply. This only protects
+mutations at the local Mnesia boundary. External delivery, cleanup, storage-loss
+recovery and safe workflow resume remain separate concerns. See the
+[host effect contract](../../docs/internal/design/host-effect-boundary.md).
 
 ## Submit and inspect
 

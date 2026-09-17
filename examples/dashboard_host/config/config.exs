@@ -1,7 +1,7 @@
 import Config
 
 config :dashboard_host,
-  storage: if(config_env() == :test, do: :ets, else: :mnesia),
+  storage: :mnesia,
   seed: config_env() != :test
 
 config :dashboard_host, DashboardHost.Endpoint,

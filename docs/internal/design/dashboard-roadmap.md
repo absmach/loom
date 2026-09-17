@@ -140,8 +140,10 @@ upgrades with backups, and abrupt-VM rollback/durability tests. Authorized
 through the SDK and dashboard, with bounded supervised checks and restart handling.
 Explicit external cancellation now persists its request separately from verified
 outcomes, with host-owned fencing and completion/cancellation race fixtures.
+The opt-in [host Mnesia effect helper](host-effect-boundary.md) now atomically commits
+host mutations/receipts and retains cancellation fences across abrupt VM restarts.
 D3 is not complete: standalone import/restore qualification, remote submission
-and durable host fence/receipt helpers, persisted retry/budget semantics and safe resume
+and external fence/inbox/outbox delivery, persisted retry/budget semantics and safe resume
 controls remain.
 
 **Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia
