@@ -67,7 +67,16 @@ with_workflow(Type, Instance, Context, Query, Fun) ->
             case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Query)) of
                 {ok, Project} ->
                     case loom_authorization:check(Options, read, Context, #{workflow_id => Project#project.id}) of
-                        ok -> Fun(Project, Options);
+                        ok ->
+                            %% Authorization is a host callback and stays outside
+                            %% retryable transactions. Read a coherent projection
+                            %% from fresh records after it grants access.
+                            loom_store:transaction(loom_services:store(Options), fun() ->
+                                case loom_workflow:lookup(Options, Context, Project#project.id) of
+                                    {ok, Current} -> Fun(Current, Options);
+                                    Error -> Error
+                                end
+                            end);
                         Error -> Error
                     end;
                 Error -> Error

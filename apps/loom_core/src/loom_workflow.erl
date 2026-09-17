@@ -1,9 +1,9 @@
 %% Generic workflow data and projections, used by the existing project owner.
-%% Writes are deliberately individual operations until the atomic commit slice.
+%% Lifecycle state and its ordered event are committed together.
 -module(loom_workflow).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([metadata/1, id/3, build/3, tasks/1, step/2, envelope/3, output/1,
-    save/5, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
+    save/5, save/6, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
     boundary/3, lookup/3, error_result/1, terminal/1, attempt_evidence/1]).
 
 metadata(#project{planning_context = Context}) -> maps:get(workflow, Context, undefined).
@@ -58,7 +58,12 @@ envelope(Project, Task, ExecutionId) ->
         deadline_unix_ms => maps:get(deadline, W), input => #{}, effect => read_only,
         max_output_bytes => maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W)))}.
 
-save(Project, Statuses, Options, Type, Data) ->
+save(Project, Statuses, Options, Type, Data) -> save(Project, Statuses, Options, Type, Data, []).
+save(Project, Statuses, Options, Type, Data, Writes) ->
+    Store = loom_services:store(Options),
+    loom_store:transaction(Store, fun() -> save_transaction(Project, Statuses, Options, Type, Data, Writes) end).
+
+save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     W = metadata(Project), Revision = maps:get(revision, W) + 1,
     Now = erlang:system_time(millisecond),
     Timed = case lists:member(Project#project.status, [completed, failed, cancelled, rejected, suspended]) of
@@ -68,11 +73,16 @@ save(Project, Statuses, Options, Type, Data) ->
     Updated = Project#project{planning_context = #{workflow => Timed#{revision => Revision,
         statuses => Statuses, updated_at => Now}}},
     Store = loom_services:store(Options),
-    ok = loom_store:put(Store, projects, Updated),
-    ok = loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
-        project_id = Project#project.id, type = Type,
-        payload = #{workflow_revision => Revision, data => Data}, at = erlang:system_time(millisecond)}),
-    ok = loom_store:sync(Store),
+    Expected = case loom_store:get(Store, projects, Project#project.id) of
+        {error, not_found} when Type =:= workflow_submitted -> {error, not_found};
+        {ok, Existing} ->
+            case maps:get(revision, metadata(Existing)) =:= maps:get(revision, W) of
+                true -> {ok, Existing}; false -> error(stale_revision)
+            end
+    end,
+    ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],
+        [{projects, Updated} | Writes], [#event{project_id = Project#project.id, type = Type,
+            payload = #{workflow_revision => Revision, data => Data}, at = Now}]),
     Updated.
 
 sync(Project, Statuses, Options) ->
@@ -106,7 +116,10 @@ sync_status(Project, Statuses, Options, W, AllSettled, Target) ->
     end,
     NextW = case Target of undefined -> W; _ -> W#{stop_target => Target} end,
     Next = Project#project{status = Status, planning_context = #{workflow => NextW}},
-    {save(Next, Statuses, Options, workflow_updated, #{<<"status">> => atom_to_binary(Status)}), Stop}.
+    case Next =:= Project andalso Statuses =:= maps:get(statuses, W) of
+        true -> {Project, Stop};
+        false -> {save(Next, Statuses, Options, workflow_updated, #{<<"status">> => atom_to_binary(Status)}), Stop}
+    end.
 
 terminal(completed) -> true;
 terminal(failed) -> true;
@@ -230,18 +243,20 @@ command_action(gate_decision, Project, Command, Options) ->
     end.
 
 recover(Project, Options) ->
+    loom_store:transaction(loom_services:store(Options), fun() -> recover_transaction(Project, Options) end).
+recover_transaction(Project, Options) ->
     W = metadata(Project), Store = loom_services:store(Options),
     case lists:member(Project#project.status, [completed, failed, cancelled, rejected, suspended]) of
         true -> {Project, [], none};
         false ->
             Executions = loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Project#project.id
                 andalso lists:member(E#execution.status, [queued, running]) end),
-            lists:foreach(fun(E) -> loom_store:put(Store, executions, E#execution{status = uncertain}) end, Executions),
             Stored = loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Project#project.id end),
             Resumed = [case terminal(T#task.status) of true -> T; false -> T#task{status = uncertain} end || T <- Stored],
             Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Resumed]),
             Halted = Project#project{status = suspended, planning_context = #{workflow => W}},
-            {save(Halted, Statuses, Options, workflow_suspended, #{<<"reason">> => <<"restart_requires_reconciliation">>}),
+            {save(Halted, Statuses, Options, workflow_suspended, #{<<"reason">> => <<"restart_requires_reconciliation">>},
+                [{tasks, T} || T <- Resumed] ++ [{executions, E#execution{status = uncertain}} || E <- Executions]),
                 [{resume, T} || T <- Resumed], none}
     end.
 

@@ -133,6 +133,12 @@ exhaust engine/UI memory. No mandatory external logging service.
 
 ### D3 — Atomic transitions and recovery
 
+**Status: in progress.** The atomic storage foundation is implemented: conditional
+commits, transactional admission/transitions/receipts, coherent reads, scoped schema
+upgrades with backups, and abrupt-VM rollback/durability tests. D3 is not complete:
+standalone import qualification, effect reconciliation and fencing, persisted
+retry/budget semantics, and dashboard recovery controls remain.
+
 **Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia
 commits over state/events/intents/command outcomes; schema migrations; acknowledged
 crash durability; effect reconciliation, fences and cancellation outcome; persisted

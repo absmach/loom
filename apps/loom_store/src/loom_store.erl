@@ -17,13 +17,36 @@
 -export([open/1, open/2, put/3, get/3, list/2, list_by/3, delete/3,
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
--export([sync/1]).
+-export([sync/1, capabilities/1, transaction/2, commit/4]).
+
+%% Transaction callbacks must contain store operations only: Mnesia may retry
+%% them. Dispatch, authorization callbacks and messages belong after commit.
+transaction(default, Fun) -> (backend()):transaction(default, Fun);
+transaction({Module, _} = Handle, Fun) -> Module:transaction(Handle, Fun).
+
+capabilities(default) -> (backend()):capabilities();
+capabilities({Module, _}) -> Module:capabilities().
+
+%% Conditions compare the entire prior value (or require absence). State,
+%% command receipts and intents are ordinary records in the same commit.
+%% Allocate event IDs under the transaction lock, never before it.
+commit(Handle, Conditions, Writes, Events) ->
+    transaction(Handle, fun() ->
+        case lists:all(fun({Table, Key, Expected}) -> get(Handle, Table, Key) =:= Expected end, Conditions) of
+            false -> {error, conflict};
+            true ->
+                lists:foreach(fun({Table, Record}) -> put(Handle, Table, Record) end, Writes),
+                lists:foreach(fun(Event) -> append_event(Handle,
+                    setelement(2, Event, next_event_id(Handle))) end, Events),
+                ok
+        end
+    end).
 
 %% A write-ahead barrier before dispatching external effects and acknowledging
 %% commands. ETS is explicitly ephemeral; Mnesia owns the disk log.
-sync({loom_store_mnesia, _}) -> mnesia:sync_log();
+sync({loom_store_mnesia, _}) -> loom_store_mnesia:sync();
 sync({loom_store_ets, _}) -> ok;
-sync(default) -> case backend() of loom_store_mnesia -> mnesia:sync_log(); _ -> ok end.
+sync(default) -> case backend() of loom_store_mnesia -> loom_store_mnesia:sync(); _ -> ok end.
 
 -opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | default.
 

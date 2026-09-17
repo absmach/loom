@@ -1,0 +1,35 @@
+%% Invoked in disposable VMs by loom_store_generic_tests. halt/2 deliberately
+%% skips orderly application shutdown and pending IO flushing.
+-module(loom_store_crash_fixture).
+-include("loom_store.hrl").
+-export([run/0]).
+
+run() ->
+    [Dir, Mode] = init:get_plain_arguments(),
+    application:set_env(mnesia, dir, Dir),
+    {ok, Store} = loom_store:open(<<"crash-profile">>),
+    P = #project{id = <<"acknowledged">>, planning_context = #{workflow => #{
+        revision => 1, commands => #{<<"command">> => #{digest => <<"digest">>, reply => accepted}}}}},
+    E = #execution{id = <<"intent">>, project_id = P#project.id,
+        result = #{intent => #{operation_id => <<"stable-operation">>}}},
+    case Mode of
+        "commit" ->
+            ok = loom_store:commit(Store, [{projects, P#project.id, {error, not_found}}],
+                [{projects, P}, {executions, E}], [#event{project_id = P#project.id, type = committed}]),
+            erlang:halt(0, [{flush, false}]);
+        "interrupt" ->
+            loom_store:transaction(Store, fun() ->
+                loom_store:put(Store, projects, P#project{status = failed}),
+                loom_store:put(Store, executions, #execution{id = <<"partial-intent">>}),
+                loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
+                    project_id = P#project.id, type = orphan}),
+                erlang:halt(0, [{flush, false}])
+            end);
+        "verify" ->
+            {ok, P} = loom_store:get(Store, projects, P#project.id),
+            {ok, E} = loom_store:get(Store, executions, E#execution.id),
+            {error, not_found} = loom_store:get(Store, executions, <<"partial-intent">>),
+            [#event{id = 1, type = committed}] = loom_store:list_events(Store, P#project.id),
+            2 = loom_store:next_event_id(Store),
+            erlang:halt(0)
+    end.

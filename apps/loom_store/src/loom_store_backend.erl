@@ -9,3 +9,5 @@
 -callback list_events(ProjectId :: term()) -> [tuple()].
 -callback next_id(Prefix :: atom() | binary() | string()) -> binary().
 -callback next_event_id() -> integer().
+-callback capabilities() -> map().
+-callback transaction(term(), fun(() -> term())) -> term().

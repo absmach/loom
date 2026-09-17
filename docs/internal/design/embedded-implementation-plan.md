@@ -262,6 +262,12 @@ LiveView exits. This is the first demo checkpoint, not a production-readiness cl
 
 ## 06 — Make transitions and dispatch intentions atomic
 
+**Progress (2026-09-17):** conditional commits and backend capabilities are implemented.
+Generic admission, task/attempt transitions, gate/cancel receipts and restart suspension
+use transactions; scoped version-zero migration backs up and preserves IDs/counters.
+Competing commits, rollback, racing gate decisions and abrupt VM exit are tested.
+Standalone-to-scoped import and restore qualification remain before closing this slice.
+
 **Work**
 
 - Introduce backend capability reporting, schema versions and a conditional commit

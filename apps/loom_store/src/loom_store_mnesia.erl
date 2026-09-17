@@ -1,8 +1,5 @@
-%% Durable loom_store_backend implementation using Mnesia disc_copies
-%% tables. Opt-in: loom_store_ets remains the default backend. Every
-%% entity table holds exactly one record type, mirroring loom_store_ets's
-%% own convention, so each maps onto one Mnesia table keyed by that
-%% record's first field (its `id`).
+%% Transactional disc_copies storage. Explicit instances share fixed physical
+%% tables with scoped keys; legacy calls retain one table per entity type.
 -module(loom_store_mnesia).
 
 -behaviour(loom_store_backend).
@@ -22,18 +19,54 @@
 ]).
 -export([open/1, put/3, get/3, list/2, delete/3, append_event/2,
     list_events/2, next_id/2, next_event_id/1]).
+-export([capabilities/0, transaction/2, sync/0]).
+
+capabilities() -> #{conditional_commit => true, durable => true,
+    acknowledgement => local_sync_log, schema_version => 1}.
+
+transaction(_, Fun) ->
+    case mnesia:is_transaction() of
+        true -> Fun();
+        false ->
+            case mnesia:sync_transaction(Fun) of
+                {atomic, Result} -> ok = mnesia:sync_log(), Result;
+                {aborted, Reason} -> error({transaction_aborted, Reason})
+            end
+    end.
+
+sync() -> case mnesia:is_transaction() of true -> ok; false -> mnesia:sync_log() end.
+
+read(Table, Key) ->
+    case mnesia:is_transaction() of
+        true -> mnesia:read(Table, Key, write);
+        false -> transaction(default, fun() -> mnesia:read(Table, Key, read) end)
+    end.
+write(Table, Record) ->
+    transaction(default, fun() -> mnesia:write(Table, Record, write) end).
+remove(Table, Key) ->
+    transaction(default, fun() -> mnesia:delete(Table, Key, write) end).
+counter(Table, Key, Tag) ->
+    transaction(default, fun() ->
+        N = case mnesia:read(Table, Key, write) of [] -> 1; [{_, _, Value}] -> Value + 1 end,
+        mnesia:write(Table, {Tag, Key, N}, write), N
+    end).
 
 %% Dedicated tables preserve all existing standalone table layouts. Instances
 %% share Mnesia infrastructure, but entity keys, indexes and counters are scoped.
 -define(SCOPED_RECORDS, loom_scoped_records).
 -define(SCOPED_COUNTERS, loom_scoped_counters).
+-define(SCOPED_SCHEMAS, loom_scoped_schemas).
 
 open(InstanceId) when is_binary(InstanceId), byte_size(InstanceId) > 0, byte_size(InstanceId) =< 256 ->
     case unicode:characters_to_binary(InstanceId, utf8, utf8) =:= InstanceId of
         false -> {error, invalid_instance_id};
         true ->
             case ensure_scoped_tables() of
-                ok -> {ok, {?MODULE, InstanceId}};
+                ok ->
+                    case ensure_version(InstanceId) of
+                        ok -> {ok, {?MODULE, InstanceId}};
+                        {error, _} = Error -> Error
+                    end;
                 {error, _} = Error -> Error
             end
     end;
@@ -50,7 +83,8 @@ ensure_scoped_tables() ->
                         ok = scoped_table(?SCOPED_RECORDS, loom_scoped_record,
                             [key, namespace, value], [{index, [namespace]}]),
                         ok = scoped_table(?SCOPED_COUNTERS, loom_scoped_counter, [key, value], []),
-                        ok = mnesia:wait_for_tables([?SCOPED_RECORDS, ?SCOPED_COUNTERS], 10000),
+                        ok = scoped_table(?SCOPED_SCHEMAS, loom_scoped_schema, [key, version], []),
+                        ok = mnesia:wait_for_tables([?SCOPED_RECORDS, ?SCOPED_COUNTERS, ?SCOPED_SCHEMAS], 10000),
                         ok
                     catch
                         error:{badmatch, Reason} -> {error, {scoped_store_initialization, Reason}};
@@ -61,13 +95,71 @@ ensure_scoped_tables() ->
         {error, Reason} -> {error, {mnesia_schema, Reason}}
     end.
 
+%% Version zero is the pre-transaction, scoped format. Upgrade only the named
+%% instance, preserve its scope and IDs, and retain a host-readable backup.
+%% Opening a newer schema fails closed; it never resets an existing database.
+ensure_version(Instance) ->
+    case read(?SCOPED_SCHEMAS, Instance) of
+        [{loom_scoped_schema, Instance, 1}] -> ok;
+        [] -> migrate_scoped(Instance);
+        [{loom_scoped_schema, Instance, Version}] -> {error, {unsupported_schema_version, Version}}
+    end.
+
+migrate_scoped(Instance) ->
+    Rows = transaction(default, fun() ->
+        mnesia:match_object(?SCOPED_RECORDS, {loom_scoped_record, {Instance, '_', '_'}, '_', '_'}, read)
+    end),
+    Backup = case Rows of
+        [] -> ok;
+        _ ->
+            Name = "loom-before-schema-1-" ++ integer_to_list(erlang:system_time(nanosecond)) ++ ".backup",
+            mnesia:backup(filename:join(mnesia:system_info(directory), Name))
+    end,
+    case Backup of
+        ok ->
+            try transaction(default, fun() ->
+                case mnesia:read(?SCOPED_SCHEMAS, Instance, write) of
+                    [{loom_scoped_schema, Instance, 1}] -> ok;
+                    [] ->
+                        Current = mnesia:match_object(?SCOPED_RECORDS,
+                            {loom_scoped_record, {Instance, '_', '_'}, '_', '_'}, write),
+                        lists:foreach(fun({loom_scoped_record, {Instance0, Table, Id}, Namespace, R}) ->
+                            true = Namespace =:= {Instance0, Table},
+                            Updated = loom_store_legacy:record(element(1, R), R),
+                            ok = valid_scoped_record(Table, Updated),
+                            true = element(2, Updated) =:= Id,
+                            mnesia:write(?SCOPED_RECORDS,
+                                {loom_scoped_record, {Instance0, Table, Id}, Namespace, Updated}, write)
+                        end, Current),
+                        Previous = case mnesia:read(?SCOPED_COUNTERS, Instance, write) of
+                            [] -> 0; [{loom_scoped_counter, Instance, Value}] -> Value
+                        end,
+                        Highest = lists:foldl(fun({loom_scoped_record, {_, _, Id}, _, _}, Acc) ->
+                            max(Acc, allocated_id(Id)) end, Previous, Current),
+                        mnesia:write(?SCOPED_COUNTERS, {loom_scoped_counter, Instance, Highest}, write),
+                        mnesia:write(?SCOPED_SCHEMAS, {loom_scoped_schema, Instance, 1}, write);
+                    [{loom_scoped_schema, Instance, Version}] -> {error, {unsupported_schema_version, Version}}
+                end
+            end) catch error:Reason -> {error, {schema_migration_failed, Reason}} end;
+        {error, Reason} -> {error, {schema_backup_failed, Reason}}
+    end.
+
+allocated_id(Id) when is_integer(Id), Id >= 0 -> Id;
+allocated_id(Id) when is_binary(Id) ->
+    %% Only store-generated execution IDs share this counter with events.
+    case Id of
+        <<"execution-", Number/binary>> -> try binary_to_integer(Number) catch error:badarg -> 0 end;
+        _ -> 0
+    end;
+allocated_id(_) -> 0.
+
 scoped_table(Table, RecordName, Attributes, Extra) ->
     case mnesia:create_table(Table, [{disc_copies, [node()]}, {type, set},
         {record_name, RecordName}, {attributes, Attributes} | Extra]) of
         {atomic, ok} -> ok;
         {aborted, {already_exists, Table}} ->
             %% Fail on incompatible existing data instead of interpreting it
-            %% with new defaults. Explicit migrations will own future upgrades.
+            %% with new defaults. Value migrations do not alter physical layouts.
             case mnesia:wait_for_tables([Table], 10000) of
                 ok ->
                     Valid = mnesia:table_info(Table, record_name) =:= RecordName andalso
@@ -83,24 +175,26 @@ scoped_table(Table, RecordName, Attributes, Extra) ->
 
 put({?MODULE, Instance}, Table, Record) ->
     ok = valid_scoped_record(Table, Record),
-    mnesia:dirty_write(?SCOPED_RECORDS,
+    write(?SCOPED_RECORDS,
         {loom_scoped_record, {Instance, Table, element(2, Record)}, {Instance, Table}, Record}).
 
 get({?MODULE, Instance}, Table, Key) ->
     ok = valid_scoped_table(Table),
-    case mnesia:dirty_read(?SCOPED_RECORDS, {Instance, Table, Key}) of
+    case read(?SCOPED_RECORDS, {Instance, Table, Key}) of
         [{loom_scoped_record, _, _, Record}] -> {ok, loom_store_legacy:record(element(1, Record), Record)};
         [] -> {error, not_found}
     end.
 
 list({?MODULE, Instance}, Table) ->
     ok = valid_scoped_table(Table),
-    [loom_store_legacy:record(element(1, Record), Record) || {loom_scoped_record, _, _, Record} <-
-        mnesia:dirty_index_read(?SCOPED_RECORDS, {Instance, Table}, namespace)].
+    transaction(default, fun() ->
+        [loom_store_legacy:record(element(1, Record), Record) || {loom_scoped_record, _, _, Record} <-
+            mnesia:index_read(?SCOPED_RECORDS, {Instance, Table}, namespace)]
+    end).
 
 delete({?MODULE, Instance}, Table, Key) ->
     ok = valid_scoped_table(Table),
-    mnesia:dirty_delete(?SCOPED_RECORDS, {Instance, Table, Key}).
+    remove(?SCOPED_RECORDS, {Instance, Table, Key}).
 
 append_event(Handle, Event) -> put(Handle, events, Event).
 list_events(Handle, ProjectId) ->
@@ -109,7 +203,7 @@ list_events(Handle, ProjectId) ->
 next_id(Handle, Prefix) ->
     iolist_to_binary(io_lib:format("~s-~b", [Prefix, next_event_id(Handle)])).
 next_event_id({?MODULE, Instance}) ->
-    mnesia:dirty_update_counter(?SCOPED_COUNTERS, Instance, 1).
+    counter(?SCOPED_COUNTERS, Instance, loom_scoped_counter).
 
 -define(EVENTS_TABLE, events).
 -define(COUNTERS_TABLE, loom_mnesia_counters).
@@ -191,9 +285,8 @@ ensure_table(MnesiaTable, RecordName, Attributes) ->
 %% loom_store_ets — but that counter resets on every VM restart, which is
 %% fatal here: next_event_id/0's value orders events (list_events/1 sorts by
 %% it), so a reset would sort new events before old ones, and a reused
-%% integer would silently overwrite an old record via mnesia:write/1 in a
-%% `set` table. dirty_update_counter on a disc_copies table still writes
-%% through Mnesia's disk log, so it stays durable despite being "dirty".
+%% integer would silently overwrite an old record in a `set` table. Counter
+%% updates participate in the transaction containing their associated writes.
 ensure_counters_table() ->
     case mnesia:create_table(?COUNTERS_TABLE, [
         {disc_copies, [node()]},
@@ -205,30 +298,30 @@ ensure_counters_table() ->
     end.
 
 next_counter() ->
-    mnesia:dirty_update_counter(?COUNTERS_TABLE, ?COUNTER_KEY, 1).
+    counter(?COUNTERS_TABLE, ?COUNTER_KEY, ?COUNTERS_TABLE).
 
 put(Table, Record) ->
-    ok = mnesia:dirty_write(mnesia_table(Table), Record).
+    ok = write(mnesia_table(Table), Record).
 
 get(Table, Key) ->
-    case mnesia:dirty_read(mnesia_table(Table), Key) of
+    case read(mnesia_table(Table), Key) of
         [Record] -> {ok, Record};
         [] -> {error, not_found}
     end.
 
 list(Table) ->
     MnesiaTable = mnesia_table(Table),
-    mnesia:dirty_match_object(MnesiaTable, mnesia:table_info(MnesiaTable, wild_pattern)).
+    transaction(default, fun() -> mnesia:match_object(MnesiaTable, mnesia:table_info(MnesiaTable, wild_pattern), read) end).
 
 delete(Table, Key) ->
-    ok = mnesia:dirty_delete(mnesia_table(Table), Key).
+    ok = remove(mnesia_table(Table), Key).
 
 append_event(Event) ->
-    ok = mnesia:dirty_write(mnesia_table(?EVENTS_TABLE), Event).
+    ok = write(mnesia_table(?EVENTS_TABLE), Event).
 
 list_events(ProjectId) ->
     MnesiaTable = mnesia_table(?EVENTS_TABLE),
-    All = mnesia:dirty_match_object(MnesiaTable, mnesia:table_info(MnesiaTable, wild_pattern)),
+    All = transaction(default, fun() -> mnesia:match_object(MnesiaTable, mnesia:table_info(MnesiaTable, wild_pattern), read) end),
     Filtered = [E || E <- All, E#event.project_id =:= ProjectId],
     lists:sort(fun(A, B) -> A#event.id =< B#event.id end, Filtered).
 

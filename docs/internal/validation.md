@@ -1,5 +1,48 @@
 # Validation history
 
+## 2026-09-17 — D3 atomic storage foundation
+
+Added conditional commits and backend capability reporting. Mnesia transactions
+commit state, ordered events, dispatch intents and command receipts together, with
+a local log synchronization before acknowledgement. ETS stages writes and serializes
+access but explicitly offers no durability or crash recovery. Admission persists the
+whole graph; task/attempt transitions and gate decisions update their projections
+atomically. Snapshot/evidence/event reads are coherent after current authorization.
+No-op coordinator updates no longer consume revisions or stale fresh commands.
+
+Scoped schema version 1 upgrades unversioned generic records after creating a
+Mnesia backup, preserving scopes, identifiers and counter ordering. Future versions
+fail closed. Existing standalone tables are preserved; importing those into a scope
+and restore qualification remain open. Migration requires old writers to be stopped.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **37 passed**, SDK **14 passed**, Loom Code **29 passed**, dashboard
+  **11 passed**, host **20 passed** — **111 tests** total.
+- Added competing conditional commits, injected transaction failures, exact gate
+  decision races, cancellation concurrent with completion, parallel step admission,
+  scoped schema migration/backup and future-version rejection coverage.
+- Three disposable Erlang VMs verify acknowledged state/receipt/intent/event survival,
+  rollback of writes interrupted inside a transaction, and counter continuity after
+  abrupt halt without orderly Mnesia shutdown. This qualifies the local intact-disk
+  profile, not power loss, replicated failover or storage loss.
+- SDK path/pinned-Git consumers and two Mnesia release boots passed. The isolated
+  dashboard consumer served compiled assets with asset sources removed and no coding
+  applications in its release.
+- Chromium **151.0.7922.34** passed the full dashboard browser scenario, including
+  activity/reconnect, disclosure state, artifact download, mobile layout and operator
+  approval/rejection/cancellation. No paid provider or direct LLM API calls were used.
+- Architecture and diff checks passed. Xref reports **104 unused exports**, including
+  public/native compatibility entry points, with no undefined calls.
+
+Evidence: `/tmp/loom-d3-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d3-{sdk,dashboard}-package.log`, `/tmp/loom-d3-browser.log`, and
+`/tmp/loom-d3-browser-browser.json`.
+
+**D3 remains in progress.** Reconciliation/fencing, persistent retry and budget
+semantics, standalone import/restore qualification and dashboard recovery actions
+are not implemented by this checkpoint. Unknown effects still suspend without replay.
+
 ## 2026-09-17 — Preserve disclosure state during dashboard refresh
 
 Reproduced Run identity opening and then closing after two live patches on an

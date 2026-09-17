@@ -7,8 +7,8 @@ coding profile describe the pre-extraction arrangement; see [ADR 0005](../decisi
 **Status:** Native validation, instance isolation and structured workflow facades implemented.
 The [Elixir SDK](../../../packages/loom_elixir/README.md) and independent consumers
 are implemented. Local effects use flushed intentions and conservative suspension;
-transactional commits and asynchronous reconciliation remain pending (ADR 0006).
-**Date:** 2026-09-16
+transactional lifecycle commits are implemented; asynchronous reconciliation remains pending.
+**Date:** 2026-09-17
 **Plan:** [Embedded implementation backlog](embedded-implementation-plan.md)
 
 `loom_protocol` defines pure validators for the first native Erlang/Elixir
@@ -216,14 +216,37 @@ layout; opening another instance neither clears them nor changes backend config.
 Incompatible scoped table layouts fail to open. This is logical in-process
 isolation, not an authorization boundary against arbitrary host code.
 
-The current scoped store operations are individual Mnesia dirty operations.
-They do **not** provide atomic workflow transitions, workflow-scoped event cursors,
-command idempotency or effect receipts yet. Host-owned schema lifecycle and orderly
-Mnesia restart are tested; replicated failover, abrupt VM/power loss, schema
-migration, backups and retention remain qualification work. Future migration must
-version schemas explicitly, map existing standalone records into a configured
-default scope and validate counts/identities before switching readers. Never
-silently reinterpret or erase existing data to make a new layout fit.
+The scoped store now provides `transaction(Handle, Fun)`,
+`commit(Handle, Conditions, Writes, Events)` and `capabilities(Handle)` internally.
+Conditions compare complete prior records (or require absence); a conflict writes
+nothing. Event IDs are allocated within the same transaction. Transaction callbacks
+must use store operations only: Mnesia may retry them. Host authorization, worker
+invocation and process messages remain outside retryable callbacks.
+
+Mnesia uses synchronous transactions followed by `mnesia:sync_log()` before returning
+an acknowledgement. Nested operations participate in the outer transaction. Public
+workflow/attempt/event reads use coherent transactions after current authorization.
+The qualified profile is one local node with host-owned `disc_copies` storage and
+an intact directory/node identity. Tests abruptly halt a VM after an acknowledged
+commit and inside an uncommitted transaction, then verify records, intents, receipts,
+events and counters in a fresh VM. This is not power-loss, replicated-failover or
+storage-loss qualification. The host must provide the filesystem durability it needs.
+
+ETS serializes access to each handle and stages writes until callbacks succeed.
+It reports `durable => false` and `acknowledgement => memory`; it offers no recovery
+from process/VM loss. Mnesia reports `durable => true` and
+`acknowledgement => local_sync_log` for the profile above.
+
+Scoped schema version 1 has an explicit per-instance marker. Opening an unversioned
+instance backs up existing data to `loom-before-schema-1-*.backup` in the Mnesia
+directory, converts supported legacy generic tuples atomically, preserves scope/IDs
+and repairs the counter floor from retained events/attempts. Unsupported versions,
+malformed records and incompatible physical tables fail closed. Backups must succeed
+before migration. Stop old writers before upgrading; mixed-version writers and online
+migration are not supported. Existing standalone tables are preserved; importing
+those into an explicitly configured scope is still pending. Keep backups under host
+retention policy; opening an already-upgraded instance does not create another backup.
+Never erase persisted projects to make a new layout fit.
 
 
 ## Implemented instance lifecycle
@@ -453,8 +476,9 @@ digests, policy version and current workflow revision, plus an authentic host
 receipt. Stale revision/bindings and a gate that is no longer waiting cannot advance.
 Approval and rejection update the existing task state machine.
 
-Workflow events have consecutive per-workflow revisions as sequences; internal
-coding/task record events are excluded from the native page. Poll with the last
+Workflow events have consecutive per-workflow revisions as sequences, including
+step transitions and attempt admission. Older unrevisioned internal events are
+excluded from the native page. Poll with the last
 cursor for catch-up. The SDK supplies acknowledged cursor polling through this API; no native push or
 remote stream transport is implemented. Relevant
 errors include `forbidden`, `not_found`, `stale_revision`, `stale_gate`,
@@ -476,10 +500,15 @@ the run without automatic retries. Instance/project restart suspends interrupted
 runs and marks unfinished tasks/executions uncertain; it never replays an operation.
 Terminal workflows remain queryable from storage without reconstructing a tree.
 
-Mnesia writes for tasks, workflow revisions, events and command receipts are still
-individual operations. Abrupt crashes can expose partial transitions or receipts;
-atomic commits remain slice 06 work. Local SIGKILL recovery is qualified for the
-flushed-intent, suspend-without-replay profile (ADR 0006). There is no
+Graph admission commits all initial tasks with the submission digest and event.
+Step transitions commit task state, workflow projection/revision and event together;
+dispatch and completion include the attempt intent/result in that same transaction.
+Gate decisions include task state, the exact decision audit and command receipt.
+Cancellation requests commit their receipt with the stopping state before notifying
+workers. Restart suspension commits affected tasks/executions and its event together.
+The coordinator derives aggregate completion from persisted step statuses, and stale
+revision races reject the command without crashing its owner. Local SIGKILL recovery
+also remains qualified for the suspend-without-replay profile (ADR 0006). There is no
 durable remote acceptance, effect cancellation/reconciliation, retry loop, graph
 expansion, public question API, aggregate cost reservation or completed-run retention
 policy yet. Operation declarations are trusted host code, not a sandbox enforcing

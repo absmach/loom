@@ -3,6 +3,78 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([execute/2, authorize/4, redact/2]).
 
+stale_cancel_during_completion_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, Policy) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(),
+            submission(<<"cancel-race">>, #{<<"mode">> => <<"delayed">>})),
+        {Worker, Envelope} = worker(Id),
+        S = await_step(I, Id, <<"draft">>, running),
+        ets:insert(Policy, {cancel, {pause, self()}}),
+        Command = #{schema_version => 1, command_id => <<"stale-cancel">>, workflow_id => Id,
+            expected_revision => maps:get(revision, S), reason => <<"race">>},
+        Parent = self(), Ref = make_ref(),
+        spawn(fun() -> Parent ! {Ref, loom_control:cancel(I, context(), Command)} end),
+        Coordinator = receive {authorization_waiting, Owner} -> Owner after 5000 -> error(auth_timeout) end,
+        Worker ! finish,
+        Store = loom_services:store(loom_instance:options(I)),
+        await(fun() -> case loom_store:get(Store, tasks, maps:get(task_id, Envelope)) of
+            {ok, #task{status = completed}} -> {ok, true}; _ -> false end end),
+        Coordinator ! continue_authorization,
+        receive {Ref, Result} -> ?assertMatch({error, #{code := stale_revision}}, Result)
+        after 5000 -> error(cancel_timeout) end,
+        ?assert(is_process_alive(Coordinator)),
+        _ = await_status(I, Id, waiting_for_approval),
+        {ok, P} = loom_store:get(Store, projects, Id),
+        ?assertEqual(#{}, maps:get(commands, loom_workflow:metadata(P)))
+    end,
+    with_instance(Check),
+    with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+end}.
+
+parallel_admission_test_() -> {timeout, 30, fun() ->
+    lists:foreach(fun(Storage) ->
+        Check = fun() -> with_instance(#{storage => Storage}, fun(I, _) ->
+            D = definition(), [First, _, Gate] = maps:get(steps, D),
+            Parallel = D#{steps => [First#{id => <<"a">>}, First#{id => <<"b">>},
+                Gate#{dependencies => [<<"a">>, <<"b">>]}]},
+            Cmd = (submission(<<"parallel">>, #{}))#{definition => Parallel},
+            {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Cmd),
+            S = await_status(I, Id, waiting_for_approval),
+            ?assertEqual([completed, completed, waiting_gate], [maps:get(status, Step) || Step <- maps:get(steps, S)]),
+            Events = all_events(I, Id, 0, []),
+            ?assertEqual(lists:seq(1, length(Events)), [maps:get(sequence, E) || E <- Events])
+        end) end,
+        case Storage of ets -> Check(); mnesia -> with_mnesia(Check) end
+    end, [ets, mnesia])
+end}.
+
+racing_decisions_test_() -> {timeout, 30, fun() ->
+    with_instance(fun racing_decisions/2),
+    with_mnesia(fun() -> with_instance(#{storage => mnesia}, fun racing_decisions/2) end)
+end}.
+
+racing_decisions(I, _) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"racing-decisions">>, #{})),
+    S = await_status(I, Id, waiting_for_approval),
+    Gate = lists:last(maps:get(steps, S)),
+    Approve = (decision(S, Gate, approve))#{command_id => <<"approve">>},
+    Reject = (decision(S, Gate, reject))#{command_id => <<"reject">>},
+    Parent = self(), Ref = make_ref(),
+    [spawn(fun() -> Parent ! {Ref, C, loom_control:decide_gate(I, context(), C)} end) || C <- [Approve, Reject]],
+    Results = [receive {Ref, C, R} -> {C, R} after 5000 -> error(decision_timeout) end || _ <- [1, 2]],
+    [{Winner, {ok, Receipt}}] = [{C, R} || {C, R = {ok, _}} <- Results],
+    ?assertEqual(1, length([E || {_, {error, E}} <- Results])),
+    Status = case maps:get(decision, Winner) of approve -> completed; reject -> rejected end,
+    _ = await_status(I, Id, Status),
+    ?assertEqual({ok, Receipt}, loom_control:decide_gate(I, context(), Winner)),
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, Project} = loom_store:get(Store, projects, Id),
+    ?assertEqual(1, map_size(maps:get(commands, loom_workflow:metadata(Project)))),
+    {ok, GateTask} = loom_store:get(Store, tasks, maps:get(task_id, Gate)),
+    ?assertEqual(Status, GateTask#task.status),
+    Events = [E || E <- loom_store:list_events(Store, Id), E#event.type =:= workflow_gate_decided],
+    ?assertEqual(1, length(Events)).
+
 workflow_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     C = context(), Command = submission(<<"one">>, #{}),
     {ok, Reply = #{workflow_id := Id}} = loom_control:submit(I, C, Command),
@@ -462,6 +534,9 @@ execute(Envelope, #{test_pid := TestPid} = OperationOptions) ->
 authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{policy := Policy}) ->
     case {ets:lookup(Policy, Action), Action, Resource} of
         {[{_, deny}], _, _} -> deny;
+        {[{_, {pause, TestPid}}], _, _} ->
+            TestPid ! {authorization_waiting, self()},
+            receive continue_authorization -> allow after 5000 -> deny end;
         {_, gate_decision, #{command := #{receipt_ref := <<"host-receipt">>}}} -> allow;
         {_, gate_decision, _} -> deny;
         {_, complete, #{result := #{receipt_ref := <<"verified-effect-receipt">>}}} -> allow;

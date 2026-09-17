@@ -22,6 +22,11 @@ Tests cover protocol validation, workflow/gate commands, idempotency, scope,
 authorization, capacity, Mnesia recovery and legacy generic record reading. Effect
 fixtures additionally verify persisted intent envelopes, authenticated completion,
 invalid results, revoked authority and uncertain cancellation for all effect classes.
+Store tests race conditional commits, inject failures after staged writes, migrate
+unversioned scoped records with a backup, reject future schemas, and preserve counter
+ordering. Three disposable Erlang VMs verify an acknowledged commit and an interrupted
+transaction across abrupt `halt` calls without orderly Mnesia shutdown. Workflow tests
+also race approvals and exercise parallel operation admission on both ETS and Mnesia.
 
 ## Loom Code
 

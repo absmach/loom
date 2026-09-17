@@ -28,7 +28,7 @@ handle_info({capacity_granted, Ref, Id}, S) ->
 handle_info({capacity_denied, Ref, Id, _}, S) ->
     case maps:get(Id, S#state.pending, undefined) of
         #{ref := Ref} = E ->
-            finish(E, denied, #{}, S), gen_statem:call(maps:get(task_pid, E), operation_denied),
+            settle(E, denied, #{}, operation_denied, S),
             {noreply, S#state{pending = maps:remove(Id, S#state.pending)}};
         _ -> {noreply, S}
     end;
@@ -44,20 +44,34 @@ request(Id, S) ->
             T = loom_task:get_task(Pid),
             case T#task.status of
                 ready ->
-                    EId = loom_store:next_id(store(S), "execution"),
-                    Now = erlang:system_time(millisecond),
-                    E = #execution{id = EId, project_id = T#task.project_id, task_id = Id,
-                        status = queued, queued_at = Now, heartbeat_at = Now},
-                    ok = loom_store:put(store(S), executions, E),
-                    Entry = #{execution_id => EId, task_id => Id, task_pid => Pid},
-                    case capacity(S, request, [T#task.project_id, Id, T#task.requested_by, T#task.priority, self()]) of
-                        {granted, Ref} -> dispatch(Id, Entry#{ref => Ref}, S);
-                        {queued, Ref} -> S#state{pending = (S#state.pending)#{Id => Entry#{ref => Ref}}};
-                        {denied, _} -> finish(Entry, denied, #{}, S), gen_statem:call(Pid, operation_denied), S
+                    case enqueue(T, S) of
+                        {ok, EId} ->
+                            Entry = #{execution_id => EId, task_id => Id, task_pid => Pid},
+                            case capacity(S, request, [T#task.project_id, Id, T#task.requested_by, T#task.priority, self()]) of
+                                {granted, Ref} -> dispatch(Id, Entry#{ref => Ref}, S);
+                                {queued, Ref} -> S#state{pending = (S#state.pending)#{Id => Entry#{ref => Ref}}};
+                                {denied, _} -> settle(Entry, denied, #{}, operation_denied, S), S
+                            end;
+                        inactive -> S
                     end;
                 _ -> S
             end
     end.
+enqueue(T, S) ->
+    loom_store:transaction(store(S), fun() ->
+        case loom_store:get(store(S), projects, T#task.project_id) of
+            {ok, P = #project{status = active}} ->
+                EId = loom_store:next_id(store(S), "execution"),
+                Now = erlang:system_time(millisecond),
+                E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
+                    status = queued, queued_at = Now, heartbeat_at = Now},
+                W = loom_workflow:metadata(P),
+                loom_workflow:save(P, maps:get(statuses, W), S#state.options, operation_queued,
+                    #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, E}]),
+                {ok, EId};
+            _ -> inactive
+        end
+    end).
 dispatch(Id, Entry, S) ->
     Next = S#state{pending = maps:remove(Id, S#state.pending)},
     Pid = maps:get(task_pid, Entry), T = loom_task:get_task(Pid),
@@ -66,23 +80,21 @@ dispatch(Id, Entry, S) ->
         true ->
             case envelope(T, maps:get(execution_id, Entry), S) of
                 {error, _} ->
-                    finish(Entry, failed, #{}, S), gen_statem:call(Pid, operation_denied),
+                    settle(Entry, failed, #{}, operation_denied, S),
                     capacity(S, release, [maps:get(ref, Entry)]), Next;
                 {ok, Envelope} ->
-                    ok = loom_task:start_running(Pid),
                     %% Persist the exact effect intent BEFORE invoking external code.
                     %% A restart suspends this attempt; it never blindly dispatches it again.
                     {ok, Intent} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
-                    ok = loom_store:put(store(S), executions, Intent#execution{status = running,
+                    ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
                         started_at = erlang:system_time(millisecond), result = #{intent => Envelope}}),
-                    ok = loom_store:sync(store(S)),
                     Options = #{workflow_options => S#state.options, execution_id => maps:get(execution_id, Entry), completion_owner => self()},
                     case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
                         {ok, Worker} ->
                             Monitor = monitor(process, Worker),
                             Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope)}}};
                         {error, Reason} ->
-                            finish(Entry, uncertain, #{}, S), loom_task:fail_running(Pid, Reason),
+                            settle(Entry, uncertain, #{}, {fail_running, Reason}, S),
                             capacity(S, release, [maps:get(ref, Entry)]), Next
                     end
             end
@@ -92,12 +104,11 @@ completed(Pid, Result, S) ->
         error -> S;
         {E, Rest} ->
             demonitor(maps:get(monitor, E), [flush]),
-            Task = maps:get(task_pid, E),
             case Result of
                 {ok, #{operation_result := R} = Details} ->
                     Outcome = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain end,
-                    finish(E, Outcome, Details, S), ok = loom_task:complete_running(Task, Details);
-                {error, Reason} -> finish(E, uncertain, #{}, S), ok = loom_task:fail_running(Task, Reason)
+                    settle(E, Outcome, Details, {complete_running, Details}, S);
+                {error, Reason} -> settle(E, uncertain, #{}, {fail_running, Reason}, S)
             end,
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = Rest}
@@ -109,8 +120,8 @@ cancel_step(Id, S) ->
             demonitor(maps:get(monitor, E), [flush]),
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
             case maps:get(effect, E) of
-                read_only -> ok = loom_task:cancel(maps:get(task_pid, E)), finish(E, cancelled, #{}, S);
-                _ -> ok = loom_task:fail_running(maps:get(task_pid, E), interrupted_effect), finish(E, uncertain, #{}, S)
+                read_only -> settle(E, cancelled, #{}, cancel, S);
+                _ -> settle(E, uncertain, #{}, {fail_running, interrupted_effect}, S)
             end,
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = maps:remove(Pid, S#state.workers)};
         [] ->
@@ -120,18 +131,27 @@ cancel_step(Id, S) ->
                     case capacity(S, cancel, [Ref]) of ok -> ok; _ -> capacity(S, release, [Ref]) end,
                     %% No worker has been invoked for a queued attempt, so there
                     %% is no external effect to reconcile regardless of its class.
-                    ok = loom_task:cancel(maps:get(task_pid, E)), finish(E, cancelled, #{}, S),
+                    settle(E, cancelled, #{}, cancel, S),
                     S#state{pending = Rest};
                 error -> ok = loom_task:cancel(loom_project_coordinator:get_task_pid(S#state.coordinator, Id)), S
             end
     end.
 finish(Entry, Status, Result, S) ->
+    loom_store:transaction(store(S), fun() ->
+        E = finished(Entry, Status, Result, S),
+        {ok, P} = loom_store:get(store(S), projects, E#execution.project_id),
+        W = loom_workflow:metadata(P),
+        loom_workflow:save(P, maps:get(statuses, W), S#state.options, operation_finished,
+            #{<<"attempt_id">> => E#execution.id, <<"status">> => atom_to_binary(Status)}, [{executions, E}]), ok
+    end).
+settle(Entry, Status, Result, Action, S) ->
+    loom_task:with_execution(maps:get(task_pid, Entry), Action, finished(Entry, Status, Result, S)).
+finished(Entry, Status, Result, S) ->
     {ok, E} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
     Now = erlang:system_time(millisecond),
     Duration = case E#execution.started_at of undefined -> undefined; Started -> max(0, Now - Started) end,
-    ok = loom_store:put(store(S), executions, E#execution{status = Status, finished_at = Now,
-        heartbeat_at = Now, duration_ms = Duration, result = maps:merge(E#execution.result, Result)}),
-    loom_store:sync(store(S)).
+    E#execution{status = Status, finished_at = Now,
+        heartbeat_at = Now, duration_ms = Duration, result = maps:merge(E#execution.result, Result)}.
 envelope(T, EId, S) ->
     P = S#state.project, W = loom_workflow:metadata(P), Step = loom_workflow:step(P, T#task.id),
     Ids = maps:get(task_ids, W),

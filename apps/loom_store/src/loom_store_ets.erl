@@ -20,6 +20,8 @@
 
 -export([open/0, put/3, get/3, list/2, delete/3, append_event/2, list_events/2, next_id/2, next_event_id/1]).
 
+-export([transaction/2, capabilities/0]).
+
 -define(TABLES, [projects, tasks, notifications, executions, cost_ledger, activity]).
 -define(EVENTS_TABLE, events).
 
@@ -44,31 +46,12 @@ ensure_table(Name, Type) ->
     end,
     ok.
 
-put(Table, Record) ->
-    true = ets:insert(Table, Record),
-    ok.
-
-get(Table, Key) ->
-    case ets:lookup(Table, Key) of
-        [Record] -> {ok, Record};
-        [] -> {error, not_found}
-    end.
-
-list(Table) ->
-    ets:tab2list(Table).
-
-delete(Table, Key) ->
-    true = ets:delete(Table, Key),
-    ok.
-
-append_event(Event) ->
-    true = ets:insert(?EVENTS_TABLE, Event),
-    ok.
-
-list_events(ProjectId) ->
-    Events = ets:tab2list(?EVENTS_TABLE),
-    Filtered = [E || E <- Events, E#event.project_id =:= ProjectId],
-    lists:sort(fun(A, B) -> A#event.id =< B#event.id end, Filtered).
+put(Table, Record) -> put(default, Table, Record).
+get(Table, Key) -> get(default, Table, Key).
+list(Table) -> list(default, Table).
+delete(Table, Key) -> delete(default, Table, Key).
+append_event(Event) -> ?MODULE:put(events, Event).
+list_events(ProjectId) -> list_events(default, ProjectId).
 
 next_id(Prefix) ->
     N = erlang:unique_integer([positive, monotonic]),
@@ -82,22 +65,85 @@ next_event_id() ->
 open() ->
     Tables = maps:from_list([{Name, ets:new(Name, [public, set, {keypos, 2}])}
         || Name <- [?EVENTS_TABLE | ?TABLES]]),
-    Counter = ets:new(loom_instance_counter, [public, set]),
+    Counter = ets:new(loom_instance_counter, [public, set, {keypos, 2}]),
     {ok, {?MODULE, Tables#{counter => Counter}}}.
 
-put(Handle, Table, Record) -> true = ets:insert(table(Handle, Table), Record), ok.
-get(Handle, Table, Key) ->
-    case ets:lookup(table(Handle, Table), Key) of
-        [Record] -> {ok, Record};
-        [] -> {error, not_found}
+%% Serialize readers and writers, staging writes until the callback succeeds.
+%% This gives rollback for ordinary errors, not durability or crash recovery.
+capabilities() -> #{conditional_commit => true, durable => false,
+    acknowledgement => memory, schema_version => 1}.
+
+transaction(Handle, Fun) ->
+    Key = {?MODULE, Handle},
+    case erlang:get(Key) of
+        undefined ->
+            locked({Key, self()}, fun() ->
+                erlang:put(Key, #{}),
+                try
+                    Result = Fun(),
+                    maps:foreach(fun({Table, Id}, Value) ->
+                        case Value of
+                            deleted -> ets:delete(table(Handle, Table), Id);
+                            {record, Record} -> ets:insert(table(Handle, Table), Record)
+                        end
+                    end, erlang:get(Key)),
+                    Result
+                after erlang:erase(Key) end
+            end);
+        _ -> Fun()
     end.
-list(Handle, Table) -> ets:tab2list(table(Handle, Table)).
-delete(Handle, Table, Key) -> true = ets:delete(table(Handle, Table), Key), ok.
+
+%% global's distributed retry backoff can delay a tiny local read by hundreds
+%% of milliseconds. These handles are node-local; retry briefly while yielding.
+locked(Lock, Fun) ->
+    case global:set_lock(Lock, [node()], 0) of
+        true -> try Fun() after global:del_lock(Lock, [node()]) end;
+        false -> receive after 1 -> locked(Lock, Fun) end
+    end.
+
+put(Handle, Table, Record) ->
+    transaction(Handle, fun() ->
+        %% Validate before publishing any member of a batch.
+        true = ets:info(table(Handle, Table), keypos) =:= 2,
+        true = is_tuple(Record) andalso tuple_size(Record) >= 2,
+        stage(Handle, Table, element(2, Record), {record, Record}), ok
+    end).
+get(Handle, Table, Id) ->
+    transaction(Handle, fun() ->
+        case maps:get({Table, Id}, erlang:get({?MODULE, Handle}), unstaged) of
+            deleted -> {error, not_found};
+            {record, Record} -> {ok, Record};
+            unstaged -> case ets:lookup(table(Handle, Table), Id) of
+                [Record] -> {ok, Record}; [] -> {error, not_found}
+            end
+        end
+    end).
+list(Handle, Table) ->
+    transaction(Handle, fun() ->
+        Base = maps:from_list([{element(2, R), R} || R <- ets:tab2list(table(Handle, Table))]),
+        maps:values(maps:fold(fun
+            ({T, Id}, deleted, Acc) when T =:= Table -> maps:remove(Id, Acc);
+            ({T, Id}, {record, R}, Acc) when T =:= Table -> Acc#{Id => R};
+            (_, _, Acc) -> Acc
+        end, Base, erlang:get({?MODULE, Handle})))
+    end).
+delete(Handle, Table, Id) ->
+    transaction(Handle, fun() -> _ = table(Handle, Table), stage(Handle, Table, Id, deleted), ok end).
+stage(Handle, Table, Id, Value) ->
+    Key = {?MODULE, Handle}, erlang:put(Key, (erlang:get(Key))#{{Table, Id} => Value}).
 append_event(Handle, Event) -> put(Handle, events, Event).
 list_events(Handle, ProjectId) ->
     lists:sort(fun(A, B) -> A#event.id < B#event.id end,
         [E || E <- list(Handle, events), E#event.project_id =:= ProjectId]).
 next_id(Handle, Prefix) ->
     iolist_to_binary(io_lib:format("~s-~b", [Prefix, next_event_id(Handle)])).
-next_event_id(Handle) -> ets:update_counter(table(Handle, counter), sequence, 1, {sequence, 0}).
+next_event_id(default) -> next_event_id();
+next_event_id(Handle) ->
+    transaction(Handle, fun() ->
+        N = case get(Handle, counter, sequence) of
+            {error, not_found} -> 1; {ok, {counter, sequence, Value}} -> Value + 1
+        end,
+        put(Handle, counter, {counter, sequence, N}), N
+    end).
+table(default, Name) -> Name;
 table({?MODULE, Tables}, Name) -> maps:get(Name, Tables).

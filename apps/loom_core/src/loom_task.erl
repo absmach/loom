@@ -3,7 +3,7 @@
 -behaviour(gen_statem).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([start_link/1, start_link/2, start_link/3, resume_link/3, get_task/1,
-    mark_ready_async/1, mark_ready/1, start_running/1, complete_running/2, fail_running/2, cancel/1]).
+    mark_ready_async/1, mark_ready/1, start_running/1, complete_running/2, fail_running/2, cancel/1, with_execution/3]).
 -export([init/1, callback_mode/0, handle_event/4, terminate/3]).
 start_link(T) -> start_link(T, undefined, #{}).
 start_link(T, Owner) -> start_link(T, Owner, #{}).
@@ -17,18 +17,34 @@ start_running(P) -> gen_statem:call(P, start_running).
 complete_running(P, R) -> gen_statem:call(P, {complete_running, R}).
 fail_running(P, R) -> gen_statem:call(P, {fail_running, R}).
 cancel(P) -> gen_statem:call(P, cancel).
+with_execution(P, Action, Execution) -> gen_statem:call(P, {with_execution, Action, Execution}).
 callback_mode() -> [handle_event_function, state_enter].
 init({T, Owner, O}) -> {ok, T#task.status, #{task => T, owner => Owner, options => O}}.
 terminate(_, _, _) -> ok.
 handle_event(enter, _, Status, D = #{task := T, options := O, owner := Owner}) ->
     Next = T#task{status = Status}, Store = loom_services:store(O),
-    ok = loom_store:put(Store, tasks, Next),
-    ok = loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
-        project_id = T#task.project_id, task_id = T#task.id, type = task_status_changed,
-        payload = #{status => Status}, at = erlang:system_time(millisecond)}),
-    ok = loom_store:sync(Store),
+    case maps:get(committed, D, false) of
+        true -> ok;
+        false -> loom_store:transaction(Store, fun() ->
+            case {loom_store:get(Store, tasks, Next#task.id), maps:get(execution, D, undefined)} of
+                {{ok, Next}, undefined} -> ok;
+                _ -> persist(Next, D)
+            end
+        end)
+    end,
     case Owner of undefined -> ok; _ -> Owner ! {task_status, T#task.id, Status} end,
-    {keep_state, D#{task => Next}};
+    {keep_state, maps:without([committed, execution], D#{task => Next})};
+handle_event({call, From}, {gate_commit, Decision, Project, Statuses, Audit}, waiting_gate, D = #{task := T, options := O}) ->
+    Status = case Decision of approve -> completed; reject -> rejected end,
+    Next = T#task{status = Status},
+    try loom_workflow:save(Project, Statuses, O, workflow_gate_decided, Audit, [{tasks, Next}]) of
+        Saved -> {next_state, Status, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]}
+    catch
+        error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
+        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+    end;
+handle_event(Type, {with_execution, Action, Execution}, Status, D) ->
+    handle_event(Type, Action, Status, D#{execution => Execution});
 handle_event({call, From}, get_task, _, D) -> {keep_state, D, [{reply, From, maps:get(task, D)}]};
 handle_event(Type, mark_ready, waiting_dependencies, D = #{task := T}) ->
     transition(Type, case T#task.worker_type of gate -> waiting_gate; _ -> ready end, D);
@@ -49,3 +65,20 @@ transition({call, From}, Status, D) -> {next_state, Status, D, [{reply, From, ok
 transition(cast, Status, D) -> {next_state, Status, D}.
 reply({call, From}, D) -> {keep_state, D, [{reply, From, ok}]};
 reply(_, D) -> {keep_state, D}.
+
+%% The step, attempt (including its intent/result), projection and event cross
+%% the durability boundary together. A worker is started only after this returns.
+persist(T, #{options := O} = D) ->
+    Store = loom_services:store(O),
+    Writes = [{tasks, T}] ++ case maps:get(execution, D, undefined) of
+        undefined -> []; E -> [{executions, E}]
+    end,
+    case loom_store:get(Store, projects, T#task.project_id) of
+        {ok, P = #project{planning_context = #{workflow := W}}} ->
+            Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},
+            loom_workflow:save(P, Statuses, O, task_status_changed,
+                #{<<"task_id">> => T#task.id, <<"status">> => atom_to_binary(T#task.status)}, Writes), ok;
+        _ -> loom_store:commit(Store, [], Writes, [#event{project_id = T#task.project_id,
+            task_id = T#task.id, type = task_status_changed, payload = #{status => T#task.status},
+            at = erlang:system_time(millisecond)}])
+    end.
