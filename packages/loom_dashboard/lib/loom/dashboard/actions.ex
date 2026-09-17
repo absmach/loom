@@ -13,8 +13,8 @@ defmodule Loom.Dashboard.Actions do
       run.status in [:running, :waiting_for_approval] ->
         Enum.filter(legal, &(&1 in offered))
 
-      run.status == :suspended and reconcilable?(evidence) and :reconcile in offered ->
-        [:reconcile]
+      run.status == :suspended ->
+        Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1)))
 
       true ->
         []
@@ -27,7 +27,8 @@ defmodule Loom.Dashboard.Actions do
       offered = resolver.actions(access, run)
 
       if is_list(offered),
-        do: Enum.filter([:approve, :reject, :cancel, :reconcile], &(&1 in offered)),
+        do:
+          Enum.filter([:approve, :reject, :cancel, :reconcile, :cancel_effect], &(&1 in offered)),
         else: []
     else
       []
@@ -45,6 +46,9 @@ defmodule Loom.Dashboard.Actions do
 
     command =
       case action do
+        :cancel_effect ->
+          {:ok, Loom.Workflow.effect_cancellation(run, selected.id, evidence.attempt_id, id)}
+
         :reconcile ->
           {:ok, Loom.Workflow.reconciliation(run, selected.id, evidence.attempt_id, id)}
 
@@ -76,7 +80,7 @@ defmodule Loom.Dashboard.Actions do
   def prepare(resolver, access, %{prepared: nil} = pending, reason) do
     with {:ok, command} <- reason(pending, reason) do
       case {pending.action, resolver.authorize_action(pending.action, access, command)} do
-        {action, :ok} when action in [:cancel, :reconcile] ->
+        {action, :ok} when action in [:cancel, :reconcile, :cancel_effect] ->
           {:ok, command}
 
         {decision, {:ok, receipt}}
@@ -107,10 +111,24 @@ defmodule Loom.Dashboard.Actions do
   defp reason(%{action: :cancel}, _), do: {:error, %{code: :invalid_reason}}
   defp reason(%{command: command}, _), do: {:ok, command}
 
-  defp reconcilable?(%{status: :uncertain, reconciliation: %{supported: true} = check}),
-    do: check.status != :checking and check.checks < check.limit
+  defp recoverable?(%{status: :uncertain, reconciliation: check}, action) do
+    supported =
+      case action do
+        :reconcile ->
+          check.supported
 
-  defp reconcilable?(_), do: false
+        :cancel_effect ->
+          Map.get(check, :cancellation_supported, false) and
+            Map.get(check, :cancellation_requested_at_unix_ms, :null) == :null
+      end
+
+    supported and check.status != :checking and check.checks < check.limit
+  end
+
+  defp recoverable?(_, _), do: false
+
+  def dispatch(access, :cancel_effect, command),
+    do: Loom.cancel_effect(access.instance, access.context, command)
 
   def dispatch(access, :reconcile, command),
     do: Loom.reconcile(access.instance, access.context, command)
@@ -120,6 +138,12 @@ defmodule Loom.Dashboard.Actions do
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
 
+  def error(:cancellation_unsupported),
+    do: "The host has not enabled external cancellation for this attempt."
+
+  def error(:effect_cancellation_requested),
+    do: "Cancellation was already requested. Check the outcome to inspect host evidence."
+
   def error(:inspection_unsupported),
     do: "The host has not enabled outcome checks for this attempt."
 
@@ -127,12 +151,12 @@ defmodule Loom.Dashboard.Actions do
     do: "The registered operation has changed. The host must restore a compatible inspector."
 
   def error(:reconciliation_in_progress),
-    do: "An outcome check is already running for this attempt."
+    do: "A recovery action is already running for this attempt."
 
-  def error(:reconciliation_busy), do: "All outcome check slots are busy. Try again shortly."
+  def error(:reconciliation_busy), do: "All recovery action slots are busy. Try again shortly."
 
   def error(:reconciliation_limit_reached),
-    do: "This attempt has reached its outcome check limit."
+    do: "This attempt has reached its recovery action limit."
 
   def error(:invalid_reason), do: "Enter a cancellation reason (1–4096 bytes)."
   def error(:forbidden), do: "You are not authorized to perform this action."

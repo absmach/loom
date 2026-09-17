@@ -130,7 +130,7 @@ The existing session resolver can implement two optional callbacks:
 @impl true
 def actions(%{context: context}, snapshot) do
   MyApp.WorkflowPolicy.allowed_actions(context, snapshot)
-  # A subset of [:approve, :reject, :cancel, :reconcile], based on current permissions.
+  # A subset of [:approve, :reject, :cancel, :reconcile, :cancel_effect], based on current permissions.
 end
 
 @impl true
@@ -178,6 +178,16 @@ attempt and reviewed revision. It starts a bounded host lookup, never resubmits 
 and leaves the workflow suspended. The outcome panel shows progress, failure and
 verified observations after reconnect. Read-only integrations gain no actions by
 upgrading. See [outcome inspection](../../docs/internal/design/effect-reconciliation.md).
+
+To enable **Stop external work**, offer `:cancel_effect` and return `:ok` from
+`authorize_action(:cancel_effect, access, command)`. The native engine separately
+checks `:cancel_effect` and verifies results with `:cancel_effect_complete`.
+Operations must advertise optional `cancel/3` at dispatch. Only uncertain attempts
+in suspended runs qualify. Confirmation names the exact attempt; request time and
+verified outcome remain distinct in the evidence panel. A timeout never proves the
+external work stopped. One cancellation request is allowed per attempt; inspect a
+lost response with **Check outcome**. Neither action resumes the run. Hosts own the
+external effect fence and durable receipt; the dashboard does not certify cleanup.
 
 The loopback demo uses a signature bound to its exact command and context, with a
 key generated for that application lifetime. Its automatic operator session and

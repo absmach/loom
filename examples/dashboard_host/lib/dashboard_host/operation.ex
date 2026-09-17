@@ -19,7 +19,16 @@ defmodule DashboardHost.Operation do
     Process.sleep(input["delay_ms"] || 0)
 
     case {envelope.operation, input["mode"]} do
+      {"fixture.draft", "external"} ->
+        DashboardHost.EffectReceipts.start(envelope)
+
+        Loom.Operation.result(envelope, :uncertain, %{
+          "reason" => "The external operation is still running."
+        })
+
       {"fixture.draft", "uncertain"} ->
+        DashboardHost.EffectReceipts.start(envelope)
+
         DashboardHost.EffectReceipts.commit(envelope, %{
           "draft" => "Recovered draft",
           "version" => "draft-v1"
@@ -55,6 +64,9 @@ defmodule DashboardHost.Operation do
     DashboardHost.EffectReceipts.lookup(envelope) ||
       Loom.Operation.result(envelope, :uncertain, %{"reason" => "No host receipt is available."})
   end
+
+  @impl true
+  def cancel(envelope, _request, _options), do: DashboardHost.EffectReceipts.cancel(envelope)
 
   defp stream(options) do
     # Fixed process fixture, independent of Loom Code and any paid provider.

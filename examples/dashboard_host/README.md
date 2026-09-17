@@ -28,6 +28,13 @@ attempt settles while the run stays suspended; inspection does not resume or ret
 The fixture's host receipt store is bounded and ephemeral: missing/evicted receipts
 stay unknown. Production hosts need durable atomic effect/receipt storage.
 
+The **External draft · Stop work** fixture simulates a running external operation.
+Choose **Stop external work** to request cancellation. Its Agent atomically retains
+whichever completion/cancellation result wins; late completion cannot overwrite a
+cancelled receipt. The UI records the request separately from the observed outcome,
+keeps the run suspended, and does not claim resource cleanup. No real remote process
+or paid provider is used. This ephemeral fence is a fixture, not production storage.
+
 Select a completed operation attempt to open **Artifacts → Execution report · JSON**.
 The host generates an attachment from the available bounded output and rechecks
 the session, native attempt read and artifact permission on every download.
@@ -42,7 +49,7 @@ their own authentication and authorization; see the [integration guide](../../pa
 Data persists in `data/loom`. Use `LOOM_MNESIA_DIR=/absolute/path` to select a
 separate directory and `PORT=4106` to change the listening port. Seed data is added
 only to an empty instance. The current engine suspends unfinished runs after a
-restart; use a fresh directory for a fresh six-run demonstration. Never share the
+restart; use a fresh directory for a fresh eight-run demonstration. Never share the
 same Mnesia directory between concurrently running hosts.
 
 ## Test or release

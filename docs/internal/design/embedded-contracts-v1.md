@@ -57,6 +57,7 @@ All rows include `schema_version`.
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
 | `reconcile` | `command_id`, `workflow_id`, `expected_revision`, `step_id`, `attempt_id` |
+| `cancel_effect` | `command_id`, `workflow_id`, `expected_revision`, `step_id`, `attempt_id` |
 | `workflow_get` | `workflow_id` |
 | `workflow_list` | `after_id` (empty binary for first page), `limit` (1–100), optional `search` (UTF-8, ≤256 bytes) and `status` |
 | `payload` | `value` (bounded JSON, for binding inputs/outputs to digests) |
@@ -324,6 +325,7 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:submit(Instance, Context, Command)` | `submission` | Version and opaque `workflow_id` |
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
+| `loom_control:cancel_effect(Instance, Context, Command)` | `cancel_effect` | Same receipt shape; request external cancellation of an uncertain attempt, without resuming |
 | `loom_control:reconcile(Instance, Context, Command)` | `reconcile` | Same receipt shape; inspect an uncertain attempt in a suspended workflow asynchronously |
 | `loom_query:get(Instance, Context, Query)` | `workflow_get` | Workflow snapshot |
 | `loom_query:attempt(Instance, Context, Query)` | `attempt_get` | Bounded evidence for an exact workflow/step/attempt |
@@ -360,7 +362,7 @@ authorize(Action, Context, Resource, PolicyOptions) -> allow | deny.
 ```
 
 Actions are `submit`, `read`, `list`, `execute`, `complete`, `activity_append`,
-`gate_decision`, `cancel`, `reconcile` and `reconcile_complete`. Resources are the submission; the query for listing; a workflow ID for
+`gate_decision`, `cancel`, `reconcile`, `reconcile_complete`, `cancel_effect` and `cancel_effect_complete`. Resources are the submission; the query for listing; a workflow ID for
 reads; the exact operation envelope for execution, activity append and read-only completion; or
 workflow ID plus command for decisions/cancellation. Effect completion receives the
 envelope with an additional `result` field so the host can verify its receipt. Policy must check current host authority and
@@ -511,6 +513,22 @@ Absent outcomes/times/errors are `null`. `reconcile` authorization receives work
 ID plus command; `reconcile_complete` receives the original envelope plus result.
 See [outcome inspection](effect-reconciliation.md) for identity pinning, receipts,
 error states, lifecycle guarantees and remaining D3 work.
+
+External cancellation uses separate `cancel_effect` / `cancel_effect_complete`
+authority and optional host `cancel(Envelope, Request, Options)`, where `Request`
+contains the durable `command_id`. The original adapter must advertise support.
+Cancellation intent persists before dispatch and remains separate from verified
+outcome evidence. `completed` can win a cancellation race; `cancelled` requires a
+receipt proving the host fenced future acceptance. Timeouts/restarts never imply
+stopped effects. One accepted cancellation is allowed per attempt; retries replay
+the receipt, and explicit inspection resolves a lost response. It shares the
+32-action attempt ceiling and eight concurrent recovery jobs with inspection.
+
+`reconciliation` also projects `action`, `cancellation_supported`, and
+`cancellation_requested_at_unix_ms` (null before request admission). The `checks`
+counter includes both inspection and cancellation. External cleanup is untracked,
+and durable external fences remain the host's responsibility. See the linked
+recovery contract for lifecycle and fixture qualification boundaries.
 
 ### Current execution limits
 

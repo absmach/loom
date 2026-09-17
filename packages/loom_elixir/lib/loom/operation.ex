@@ -23,7 +23,17 @@ defmodule Loom.Operation do
   the workflow. Hosts must version changes to adapter semantics/configuration.
   """
   @callback inspect(envelope :: map(), options :: map()) :: map()
-  @optional_callbacks inspect: 2
+  @doc """
+  Request cancellation of the original external operation. The second argument
+  contains the durable `command_id`. Never start replacement work. The host must
+  fence late effect acceptance at its own effect boundary and verify final evidence
+  in `:cancel_effect_complete`. A request or timeout is not proof of cancellation.
+  The callback is bounded to five seconds and never repeated automatically, including
+  after restart; use `inspect/2` to resolve a lost response. `:cancelled` requires a
+  receipt proving the effect can no longer commit, not merely a sent stop signal.
+  """
+  @callback cancel(map(), map(), map()) :: map()
+  @optional_callbacks inspect: 2, cancel: 3
 
   @identity ~w(schema_version instance_id scope workflow_id task_id attempt_id operation_id generation input_digest)a
 

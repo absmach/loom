@@ -128,7 +128,12 @@ defmodule Loom.Dashboard.Live do
         %{"action" => name, "revision" => revision, "step" => step} = params,
         socket
       ) do
-    action = Enum.find([:approve, :reject, :cancel, :reconcile], &(to_string(&1) == name))
+    action =
+      Enum.find(
+        [:approve, :reject, :cancel, :reconcile, :cancel_effect],
+        &(to_string(&1) == name)
+      )
+
     run = socket.assigns.run
     selected = socket.assigns.selected
 
@@ -140,7 +145,8 @@ defmodule Loom.Dashboard.Live do
          evidence <- socket.assigns.evidence,
          :ok <-
            check(
-             action != :reconcile or (evidence && params["attempt"] == evidence.attempt_id),
+             action not in [:reconcile, :cancel_effect] or
+               (evidence && params["attempt"] == evidence.attempt_id),
              :stale_revision
            ),
          true <-
@@ -206,6 +212,9 @@ defmodule Loom.Dashboard.Live do
               :cancel ->
                 "Cancellation requested. Active effects may still require reconciliation."
 
+              :cancel_effect ->
+                "External cancellation requested. The run stays paused while the outcome is resolved."
+
               :reconcile ->
                 "Outcome check requested. This run remains paused."
             end
@@ -222,7 +231,8 @@ defmodule Loom.Dashboard.Live do
 
   def handle_event(_, _, socket), do: {:noreply, socket}
 
-  defp reconciliation_evidence(access, run, %{action: :reconcile, command: command}) do
+  defp reconciliation_evidence(access, run, %{action: action, command: command})
+       when action in [:reconcile, :cancel_effect] do
     case Loom.attempt(
            access.instance,
            access.context,

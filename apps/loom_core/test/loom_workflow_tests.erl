@@ -1,7 +1,129 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, inspect/2, authorize/4, redact/2]).
+-export([execute/2, inspect/2, cancel/3, authorize/4, redact/2]).
+
+effect_cancellation_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, _) ->
+        lists:foreach(fun(Outcome) ->
+            {Id, C} = suspended_attempt(I, atom_to_binary(Outcome), #{<<"inspect_outcome">> => atom_to_binary(Outcome)}),
+            {ok, Receipt} = loom_control:cancel_effect(I, context(), C),
+            receive {cancellation_started, Id, #{command_id := CommandId}} ->
+                ?assertEqual(maps:get(command_id, C), CommandId)
+            after 5000 -> error(cancellation_not_dispatched) end,
+            E = await_inspection(I, Id, C, checked), Check = maps:get(reconciliation, E),
+            ?assertEqual(Outcome, maps:get(status, E)),
+            ?assertEqual(cancel_effect, maps:get(action, Check)),
+            ?assert(is_integer(maps:get(cancellation_requested_at_unix_ms, Check))),
+            ?assertEqual({ok, Receipt}, loom_control:cancel_effect(I, context(), C)),
+            ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:reconcile(I, context(), C)),
+            ?assertEqual(suspended, maps:get(status, snapshot(I, Id))),
+            Events = all_events(I, Id, 0, []),
+            [Requested] = [Event || Event <- Events, maps:get(type, Event) =:= <<"operation_cancellation_requested">>],
+            ?assertEqual(<<"host-user">>, maps:get(<<"actor_id">>, maps:get(data, Requested))),
+            receive {cancellation_started, Id, _} -> error(replayed_cancellation) after 20 -> ok end
+        end, [cancelled, completed, failed])
+    end,
+    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+end}.
+
+cancellation_validation_test_() -> {timeout, 30, fun() -> with_instance(fun(I, Policy) ->
+    lists:foreach(fun(Mode) ->
+        {Id, C} = suspended_attempt(I, Mode, #{<<"inspect_mode">> => Mode, <<"inspect_outcome">> => <<"cancelled">>}),
+        {ok, _} = loom_control:cancel_effect(I, context(), C),
+        E = await_inspection(I, Id, C, failed),
+        ?assertEqual(uncertain, maps:get(status, E)),
+        ?assert(is_integer(maps:get(cancellation_requested_at_unix_ms, maps:get(reconciliation, E)))),
+        ?assertMatch({error, #{code := effect_cancellation_requested}}, loom_control:cancel_effect(I, context(),
+            C#{command_id => <<"do-not-repeat">>, expected_revision => maps:get(revision, snapshot(I, Id))}))
+    end, [<<"exception">>, <<"wrong_generation">>, <<"oversized">>, <<"missing_receipt">>, <<"forged_receipt">>]),
+    {Id, C} = suspended_attempt(I, <<"protected-stop">>, #{<<"inspect_mode">> => <<"blocked">>, <<"inspect_outcome">> => <<"cancelled">>}),
+    Wrong = (context())#{scope => (maps:get(scope, context()))#{tenant => <<"wrong">>}},
+    ?assertMatch({error, #{code := not_found}}, loom_control:cancel_effect(I, Wrong, C)),
+    ?assertMatch({error, #{code := stale_revision}}, loom_control:cancel_effect(I, context(), C#{expected_revision => 0})),
+    ?assertMatch({error, #{code := attempt_not_reconcilable}}, loom_control:cancel_effect(I, context(), C#{step_id => <<"review">>})),
+    ?assertMatch({error, #{code := invalid_input}}, loom_control:cancel_effect(I, context(), C#{outcome => cancelled})),
+    ets:insert(Policy, {cancel_effect, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:cancel_effect(I, context(), C)),
+    ets:delete(Policy, cancel_effect),
+    {ok, _} = loom_control:cancel_effect(I, context(), C),
+    Pid = inspection_worker(Id),
+    ?assertMatch({error, #{code := reconciliation_in_progress}}, loom_control:reconcile(I, context(),
+        C#{command_id => <<"inspect-in-flight">>, expected_revision => maps:get(revision, snapshot(I, Id))})),
+    ets:insert(Policy, {cancel_effect_complete, deny}), Pid ! finish,
+    E = await_inspection(I, Id, C, failed),
+    ?assertEqual(forbidden, maps:get(error, maps:get(reconciliation, E))),
+    %% Read/inspection permission cannot substitute for cancellation authority.
+    ets:insert(Policy, {cancel_effect, deny}),
+    NewC = C#{command_id => <<"inspect-after-cancel">>, expected_revision => maps:get(revision, snapshot(I, Id))},
+    {ok, _} = loom_control:reconcile(I, context(), NewC),
+    NewPid = inspection_worker(Id), NewPid ! finish,
+    Settled = await_inspection(I, Id, C, checked),
+    ?assertEqual(cancelled, maps:get(status, Settled)),
+    ?assertEqual(maps:get(cancellation_requested_at_unix_ms, maps:get(reconciliation, E)),
+        maps:get(cancellation_requested_at_unix_ms, maps:get(reconciliation, Settled)))
+end) end}.
+
+cancellation_unknown_and_legacy_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    lists:foreach(fun(Outcome) ->
+        {Id, C} = suspended_attempt(I, atom_to_binary(Outcome), #{<<"inspect_outcome">> => atom_to_binary(Outcome)}),
+        {ok, _} = loom_control:cancel_effect(I, context(), C),
+        E = await_inspection(I, Id, C, checked),
+        ?assertEqual(uncertain, maps:get(status, E)),
+        ?assertEqual(Outcome, maps:get(outcome, maps:get(reconciliation, E))),
+        ?assertEqual(suspended, maps:get(status, snapshot(I, Id)))
+    end, [running, uncertain, safely_retryable]),
+    {_, C} = suspended_attempt(I, <<"legacy-cancel">>, #{}),
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+    Adapter = maps:remove(cancellation_supported, maps:get(adapter, E#execution.result)),
+    loom_store:put(Store, executions, E#execution{result = (E#execution.result)#{adapter => Adapter}}),
+    ?assertMatch({error, #{code := cancellation_unsupported}}, loom_control:cancel_effect(I, context(), C))
+end) end}.
+
+cancellation_timeout_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"cancel-timeout">>, #{<<"inspect_mode">> => <<"blocked">>}),
+    {ok, Receipt} = loom_control:cancel_effect(I, context(), C), Pid = inspection_worker(Id),
+    timer:sleep(5050), E = await_inspection(I, Id, C, failed),
+    ?assertEqual(uncertain, maps:get(status, E)), ?assertNot(is_process_alive(Pid)),
+    ?assertEqual({ok, Receipt}, loom_control:cancel_effect(I, context(), C)),
+    receive {cancellation_started, Id, _} -> ok after 0 -> error(missing_request) end,
+    receive {cancellation_started, Id, _} -> error(replayed_cancellation) after 30 -> ok end
+end) end}.
+
+cancellation_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = suspended_attempt(I, <<"restart-cancel">>, #{<<"inspect_mode">> => <<"blocked">>, <<"inspect_outcome">> => <<"cancelled">>}),
+        {ok, Receipt} = loom_control:cancel_effect(I, context(), C), Pid = inspection_worker(Id),
+        receive {cancellation_started, Id, _} -> ok after 5000 -> error(missing_request) end,
+        Options = loom_instance:options(I), stop(I), ?assertNot(is_process_alive(Pid)),
+        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            E = await_inspection(I2, Id, C, interrupted),
+            ?assertEqual(uncertain, maps:get(status, E)),
+            ?assert(is_integer(maps:get(cancellation_requested_at_unix_ms, maps:get(reconciliation, E)))),
+            ?assertEqual({ok, Receipt}, loom_control:cancel_effect(I2, context(), C)),
+            NewC = C#{command_id => <<"new-stop">>, expected_revision => maps:get(revision, snapshot(I2, Id))},
+            ?assertMatch({error, #{code := effect_cancellation_requested}}, loom_control:cancel_effect(I2, context(), NewC)),
+            receive {cancellation_started, Id, _} -> error(replayed_cancellation) after 50 -> ok end,
+            {ok, _} = loom_control:reconcile(I2, context(), NewC),
+            Inspector = inspection_worker(Id), Inspector ! finish,
+            Settled = await_inspection(I2, Id, NewC, checked),
+            ?assertEqual(cancelled, maps:get(status, Settled)),
+            stop(I2), {ok, I3} = loom_instance:start_link(Restart), unlink(I3),
+            try
+                ?assertEqual(cancelled, maps:get(status, await_inspection(I3, Id, C, checked))),
+                ?assertEqual({ok, Receipt}, loom_control:cancel_effect(I3, context(), C)),
+                ?assertEqual(suspended, maps:get(status, snapshot(I3, Id)))
+            after stop(I3) end
+        after stop(I2) end
+    end)
+end) end}.
+
+cancel(Envelope, Request, Options = #{test_pid := TestPid}) ->
+    TestPid ! {cancellation_started, maps:get(workflow_id, Envelope), Request},
+    inspect(Envelope, Options).
 
 inspection_limit_and_compatibility_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
     {Id, C} = suspended_attempt(I, <<"bounded-checks">>, #{<<"inspect_outcome">> => <<"uncertain">>}),
@@ -722,7 +844,8 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
             receive continue_authorization -> allow after 5000 -> deny end;
         {_, gate_decision, #{command := #{receipt_ref := <<"host-receipt">>}}} -> allow;
         {_, gate_decision, _} -> deny;
-        {_, reconcile_complete, #{result := #{receipt_ref := <<"verified-inspection">>}}} -> allow;
+        {_, Action, #{result := #{receipt_ref := <<"verified-inspection">>}}} when Action =:= reconcile_complete; Action =:= cancel_effect_complete -> allow;
+        {_, cancel_effect_complete, _} -> deny;
         {_, reconcile_complete, _} -> deny;
         {_, complete, #{result := #{receipt_ref := <<"verified-effect-receipt">>}}} -> allow;
         {_, complete, #{result := _}} -> deny;

@@ -5,7 +5,8 @@
 -export([run/2]).
 -callback execute(map(), map()) -> map().
 -callback inspect(map(), map()) -> map().
--optional_callbacks([inspect/2]).
+-callback cancel(map(), map(), map()) -> map().
+-optional_callbacks([inspect/2, cancel/3]).
 
 run(Envelope, WorkerOptions) ->
     case loom_protocol:validate(operation, Envelope) of

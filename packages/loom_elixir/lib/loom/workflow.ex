@@ -74,6 +74,11 @@ defmodule Loom.Workflow do
     }
   end
 
+  @doc "Build a cancellation request for the exact reviewed external attempt."
+  def effect_cancellation(snapshot, step_id, attempt_id, command_id),
+    do: reconciliation(snapshot, step_id, attempt_id, command_id)
+
+  @doc "Build an outcome inspection command for the exact reviewed attempt."
   def reconciliation(snapshot, step_id, attempt_id, command_id) do
     %{
       schema_version: 1,

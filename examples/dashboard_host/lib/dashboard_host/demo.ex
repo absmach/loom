@@ -65,6 +65,7 @@ defmodule DashboardHost.Demo do
         launch("Research summary · Agent workflows", "complete", 3000)
         launch("Documentation · Integration guide", "reject", 1000)
         launch("Recovered draft · Outcome check", "uncertain", 0)
+        launch("External draft · Stop work", "external", 0)
 
       _ ->
         :ok

@@ -1,5 +1,54 @@
 # Validation history
 
+## 2026-09-17 — D3 explicit external cancellation
+
+Added strict native `cancel_effect`, SDK facade/builder, optional operation `cancel/3`
+and opt-in dashboard **Stop external work** confirmation. Admission atomically records
+cancellation intent, command receipt, pending recovery and actor/attempt/revision audit.
+Separate action and result permissions apply; final outcomes require correlated,
+bounded host evidence. A completed operation stays completed when it wins the race.
+A cancellation request, callback timeout or local worker death never proves an
+external effect stopped. Runs remain suspended after all outcomes.
+
+One accepted cancellation command is allowed per attempt. Replay returns its receipt
+without another callback; restart preserves intent and marks in-flight recovery
+interrupted. Later explicit inspection can settle evidence. Cancellation and inspection
+share eight jobs per instance, five seconds per job and 32 recovery actions per attempt.
+Original adapter capability is pinned; old attempts do not gain cancellation through
+an upgrade. Production hosts own the atomic effect fence and durable receipt boundary.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **49 passed**, SDK **16 passed**, Loom Code **29 passed**, dashboard
+  **11 passed**, host **29 passed** — **134 tests** total.
+- Native tests cover replay and cross-command conflicts, scope/revision/attempt
+  rejection, separate authority, receipt/identity/output rejection, terminal versus
+  unresolved outcomes, capability compatibility, timeout and Mnesia restart. An
+  interrupted cancellation is never re-sent, and verified evidence survives another boot.
+- Host tests cover exact-attempt confirmation, forged browser targets, read-only and
+  revoked permission, native denial, completion winning cancellation, and reconnect.
+  The bounded ephemeral host fixture tests both cancellation/completion orderings,
+  twenty concurrent races, late completion fencing, duplicate requests and missing
+  or wrong-generation evidence. No real external executor is qualified by this fixture.
+- Chromium **152.0.7977.82** passed the full dashboard scenario, including keyboard
+  external cancellation, mobile confirmation, retained request/outcome after reload,
+  and a still-suspended run. Mobile screenshot inspected; no horizontal overflow.
+- Architecture check passed: **35 Erlang engine / 12 Elixir product modules**, SDK only.
+  Formatting, asset rebuild and `git diff --check` passed. Xref reports **106 unused
+  exports** (including the new public entrypoint), no undefined calls; its exit is 1.
+- Isolated SDK path/pinned-Git consumers and two Mnesia release boots passed.
+  Isolated dashboard release passed with asset sources removed and packaged assets served.
+- No paid providers, direct LLM APIs or Codex calls were used. The disposable port-4107
+  browser fixture was stopped; existing preview servers were preserved.
+
+Evidence: `/tmp/loom-d3-cancel-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d3-cancel-{sdk,dashboard}-package.log`, browser log/JSON and
+`/tmp/loom-d3-cancel-external-cancellation{,-mobile}.png`.
+
+D3 remains in progress. Remote submission, durable host fence/inbox/outbox helpers,
+persistent budgets/retry admission, safe continuation and import/restore qualification
+remain open. See the [recovery contract](design/effect-reconciliation.md).
+
 ## 2026-09-17 — D3 authorized outcome inspection
 
 Implemented native `reconcile`, SDK builders/facade and optional operation `inspect/2`.

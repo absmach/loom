@@ -707,6 +707,10 @@ defmodule Loom.Dashboard.Components do
       aria-label="Outcome check"
     >
       <h3>Outcome check</h3>
+      <p :if={Map.get(@check, :cancellation_requested_at_unix_ms, :null) != :null}>
+        External cancellation requested <time datetime={iso(@check.cancellation_requested_at_unix_ms)}>{timestamp(@check.cancellation_requested_at_unix_ms)}</time>.
+        A request alone does not prove the operation stopped.
+      </p>
       <p role="status">{reconciliation_message(@check)}</p>
       <p :if={@check.outcome != :null}>
         Last observed outcome: <strong>{label(@check.outcome)}</strong>
@@ -716,11 +720,23 @@ defmodule Loom.Dashboard.Components do
         <time datetime={iso(@check.checked_at_unix_ms)}>{timestamp(@check.checked_at_unix_ms)}</time>
       </p>
       <p class="loom-muted">
-        Checking records evidence from the host. It does not restart the attempt or resume this run.
+        Recovery records evidence from the host. It does not restart the attempt or resume this run.
+        External cleanup is not tracked here.
       </p>
     </section>
     """
   end
+
+  defp reconciliation_message(%{status: :checking, action: :cancel_effect}),
+    do: "The host is processing the cancellation request. The outcome is not yet confirmed."
+
+  defp reconciliation_message(%{status: :interrupted, action: :cancel_effect}),
+    do:
+      "The cancellation response was interrupted by a restart. Check the outcome; the request will not be sent again."
+
+  defp reconciliation_message(%{status: :failed, action: :cancel_effect}),
+    do:
+      "No verified cancellation response was accepted. Check the outcome; the external operation may still be running."
 
   defp reconciliation_message(%{status: :checking}),
     do: "The host is checking the original operation."
@@ -790,8 +806,8 @@ defmodule Loom.Dashboard.Components do
             {@pending.step_id}
           </dd>
           <dt>Reviewed revision</dt><dd>{@pending.command.expected_revision}</dd>
-          <dt :if={@pending.action == :reconcile}>Attempt</dt>
-          <dd :if={@pending.action == :reconcile} class="loom-digest">
+          <dt :if={@pending.action in [:reconcile, :cancel_effect]}>Attempt</dt>
+          <dd :if={@pending.action in [:reconcile, :cancel_effect]} class="loom-digest">
             {@pending.command.attempt_id}
           </dd>
           <dt :if={@pending.action in [:approve, :reject]}>Candidate digest</dt>
@@ -845,6 +861,10 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  defp action_explanation(:cancel_effect),
+    do:
+      "Ask the host to stop this exact external operation. It may already have completed. A lost response leaves the outcome unknown; use Check outcome to inspect it. This run stays paused."
+
   defp action_explanation(:reconcile),
     do:
       "Ask the host to inspect this exact attempt. This records evidence without restarting work."
@@ -855,10 +875,12 @@ defmodule Loom.Dashboard.Components do
   defp action_explanation(_),
     do: "This decision applies only to the candidate and evidence you reviewed."
 
+  defp action_label(:cancel_effect), do: "Stop external work"
   defp action_label(:reconcile), do: "Check outcome"
   defp action_label(:approve), do: "Approve step"
   defp action_label(:reject), do: "Reject step"
   defp action_label(:cancel), do: "Cancel run"
+  defp action_word(:cancel_effect), do: "external cancellation"
   defp action_word(:reconcile), do: "outcome check"
   defp action_word(:approve), do: "approval"
   defp action_word(:reject), do: "rejection"
@@ -919,6 +941,9 @@ defmodule Loom.Dashboard.Components do
     do: "#{actor}: #{reason}"
 
   def event_description(%{data: %{"status" => status}}), do: label(status)
+
+  def event_description(%{type: "operation_cancellation_requested"}),
+    do: "External cancellation requested for the selected attempt."
 
   def event_description(%{type: "operation_reconciliation_requested"}),
     do: "Host outcome check requested"

@@ -44,6 +44,11 @@ defmodule LoomSDKTest do
       Loom.Operation.result(envelope, outcome, output)
     end
 
+    def cancel(envelope, %{command_id: id}, %{owner: owner}) do
+      send(owner, {:cancel_effect, id})
+      Loom.Operation.result(envelope, :cancelled, %{"stopped" => true}, receipt_ref: "receipt")
+    end
+
     def inspect(envelope, _),
       do:
         Loom.Operation.result(envelope, :completed, %{"verified" => true}, receipt_ref: "receipt")
@@ -86,6 +91,26 @@ defmodule LoomSDKTest do
     assert {:ok, evidence} = Loom.attempt(i, c, id, "draft", attempt.attempt_id)
     assert evidence.reconciliation.status in [:checking, :checked]
     assert evidence.reconciliation.checks == 1
+  end
+
+  test "external cancellation exposes a distinct idempotent command", %{instance: i, context: c} do
+    command =
+      Loom.Workflow.submission(Loom.Testing.fixture(), "external", "host", %{
+        "mode" => "uncertain"
+      })
+
+    {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+    {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :suspended)
+    [attempt] = hd(snapshot.steps).attempts
+    command = Loom.Workflow.effect_cancellation(snapshot, "draft", attempt.attempt_id, "stop")
+    assert {:ok, receipt} = Loom.cancel_effect(i, c, command)
+    assert_receive {:cancel_effect, "stop"}
+    assert {:ok, ^receipt} = Loom.cancel_effect(i, c, command)
+    assert {:error, %{code: :idempotency_conflict}} = Loom.reconcile(i, c, command)
+    assert {:ok, %{status: :suspended}} = Loom.get(i, c, id)
+    assert {:ok, evidence} = Loom.attempt(i, c, id, "draft", attempt.attempt_id)
+    assert is_integer(evidence.reconciliation.cancellation_requested_at_unix_ms)
+    refute_receive {:cancel_effect, "stop"}
   end
 
   defmodule Redactor do

@@ -6,7 +6,7 @@ vertical slices through the dashboard, SDK and generic Erlang engine together.
 **Current milestone:** D1 and D2 implemented and validated. D2 includes bounded
 attempt inspection, live activity, scoped artifact links and provider qualification
 with a live Codex CLI workflow plus offline contracts for the other profiles.
-**Next: D3 atomic transitions and recovery; not started.** See the
+**Current work: D3 atomic transitions and recovery; in progress.** See the
 [validation record](../validation.md).
 
 ## Product principles
@@ -138,8 +138,10 @@ commits, transactional admission/transitions/receipts, coherent reads, scoped sc
 upgrades with backups, and abrupt-VM rollback/durability tests. Authorized
 [outcome inspection](effect-reconciliation.md) now records verified host evidence
 through the SDK and dashboard, with bounded supervised checks and restart handling.
-D3 is not complete: standalone import/restore qualification, remote effect
-submission/fencing/cancellation, persisted retry/budget semantics and safe resume
+Explicit external cancellation now persists its request separately from verified
+outcomes, with host-owned fencing and completion/cancellation race fixtures.
+D3 is not complete: standalone import/restore qualification, remote submission
+and durable host fence/receipt helpers, persisted retry/budget semantics and safe resume
 controls remain.
 
 **Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia

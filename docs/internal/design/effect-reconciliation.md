@@ -1,8 +1,9 @@
-# Outcome inspection checkpoint
+# Outcome inspection and external cancellation
 
 D3 now supports explicit inspection of an uncertain attempt in a suspended run.
-It does not resubmit, cancel, retry or resume the operation. Remote submission,
-effect fencing/cancellation, host inbox/outbox helpers and persisted retry/budget
+Inspection does not resubmit, cancel, retry or resume the operation. A separate
+explicit cancellation command can ask the host to stop the original effect. Remote
+submission, durable host fence/inbox/outbox helpers and persisted retry/budget
 admission remain later D3 work.
 
 ## Request and authority
@@ -60,7 +61,7 @@ configuration and raw exceptions are excluded from public attempt projections.
 
 Jobs run under the instance's supervisor, outside workflow owners and transactions.
 At most eight run concurrently per instance, each for at most five seconds. A
-durable ceiling of 32 checks per attempt bounds explicit repeated requests. Requests
+durable ceiling of 32 recovery actions per attempt bounds explicit repeated requests. Requests
 rejected for capacity do not consume a check or command ID. Losing a requesting
 browser does not cancel an accepted job. Losing the instance stops it; the original
 command still replays its receipt after restart and a new ID is needed for a new check.
@@ -86,3 +87,63 @@ Native tests cover both storage profiles, replay/conflicts, wrong scope/attempt,
 stale revisions/generations, forged/missing receipts, bounds, revocation, duplicate
 job results, capacity/attempt limits, timeouts, adapter incompatibility and restart.
 SDK, LiveView and Chromium checks cover the authorized UI flow without resuming work.
+
+## Explicit external cancellation
+
+`loom_control:cancel_effect/3` / `Loom.cancel_effect/3` uses the same strict fields as
+`reconcile`, with a distinct command digest and permissions. Build it with
+`Loom.Workflow.effect_cancellation/4`. It applies only to an uncertain attempt in a
+suspended workflow, at the reviewed revision. It does not change `cancel/3`, which
+stops workflow admission and may leave external work uncertain.
+
+The adapter must have advertised `cancel/3` at original dispatch, remain compatible,
+and still export it. Old attempts lacking this capability remain unsupported.
+Separate `cancel_effect` authorization runs at admission, before dispatch and before
+accepting a response. `cancel_effect_complete` receives the original envelope plus
+`result` and must verify host evidence. Inspection permission does not grant cancellation.
+
+Admission atomically persists the command receipt, a pending recovery job, audit
+actor/attempt/revision, and cancellation intent (command ID/request timestamp).
+`cancel(OriginalEnvelope, #{command_id => CommandId}, Options)` receives the original
+operation/attempt/generation/input binding and the recorded request ID. It must stop
+or fence that operation, never start replacement work. It may return a verified
+`completed` result when completion won the race, or `cancelled` when the host can
+prove future effect acceptance is prevented. Merely sending a stop signal, killing
+a local worker, or receiving a cancellation acknowledgement is insufficient.
+
+The same correlated, bounded result schema applies. Final and safely-retryable
+outcomes need a host-verified receipt. `running`, `uncertain` and `safely_retryable`
+leave the attempt uncertain. Accepted final evidence settles the attempt and task;
+the workflow stays suspended in every case. Cancellation intent remains recorded
+when later inspection replaces the most recent observation. It does not imply
+external resources were cleaned up; no independent cleanup evidence is tracked here.
+
+There is at most one accepted cancellation command per attempt. Identical command
+replay returns the original receipt without invoking the callback again. A new ID
+cannot send a second cancellation, including after timeout, rejection of evidence,
+permission revocation, job-start failure or restart. The durable request may therefore
+be recorded without reaching the host. Use explicit inspection to resolve uncertainty;
+if the adapter cannot inspect or the host lost evidence, the outcome remains unknown.
+This favors no automatic repeated external mutations over guaranteed delivery.
+
+Cancellation shares the eight-job instance limit, five-second deadline and durable
+32-recovery-action ceiling with inspection. Checks and cancellation are serialized
+per attempt. The existing public `checks` counter now counts both actions. Callback
+fences prevent stale job results from being accepted; the host owns the external
+fence and its atomic ordering with completion. No engine-only exactly-once guarantee
+or production remote executor qualification is claimed.
+
+Attempt `reconciliation` adds `action` (`reconcile` or `cancel_effect`),
+`cancellation_supported`, and `cancellation_requested_at_unix_ms` (`null` until a
+request commits). Hosts offer `:cancel_effect` and return `:ok` from the corresponding
+`authorize_action/3` callback to enable **Stop external work**. Confirmation binds
+the exact attempt/revision. The evidence panel retains the request time and last
+observed outcome across reloads. It never offers another cancellation for that attempt.
+
+The **External draft · Stop work** demo registers a simulated running effect in its
+bounded ephemeral Agent. Completion and cancellation settle it in a single Agent
+update, retaining the first terminal outcome/receipt. Tests verify both orderings,
+concurrent settlement, duplicate cancellation, wrong generations and missing receipts.
+This models the host boundary only: real remote products must implement the fence,
+effect and receipt atomically in their own durable system. Fixture eviction/restart
+loses evidence and cannot qualify a production fence or inbox/outbox implementation.

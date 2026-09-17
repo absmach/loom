@@ -37,6 +37,16 @@ instance. No inspection resumes work. The host/Chromium scenario recovers a lost
 fixture response through **Check outcome**, including keyboard confirmation and
 mobile/reconnect views. See the [inspection contract](design/effect-reconciliation.md).
 
+External cancellation tests additionally cover strict scope/revision/attempt bindings,
+separate action/result authority, command replay versus inspection ID conflicts,
+invalid/forged/missing receipts, unresolved outcomes and legacy capability rejection.
+Timeout and Mnesia restart preserve the request without re-sending it; later inspection
+settles evidence without resuming. Host tests race completion and cancellation in the
+fixture effect boundary and verify late completion cannot overwrite cancellation.
+LiveView/Chromium verify exact-attempt confirmation, revoked permissions, keyboard,
+mobile and reloaded cancellation evidence. These fixtures use no paid providers and
+do not qualify a durable remote executor or production cleanup mechanism.
+
 ## Loom Code
 
 ```sh

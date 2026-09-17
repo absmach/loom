@@ -228,6 +228,30 @@ const fs = require("node:fs");
     await page.setViewportSize({width: 390, height: 844});
     await page.screenshot({path: output + "-reconciliation-mobile.png", fullPage: true});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "reconciliation overflows mobile");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.goto(base + "/loom?q=External+draft");
+    await page.getByRole("link", {name: /^External draft/}).click();
+    await page.waitForSelector("#action-cancel_effect");
+    await page.locator("#action-cancel_effect").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
+    assert((await page.locator("#action-confirmation").innerText()).includes("It may already have completed"));
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "external cancellation confirmation overflows mobile");
+    await page.getByRole("button", {name: "Confirm external cancellation", exact: true}).click();
+    await page.waitForFunction(() => document.querySelector("#attempt-reconciliation")?.textContent.includes("Cancelled"));
+    await page.waitForSelector(".loom-heading .status-suspended");
+    assert((await page.locator("#attempt-reconciliation").innerText()).includes("External cancellation requested"));
+    assert.equal(await page.locator("#action-cancel_effect").count(), 0);
+    const cancelledEffectURL = page.url();
+    await page.reload();
+    await page.waitForSelector("#attempt-reconciliation");
+    assert.equal(page.url(), cancelledEffectURL);
+    assert((await page.locator("#attempt-reconciliation").innerText()).includes("Cancelled"));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "external cancellation evidence overflows mobile");
+    await page.screenshot({path: output + "-external-cancellation-mobile.png", fullPage: true});
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.screenshot({path: output + "-external-cancellation.png", fullPage: true});
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
@@ -253,6 +277,7 @@ const fs = require("node:fs");
         "approval with keyboard focus",
         "rejection",
         "cancellation with reason",
+        "external cancellation with keyboard confirmation, mobile and reload evidence; run remains suspended",
         "authorized outcome check, durable evidence on reconnect, no automatic resume",
       ],
       screenshots: output,

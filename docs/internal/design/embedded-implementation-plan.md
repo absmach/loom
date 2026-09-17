@@ -1,14 +1,15 @@
 # Embedded Loom implementation backlog
 
-**Status:** Slices 01–05 foundations implemented; 06–13 pending
+**Status:** Slices 01–05 foundations implemented; 06–08 in progress; 09–13 pending
 
 **Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
 replaces the temporary coding compatibility runner with an Elixir application on
 the public SDK. Native effects now have flushed dispatch intentions, result-aware
 completion authorization and conservative uncertainty/cancellation handling. The
 application uses a fixed graph with no retry/resume. This does not mark slices
-06–09 complete: atomic commits, asynchronous reconciliation, durable budgets and
-fencing remain pending. The historical slice descriptions below record earlier work.
+06–09 complete. Atomic commits, explicit outcome inspection and external cancellation
+are implemented; import/restore qualification, durable host effect helpers, budgets
+and safe continuation remain pending. The historical slice descriptions below record earlier work.
 
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
@@ -311,8 +312,10 @@ enforcement, and invalid approval cannot become acceptance via a delayed result.
 through optional host `inspect/2`, native/SDK commands and dashboard confirmation.
 Checks are bounded, supervised, idempotent and interrupted on restart; correlated
 host evidence can settle an attempt without resuming its run. See the
-[outcome inspection contract](effect-reconciliation.md). Remote submit/cancel,
-effect fencing, durable host receipt helpers and safe continuation remain open.
+[recovery contract](effect-reconciliation.md). Explicit `cancel_effect` now calls the
+optional host `cancel/3` once, records cancellation intent separately and verifies
+its outcome. Host fixtures race cancellation fences with late completion. Remote
+submission, durable host fence/receipt helpers and safe continuation remain open.
 
 **Work**
 

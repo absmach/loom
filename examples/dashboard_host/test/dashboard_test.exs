@@ -20,6 +20,95 @@ defmodule DashboardHostTest do
 
   defp path(id), do: "/loom/runs/" <> id
 
+  test "external cancellation binds the attempt and keeps the run suspended" do
+    id = submit("External job", "external")
+    context = DashboardHost.Demo.context()
+    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    attempt = hd(hd(snapshot.steps).attempts)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(view, "#action-cancel_effect", "Stop external work")
+
+    render_click(view, "begin_action", %{
+      "action" => "cancel_effect",
+      "revision" => to_string(snapshot.revision),
+      "step" => "draft",
+      "attempt" => "forged"
+    })
+
+    refute has_element?(view, "#action-confirmation")
+    view |> element("#action-cancel_effect") |> render_click()
+    assert has_element?(view, "#action-confirmation", attempt.attempt_id)
+    assert has_element?(view, "#action-confirmation", "It may already have completed")
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#attempt-reconciliation", "Cancelled")
+    end)
+
+    assert has_element?(view, "#attempt-reconciliation", "External cancellation requested")
+    refute has_element?(view, "#action-cancel_effect")
+    {:ok, after_stop} = Loom.get(DashboardHost.Loom, context, id)
+    assert after_stop.status == :suspended
+    assert hd(after_stop.steps).status == :cancelled
+    assert hd(after_stop.steps).attempt_count == 1
+    assert length(action_events(id, "operation_cancellation_requested")) == 1
+    {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(reconnected, "#attempt-reconciliation", "Cancelled")
+    assert has_element?(reconnected, "#attempt-reconciliation", "External cancellation requested")
+  end
+
+  test "external cancellation cannot overwrite an already completed host effect" do
+    id = submit("Completion won", "uncertain")
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :suspended)
+
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    view |> element("#action-cancel_effect") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#attempt-reconciliation", "Completed")
+    end)
+
+    assert has_element?(view, "#attempt-evidence", "Recovered draft")
+    refute has_element?(view, "#action-cancel_effect")
+  end
+
+  test "external cancellation rechecks host and native authority" do
+    id = submit("Protected external job", "external")
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :suspended)
+
+    on_exit(fn ->
+      Application.delete_env(:dashboard_host, :allow_actions)
+      Application.delete_env(:dashboard_host, :allow_native_actions)
+    end)
+
+    Application.put_env(:dashboard_host, :allow_actions, false)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    refute has_element?(view, "#action-cancel_effect")
+    Application.put_env(:dashboard_host, :allow_actions, true)
+    send(view.pid, :refresh)
+    render(view)
+    view |> element("#action-cancel_effect") |> render_click()
+    Application.put_env(:dashboard_host, :allow_actions, false)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "operation_cancellation_requested") == []
+    Application.put_env(:dashboard_host, :allow_actions, true)
+    send(view.pid, :refresh)
+    render(view)
+    view |> element("#action-cancel_effect") |> render_click()
+    Application.put_env(:dashboard_host, :allow_native_actions, false)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "operation_cancellation_requested") == []
+  end
+
   test "an outcome check records host evidence without resuming the run" do
     id = submit("Lost response", "uncertain")
     context = DashboardHost.Demo.context()

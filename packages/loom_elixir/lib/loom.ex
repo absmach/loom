@@ -27,7 +27,12 @@ defmodule Loom do
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)
 
-  @doc "Requests a bounded inspection of a suspended attempt; never retries or resumes work."
+  @doc "Request cancellation of an uncertain external effect; acceptance is not proof it stopped."
+  @spec cancel_effect(instance(), context(), map()) :: result()
+  def cancel_effect(instance, context, command),
+    do: call(fn -> :loom_control.cancel_effect(instance, context, command) end)
+
+  @doc "Inspect an uncertain attempt without resuming its workflow."
   @spec reconcile(instance(), context(), map()) :: result()
   def reconcile(instance, context, command),
     do: call(fn -> :loom_control.reconcile(instance, context, command) end)

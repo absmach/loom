@@ -149,6 +149,25 @@ run. Identical replay does not invoke the inspector twice. Restart interrupts pe
 checks; a fresh command ID and revision are required for a new check. See the
 [outcome inspection contract](../../docs/internal/design/effect-reconciliation.md).
 
+External cancellation is a separate explicit action:
+
+```elixir
+command = Loom.Workflow.effect_cancellation(snapshot, "draft", attempt_id, "stop-123")
+{:ok, _request_receipt} = Loom.cancel_effect(MyProduct.Loom, context, command)
+```
+
+The adapter must have advertised optional `cancel/3` when the attempt was dispatched.
+It receives the original envelope, `%{command_id: "stop-123"}` and adapter options.
+The host grants `:cancel_effect` separately and verifies receipts through
+`:cancel_effect_complete`. A cancelled result must prove that the host fenced future
+effect acceptance; a stop request alone is insufficient. Completion may have won
+and should be returned truthfully. One cancellation is accepted per attempt; replay
+never sends it again, including after restart or timeout. Use inspection for a lost
+response. Both actions share the 32-action limit and leave the workflow suspended.
+Attempt evidence retains `cancellation_requested_at_unix_ms` independently of later
+observations. This does not track external resource cleanup or provide durable host
+fence/receipt storage.
+
 ## Submit and inspect
 
 ```elixir
