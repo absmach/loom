@@ -251,6 +251,71 @@ defmodule DashboardHostTest do
     assert hd(hd(run.steps).attempts).reconciliation.outcome == :cancelled
   end
 
+  test "delayed retry confirmation survives reload and cancels the exact schedule" do
+    id = submit("Scheduled retry", "retryable")
+    context = DashboardHost.Demo.context()
+    {:ok, _} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    refute has_element?(view, "#action-schedule_retry")
+    view |> element("#action-reconcile") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#action-schedule_retry")
+    end)
+
+    view |> element("#action-schedule_retry") |> render_click()
+    assert has_element?(view, "#action-confirmation", "Not before")
+    assert has_element?(view, "#action-confirmation", "survives restart")
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_native_actions) end)
+    Application.put_env(:dashboard_host, :allow_native_actions, false)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "workflow_retry_scheduled") == []
+    Application.put_env(:dashboard_host, :allow_native_actions, true)
+    view |> element("#action-schedule_retry") |> render_click()
+
+    view
+    |> form("#confirm-action")
+    |> render_submit(%{"action" => %{"not_before_unix_ms" => "1"}})
+
+    {:ok, pending} = Loom.get(DashboardHost.Loom, context, id)
+    assert pending.continuation.retry_schedule.status == :scheduled
+
+    assert pending.continuation.retry_schedule.not_before_unix_ms >
+             System.system_time(:millisecond)
+
+    assert hd(pending.steps).attempt_count == 1
+    assert has_element?(view, "#retry-schedule", "Waiting until")
+    refute has_element?(view, "#action-retry")
+    refute has_element?(view, "#action-schedule_retry")
+    {:ok, reloaded, html} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(reloaded, "#retry-schedule", "Waiting until")
+    refute html =~ "fixture-grant"
+    refute html =~ "receipt_ref"
+    reloaded |> element("#action-cancel_retry") |> render_click()
+
+    assert has_element?(
+             reloaded,
+             "#action-confirmation",
+             pending.continuation.retry_schedule.command_id
+           )
+
+    Application.put_env(:dashboard_host, :allow_native_actions, false)
+    reloaded |> form("#confirm-action") |> render_submit()
+    assert has_element?(reloaded, "#action-notice", "not authorized")
+    Application.put_env(:dashboard_host, :allow_native_actions, true)
+    reloaded |> element("#action-cancel_retry") |> render_click()
+    reloaded |> form("#confirm-action") |> render_submit()
+    assert has_element?(reloaded, "#retry-schedule", "Cancelled before activation")
+    assert has_element?(reloaded, "#action-retry")
+    refute has_element?(reloaded, "#action-cancel_retry")
+    assert length(action_events(id, "workflow_retry_scheduled")) == 1
+    assert length(action_events(id, "workflow_retry_schedule_cancelled")) == 1
+    assert action_events(id, "workflow_retry_requested") == []
+  end
+
   test "verified retry uses an exact confirmation and preserves both attempts" do
     id = submit("Retry after fenced work", "retryable")
     context = DashboardHost.Demo.context()

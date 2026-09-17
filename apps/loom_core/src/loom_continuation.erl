@@ -2,7 +2,7 @@
 %% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([resume/4, bootstrap/2, contract/2, projection/2, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3]).
+-export([resume/4, bootstrap/2, contract/2, projection/2, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
 
 contract(Definition, Options) ->
     Registry = maps:get(operations, Options, #{}),
@@ -75,8 +75,12 @@ authority(retry, Options, Context, Command, P) ->
     case loom_store:get(loom_services:store(Options), executions, maps:get(attempt_id, Command)) of
         {ok, E = #execution{project_id = Id, result = #{intent := Envelope}}} when Id =:= P#project.id ->
             W = loom_workflow:metadata(P),
-            loom_authorization:check(Options, retry, Context, Envelope#{result => certificate(E),
-                command => Command, definition => maps:get(definition, W)});
+            Resource = Envelope#{result => certificate(E), command => Command, definition => maps:get(definition, W)},
+            case maps:is_key(not_before_unix_ms, Command) of
+                true -> case loom_authorization:check(Options, schedule_retry, Context, Resource) of
+                    ok -> loom_authorization:check(Options, retry, Context, Resource); Error -> Error end;
+                false -> loom_authorization:check(Options, retry, Context, Resource)
+            end;
         _ -> err(attempt_not_retryable)
     end;
 authority(resume, Options, Context, Command, P) ->
@@ -86,7 +90,7 @@ authority(resume, Options, Context, Command, P) ->
 
 check(Action, P, Options, Command) ->
     W = loom_workflow:metadata(P),
-    case maps:get(expected_revision, Command) =:= maps:get(revision, W) of
+    case maps:get(expected_revision, Command) =:= maps:get(revision, W) orelse scheduled_due(W, Options, Command) of
         false -> err(stale_revision);
         true ->
             case target(Action, P, Options, Command) of
@@ -110,7 +114,7 @@ commit(Action, P, Digest, Options, Context, Command) ->
                 Continuation = #{status => requested, action => Action, command_id => Id, command => Command, context => Context,
                     count => maps:get(count, maps:get(continuation, W, #{}), 0) + 1},
                 {RetryW, RetryWrites, RetryAudit} = retry_commit(Action, Current, Options, Context, Command),
-                NextW = (maps:without([finished_at, stop_target], RetryW))#{commands => Commands, continuation => Continuation},
+                NextW = (maps:without([finished_at, stop_target], schedule_started(RetryW, Options)))#{commands => Commands, continuation => Continuation},
                 Next = Current#project{status = active, planning_context = #{workflow => NextW}},
                 Saved = loom_workflow:save(Next, Statuses, Options, request_event(Action),
                     maps:merge(#{<<"actor_id">> => maps:get(id, maps:get(actor, Context)), <<"command_id">> => Id,
@@ -161,7 +165,7 @@ activate(P, Options, Id) ->
 
 projection(P, Options) ->
     Base = projection_for(P, Options, none),
-    Base#{retry => retry_projection(P, Options)}.
+    Base#{retry => retry_projection(P, Options), retry_schedule => loom_retry_schedule:projection(loom_workflow:metadata(P))}.
 
 projection_for(P, Options, Target) ->
     W = loom_workflow:metadata(P), Store = loom_services:store(Options),
@@ -169,7 +173,8 @@ projection_for(P, Options, Target) ->
     Pending = [T || T <- Tasks, T#task.status =/= completed],
     Operations = [T || T <- Pending, T#task.worker_type =:= operation],
     C = maps:get(continuation, W, #{}), Limits = maps:get(limits, maps:get(definition, W)),
-    Checks = [{P#project.status =:= suspended, workflow_not_suspended},
+    Checks = [{not schedule_pending(W, Options), retry_already_scheduled},
+        {P#project.status =:= suspended, workflow_not_suspended},
         {maps:is_key(resume_contract, W), resume_contract_unavailable},
         {compatible(W, Options), incompatible_resume_contract},
         {erlang:system_time(millisecond) < maps:get(deadline, W), deadline_exceeded},
@@ -307,3 +312,69 @@ retry_authority(P, #{retry_of := _}, Options) ->
     #{command := Command, context := Context} = maps:get(pending_retry, loom_workflow:metadata(P)),
     authority(retry, Options, Context, Command, P);
 retry_authority(_, _, _) -> ok.
+
+%% Due schedules use the same atomic retry transition, with the stored command
+%% and fresh authority. Only the exact, still-pending schedule bypasses its old
+%% reviewed revision; every eligibility check runs again against current state.
+check_retry(P, Options, Command) -> check(retry, P, Options, Command).
+authorize_retry(P, Options, Context, Command) -> authority(retry, Options, Context, Command, P).
+
+schedule_pending(W, Options) ->
+    case maps:get(retry_schedule, W, #{}) of
+        #{status := scheduled, command := Command} -> not scheduled_due(W, Options, Command);
+        _ -> false
+    end.
+scheduled_due(W, Options, Command) ->
+    case maps:get(retry_schedule, W, #{}) of
+        #{status := scheduled, command := Command, command_id := Id, not_before_unix_ms := Due} ->
+            maps:get(due_retry_schedule, Options, undefined) =:= Id andalso
+                erlang:system_time(millisecond) >= Due;
+        _ -> false
+    end.
+schedule_started(W, Options) ->
+    case maps:get(retry_schedule, W, #{}) of
+        #{status := scheduled, command := Command} = Schedule ->
+            case scheduled_due(W, Options, Command) of
+                true -> W#{retry_schedule => Schedule#{status => started}};
+                false -> W
+            end;
+        _ -> W
+    end.
+
+fire_schedule(Registry, Options, Context, Command) ->
+    DueOptions = Options#{due_retry_schedule => maps:get(command_id, Command)},
+    case prepare_schedule(DueOptions, Context, Command) of
+        {ok, _} ->
+            Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
+            case loom_project_sup_sup:stop_project(Manager, maps:get(workflow_id, Command)) of
+                ok -> case prepare_schedule(DueOptions, Context, Command) of
+                    {ok, P} ->
+                        {ok, Digest} = loom_protocol:digest(schedule_retry, Command),
+                        case commit(retry, P, Digest, DueOptions, Context, Command) of
+                            {ok, Next, Reply} ->
+                                StartOptions = Options#{continuation_command => maps:get(command_id, Command)},
+                                case loom_project_sup_sup:start_project(Manager, Next, [], StartOptions) of
+                                    {ok, _} -> ok;
+                                    _ -> loom_workflow:recover(Next, Options)
+                                end,
+                                {ok, Reply};
+                            Error -> Error
+                        end;
+                    Error -> Error
+                end;
+                _ -> err(unavailable)
+            end;
+        Error -> Error
+    end.
+prepare_schedule(Options, Context, Command) ->
+    case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
+        {ok, P} ->
+            case scheduled_due(loom_workflow:metadata(P), Options, Command) of
+                false -> err(retry_schedule_not_pending);
+                true -> case authority(retry, Options, Context, Command, P) of
+                    ok -> case check(retry, P, Options, Command) of ok -> {ok, P}; Error -> Error end;
+                    Error -> Error
+                end
+            end;
+        Error -> Error
+    end.

@@ -8,9 +8,9 @@ business data and UI; Loom owns workflow scheduling and state.
 explicitly classified, recorded before invocation and suspended on ambiguity.
 Atomic commits, outcome inspection, external cancellation, durable budgets and
 explicit continuation after verified success are implemented. Explicit retry requires
-a verified retry-safe certificate and fresh host authority. Delayed retry/repair
-scheduling and questions remain later work. The optional LiveView
-dashboard is available.
+a verified retry-safe certificate and fresh host authority. Explicit delayed retry
+schedules are also supported. Repair scheduling, no-progress policies and questions
+remain later work. The optional LiveView dashboard is available.
 
 ## Install
 
@@ -484,5 +484,29 @@ boundary. Unknown/failed/cancelled status alone never grants retry.
 The original attempt is retained as `:superseded`; the new attempt gets its own ID,
 generation and reservation. Prior charges, unknown usage, attempt limits and the
 original deadline remain in force. One retry target is supported per command; other
-unresolved dispatched work blocks acceptance. There is no automatic retry schedule.
+unresolved dispatched work blocks acceptance. This command creates no retry schedule.
 See [explicit retry](../../docs/internal/design/explicit-retry.md).
+
+
+## Delayed retry
+
+```elixir
+command = Loom.Workflow.schedule_retry(snapshot, step_id, attempt_id,
+  "schedule-command", System.system_time(:millisecond) + 60_000)
+Loom.schedule_retry(instance, context, command)
+
+{:ok, pending} = Loom.get(instance, context, workflow_id)
+Loom.cancel_retry(instance, context, Loom.Workflow.cancel_retry(pending, "cancel-schedule"))
+```
+
+One explicitly authorized pending schedule per workflow survives Mnesia restart.
+Both `:schedule_retry` and `:retry` authority, current retry-safe evidence, contract
+and original limits are checked when due and through invocation. A fresh attempt
+needs its own reservation. The due time is an absolute not-before bound, strictly
+before the original deadline; polling and admission can delay execution.
+
+Cancellation needs separate `:cancel_retry` authority and wins only before activation.
+A consumed schedule interrupted by restart needs fresh recovery; receipt replay
+never reactivates it. Inspect `snapshot.continuation.retry_schedule` for its status,
+time, reason and lifetime count (maximum 32). See [delayed retry](../../docs/internal/design/delayed-retry.md)
+for clock, discovery and backup/restore boundaries.

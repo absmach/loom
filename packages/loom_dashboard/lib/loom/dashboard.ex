@@ -12,7 +12,15 @@ defmodule Loom.Dashboard do
 
   @doc "Optional UI capability hints. Native authorization remains authoritative."
   @callback actions(access :: map(), snapshot :: map()) :: [
-              :approve | :reject | :cancel | :reconcile | :cancel_effect | :resume | :retry
+              :approve
+              | :reject
+              | :cancel
+              | :reconcile
+              | :cancel_effect
+              | :resume
+              | :retry
+              | :schedule_retry
+              | :cancel_retry
             ]
 
   @doc """
@@ -24,7 +32,15 @@ defmodule Loom.Dashboard do
   """
   @callback authorize_action(
               action ::
-                :approve | :reject | :cancel | :reconcile | :cancel_effect | :resume | :retry,
+                :approve
+                | :reject
+                | :cancel
+                | :reconcile
+                | :cancel_effect
+                | :resume
+                | :retry
+                | :schedule_retry
+                | :cancel_retry,
               access :: map(),
               command :: map()
             ) ::

@@ -8,7 +8,9 @@ coding profile describe the pre-extraction arrangement; see [ADR 0005](../decisi
 The [Elixir SDK](../../../packages/loom_elixir/README.md) and independent consumers
 are implemented. Local effects use flushed intentions and conservative suspension;
 transactional lifecycle commits and explicit asynchronous outcome inspection are implemented.
-Remote effect cancellation/fencing and safe retry/resume remain pending.
+Verified cancellation, local host fences, budgets, explicit continuation/retry and
+delayed retry schedules are implemented under the profiles documented below. Production
+remote delivery/fencing, repair policies and no-progress detection remain pending.
 **Date:** 2026-09-17
 **Plan:** [Embedded implementation backlog](embedded-implementation-plan.md)
 
@@ -615,6 +617,18 @@ show `retry` provenance; the old attempt becomes `superseded`. Budget charges an
 unknown usage are retained, and a new admission acquires a separate reservation.
 See [explicit retry](explicit-retry.md) for lifecycle, authority and restart bounds.
 
+### Delayed verified retry
+
+`schedule_retry` extends the exact-target retry fields with `not_before_unix_ms`.
+It requires both schedule and retry authority, records a pending schedule while the
+run stays suspended, and rechecks all current eligibility at the due time. One pending
+schedule and 32 lifetime accepted schedules per workflow are allowed. `cancel_retry`
+binds `workflow_id`, `expected_revision` and `schedule_command_id` plus the normal
+version/command ID fields, and cancels only a pending schedule with separate authority.
+The public continuation projection includes `retry_schedule` timing/state/reason.
+Pending requests survive restart; consumed/interrupted requests never replay dispatch.
+See [delayed retry](delayed-retry.md) for timing, cancellation and recovery semantics.
+
 ### Current execution limits
 
 This slice supports fixed DAGs and explicit continuation of never-dispatched work
@@ -636,7 +650,7 @@ workers. Restart suspension commits affected tasks/executions and its event toge
 The coordinator derives aggregate completion from persisted step statuses, and stale
 revision races reject the command without crashing its owner. Local SIGKILL recovery
 also remains qualified for the suspend-without-replay profile (ADR 0006). Opt-in remote submission, host effect cancellation/fencing and operation budgets
-are documented above. Delayed retry/repair scheduling, graph expansion, a public question
+are documented above. Repair scheduling, no-progress policies, graph expansion, a public question
 API and completed-run retention remain future work. Operation declarations are trusted host code, not a sandbox enforcing
 read-only behavior. Customer execution qualification remains blocked on slices 06–10.
 The root Rebar umbrella builds only the generic Erlang library. The independent Mix

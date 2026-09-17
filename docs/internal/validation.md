@@ -1,5 +1,54 @@
 # Validation history
 
+## 2026-09-18 — D3 delayed verified retry
+
+Added `schedule_retry` and `cancel_retry` through the native API, SDK and dashboard.
+A host explicitly schedules one exact verified retry-safe attempt at a future Unix
+millisecond time; it stays suspended until due. Current schedule/retry authority,
+evidence, contract and original limits are rechecked through invocation. Cancellation
+binds the exact pending schedule. New attempts need separate reservations; old costs
+and deadlines remain. Pending schedules survive restart, while consumed/interrupted
+activation requires fresh recovery and receipt replay starts nothing.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **101 passed**, SDK **19**, Loom Code **29**, dashboard **16** and
+  budget-enabled host **38** — **203 tests** total.
+- Native schedule tests cover ETS/Mnesia, concurrent receipt replay and conflicts,
+  unverified target rejection, invalid/final-deadline times, pending-schedule exclusion,
+  early-dispatch prevention, exact cancellation/current authority/stale revision,
+  due-time and invocation revocation, changed evidence, deadline expiry, 32 lifetime
+  schedule requests, retained unknown budget reservation/new admission denial, Mnesia
+  reopen and a crash after consumption before activation. The poll tolerates legacy
+  records without native workflow metadata.
+- Three separate host VMs passed two abrupt exits. A pending schedule and its exact
+  due time survive; the new attempt executes once, retains separate verified charges
+  and the original deadline/fence, and its consumed receipt does not reactivate work
+  after the second exit. The formatted qualification script passed again.
+- The existing five-VM full backup/restore regression passed. Restore documentation
+  now explains closing schedule authority while validating the recovery point;
+  restoration past newer effects remains outside the qualified boundary.
+- Chromium **151.0.7922.34** passed the complete budget-enabled dashboard scenario,
+  plus schedule confirmation, exact cancellation, keyboard focus, mobile overflow
+  and reload. The mobile schedule screenshot was visually inspected. Final wording
+  points to recovery evidence instead of claiming no automatic retry on scheduled runs.
+- Isolated SDK path/pinned-Git consumers and two Mnesia release boots passed; an
+  isolated dashboard release served packaged assets with source assets removed.
+- Mix formatting, Python compilation, browser-script syntax, architecture and
+  `git diff --check` passed. Architecture is **40 Erlang engine / 12 Elixir product
+  modules**, public SDK only. Xref reports **115 unused exports**, including public
+  commands, and no undefined calls.
+- No provider or LLM API calls. The disposable port-4107 browser server was stopped;
+  existing previews were preserved.
+
+Evidence: `/tmp/loom-d3-schedule-{eunit,sdk,code,dashboard,host,xref,architecture}.log`,
+`/tmp/loom-d3-schedule-{sdk,dashboard}-package.log`, `-recovery.log`, `-restore.log`,
+`-browser.log`, `-schedule-confirmation-mobile.png` and `-scheduled-mobile.png`.
+See [delayed retry](design/delayed-retry.md) for clock, polling, authority and recovery
+bounds. Discovery scans one instance's projects and activates at most 16 due requests
+per batch; large-workload scheduling latency is not qualified. D3 remains open for
+repair/no-progress policies, standalone import and production remote delivery/fencing.
+
 ## 2026-09-18 — D3 explicit verified retry
 
 Added the exact-attempt `retry` command, SDK builder/facade and **Retry operation**

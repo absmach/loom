@@ -714,7 +714,7 @@ defmodule Loom.Dashboard.Components do
        when is_binary(reason), do: reason
 
   defp failure_reason(%{status: :uncertain}),
-    do: "The outcome is unresolved. No automatic retry will be attempted."
+    do: "This attempt did not confirm completion. Review the latest recovery evidence."
 
   defp failure_reason(_),
     do: "No structured failure reason was captured. Inspect the output and workflow events."
@@ -947,6 +947,24 @@ defmodule Loom.Dashboard.Components do
         {@run.continuation.attempts_used} of {@run.continuation.max_steps} operation attempts used. The original deadline and budget still apply.
       </p>
     </div>
+    <div
+      :if={get_in(@run, [:continuation, :retry_schedule, :status]) not in [nil, :not_scheduled]}
+      id="retry-schedule"
+      class="loom-panel"
+    >
+      <h2>Retry schedule</h2>
+      <p>{schedule_description(@run.continuation.retry_schedule.status)}</p>
+      <dl>
+        <dt>Not before</dt><dd>{timestamp(@run.continuation.retry_schedule.not_before_unix_ms)}</dd>
+        <dt>Step</dt><dd>{@run.continuation.retry_schedule.step_id}</dd>
+        <dt>Original attempt</dt><dd class="loom-digest">
+          {@run.continuation.retry_schedule.attempt_id}
+        </dd>
+      </dl>
+      <p :if={Map.has_key?(@run.continuation.retry_schedule, :reason)}>
+        {Loom.Dashboard.Actions.error(@run.continuation.retry_schedule.reason)}
+      </p>
+    </div>
     <section :if={@actions != [] || @pending} class="loom-operator-actions" aria-label="Run actions">
       <div :if={is_nil(@pending)} class="loom-action-buttons">
         <button
@@ -984,16 +1002,29 @@ defmodule Loom.Dashboard.Components do
         </p>
         <dl>
           <dt>Run</dt><dd>{@pending.run_name}</dd>
-          <dt :if={@pending.action not in [:cancel, :resume]}>Step</dt><dd :if={
-            @pending.action not in [:cancel, :resume]
+          <dt :if={@pending.action not in [:cancel, :resume, :cancel_retry]}>Step</dt><dd :if={
+            @pending.action not in [:cancel, :resume, :cancel_retry]
           }>
             {@pending.step_id}
           </dd>
           <dt :if={@pending.action == :resume}>Remaining steps</dt>
           <dd :if={@pending.action == :resume}>{@pending.continuation.pending_steps}</dd>
+          <dt :if={@pending.action == :schedule_retry}>Not before</dt>
+          <dd :if={@pending.action == :schedule_retry}>
+            {timestamp(@pending.command.not_before_unix_ms)}
+          </dd>
+          <dt :if={@pending.action == :cancel_retry}>Schedule</dt>
+          <dd :if={@pending.action == :cancel_retry} class="loom-digest">
+            {@pending.command.schedule_command_id}
+          </dd>
           <dt>Reviewed revision</dt><dd>{@pending.command.expected_revision}</dd>
-          <dt :if={@pending.action in [:reconcile, :cancel_effect, :retry]}>Attempt</dt>
-          <dd :if={@pending.action in [:reconcile, :cancel_effect, :retry]} class="loom-digest">
+          <dt :if={@pending.action in [:reconcile, :cancel_effect, :retry, :schedule_retry]}>
+            Attempt
+          </dt>
+          <dd
+            :if={@pending.action in [:reconcile, :cancel_effect, :retry, :schedule_retry]}
+            class="loom-digest"
+          >
             {@pending.command.attempt_id}
           </dd>
           <dt :if={@pending.action in [:approve, :reject]}>Candidate digest</dt>
@@ -1051,6 +1082,30 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  defp schedule_description(:scheduled),
+    do:
+      "Waiting until the displayed time. The schedule survives restart and rechecks authority, retry-safe evidence and limits before starting."
+
+  defp schedule_description(:cancelled),
+    do: "Cancelled before activation. This schedule will not start an attempt."
+
+  defp schedule_description(:started),
+    do: "The schedule was consumed. Review the attempt history for its execution outcome."
+
+  defp schedule_description(:blocked),
+    do: "The retry could not start. Review the reason and choose a fresh recovery action."
+
+  defp schedule_description(:interrupted),
+    do: "Activation was interrupted. Review the attempts and choose a fresh recovery action."
+
+  defp action_explanation(:schedule_retry),
+    do:
+      "Schedule this exact operation for the displayed time, about one minute from now. The schedule survives restart. Authority, verified retry-safe evidence and limits are checked again when due. A new attempt needs its own budget reservation; original costs and deadline remain in force."
+
+  defp action_explanation(:cancel_retry),
+    do:
+      "Cancel this pending retry schedule. Cancellation succeeds only before activation and does not stop any previously dispatched operation."
+
   defp action_explanation(:retry),
     do:
       "Retry this exact operation using the host’s verified retry-safe evidence, then continue eligible remaining steps. The new attempt needs its own budget reservation. Prior costs, attempt limits and the original deadline remain in force. Completed work is preserved."
@@ -1073,6 +1128,8 @@ defmodule Loom.Dashboard.Components do
   defp action_explanation(_),
     do: "This decision applies only to the candidate and evidence you reviewed."
 
+  defp action_label(:schedule_retry), do: "Retry in 1 minute"
+  defp action_label(:cancel_retry), do: "Cancel retry schedule"
   defp action_label(:retry), do: "Retry operation"
   defp action_label(:resume), do: "Resume workflow"
   defp action_label(:cancel_effect), do: "Stop external work"
@@ -1080,6 +1137,8 @@ defmodule Loom.Dashboard.Components do
   defp action_label(:approve), do: "Approve step"
   defp action_label(:reject), do: "Reject step"
   defp action_label(:cancel), do: "Cancel run"
+  defp action_word(:schedule_retry), do: "retry schedule"
+  defp action_word(:cancel_retry), do: "schedule cancellation"
   defp action_word(:retry), do: "retry"
   defp action_word(:resume), do: "continuation"
   defp action_word(:cancel_effect), do: "external cancellation"
@@ -1135,6 +1194,13 @@ defmodule Loom.Dashboard.Components do
 
   def event_name(name),
     do: name |> String.replace("workflow_", "") |> String.replace("_", " ") |> String.capitalize()
+
+  def event_description(%{type: "workflow_retry_scheduled"}), do: "Retry scheduled"
+
+  def event_description(%{type: "workflow_retry_schedule_cancelled"}),
+    do: "Retry schedule cancelled"
+
+  def event_description(%{type: "workflow_retry_schedule_blocked"}), do: "Retry schedule blocked"
 
   def event_description(%{type: "workflow_retry_requested"}),
     do: "Retry authorized for the reviewed attempt"
@@ -1192,7 +1258,7 @@ defmodule Loom.Dashboard.Components do
   def step_reason(%{status: :waiting_dependencies}), do: "Waiting for upstream steps to complete."
 
   def step_reason(%{status: :uncertain}),
-    do: "The outcome is uncertain. No automatic retry will be attempted."
+    do: "This step did not confirm completion. Review the latest recovery evidence."
 
   def step_reason(%{status: :running}), do: "The registered operation is executing."
   def step_reason(%{status: :completed}), do: "This step completed successfully."

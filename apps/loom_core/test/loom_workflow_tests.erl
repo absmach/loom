@@ -649,6 +649,191 @@ inspection_capacity_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
     lists:foreach(fun({_, _, Pid}) -> Pid ! finish end, Rest)
 end) end}.
 
+scheduled_retry_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, _) ->
+        {Id, C} = schedule_fixture(I, <<"scheduled">>, 1200),
+        Parent = self(), [spawn(fun() -> Parent ! {scheduled, loom_control:schedule_retry(I, context(), C)} end) || _ <- lists:seq(1, 3)],
+        Replies = [receive {scheduled, R} -> R after 5000 -> error(schedule_timeout) end || _ <- lists:seq(1, 3)],
+        ?assertMatch([{ok, _}], lists:usort(Replies)),
+        S = snapshot(I, Id),
+        ?assertMatch(#{status := scheduled, count := 1}, schedule_view(S)),
+        ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, S)))),
+        ?assertMatch({error, #{code := retry_already_scheduled}}, loom_control:retry(I, context(),
+            (retry_command(S))#{command_id => <<"immediate">>})),
+        ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:schedule_retry(I, context(), C#{not_before_unix_ms => maps:get(not_before_unix_ms, C) + 1})),
+        receive {retry_started, Id, _} -> error(early_retry) after 100 -> ok end,
+        Envelope = receive {retry_started, Id, E} -> E after 5000 -> error(no_due_retry) end,
+        ?assert(erlang:system_time(millisecond) >= maps:get(not_before_unix_ms, C)),
+        ?assertMatch(#{generation := 2}, Envelope),
+        After = await_status(I, Id, waiting_for_approval),
+        ?assertMatch(#{status := started, count := 1}, schedule_view(After)),
+        ?assertEqual(hd(Replies), loom_control:schedule_retry(I, context(), C)),
+        ?assertEqual(1, length([E || E <- all_events(I, Id, 0, []), maps:get(type, E) =:= <<"workflow_retry_requested">>])),
+        ?assertMatch({error, #{code := retry_schedule_not_pending}}, loom_control:cancel_retry(I, context(), cancel_schedule(After)))
+    end,
+    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+end}.
+
+schedule_cancel_test_() -> {timeout, 20, fun() -> with_instance(fun(I, Policy) ->
+    {Id, C} = schedule_fixture(I, <<"cancel-schedule">>, 800),
+    {ok, Receipt} = loom_control:schedule_retry(I, context(), C),
+    S = snapshot(I, Id), CC = cancel_schedule(S),
+    ets:insert(Policy, {cancel_retry, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:cancel_retry(I, context(), CC)),
+    ets:delete(Policy, cancel_retry),
+    ?assertMatch({error, #{code := stale_revision}}, loom_control:cancel_retry(I, context(), CC#{expected_revision => 0})),
+    ?assertMatch({error, #{code := retry_schedule_not_pending}}, loom_control:cancel_retry(I, context(), CC#{schedule_command_id => <<"other">>})),
+    {ok, Cancelled} = loom_control:cancel_retry(I, context(), CC),
+    ?assertEqual({ok, Cancelled}, loom_control:cancel_retry(I, context(), CC)),
+    ?assertEqual({ok, Receipt}, loom_control:schedule_retry(I, context(), C)),
+    receive {retry_started, Id, _} -> error(cancelled_schedule_dispatched) after 1500 -> ok end,
+    ?assertMatch(#{status := cancelled}, schedule_view(snapshot(I, Id))),
+    ?assertMatch(#{eligible := true}, maps:get(retry, maps:get(continuation, snapshot(I, Id))))
+end) end}.
+
+schedule_authority_and_time_test_() -> {timeout, 20, fun() -> with_instance(fun(I, Policy) ->
+    {Id, C} = schedule_fixture(I, <<"schedule-authority">>, 800),
+    lists:foreach(fun(Action) ->
+        ets:insert(Policy, {Action, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_control:schedule_retry(I, context(), C)),
+        ets:delete(Policy, Action)
+    end, [retry, schedule_retry]),
+    ?assertMatch({error, #{code := invalid_retry_time}}, loom_control:schedule_retry(I, context(), C#{not_before_unix_ms => 1})),
+    Deadline = maps:get(deadline_unix_ms, maps:get(continuation, snapshot(I, Id))),
+    ?assertMatch({error, #{code := invalid_retry_time}}, loom_control:schedule_retry(I, context(), C#{not_before_unix_ms => Deadline})),
+    ?assertMatch({error, #{code := invalid_input}}, loom_control:schedule_retry(I, context(), C#{not_before_unix_ms => 1.5})),
+    {ok, _} = loom_control:schedule_retry(I, context(), C),
+    ets:insert(Policy, {schedule_retry, deny}),
+    Blocked = await_schedule(I, Id, blocked),
+    ?assertMatch(#{reason := forbidden}, schedule_view(Blocked)),
+    ets:delete(Policy, schedule_retry),
+    ?assertMatch({ok, _}, loom_control:schedule_retry(I, context(), C)),
+    receive {retry_started, Id, _} -> error(revoked_schedule_dispatched) after 1100 -> ok end
+end) end}.
+
+schedule_current_evidence_test_() -> {timeout, 20, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = schedule_fixture(I, <<"schedule-evidence">>, 800),
+    {ok, _} = loom_control:schedule_retry(I, context(), C),
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+    R = E#execution.result,
+    %% Model evidence superseded by a later failed inspection. The frozen
+    %% scheduling command is not itself a retry-safe certificate.
+    ok = loom_store:put(Store, executions, E#execution{result = R#{reconciliation => #{status => failed}}}),
+    Blocked = await_schedule(I, Id, blocked),
+    ?assertMatch(#{reason := attempt_not_retryable}, schedule_view(Blocked)),
+    ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, Blocked))))
+end) end}.
+
+schedule_deadline_test_() -> {timeout, 20, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = schedule_fixture(I, <<"schedule-expiry">>, 800),
+    {ok, _} = loom_control:schedule_retry(I, context(), C),
+    Store = loom_services:store(loom_instance:options(I)), {ok, P} = loom_store:get(Store, projects, Id),
+    W = loom_workflow:metadata(P),
+    ok = loom_store:put(Store, projects, P#project{planning_context = #{workflow => W#{deadline => 1}}}),
+    ?assertMatch(#{reason := deadline_exceeded}, schedule_view(await_schedule(I, Id, blocked)))
+end) end}.
+
+schedule_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = schedule_fixture(I, <<"schedule-restart">>, 1200),
+        {ok, Receipt} = loom_control:schedule_retry(I, context(), C),
+        O = loom_instance:options(I), stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            ?assertEqual({ok, Receipt}, loom_control:schedule_retry(I2, context(), C)),
+            After = await_status(I2, Id, waiting_for_approval),
+            ?assertMatch(#{status := started, count := 1}, schedule_view(After)),
+            receive {retry_started, Id, _} -> ok after 5000 -> error(restart_schedule_lost) end,
+            receive {retry_started, Id, _} -> error(duplicate_schedule) after 1100 -> ok end
+        after stop(I2) end
+    end)
+end) end}.
+
+schedule_activation_interruption_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+        {Id, C} = schedule_fixture(I, <<"schedule-interruption">>, 800),
+        {ok, Receipt} = loom_control:schedule_retry(I, context(), C),
+        O = loom_instance:options(I), ets:insert(Policy, {schedule_retry, {pause, self()}}),
+        lists:foreach(fun(_) -> receive {authorization_waiting, Pid} -> Pid ! continue_authorization
+            after 5000 -> error(schedule_authorization_timeout) end end, [1, 2]),
+        receive {authorization_waiting, Coordinator} -> exit(Coordinator, kill)
+            after 5000 -> error(schedule_activation_timeout) end,
+        ets:delete(Policy, schedule_retry),
+        _ = await_schedule(I, Id, interrupted), stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            S = await_status(I2, Id, suspended),
+            ?assertMatch(#{status := interrupted, count := 1}, schedule_view(S)),
+            ?assertEqual({ok, Receipt}, loom_control:schedule_retry(I2, context(), C)),
+            receive {retry_started, Id, _} -> error(interrupted_schedule_replayed) after 1100 -> ok end,
+            ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, snapshot(I2, Id))))),
+            {ok, _} = loom_control:retry(I2, context(), (retry_command(S))#{command_id => <<"fresh-after-schedule">>}),
+            _ = await_status(I2, Id, waiting_for_approval),
+            receive {retry_started, Id, _} -> ok after 5000 -> error(fresh_retry_timeout) end
+        after stop(I2) end
+    end)
+end) end}.
+
+schedule_dispatch_revocation_test_() -> {timeout, 20, fun() -> with_instance(fun(I, Policy) ->
+    {Id, C} = schedule_fixture(I, <<"schedule-dispatch-revoked">>, 800),
+    {ok, _} = loom_control:schedule_retry(I, context(), C),
+    ets:insert(Policy, {schedule_retry, {pause, self()}}),
+    lists:foreach(fun(_) -> receive {authorization_waiting, Pid} -> Pid ! continue_authorization
+        after 5000 -> error(schedule_authorization_timeout) end end, [1, 2, 3]),
+    %% Revocation after the pre-intent check must still block invocation.
+    receive {authorization_waiting, Scheduler} ->
+        ets:insert(Policy, {schedule_retry, deny}), Scheduler ! continue_authorization
+    after 5000 -> error(schedule_dispatch_timeout) end,
+    _ = await_status(I, Id, failed),
+    receive {retry_started, Id, _} -> error(revoked_schedule_invoked) after 30 -> ok end
+end) end}.
+
+schedule_limit_test_() -> {timeout, 20, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = schedule_fixture(I, <<"bounded-schedules">>, 10000),
+    lists:foreach(fun(N) ->
+        S = snapshot(I, Id), Suffix = integer_to_binary(N),
+        Next = C#{command_id => <<"schedule-", Suffix/binary>>, expected_revision => maps:get(revision, S)},
+        {ok, _} = loom_control:schedule_retry(I, context(), Next),
+        Cancel = (cancel_schedule(snapshot(I, Id)))#{command_id => <<"cancel-", Suffix/binary>>},
+        {ok, _} = loom_control:cancel_retry(I, context(), Cancel)
+    end, lists:seq(1, 32)),
+    Final = snapshot(I, Id),
+    ?assertMatch(#{status := cancelled, count := 32, limit := 32}, schedule_view(Final)),
+    ?assertMatch({error, #{code := retry_schedule_limit_reached}}, loom_control:schedule_retry(I, context(),
+        C#{command_id => <<"exhausted">>, expected_revision => maps:get(revision, Final)})),
+    ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, Final))))
+end) end}.
+
+schedule_budget_test_() -> {timeout, 20, fun() -> with_budget(#{capacity => #{max_outstanding => 1}}, fun(I, _) ->
+    {Id, C} = budget_attempt(I, <<"delayed-budget">>, #{<<"inspect_outcome">> => <<"safely_retryable">>}),
+    {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+    Schedule = (retry_command(snapshot(I, Id)))#{not_before_unix_ms => erlang:system_time(millisecond) + 200},
+    {ok, _} = loom_control:schedule_retry(I, context(), Schedule),
+    Before = snapshot(I, Id), [A] = maps:get(attempts, hd(maps:get(steps, Before))),
+    ?assertMatch(#{status := reserved}, maps:get(budget, A)),
+    After = await_status(I, Id, failed), [Old, New] = maps:get(attempts, hd(maps:get(steps, After))),
+    ?assertMatch(#{status := started}, schedule_view(After)),
+    ?assertMatch(#{status := reserved, usage_microunits := null}, maps:get(budget, Old)),
+    ?assertMatch(#{status := denied, reason := instance_budget_exhausted}, maps:get(budget, New)),
+    receive {submission_started, Id, _, _} -> error(schedule_overspent) after 30 -> ok end
+end) end}.
+
+schedule_fixture(I, Name, Delay) ->
+    {Id, C} = suspended_attempt(I, Name, #{<<"inspect_outcome">> => <<"safely_retryable">>,
+        <<"retry_success">> => true, <<"resume_review">> => true}),
+    ?assertMatch({error, #{code := attempt_not_retryable}}, loom_control:schedule_retry(I, context(),
+        C#{not_before_unix_ms => erlang:system_time(millisecond) + Delay})),
+    {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+    {Id, (retry_command(snapshot(I, Id)))#{not_before_unix_ms => erlang:system_time(millisecond) + Delay}}.
+schedule_view(S) -> maps:get(retry_schedule, maps:get(continuation, S)).
+await_schedule(I, Id, Status) -> await(fun() ->
+    S = snapshot(I, Id), case maps:get(status, schedule_view(S)) of Status -> {ok, S}; _ -> false end end).
+cancel_schedule(S) ->
+    (resume_command(S))#{command_id => <<"cancel-schedule">>, schedule_command_id => maps:get(command_id, schedule_view(S))}.
+
 explicit_retry_test_() -> {timeout, 30, fun() ->
     Check = fun(I, Policy) ->
         {Id, C} = suspended_attempt(I, <<"retry-safe">>, #{<<"inspect_outcome">> => <<"safely_retryable">>,

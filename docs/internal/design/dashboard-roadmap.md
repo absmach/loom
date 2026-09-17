@@ -154,8 +154,9 @@ attempt limits, original deadlines and authorized dashboard confirmation. D3 is 
 complete: [explicit retry](explicit-retry.md) now consumes verified retry-safe evidence
 with separate authority, retained history and new budget admission. Quiescent full
 [backup/restore](backup-restore.md) is qualified. Standalone-to-scoped import, production
-external fence/inbox/outbox delivery, delayed retry/repair scheduling and no-progress
-policies remain.
+external fence/inbox/outbox delivery, repair scheduling and no-progress policies remain.
+[Delayed verified retry](delayed-retry.md) now persists one explicitly authorized
+schedule, rechecks evidence/authority when due and supports exact cancellation.
 
 **Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia
 commits over state/events/intents/command outcomes; schema migrations; acknowledged

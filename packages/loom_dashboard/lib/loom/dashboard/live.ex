@@ -130,7 +130,17 @@ defmodule Loom.Dashboard.Live do
       ) do
     action =
       Enum.find(
-        [:approve, :reject, :cancel, :reconcile, :cancel_effect, :resume, :retry],
+        [
+          :approve,
+          :reject,
+          :cancel,
+          :reconcile,
+          :cancel_effect,
+          :resume,
+          :retry,
+          :schedule_retry,
+          :cancel_retry
+        ],
         &(to_string(&1) == name)
       )
 
@@ -145,7 +155,7 @@ defmodule Loom.Dashboard.Live do
          evidence <- socket.assigns.evidence,
          :ok <-
            check(
-             action not in [:reconcile, :cancel_effect, :retry] or
+             action not in [:reconcile, :cancel_effect, :retry, :schedule_retry] or
                (evidence && params["attempt"] == evidence.attempt_id),
              :stale_revision
            ),
@@ -203,6 +213,12 @@ defmodule Loom.Dashboard.Live do
         {:ok, _} ->
           notice =
             case pending.action do
+              :schedule_retry ->
+                "Retry scheduled. Authority, evidence and limits will be checked again when it is due."
+
+              :cancel_retry ->
+                "Retry schedule cancelled. No new attempt was started by this schedule."
+
               :retry ->
                 "Retry requested. The original attempt and its costs are preserved."
 
@@ -238,7 +254,7 @@ defmodule Loom.Dashboard.Live do
   def handle_event(_, _, socket), do: {:noreply, socket}
 
   defp reconciliation_evidence(access, run, %{action: action, command: command})
-       when action in [:reconcile, :cancel_effect, :retry] do
+       when action in [:reconcile, :cancel_effect, :retry, :schedule_retry] do
     case Loom.attempt(
            access.instance,
            access.context,

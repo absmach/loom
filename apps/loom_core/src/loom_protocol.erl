@@ -124,6 +124,11 @@ schema(gate_decision) -> object(#{schema_version => version, command_id => id,
     decision => {enum, [approve, reject]}, receipt_ref => id});
 schema(cancel) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, reason => {text, 4096}});
+schema(schedule_retry) ->
+    {object, Fields} = schema(retry),
+    object(Fields#{not_before_unix_ms => {integer, 1, ?MAX_INTEGER}});
+schema(cancel_retry) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => revision, schedule_command_id => id});
 schema(retry) -> schema(reconcile);
 schema(resume) -> object(#{schema_version => version, command_id => id, workflow_id => id, expected_revision => revision});
 schema(cancel_effect) -> schema(reconcile);

@@ -329,3 +329,15 @@ attempt identified by `snapshot.continuation.retry`. Confirmation reviews the at
 revision and new reservation requirement. Both old and new attempts remain selectable,
 with public retry provenance. The original deadline, cumulative limits and prior costs
 remain unchanged. The action does not schedule automatic retries.
+
+
+## Delayed retry controls
+
+Hosts may offer `:schedule_retry` and `:cancel_retry` and authorize their confirmations
+with `:ok`. **Retry in 1 minute** freezes the due time, reviewed revision and original
+attempt on the server. The schedule panel retains timing, state and a blocked reason
+through reload. **Cancel retry schedule** targets the exact saved schedule; if due
+activation wins the race, cancellation rejects. Native schedule/retry authority is
+checked again when due and through invocation. The new attempt needs its own budget
+reservation, and the original deadline and charges remain binding. Existing hosts
+receive no new action permissions implicitly.

@@ -255,6 +255,25 @@ const fs = require("node:fs");
     await page.locator("#action-reconcile").click();
     await page.getByRole("button", {name: "Confirm outcome check", exact: true}).click();
     await page.waitForSelector("#action-retry");
+    await page.locator("#action-schedule_retry").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
+    assert((await page.locator("#action-confirmation").innerText()).includes("Not before"));
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "schedule confirmation overflows mobile");
+    await page.screenshot({path: output + "-schedule-confirmation-mobile.png", fullPage: true});
+    await page.getByRole("button", {name: "Confirm retry schedule", exact: true}).click();
+    await page.waitForSelector("#action-cancel_retry");
+    assert.equal(await page.locator("#action-retry").count(), 0);
+    assert((await page.locator("#retry-schedule").innerText()).includes("Waiting until"));
+    await page.reload();
+    await page.waitForSelector("#action-cancel_retry");
+    await page.screenshot({path: output + "-scheduled-mobile.png", fullPage: true});
+    await page.locator("#action-cancel_retry").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", {name: "Confirm schedule cancellation", exact: true}).click();
+    await page.waitForSelector("#action-retry");
+    assert((await page.locator("#retry-schedule").innerText()).includes("Cancelled before activation"));
     await page.locator("#action-retry").focus();
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
@@ -370,6 +389,7 @@ const fs = require("node:fs");
         "external cancellation with keyboard confirmation, mobile and reload evidence; run remains suspended",
         "authorized outcome check, durable evidence on reconnect, no automatic resume",
         "explicit continuation with keyboard/mobile confirmation, next approval and preserved draft on reload",
+        "delayed retry schedule and cancellation with keyboard/mobile confirmation and reload",
         "verified retry with exact confirmation, two retained attempts, keyboard/mobile and reload",
       ],
       screenshots: output,

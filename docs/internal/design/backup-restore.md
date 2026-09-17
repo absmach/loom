@@ -28,7 +28,10 @@ it must not be reconstructed as success, cancellation or zero cost.
 
 ## Host procedure
 
-1. Stop incoming submissions and operator commands. Drain or stop local workers,
+1. Disable delayed-retry authority until the restored recovery point has been
+   validated. Pending schedules can otherwise activate after startup when due; a
+   denied due check records a blocked schedule requiring a fresh command.
+   Stop incoming submissions and operator commands. Drain or stop local workers,
    inspectors, scheduled fixture jobs and all writers to the host effect boundary.
    Fence or account for real external executors. Retain the current deployment's
    operation/policy versions, budget denomination and ceilings, node identity,

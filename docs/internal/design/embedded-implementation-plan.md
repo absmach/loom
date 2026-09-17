@@ -13,7 +13,8 @@ retry-safe evidence and host authorization. This does not mark slices
 are implemented; local host Mnesia effect/receipt helpers are also qualified.
 Durable budgets and safe continuation are implemented. A quiescent full scoped
 [backup/restore profile](backup-restore.md) is qualified. Standalone import,
-production remote effect delivery and delayed retry/repair scheduling remain pending. The historical slice descriptions below record earlier work.
+production remote effect delivery, repair scheduling and no-progress policies remain pending.
+[Delayed retry](delayed-retry.md) now supports a durable, cancellable, explicitly authorized schedule. The historical slice descriptions below record earlier work.
 
 **Date:** 2026-09-16
 **Decision:** [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
@@ -356,8 +357,9 @@ microunit ceilings and preserve unknown usage through restart. Explicit continua
 preserves completed work, cumulative admission limits and original deadlines. The
 quiescent full backup/restore profile retains these values and host effect evidence.
 Explicit retry now acquires new reservations while retaining prior charges and
-unknown usage. Durable retry/repair schedules, budget correction/import and retention
-remain open.
+unknown usage. [Delayed retry](delayed-retry.md) now persists one explicitly authorized
+schedule with due-time checks and cancellation. Repair policies, no-progress evidence,
+budget correction/import and retention remain open.
 
 **Work**
 
@@ -450,10 +452,11 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 09** with persisted delayed retry/repair scheduling and host-supplied
-no-progress evidence. Explicit retry now handles one verified retry-safe attempt,
-retains all prior evidence and obtains fresh reservations without resetting limits.
-It never retries unknown effects or schedules an automatic retry. Production remote
-delivery/fencing and standalone-to-scoped import also remain open. Full quiescent
-scoped backup/restore is qualified under its recovery-point boundary; arbitrary
-historical rollback is not. See the dashboard roadmap for the full D3 completion gate.
+Continue **D3 / 09** with host-supplied no-progress evidence and bounded repair policy.
+Explicit and delayed retry now handle one verified retry-safe attempt, retain prior
+evidence and obtain fresh reservations without resetting limits. Delayed retries
+require an explicit schedule command; unknown effects never become retryable merely
+because time elapsed. Production remote delivery/fencing and standalone-to-scoped
+import remain open. Full quiescent scoped backup/restore is qualified under its
+recovery-point boundary; arbitrary historical rollback is not. See the dashboard
+roadmap for the full D3 completion gate.

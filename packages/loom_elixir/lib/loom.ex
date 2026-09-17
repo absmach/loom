@@ -27,6 +27,16 @@ defmodule Loom do
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)
 
+  @doc "Schedule one verified retry for an absolute Unix millisecond time, with fresh checks when due."
+  @spec schedule_retry(instance(), context(), map()) :: result()
+  def schedule_retry(instance, context, command),
+    do: call(fn -> :loom_control.schedule_retry(instance, context, command) end)
+
+  @doc "Cancel a pending retry schedule; this does not cancel a dispatched operation."
+  @spec cancel_retry(instance(), context(), map()) :: result()
+  def cancel_retry(instance, context, command),
+    do: call(fn -> :loom_control.cancel_retry(instance, context, command) end)
+
   @doc "Retry one exact attempt only after verified retry-safe evidence and fresh host authorization."
   @spec retry(instance(), context(), map()) :: result()
   def retry(instance, context, command),

@@ -64,6 +64,24 @@ defmodule Loom.Workflow do
     end
   end
 
+  @doc "Build an exact-attempt retry schedule with an absolute not-before time."
+  def schedule_retry(snapshot, step_id, attempt_id, command_id, not_before_unix_ms),
+    do:
+      Map.put(
+        retry(snapshot, step_id, attempt_id, command_id),
+        :not_before_unix_ms,
+        not_before_unix_ms
+      )
+
+  @doc "Cancel the exact pending schedule shown in a reviewed snapshot."
+  def cancel_retry(snapshot, command_id) do
+    Map.put(
+      resumption(snapshot, command_id),
+      :schedule_command_id,
+      snapshot.continuation.retry_schedule.command_id
+    )
+  end
+
   @doc "Build a retry request bound to the reviewed revision and original attempt."
   def retry(snapshot, step_id, attempt_id, command_id),
     do: reconciliation(snapshot, step_id, attempt_id, command_id)

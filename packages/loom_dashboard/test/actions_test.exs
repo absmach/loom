@@ -41,6 +41,40 @@ defmodule Loom.Dashboard.ActionsTest do
     assert Actions.available(RetryHost, %{}, blocked, step, %{attempt_id: "one"}) == []
   end
 
+  defmodule ScheduleHost do
+    def actions(_, _), do: [:schedule_retry, :cancel_retry]
+    def authorize_action(_, _, _), do: :ok
+  end
+
+  test "schedule actions require host opt-in, exact evidence and a pending schedule" do
+    Code.ensure_loaded!(ScheduleHost)
+
+    run = %{
+      status: :suspended,
+      continuation: %{
+        retry: %{eligible: true, step_id: "draft", attempt_id: "one"},
+        retry_schedule: %{status: :not_scheduled}
+      }
+    }
+
+    step = %{id: "draft", status: :uncertain}
+    assert Actions.available(ScheduleHost, %{}, run, step, nil) == []
+    assert Actions.available(ScheduleHost, %{}, run, step, %{attempt_id: "old"}) == []
+
+    assert Actions.available(ScheduleHost, %{}, run, step, %{attempt_id: "one"}) == [
+             :schedule_retry
+           ]
+
+    pending =
+      run
+      |> put_in([:continuation, :retry, :eligible], false)
+      |> put_in([:continuation, :retry_schedule, :status], :scheduled)
+
+    assert Actions.available(ScheduleHost, %{}, pending, step, nil) == [:cancel_retry]
+    cancelled = put_in(pending, [:continuation, :retry_schedule, :status], :cancelled)
+    assert Actions.available(ScheduleHost, %{}, cancelled, step, nil) == []
+  end
+
   test "terminal usage recovery requires a host action and remains bounded" do
     Code.ensure_loaded!(UsageHost)
     Code.ensure_loaded!(ReadOnlyHost)

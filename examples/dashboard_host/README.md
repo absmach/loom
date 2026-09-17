@@ -118,3 +118,11 @@ creates a separate attempt that verifies the old fence before writing its draft.
 Both attempts and their costs remain visible. This is a local transactional fixture,
 not a guarantee about arbitrary external APIs. Run `python3 scripts/check_host_retry.py`
 from the repository root for three-VM/two-abrupt-exit qualification without providers.
+
+
+The verified retry fixture also offers **Retry in 1 minute** after inspection.
+Confirm its exact due time, reload to inspect the saved schedule, or use **Cancel
+retry schedule** before activation. `python3 scripts/check_host_scheduled_retry.py`
+qualifies pending schedule discovery after abrupt VM exit, one new fenced attempt
+with separate charges, and consumed receipt replay after another exit. It owns all
+its temporary databases and makes no provider calls.

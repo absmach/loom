@@ -11,9 +11,18 @@ defmodule Loom.Dashboard.Actions do
     retry = get_in(run, [:continuation, :retry])
 
     retry_actions =
-      if :retry in offered and is_map(retry) and retry.eligible and is_map(evidence) and
+      if is_map(retry) and retry.eligible and is_map(evidence) and
            is_map(selected) and retry.attempt_id == evidence.attempt_id and
-           retry.step_id == selected.id, do: [:retry], else: []
+           retry.step_id == selected.id,
+         do: Enum.filter([:retry, :schedule_retry], &(&1 in offered)),
+         else: []
+
+    schedule = get_in(run, [:continuation, :retry_schedule])
+
+    cancel_schedule =
+      if :cancel_retry in offered and is_map(schedule) and schedule.status == :scheduled,
+        do: [:cancel_retry],
+        else: []
 
     usage = if usage_pending?(evidence) and :reconcile in offered, do: [:reconcile], else: []
 
@@ -24,6 +33,7 @@ defmodule Loom.Dashboard.Actions do
       run.status == :suspended ->
         Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1))) ++
           retry_actions ++
+          cancel_schedule ++
           if(:resume in offered and get_in(run, [:continuation, :eligible]) == true,
             do: [:resume],
             else: []
@@ -42,7 +52,17 @@ defmodule Loom.Dashboard.Actions do
       if is_list(offered),
         do:
           Enum.filter(
-            [:approve, :reject, :cancel, :reconcile, :cancel_effect, :resume, :retry],
+            [
+              :approve,
+              :reject,
+              :cancel,
+              :reconcile,
+              :cancel_effect,
+              :resume,
+              :retry,
+              :schedule_retry,
+              :cancel_retry
+            ],
             &(&1 in offered)
           ),
         else: []
@@ -62,6 +82,19 @@ defmodule Loom.Dashboard.Actions do
 
     command =
       case action do
+        :schedule_retry ->
+          {:ok,
+           Loom.Workflow.schedule_retry(
+             run,
+             selected.id,
+             evidence.attempt_id,
+             id,
+             System.system_time(:millisecond) + 60_000
+           )}
+
+        :cancel_retry ->
+          {:ok, Loom.Workflow.cancel_retry(run, id)}
+
         :retry ->
           {:ok, Loom.Workflow.retry(run, selected.id, evidence.attempt_id, id)}
 
@@ -104,7 +137,16 @@ defmodule Loom.Dashboard.Actions do
   def prepare(resolver, access, %{prepared: nil} = pending, reason) do
     with {:ok, command} <- reason(pending, reason) do
       case {pending.action, resolver.authorize_action(pending.action, access, command)} do
-        {action, :ok} when action in [:cancel, :reconcile, :cancel_effect, :resume, :retry] ->
+        {action, :ok}
+        when action in [
+               :cancel,
+               :reconcile,
+               :cancel_effect,
+               :resume,
+               :retry,
+               :schedule_retry,
+               :cancel_retry
+             ] ->
           {:ok, command}
 
         {decision, {:ok, receipt}}
@@ -157,6 +199,12 @@ defmodule Loom.Dashboard.Actions do
 
   defp usage_pending?(_), do: false
 
+  def dispatch(access, :schedule_retry, command),
+    do: Loom.schedule_retry(access.instance, access.context, command)
+
+  def dispatch(access, :cancel_retry, command),
+    do: Loom.cancel_retry(access.instance, access.context, command)
+
   def dispatch(access, :retry, command),
     do: Loom.retry(access.instance, access.context, command)
 
@@ -173,6 +221,19 @@ defmodule Loom.Dashboard.Actions do
     do: Loom.cancel(access.instance, access.context, command)
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
+
+  def error(:retry_already_scheduled),
+    do: "A retry is scheduled. Cancel its schedule before choosing another retry or continuation."
+
+  def error(:retry_schedule_not_pending),
+    do:
+      "This retry schedule has already started, stopped or been cancelled. Review its current state."
+
+  def error(:invalid_retry_time),
+    do: "Choose a retry time in the future and before the original workflow deadline."
+
+  def error(:retry_schedule_limit_reached),
+    do: "The workflow has reached its retry schedule limit."
 
   def error(:attempt_not_retryable),
     do: "Retry requires a verified retry-safe observation for the latest dispatched attempt."

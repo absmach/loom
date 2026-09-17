@@ -258,7 +258,8 @@ recover_transaction(Project, Options) ->
                 {ok, C} -> W#{continuation => C#{status => interrupted}};
                 error -> W
             end,
-            Halted = Project#project{status = suspended, planning_context = #{workflow => Interrupted}},
+            Recovered = loom_retry_schedule:interrupted(Interrupted),
+            Halted = Project#project{status = suspended, planning_context = #{workflow => Recovered}},
             {save(Halted, Statuses, Options, workflow_suspended, #{<<"reason">> => <<"restart_requires_reconciliation">>},
                 [{tasks, T} || T <- Resumed] ++ [{executions, E#execution{status = uncertain}} || E <- Executions]),
                 [{resume, T} || T <- Resumed], none}

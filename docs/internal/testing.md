@@ -214,3 +214,13 @@ receipt replay and original deadline across two abrupt exits. Native tests also 
 between request commit and activation and revoke retry authority before invocation.
 The dashboard browser script now covers retry confirmation and both retained attempts
 on keyboard, mobile and reload. No provider calls are required.
+
+
+For delayed retry, run `python3 scripts/check_host_scheduled_retry.py`. Three VMs
+qualify one pending schedule across restart and the consumed schedule across a second
+abrupt exit, with separate charges and the original host fence/deadline. Native tests
+exercise timing, cancellation, command races/replay, fresh due/invocation authority,
+changed evidence, expiry, schedule-count bounds, budget denial, restart and interrupted
+activation. Host and browser checks confirm schedules and cancellation with exact
+server-bound targets/times, reload, keyboard access and mobile layout. See the
+[delayed retry contract](design/delayed-retry.md).

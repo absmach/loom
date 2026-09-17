@@ -20,6 +20,8 @@ defmodule DashboardHost.Policy do
         :reconcile_complete,
         :resume,
         :retry,
+        :schedule_retry,
+        :cancel_retry,
         :cancel_effect,
         :cancel_effect_complete,
         :submit_operation,
@@ -29,7 +31,7 @@ defmodule DashboardHost.Policy do
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
         :deny
 
-      action == :retry ->
+      action in [:retry, :schedule_retry] ->
         original = Map.drop(resource, [:result, :command, :definition])
         expected = DashboardHost.Operation.recovery_evidence(original)
 

@@ -115,3 +115,7 @@ attempt identity, command receipt and original deadline survive. The late origin
 commit remains fenced, and fresh continuation preserves the completed retry. The
 existing backup/restore qualification remains a regression check. No paid provider
 or LLM API is involved.
+
+The subsequent [delayed retry checkpoint](delayed-retry.md) adds an explicit schedule
+command with due-time revalidation and exact cancellation. The immediate `retry`
+command still creates no automatic schedule.
