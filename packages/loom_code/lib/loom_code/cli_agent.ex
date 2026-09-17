@@ -6,6 +6,7 @@ defmodule Loom.Code.CLIAgent do
   return a JSON object. Provider permissions remain host-owned configuration.
   """
   @behaviour Loom.Code.Agent
+  alias Loom.Code.ProviderStream
 
   @impl true
   def execute(stage, request, options) do
@@ -15,52 +16,59 @@ defmodule Loom.Code.CLIAgent do
       cwd: request.worktree,
       timeout_ms: request.timeout_ms,
       max_output_bytes: request.max_output_bytes,
+      max_line_bytes: min(request.max_output_bytes, 65536),
       on_output: fn line -> activity(line, options) end,
       env: env
     }
 
-    with {:ok, %{output: output}} <- Loom.Code.Process.run(command, args, runtime),
-         {:ok, result} <- decode(stage, output) do
-      {:ok, result}
-    end
+    emit("agent.started", :info, options, %{"stage" => to_string(stage)})
+
+    result =
+      case Loom.Code.Process.run(command, args, runtime) do
+        {:ok, %{output: output}} -> decode(stage, output, options.provider)
+        # Never let captured stdout/stderr (including private provider content)
+        # enter operation failure evidence through an inspected error term.
+        {:error, details} -> {:error, Map.take(details, [:reason, :exit_status])}
+      end
+
+    emit(
+      if(match?({:ok, _}, result), do: "agent.completed", else: "agent.failed"),
+      if(match?({:ok, _}, result), do: :info, else: :error),
+      options,
+      %{"stage" => to_string(stage)}
+    )
+
+    result
   end
 
   # Publish only explicitly recognized public lifecycle labels. Never forward raw
   # provider JSON/text: it may contain private reasoning, prompts or tool secrets.
   defp activity(line, options) do
-    document = json(line)
-
-    type =
-      case document do
-        %{"type" => type}
-        when type in ["thread.started", "turn.started", "turn.completed", "turn.failed"] ->
-          type
-
-        %{"type" => type, "item" => %{"type" => item}}
-        when type in ["item.started", "item.completed"] and
-               item in ["command_execution", "mcp_tool_call", "agent_message"] ->
-          type <> ":" <> item
-
-        _ ->
-          nil
-      end
-
-    if type do
-      metadata = %{"provider" => to_string(options.provider), "event" => type}
-
-      metadata =
-        if model = Map.get(options, :model), do: Map.put(metadata, "model", model), else: metadata
-
-      Loom.Activity.emit(options, %{
-        schema_version: 1,
-        kind: :event,
-        level: if(type == "turn.failed", do: :error, else: :info),
-        text: type,
-        metadata: metadata
-      })
-    else
-      :ok
+    case ProviderStream.event(options.provider, json(line)) do
+      {type, level} -> emit(type, level, options)
+      nil -> :ok
     end
+  end
+
+  defp emit(type, level, options, extra \\ %{}) do
+    metadata = Map.merge(extra, %{"provider" => to_string(options.provider), "event" => type})
+
+    metadata =
+      if model = Map.get(options, :model), do: Map.put(metadata, "model", model), else: metadata
+
+    Loom.Activity.emit(options, %{
+      schema_version: 1,
+      kind: :event,
+      level: level,
+      text: type,
+      metadata: metadata
+    })
+  rescue
+    _ -> {:error, :activity_callback_failed}
+  catch
+    :exit, :shutdown -> exit(:shutdown)
+    :exit, {:shutdown, _} = reason -> exit(reason)
+    _, _ -> {:error, :activity_callback_failed}
   end
 
   def invocation(stage, request, options) do
@@ -83,7 +91,8 @@ defmodule Loom.Code.CLIAgent do
           {"claude",
            [
              "--output-format",
-             "json",
+             "stream-json",
+             "--verbose",
              "--no-session-persistence",
              "--permission-mode",
              "acceptEdits"
@@ -98,11 +107,11 @@ defmodule Loom.Code.CLIAgent do
               do: Map.put(env, "VIBE_ACTIVE_MODEL", name),
               else: env
 
-          {"vibe", ["--output", "json", "--trust"] ++ extra ++ ["-p", prompt], env}
+          {"vibe", ["--output", "streaming", "--trust"] ++ extra ++ ["-p", prompt], env}
 
         :antigravity ->
           {"agy",
-           ["--output-format", "json", "--add-dir", request.worktree] ++
+           ["--output-format", "stream-json", "--add-dir", request.worktree] ++
              model ++ extra ++ ["-p", prompt], env}
 
         :command ->
@@ -135,7 +144,7 @@ defmodule Loom.Code.CLIAgent do
   end
 
   @doc false
-  def decode(stage, output) do
+  def decode(stage, output, provider \\ :command) do
     documents =
       case json(output) do
         nil ->
@@ -145,25 +154,28 @@ defmodule Loom.Code.CLIAgent do
           [document]
       end
 
-    if Enum.any?(documents, &failed?/1) do
+    documents = List.flatten(documents)
+
+    if Enum.any?(documents, &(failed?(&1) or ProviderStream.failed?(provider, &1))) do
       {:error, :agent_reported_error}
     else
-      candidates = Enum.flat_map(documents, &responses/1)
+      candidates = Enum.flat_map(documents, &ProviderStream.responses(provider, &1))
 
-      case Enum.find(Enum.reverse(candidates), &valid?(stage, &1)) do
-        nil -> {:error, :invalid_agent_response}
-        candidate -> {:ok, candidate}
+      candidate =
+        if provider == :command,
+          do: Enum.find(Enum.reverse(candidates), &valid?(stage, &1)),
+          else: List.last(candidates)
+
+      if valid?(stage, candidate) do
+        if ProviderStream.complete?(provider, documents),
+          do: {:ok, candidate},
+          else: {:error, :incomplete_agent_response}
+      else
+        {:error, :invalid_agent_response}
       end
     end
   end
 
-  defp responses(%{"item" => %{"type" => "agent_message", "text" => text}}), do: [json(text)]
-  defp responses(%{"result" => text}) when is_binary(text), do: [json(text)]
-  defp responses(%{"type" => "text", "part" => %{"text" => text}}), do: [json(text)]
-  defp responses(%{"response" => text}) when is_binary(text), do: [json(text)]
-  defp responses(document) when is_map(document), do: [document]
-  defp responses(documents) when is_list(documents), do: Enum.flat_map(documents, &responses/1)
-  defp responses(_), do: []
   defp valid?(:plan, %{"plan" => text}), do: is_binary(text) and byte_size(text) <= 1024
 
   defp valid?(:review, %{"approved" => value, "feedback" => text}),
@@ -174,6 +186,7 @@ defmodule Loom.Code.CLIAgent do
   defp failed?(%{"is_error" => true}), do: true
   defp failed?(%{"type" => type}) when type in ["turn.failed", "error"], do: true
   defp failed?(%{"denied_actions" => [_ | _]}), do: true
+  defp failed?(%{"permission_denials" => [_ | _]}), do: true
   defp failed?(%{"status" => status}) when status != "SUCCESS", do: true
 
   defp failed?(%{

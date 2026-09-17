@@ -1,0 +1,168 @@
+defmodule Loom.Code.ProviderStream do
+  @moduledoc false
+
+  # Only fixed public labels cross into activity. Text, arguments, paths, IDs,
+  # reasoning, usage and provider errors are deliberately not copied.
+  def event(provider, %{"type" => type})
+      when provider in [:codex, :command] and
+             type in ["thread.started", "turn.started", "turn.completed"],
+      do: {type, :info}
+
+  def event(provider, %{"type" => type})
+      when provider in [:codex, :command] and type in ["turn.failed", "error"], do: {type, :error}
+
+  def event(provider, %{"type" => type, "item" => %{"type" => item}})
+      when provider in [:codex, :command] and type in ["item.started", "item.completed"] and
+             item in [
+               "command_execution",
+               "mcp_tool_call",
+               "agent_message",
+               "file_change",
+               "web_search"
+             ],
+      do: {type <> ":" <> item, :info}
+
+  def event(:claude, %{"type" => "system", "subtype" => "init"}), do: {"session.started", :info}
+
+  def event(:claude, %{"type" => "assistant", "message" => %{"content" => blocks}})
+      when is_list(blocks) do
+    cond do
+      Enum.any?(blocks, &match?(%{"type" => "tool_use"}, &1)) -> {"tool.started", :info}
+      Enum.any?(blocks, &match?(%{"type" => "text"}, &1)) -> {"message.completed", :info}
+      true -> nil
+    end
+  end
+
+  def event(:claude, %{"type" => "user", "message" => %{"content" => blocks}})
+      when is_list(blocks) do
+    cond do
+      Enum.any?(blocks, &match?(%{"type" => "tool_result", "is_error" => true}, &1)) ->
+        {"tool.failed", :warning}
+
+      Enum.any?(blocks, &match?(%{"type" => "tool_result"}, &1)) ->
+        {"tool.completed", :info}
+
+      true ->
+        nil
+    end
+  end
+
+  def event(:claude, %{"type" => "result"} = doc),
+    do: if(failed?(:claude, doc), do: {"turn.failed", :error}, else: {"turn.completed", :info})
+
+  def event(:opencode, %{"type" => "step_start"}), do: {"step.started", :info}
+  def event(:opencode, %{"type" => "step_finish"}), do: {"step.completed", :info}
+
+  def event(:opencode, %{"type" => "tool_use", "part" => %{"state" => %{"status" => "error"}}}),
+    do: {"tool.failed", :warning}
+
+  def event(:opencode, %{"type" => "tool_use", "part" => %{"state" => %{"status" => "completed"}}}),
+      do: {"tool.completed", :info}
+
+  def event(:opencode, %{"type" => "text"}), do: {"message.completed", :info}
+  def event(:opencode, %{"type" => "error"}), do: {"turn.failed", :error}
+
+  def event(:mistral, %{
+        "type" => "message",
+        "role" => "assistant",
+        "generationStatus" => "completed"
+      }),
+      do: {"message.completed", :info}
+
+  def event(:mistral, %{"type" => "effect", "state" => %{"status" => status}})
+      when status in ["completed", "failed", "cancelled"],
+      do: {"tool." <> status, if(status == "completed", do: :info, else: :warning)}
+
+  def event(:antigravity, %{"event" => "init"}), do: {"session.started", :info}
+
+  def event(:antigravity, %{
+        "event" => "step_update",
+        "step_update" => %{"state" => "DONE", "step_type" => type}
+      })
+      when type in ["agent_response", "tool"],
+      do: {"step.completed:" <> type, :info}
+
+  def event(:antigravity, %{"event" => "result", "result" => result}),
+    do:
+      if(failed?(:antigravity, %{"event" => "result", "result" => result}),
+        do: {"turn.failed", :error},
+        else: {"turn.completed", :info}
+      )
+
+  def event(_, _), do: nil
+
+  # Final response selection is provider-specific. A tool output, reasoning item
+  # or echoed user prompt containing valid task JSON is never a final response.
+  def responses(:codex, %{
+        "type" => "item.completed",
+        "item" => %{"type" => "agent_message", "text" => text}
+      }),
+      do: [json(text)]
+
+  def responses(:claude, %{"type" => "result", "structured_output" => result})
+      when is_map(result), do: [result]
+
+  def responses(:claude, %{"type" => "result", "result" => text}), do: [json(text)]
+  def responses(:opencode, %{"type" => "text", "part" => %{"text" => text}}), do: [json(text)]
+
+  def responses(:mistral, %{
+        "type" => "message",
+        "role" => "assistant",
+        "generationStatus" => "completed",
+        "content" => blocks
+      })
+      when is_list(blocks) do
+    text =
+      Enum.flat_map(blocks, fn
+        %{"type" => "text", "text" => text} when is_binary(text) -> [text]
+        _ -> []
+      end)
+      |> Enum.join("\n\n")
+
+    [json(text)]
+  end
+
+  def responses(:antigravity, %{
+        "event" => "result",
+        "result" => %{"status" => "SUCCESS", "response" => text}
+      }),
+      do: [json(text)]
+
+  # Custom commands retain the existing direct-JSON/wrapped-result contract.
+  def responses(:command, %{"item" => %{"type" => "agent_message", "text" => text}}),
+    do: [json(text)]
+
+  def responses(:command, %{"result" => text}) when is_binary(text), do: [json(text)]
+  def responses(:command, %{"response" => text}) when is_binary(text), do: [json(text)]
+  def responses(:command, %{"type" => "text", "part" => %{"text" => text}}), do: [json(text)]
+  def responses(:command, doc) when is_map(doc), do: [doc]
+  def responses(_, _), do: []
+
+  def failed?(:claude, %{"type" => "result"} = doc),
+    do:
+      doc["is_error"] == true or doc["subtype"] != "success" or
+        doc["permission_denials"] not in [nil, []]
+
+  def failed?(:antigravity, %{"event" => "result", "result" => result}),
+    do: not match?(%{"status" => "SUCCESS"}, result)
+
+  def failed?(_, _), do: false
+
+  def complete?(:codex, docs), do: Enum.any?(docs, &match?(%{"type" => "turn.completed"}, &1))
+
+  def complete?(:claude, docs),
+    do: Enum.any?(docs, &match?(%{"type" => "result", "subtype" => "success"}, &1))
+
+  def complete?(:opencode, docs),
+    do: Enum.any?(docs, &match?(%{"type" => "step_finish", "part" => %{"reason" => "stop"}}, &1))
+
+  def complete?(_, _), do: true
+
+  defp json(text) when is_binary(text) do
+    :json.decode(text)
+  rescue
+    _ -> nil
+  end
+
+  defp json(_), do: nil
+end

@@ -8,14 +8,18 @@ There is no private coding scheduler, task state machine or database.
 Optional live activity uses the SDK's [execution activity contract](../loom_elixir/README.md#execution-activity).
 Supply a host `:activity` redactor in the instance options and grant native
 `:activity_append` authority. Validation commands forward complete bounded output
-lines synchronously through that redactor. The CLI agent forwards only recognized
-public lifecycle labels (`thread`/`turn` and supported command/tool/message item
-events), with provider/model metadata. It never publishes raw provider JSON,
+lines synchronously through that redactor. The CLI agent emits stage start/end
+labels and provider-specific public session/turn/step/tool/message labels, with
+provider and configured-model metadata. It never publishes raw provider JSON,
 message text, reasoning items, tool arguments or raw tool output. Unknown provider
-events are ignored; this is not complete provider-event coverage. Custom agent
+events are ignored; this is not a raw transcript or complete provider-event coverage. Custom agent
 adapters receive the injected activity callback in their options and own their
 public-field selection. A process callback error stops forwarding and appears as
 `activity_error` on the process result; it does not change the command exit status.
+CLI failures return only the process reason/exit status, never captured stdout or
+stderr. Provider JSON uses separately bounded framing (up to 64 KiB) before safe
+field selection; plain validation logs remain limited to 2048 bytes per line.
+The process output cap remains 64 KiB total, and native activity limits are unchanged.
 
 ```mermaid
 flowchart LR
@@ -119,8 +123,28 @@ an agent may have written files or incurred charges before reporting failure.
 `Loom.Code.CLIAgent` contains provider command profiles for Codex, Claude, OpenCode,
 Mistral Vibe and Antigravity, plus `:command` for custom tools. Final responses must
 follow the JSON contract. Set `:command`, `:extra_args`, `:model` and `:env` in trusted
-host configuration as needed. CLI parsing and command execution are fixture-tested;
-this migration does not claim live qualification of every provider/version.
+host configuration as needed. Codex uses JSONL, Claude uses verbose `stream-json`,
+OpenCode uses `run --format json`, Vibe uses `--output streaming`, and Antigravity
+uses `stream-json`. Named provider profiles accept only their own final response
+shapes; Codex/Claude/OpenCode also require their completion marker. Partial streams,
+reported failures and an invalid final response cannot reuse an earlier valid
+message as a successful result. Custom commands retain their direct JSON contract.
+
+All five profiles have offline process-contract tests. Codex CLI 0.153.4 also
+passed a live three-stage workflow using a ChatGPT login; see the
+[D2 qualification matrix](../../docs/internal/d2-qualification.md). Other providers
+and versions are not claimed as live-qualified. To repeat the opt-in live check:
+
+```sh
+mix run scripts/qualify_d2_cli.exs --codex-chatgpt
+```
+
+This runs the local CLI three times in a disposable repository, using its existing
+ChatGPT login and account quota. It rejects API-key login, removes API-key variables
+from the fixture process, ignores user configuration overrides and uses ephemeral
+CLI sessions. It never calls an LLM API directly. The fixture stops at host approval
+and retains its temporary repository and a sanitized JSON summary. It does not
+approve, publish or push. Ordinary `mix test` never invokes live models.
 
 The small C process guard remains intentionally: it reaps descendants even if the
 BEAM owner or VM dies, including detached children. The application/runtime logic

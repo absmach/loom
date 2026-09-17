@@ -48,7 +48,14 @@ defmodule Loom.Code.Process do
       end
 
       try do
-        collect(port, [], previous, Loom.Activity.LineBuffer.new(Map.get(options, :on_output)))
+        collect(
+          port,
+          [],
+          previous,
+          Loom.Activity.LineBuffer.new(Map.get(options, :on_output),
+            max_line_bytes: Map.get(options, :max_line_bytes, 2048)
+          )
+        )
       after
         close(port)
       end

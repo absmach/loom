@@ -268,12 +268,15 @@ than silently presented as complete. Activity is stored independently of workflo
 revisions and snapshots; it does not advance the workflow event cursor.
 
 Process adapters can use `Loom.Activity.LineBuffer` to frame byte chunks into
-complete lines before redaction. It bounds partial lines to 2048 bytes and withholds
+complete lines before redaction. It bounds partial lines to 2048 bytes by default and withholds
 an entire overlong/invalid line instead of leaking separately redacted fragments.
 This cannot detect secrets deliberately spread across separate logical records;
 the host must choose an appropriate policy. Callback errors stop further delivery
-and are available in `buffer.error`. Never route raw provider reasoning through this
-generic line API; adapt provider events using an explicit public-field allowlist.
+and are available in `buffer.error`. Structured adapters can set `max_line_bytes:`
+in `LineBuffer.new/2`, up to 65536, to parse bounded provider envelopes before
+selecting public fields. This does not increase native record limits. Never emit
+raw provider payloads as activity; only an explicit public-field allowlist may
+reach the host redactor and storage.
 
 ## Run the consumer fixture
 

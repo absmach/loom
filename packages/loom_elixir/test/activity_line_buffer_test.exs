@@ -69,4 +69,28 @@ defmodule Loom.Activity.LineBufferTest do
     assert buffer.error == :forbidden
     assert buffer.tail == ""
   end
+
+  test "structured envelope framing has a separate hard bound and preserves complete records" do
+    owner = self()
+
+    callback = fn line ->
+      send(owner, {:line, line})
+      :ok
+    end
+
+    buffer = Buffer.new(callback, max_line_bytes: 65536)
+    record = String.duplicate("x", 65536)
+    buffer = buffer |> Buffer.push(binary_part(record, 0, 30000))
+    refute_receive {:line, _}
+    buffer = Buffer.push(buffer, binary_part(record, 30000, 35536) <> "\n")
+    assert_receive {:line, ^record}
+    buffer = Buffer.push(buffer, record <> "private tail\nnext\n")
+    assert buffer.tail == ""
+    assert_receive {:line, "[output line withheld: exceeds 65536 bytes]"}
+    assert_receive {:line, "next"}
+
+    for limit <- [0, -1, 65537, "2048"] do
+      assert_raise MatchError, fn -> Buffer.new(callback, max_line_bytes: limit) end
+    end
+  end
 end

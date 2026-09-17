@@ -1,5 +1,48 @@
 # Validation history
 
+## 2026-09-17 — D2 complete: provider qualification and final acceptance
+
+D2's [acceptance matrix](d2-qualification.md) is complete. Added provider-specific
+CLI streaming profiles, bounded structured-envelope framing and safe public event
+selection for Codex, Claude, OpenCode, Vibe and Antigravity. Provider results use
+their own final-message shapes and completion markers where available. Failed CLI
+processes no longer return raw provider stdout/stderr into operation error evidence.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit: **31 passed**; SDK: **14 passed**; Loom Code: **29 passed**;
+  dashboard: **11 passed**; host: **20 passed** — **105 tests** total.
+- New offline process checks cover all five provider profiles, split and >2 KiB
+  JSON envelopes, output before process exit, exclusion of private reasoning and
+  raw tool content, terminal failures/denials, incomplete responses, invalid final
+  responses, capture callback failures and sanitized output-limit/timeout errors.
+- Live **Codex CLI 0.153.4**, using the existing ChatGPT login: plan/code/review all
+  passed through Loom Code and the native engine, with 9/13/9 stored activity
+  records. Each stage exposed provider activity while running and identical
+  records after cursor reconnect. The validation subprocess produced one redacted
+  record. Workflow stopped at host approval and left the original branch intact.
+  No direct LLM API calls, API-key billing or other live providers were used.
+- Chromium **151.0.7922.34** passed the full D2/D1 scenario: actual subprocess
+  activity, redaction, follow/pause, reconnect without loss/duplication within
+  retention, text/level filters, attempt bookmarks, scoped keyboard artifact
+  download, mobile layout and operator actions. Desktop/mobile activity screenshots
+  were inspected; no page errors or horizontal overflow were observed.
+- Isolated SDK path/Git consumers and two Mnesia release boots passed. The
+  dashboard Git-consumer release served compiled assets with source assets removed.
+  The Loom Code production release built successfully. Existing dependency warning
+  in `phoenix_template` remains.
+- Architecture boundary passed: 34 Erlang engine modules and 12 Elixir product
+  modules using only the public SDK. Formatting/diff checks passed. Xref still
+  reports 100 unused exports, including public APIs, and no undefined calls.
+
+The qualification matrix records the precise provider/version and retention limits.
+D2 completion does not imply live qualification of every provider or production
+scale/recovery guarantees. D3 is the next milestone and has not started.
+
+Machine-local evidence: `/tmp/loom-d2-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d2-{sdk,dashboard}-package.log`, `/tmp/loom-d2-code-release.log`,
+`/tmp/loom-d2-live-cli-final.log`, `/tmp/loom-d2-browser.json` and `/tmp/loom-d2-activity*.png`.
+
 ## 2026-09-17 — Scoped host artifact links (third D2 slice)
 
 Added an optional dashboard artifact catalog callback bound to a successfully

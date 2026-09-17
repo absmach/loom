@@ -3,10 +3,10 @@
 **Direction accepted:** 2026-09-17. Preserve the current visual language and make
 Loom an excellent operational interface for agentic systems. Deliver working
 vertical slices through the dashboard, SDK and generic Erlang engine together.
-**Current milestone:** D1 operator actions implemented and validated; D2 execution
-evidence is in progress: bounded attempt inspection, opt-in live activity and
-host-owned scoped artifact links are implemented; broader provider qualification
-remains. See the
+**Current milestone:** D1 and D2 implemented and validated. D2 includes bounded
+attempt inspection, live activity, scoped artifact links and provider qualification
+with a live Codex CLI workflow plus offline contracts for the other profiles.
+**Next: D3 atomic transitions and recovery; not started.** See the
 [validation record](../validation.md).
 
 ## Product principles
@@ -71,6 +71,11 @@ checks and independent package release checks pass.
 
 ### D2 — Execution evidence and live activity
 
+**Status:** complete for the acceptance scope below, 2026-09-17. The
+[D2 qualification matrix](../d2-qualification.md) records each requirement, test,
+provider/version boundary and remaining operational limit. Earlier slice notes
+below describe their status at delivery, before final qualification.
+
 **First slice, 2026-09-17:** selectable attempt timeline and separately authorized
 attempt evidence reads through the native API/SDK. Inspect the persisted input,
 output, failure reason and timestamps; search the bounded captured log tail with
@@ -99,6 +104,16 @@ substitution. Catalog failures clear links, and hosts without the callback retai
 their existing view. Artifact bytes, ownership, retention and download routes remain
 host-owned. Native full-output retrieval and product-specific renderers are not
 implemented. Broader provider qualification remains; D2 is not marked complete.
+
+**Final qualification, 2026-09-17:** all five CLI profiles have explicit stream
+parsing and offline process fixtures. Larger bounded provider envelopes no longer
+disappear at the plain-log limit; only fixed public labels enter activity. Native
+completion markers and provider-specific final response selection reject partial
+or failed results. Raw CLI output is excluded from process-error evidence. A live
+Codex CLI 0.153.4 workflow, using the existing ChatGPT login, passed plan/code/review
+with activity visible during execution, cursor catch-up and redacted validation.
+No direct LLM API calls or API-key billing were used. Other providers were not run
+live; ongoing provider/version qualification is tracked explicitly in the matrix.
 
 **Dashboard:** attempt timeline, searchable/filterable logs, error details, inputs,
 outputs and artifact links. Follow-tail and paused inspection; reconnect from a
@@ -168,6 +183,18 @@ access; Loom Code adds diffs, checks and candidate/branch evidence.
 contracts and dashboard; neither adds product fields or policies to the engine.
 
 ## Continuous comparison and release discipline
+
+**D2 review, 2026-09-17:** revisited the baseline pages and official changelogs.
+[Oban Web releases](https://github.com/oban-bg/oban_web/releases) distinguish free,
+Apache-licensed Web 2.11+ from older commercial versions; Pro features remain a
+separate product. The [Pro 1.8 changelog](https://oban.pro/docs/pro/changelog.html)
+adds external recorded storage and pruning/archiving, reinforcing that Loom's
+per-attempt retention is not a fleet retention policy.
+[Hatchet's platform changelog](https://docs.hatchet.run/reference/changelog/platform)
+records tenant-scoped logs and workflow log filtering. Our reproduced scenario is
+selecting an attempt, following/searching its retained activity, reconnecting and
+opening an authorized artifact. Competitor behavior and relative responsiveness
+were not benchmarked; their fleet observability does not become a D2 parity claim.
 
 For each milestone, and before release qualification:
 

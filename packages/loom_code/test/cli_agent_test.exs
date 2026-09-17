@@ -89,10 +89,12 @@ defmodule Loom.Code.CLIAgentTest do
     }
 
     assert {:ok, %{"plan" => "fixture plan"}} = CLIAgent.execute(:plan, request, options)
+    assert_receive {:activity, %{text: "agent.started"}}
     assert_receive {:activity, record}
     assert record.text == "item.completed:command_execution"
     refute inspect(record) =~ "SECRET"
     refute inspect(record) =~ "PRIVATE"
+    assert_receive {:activity, %{text: "agent.completed"}}
     refute_receive {:activity, _}
   end
 end

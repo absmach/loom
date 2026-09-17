@@ -45,6 +45,19 @@ The legacy Erlang coding tests and CLI/TUI/MCP acceptance scripts were retired
 with that implementation. Historical live-agent findings in `validation.md` are
 not evidence for the replacement. Live provider qualification requires an
 explicitly selected/configured agent and remains separate from these tests.
+The [D2 matrix](d2-qualification.md) records renewed Codex CLI qualification and
+offline fixtures for all five provider streams. To rerun the explicitly opted-in
+ChatGPT-account CLI scenario (three turns, no direct LLM API calls):
+
+```sh
+cd packages/loom_code
+mix run scripts/qualify_d2_cli.exs --codex-chatgpt
+```
+
+It refuses API-key login and removes API-key environment variables in its own
+process. Existing account quota applies. Other providers are not exercised live.
+The script retains a disposable repository and sanitized qualification report,
+stops at the approval gate and verifies the original branch did not change.
 
 ## SDK and dashboard
 
@@ -82,7 +95,9 @@ the 1024-record capture ceiling, payload bounds and Mnesia reopen. SDK tests ver
 one unacknowledged activity page, cursor reconnect, invalid acknowledgments,
 subscriber death, bounded line framing and withheld overlong/invalid UTF-8 lines.
 Loom Code checks pre-completion process output and exclusion of private provider
-reasoning/raw tool content. None require paid agents.
+reasoning/raw tool content, split/large structured records, provider completion
+markers, final-response selection, permission denials and sanitized process errors.
+None of the automated suites require paid agents.
 
 From the repository root, isolated consumer/release checks use temporary local
 Git snapshots; they never commit to the working repository:
