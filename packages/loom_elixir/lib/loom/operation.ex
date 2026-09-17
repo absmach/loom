@@ -33,7 +33,27 @@ defmodule Loom.Operation do
   receipt proving the effect can no longer commit, not merely a sent stop signal.
   """
   @callback cancel(map(), map(), map()) :: map()
-  @optional_callbacks inspect: 2, cancel: 3
+  @doc """
+  Submit the original intent to a host-owned executor. Enable with `dispatch: :submit`
+  in the operation registry; `:execute` remains the default. This callback runs in a
+  supervised job bounded to five seconds and the original deadline. It must use the
+  original operation ID/generation as the host's idempotency key and never create
+  replacement work on an ambiguous response. The engine never automatically repeats it.
+
+  Return the correlated result schema with `remote_ref` and `receipt_ref` for confirmed
+  outcomes, including `:running`. The separate `:submit_operation` and `:submit_complete`
+  permissions authorize dispatch and verify the response. Unknown responses may omit
+  those references. The engine retains verified references privately; `inspect/2` and
+  `cancel/3` receive them as `options.loom_remote_ref`, or must resolve the original
+  identity when the response was lost. A different returned reference is rejected.
+  References must be opaque IDs, not credentials or bearer URLs.
+
+  A running acknowledgement suspends the workflow for explicit inspection. It does
+  not trigger automatic polling, remote cancellation, retries or downstream work.
+  Local slot release and job timeout do not prove remote execution stopped.
+  """
+  @callback submit(map(), map()) :: map()
+  @optional_callbacks execute: 2, submit: 2, inspect: 2, cancel: 3
 
   @identity ~w(schema_version instance_id scope workflow_id task_id attempt_id operation_id generation input_digest)a
 

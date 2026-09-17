@@ -409,6 +409,10 @@ defmodule Loom.Dashboard.Components do
       </p>
       <div :if={@evidence} id="attempt-evidence">
         <.live_activity :if={@activity} activity={@activity} params={@params} />
+        <.remote_submission
+          :if={Map.get(Map.get(@evidence, :submission, %{}), :dispatch) == :submit}
+          submission={@evidence.submission}
+        />
         <.recovery_evidence
           :if={
             Map.has_key?(@evidence, :reconciliation) and
@@ -696,6 +700,37 @@ defmodule Loom.Dashboard.Components do
 
   defp failure_reason(_),
     do: "No structured failure reason was captured. Inspect the output and workflow events."
+
+  attr(:submission, :map, required: true)
+
+  def remote_submission(assigns) do
+    ~H"""
+    <section
+      id="remote-submission"
+      class="loom-panel loom-reconciliation"
+      aria-label="Remote submission"
+    >
+      <h3>Remote submission</h3>
+      <p role="status">{submission_message(@submission.status)}</p>
+      <p :if={@submission.handle_available}>A verified work reference is available to the host.</p>
+      <p :if={@submission.outcome != :null}>
+        Outcome at confirmation: <strong>{label(@submission.outcome)}</strong>
+      </p>
+      <p class="loom-muted">
+        Remote work may continue after the local submission ends. Check outcome to inspect current evidence.
+        Submission is not repeated automatically.
+      </p>
+    </section>
+    """
+  end
+
+  defp submission_message(:acknowledged), do: "The host acknowledged the submission."
+
+  defp submission_message(:recovered),
+    do: "The host recovered the work reference."
+
+  defp submission_message(_),
+    do: "No confirmed submission response was recorded. The remote outcome is unknown."
 
   attr(:check, :map, required: true)
 

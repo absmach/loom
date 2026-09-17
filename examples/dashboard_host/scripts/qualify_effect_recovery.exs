@@ -20,39 +20,65 @@ end
 
 case mode do
   "commit" ->
-    {:ok, %{workflow_id: id}} = DashboardHost.Demo.submit("Durable draft recovery", "uncertain")
-    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
-    [attempt] = hd(snapshot.steps).attempts
-    File.write!(evidence_path, Jason.encode!(%{workflow_id: id, attempt_id: attempt.attempt_id}))
-    # Skip supervisor/application shutdown. Host mutation/receipt already acknowledged.
+    runs =
+      for profile <- ["uncertain", "remote", "remote_lost"] do
+        {:ok, %{workflow_id: id}} =
+          DashboardHost.Demo.submit("Durable recovery #{profile}", profile)
+
+        {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+        [attempt] = hd(snapshot.steps).attempts
+        if profile != "uncertain", do: Process.sleep(400)
+        %{workflow_id: id, attempt_id: attempt.attempt_id, profile: profile}
+      end
+
+    File.write!(evidence_path, Jason.encode!(runs))
+    # Skip supervisor/application shutdown after host receipts commit.
     :erlang.halt(0, flush: false)
 
   "verify" ->
-    %{"workflow_id" => id, "attempt_id" => attempt_id} =
-      evidence_path |> File.read!() |> Jason.decode!()
+    runs = evidence_path |> File.read!() |> Jason.decode!()
 
-    {:ok, snapshot} = Loom.get(DashboardHost.Loom, context, id)
-    :suspended = snapshot.status
-    :uncertain = hd(snapshot.steps).status
-    command = Loom.Workflow.reconciliation(snapshot, "draft", attempt_id, "after-host-crash")
-    {:ok, receipt} = Loom.reconcile(DashboardHost.Loom, context, command)
+    for %{"workflow_id" => id, "attempt_id" => attempt_id, "profile" => profile} <- runs do
+      {:ok, snapshot} = Loom.get(DashboardHost.Loom, context, id)
+      :suspended = snapshot.status
+      :uncertain = hd(snapshot.steps).status
+      submission = hd(hd(snapshot.steps).attempts).submission
 
-    evidence =
-      await.(
-        await,
-        fn ->
-          case Loom.attempt(DashboardHost.Loom, context, id, "draft", attempt_id) do
-            {:ok, %{status: :completed} = evidence} -> {:ok, evidence}
-            _ -> :waiting
-          end
-        end,
-        500
-      )
+      case profile do
+        "remote" ->
+          :acknowledged = submission.status
+          true = submission.handle_available
 
-    %{"draft" => "Recovered draft", "version" => "draft-v1"} = evidence.output
-    {:ok, ^receipt} = Loom.reconcile(DashboardHost.Loom, context, command)
-    {:ok, after_check} = Loom.get(DashboardHost.Loom, context, id)
-    :suspended = after_check.status
-    1 = hd(after_check.steps).attempt_count
-    IO.puts("Durable host receipt recovered after abrupt VM exit; no workflow replay")
+        "remote_lost" ->
+          :unconfirmed = submission.status
+          false = submission.handle_available
+
+        _ ->
+          :ok
+      end
+
+      command = Loom.Workflow.reconciliation(snapshot, "draft", attempt_id, "after-host-crash")
+      {:ok, receipt} = Loom.reconcile(DashboardHost.Loom, context, command)
+
+      evidence =
+        await.(
+          await,
+          fn ->
+            case Loom.attempt(DashboardHost.Loom, context, id, "draft", attempt_id) do
+              {:ok, %{status: :completed} = evidence} -> {:ok, evidence}
+              _ -> :waiting
+            end
+          end,
+          500
+        )
+
+      expected = if profile == "uncertain", do: "Recovered draft", else: "Remote draft"
+      ^expected = evidence.output["draft"]
+      if profile == "remote_lost", do: :recovered = evidence.submission.status
+      {:ok, ^receipt} = Loom.reconcile(DashboardHost.Loom, context, command)
+      {:ok, after_check} = Loom.get(DashboardHost.Loom, context, id)
+      :suspended = after_check.status
+      1 = hd(after_check.steps).attempt_count
+      IO.puts("Recovered #{profile} after abrupt VM exit; no workflow replay")
+    end
 end

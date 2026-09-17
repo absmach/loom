@@ -1,5 +1,66 @@
 # Validation history
 
+## 2026-09-17 — D3 explicit remote submission adapters
+
+Added opt-in registry `dispatch => submit` and optional operation `submit/2`, while
+preserving synchronous `execute/2` as the default. The selected mode is pinned with
+the original committed intent. A supervised job linked to the local worker bounds
+submission to five seconds/the original deadline. Fresh execute/submit authority
+precedes invocation; separate `submit_complete` policy verifies the correlated host
+acknowledgement. Confirmed results require bounded opaque work and receipt references.
+
+Verified references persist privately with attempt settlement and reach later
+inspection/cancellation through trusted `loom_remote_ref` options. Lost responses
+are resolved using original identity; changed references and dispatch modes fail.
+Duplicate workflow admission and restart never invoke submit again. Running remote
+acknowledgements suspend for explicit recovery. Local timeout/cancellation, including
+read-only remote submission, never proves the remote work stopped or resumes a run.
+
+Attempt projections and a new **Remote submission** panel distinguish unconfirmed,
+acknowledged and recovered evidence without exposing references/receipts. The host
+fixture simulates asynchronous execution in a separate host-owned task and persists
+its exact initial acknowledgement, allowing policy to verify it even if completion
+wins before native acknowledgement acceptance. It rejects forged references/receipts,
+including references smuggled in an uncertain response. Final host evidence remains
+separate and atomically tied to its local Mnesia mutation.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **63 passed**, SDK **18 passed**, Loom Code **29 passed**, dashboard
+  **11 passed**, host **33 passed** — **154 tests** total.
+- Native tests cover valid acknowledgement, lost response recovery, missing/oversized
+  reference, missing/forged receipt, wrong generation, separate/revoked permissions,
+  private projections, duplicate admission, reference/dispatch mismatch, cancellation,
+  timeout, shutdown and Mnesia reopen with no resubmission. Timeout evidence retains
+  the actual submission-timeout reason. Read-only remote cancellation stays uncertain.
+- Host/SDK tests cover asynchronous completion, lost acknowledgement, reference privacy,
+  confirmation/reload and exact durable acknowledgement verification after completion.
+- Two disposable host VMs passed abrupt-exit recovery for three profiles: local lost
+  response, acknowledged remote submission and lost remote acknowledgement. Public
+  SDK inspection recovers each result with one attempt and a still-suspended workflow.
+- Chromium **152.0.7977.82** passed the full dashboard scenario including the new
+  submission panel, keyboard outcome inspection, reload and mobile layout. Mobile
+  screenshot inspected; no horizontal overflow. Assets rebuilt successfully.
+- Isolated SDK path/pinned-Git consumers and two Mnesia release boots passed. Isolated
+  dashboard release passed with asset sources removed and packaged assets served.
+  No coding applications entered generic releases.
+- Formatting and `git diff --check` passed. Architecture remains **36 Erlang engine /
+  12 Elixir product modules**, public SDK only. Xref reports **111 unused exports**,
+  no undefined calls; its exit is 1.
+- No provider/LLM calls were made. The disposable port-4107 browser fixture was stopped;
+  existing previews were preserved.
+
+Evidence: `/tmp/loom-d3-remote-{eunit,sdk,code,dashboard,host,xref}.log`,
+`/tmp/loom-d3-remote-{sdk,dashboard}-package.log`,
+`/tmp/loom-d3-remote-host-recovery.log`, browser log/JSON and screenshots under
+`/tmp/loom-d3-remote-*`.
+
+This qualifies the adapter lifecycle and deterministic host boundary, not network
+transport or a production remote executor. Production inbox/outbox delivery and
+external fencing/cleanup, durable remote capacity/budget accounting, safe retry/resume
+and import/restore qualification remain before D3 completion. See the
+[remote submission contract](design/remote-submission.md).
+
 ## 2026-09-17 — D3 durable host Mnesia effects
 
 Added opt-in native `loom_effects_mnesia` and public `Loom.Effects`: a dedicated

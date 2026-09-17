@@ -2,11 +2,12 @@
 %% Effect intents are flushed before dispatch. Ambiguous effects suspend the graph.
 -module(loom_operation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([run/2]).
+-export([run/2, submission/1, recovered_submission/2]).
 -callback execute(map(), map()) -> map().
+-callback submit(map(), map()) -> map().
 -callback inspect(map(), map()) -> map().
 -callback cancel(map(), map(), map()) -> map().
--optional_callbacks([inspect/2, cancel/3]).
+-optional_callbacks([execute/2, submit/2, inspect/2, cancel/3]).
 
 run(Envelope, WorkerOptions) ->
     case loom_protocol:validate(operation, Envelope) of
@@ -23,27 +24,104 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
     {ok, Project} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
     W = loom_workflow:metadata(Project), Context = maps:get(context, W),
     Registry = maps:get(operations, Options),
-    #{module := Module, options := OperationOptions} = maps:get(
+    #{module := Module, options := OperationOptions} = Registration = maps:get(
         {maps:get(operation, Envelope), maps:get(operation_version, Envelope)}, Registry),
+    Dispatch = maps:get(dispatch, Registration, execute),
     case execution_authority(Project, Options, Context, Envelope) of
         ok ->
-            Result = try loom_activity:execute(Module, Envelope, OperationOptions, Options, Context)
+            Result = try invoke(Dispatch, Module, Envelope, OperationOptions, Options, Context)
                 catch
                     exit:shutdown -> exit(shutdown);
                     exit:{shutdown, _} = Shutdown -> exit(Shutdown);
-                    _:_ -> ambiguous(Envelope, <<"executor_failed">>)
+                    throw:{submission_error, SubmissionError} -> {submission_error, SubmissionError};
+                    _:_ when Dispatch =:= submit -> {submission_error, <<"submission_failed">>};
+                    _:_ -> ambiguous_dispatch(Dispatch, Envelope, <<"executor_failed">>)
                 end,
-            case {loom_protocol:validate_result(Envelope, Result),
-                  loom_authorization:check(Options, complete, Context, completion_resource(Envelope, Result))} of
-                {{ok, Valid}, ok} ->
-                    Final = case erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope) of
-                        true -> Valid; false -> ambiguous(Envelope, <<"deadline_exceeded">>) end,
-                    {ok, #{operation_result => Final, execution_id => ExecutionId}};
-                {{error, _}, _} -> {ok, #{operation_result => ambiguous(Envelope, <<"invalid_result">>)}};
-                {_, _} -> {ok, #{operation_result => ambiguous(Envelope, <<"authority_revoked">>)}}
+            case Result of
+                {submission_error, Code} when Dispatch =:= submit ->
+                    {ok, #{operation_result => ambiguous_dispatch(submit, Envelope, Code)}};
+                _ -> accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId)
             end;
         _ -> {ok, #{operation_result => failed(Envelope, <<"forbidden">>)}}
     end.
+
+accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
+    case {validate(Dispatch, Envelope, Result),
+          completion_authority(Dispatch, Options, Context, Envelope, Result)} of
+                {{ok, Valid}, ok} ->
+                    Final = case erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope) of
+                        true -> Valid; false -> ambiguous_dispatch(Dispatch, Envelope, <<"deadline_exceeded">>) end,
+                    {ok, maps:merge(#{operation_result => Final, execution_id => ExecutionId},
+                        acknowledged(Dispatch, Valid, acknowledged))};
+                {{error, _}, _} -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"invalid_result">>)}};
+                {_, _} -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"authority_revoked">>)}}
+    end.
+
+%% Remote submit is bounded separately from external execution. The job is
+%% supervised and linked to its local worker; killing it proves nothing remotely.
+invoke(execute, Module, Envelope, OperationOptions, Options, Context) ->
+    loom_activity:execute(Module, Envelope, OperationOptions, Options, Context);
+invoke(submit, Module, Envelope, OperationOptions, Options, Context) ->
+    Owner = self(), Ref = make_ref(),
+    Sup = loom_services:resolve(maps:get(job_sup, Options)),
+    {ok, Pid} = loom_job_sup:start_job(Sup, fun() ->
+        link(Owner),
+        Result = try
+            {ok, Current} = loom_store:get(loom_services:store(Options), projects, maps:get(workflow_id, Envelope)),
+            case {execution_authority(Current, Options, Context, Envelope),
+                  loom_authorization:check(Options, submit_operation, Context, Envelope)} of
+                {ok, ok} -> {submitted, loom_activity:invoke(submit, Module, Envelope, OperationOptions, Options, Context)};
+                _ -> {submission_error, <<"forbidden">>}
+            end
+        catch _:_ -> {submission_error, <<"submission_failed">>} end,
+        Owner ! {Ref, Result}
+    end),
+    Monitor = monitor(process, Pid),
+    Timeout = max(0, min(5000, maps:get(deadline_unix_ms, Envelope) - erlang:system_time(millisecond))),
+    try receive
+        {Ref, {submitted, Result}} -> Result;
+        {Ref, {submission_error, Code}} -> throw({submission_error, Code});
+        {'DOWN', Monitor, process, Pid, _} -> throw({submission_error, <<"submission_failed">>})
+    after Timeout -> throw({submission_error, <<"submission_timeout">>})
+    end after unlink(Pid), exit(Pid, kill), demonitor(Monitor, [flush]) end.
+
+validate(execute, Envelope, Result) -> loom_protocol:validate_result(Envelope, Result);
+validate(submit, Envelope, Result) ->
+    case loom_protocol:validate_result(Envelope, Result) of
+        {ok, #{outcome := uncertain}} = Valid -> Valid;
+        {ok, #{remote_ref := _, receipt_ref := _}} = Valid -> Valid;
+        _ -> {error, invalid_submission}
+    end.
+
+completion_authority(execute, Options, Context, Envelope, Result) ->
+    loom_authorization:check(Options, complete, Context, completion_resource(Envelope, Result));
+completion_authority(submit, Options, Context, Envelope, Result) ->
+    case {loom_authorization:check(Options, submit_operation, Context, Envelope),
+          loom_authorization:check(Options, submit_complete, Context, Envelope#{result => Result})} of
+        {ok, ok} -> ok; _ -> denied
+    end.
+
+ambiguous_dispatch(execute, Envelope, Reason) -> ambiguous(Envelope, Reason);
+ambiguous_dispatch(submit, Envelope, Reason) -> (failed(Envelope, Reason))#{outcome => uncertain}.
+
+acknowledged(submit, #{remote_ref := Ref, receipt_ref := _, outcome := Outcome}, Source) ->
+    #{remote_submission => #{remote_ref => Ref, status => case Outcome of uncertain -> unconfirmed; _ -> Source end, outcome => Outcome,
+        observed_at => erlang:system_time(millisecond)}};
+acknowledged(_, _, _) -> #{}.
+
+recovered_submission(#execution{result = Stored}, Result) ->
+    case {maps:get(dispatch, maps:get(adapter, Stored, #{}), execute),
+          maps:get(status, maps:get(remote_submission, Stored, #{}), unconfirmed)} of
+        {submit, unconfirmed} -> acknowledged(submit, Result, recovered);
+        _ -> #{}
+    end.
+
+submission(#execution{result = Stored}) ->
+    Remote = maps:get(remote_submission, Stored, #{}),
+    Dispatch = maps:get(dispatch, maps:get(adapter, Stored, #{}), execute),
+    #{dispatch => Dispatch, status => maps:get(status, Remote, case Dispatch of submit -> unconfirmed; execute -> not_applicable end),
+        outcome => maps:get(outcome, Remote, null), handle_available => maps:is_key(remote_ref, Remote),
+        observed_at_unix_ms => maps:get(observed_at, Remote, null)}.
 
 failed(Envelope, Reason) ->
     (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,

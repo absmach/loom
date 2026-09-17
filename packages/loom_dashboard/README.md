@@ -179,6 +179,12 @@ and leaves the workflow suspended. The outcome panel shows progress, failure and
 verified observations after reconnect. Read-only integrations gain no actions by
 upgrading. See [outcome inspection](../../docs/internal/design/effect-reconciliation.md).
 
+Remote adapters registered with `dispatch: :submit` add a **Remote submission** panel
+to attempt evidence. It distinguishes unconfirmed, acknowledged and recovered work;
+opaque remote references and receipt IDs remain private. The displayed confirmation
+is historical evidence; **Check outcome** requests a fresh observation. No polling,
+resubmission or continuation is implied by an acknowledgement.
+
 To enable **Stop external work**, offer `:cancel_effect` and return `:ok` from
 `authorize_action(:cancel_effect, access, command)`. The native engine separately
 checks `:cancel_effect` and verifies results with `:cancel_effect_complete`.

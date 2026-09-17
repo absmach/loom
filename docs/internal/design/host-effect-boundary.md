@@ -3,7 +3,8 @@
 D3 includes an opt-in native `loom_effects_mnesia` helper and public Elixir
 `Loom.Effects` facade for host-owned Mnesia mutations. This provides a durable
 accepted-operation ledger, receipts and cancellation fences for that specific
-storage boundary. Remote submission/delivery, external fences, generalized
+storage boundary. The [remote adapter path](remote-submission.md) separately supports
+bounded submission and private references. Production remote delivery, external fences, generalized
 inbox/outbox dispatch, budgets and safe workflow continuation remain separate work.
 
 ## Host integration

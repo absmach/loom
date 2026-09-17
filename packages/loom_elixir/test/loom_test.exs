@@ -113,6 +113,58 @@ defmodule LoomSDKTest do
     refute_receive {:cancel_effect, "stop"}
   end
 
+  defmodule RemoteOperation do
+    @behaviour Loom.Operation
+    def submit(envelope, %{owner: owner}) do
+      send(owner, {:submitted, envelope})
+
+      Loom.Operation.result(envelope, :running, 0,
+        receipt_ref: "admitted",
+        remote_ref: "private-handle"
+      )
+    end
+
+    def inspect(envelope, %{loom_remote_ref: "private-handle"}) do
+      Loom.Operation.result(envelope, :completed, %{"remote" => true}, receipt_ref: "completed")
+    end
+  end
+
+  test "submit adapters expose acknowledgement without publishing their remote handle", %{
+    context: c,
+    policy: policy
+  } do
+    entry = %{
+      module: RemoteOperation,
+      options: %{owner: self()},
+      effect: :idempotent_mutation,
+      dispatch: :submit
+    }
+
+    i =
+      start_supervised!(
+        {Loom,
+         id: "remote-sdk",
+         storage: :ets,
+         authorization: %{module: Policy, options: %{policy: policy}},
+         operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}}
+      )
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(i, c, Loom.Workflow.submission(Loom.Testing.fixture(), "remote", "host", %{}))
+
+    assert_receive {:submitted, _}
+    {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :suspended)
+    [attempt] = hd(snapshot.steps).attempts
+    assert attempt.submission.status == :acknowledged
+    refute :erlang.term_to_binary(snapshot) =~ "private-handle"
+
+    command =
+      Loom.Workflow.reconciliation(snapshot, "draft", attempt.attempt_id, "inspect-remote")
+
+    assert {:ok, _} = Loom.reconcile(i, c, command)
+    assert {:ok, %{status: :suspended}} = Loom.get(i, c, id)
+  end
+
   defmodule Redactor do
     @behaviour Loom.Activity
     def redact(record, _),

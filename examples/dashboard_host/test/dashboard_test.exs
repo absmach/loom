@@ -20,6 +20,56 @@ defmodule DashboardHostTest do
 
   defp path(id), do: "/loom/runs/" <> id
 
+  test "remote submission keeps the handle private and inspects asynchronous work" do
+    id = submit("Remote job", "remote")
+    context = DashboardHost.Demo.context()
+    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    [attempt] = hd(snapshot.steps).attempts
+    assert attempt.submission.status == :acknowledged
+    assert attempt.submission.handle_available
+    {:ok, view, html} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(view, "#remote-submission", "host acknowledged")
+    refute html =~ "remote_ref"
+    refute html =~ "receipt_ref"
+    Process.sleep(350)
+    view |> element("#action-reconcile") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#attempt-evidence", "Remote draft")
+    end)
+
+    {:ok, current} = Loom.get(DashboardHost.Loom, context, id)
+    assert current.status == :suspended
+    assert hd(current.steps).attempt_count == 1
+    assert hd(current.steps).status == :completed
+    {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(reconnected, "#remote-submission", "host acknowledged")
+  end
+
+  test "a lost remote acknowledgement is recovered without another submission" do
+    id = submit("Lost remote acknowledgement", "remote_lost")
+    context = DashboardHost.Demo.context()
+    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    assert hd(hd(snapshot.steps).attempts).submission.status == :unconfirmed
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    assert has_element?(view, "#remote-submission", "No confirmed submission response")
+    Process.sleep(350)
+    view |> element("#action-reconcile") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+      has_element?(view, "#remote-submission", "recovered the work reference")
+    end)
+
+    assert has_element?(view, "#attempt-evidence", "Remote draft")
+    {:ok, current} = Loom.get(DashboardHost.Loom, context, id)
+    assert current.status == :suspended
+    assert hd(current.steps).attempt_count == 1
+  end
+
   test "external cancellation binds the attempt and keeps the run suspended" do
     id = submit("External job", "external")
     context = DashboardHost.Demo.context()

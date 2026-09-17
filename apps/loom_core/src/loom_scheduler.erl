@@ -86,19 +86,19 @@ dispatch(Id, Entry, S) ->
                     %% Persist the exact effect intent BEFORE invoking external code.
                     %% A restart suspends this attempt; it never blindly dispatches it again.
                     {ok, Intent} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
-                    #{module := Module} = maps:get({maps:get(operation, Envelope), maps:get(operation_version, Envelope)},
+                    #{module := Module} = Registration = maps:get({maps:get(operation, Envelope), maps:get(operation_version, Envelope)},
                         maps:get(operations, S#state.options)),
                     _ = code:ensure_loaded(Module),
                     ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
                         started_at = erlang:system_time(millisecond), result = #{intent => Envelope,
-                            adapter => #{module => Module, protocol_version => 1,
+                            adapter => #{module => Module, protocol_version => 1, dispatch => maps:get(dispatch, Registration, execute),
                                 inspection_supported => erlang:function_exported(Module, inspect, 2),
                                 cancellation_supported => erlang:function_exported(Module, cancel, 3)}}}),
                     Options = #{workflow_options => S#state.options, execution_id => maps:get(execution_id, Entry), completion_owner => self()},
                     case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
                         {ok, Worker} ->
                             Monitor = monitor(process, Worker),
-                            Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope)}}};
+                            Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope), dispatch => maps:get(dispatch, Registration, execute)}}};
                         {error, Reason} ->
                             settle(Entry, uncertain, #{}, {fail_running, Reason}, S),
                             capacity(S, release, [maps:get(ref, Entry)]), Next
@@ -125,8 +125,8 @@ cancel_step(Id, S) ->
         [{Pid, E}] ->
             demonitor(maps:get(monitor, E), [flush]),
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
-            case maps:get(effect, E) of
-                read_only -> settle(E, cancelled, #{}, cancel, S);
+            case {maps:get(effect, E), maps:get(dispatch, E, execute)} of
+                {read_only, execute} -> settle(E, cancelled, #{}, cancel, S);
                 _ -> settle(E, uncertain, #{}, {fail_running, interrupted_effect}, S)
             end,
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = maps:remove(Pid, S#state.workers)};

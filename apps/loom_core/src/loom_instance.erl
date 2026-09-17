@@ -27,7 +27,7 @@ init(Options) ->
     case loom_store:open(maps:get(id, Options), maps:get(storage, Options, mnesia)) of
         {ok, Store} ->
             Registry = ets:new(loom_instance_services, [protected, set, {read_concurrency, true}]),
-            Deps = #{store => Store,
+            Deps = #{store => Store, job_sup => {loom_service, Registry, loom_job_sup},
                 notification_server => {loom_service, Registry, loom_notification_service},
                 capacity_manager => {loom_service, Registry, loom_capacity_manager}},
             Profile = maps:get(profile, Options, embedded),
@@ -121,7 +121,9 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             is_binary(Version) andalso byte_size(Version) > 0 andalso byte_size(Version) =< 256 andalso
             unicode:characters_to_binary(Name, utf8, utf8) =:= Name andalso
             unicode:characters_to_binary(Version, utf8, utf8) =:= Version andalso
-            is_atom(Module) andalso is_map(Options) andalso map_size(Entry) =:= 3 andalso
+            is_atom(Module) andalso is_map(Options) andalso
+            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch]) end, maps:keys(Entry)) andalso
+            lists:member(maps:get(dispatch, Entry, execute), [execute, submit]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false
     end, maps:to_list(Registry));

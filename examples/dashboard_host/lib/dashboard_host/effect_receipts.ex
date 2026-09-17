@@ -7,13 +7,15 @@ defmodule DashboardHost.EffectReceipts do
   use GenServer
   @receipts :dashboard_host_effect_receipts
   @drafts :dashboard_host_drafts
+  @submissions :dashboard_host_remote_submissions
 
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
   @impl true
   def init(_) do
     with {:ok, handle} <- Loom.Effects.open(@receipts, 4096),
-         :ok <- drafts_table() do
+         :ok <- drafts_table(),
+         :ok <- submissions_table() do
       {:ok, handle}
     else
       error -> {:stop, error}
@@ -42,6 +44,49 @@ defmodule DashboardHost.EffectReceipts do
       {:error, _} -> nil
     end
   end
+
+  def remember_submission(envelope, result) do
+    # Preserve the exact original acknowledgement even if completion wins before
+    # native submission policy verifies it. This is separate from final evidence.
+    binding = submission_binding(envelope)
+
+    case :mnesia.sync_transaction(fn ->
+           case :mnesia.read(@submissions, key(envelope), :write) do
+             [] ->
+               :mnesia.write({@submissions, key(envelope), {binding, result}})
+               result
+
+             [{@submissions, _, {^binding, saved}}] ->
+               saved
+
+             _ ->
+               nil
+           end
+         end) do
+      {:atomic, saved} ->
+        :ok = :mnesia.sync_log()
+        saved
+
+      _ ->
+        nil
+    end
+  end
+
+  def submission(envelope) do
+    binding = submission_binding(envelope)
+
+    case :mnesia.sync_transaction(fn -> :mnesia.read(@submissions, key(envelope)) end) do
+      {:atomic, [{@submissions, _, {^binding, saved}}]} -> saved
+      _ -> nil
+    end
+  end
+
+  defp submission_binding(envelope),
+    do:
+      :crypto.hash(
+        :sha256,
+        :erlang.term_to_binary(Map.delete(envelope, :result), [:deterministic])
+      )
 
   def document(envelope) do
     case :mnesia.sync_transaction(fn -> :mnesia.read(@drafts, key(envelope), :read) end) do
@@ -80,6 +125,25 @@ defmodule DashboardHost.EffectReceipts do
       :ok
     else
       _ -> {:error, :incompatible_drafts_table}
+    end
+  end
+
+  defp submissions_table do
+    case :mnesia.create_table(@submissions, attributes: [:key, :value], disc_copies: [node()]) do
+      {:atomic, :ok} -> :ok
+      {:aborted, {:already_exists, @submissions}} -> :ok
+      error -> throw(error)
+    end
+
+    with :ok <- :mnesia.wait_for_tables([@submissions], 10_000),
+         {@submissions, [:key, :value], :set, :disc_copies} <-
+           {:mnesia.table_info(@submissions, :record_name),
+            :mnesia.table_info(@submissions, :attributes),
+            :mnesia.table_info(@submissions, :type),
+            :mnesia.table_info(@submissions, :storage_type)} do
+      :ok
+    else
+      _ -> {:error, :incompatible_submissions_table}
     end
   end
 end

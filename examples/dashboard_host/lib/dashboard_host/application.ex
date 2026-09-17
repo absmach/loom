@@ -18,7 +18,13 @@ defmodule DashboardHost.Application do
        operations: %{
          {"fixture.draft", "1"} => entry,
          {"fixture.review", "1"} => entry,
-         {"fixture.effect", "1"} => %{entry | effect: :idempotent_mutation}
+         {"fixture.effect", "1"} => %{entry | effect: :idempotent_mutation},
+         {"fixture.remote", "1"} => %{
+           module: DashboardHost.RemoteOperation,
+           options: %{},
+           effect: :idempotent_mutation,
+           dispatch: :submit
+         }
        }},
       DashboardHost.EffectReceipts,
       DashboardHost.Endpoint

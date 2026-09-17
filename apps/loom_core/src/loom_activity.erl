@@ -2,15 +2,18 @@
 %% service mailbox or the store. Host code is trusted; this is not a BEAM sandbox.
 -module(loom_activity).
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/5, page/3]).
+-export([execute/5, invoke/6, page/3]).
 
 -define(RETAINED, 64).
 -define(MAX_RECORDS, 1024).
 -define(MAX_BYTES, 4096).
 
-execute(Module, Envelope, OperationOptions, #{activity := undefined}, _) ->
-    Module:execute(Envelope, OperationOptions);
 execute(Module, Envelope, OperationOptions, Options, Context) ->
+    invoke(execute, Module, Envelope, OperationOptions, Options, Context).
+
+invoke(Function, Module, Envelope, OperationOptions, #{activity := undefined}, _) ->
+    Module:Function(Envelope, OperationOptions);
+invoke(Function, Module, Envelope, OperationOptions, Options, Context) ->
     Owner = self(), Token = make_ref(),
     put(Token, active),
     Emit = fun(Record) ->
@@ -19,7 +22,7 @@ execute(Module, Envelope, OperationOptions, Options, Context) ->
             false -> loom_workflow:error_result(forbidden)
         end
     end,
-    try Module:execute(Envelope, OperationOptions#{loom_activity => Emit})
+    try Module:Function(Envelope, OperationOptions#{loom_activity => Emit})
     after erase(Token) end.
 
 append(Envelope, Record, Options, Context) ->

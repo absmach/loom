@@ -114,7 +114,7 @@ admit(Action, Options, Context, P, Command, Digest, Capacity) ->
         _ -> err(workflow_not_suspended)
     end.
 
-adapter(Action, E = #execution{result = #{intent := Envelope, adapter := #{module := Module, protocol_version := 1}}}, P, Options)
+adapter(Action, E = #execution{result = #{intent := Envelope, adapter := #{module := Module, protocol_version := 1} = Adapter}}, P, Options)
         when is_map(Envelope), is_atom(Module) ->
     W = loom_workflow:metadata(P),
     Expected = #{instance_id => maps:get(instance_id, Options), workflow_id => E#execution.project_id,
@@ -124,12 +124,17 @@ adapter(Action, E = #execution{result = #{intent := Envelope, adapter := #{modul
     Key = {maps:get(operation, Envelope, undefined), maps:get(operation_version, Envelope, undefined)},
     case maps:get(Key, maps:get(operations, Options), undefined) of
         #{module := Module, effect := Effect} = Entry when Valid ->
-            case Effect =:= maps:get(effect, Envelope) of
-                true -> supported(Action, Module, E#execution.result, Entry); false -> {error, incompatible_adapter}
+            case Effect =:= maps:get(effect, Envelope) andalso
+                 maps:get(dispatch, Entry, execute) =:= maps:get(dispatch, Adapter, execute) of
+                true -> supported(Action, Module, E#execution.result, recovery_options(E, Entry)); false -> {error, incompatible_adapter}
             end;
         _ -> {error, incompatible_adapter}
     end;
 adapter(Action, _, _, _) -> {error, unsupported(Action)}.
+
+recovery_options(#execution{result = #{remote_submission := #{remote_ref := Ref}}}, Entry) ->
+    Entry#{options => (maps:get(options, Entry))#{loom_remote_ref => Ref}};
+recovery_options(_, Entry) -> Entry#{options => maps:remove(loom_remote_ref, maps:get(options, Entry))}.
 
 request_event(reconcile) -> operation_reconciliation_requested;
 request_event(cancel_effect) -> operation_cancellation_requested.
@@ -159,7 +164,12 @@ invoke(Action, Envelope, Command, #{module := Module, options := Options}) ->
                     %% evidence, including failures/cancellation of read-only work.
                     NeedsReceipt = lists:member(maps:get(outcome, Valid), [completed, failed, cancelled, safely_retryable]),
                     case NeedsReceipt andalso not maps:is_key(receipt_ref, Valid) of
-                        true -> {error, invalid_inspection}; false -> {ok, Valid}
+                        true -> {error, invalid_inspection};
+                        false -> case {maps:get(loom_remote_ref, Options, undefined), maps:get(remote_ref, Valid, undefined)} of
+                            {Original, Returned} when Original =/= undefined, Returned =/= undefined, Original =/= Returned ->
+                                {error, invalid_inspection};
+                            _ -> {ok, Valid}
+                        end
                     end;
                 _ -> {error, invalid_inspection}
             end
@@ -196,8 +206,9 @@ record(Options, AttemptId, CommandId, Result) ->
                 {ok, P = #project{status = suspended}} = loom_store:get(Store, projects, E#execution.project_id),
                 W = loom_workflow:metadata(P), Now = erlang:system_time(millisecond),
                 {Status, NextCheck, Extra, Data} = observation(Result, Check, Now),
+                Remote = case Result of {ok, ValidResult} -> loom_operation:recovered_submission(E, ValidResult); _ -> #{} end,
                 NextE = E#execution{status = Status, result = maps:merge(E#execution.result,
-                    Extra#{reconciliation => NextCheck})},
+                    maps:merge(Extra#{reconciliation => NextCheck}, Remote))},
                 {Statuses, Tasks} = case lists:member(Status, [completed, failed, cancelled]) of
                     false -> {maps:get(statuses, W), []};
                     true ->

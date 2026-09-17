@@ -58,6 +58,17 @@ separate dashboard host VMs and recovers a lost draft response after abrupt exit
 through the authorized public SDK, leaving the workflow suspended with one attempt.
 See the [host effect contract](design/host-effect-boundary.md).
 
+Remote submission tests exercise optional `submit/2`, pinned dispatch compatibility,
+separate submit/result authority, callback timeout, malformed/forged receipts,
+identity/reference mismatches, private projection, replay and Mnesia restart without
+resubmission. Cancelling a blocked remote read-only submission preserves uncertainty.
+Host tests cover asynchronous completion, lost acknowledgements and durable admission
+receipt verification after completion. The host two-VM qualification covers three
+profiles (local lost response, acknowledged remote work, lost remote acknowledgement),
+and Chromium checks the remote evidence panel, keyboard inspection, reload and mobile.
+The fixture uses a host-owned task; real network delivery and remote fences remain
+host responsibilities. See [remote submission](design/remote-submission.md).
+
 ## Loom Code
 
 ```sh

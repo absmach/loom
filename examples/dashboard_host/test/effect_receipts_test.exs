@@ -100,4 +100,60 @@ defmodule DashboardHost.EffectReceiptsTest do
     assert Receipts.commit(stopped, %{"late" => true}) == cancelled
     assert Receipts.document(stopped) == nil
   end
+
+  test "remote admission policy verifies its durable acknowledgement after completion" do
+    e =
+      Map.merge(envelope(), %{
+        operation: "fixture.remote",
+        input: %{"workflow" => %{"mode" => "remote"}}
+      })
+
+    {:ok, digest} = :loom_protocol.digest(:payload, %{schema_version: 1, value: e.input})
+    e = %{e | input_digest: digest}
+    acknowledgement = DashboardHost.RemoteOperation.submit(e, %{})
+    assert acknowledgement.outcome == :running
+    Process.sleep(350)
+    assert Receipts.lookup(e).outcome == :completed
+    assert Receipts.submission(e) == acknowledgement
+    context = DashboardHost.Demo.context()
+
+    assert DashboardHost.Policy.authorize(
+             :submit_complete,
+             context,
+             Map.put(e, :result, acknowledgement),
+             %{}
+           ) == :allow
+
+    forged = %{acknowledgement | receipt_ref: "forged"}
+
+    assert DashboardHost.Policy.authorize(
+             :submit_complete,
+             context,
+             Map.put(e, :result, forged),
+             %{}
+           ) == :deny
+
+    forged_unknown = %{
+      acknowledgement
+      | outcome: :uncertain,
+        receipt_ref: "forged",
+        remote_ref: "other-work"
+    }
+
+    assert DashboardHost.Policy.authorize(
+             :submit_complete,
+             context,
+             Map.put(e, :result, forged_unknown),
+             %{}
+           ) == :deny
+
+    wrong_reference = %{acknowledgement | remote_ref: "other-work"}
+
+    assert DashboardHost.Policy.authorize(
+             :submit_complete,
+             context,
+             Map.put(e, :result, wrong_reference),
+             %{}
+           ) == :deny
+  end
 end

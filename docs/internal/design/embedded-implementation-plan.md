@@ -315,8 +315,10 @@ Checks are bounded, supervised, idempotent and interrupted on restart; correlate
 host evidence can settle an attempt without resuming its run. See the
 [recovery contract](effect-reconciliation.md). Explicit `cancel_effect` now calls the
 optional host `cancel/3` once, records cancellation intent separately and verifies
-its outcome. Host fixtures race cancellation fences with late completion. Remote
-submission, external fence/inbox/outbox delivery and safe continuation remain open.
+its outcome. Host fixtures race cancellation fences with late completion. Opt-in
+[remote submission](remote-submission.md) now provides bounded `submit/2`, private
+persisted work references, separate authority and recovery without resubmission.
+Production external fence/inbox/outbox delivery and safe continuation remain open.
 The [host Mnesia helper](host-effect-boundary.md) now commits local host mutations,
 receipts and fences durably with bounded admission and crash/race qualification.
 

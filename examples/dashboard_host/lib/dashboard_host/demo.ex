@@ -14,11 +14,21 @@ defmodule DashboardHost.Demo do
       |> put_in([:limits, :max_duration_ms], 3_600_000)
 
     definition =
-      if mode in ["uncertain", "external"] do
+      if mode in ["uncertain", "external", "remote", "remote_lost"] do
         update_in(definition, [:steps], fn steps ->
           Enum.map(steps, fn
-            %{id: "draft"} = step -> %{step | operation: "fixture.effect"}
-            step -> step
+            %{id: "draft"} = step ->
+              %{
+                step
+                | operation:
+                    if(mode in ["remote", "remote_lost"],
+                      do: "fixture.remote",
+                      else: "fixture.effect"
+                    )
+              }
+
+            step ->
+              step
           end)
         end)
       else
@@ -78,6 +88,7 @@ defmodule DashboardHost.Demo do
         launch("Documentation · Integration guide", "reject", 1000)
         launch("Recovered draft · Outcome check", "uncertain", 0)
         launch("External draft · Stop work", "external", 0)
+        launch("Remote draft · Submitted work", "remote", 0)
 
       _ ->
         :ok

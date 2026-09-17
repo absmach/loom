@@ -140,7 +140,7 @@ schema(result) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,
     operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
     outcome => {enum, [running, completed, failed, cancelled, safely_retryable, uncertain]},
-    output => json, receipt_ref => {optional, id}});
+    output => json, receipt_ref => {optional, id}, remote_ref => {optional, id}});
 schema(event) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, sequence => {integer, 1, ?MAX_INTEGER},
     workflow_revision => revision, type => id,

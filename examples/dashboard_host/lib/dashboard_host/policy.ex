@@ -19,7 +19,9 @@ defmodule DashboardHost.Policy do
         :reconcile,
         :reconcile_complete,
         :cancel_effect,
-        :cancel_effect_complete
+        :cancel_effect_complete,
+        :submit_operation,
+        :submit_complete
       ] and
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
         :deny
@@ -28,6 +30,20 @@ defmodule DashboardHost.Policy do
         if resource.command.receipt_ref == receipt(context, resource.command),
           do: :allow,
           else: :deny
+
+      action in [:submit_complete, :reconcile_complete, :cancel_effect_complete] and
+          resource[:operation] == "fixture.remote" ->
+        unknown =
+          resource.result.outcome == :uncertain and
+            not Map.has_key?(resource.result, :remote_ref) and
+            not Map.has_key?(resource.result, :receipt_ref)
+
+        if unknown or
+             resource.result == DashboardHost.RemoteOperation.evidence(resource) or
+             (action == :submit_complete and
+                resource.result == DashboardHost.EffectReceipts.submission(resource)),
+           do: :allow,
+           else: :deny
 
       action in [:reconcile_complete, :cancel_effect_complete] or
           (action == :complete and resource[:operation] == "fixture.effect") ->

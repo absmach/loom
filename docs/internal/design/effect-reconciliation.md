@@ -2,8 +2,10 @@
 
 D3 now supports explicit inspection of an uncertain attempt in a suspended run.
 Inspection does not resubmit, cancel, retry or resume the operation. A separate
-explicit cancellation command can ask the host to stop the original effect. Remote
-submission, external fence/inbox/outbox delivery and persisted retry/budget
+explicit cancellation command can ask the host to stop the original effect. Opt-in
+[remote submission adapters](remote-submission.md) now retain verified references
+and resolve lost acknowledgements by original identity. External fence/inbox/outbox
+delivery and persisted retry/budget
 admission remain later D3 work. An opt-in [host Mnesia effect boundary](host-effect-boundary.md)
 now provides durable receipts and fences for local host mutations.
 

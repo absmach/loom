@@ -362,7 +362,7 @@ authorize(Action, Context, Resource, PolicyOptions) -> allow | deny.
 ```
 
 Actions are `submit`, `read`, `list`, `execute`, `complete`, `activity_append`,
-`gate_decision`, `cancel`, `reconcile`, `reconcile_complete`, `cancel_effect` and `cancel_effect_complete`. Resources are the submission; the query for listing; a workflow ID for
+`gate_decision`, `cancel`, `reconcile`, `reconcile_complete`, `cancel_effect`, `cancel_effect_complete`, `submit_operation` and `submit_complete`. Resources are the submission; the query for listing; a workflow ID for
 reads; the exact operation envelope for execution, activity append and read-only completion; or
 workflow ID plus command for decisions/cancellation. Effect completion receives the
 envelope with an additional `result` field so the host can verify its receipt. Policy must check current host authority and
@@ -372,7 +372,8 @@ is trusted synchronous host code and must return promptly. Reads and commands ar
 scoped before policy evaluation; execution/completion use stored submission context
 and freshly resolve its authority reference. Logical isolation is not a VM sandbox.
 
-An operation module implements `loom_operation`:
+An operation module implements `loom_operation`; the selected callback is `execute/2`
+by default or optional `submit/2` with `dispatch => submit` in its registry entry:
 
 ```erlang
 execute(OperationEnvelope, OperationOptions) -> ResultEnvelope.
@@ -529,6 +530,29 @@ the receipt, and explicit inspection resolves a lost response. It shares the
 counter includes both inspection and cancellation. External cleanup is untracked,
 and durable external fences remain the host's responsibility. See the linked
 recovery contract for lifecycle and fixture qualification boundaries.
+
+### Remote submission adapters
+
+Registry entries optionally select `dispatch => submit` (default `execute`). The
+selected mode is pinned with the adapter. The optional `submit/2` callback runs in
+a supervised linked job bounded to five seconds and the original deadline, after
+committing the original intent. It requires fresh `execute` and `submit_operation`
+authority; `submit_complete` verifies the correlated response/receipt.
+
+The result schema adds optional `remote_ref` (opaque UTF-8 ID, 1–256 bytes). Submit
+responses require `remote_ref` plus `receipt_ref` for confirmed outcomes including
+`running`; uncertain responses may omit them. A running acknowledgement suspends the
+workflow for explicit recovery. Timeouts and local cancellation cannot prove remote
+work stopped, including read-only operations. No automatic polling/resubmission occurs.
+
+Verified references are private metadata persisted with settlement. Inspection and
+cancellation receive the unchanged original envelope and `loom_remote_ref` in trusted
+options, when available. Missing acknowledgements are resolved by original identity;
+a mismatched returned reference is rejected. Attempt projections expose only
+`submission`: `dispatch`, `status`, `outcome`, `handle_available`,
+`observed_at_unix_ms`. Raw references/receipts are never projected. See the
+[remote submission contract](remote-submission.md) for exact semantics and fixture
+qualification limits. Local worker slots do not measure remote capacity or usage.
 
 ### Optional host Mnesia boundary
 

@@ -1,7 +1,146 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, inspect/2, cancel/3, authorize/4, redact/2]).
+-export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2]).
+
+remote_submission_test_() -> {timeout, 30, fun() -> with_remote(#{}, fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"remote">>, #{<<"remote">> => true}),
+    _ = submitted_worker(Id),
+    E = evidence(I, Id, C),
+    ?assertMatch(#{status := acknowledged, outcome := running, handle_available := true}, maps:get(submission, E)),
+    ?assertEqual(nomatch, binary:match(term_to_binary(E), <<"private-remote-id">>)),
+    ?assertEqual(nomatch, binary:match(term_to_binary(snapshot(I, Id)), <<"private-remote-id">>)),
+    ?assertEqual(uncertain, maps:get(status, E)),
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"remote">>, #{<<"remote">> => true, <<"mode">> => <<"uncertain">>})),
+    receive {submission_started, Id, _, _} -> error(replayed_submission) after 30 -> ok end,
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    receive {remote_inspection, Id, #{loom_remote_ref := <<"private-remote-id">>}} -> ok after 5000 -> error(missing_remote_ref) end,
+    Final = await_inspection(I, Id, C, checked),
+    ?assertEqual(completed, maps:get(status, Final)),
+    ?assertEqual(suspended, maps:get(status, snapshot(I, Id))),
+    ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, snapshot(I, Id)))))
+end) end}.
+
+remote_lost_response_test_() -> {timeout, 20, fun() -> with_remote(#{}, fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"lost-remote">>, #{<<"remote">> => true, <<"remote_mode">> => <<"lost">>}),
+    _ = submitted_worker(Id),
+    ?assertMatch(#{status := unconfirmed, handle_available := false}, maps:get(submission, evidence(I, Id, C))),
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    receive {remote_inspection, Id, Options} -> ?assertNot(maps:is_key(loom_remote_ref, Options)) after 5000 -> error(inspect_timeout) end,
+    Final = await_inspection(I, Id, C, checked),
+    ?assertMatch(#{status := recovered, handle_available := true}, maps:get(submission, Final)),
+    ?assertEqual(completed, maps:get(status, Final))
+end) end}.
+
+remote_validation_test_() -> {timeout, 30, fun() -> with_remote(#{}, fun(I, Policy) ->
+    lists:foreach(fun(Mode) ->
+        {Id, C} = suspended_attempt(I, Mode, #{<<"remote">> => true, <<"remote_mode">> => Mode}),
+        _ = submitted_worker(Id),
+        ?assertMatch(#{status := unconfirmed, handle_available := false}, maps:get(submission, evidence(I, Id, C)))
+    end, [<<"missing_ref">>, <<"missing_receipt">>, <<"wrong_generation">>, <<"forged_receipt">>, <<"exception">>, <<"oversized_ref">>]),
+    ets:insert(Policy, {submit_operation, deny}),
+    {Id, _} = suspended_attempt(I, <<"no-submit-permission">>, #{<<"remote">> => true}),
+    receive {submission_started, Id, _, _} -> error(unauthorized_submission) after 50 -> ok end,
+    ets:delete(Policy, submit_operation),
+    {ok, #{workflow_id := Revoked}} = loom_control:submit(I, context(), submission(<<"revoke-submit">>,
+        #{<<"remote">> => true, <<"remote_mode">> => <<"blocked">>})),
+    Pid = submitted_worker(Revoked), ets:insert(Policy, {submit_complete, deny}), Pid ! finish,
+    S = await_status(I, Revoked, suspended), [Attempt] = maps:get(attempts, hd(maps:get(steps, S))),
+    ?assertMatch(#{status := unconfirmed, handle_available := false}, maps:get(submission, Attempt))
+end) end}.
+
+remote_handle_fence_test_() -> {timeout, 20, fun() -> with_remote(#{}, fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"bad-handle">>, #{<<"remote">> => true, <<"inspect_mode">> => <<"wrong_remote_ref">>}),
+    _ = submitted_worker(Id), {ok, _} = loom_control:reconcile(I, context(), C),
+    E = await_inspection(I, Id, C, failed),
+    ?assertEqual(invalid_inspection, maps:get(error, maps:get(reconciliation, E))),
+    ?assertEqual(uncertain, maps:get(status, E)),
+    {CancelId, CancelC} = suspended_attempt(I, <<"remote-cancel">>, #{<<"remote">> => true, <<"inspect_outcome">> => <<"cancelled">>}),
+    _ = submitted_worker(CancelId), {ok, _} = loom_control:cancel_effect(I, context(), CancelC),
+    receive {remote_inspection, CancelId, #{loom_remote_ref := <<"private-remote-id">>}} -> ok after 5000 -> error(missing_cancel_handle) end,
+    Cancelled = await_inspection(I, CancelId, CancelC, checked),
+    ?assertEqual(cancelled, maps:get(status, Cancelled)),
+    %% Switching dispatch semantics under the pinned operation is incompatible.
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, Original} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+    Adapter = maps:get(adapter, Original#execution.result),
+    loom_store:put(Store, executions, Original#execution{result = (Original#execution.result)#{adapter => Adapter#{dispatch => execute}}}),
+    ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(I, context(),
+        C#{command_id => <<"changed-dispatch">>, expected_revision => maps:get(revision, snapshot(I, Id))}))
+end) end}.
+
+remote_timeout_test_() -> {timeout, 15, fun() -> with_remote(#{}, fun(I, _) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"remote-timeout">>,
+        #{<<"remote">> => true, <<"remote_mode">> => <<"blocked">>})),
+    Pid = submitted_worker(Id), timer:sleep(5050),
+    S = await_status(I, Id, suspended),
+    ?assertNot(is_process_alive(Pid)),
+    [Attempt] = maps:get(attempts, hd(maps:get(steps, S))),
+    ?assertMatch(#{status := unconfirmed, handle_available := false}, maps:get(submission, Attempt)),
+    {ok, Evidence} = loom_query:attempt(I, context(), #{schema_version => 1, workflow_id => Id,
+        step_id => <<"draft">>, attempt_id => maps:get(attempt_id, Attempt)}),
+    ?assertEqual(#{<<"reason">> => <<"submission_timeout">>}, maps:get(output, Evidence))
+end) end}.
+
+remote_read_only_cancellation_test_() -> {timeout, 15, fun() ->
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => read_only, dispatch => submit},
+    with_instance(#{operations => #{{<<"fixture.draft">>, <<"1">>} => Entry, {<<"fixture.review">>, <<"1">>} => Entry}}, fun(I, _) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"remote-read-only">>,
+            #{<<"remote">> => true, <<"remote_mode">> => <<"blocked">>})),
+        Pid = submitted_worker(Id), S = snapshot(I, Id),
+        {ok, _} = loom_control:cancel(I, context(), #{schema_version => 1, command_id => <<"stop-local">>,
+            workflow_id => Id, expected_revision => maps:get(revision, S), reason => <<"stop local submission">>}),
+        After = await_status(I, Id, suspended),
+        ?assertNot(is_process_alive(Pid)),
+        ?assertEqual(uncertain, maps:get(status, hd(maps:get(steps, After))))
+    end)
+end}.
+
+remote_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_remote(#{storage => mnesia}, fun(I, _) ->
+        {Id, C} = suspended_attempt(I, <<"persisted-remote">>, #{<<"remote">> => true}),
+        _ = submitted_worker(Id), Options = loom_instance:options(I),
+        {ok, #{workflow_id := Blocked}} = loom_control:submit(I, context(), submission(<<"in-flight-remote">>,
+            #{<<"remote">> => true, <<"remote_mode">> => <<"blocked">>})),
+        Pid = submitted_worker(Blocked), stop(I), ?assertNot(is_process_alive(Pid)),
+        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            ?assertMatch(#{status := acknowledged, handle_available := true}, maps:get(submission, evidence(I2, Id, C))),
+            _ = await_status(I2, Blocked, suspended),
+            receive {submission_started, _, _, _} -> error(resubmitted_after_restart) after 50 -> ok end,
+            Command = C#{expected_revision => maps:get(revision, snapshot(I2, Id))},
+            {ok, _} = loom_control:reconcile(I2, context(), Command),
+            receive {remote_inspection, Id, #{loom_remote_ref := <<"private-remote-id">>}} -> ok after 5000 -> error(lost_handle) end,
+            ?assertEqual(completed, maps:get(status, await_inspection(I2, Id, C, checked)))
+        after stop(I2) end
+    end)
+end) end}.
+
+with_remote(Overrides, Fun) ->
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => idempotent_mutation, dispatch => submit},
+    with_instance(Overrides#{operations => #{{<<"fixture.draft">>, <<"1">>} => Entry,
+        {<<"fixture.review">>, <<"1">>} => maps:remove(dispatch, Entry)}}, Fun).
+evidence(I, Id, C) -> {ok, E} = loom_query:attempt(I, context(), #{schema_version => 1, workflow_id => Id,
+    step_id => maps:get(step_id, C), attempt_id => maps:get(attempt_id, C)}), E.
+submitted_worker(Id) -> receive {submission_started, Id, Pid, _} -> Pid after 5000 -> error(submission_timeout) end.
+
+submit(Envelope, #{test_pid := Parent}) ->
+    Parent ! {submission_started, maps:get(workflow_id, Envelope), self(), Envelope},
+    Mode = maps:get(<<"remote_mode">>, maps:get(<<"workflow">>, maps:get(input, Envelope)), <<>>),
+    case Mode of <<"blocked">> -> receive finish -> ok end; <<"exception">> -> error(private_exception); _ -> ok end,
+    R = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+        operation_id, generation, input_digest], Envelope))#{outcome => running, output => 0,
+            remote_ref => <<"private-remote-id">>, receipt_ref => <<"verified-submission">>},
+    case Mode of
+        <<"lost">> -> maps:without([remote_ref, receipt_ref], R#{outcome => uncertain});
+        <<"missing_ref">> -> maps:remove(remote_ref, R);
+        <<"missing_receipt">> -> maps:remove(receipt_ref, R);
+        <<"wrong_generation">> -> R#{generation => 999};
+        <<"forged_receipt">> -> R#{receipt_ref => <<"forged">>};
+        <<"oversized_ref">> -> R#{remote_ref => binary:copy(<<"x">>, 257)};
+        _ -> R
+    end.
 
 effect_cancellation_test_() -> {timeout, 30, fun() ->
     Check = fun(I, _) ->
@@ -291,16 +430,21 @@ await_inspection(I, Id, C, Status) -> await(fun() ->
 end).
 inspection_worker(Id) -> receive {inspection_started, Id, Pid, _} -> Pid after 5000 -> error(inspector_timeout) end.
 
-inspect(Envelope, #{test_pid := TestPid}) ->
+inspect(Envelope, #{test_pid := TestPid} = Options) ->
     TestPid ! {inspection_started, maps:get(workflow_id, Envelope), self(), Envelope},
     Input = maps:get(<<"workflow">>, maps:get(input, Envelope)),
     Mode = maps:get(<<"inspect_mode">>, Input, <<>>),
     case Mode of <<"blocked">> -> receive finish -> ok end; <<"exception">> -> error(private_exception); _ -> ok end,
     Outcome = binary_to_existing_atom(maps:get(<<"inspect_outcome">>, Input, <<"completed">>)),
-    R = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+    R0 = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
         operation_id, generation, input_digest], Envelope))#{outcome => Outcome,
             output => #{<<"verified">> => true}, receipt_ref => <<"verified-inspection">>},
+    R = case maps:get(<<"remote">>, Input, false) of
+        true -> TestPid ! {remote_inspection, maps:get(workflow_id, Envelope), Options}, R0#{remote_ref => <<"private-remote-id">>};
+        false -> R0
+    end,
     case Mode of
+        <<"wrong_remote_ref">> -> R#{remote_ref => <<"different-remote-id">>};
         <<"wrong_generation">> -> R#{generation => 999};
         <<"oversized">> -> R#{output => binary:copy(<<"x">>, 5000)};
         <<"missing_receipt">> -> maps:remove(receipt_ref, R);
@@ -842,6 +986,8 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
         {[{_, {pause, TestPid}}], _, _} ->
             TestPid ! {authorization_waiting, self()},
             receive continue_authorization -> allow after 5000 -> deny end;
+        {_, submit_complete, #{result := #{receipt_ref := <<"verified-submission">>}}} -> allow;
+        {_, submit_complete, _} -> deny;
         {_, gate_decision, #{command := #{receipt_ref := <<"host-receipt">>}}} -> allow;
         {_, gate_decision, _} -> deny;
         {_, Action, #{result := #{receipt_ref := <<"verified-inspection">>}}} when Action =:= reconcile_complete; Action =:= cancel_effect_complete -> allow;

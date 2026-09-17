@@ -142,8 +142,11 @@ Explicit external cancellation now persists its request separately from verified
 outcomes, with host-owned fencing and completion/cancellation race fixtures.
 The opt-in [host Mnesia effect helper](host-effect-boundary.md) now atomically commits
 host mutations/receipts and retains cancellation fences across abrupt VM restarts.
-D3 is not complete: standalone import/restore qualification, remote submission
-and external fence/inbox/outbox delivery, persisted retry/budget semantics and safe resume
+Opt-in [remote submission adapters](remote-submission.md) now persist verified work
+references, enforce separate authority and bounded invocation, and recover lost
+acknowledgements without resubmission. D3 is not complete: standalone import/restore
+qualification, production external fence/inbox/outbox delivery, persisted retry/budget
+semantics and safe resume
 controls remain.
 
 **Core:** implement the existing embedded backlog slices 06–09: conditional Mnesia

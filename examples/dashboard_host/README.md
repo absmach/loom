@@ -39,6 +39,14 @@ or paid provider is used. The fence protects only the host's transactional Mnesi
 draft write. It does not fence remote network calls or deliver an outbox. See the
 [host effect boundary](../../docs/internal/design/host-effect-boundary.md).
 
+The **Remote draft · Submitted work** sample uses the optional `submit/2` adapter.
+A host-owned task simulates asynchronous work; the callback returns a durable admission
+receipt and an opaque work reference. **Check outcome** recovers the finished draft.
+The **Remote submission** panel shows acknowledgement status without revealing the
+reference. The `remote_lost` test profile drops the acknowledgement and recovers by
+original identity. No network provider is called; this qualifies the adapter lifecycle,
+not a production remote transport or a worker that survives host VM termination.
+
 Select a completed operation attempt to open **Artifacts → Execution report · JSON**.
 The host generates an attachment from the available bounded output and rechecks
 the session, native attempt read and artifact permission on every download.
@@ -53,7 +61,7 @@ their own authentication and authorization; see the [integration guide](../../pa
 Data persists in `data/loom`. Use `LOOM_MNESIA_DIR=/absolute/path` to select a
 separate directory and `PORT=4106` to change the listening port. Seed data is added
 only to an empty instance. The current engine suspends unfinished runs after a
-restart; use a fresh directory for a fresh eight-run demonstration. Never share the
+restart; use a fresh directory for a fresh nine-run demonstration. Never share the
 same Mnesia directory between concurrently running hosts.
 
 ## Test or release

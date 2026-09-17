@@ -169,6 +169,32 @@ observations. This does not track external resource cleanup or provide durable h
 fence/receipt storage by itself. Hosts using Mnesia for the mutation can opt into
 the helper below.
 
+## Remote submission adapters
+
+Opt in per registered operation with `dispatch: :submit`; synchronous `execute/2`
+remains the default. Implement `Loom.Operation.submit/2` and use the original
+operation identity as the host's idempotency key. Confirmed results, including
+`:running`, need `remote_ref` and a host-verifiable `receipt_ref`:
+
+```elixir
+Loom.Operation.result(envelope, :running, %{"state" => "accepted"},
+  remote_ref: remote_work_id, receipt_ref: verified_receipt_id)
+```
+
+The engine requires `:execute` and `:submit_operation`, then verifies the response
+through `:submit_complete`. The callback runs for at most five seconds or the original
+deadline, whichever is sooner. A running acknowledgement suspends the workflow for
+explicit outcome inspection; it does not automatically poll, resubmit or resume.
+Timeout and local job cancellation leave remote effects uncertain.
+
+Verified work references persist privately and reach `inspect/2` / `cancel/3` as
+`options.loom_remote_ref`. If the response was lost, look up the original operation
+identity. A different returned reference is rejected. Reference IDs must be opaque,
+not credentials. Attempt `submission` evidence exposes confirmation status and reference
+availability only. Local worker slots do not account for remote capacity or cost.
+See [remote submission](../../docs/internal/design/remote-submission.md) for the
+contract and the deterministic fixture's qualification boundary.
+
 ## Durable host Mnesia effects
 
 `Loom.Effects` offers an accepted-operation ledger and durable receipts/fences for
