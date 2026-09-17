@@ -21,7 +21,7 @@ build(Options, Context, Command) ->
         || S <- maps:get(steps, Definition)]),
     W = #{instance_id => InstanceId, context => Context, definition => Definition,
         submission => Command, digest => Digest, revision => 0, statuses => #{}, commands => #{},
-        task_ids => TaskIds, created_at => Now,
+        task_ids => TaskIds, created_at => Now, resume_contract => loom_continuation:contract(Definition, Options),
         deadline => Now + maps:get(max_duration_ms, maps:get(limits, Definition))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => W}}.
@@ -154,7 +154,7 @@ snapshot(Project, Options) ->
             _ -> Projected
         end
     end || S <- maps:get(steps, Definition)],
-    (summary(Project))#{steps => Steps}.
+    (summary(Project))#{steps => Steps, continuation => loom_continuation:projection(Project, Options)}.
 
 summary(Project) ->
     W = metadata(Project), Definition = maps:get(definition, W),
@@ -254,7 +254,11 @@ recover_transaction(Project, Options) ->
             Stored = loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Project#project.id end),
             Resumed = [case terminal(T#task.status) of true -> T; false -> T#task{status = uncertain} end || T <- Stored],
             Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Resumed]),
-            Halted = Project#project{status = suspended, planning_context = #{workflow => W}},
+            Interrupted = case maps:find(continuation, W) of
+                {ok, C} -> W#{continuation => C#{status => interrupted}};
+                error -> W
+            end,
+            Halted = Project#project{status = suspended, planning_context = #{workflow => Interrupted}},
             {save(Halted, Statuses, Options, workflow_suspended, #{<<"reason">> => <<"restart_requires_reconciliation">>},
                 [{tasks, T} || T <- Resumed] ++ [{executions, E#execution{status = uncertain}} || E <- Executions]),
                 [{resume, T} || T <- Resumed], none}

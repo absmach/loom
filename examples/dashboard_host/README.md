@@ -25,6 +25,8 @@ read-only unless they opt into these callbacks.
 The **Recovered draft · Outcome check** sample simulates losing a response after the
 host recorded its result. Select **Check outcome** to recover that evidence. The
 attempt settles while the run stays suspended; inspection does not resume or retry.
+Then **Resume workflow** explicitly continues the remaining steps with the recovered
+draft preserved and the original deadline, budget and attempt limits.
 The fixture now writes its draft and receipt atomically in host-owned Mnesia tables
 using `Loom.Effects`. Evidence survives an abrupt host restart. The 4096-operation
 ledger refuses new admissions at capacity and never evicts cancellation fences.

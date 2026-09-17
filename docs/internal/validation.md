@@ -1,5 +1,42 @@
 # Validation history
 
+## 2026-09-18 — D3 explicit continuation after verified success
+
+Added `Loom.resume/3`, a revision-bound SDK builder, native host authorization and
+**Resume workflow** dashboard confirmation. Completed work stays intact; only
+never-dispatched unfinished steps may proceed. Persisted total/per-step admission
+limits, generations, original deadlines, budgets and operation/policy registrations
+remain binding. Unresolved/failed/cancelled dispatched work and rejected gates cannot
+be bypassed. This does not complete D3 retry/repair or production delivery work.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **83 passed**, SDK **19**, Loom Code **29**, dashboard **14** and
+  budget-enabled host **35** — **180 tests** total.
+- Native tests cover ETS/Mnesia continuation, unchanged recovered output, unresolved
+  outcomes, authority, stale/conflicting/replayed and concurrent commands, contract,
+  deadline/count/attempt limits, rejected gates, interrupted queued admissions at
+  generation two, and interruption after request commit before activation.
+- Four separate host VMs passed three abrupt exits. Charges, completed output and
+  attempt counts survive a resumed workflow's interruption. Replaying the accepted
+  receipt starts nothing; a fresh command reaches the waiting gate without repeating
+  operations. No providers or paid LLM calls were used.
+- Chromium **151.0.7922.34** passed the full dashboard and budget scenario, including
+  continuation keyboard focus, exact confirmation, mobile layout, next approval and
+  preserved draft evidence on reload. Mobile confirmation screenshot inspected.
+- Isolated SDK path/pinned-Git consumers and two Mnesia release boots passed. The
+  isolated dashboard release served packaged assets with source assets removed.
+- The disposable port-4107 browser server was stopped; existing previews were preserved.
+- Architecture check: **39 Erlang engine / 12 Elixir product modules**, public SDK
+  only. Xref reports **112 unused exports**, including the new public command, and
+  no undefined calls. Mix formatting and whitespace checks passed.
+
+Evidence: `/tmp/loom-d3-resume-{eunit,sdk,code,dashboard,host,xref,architecture}.log`,
+`/tmp/loom-d3-resume-{sdk,dashboard}-package.log`, `-recovery.log`, `-browser.log`,
+`-resume-confirmation-mobile.png` and `-resumed-mobile.png`.
+See [workflow continuation](design/workflow-continuation.md) for the exact contract,
+legacy registration boundary and remaining limitations.
+
 ## 2026-09-17 — D3 durable budget reservations and verified usage
 
 Added opt-in instance `budget_microunits` and operation `reserve_microunits`, with

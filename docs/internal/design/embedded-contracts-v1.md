@@ -604,7 +604,9 @@ schema, callback, deadline, capacity, durability and qualification limits.
 
 ### Current execution limits
 
-This slice supports fixed DAGs and one local attempt per operation. Graph/input/
+This slice supports fixed DAGs and explicit continuation of never-dispatched work
+after verified completion; [workflow continuation](workflow-continuation.md) defines
+the command, persisted admission limits and restart behavior. Graph/input/
 result limits, registered operations, capacity denial and an overall persisted
 wall-clock deadline are enforced. Failure/rejection stops dependent admission and
 cancels outstanding local work. Returned unresolved outcomes or worker loss suspend
@@ -620,10 +622,9 @@ Cancellation requests commit their receipt with the stopping state before notify
 workers. Restart suspension commits affected tasks/executions and its event together.
 The coordinator derives aggregate completion from persisted step statuses, and stale
 revision races reject the command without crashing its owner. Local SIGKILL recovery
-also remains qualified for the suspend-without-replay profile (ADR 0006). There is no
-durable remote acceptance, effect cancellation/fencing, retry loop, graph
-expansion, public question API, aggregate cost reservation or completed-run retention
-policy yet. Operation declarations are trusted host code, not a sandbox enforcing
+also remains qualified for the suspend-without-replay profile (ADR 0006). Opt-in remote submission, host effect cancellation/fencing and operation budgets
+are documented above. Retrying dispatched work, graph expansion, a public question
+API and completed-run retention remain future work. Operation declarations are trusted host code, not a sandbox enforcing
 read-only behavior. Customer execution qualification remains blocked on slices 06–10.
 The root Rebar umbrella builds only the generic Erlang library. The independent Mix
 consumer follows `loom_elixir → loom_core → loom_store` and packages Mnesia in load

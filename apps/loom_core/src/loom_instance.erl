@@ -31,7 +31,7 @@ init(Options) ->
                 notification_server => {loom_service, Registry, loom_notification_service},
                 capacity_manager => {loom_service, Registry, loom_capacity_manager}},
             Profile = maps:get(profile, Options, embedded),
-            ProjectOptions = maps:merge(maps:get(project_options, Options, #{}), Deps#{
+            ProjectOptions = maps:merge(maps:remove(continuation_command, maps:get(project_options, Options, #{})), Deps#{
                 profile => Profile, instance_id => maps:get(id, Options),
                 operations => maps:get(operations, Options, #{}),
                 budget_microunits => maps:get(budget_microunits, Options, undefined),

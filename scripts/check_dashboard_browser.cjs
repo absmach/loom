@@ -229,6 +229,25 @@ const fs = require("node:fs");
     await page.screenshot({path: output + "-reconciliation-mobile.png", fullPage: true});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "reconciliation overflows mobile");
     await page.setViewportSize({width: 1440, height: 1080});
+    await page.locator("#action-resume").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.id === "action-confirmation-title");
+    assert((await page.locator("#action-confirmation").innerText()).includes("original deadline"));
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "continuation confirmation overflows mobile");
+    await page.screenshot({path: output + "-resume-confirmation-mobile.png", fullPage: true});
+    await page.getByRole("button", {name: "Confirm continuation", exact: true}).click();
+    await page.waitForSelector(".loom-heading .status-waiting_for_approval");
+    assert.equal(await page.locator("#action-resume").count(), 0);
+    const resumedDraftURL = new URL(page.url());
+    resumedDraftURL.searchParams.set("step", "draft");
+    await page.goto(resumedDraftURL.toString());
+    await page.reload();
+    await page.waitForSelector("#attempt-evidence");
+    assert((await page.locator("#attempt-evidence").innerText()).includes("Recovered draft"));
+    assert.equal(await page.locator(".loom-attempt-list li").count(), 1);
+    await page.screenshot({path: output + "-resumed-mobile.png", fullPage: true});
+    await page.setViewportSize({width: 1440, height: 1080});
     await page.goto(base + "/loom?q=External+draft");
     await page.getByRole("link", {name: /^External draft/}).click();
     await page.waitForSelector("#action-cancel_effect");
@@ -322,6 +341,7 @@ const fs = require("node:fs");
         "cancellation with reason",
         "external cancellation with keyboard confirmation, mobile and reload evidence; run remains suspended",
         "authorized outcome check, durable evidence on reconnect, no automatic resume",
+        "explicit continuation with keyboard/mobile confirmation, next approval and preserved draft on reload",
       ],
       screenshots: output,
     };

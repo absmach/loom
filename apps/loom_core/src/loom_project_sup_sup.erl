@@ -6,7 +6,7 @@
 
 -export([start_link/0, start_project/3, project_pid/1, projects/0, reconcile_from_store/1]).
 -export([start_link/1, start_project/4, project_pid/2, projects/1, reconcile_from_store/2]).
--export([init/1]).
+-export([init/1, stop_project/2]).
 
 start_link() ->
     supervisor:start_link({local, ?MODULE}, ?MODULE, []).
@@ -25,6 +25,14 @@ start_project(Server, Project, Tasks, Options) ->
         modules => [loom_project_sup]
     },
     supervisor:start_child(Server, Spec).
+
+stop_project(Server, ProjectId) ->
+    Id = {loom_project, ProjectId},
+    case supervisor:terminate_child(Server, Id) of
+        ok -> supervisor:delete_child(Server, Id);
+        {error, not_found} -> ok;
+        Error -> Error
+    end.
 
 project_pid(ProjectId) -> project_pid(?MODULE, ProjectId).
 project_pid(Server, ProjectId) ->

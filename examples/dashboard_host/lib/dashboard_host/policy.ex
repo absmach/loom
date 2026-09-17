@@ -18,6 +18,7 @@ defmodule DashboardHost.Policy do
         :cancel,
         :reconcile,
         :reconcile_complete,
+        :resume,
         :cancel_effect,
         :cancel_effect_complete,
         :submit_operation,

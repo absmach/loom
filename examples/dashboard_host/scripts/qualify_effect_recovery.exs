@@ -1,5 +1,5 @@
 # Run through scripts/check_host_effect_recovery.py in a disposable Mnesia directory.
-# Three VMs prove effect and budget recovery across abrupt exits.
+# Four VMs prove effect, budget and explicit continuation recovery across abrupt exits.
 [mode, evidence_path] = System.argv()
 Application.put_env(:dashboard_host, :seed, false)
 Application.put_env(:dashboard_host, :capacity, %{max_outstanding: 3})
@@ -128,4 +128,38 @@ case mode do
     {:ok, failed} = Loom.Testing.await_status(DashboardHost.Loom, context, denied, :failed)
     :instance_budget_exhausted = hd(hd(failed.steps).attempts).budget.reason
     IO.puts("Verified charges and unknown reservations survive a second abrupt VM exit")
+    [%{"workflow_id" => id} | _] = evidence_path |> File.read!() |> Jason.decode!()
+    {:ok, before_resume} = Loom.get(DashboardHost.Loom, context, id)
+    true = before_resume.continuation.eligible
+    command = Loom.Workflow.resumption(before_resume, "resume-after-crash")
+    {:ok, _} = Loom.resume(DashboardHost.Loom, context, command)
+    {:ok, resumed} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+    true = hd(resumed.steps) == hd(before_resume.steps)
+    1 = Enum.at(resumed.steps, 1).attempt_count
+    true = resumed.continuation.deadline_unix_ms == before_resume.continuation.deadline_unix_ms
+    File.write!(evidence_path <> ".resume", :erlang.term_to_binary(command))
+    :erlang.halt(0, flush: false)
+
+  "verify_resume" ->
+    command = evidence_path |> Kernel.<>(".resume") |> File.read!() |> :erlang.binary_to_term([:safe])
+    id = command.workflow_id
+    {:ok, snapshot} = Loom.get(DashboardHost.Loom, context, id)
+    :suspended = snapshot.status
+    :interrupted = snapshot.continuation.status
+    1 = snapshot.continuation.count
+    1 = hd(snapshot.steps).attempt_count
+    1 = Enum.at(snapshot.steps, 1).attempt_count
+    7 = hd(hd(snapshot.steps).attempts).budget.usage_microunits
+    {:ok, %{accepted: true}} = Loom.resume(DashboardHost.Loom, context, command)
+    {:ok, still_paused} = Loom.get(DashboardHost.Loom, context, id)
+    :suspended = still_paused.status
+    fresh = Loom.Workflow.resumption(still_paused, "explicit-resume-again")
+    {:ok, _} = Loom.resume(DashboardHost.Loom, context, fresh)
+    {:ok, resumed} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+    2 = resumed.continuation.count
+    1 = hd(resumed.steps).attempt_count
+    1 = Enum.at(resumed.steps, 1).attempt_count
+    true = resumed.continuation.deadline_unix_ms == snapshot.continuation.deadline_unix_ms
+    IO.puts("Explicit continuation survives abrupt exit; receipt replay admits no work and fresh continuation preserves outputs and charges")
+
 end

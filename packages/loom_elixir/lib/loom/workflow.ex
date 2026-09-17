@@ -64,6 +64,16 @@ defmodule Loom.Workflow do
     end
   end
 
+  @doc "Build a continuation command bound to the reviewed workflow revision."
+  def resumption(snapshot, command_id) do
+    %{
+      schema_version: 1,
+      workflow_id: snapshot.workflow_id,
+      expected_revision: snapshot.revision,
+      command_id: command_id
+    }
+  end
+
   def cancellation(snapshot, command_id, reason) do
     %{
       schema_version: 1,

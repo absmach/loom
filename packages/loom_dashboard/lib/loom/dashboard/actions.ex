@@ -15,7 +15,11 @@ defmodule Loom.Dashboard.Actions do
         Enum.filter(legal, &(&1 in offered)) ++ usage
 
       run.status == :suspended ->
-        Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1)))
+        Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1))) ++
+          if(:resume in offered and get_in(run, [:continuation, :eligible]) == true,
+            do: [:resume],
+            else: []
+          )
 
       true ->
         usage
@@ -29,7 +33,10 @@ defmodule Loom.Dashboard.Actions do
 
       if is_list(offered),
         do:
-          Enum.filter([:approve, :reject, :cancel, :reconcile, :cancel_effect], &(&1 in offered)),
+          Enum.filter(
+            [:approve, :reject, :cancel, :reconcile, :cancel_effect, :resume],
+            &(&1 in offered)
+          ),
         else: []
     else
       []
@@ -47,6 +54,9 @@ defmodule Loom.Dashboard.Actions do
 
     command =
       case action do
+        :resume ->
+          {:ok, Loom.Workflow.resumption(run, id)}
+
         :cancel_effect ->
           {:ok, Loom.Workflow.effect_cancellation(run, selected.id, evidence.attempt_id, id)}
 
@@ -72,6 +82,7 @@ defmodule Loom.Dashboard.Actions do
          binding: identity(access),
          step_id: selected.id,
          run_name: run.name,
+         continuation: Map.get(run, :continuation),
          usage_only: action == :reconcile and usage_pending?(evidence)
        }}
     end
@@ -82,7 +93,7 @@ defmodule Loom.Dashboard.Actions do
   def prepare(resolver, access, %{prepared: nil} = pending, reason) do
     with {:ok, command} <- reason(pending, reason) do
       case {pending.action, resolver.authorize_action(pending.action, access, command)} do
-        {action, :ok} when action in [:cancel, :reconcile, :cancel_effect] ->
+        {action, :ok} when action in [:cancel, :reconcile, :cancel_effect, :resume] ->
           {:ok, command}
 
         {decision, {:ok, receipt}}
@@ -135,6 +146,9 @@ defmodule Loom.Dashboard.Actions do
 
   defp usage_pending?(_), do: false
 
+  def dispatch(access, :resume, command),
+    do: Loom.resume(access.instance, access.context, command)
+
   def dispatch(access, :cancel_effect, command),
     do: Loom.cancel_effect(access.instance, access.context, command)
 
@@ -145,6 +159,18 @@ defmodule Loom.Dashboard.Actions do
     do: Loom.cancel(access.instance, access.context, command)
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
+
+  def error(:incomplete_operation),
+    do: "Previously dispatched work must have verified successful completion."
+
+  def error(:deadline_exceeded), do: "The original workflow deadline has expired."
+
+  def error(code)
+      when code in [:step_limit_reached, :attempt_limit_reached, :resume_limit_reached],
+      do: "The workflow has exhausted its continuation or attempt limits."
+
+  def error(code) when code in [:incompatible_resume_contract, :resume_contract_unavailable],
+    do: "The host must restore the workflow’s original operation and policy registrations."
 
   def error(:cancellation_unsupported),
     do: "The host has not enabled external cancellation for this attempt."

@@ -913,6 +913,22 @@ defmodule Loom.Dashboard.Components do
 
   def operator_actions(assigns) do
     ~H"""
+    <div
+      :if={@run.status == :suspended && Map.has_key?(@run, :continuation)}
+      id="workflow-continuation"
+      class="loom-panel"
+    >
+      <h2>Workflow continuation</h2>
+      <p :if={@run.continuation.eligible}>
+        Completed work is verified. The remaining {@run.continuation.pending_steps} steps can continue with host authorization.
+      </p>
+      <p :if={not @run.continuation.eligible}>
+        {Loom.Dashboard.Actions.error(@run.continuation.reason)}
+      </p>
+      <p class="loom-muted">
+        {@run.continuation.attempts_used} of {@run.continuation.max_steps} operation attempts used. The original deadline and budget still apply.
+      </p>
+    </div>
     <section :if={@actions != [] || @pending} class="loom-operator-actions" aria-label="Run actions">
       <div :if={is_nil(@pending)} class="loom-action-buttons">
         <button
@@ -950,9 +966,13 @@ defmodule Loom.Dashboard.Components do
         </p>
         <dl>
           <dt>Run</dt><dd>{@pending.run_name}</dd>
-          <dt :if={@pending.action != :cancel}>Step</dt><dd :if={@pending.action != :cancel}>
+          <dt :if={@pending.action not in [:cancel, :resume]}>Step</dt><dd :if={
+            @pending.action not in [:cancel, :resume]
+          }>
             {@pending.step_id}
           </dd>
+          <dt :if={@pending.action == :resume}>Remaining steps</dt>
+          <dd :if={@pending.action == :resume}>{@pending.continuation.pending_steps}</dd>
           <dt>Reviewed revision</dt><dd>{@pending.command.expected_revision}</dd>
           <dt :if={@pending.action in [:reconcile, :cancel_effect]}>Attempt</dt>
           <dd :if={@pending.action in [:reconcile, :cancel_effect]} class="loom-digest">
@@ -1013,6 +1033,10 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  defp action_explanation(:resume),
+    do:
+      "Continue only work that has never been dispatched. Completed outputs and approvals are preserved. The original deadline, budget and attempt limits still apply."
+
   defp action_explanation(:cancel_effect),
     do:
       "Ask the host to stop this exact external operation. It may already have completed. A lost response leaves the outcome unknown; use Check outcome to inspect it. This run stays paused."
@@ -1027,11 +1051,13 @@ defmodule Loom.Dashboard.Components do
   defp action_explanation(_),
     do: "This decision applies only to the candidate and evidence you reviewed."
 
+  defp action_label(:resume), do: "Resume workflow"
   defp action_label(:cancel_effect), do: "Stop external work"
   defp action_label(:reconcile), do: "Check outcome"
   defp action_label(:approve), do: "Approve step"
   defp action_label(:reject), do: "Reject step"
   defp action_label(:cancel), do: "Cancel run"
+  defp action_word(:resume), do: "continuation"
   defp action_word(:cancel_effect), do: "external cancellation"
   defp action_word(:reconcile), do: "outcome check"
   defp action_word(:approve), do: "approval"
@@ -1085,6 +1111,12 @@ defmodule Loom.Dashboard.Components do
 
   def event_name(name),
     do: name |> String.replace("workflow_", "") |> String.replace("_", " ") |> String.capitalize()
+
+  def event_description(%{type: "workflow_resume_requested"}),
+    do: "Workflow continuation requested"
+
+  def event_description(%{type: "workflow_resumed"}),
+    do: "Workflow resumed with completed work preserved"
 
   def event_description(%{data: %{"actor_id" => actor, "decision" => decision}}),
     do: "#{actor}: #{decision}"

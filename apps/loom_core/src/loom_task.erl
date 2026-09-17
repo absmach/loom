@@ -56,6 +56,9 @@ handle_event(Type, {fail_running, Reason}, running, D = #{task := T}) ->
     transition(Type, uncertain, D#{task => T#task{execution_history = T#task.execution_history ++ [{failed, Reason}]}});
 handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:= approve; Decision =:= reject ->
     transition(Type, case Decision of approve -> completed; reject -> rejected end, D);
+handle_event(Type, {operation_limit_reached, Reason}, _, D = #{task := T}) ->
+    Result = #{operation_result => #{outcome => failed, output => #{<<"reason">> => atom_to_binary(Reason)}}},
+    transition(Type, failed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
 handle_event(Type, operation_denied, _, D) -> transition(Type, failed, D);
 handle_event(Type, cancel, Status, D) ->
     case loom_workflow:terminal(Status) of true -> reply(Type, D); false -> transition(Type, cancelled, D) end;

@@ -130,7 +130,7 @@ defmodule Loom.Dashboard.Live do
       ) do
     action =
       Enum.find(
-        [:approve, :reject, :cancel, :reconcile, :cancel_effect],
+        [:approve, :reject, :cancel, :reconcile, :cancel_effect, :resume],
         &(to_string(&1) == name)
       )
 
@@ -203,6 +203,9 @@ defmodule Loom.Dashboard.Live do
         {:ok, _} ->
           notice =
             case pending.action do
+              :resume ->
+                "Continuation requested. Completed work is preserved."
+
               :approve ->
                 "Approval accepted."
 

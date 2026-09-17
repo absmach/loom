@@ -230,6 +230,57 @@ defmodule DashboardHostTest do
     assert has_element?(reconnected, "#attempt-reconciliation", "observation has been recorded")
   end
 
+  test "explicit continuation preserves recovered output and reaches the next approval" do
+    id = submit("Resume recovered draft", "uncertain")
+    context = DashboardHost.Demo.context()
+    {:ok, before_check} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    attempt = hd(hd(before_check.steps).attempts)
+
+    command =
+      Loom.Workflow.reconciliation(
+        before_check,
+        "draft",
+        attempt.attempt_id,
+        "check-before-resume"
+      )
+
+    assert {:ok, _} = Loom.reconcile(DashboardHost.Loom, context, command)
+
+    eventually(fn ->
+      {:ok, run} = Loom.get(DashboardHost.Loom, context, id)
+      run.continuation.eligible
+    end)
+
+    {:ok, before_resume} = Loom.get(DashboardHost.Loom, context, id)
+    {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
+    view |> element("#action-resume") |> render_click()
+    assert has_element?(view, "#action-confirmation", "original deadline")
+    assert has_element?(view, "#action-confirmation", "Remaining steps")
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_native_actions) end)
+    Application.put_env(:dashboard_host, :allow_native_actions, false)
+    view |> form("#confirm-action") |> render_submit()
+    assert has_element?(view, "#action-notice", "not authorized")
+    assert action_events(id, "workflow_resume_requested") == []
+    Application.put_env(:dashboard_host, :allow_native_actions, true)
+    view |> element("#action-resume") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    assert {:ok, after_resume} =
+             Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+
+    assert hd(after_resume.steps) == hd(before_resume.steps)
+    assert Enum.at(after_resume.steps, 1).attempt_count == 1
+
+    assert after_resume.continuation.deadline_unix_ms ==
+             before_resume.continuation.deadline_unix_ms
+
+    assert after_resume.continuation.count == 1
+    assert length(action_events(id, "workflow_resumed")) == 1
+    {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=accept")
+    assert has_element?(reconnected, "#action-approve")
+    refute has_element?(reconnected, "#action-resume")
+  end
+
   test "outcome checks enforce host and native permission at confirmation" do
     id = submit("Protected inspection", "uncertain")
 

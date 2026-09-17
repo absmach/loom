@@ -649,6 +649,136 @@ inspection_capacity_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
     lists:foreach(fun({_, _, Pid}) -> Pid ! finish end, Rest)
 end) end}.
 
+continuation_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, Policy) ->
+        {Id, C} = suspended_attempt(I, <<"continue">>, #{<<"resume_review">> => true}),
+        ?assertMatch({error, #{code := incomplete_operation}}, loom_control:resume(I, context(), resume_command(snapshot(I, Id)))),
+        {ok, _} = loom_control:reconcile(I, context(), C),
+        _ = await_inspection(I, Id, C, checked),
+        Before = snapshot(I, Id), RC = resume_command(Before),
+        ?assertMatch(#{eligible := true, count := 0, pending_operations := 1}, maps:get(continuation, Before)),
+        ?assertEqual(suspended, maps:get(status, Before)),
+        ets:insert(Policy, {resume, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_control:resume(I, context(), RC)),
+        ets:delete(Policy, resume),
+        ?assertMatch({error, #{code := stale_revision}}, loom_control:resume(I, context(), RC#{expected_revision => 0})),
+        {ok, Receipt} = loom_control:resume(I, context(), RC),
+        After = await_step(I, Id, <<"accept">>, waiting_gate),
+        [Draft, Review, Gate] = maps:get(steps, After),
+        ?assertEqual(hd(maps:get(steps, Before)), Draft),
+        ?assertEqual(1, maps:get(attempt_count, Review)),
+        ?assertEqual(maps:get(deadline_unix_ms, maps:get(continuation, Before)), maps:get(deadline_unix_ms, maps:get(continuation, After))),
+        ?assertMatch(#{count := 1, status := activated}, maps:get(continuation, After)),
+        ?assertEqual({ok, Receipt}, loom_control:resume(I, context(), RC)),
+        ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:resume(I, context(), RC#{expected_revision => 0})),
+        {ok, _} = loom_control:decide_gate(I, context(), decision(After, Gate, approve)),
+        _ = await_status(I, Id, completed),
+        Events = all_events(I, Id, 0, []),
+        ?assertEqual(1, length([E || E <- Events, maps:get(type, E) =:= <<"workflow_resumed">>]))
+    end,
+    with_instance(Check),
+    with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+end}.
+
+continuation_unresolved_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
+    lists:foreach(fun(Outcome) ->
+        {Id, C} = suspended_attempt(I, atom_to_binary(Outcome), #{<<"inspect_outcome">> => atom_to_binary(Outcome)}),
+        {ok, _} = loom_control:reconcile(I, context(), C),
+        _ = await_inspection(I, Id, C, checked),
+        ?assertMatch({error, #{code := incomplete_operation}}, loom_control:resume(I, context(), resume_command(snapshot(I, Id))))
+    end, [running, uncertain, failed, cancelled, safely_retryable])
+end) end}.
+
+continuation_activation_interruption_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+        {Id, C} = suspended_attempt(I, <<"resume-activation-crash">>, #{<<"resume_review">> => true}),
+        {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+        S = snapshot(I, Id), RC = resume_command(S), Parent = self(),
+        ets:insert(Policy, {resume, {pause, Parent}}),
+        spawn(fun() -> Parent ! {activation_reply, loom_control:resume(I, context(), RC)} end),
+        %% First authorization precedes teardown; second precedes the durable request.
+        lists:foreach(fun(_) -> receive {authorization_waiting, Pid} -> Pid ! continue_authorization
+            after 5000 -> error(resume_authorization_timeout) end end, [1, 2]),
+        %% The third authorization runs in the new coordinator after request commit.
+        receive {authorization_waiting, Coordinator} -> exit(Coordinator, kill)
+            after 5000 -> error(activation_timeout) end,
+        Receipt = receive {activation_reply, R} -> R after 5000 -> error(resume_reply_timeout) end,
+        ?assertMatch({ok, #{accepted := true}}, Receipt),
+        ets:delete(Policy, resume),
+        Interrupted = await_status(I, Id, suspended),
+        ?assertMatch(#{status := interrupted, count := 1, attempts_used := 1}, maps:get(continuation, Interrupted)),
+        ?assertEqual(Receipt, loom_control:resume(I, context(), RC)),
+        {ok, _} = loom_control:resume(I, context(), (resume_command(Interrupted))#{command_id => <<"fresh-resume">>}),
+        _ = await_status(I, Id, waiting_for_approval)
+    end)
+end) end}.
+
+continuation_boundaries_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
+    {Id, C} = suspended_attempt(I, <<"resume-boundaries">>, #{}),
+    {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+    O = loom_instance:options(I), Store = loom_services:store(O),
+    {ok, P} = loom_store:get(Store, projects, Id), W = loom_workflow:metadata(P),
+    Limits = maps:get(limits, maps:get(definition, W)),
+    Cases = [{maps:remove(resume_contract, W), resume_contract_unavailable},
+        {W#{resume_contract => #{}}, incompatible_resume_contract},
+        {W#{deadline => erlang:system_time(millisecond) - 1}, deadline_exceeded},
+        {W#{continuation => #{count => 32}}, resume_limit_reached},
+        {W#{definition => (maps:get(definition, W))#{limits => Limits#{max_steps => 1}}}, step_limit_reached}],
+    lists:foreach(fun({Changed, Reason}) ->
+        ok = loom_store:put(Store, projects, P#project{planning_context = #{workflow => Changed}}),
+        S = snapshot(I, Id),
+        ?assertEqual(Reason, maps:get(reason, maps:get(continuation, S))),
+        ?assertEqual({error, #{schema_version => 1, code => Reason}}, loom_control:resume(I, context(), resume_command(S)))
+    end, Cases),
+    ok = loom_store:put(Store, projects, P),
+    %% A completed operation does not make a rejected gate reusable.
+    [Gate] = loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Id andalso T#task.worker_type =:= gate end),
+    ok = loom_store:put(Store, tasks, Gate#task{status = rejected}),
+    ?assertMatch({error, #{code := incomplete_operation}}, loom_control:resume(I, context(), resume_command(snapshot(I, Id))))
+end) end}.
+
+continuation_queued_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia, capacity => #{max_workers => 1}}, fun(I, _) ->
+        {ok, #{workflow_id := Owner}} = loom_control:submit(I, context(), submission(<<"resume-owner">>, #{<<"mode">> => <<"delayed">>})),
+        _ = worker(Owner),
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"resume-queued">>, #{<<"mode">> => <<"delayed">>})),
+        O = loom_instance:options(I), Store = loom_services:store(O),
+        await(fun() -> case loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Id andalso E#execution.status =:= queued end) of
+            [_] -> {ok, true}; _ -> false end end),
+        stop(I), application:stop(mnesia),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+        try
+            S = await_status(I2, Id, suspended),
+            ?assertMatch(#{eligible := true, attempts_used := 1}, maps:get(continuation, S)),
+            NewStore = loom_services:store(loom_instance:options(I2)),
+            {ok, P} = loom_store:get(NewStore, projects, Id), W = loom_workflow:metadata(P),
+            D = maps:get(definition, W), L = maps:get(limits, D),
+            ok = loom_store:put(NewStore, projects, P#project{planning_context = #{workflow => W#{definition => D#{limits => L#{max_attempts => 1}}}}}),
+            ?assertMatch({error, #{code := attempt_limit_reached}}, loom_control:resume(I2, context(), resume_command(snapshot(I2, Id)))),
+            ok = loom_store:put(NewStore, projects, P),
+            C = resume_command(S), Parent = self(),
+            [spawn(fun() -> Parent ! {resumed, loom_control:resume(I2, context(), C)} end) || _ <- lists:seq(1, 3)],
+            Replies = [receive {resumed, R} -> R after 5000 -> error(resume_timeout) end || _ <- lists:seq(1, 3)],
+            ?assertMatch([{ok, _}], lists:usort(Replies)),
+            {Pid, Envelope} = worker(Id), ?assertEqual(2, maps:get(generation, Envelope)),
+            Pid ! finish, After = await_status(I2, Id, waiting_for_approval),
+            ?assertEqual(2, maps:get(attempt_count, hd(maps:get(steps, After)))),
+            stop(I2), application:stop(mnesia),
+            {ok, I3} = loom_instance:start_link(Restart), unlink(I3),
+            try
+                Again = await_status(I3, Id, suspended),
+                ?assertMatch(#{count := 1, status := interrupted, attempts_used := 3}, maps:get(continuation, Again)),
+                ?assertEqual(hd(Replies), loom_control:resume(I3, context(), C)),
+                receive {operation_started, Id, _, _} -> error(automatic_resume) after 30 -> ok end
+            after stop(I3) end
+        after stop(I2) end
+    end)
+end) end}.
+
+resume_command(S) -> #{schema_version => 1, command_id => <<"resume-command">>,
+    workflow_id => maps:get(workflow_id, S), expected_revision => maps:get(revision, S)}.
+
 reconciliation_test_() -> {timeout, 30, fun() ->
     Check = fun(I, _) ->
         {Id, Command} = suspended_attempt(I, <<"inspect">>, #{}),
@@ -1278,8 +1408,10 @@ redact(#{text := <<"private-reasoning">>}, _) -> drop;
 redact(#{text := Text} = Record, _) -> {ok, Record#{text => binary:replace(Text, <<"secret-value">>, <<"[REDACTED]">>, [global])}}.
 
 execute(Envelope, #{test_pid := TestPid} = OperationOptions) ->
-    Mode = maps:get(<<"mode">>, maps:get(<<"workflow">>, maps:get(input, Envelope)), <<"immediate">>),
+    Input = maps:get(<<"workflow">>, maps:get(input, Envelope)),
     Op = maps:get(operation, Envelope),
+    Mode = case Op =:= <<"fixture.review">> andalso maps:get(<<"resume_review">>, Input, false) of
+        true -> <<"immediate">>; false -> maps:get(<<"mode">>, Input, <<"immediate">>) end,
     case {Op, Mode} of
         {<<"fixture.draft">>, <<"delayed">>} -> TestPid ! {operation_started, maps:get(workflow_id, Envelope), self(), Envelope}, receive finish -> ok end;
         {<<"fixture.draft">>, <<"activity">>} ->

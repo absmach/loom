@@ -16,7 +16,7 @@ needs_restart_reconciliation(_) -> false.
 init({Sup, P, Tasks, O}) ->
     Store = loom_services:store(O),
     {Project, Bootstrap, _} = case loom_store:get(Store, projects, P#project.id) of
-        {ok, Stored} -> loom_workflow:recover(Stored, O);
+        {ok, Stored} -> loom_continuation:bootstrap(Stored, O);
         _ ->
             Admitted = [T#task{status = waiting_dependencies} || T <- Tasks],
             Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Admitted]),

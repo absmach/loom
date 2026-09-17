@@ -6,9 +6,10 @@ business data and UI; Loom owns workflow scheduling and state.
 
 **Status:** pre-release, fixed DAGs with registered local operations. Effects are
 explicitly classified, recorded before invocation and suspended on ambiguity.
-Atomic workflow commits and explicit outcome inspection are implemented. Safe
-retry/resume, remote effect cancellation, durable cost accounting and questions
-remain later work. The optional LiveView dashboard is available.
+Atomic commits, outcome inspection, external cancellation, durable budgets and
+explicit continuation after verified success are implemented. Retrying dispatched
+work, repair scheduling and questions remain later work. The optional LiveView
+dashboard is available.
 
 ## Install
 
@@ -446,3 +447,21 @@ the reservation once; unknown usage keeps it reserved and overruns count in full
 its accepted result or rerunning work. Attempt `budget` evidence distinguishes unknown
 from verified zero and exposes no receipts. See the [budget contract](../../docs/internal/design/operation-budgets.md)
 for examples, legacy-history admission denial, restart and current limitations.
+
+## Explicit continuation
+
+After outcome inspection verifies every dispatched operation completed, a suspended
+workflow may continue its never-dispatched steps:
+
+```elixir
+{:ok, snapshot} = Loom.get(instance, context, workflow_id)
+command = Loom.Workflow.resumption(snapshot, "resume-command-id")
+Loom.resume(instance, context, command)
+```
+
+The host must authorize `:resume`. Completed outputs/approvals, original deadline,
+cumulative attempts and budget charges are preserved. `snapshot.continuation` explains
+eligibility and remaining limits. Unknown/failed/cancelled dispatched work cannot be
+resumed. Restart requires another explicit command; old receipt replay starts no work.
+Hosts must retain compatible versioned registrations; older runs without the initial
+registration pin cannot resume. See [workflow continuation](../../docs/internal/design/workflow-continuation.md).

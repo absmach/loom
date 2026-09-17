@@ -27,6 +27,11 @@ defmodule Loom do
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)
 
+  @doc "Explicitly continue never-dispatched work after verified completion."
+  @spec resume(instance(), context(), map()) :: result()
+  def resume(instance, context, command),
+    do: call(fn -> :loom_control.resume(instance, context, command) end)
+
   @doc "Request cancellation of an uncertain external effect; acceptance is not proof it stopped."
   @spec cancel_effect(instance(), context(), map()) :: result()
   def cancel_effect(instance, context, command),

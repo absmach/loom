@@ -311,3 +311,12 @@ authorized `:reconcile` for a terminal attempt with pending usage; it preserves 
 accepted result and gate. Hosts without inspection/actions gain no controls. Unknown
 usage retains budget even when operation capacity has been released. See the
 [budget contract](../../docs/internal/design/operation-budgets.md).
+
+### Resume after verified success
+
+A host can explicitly offer `:resume` and authorize it with `:ok`. The engine also
+requires native `:resume` authority. Eligible suspended runs show **Resume workflow**
+after all dispatched operations have verified successful completion. Confirmation
+reviews the workflow revision and remaining steps. Completed outputs/approvals and
+the original deadline, budgets and attempt counts remain in force. This action does
+not retry previously dispatched work. The continuation panel explains ineligibility.

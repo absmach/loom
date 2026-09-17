@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify durable host evidence across three VMs without providers or shared data."""
+"""Qualify durable host evidence across four VMs without providers or shared data."""
 import os
 from pathlib import Path
 import subprocess
@@ -14,10 +14,10 @@ def main():
         env = dict(os.environ, MIX_ENV="dev", PHX_SERVER="false",
                    LOOM_MNESIA_DIR=str(Path(directory) / "mnesia"))
         evidence = str(Path(directory) / "run.json")
-        for mode in ["commit", "verify", "verify_budget"]:
+        for mode in ["commit", "verify", "verify_budget", "verify_resume"]:
             subprocess.run(["mix", "run", "--no-start", "scripts/qualify_effect_recovery.exs", mode, evidence],
                            cwd=HOST, env=env, check=True, timeout=90)
-    print("Host effect recovery qualification passed (three VMs, two abrupt exits)")
+    print("Host effect recovery qualification passed (four VMs, three abrupt exits)")
 
 
 if __name__ == "__main__":

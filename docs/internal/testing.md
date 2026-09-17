@@ -193,3 +193,9 @@ inspection. The host recovery script now runs three VMs/two abrupt exits and ver
 both pending reservations and settled charges. Enable budget host tests with
 `LOOM_BUDGET_MICROUNITS=1000000 mix test`; default tests preserve disabled compatibility.
 Browser budget coverage uses `LOOM_CHECK_BUDGET=1` with a fresh budget-enabled host.
+
+The D3 continuation checkpoint extends `check_host_effect_recovery.py` to four VMs
+and three abrupt exits. After budget recovery it explicitly resumes verified work,
+then proves outputs/charges/attempt counts survive interruption and receipt replay
+starts nothing. The dashboard browser script also confirms continuation with keyboard
+and mobile checks and reopens the preserved draft before proceeding to cancellation.
