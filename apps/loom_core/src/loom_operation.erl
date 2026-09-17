@@ -138,8 +138,8 @@ ambiguous(#{effect := read_only} = Envelope, Reason) -> failed(Envelope, Reason)
 ambiguous(Envelope, Reason) -> (failed(Envelope, Reason))#{outcome => uncertain}.
 
 execution_authority(P = #project{status = active}, Options, Context, Envelope) ->
-    case loom_continuation:retry_authority(P, Envelope, Options) of
-        ok -> loom_authorization:check(Options, execute, Context, Envelope);
-        Error -> Error
+    case {loom_continuation:retry_authority(P, Envelope, Options), loom_progress_guard:execution_authority(P, Envelope, Options)} of
+        {ok, ok} -> loom_authorization:check(Options, execute, Context, Envelope);
+        _ -> denied
     end;
 execution_authority(_, _, _, _) -> denied.

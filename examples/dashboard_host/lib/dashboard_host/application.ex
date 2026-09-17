@@ -30,6 +30,8 @@ defmodule DashboardHost.Application do
          authorization: %{module: DashboardHost.Policy, options: %{}},
          activity: %{module: DashboardHost.Redactor, options: %{}},
          operations: %{
+           {"fixture.repair_assess", "1"} => %{entry | module: DashboardHost.RepairOperation},
+           {"fixture.repair_apply", "1"} => %{entry | module: DashboardHost.RepairOperation},
            {"fixture.draft", "1"} => entry,
            {"fixture.review", "1"} => entry,
            {"fixture.effect", "1"} => %{

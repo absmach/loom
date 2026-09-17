@@ -118,7 +118,8 @@ settlement, and persistence of both charges and pending reservations across anot
 abrupt exit. Fixtures use test microunits and no provider calls. Browser checks cover
 keyboard confirmation, accepted draft/gate preservation, reload and mobile layout.
 
-D3 remains open for persisted delayed retry/repair scheduling, production external
+Delayed retry and fixed-DAG repair guards now preserve these charges and admissions.
+D3 remains open for accounting/history lifecycle qualification, production external
 delivery/fencing and standalone accounting import. Explicit continuation/retry and
 the quiescent full backup/restore profile are now qualified.
 

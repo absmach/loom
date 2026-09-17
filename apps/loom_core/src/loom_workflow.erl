@@ -146,7 +146,7 @@ snapshot(Project, Options) ->
         Base = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
             dependencies => maps:get(dependencies, S), status => Status,
             attempt_count => length(Attempts), attempts => [attempt(E, OutputBudget) || E <- Latest]},
-        Projected = maps:merge(Base, project_value(output, Out, OutputBudget)),
+        Projected = maps:merge(maps:merge(Base, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
         case Status of
             waiting_gate ->
                 G = gate(Project, Id, Options),
@@ -300,7 +300,7 @@ attempt(E, Budget) ->
         B0 when is_binary(B0) -> B0; _ -> <<"Log text unavailable">>
     end,
     #{attempt_id => E#execution.id, number => E#execution.attempt, status => E#execution.status,
-        retry => loom_continuation:attempt_retry(E),
+        retry => loom_continuation:attempt_retry(E), repair => loom_progress_guard:attempt_projection(E),
         reconciliation => loom_reconciler:projection(E), submission => loom_operation:submission(E),
         capacity => loom_operation_capacity:projection(E), budget => loom_budget:projection(E),
         queued_at_unix_ms => nullable(E#execution.queued_at), started_at_unix_ms => nullable(E#execution.started_at),

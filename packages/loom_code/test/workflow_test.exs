@@ -29,7 +29,9 @@ defmodule Loom.Code.FixtureAgent do
         {:ok, %{"plan" => "Update value.txt, validate and review."}}
 
       :code ->
-        good = Map.get(options, :mode) != :repair or Map.has_key?(request.state, "feedback")
+        good =
+          Map.get(options, :mode) != :stalled and
+            (Map.get(options, :mode) != :repair or Map.has_key?(request.state, "feedback"))
 
         File.write!(
           Path.join(request.worktree, "value.txt"),
@@ -156,11 +158,29 @@ defmodule Loom.Code.WorkflowTest do
   test "approved first round skips later agent calls", fixture do
     instance = start(fixture, :good)
     {:ok, %{workflow_id: id}} = Loom.Code.submit(instance, context(), "good", "repo", "Update")
-    _ = await(instance, id, :waiting_for_approval)
+    snapshot = await(instance, id, :waiting_for_approval)
+    assert step(snapshot, "code-2").repair.status == :satisfied
+    assert step(snapshot, "code-2").attempt_count == 0
     assert_receive {:agent, :plan, _, _}
     assert_receive {:agent, :code, _, _}
     assert_receive {:agent, :review, _, _}
     refute_receive {:agent, _, _, _}, 50
+  end
+
+  test "repeated candidate stops before another coding call", fixture do
+    instance = start(fixture, :stalled)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.Code.submit(instance, context(), "stalled", "repo", "Update", max_rounds: 4)
+
+    snapshot = await(instance, id, :failed)
+    assert step(snapshot, "code-2").repair.repairs_used == 1
+    assert step(snapshot, "code-3").repair.reason == :repeated_candidate
+    assert step(snapshot, "code-3").attempt_count == 0
+    assert step(snapshot, "publish").status == :cancelled
+    assert_receive {:agent, :code, _, _}
+    assert_receive {:agent, :code, _, _}
+    refute_receive {:agent, :code, _, _}, 50
   end
 
   test "exhausted repair and reviewer edits cannot reach publication", fixture do
@@ -238,6 +258,15 @@ defmodule Loom.Code.WorkflowTest do
       })
 
     assert {:error, %{code: :forbidden}} = Loom.submit(instance, context(), command)
+
+    unguarded = %{workflow | steps: Enum.map(workflow.steps, &Map.delete(&1, :repair))}
+
+    assert {:error, %{code: :forbidden}} =
+             Loom.submit(instance, context(), %{
+               command
+               | definition: unguarded,
+                 command_id: "unguarded-repair"
+             })
 
     assert {:error, %{code: :forbidden}} =
              Loom.Code.submit(instance, context(), "unknown", "other-repo", "Update")

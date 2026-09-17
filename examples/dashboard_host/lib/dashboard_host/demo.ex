@@ -36,6 +36,11 @@ defmodule DashboardHost.Demo do
         definition
       end
 
+    definition =
+      if String.starts_with?(mode, "repair_"),
+        do: DashboardHost.RepairOperation.definition(title),
+        else: definition
+
     id =
       "demo-" <>
         Integer.to_string(System.system_time(:microsecond)) <>
@@ -88,6 +93,9 @@ defmodule DashboardHost.Demo do
         launch("Research summary · Agent workflows", "complete", 3000)
         launch("Documentation · Integration guide", "reject", 1000)
         launch("Recovered draft · Outcome check", "uncertain", 0)
+        launch("Repair guard · Repeated candidate", "repair_repeat", 0)
+        launch("Repair guard · No progress", "repair_stalled", 0)
+        launch("Repair guard · Already satisfied", "repair_satisfied", 0)
         launch("Retryable draft · Verified retry", "retryable", 0)
         launch("External draft · Stop work", "external", 0)
         launch("Remote draft · Submitted work", "remote", 0)

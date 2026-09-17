@@ -266,6 +266,43 @@ defmodule Loom.Dashboard.Components do
           } />
         </div><div class="loom-inspector">
           <p class="loom-step-reason">{step_reason(@selected)}</p>
+          <section
+            :if={Map.has_key?(@selected, :repair)}
+            id="repair-policy"
+            class="loom-panel loom-reconciliation"
+          >
+            <h3>Repair policy</h3>
+            <p>{repair_status(@selected.repair)}</p>
+            <dl>
+              <dt>Repair admissions</dt><dd>
+                {@selected.repair.repairs_used} of {@selected.repair.max_repairs}
+              </dd>
+              <dt>Consecutive unchanged assessments</dt><dd>
+                {if is_integer(@selected.repair.no_progress),
+                  do: "#{@selected.repair.no_progress} of #{@selected.repair.max_no_progress}",
+                  else: "Not assessed"}
+              </dd>
+              <dt>Evidence step</dt><dd>
+                <.link patch={
+                  Live.run_path(@base, @run.workflow_id, %{"step" => @selected.repair.evidence_step})
+                }>
+                  {@selected.repair.evidence_step}
+                </.link>
+              </dd>
+            </dl>
+            <p class="loom-muted">Original attempt limits, deadline and costs still apply.</p>
+            <details
+              :if={Map.has_key?(@selected.repair, :candidate_digest)}
+              id={"repair-progress-#{@run.workflow_id}-#{@selected.id}"}
+              phx-mounted={JS.ignore_attributes("open")}
+            >
+              <summary>Progress fingerprints</summary>
+              <dl>
+                <dt>Candidate</dt><dd class="loom-digest">{@selected.repair.candidate_digest}</dd>
+                <dt>Progress</dt><dd class="loom-digest">{@selected.repair.progress_digest}</dd>
+              </dl>
+            </details>
+          </section>
           <div :if={Map.has_key?(@selected, :gate)} class="loom-gate-evidence">
             <h3>Host approval</h3><dl>
               <dt>Policy</dt><dd>{@selected.gate.policy}</dd><dt>Candidate digest</dt><dd class="loom-digest">
@@ -374,7 +411,13 @@ defmodule Loom.Dashboard.Components do
         Attempt timeline
         <span class="loom-count">{Map.get(@step, :attempt_count, length(@step.attempts))}</span>
       </h3>
-      <p :if={@step.attempts == []} class="loom-muted">This step has not started.</p>
+      <p :if={@step.attempts == []} class="loom-muted">
+        {case get_in(@step, [:repair, :status]) do
+          :satisfied -> "No executor call was needed. Verified output was carried forward."
+          :blocked -> "No repair attempt was started."
+          _ -> "This step has not started."
+        end}
+      </p>
       <p :if={Map.get(@step, :attempt_count, 0) > length(@step.attempts)} class="loom-muted">
         Showing the latest {length(@step.attempts)} attempts.
       </p>
@@ -1195,6 +1238,11 @@ defmodule Loom.Dashboard.Components do
   def event_name(name),
     do: name |> String.replace("workflow_", "") |> String.replace("_", " ") |> String.capitalize()
 
+  def event_description(%{type: "repair_blocked"}), do: "Repair blocked by its evidence or limits"
+
+  def event_description(%{type: "repair_satisfied"}),
+    do: "Repair skipped after verified satisfaction"
+
   def event_description(%{type: "workflow_retry_scheduled"}), do: "Retry scheduled"
 
   def event_description(%{type: "workflow_retry_schedule_cancelled"}),
@@ -1253,6 +1301,22 @@ defmodule Loom.Dashboard.Components do
 
   def run_reason(:failed),
     do: "An operation failed. Dependent work has stopped; inspect the step for details."
+
+  defp repair_status(%{status: :blocked, reason: reason}),
+    do: Loom.Dashboard.Actions.error(reason)
+
+  defp repair_status(%{status: :satisfied}),
+    do:
+      "The host verified that no further repair was needed. The evidence step’s output was carried forward."
+
+  defp repair_status(%{status: :admitted}),
+    do:
+      "The repair passed its progress checks. This admission remains counted across retries and restarts."
+
+  defp repair_status(_), do: "Waiting for verified progress evidence from the host."
+
+  def step_reason(%{repair: %{status: :blocked, reason: reason}}),
+    do: Loom.Dashboard.Actions.error(reason)
 
   def step_reason(%{status: :waiting_gate}), do: "This step needs an approval from its host."
   def step_reason(%{status: :waiting_dependencies}), do: "Waiting for upstream steps to complete."

@@ -11,9 +11,30 @@ defmodule Loom.Code.Operation do
     {repository, worktree} = Repository.settings(envelope, config)
     state = envelope.input["dependencies"] |> Map.values() |> Enum.find(%{}, &is_map/1)
     {outcome, output} = stage(config.stage, envelope, repository, worktree, state, config)
-    result = Loom.Operation.result(envelope, outcome, output)
+
+    evidence =
+      if config.stage == "review" and outcome == :completed,
+        do: [progress: progress(output)],
+        else: []
+
+    result = Loom.Operation.result(envelope, outcome, output, evidence)
     Map.put(result, :receipt_ref, Receipt.sign(envelope, result, config.receipt_key))
   end
+
+  defp progress(state) do
+    checks = Enum.map(state["validation"]["checks"], & &1["passed"])
+
+    %{
+      candidate_digest: fingerprint(state["tree"]),
+      progress_digest: fingerprint({checks, state["approved"]}),
+      decision: if(state["approved"], do: :satisfied, else: :repair)
+    }
+  end
+
+  defp fingerprint(value),
+    do:
+      :crypto.hash(:sha256, :erlang.term_to_binary(value, [:deterministic]))
+      |> Base.encode16(case: :lower)
 
   defp stage("workspace", _, repository, worktree, _, config),
     do: {:completed, Repository.create!(repository, worktree, config)}

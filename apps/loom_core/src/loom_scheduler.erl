@@ -52,6 +52,8 @@ request(Id, S) ->
                                 {queued, Ref} -> S#state{pending = (S#state.pending)#{Id => Entry#{ref => Ref}}};
                                 {denied, _} -> settle(Entry, denied, #{}, operation_denied, S), S
                             end;
+                        {repair_blocked, Decision} -> gen_statem:call(Pid, {repair_decision, Decision, null}), S;
+                        {repair_satisfied, Decision, Output} -> gen_statem:call(Pid, {repair_decision, Decision, Output}), S;
                         {limit, Reason} -> gen_statem:call(Pid, {operation_limit_reached, Reason}), S;
                         {denied, EId} ->
                             settle(#{execution_id => EId, task_pid => Pid}, denied, #{}, operation_denied, S), S;
@@ -61,37 +63,48 @@ request(Id, S) ->
             end
     end.
 enqueue(T, S) ->
+    {ok, P} = loom_store:get(store(S), projects, T#task.project_id),
+    case loom_progress_guard:prepare(P, T, S#state.options) of
+        {ok, Plan} -> enqueue(T, Plan, S);
+        {error, Decision} -> {repair_blocked, Decision}
+    end.
+enqueue(T, Plan, S) ->
     loom_store:transaction(store(S), fun() ->
         case loom_store:get(store(S), projects, T#task.project_id) of
             {ok, P = #project{status = active}} ->
                 case loom_continuation:admission(P, T, store(S)) of
                     {error, Reason} -> {limit, Reason};
                     {ok, Number} ->
-                        EId = loom_store:next_id(store(S), "execution"),
-                        Now = erlang:system_time(millisecond),
-                        Admission = loom_operation_capacity:admit(store(S), maps:get(operation_limit, S#state.options, infinity)),
-                        {Granted, Budget} = case maps:get(reserved, Admission) of
-                            false -> {false, #{}};
-                            true -> loom_budget:admit(store(S), P, T, S#state.options)
-                        end,
-                        Capacity = case maps:get(reserved, Admission) andalso not Granted of
-                            true -> Admission#{reserved => false, reason => budget_denied}; false -> Admission
-                        end,
-                        E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
-                            attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = maps:merge(Budget#{capacity => Capacity}, loom_continuation:retry_admission(P, T))},
-                        W = loom_workflow:metadata(P),
-                        Event = case {Granted, maps:is_key(budget, Budget)} of
-                            {true, _} -> operation_queued;
-                            {false, true} -> operation_budget_denied;
-                            _ -> operation_capacity_denied
-                        end,
-                        loom_workflow:save(P, maps:get(statuses, W), S#state.options, Event,
-                            #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, E}]),
-                        case Granted of true -> {ok, EId}; false -> {denied, EId} end
+                        case loom_progress_guard:admit(P, T, store(S), Plan) of
+                            {ok, Repair} -> enqueue_admitted(P, T, Number, Repair, S);
+                            Other -> Other
+                        end
                 end;
             _ -> inactive
         end
     end).
+enqueue_admitted(P, T, Number, Repair, S) ->
+    EId = loom_store:next_id(store(S), "execution"),
+    Now = erlang:system_time(millisecond),
+    Admission = loom_operation_capacity:admit(store(S), maps:get(operation_limit, S#state.options, infinity)),
+    {Granted, Budget} = case maps:get(reserved, Admission) of
+        false -> {false, #{}};
+        true -> loom_budget:admit(store(S), P, T, S#state.options)
+    end,
+    Capacity = case maps:get(reserved, Admission) andalso not Granted of
+        true -> Admission#{reserved => false, reason => budget_denied}; false -> Admission
+    end,
+    E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
+        attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = maps:merge(maps:merge(Budget#{capacity => Capacity}, Repair), loom_continuation:retry_admission(P, T))},
+    W = loom_workflow:metadata(P),
+    Event = case {Granted, maps:is_key(budget, Budget)} of
+        {true, _} -> operation_queued;
+        {false, true} -> operation_budget_denied;
+        _ -> operation_capacity_denied
+    end,
+    loom_workflow:save(P, maps:get(statuses, W), S#state.options, Event,
+        #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, E}]),
+    case Granted of true -> {ok, EId}; false -> {denied, EId} end.
 dispatch(Id, Entry, S) ->
     Next = S#state{pending = maps:remove(Id, S#state.pending)},
     Pid = maps:get(task_pid, Entry), T = loom_task:get_task(Pid),
@@ -191,7 +204,10 @@ envelope(T, EId, S) ->
             Budget = loom_budget:envelope(E),
             Base = maps:merge((loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest,
                 effect => maps:get(effect, Entry), generation => E#execution.attempt}, Budget),
-            loom_continuation:retry_envelope(P, E, Base, S#state.options);
+            case loom_progress_guard:envelope(P, E, Base, S#state.options) of
+                {ok, Guarded} -> loom_continuation:retry_envelope(P, E, Guarded, S#state.options);
+                Error -> Error
+            end;
         _ -> {error, input_limit_exceeded}
     end.
 active(S) ->

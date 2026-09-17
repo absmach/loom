@@ -224,3 +224,14 @@ changed evidence, expiry, schedule-count bounds, budget denial, restart and inte
 activation. Host and browser checks confirm schedules and cancellation with exact
 server-bound targets/times, reload, keyboard access and mobile layout. See the
 [delayed retry contract](design/delayed-retry.md).
+
+
+For bounded fixed-DAG repairs, run `python3 scripts/check_host_repair.py`. Three VMs
+preserve an admitted repair and its charge, inspect an interrupted source, then stop
+a repeated candidate after explicit continuation. Native ETS/Mnesia tests also cover
+unchanged progress/cycles, policy limits, missing/forged evidence, authorization and
+evidence/deadline races, technical retry accounting, budget denial and satisfied-output
+passthrough without invocation. Loom Code tests prove repeated trees stop another
+agent call and direct submissions cannot strip guards. The browser checks source links,
+fingerprints, disclosure persistence, keyboard/mobile rendering and reload. These
+fixtures invoke no paid agent or LLM API. See [repair progress](design/repair-progress.md).

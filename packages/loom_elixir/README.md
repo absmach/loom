@@ -9,8 +9,8 @@ explicitly classified, recorded before invocation and suspended on ambiguity.
 Atomic commits, outcome inspection, external cancellation, durable budgets and
 explicit continuation after verified success are implemented. Explicit retry requires
 a verified retry-safe certificate and fresh host authority. Explicit delayed retry
-schedules are also supported. Repair scheduling, no-progress policies and questions
-remain later work. The optional LiveView dashboard is available.
+schedules and fixed-DAG repair guards with host progress evidence are also supported.
+Dynamic repair planning and questions remain later work. The optional LiveView dashboard is available.
 
 ## Install
 
@@ -510,3 +510,23 @@ A consumed schedule interrupted by restart needs fresh recovery; receipt replay
 never reactivates it. Inspect `snapshot.continuation.retry_schedule` for its status,
 time, reason and lifetime count (maximum 32). See [delayed retry](../../docs/internal/design/delayed-retry.md)
 for clock, discovery and backup/restore boundaries.
+
+
+## Bounded repairs
+
+Declare an operation with a direct evidence dependency and a shared serial group:
+
+```elixir
+Loom.Workflow.operation(workflow, "repair-1", "draft.repair", "1",
+  dependencies: ["review-1"],
+  repair: %{group_id: "draft", evidence_step: "review-1",
+    max_repairs: 3, max_no_progress: 1})
+```
+
+The completed source result supplies `progress` fingerprints and a `:repair` or
+`:satisfied` decision, plus a receipt verified by fresh host `:repair` authorization.
+Loom counts persisted admissions, blocks repeated candidates/unchanged progress and
+preserves those bounds through retries/restart. Satisfied steps carry the exact
+source output forward without invoking an executor or reserving new cost; approval
+gates remain. See [repair progress](../../docs/internal/design/repair-progress.md)
+for the evidence schema, ordering, authority resource and conservative failure rules.

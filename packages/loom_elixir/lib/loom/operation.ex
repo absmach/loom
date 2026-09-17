@@ -62,6 +62,12 @@ defmodule Loom.Operation do
   For a budgeted attempt, terminal usage requires a receipt and fresh host
   `:settle_usage` verification. Missing or rejected usage keeps the reservation;
   operation completion alone never means zero usage.
+
+  Optional `progress: %{candidate_digest: sha256, progress_digest: sha256,
+  decision: :repair | :satisfied}` supplies host evidence for a declared downstream
+  repair step. A completed source result needs a receipt and fresh host `:repair`
+  authorization before the engine consumes this evidence. Fingerprints describe
+  host-defined domain progress; they do not authorize retry of unknown effects.
   """
   def result(envelope, outcome, output, options \\ []) do
     Map.merge(Map.new(options), Map.take(envelope, @identity))

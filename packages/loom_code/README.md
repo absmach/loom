@@ -99,6 +99,9 @@ SDK and instance. There is no coding-specific query API to maintain.
 3. Code, run host-configured validation commands, and review the resulting tree.
 4. Repeat explicit code/validation/review steps up to `max_rounds` (1–5). Once
    approved, later rounds carry the approved evidence forward without agent calls.
+   Version-2 workflows declare native repair guards. Signed reviews fingerprint the
+   validated tree and validation pass/fail vector plus approval. A repeated tree or
+   unchanged progress stops another repair; admissions remain counted across recovery.
 5. Create a candidate commit only after validation and review pass. Reviewer edits
    invalidate that round. Exhausted repairs fail the workflow.
 6. Wait for a host-authorized decision bound to the exact candidate and evidence.
@@ -194,3 +197,11 @@ Tests use real temporary Git repositories and deterministic agents, including a
 repair, approval rejection/tampering, branch publication, interrupted effects,
 process-tree cleanup and abrupt-VM Mnesia recovery. No paid agents are invoked.
 The root Rebar project builds only the generic Erlang library.
+
+
+The native [repair progress contract](../../docs/internal/design/repair-progress.md)
+uses a conservative validation/approval metric; it does not infer semantic progress
+from model feedback. Workflow/policy/operation registrations are version 2. Existing
+version-1 runs remain readable and require their original compatible deployment for
+recovery; there is no implicit registration migration. The canonical submission policy
+rejects graphs with repair guards removed, just as it rejects a missing approval gate.

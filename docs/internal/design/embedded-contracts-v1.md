@@ -10,7 +10,8 @@ are implemented. Local effects use flushed intentions and conservative suspensio
 transactional lifecycle commits and explicit asynchronous outcome inspection are implemented.
 Verified cancellation, local host fences, budgets, explicit continuation/retry and
 delayed retry schedules are implemented under the profiles documented below. Production
-remote delivery/fencing, repair policies and no-progress detection remain pending.
+remote delivery/fencing and accounting/history lifecycle work remain pending.
+Fixed-DAG repair guards now consume host progress evidence under the contract below.
 **Date:** 2026-09-17
 **Plan:** [Embedded implementation backlog](embedded-implementation-plan.md)
 
@@ -617,6 +618,18 @@ show `retry` provenance; the old attempt becomes `superseded`. Budget charges an
 unknown usage are retained, and a new admission acquires a separate reservation.
 See [explicit retry](explicit-retry.md) for lifecycle, authority and restart bounds.
 
+### Bounded repair progress
+
+Operation steps may declare `repair: %{group_id, evidence_step, max_repairs,
+max_no_progress}`. The evidence step is a direct operation dependency; each group
+forms a serial chain with consistent limits. Completed source results may include
+`progress: %{candidate_digest, progress_digest, decision}` (`repair` or `satisfied`)
+and require a receipt verified by current `repair` host authorization. Admission
+compares persisted fingerprints/counts atomically. Dispatched envelopes may include
+a private repair proof. Step/attempt projections expose bounded decisions/counts and
+fingerprints, never receipts. See [repair progress](repair-progress.md) for exact
+authority resources, satisfied-output passthrough and recovery semantics.
+
 ### Delayed verified retry
 
 `schedule_retry` extends the exact-target retry fields with `not_before_unix_ms`.
@@ -650,7 +663,7 @@ workers. Restart suspension commits affected tasks/executions and its event toge
 The coordinator derives aggregate completion from persisted step statuses, and stale
 revision races reject the command without crashing its owner. Local SIGKILL recovery
 also remains qualified for the suspend-without-replay profile (ADR 0006). Opt-in remote submission, host effect cancellation/fencing and operation budgets
-are documented above. Repair scheduling, no-progress policies, graph expansion, a public question
+are documented above. Dynamic repair planning, graph expansion, a public question
 API and completed-run retention remain future work. Operation declarations are trusted host code, not a sandbox enforcing
 read-only behavior. Customer execution qualification remains blocked on slices 06–10.
 The root Rebar umbrella builds only the generic Erlang library. The independent Mix

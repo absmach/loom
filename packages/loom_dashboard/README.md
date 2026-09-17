@@ -341,3 +341,13 @@ activation wins the race, cancellation rejects. Native schedule/retry authority 
 checked again when due and through invocation. The new attempt needs its own budget
 reservation, and the original deadline and charges remain binding. Existing hosts
 receive no new action permissions implicitly.
+
+
+## Repair evidence
+
+Fixed-DAG repair steps show their native policy, admitted-attempt count, unchanged
+progress count, fingerprints and a link to the evidence step. Repeated candidates,
+no progress, exhausted bounds or unavailable authority/evidence explain why no next
+repair was invoked. Satisfied steps explain that verified source output was carried
+forward without an executor call. These views add no operator override or permission.
+Source receipts remain private, and disclosure state survives live refreshes.

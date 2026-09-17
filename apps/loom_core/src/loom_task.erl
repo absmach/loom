@@ -59,6 +59,11 @@ handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:=
 handle_event(Type, {operation_limit_reached, Reason}, _, D = #{task := T}) ->
     Result = #{operation_result => #{outcome => failed, output => #{<<"reason">> => atom_to_binary(Reason)}}},
     transition(Type, failed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
+handle_event(Type, {repair_decision, Decision, Output}, ready, D = #{task := T}) ->
+    Status = case maps:get(status, Decision) of satisfied -> completed; blocked -> failed end,
+    Value = case Status of completed -> Output; failed -> #{<<"reason">> => atom_to_binary(maps:get(reason, Decision))} end,
+    Result = #{repair_decision => Decision, operation_result => #{outcome => Status, output => Value}},
+    transition(Type, Status, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
 handle_event(Type, operation_denied, _, D) -> transition(Type, failed, D);
 handle_event(Type, cancel, Status, D) ->
     case loom_workflow:terminal(Status) of true -> reply(Type, D); false -> transition(Type, cancelled, D) end;
@@ -84,8 +89,15 @@ persist(T, #{options := O} = D) ->
     case loom_store:get(Store, projects, T#task.project_id) of
         {ok, P = #project{planning_context = #{workflow := W}}} ->
             Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},
-            loom_workflow:save(P, Statuses, O, task_status_changed,
-                #{<<"task_id">> => T#task.id, <<"status">> => atom_to_binary(T#task.status)}, Writes), ok;
+            {Event, Audit} = case lists:reverse(T#task.execution_history) of
+                [#{repair_decision := #{status := DecisionStatus} = Decision} | _] ->
+                    {case DecisionStatus of satisfied -> repair_satisfied; blocked -> repair_blocked end,
+                        #{<<"reason">> => atom_to_binary(maps:get(reason, Decision, ready)),
+                          <<"group_id">> => maps:get(group_id, Decision)}};
+                _ -> {task_status_changed, #{}}
+            end,
+            loom_workflow:save(P, Statuses, O, Event,
+                Audit#{<<"task_id">> => T#task.id, <<"status">> => atom_to_binary(T#task.status)}, Writes), ok;
         _ -> loom_store:commit(Store, [], Writes, [#event{project_id = T#task.project_id,
             task_id = T#task.id, type = task_status_changed, payload = #{status => T#task.status},
             at = erlang:system_time(millisecond)}])

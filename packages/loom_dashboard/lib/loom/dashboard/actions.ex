@@ -222,6 +222,20 @@ defmodule Loom.Dashboard.Actions do
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
 
+  def error(:repeated_candidate),
+    do: "Repair stopped: this candidate was already considered in an earlier repair."
+
+  def error(:no_progress),
+    do: "Repair stopped: the host’s progress evidence has not changed within the allowed limit."
+
+  def error(:repair_limit_reached),
+    do: "This repair group has used all of its allowed admissions."
+
+  def error(:repair_forbidden), do: "The host did not authorize repair using this evidence."
+
+  def error(code) when code in [:repair_evidence_required, :repair_evidence_changed],
+    do: "Repair needs current, verified progress evidence from its declared source step."
+
   def error(:retry_already_scheduled),
     do: "A retry is scheduled. Cancel its schedule before choosing another retry or continuation."
 

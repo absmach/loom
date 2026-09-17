@@ -248,6 +248,33 @@ const fs = require("node:fs");
     assert.equal(await page.locator(".loom-attempt-list li").count(), 1);
     await page.screenshot({path: output + "-resumed-mobile.png", fullPage: true});
     await page.setViewportSize({width: 1440, height: 1080});
+    await page.goto(base + "/loom?q=Repair+guard");
+    await page.getByRole("link", {name: /^Repair guard · Repeated candidate/}).click();
+    await page.locator('[data-step="repair-2"]').click();
+    await page.waitForSelector("#repair-policy");
+    assert((await page.locator("#repair-policy").innerText()).includes("candidate was already considered"));
+    assert.equal(await page.locator(".loom-attempt-list li").count(), 0);
+    assert.equal(await page.locator("#action-retry").count(), 0);
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator("#repair-policy summary").focus();
+    await page.keyboard.press("Enter");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "repair policy overflows mobile");
+    await page.waitForTimeout(1200);
+    assert(await page.locator("#repair-policy details").evaluate(el => el.open), "repair disclosure collapsed on refresh");
+    await page.screenshot({path: output + "-repair-blocked-mobile.png", fullPage: true});
+    await page.reload();
+    await page.waitForSelector("#repair-policy");
+    assert((await page.locator("#repair-policy").innerText()).includes("candidate was already considered"));
+    await page.locator("#repair-policy a").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL("**?step=assess-2");
+    await page.goto(base + "/loom?q=Repair+guard");
+    await page.getByRole("link", {name: /^Repair guard · Already satisfied/}).click();
+    await page.locator('[data-step="repair-2"]').click();
+    await page.waitForSelector("#repair-policy");
+    assert((await page.locator("#execution-evidence").innerText()).includes("No executor call was needed"));
+    await page.screenshot({path: output + "-repair-satisfied-mobile.png", fullPage: true});
+    await page.setViewportSize({width: 1440, height: 1080});
     await page.goto(base + "/loom?q=Retryable+draft");
     await page.getByRole("link", {name: /^Retryable draft/}).click();
     await page.waitForSelector("#action-reconcile");
@@ -389,6 +416,7 @@ const fs = require("node:fs");
         "external cancellation with keyboard confirmation, mobile and reload evidence; run remains suspended",
         "authorized outcome check, durable evidence on reconnect, no automatic resume",
         "explicit continuation with keyboard/mobile confirmation, next approval and preserved draft on reload",
+        "repair limits, blocked candidates and verified satisfaction with keyboard/mobile evidence and reload",
         "delayed retry schedule and cancellation with keyboard/mobile confirmation and reload",
         "verified retry with exact confirmation, two retained attempts, keyboard/mobile and reload",
       ],

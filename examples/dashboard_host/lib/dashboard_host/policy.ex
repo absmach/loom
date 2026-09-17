@@ -18,6 +18,7 @@ defmodule DashboardHost.Policy do
         :cancel,
         :reconcile,
         :reconcile_complete,
+        :repair,
         :resume,
         :retry,
         :schedule_retry,
@@ -31,6 +32,12 @@ defmodule DashboardHost.Policy do
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
         :deny
 
+      action == :repair ->
+        %{envelope: envelope, result: result} = resource.evidence
+
+        if envelope.operation == "fixture.repair_assess" and
+             DashboardHost.RepairOperation.valid?(envelope, result), do: :allow, else: :deny
+
       action in [:retry, :schedule_retry] ->
         original = Map.drop(resource, [:result, :command, :definition])
         expected = DashboardHost.Operation.recovery_evidence(original)
@@ -42,6 +49,12 @@ defmodule DashboardHost.Policy do
       action == :settle_usage ->
         expected =
           case resource.operation do
+            op when op in ["fixture.repair_assess", "fixture.repair_apply"] ->
+              if DashboardHost.RepairOperation.valid?(
+                   Map.delete(resource, :result),
+                   resource.result
+                 ), do: resource.result
+
             "fixture.remote" ->
               DashboardHost.RemoteOperation.evidence(resource)
 
@@ -67,6 +80,11 @@ defmodule DashboardHost.Policy do
 
       action == :gate_decision ->
         if resource.command.receipt_ref == receipt(context, resource.command),
+          do: :allow,
+          else: :deny
+
+      action == :reconcile_complete and resource[:operation] == "fixture.repair_assess" ->
+        if DashboardHost.RepairOperation.valid?(Map.delete(resource, :result), resource.result),
           do: :allow,
           else: :deny
 

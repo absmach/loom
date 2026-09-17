@@ -1,5 +1,62 @@
 # Validation history
 
+## 2026-09-18 — D3 bounded repairs and host progress
+
+Added optional fixed-DAG repair policies and typed host progress evidence. The native
+progress guard verifies current host authority against the exact completed source
+result/receipt, records cumulative repair admissions and stops repeated candidates,
+cycles, unchanged progress or exhausted limits. Satisfied evidence carries the source
+output forward without an executor call/reservation. A technical retry consumes a new
+repair admission while retaining its original observation. Existing reconciliation,
+approval, deadline, attempt and cost requirements remain binding.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **110 passed**, SDK **19**, Loom Code **30**, dashboard **16** and
+  budget-enabled host **39** — **214 tests** total.
+- Native ETS/Mnesia tests cover repeated/cycling candidates, unchanged and improving
+  progress, repair bounds, satisfied passthrough, missing/forged evidence, invalid or
+  inconsistent policy graphs, separate authority, invocation revocation, evidence
+  and deadline changes during authorization, budget denial, technical retry counts
+  and Mnesia reopen without replenished history. A denied budget admission remains
+  counted; an earlier guard denial creates no attempted external operation.
+- Loom Code v2 canonical workflows use signed review evidence and native repair
+  groups. Tests show a repeated tree stops another coding call, satisfied rounds
+  avoid invocation, and direct SDK submission cannot strip repair guards. Existing
+  publication/gate, process cleanup, exception and provider-parser tests pass.
+- Three disposable host VMs passed two abrupt exits: one admitted repair and its
+  verified usage survive, the interrupted assessment is explicitly inspected, and
+  continuation rejects the repeated candidate without a second repair. Original
+  deadlines and command receipts remain; replay starts no work.
+- The five-VM backup/restore and three-VM delayed-retry regressions passed. No generic
+  repair module is involved in arbitrary remote effect fencing or automatic planning.
+- Chromium **151.0.7922.34** passed the full budget-enabled dashboard flow plus repair
+  reasons/counts, satisfied steps without attempts, keyboard source links, mobile
+  fingerprints, disclosure state during refresh and reload. The blocked-repair mobile
+  screenshot was visually inspected. The disposable port-4107 server was stopped;
+  existing preview servers were preserved.
+- Fresh isolated SDK path/pinned-Git consumers and two Mnesia release boots passed;
+  the isolated dashboard release served packaged assets with source assets removed.
+  The architecture check caught a name collision with retired coding repair modules;
+  the generic module is `loom_progress_guard`, and fresh package/native checks passed
+  after renaming it. No architecture allowlist was weakened.
+- Mix formatting, Python compilation, browser-script syntax and `git diff --check`
+  passed. Architecture is **41 Erlang engine / 12 Elixir product modules**, public SDK
+  only. Xref in a fresh source copy reports the expected **115 unused exports** and
+  no undefined calls, avoiding old local compiled modules.
+- No provider or LLM API calls were made. All coding scenarios use deterministic
+  local fixtures.
+
+Evidence: `/tmp/loom-d3-repair-{eunit,targeted,sdk,code,dashboard,host,xref,architecture}.log`,
+`/tmp/loom-d3-repair-{sdk,dashboard}-package.log`, `-recovery.log`, `-restore.log`,
+`-scheduled-recovery.log`, `-browser.log`, `-repair-blocked-mobile.png` and
+`-repair-satisfied-mobile.png`.
+See [repair progress](design/repair-progress.md) for the host evidence contract and
+its conservative progress metric. Loom Code v1 runs remain readable and require their
+original compatible registrations for recovery; this does not migrate them to v2.
+D3 remains open for standalone import, production remote delivery/fencing and
+accounting/history lifecycle qualification. Dynamic repair planning is not implemented.
+
 ## 2026-09-18 — D3 delayed verified retry
 
 Added `schedule_retry` and `cancel_retry` through the native API, SDK and dashboard.

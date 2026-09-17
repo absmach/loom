@@ -251,6 +251,34 @@ defmodule DashboardHostTest do
     assert hd(hd(run.steps).attempts).reconciliation.outcome == :cancelled
   end
 
+  test "repair policy explains repeated candidates, stalled progress and satisfied steps" do
+    for {mode, text, expected} <- [
+          {"repair_repeat", "candidate was already considered", :failed},
+          {"repair_stalled", "progress evidence has not changed", :failed},
+          {"repair_satisfied", "no further repair was needed", :waiting_for_approval}
+        ] do
+      id = submit("Repair policy #{mode}", mode)
+
+      {:ok, run} =
+        Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, expected)
+
+      step = Enum.find(run.steps, &(&1.id == "repair-2"))
+      assert step.attempt_count == 0
+      {:ok, view, html} = live(build_conn(), path(id) <> "?step=repair-2")
+      assert has_element?(view, "#repair-policy", text)
+      assert has_element?(view, "#repair-policy", "Repair admissions")
+      refute html =~ "receipt_ref"
+      refute html =~ "fixture-grant"
+      refute has_element?(view, "#action-retry")
+      send(view.pid, :refresh)
+      assert has_element?(view, "#repair-policy", text)
+      {:ok, reloaded, _} = live(build_conn(), path(id) <> "?step=repair-2")
+      assert has_element?(reloaded, "#repair-policy", text)
+      reloaded |> element("#repair-policy a") |> render_click()
+      assert_patch(reloaded, path(id) <> "?step=assess-2")
+    end
+  end
+
   test "delayed retry confirmation survives reload and cancels the exact schedule" do
     id = submit("Scheduled retry", "retryable")
     context = DashboardHost.Demo.context()

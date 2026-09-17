@@ -143,12 +143,15 @@ schema(operation) -> object(#{schema_version => version, instance_id => id,
     deadline_unix_ms => {integer, 1, ?MAX_INTEGER}, input => json,
     effect => {enum, [read_only, billable, idempotent_mutation, uncertain_mutation]},
     max_output_bytes => {integer, 1, ?MAX_BYTES},
+    repair => {optional, object(#{group_id => id, evidence_attempt_id => id, candidate_digest => digest,
+        progress_digest => digest, receipt_ref => id})},
     retry_of => {optional, object(#{attempt_id => id, operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, receipt_ref => id})},
     budget => {optional, object(#{reserved_microunits => {integer, 0, ?MAX_INTEGER}})}});
 schema(result) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,
     operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
     outcome => {enum, [running, completed, failed, cancelled, safely_retryable, uncertain]},
+    progress => {optional, object(#{candidate_digest => digest, progress_digest => digest, decision => {enum, [repair, satisfied]}})},
     output => json, receipt_ref => {optional, id}, remote_ref => {optional, id}, usage_microunits => {optional, {integer, 0, ?MAX_INTEGER}}});
 schema(event) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, sequence => {integer, 1, ?MAX_INTEGER},
@@ -195,7 +198,9 @@ check({list, Kind, Min, Max}, Values, Path) when is_list(Values) ->
 check(step, Value = #{kind := operation}, Path) ->
     check(object(#{id => id, kind => {enum, [operation]},
         dependencies => {list, id, 0, 256}, operation => id,
-        operation_version => id, input => json}), Value, Path);
+        operation_version => id, input => json,
+        repair => {optional, object(#{group_id => id, evidence_step => id,
+            max_repairs => {integer, 0, 32}, max_no_progress => {integer, 1, 32}})}}), Value, Path);
 check(step, Value = #{kind := gate}, Path) ->
     check(object(#{id => id, kind => {enum, [gate]},
         dependencies => {list, id, 0, 256}, policy => id}), Value, Path);
@@ -217,9 +222,38 @@ topology(#{steps := Steps, limits := #{max_steps := Max}}) ->
         require(length(Deps) =:= length(lists:usort(Deps)), [steps, Id, dependencies], duplicate_dependency)
     end, Steps),
     case loom_graph:validate_dependencies(Steps) of
-        {ok, _} -> ok;
+        {ok, _} -> repair_topology(Steps);
         {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
     end.
+
+%% Repair groups form a serial chain so progress has a single ordered meaning.
+repair_topology(Steps) ->
+    Repairs = [S || S <- Steps, maps:is_key(repair, S)],
+    Ancestors = ancestors(Steps, #{}),
+    lists:foreach(fun(#{id := Id, repair := R, dependencies := Deps}) ->
+        Source = maps:get(evidence_step, R),
+        require(lists:member(Source, Deps), [steps, Id, repair], evidence_dependency_required),
+        require(lists:any(fun(S) -> maps:get(id, S) =:= Source andalso maps:get(kind, S) =:= operation end, Steps),
+            [steps, Id, repair], operation_evidence_required),
+        lists:foreach(fun(#{id := Other, repair := Peer}) ->
+            case Other =/= Id andalso maps:get(group_id, Peer) =:= maps:get(group_id, R) of
+                true ->
+                    require(maps:without([evidence_step], R) =:= maps:without([evidence_step], Peer),
+                        [steps, Id, repair], inconsistent_repair_policy),
+                    require(lists:member(Other, maps:get(Id, Ancestors)) orelse lists:member(Id, maps:get(Other, Ancestors)),
+                        [steps, Id, repair], unordered_repair_group);
+                false -> ok
+            end
+        end, Repairs)
+    end, Repairs).
+ancestors([], Acc) -> Acc;
+ancestors(Steps, Acc) ->
+    {Ready, Rest} = lists:partition(fun(S) -> lists:all(fun(D) -> maps:is_key(D, Acc) end, maps:get(dependencies, S)) end, Steps),
+    Next = lists:foldl(fun(S, A) ->
+        Deps = maps:get(dependencies, S),
+        A#{maps:get(id, S) => lists:usort(Deps ++ lists:append([maps:get(D, A) || D <- Deps]))}
+    end, Acc, Ready),
+    ancestors(Rest, Next).
 
 %% A traversal budget also handles improper lists and deeply nested terms before
 %% any schema processing. It never serializes an arbitrary tuple, pid or fun.

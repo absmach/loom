@@ -23,6 +23,19 @@ defmodule Loom.Code.Policy do
       else: :deny
   end
 
+  def authorize(
+        :repair,
+        context,
+        %{evidence: %{envelope: envelope, result: result}} = resource,
+        options
+      ) do
+    if envelope.operation == "code.review" and
+         Loom.Code.Receipt.valid?(envelope, result, options.receipt_key) and
+         allowed_repository?(context, envelope.input["workflow"], options),
+       do: host(:repair, context, resource, options),
+       else: :deny
+  end
+
   def authorize(action, context, resource, options), do: host(action, context, resource, options)
 
   # A caller cannot remove the approval gate by submitting a hand-built graph

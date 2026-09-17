@@ -126,3 +126,14 @@ retry schedule** before activation. `python3 scripts/check_host_scheduled_retry.
 qualifies pending schedule discovery after abrupt VM exit, one new fenced attempt
 with separate charges, and consumed receipt replay after another exit. It owns all
 its temporary databases and makes no provider calls.
+
+
+## Repair progress fixtures
+
+The **Repair guard** runs demonstrate a repeated candidate, changing candidates with
+unchanged progress, and already satisfied output. Select `repair-2` to inspect the
+reason, persisted count and fingerprints; follow its source-step link for evidence.
+`python3 scripts/check_host_repair.py` uses three disposable VMs and two abrupt exits
+to qualify retained repair counts/usage, reverified source evidence and a repeated
+candidate stop after continuation. The test preserves its fixture receipt signer;
+production receipt authority remains the host's responsibility. No LLM is invoked.

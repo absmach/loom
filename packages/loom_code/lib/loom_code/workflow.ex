@@ -4,7 +4,7 @@ defmodule Loom.Code.Workflow do
 
   def operations(config) do
     Map.new(@stages, fn stage ->
-      {{"code." <> stage, "1"},
+      {{"code." <> stage, "2"},
        %{
          module: Loom.Code.Operation,
          options: Map.put(config, :stage, stage),
@@ -19,8 +19,8 @@ defmodule Loom.Code.Workflow do
 
     workflow =
       Loom.Workflow.new("loom-code",
-        definition_version: "1",
-        policy_version: "1",
+        definition_version: "2",
+        policy_version: "2",
         limits: %{
           max_steps: 32,
           max_attempts: 1,
@@ -39,8 +39,20 @@ defmodule Loom.Code.Workflow do
         validation = "validate-" <> suffix
         review = "review-" <> suffix
 
+        repair =
+          if round > 1,
+            do: [
+              repair: %{
+                group_id: "code-repair",
+                evidence_step: previous,
+                max_repairs: rounds - 1,
+                max_no_progress: 1
+              }
+            ],
+            else: []
+
         {workflow
-         |> step(code, "code", [previous])
+         |> step(code, "code", [previous], repair)
          |> step(validation, "validate", [code])
          |> step(review, "review", [validation]), review}
       end)
@@ -51,7 +63,13 @@ defmodule Loom.Code.Workflow do
     |> step("publish", "publish", ["candidate", "approval"])
   end
 
-  defp step(workflow, id, stage, dependencies) do
-    Loom.Workflow.operation(workflow, id, "code." <> stage, "1", dependencies: dependencies)
+  defp step(workflow, id, stage, dependencies, options \\ []) do
+    Loom.Workflow.operation(
+      workflow,
+      id,
+      "code." <> stage,
+      "2",
+      [dependencies: dependencies] ++ options
+    )
   end
 end
