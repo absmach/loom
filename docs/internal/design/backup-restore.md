@@ -9,6 +9,9 @@ a distributed cluster or recovery of effects newer than the backup.
 [Standalone import](standalone-import.md) has separate qualification. For instances
 that have used it, include the fixed `loom_import_receipts` table in the full backup
 and trusted inventory alongside the scoped records, counters and schema markers.
+D4 store schema 4 additionally requires `loom_finish_index` and its per-instance
+readiness marker. Schema-3 backups rebuild this index on opening; schema-4 restores
+with missing readiness fail closed. See [finish-time upgrade/restore](finish-time-observability.md).
 D4 store schema 3 also requires durable `loom_execution_index` ownership keys and
 each instance's execution-index readiness marker. The schema-2 creation index
 remains required as well. See [reservation upgrade/restore](reservation-observability.md).

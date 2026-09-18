@@ -50,6 +50,8 @@ defmodule Loom.Dashboard.Components do
   end
 
   attr(:cohort_error, :atom, default: nil)
+  attr(:history, :map, default: nil)
+  attr(:history_error, :atom, default: nil)
   attr(:aggregate, :map, required: true)
   attr(:runs, :list, required: true)
   attr(:params, :map, required: true)
@@ -101,6 +103,7 @@ defmodule Loom.Dashboard.Components do
       </p>
       <.execution :if={Map.has_key?(@aggregate, :execution)} execution={@aggregate.execution} />
     </div>
+    <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
     <div class="loom-panel">
       <div class="loom-panel-title">
         <h2>Workflow runs</h2><span>Updates automatically</span>
@@ -130,19 +133,19 @@ defmodule Loom.Dashboard.Components do
         >Clear filters</.link>
       </form>
       <form phx-submit="filter_range" id="run-range" class="loom-filters">
-        <label class="loom-select"><span>Created from (UTC)</span><input
+        <label class="loom-select"><span>Range from (UTC)</span><input
           type="datetime-local"
           step="1"
           name="range[from]"
-          aria-label="Created from (UTC)"
+          aria-label="Range from (UTC)"
           value={@params["from"]}
           required
         /></label>
-        <label class="loom-select"><span>Created before (UTC)</span><input
+        <label class="loom-select"><span>Range before (UTC)</span><input
           type="datetime-local"
           step="1"
           name="range[to]"
-          aria-label="Created before (UTC)"
+          aria-label="Range before (UTC)"
           value={@params["to"]}
           required
         /></label>
@@ -214,6 +217,162 @@ defmodule Loom.Dashboard.Components do
       </p>
     </div>
     """
+  end
+
+  attr(:history, :map, required: true)
+  attr(:error, :atom, default: nil)
+
+  def finish_history(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :bars,
+        if(assigns.history, do: finish_bars(assigns.history.buckets), else: [])
+      )
+
+    ~H"""
+    <section class="loom-panel loom-history" id="finish-history" aria-label="Run finishes over time">
+      <div class="loom-panel-title">
+        <h2>Run finishes over time</h2><span>Finish time · all matching runs</span>
+      </div>
+      <p :if={@error} class="loom-muted" role="status" id="finish-history-error">
+        {if @error == :query_limit_exceeded,
+          do:
+            "Finish-time results exceed the scan limit. Missing finish timestamps also count toward this limit.",
+          else: "Finish-time data is unavailable. Check the UTC range and try again."} Totals are unknown. Creation-cohort data is shown separately.
+      </p>
+      <div :if={@history}>
+        <div class="loom-stats">
+          <div class="loom-stat" id="history-total">
+            <span>Finished runs</span><strong>{@history.summary.total}</strong><small>Completed, failed, rejected or cancelled</small>
+          </div>
+          <div class="loom-stat" id="history-rate">
+            <span>Finishes per hour</span><strong>{history_rate(@history.summary.finishes_per_hour)}</strong><small>Normalized over this interval</small>
+          </div>
+          <div class="loom-stat" id="history-failed">
+            <span>Failed share</span><strong>{history_percent(
+              @history.summary.failed_share_basis_points
+            )}</strong><small>Failed / all placed finishes</small>
+          </div>
+          <div class="loom-stat" id="history-duration">
+            <span>p95 time to finish</span><strong>{duration(@history.summary.duration.p95_ms)}</strong><small>{@history.summary.duration.known_count} known · {@history.summary.duration.unknown_count} unknown</small>
+          </div>
+        </div>
+        <p class="loom-muted" id="history-range">
+          Finished from
+          <time datetime={iso(@history.from_unix_ms)}>{timestamp(@history.from_unix_ms)}</time>
+          UTC
+          up to
+          <time datetime={iso(@history.before_unix_ms)}>{timestamp(@history.before_unix_ms)}</time>
+          UTC (exclusive), including runs created earlier.
+          Search and status filters apply. Snapshot at <time datetime={iso(@history.as_of_unix_ms)}>{timestamp(@history.as_of_unix_ms)}</time>.
+        </p>
+        <p :if={!@history.complete} class="loom-action-notice" role="status" id="history-coverage">
+          {@history.unplaced_terminal_count} readable matching terminal runs have no valid finish timestamp.
+          Their interval is unknown, so they are excluded from these buckets and totals.
+        </p>
+        <div class="loom-finish-legend">
+          <span :for={status <- [:completed, :failed, :rejected, :cancelled]}><i class={"loom-finish-key finish-#{status}"}></i>{label(
+            status
+          )} {@history.summary.by_status[status]}</span>
+        </div>
+        <svg
+          class="loom-finish-chart"
+          viewBox="0 0 600 120"
+          role="img"
+          aria-labelledby="finish-chart-title"
+        >
+          <title id="finish-chart-title">
+            Finished runs per time bucket; exact counts and durations are in Inspect time buckets.
+          </title>
+          <line x1="0" y1="110" x2="600" y2="110" class="loom-finish-axis" />
+          <rect
+            :for={bar <- @bars}
+            x={bar.x}
+            y={bar.y}
+            width={bar.width}
+            height={bar.height}
+            class={"finish-#{bar.status}"}
+          >
+            <title>{bar.title}</title>
+          </rect>
+        </svg>
+        <details id="finish-bucket-details" phx-mounted={JS.ignore_attributes("open")}>
+          <summary>Inspect time buckets</summary>
+          <div
+            class="loom-table-scroll"
+            tabindex="0"
+            role="region"
+            aria-label="Finish-time bucket table"
+          >
+            <table class="loom-table" id="finish-buckets">
+              <caption class="loom-sr-only">
+                Half-open UTC finish-time buckets with duration coverage
+              </caption>
+              <thead>
+                <tr>
+                  <th>From / before (UTC)</th><th>Completed</th><th>Failed</th><th>Rejected</th><th>
+                    Cancelled
+                  </th><th>Finishes / hour</th><th>Mean / p50 / p95 duration</th><th>
+                    Known / unknown durations
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={bucket <- @history.buckets}>
+                  <td>{iso(bucket.from_unix_ms)} / {iso(bucket.before_unix_ms)}</td>
+                  <td>{bucket.by_status.completed}</td><td>{bucket.by_status.failed}</td><td>
+                    {bucket.by_status.rejected}
+                  </td><td>{bucket.by_status.cancelled}</td>
+                  <td>{history_rate(bucket.finishes_per_hour)}</td><td>
+                    {duration(bucket.duration.mean_ms)} / {duration(bucket.duration.p50_ms)} / {duration(
+                      bucket.duration.p95_ms
+                    )}
+                  </td>
+                  <td>{bucket.duration.known_count} / {bucket.duration.unknown_count}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <p class="loom-muted" id="history-semantics">
+          Duration includes waiting since creation. Empty duration samples show —.
+          These are current terminal outcomes: retry or continuation can change earlier buckets.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  defp history_rate(value), do: :erlang.float_to_binary(value * 1.0, decimals: 1)
+  defp history_percent(:null), do: "—"
+  defp history_percent(value), do: :erlang.float_to_binary(value / 100, decimals: 2) <> "%"
+
+  defp finish_bars(buckets) do
+    peak = max(1, Enum.max(Enum.map(buckets, & &1.total)))
+    width = 600 / length(buckets)
+
+    Enum.flat_map(Enum.with_index(buckets), fn {bucket, index} ->
+      {bars, _} =
+        Enum.map_reduce([:completed, :failed, :rejected, :cancelled], 0, fn status, base ->
+          count = bucket.by_status[status]
+          height = count * 100 / peak
+
+          bar = %{
+            x: index * width + 1,
+            y: 110 - base - height,
+            width: max(1, width - 2),
+            height: height,
+            status: status,
+            title:
+              "#{iso(bucket.from_unix_ms)} to #{iso(bucket.before_unix_ms)}: #{label(status)} #{count}"
+          }
+
+          {bar, base + height}
+        end)
+
+      bars
+    end)
   end
 
   attr(:execution, :map, required: true)

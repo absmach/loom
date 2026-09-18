@@ -47,6 +47,45 @@ defmodule DashboardHostTest do
     refute has_element?(reconnected, "#execution-capacity")
   end
 
+  test "finish-time panel refreshes terminal outcomes and clears on read revocation" do
+    id = submit("Finish panel coverage")
+    {:ok, snapshot} = ready(id)
+    # Explicit future boundary keeps this bookmark fixed while the run finishes.
+    before =
+      DateTime.utc_now()
+      |> DateTime.add(60, :second)
+      |> DateTime.to_naive()
+      |> NaiveDateTime.to_iso8601()
+
+    url = "/loom?" <> URI.encode_query(%{"q" => "Finish panel coverage", "to" => before})
+    {:ok, view, _} = live(build_conn(), url)
+    assert has_element?(view, "#history-total strong", "0")
+    assert has_element?(view, "#history-duration strong", "—")
+
+    {:ok, _} =
+      Loom.cancel(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        Loom.Workflow.cancellation(snapshot, "finish-panel", "done")
+      )
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :cancelled)
+
+    send(view.pid, :refresh)
+    eventually(fn -> has_element?(view, "#history-total strong", "1") end)
+    assert has_element?(view, "#history-duration", "1 known · 0 unknown")
+    assert has_element?(view, "#history-range", "including runs created earlier")
+    assert length(:sys.get_state(view.pid).socket.assigns.history.buckets) == 24
+    {:ok, reconnected, _} = live(build_conn(), url)
+    assert has_element?(reconnected, "#history-total strong", "1")
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
+    send(reconnected.pid, :refresh)
+    eventually(fn -> has_element?(reconnected, ".loom-error") end)
+    refute has_element?(reconnected, "#finish-history")
+  end
+
   @tag :retention
   test "expired history remains inspectable and cursor recovery preserves approval controls" do
     id = submit("Retained history")

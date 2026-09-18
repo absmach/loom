@@ -1513,6 +1513,14 @@ continuation_queued_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() 
         Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
         {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
         try
+            %% Recovery publishes suspended state during init, before the queued
+            %% coordinator bootstrap settles it. Drain both before fixture edits
+            %% and revision-bound commands, rather than racing that final write.
+            ok = gen_server:call(loom_instance:service(I2, loom_instance_recovery), ready),
+            {ok, RecoveredSup} = loom_project_sup_sup:project_pid(loom_instance:service(I2, loom_project_sup_sup), Id),
+            {loom_project_coordinator, RecoveredCoordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
+                supervisor:which_children(RecoveredSup)),
+            _ = loom_project_coordinator:get_status(RecoveredCoordinator),
             S = await_status(I2, Id, suspended),
             ?assertMatch(#{eligible := true, attempts_used := 1}, maps:get(continuation, S)),
             NewStore = loom_services:store(loom_instance:options(I2)),
@@ -2202,6 +2210,74 @@ execution_live_queue_test_() -> {timeout, 30, fun() -> with_instance(#{capacity 
     _ = await_status(I, A, waiting_for_approval), _ = await_status(I, B, waiting_for_approval),
     await(fun() -> case loom_query:list(I, context(), Q) of
         {ok, #{aggregate := #{execution := #{waiting_gates := 2, local := #{active := 0, queued := 0}}}}} -> {ok, settled}; _ -> false end end)
+end) end}.
+
+finish_history_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    Options = loom_instance:options(I), Store = loom_services:store(Options), C = context(),
+    Long = aggregate_fixture(Options, C, <<"long-running">>, 100, completed, 900),
+    aggregate_fixture(Options, C, <<"failure">>, 1050, failed, 50),
+    aggregate_fixture(Options, C, <<"cancel">>, 1700, cancelled, 100),
+    aggregate_fixture(Options, C, <<"bad-clock">>, 1900, rejected, -1),
+    aggregate_fixture(Options, C, <<"missing-finish">>, 1, failed, null),
+    aggregate_fixture(Options, C, <<"upper-bound">>, 100, completed, 1900),
+    aggregate_fixture(Options, C, <<"before-bound">>, 100, completed, 899),
+    aggregate_fixture(Options, C, <<"suspended">>, 100, suspended, 900),
+    Hidden = aggregate_fixture(Options, C, <<"hidden">>, 100, completed, 900),
+    ets:insert(Policy, {{deny_read, Hidden}, true}),
+    Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+    aggregate_fixture(Options, Other, <<"foreign">>, 100, completed, 900),
+    Q = #{schema_version => 1, from_unix_ms => 1000, before_unix_ms => 2000, bucket_ms => 400},
+    {ok, H} = loom_query:history(I, C, Q),
+    ?assertMatch(#{time_basis := finished_at, complete := false, unplaced_terminal_count := 1,
+        summary := #{total := 4, finishes_per_hour := 14400.0, failed_share_basis_points := 2500,
+            duration := #{known_count := 3, unknown_count := 1, mean_ms := 350,
+                min_ms := 50, max_ms := 900, p50_ms := 100, p95_ms := 900}},
+        buckets := [#{total := 2, from_unix_ms := 1000, before_unix_ms := 1400},
+            #{total := 0, duration := #{p95_ms := null}},
+            #{total := 2, before_unix_ms := 2000, finishes_per_hour := 36000.0}]}, H),
+    ?assertMatch({ok, #{summary := #{total := 1}, complete := true}},
+        loom_query:history(I, C, Q#{search => <<"LONG-RUNNING">>})),
+    ?assertMatch({ok, #{summary := #{total := 0}, unplaced_terminal_count := 0}},
+        loom_query:history(I, C, Q#{status => waiting_for_approval})),
+    ?assertMatch({ok, #{summary := #{total := 1}}}, loom_query:history(I, Other, Q)),
+    %% Missing timestamps and denied candidates consume the pre-policy scan budget.
+    ?assertMatch({error, #{code := query_limit_exceeded}}, loom_query:history(I, C, Q#{scan_limit => 5})),
+    ?assertMatch({ok, _}, loom_query:history(I, C, Q#{scan_limit => 6})),
+    %% Resumption changes current outcomes and removes the old finish observation.
+    {ok, P} = loom_store:get(Store, projects, Long),
+    ok = loom_store:put(Store, projects, P#project{status = active}),
+    ?assertMatch({ok, #{summary := #{total := 3}}}, loom_query:history(I, C, Q)),
+    ets:insert(Policy, {read, deny}),
+    ?assertMatch({ok, #{complete := true, summary := #{total := 0}}}, loom_query:history(I, C, Q)),
+    ets:insert(Policy, {list, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_query:history(I, C, Q))
+end) end}.
+
+finish_history_boundaries_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    Q = #{schema_version => 1, from_unix_ms => 0, before_unix_ms => 120, bucket_ms => 1},
+    {ok, H} = loom_query:history(I, context(), Q),
+    ?assertEqual(120, length(maps:get(buckets, H))),
+    ?assertMatch(#{summary := #{total := 0, failed_share_basis_points := null,
+        duration := #{known_count := 0, unknown_count := 0, p50_ms := null}}}, H),
+    [ ?assertMatch({error, #{code := invalid_input}}, loom_query:history(I, context(), Bad)) || Bad <-
+        [Q#{before_unix_ms => 121}, Q#{before_unix_ms => 0}, Q#{bucket_ms => 0},
+            Q#{bucket_ms => 1.0}, Q#{scan_limit => 10001}, maps:remove(from_unix_ms, Q)] ]
+end) end}.
+
+finish_history_snapshot_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    Options = loom_instance:options(I), Store = loom_services:store(Options),
+    Id = aggregate_fixture(Options, context(), <<"history-snapshot">>, 100, completed, 900),
+    Q = #{schema_version => 1, from_unix_ms => 1000, before_unix_ms => 2000, bucket_ms => 1000},
+    ets:insert(Policy, {read, {pause, self()}}), Parent = self(),
+    spawn(fun() -> Parent ! {finish_history, loom_query:history(I, context(), Q)} end),
+    Reader = receive {authorization_waiting, Pid} -> Pid after 5000 -> error(no_reader) end,
+    ets:delete(Policy, read),
+    {ok, P} = loom_store:get(Store, projects, Id),
+    ok = loom_store:put(Store, projects, P#project{status = active}),
+    Reader ! continue_authorization,
+    receive {finish_history, Result} -> ?assertMatch({ok, #{summary := #{total := 1}}}, Result)
+        after 5000 -> error(history_timeout) end,
+    ?assertMatch({ok, #{summary := #{total := 0}}}, loom_query:history(I, context(), Q))
 end) end}.
 
 aggregate_cohort_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->

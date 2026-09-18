@@ -619,10 +619,10 @@ ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_d
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-Durable stores now use schema 3 and include both `loom_workflow_index` and
-`loom_execution_index` (with per-instance readiness markers) in full backups.
+Durable stores now use schema 4 and include `loom_workflow_index`,
+`loom_execution_index` and `loom_finish_index` (with per-instance readiness markers) in full backups.
 Existing nonempty namespaces receive a pre-migration backup and an atomic index
-build on opening. Quiesce writers during upgrade; schema-1/2 binaries cannot reopen
+build on opening. Quiesce writers during upgrade; schema-1/2/3 binaries cannot reopen
 the upgraded namespace. API envelope versions remain 1. See the linked contract
 for restore and migration boundaries.
 
@@ -648,3 +648,24 @@ authority, with explicit finite/unlimited/hidden states. See the
 [reservation and schema-3 contract](../../docs/internal/design/reservation-observability.md).
 Hidden/out-of-range work can use the shared pool; visible counts cannot establish
 free capacity. See the [contract](../../docs/internal/design/execution-observability.md).
+
+## Finish-time observations
+
+```elixir
+{:ok, history} = Loom.history(instance, context,
+  from_unix_ms: from, before_unix_ms: before, bucket_ms: 3_600_000)
+```
+
+This separate half-open finish interval includes runs created earlier. `summary`
+and up to 120 `buckets` report current completed/failed/rejected/cancelled counts,
+normalized finishes/hour, failed share and known/unknown duration coverage with
+nearest-rank p50/p95. Duration includes waiting since initial creation. Empty
+samples and reversed/missing timestamps stay unknown. Retry/continuation can change
+previous buckets: this is current retained state, not an immutable event ledger.
+
+Optional `search`, `status` and `scan_limit` retain list/read authority. The scan
+bound (default/max 10,000) includes terminal candidates with missing finish timestamps
+from all time in that scope/status, before search/read filtering. Such readable
+matching records appear in `unplaced_terminal_count`, make `complete` false and are
+excluded from interval totals. Overflow returns an error without partial counts.
+See the [finish-time and schema-4 contract](../../docs/internal/design/finish-time-observability.md).

@@ -640,6 +640,49 @@ defmodule LoomSDKTest do
     assert {:error, %{code: :forbidden}} = Loom.aggregate(i, c, range)
   end
 
+  test "history measures finish time independently of creation", %{
+    instance: i,
+    context: c,
+    policy: policy
+  } do
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        i,
+        c,
+        Loom.Workflow.submission(Loom.Testing.fixture(), "history", "history-run", %{})
+      )
+
+    {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+    # Use a real lifecycle transition; no synthetic timestamp edits in the SDK test.
+    Process.sleep(2)
+    {:ok, _} = Loom.cancel(i, c, Loom.Workflow.cancellation(snapshot, "finish", "done"))
+    {:ok, finished} = Loom.Testing.await_status(i, c, id, :cancelled)
+
+    range = [
+      from_unix_ms: finished.finished_at_unix_ms,
+      before_unix_ms: finished.finished_at_unix_ms + 1,
+      bucket_ms: 1
+    ]
+
+    assert snapshot.created_at_unix_ms < finished.finished_at_unix_ms
+
+    assert {:ok,
+            %{
+              summary: %{total: 1, by_status: %{cancelled: 1}, duration: %{known_count: 1}},
+              complete: true
+            }} = Loom.history(i, c, range)
+
+    assert {:ok, %{total: 0}} =
+             Loom.aggregate(i, c,
+               created_from_unix_ms: finished.finished_at_unix_ms,
+               created_before_unix_ms: finished.finished_at_unix_ms + 1
+             )
+
+    assert {:error, %{code: :invalid_input}} = Loom.history(i, c, [])
+    :ets.insert(policy, {:list, :deny})
+    assert {:error, %{code: :forbidden}} = Loom.history(i, c, range)
+  end
+
   test "dead instances yield a structured lifecycle error", %{context: c} do
     assert {:error, %{code: :unavailable}} = Loom.get(__MODULE__.Missing, c, "missing")
   end

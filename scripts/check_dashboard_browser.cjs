@@ -37,20 +37,33 @@ const fs = require("node:fs");
     await page.reload();
     assert.equal(await page.locator("#runs-table tbody tr").count(), 1);
     assert.equal(await page.locator("#aggregate-total strong").innerText(), "1");
-    assert.equal(Date.parse((await page.getByLabel("Created from (UTC)").inputValue()) + "Z"), Date.parse(cohortFrom + "Z"));
-    assert.equal(Date.parse((await page.getByLabel("Created before (UTC)").inputValue()) + "Z"), Date.parse(cohortTo + "Z"));
+    assert.equal(Date.parse((await page.getByLabel("Range from (UTC)").inputValue()) + "Z"), Date.parse(cohortFrom + "Z"));
+    assert.equal(Date.parse((await page.getByLabel("Range before (UTC)").inputValue()) + "Z"), Date.parse(cohortTo + "Z"));
     assert.equal(await page.locator("#executor-gates strong").innerText(), "1");
     assert.equal(await page.locator("#reservations-held strong").innerText(), "0");
     assert.equal(await page.locator("#reservations-released strong").innerText(), "2");
     assert.equal(await page.locator("#reservations-limit strong").innerText(), "Unlimited");
     assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
     assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
+    assert.equal(await page.locator("#history-total strong").innerText(), "0");
+    assert.equal(await page.locator("#history-duration strong").innerText(), "—");
+    assert.equal(await page.locator("#finish-buckets tbody tr").count(), 24);
+    const buckets = page.locator("#finish-bucket-details");
+    await buckets.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await page.evaluate(() => {
+      window.historyPatches = 0;
+      document.addEventListener("phx:update", () => window.historyPatches++);
+    });
+    await page.waitForFunction(() => window.historyPatches >= 2);
+    assert(await buckets.evaluate(el => el.open), "finish buckets collapsed on refresh");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: output + "-cohort-mobile.png", fullPage: true });
     const overflow = await page.evaluate(() => [...document.querySelectorAll(".loom-dashboard *")]
       .filter(el => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".loom-table-scroll"))
       .map(el => ({tag: el.tagName, id: el.id, class: el.className, right: el.getBoundingClientRect().right})));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "cohort filters overflow mobile: " + JSON.stringify(overflow));
+    await buckets.locator("summary").click();
     await page.setViewportSize({ width: 1440, height: 1080 });
     await page.getByRole("link", { name: /^Product brief/ }).click();
     await page.waitForSelector(

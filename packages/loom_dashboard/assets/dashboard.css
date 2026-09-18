@@ -280,6 +280,23 @@
   border-radius: 11px;
   overflow: hidden;
 }
+.loom-dashboard .loom-history { margin-bottom: 28px; }
+.loom-dashboard .loom-history > div:not(.loom-panel-title) { padding: 20px 23px; }
+.loom-dashboard .loom-history > p { padding: 20px 23px; }
+.loom-dashboard .loom-history .loom-stats { margin-bottom: 16px; }
+.loom-dashboard .loom-history p { margin-bottom: 16px; }
+.loom-dashboard .loom-finish-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 11px; }
+.loom-dashboard .loom-finish-key { display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: currentColor; }
+.loom-dashboard .finish-completed { fill: #5fd5ae; color: #5fd5ae; }
+.loom-dashboard .finish-failed { fill: #f08383; color: #f08383; }
+.loom-dashboard .finish-rejected { fill: #ecb76a; color: #ecb76a; }
+.loom-dashboard .finish-cancelled { fill: #9c91e9; color: #9c91e9; }
+.loom-dashboard .loom-finish-chart { display: block; width: 100%; height: 160px; margin-top: 16px; }
+.loom-dashboard .loom-finish-axis { stroke: var(--loom-border); }
+.loom-dashboard #finish-bucket-details { margin: 12px 0 20px; }
+.loom-dashboard #finish-bucket-details summary { cursor: pointer; font-size: 12px; }
+.loom-dashboard #finish-buckets { margin-top: 12px; }
+.loom-dashboard #finish-buckets td { white-space: nowrap; }
 .loom-dashboard .loom-panel-title {
   @apply flex items-center justify-between;
   gap: 12px;

@@ -28,6 +28,34 @@ defmodule Loom.Dashboard.CohortTest do
     refute html =~ "runs-table"
   end
 
+  test "finish history distinguishes empty buckets, unknown timestamps and unavailable totals" do
+    query = %{from_unix_ms: 1000, before_unix_ms: 2000, bucket_ms: 400}
+    empty = :loom_history.project([], query, 2001)
+    html = render_component(&Loom.Dashboard.Components.finish_history/1, history: empty)
+    assert html =~ "Finished runs"
+    assert html =~ "including runs created earlier"
+    assert html =~ "0.0"
+    assert html =~ "—"
+    assert html =~ "retry or continuation can change earlier buckets"
+    assert html =~ "ignore_attrs"
+    refute html =~ "history-coverage"
+
+    incomplete = %{empty | complete: false, unplaced_terminal_count: 2}
+    html = render_component(&Loom.Dashboard.Components.finish_history/1, history: incomplete)
+    assert html =~ "2 readable matching terminal runs"
+    assert html =~ "excluded from these buckets and totals"
+
+    html =
+      render_component(&Loom.Dashboard.Components.finish_history/1,
+        history: nil,
+        error: :query_limit_exceeded
+      )
+
+    assert html =~ "Totals are unknown"
+    refute html =~ "history-total"
+    refute html =~ "finish-buckets"
+  end
+
   test "unavailable executor observations retain stored states without fabricated zeros" do
     html =
       render_component(&Loom.Dashboard.Components.execution/1,

@@ -1,5 +1,69 @@
 # Validation history
 
+## 2026-09-18 — D4 finish-time buckets and schema 4
+
+Implemented [finish-time observations](design/finish-time-observability.md) on top
+of `a2ae149`. `Loom.history/3` and the native query select current terminal outcomes
+by finish time, independently of creation cohorts, with authorized counts, normalized
+finishes/hour, failed share and nearest-rank duration percentiles. Fixed empty and
+partial buckets, unknown durations and unplaced terminal records are explicit.
+These are current retained outcomes: retry/continuation can change earlier buckets.
+The dashboard uses the bookmarked range for separate creation and finish views,
+with a stacked chart, exact bucket table and disclosure state preserved on refresh.
+
+A transactional scope/status/finish index bounds candidates before search/read
+filtering. Missing finish times count toward the scan bound regardless of age;
+results never return partial totals on overflow. Schema 4 adds `loom_finish_index`
+and readiness to full backup inventory, with nonempty namespace backups and atomic
+migration from schema 3. Older binaries reject the upgraded namespace. Admission,
+commands, effect execution and accounting semantics are unchanged.
+
+The final candidate passed **all 26 combined qualification stages** on Linux,
+Elixir 1.20.2 / OTP 29:
+
+- Native **167**, SDK **24**, Loom Code **30**, dashboard **22**, remote host **9**,
+  budget-enabled dashboard host **43**, separate retention **1** — **296 suite
+  tests**, plus two independent SDK consumer fixture tests.
+- Native/store coverage includes both backends, old-created/new-finished runs,
+  exact boundaries, empty/partial buckets, duration coverage and percentile rules,
+  list/read denial, foreign scope, pre-policy bounds, coherent concurrent reads,
+  key moves/deletion/rollback, real schema-3 backup restoration and missing readiness.
+  Three abrupt VMs verify committed finish keys and reject interrupted changes.
+  Import checks preserve unplaced legacy records and require schema-4 readiness.
+- All multi-VM effect recovery, full restore, retry, scheduled retry, repair and
+  authenticated remote delivery fixtures passed. Independent SDK/dashboard
+  consumers and Loom Code production packaging passed.
+- Chromium **149.0.7827.55** passed in **35.58 s**, including empty finish coverage,
+  24 exact bucket rows, keyboard expansion preserved across live patches, mobile
+  scrolling and the existing actions/recovery/reconnect suite. Desktop and expanded
+  mobile bucket screenshots were inspected. Host integration verifies real terminal
+  transitions, refresh/reconnect and complete clearing on authority revocation.
+- Architecture (**52 engine / 12 product modules**), format and whitespace passed.
+  Fresh xref reported **130 unused-export warnings**, no undefined calls.
+
+The first combined run exposed an existing restart fixture race: suspended state
+was visible before its coordinator bootstrap settled the final revision. The test
+now waits for recovery and coordinator bootstrap before editing fixture limits and
+issuing revision-bound commands. Runtime revision checks were not weakened.
+The subsequent complete run passed against one unchanged non-Markdown source SHA-256:
+`620efb7f6bd3c222c843a4ac2fe1f2741b8ca4dd80d7d2aae613fe4bb72d7de7`.
+Evidence: `/tmp/loom-d4-history-final/report.json` and sibling logs/screenshots;
+initial failure retained at `/tmp/loom-d4-history-release/report.json`.
+
+The disposable benchmark `/tmp/loom-d4-history-benchmark.json` (and `.log`) covers
+100/1,000/5,000 stored workflows, foreign/denied records and missing finish timestamps,
+with every creation before the selected finish interval. At 5,000, ETS/Mnesia full
+query median/p95 were **170.85/253.63 ms** and **262.63/493.35 ms**. Narrow queries
+(50 known-time candidates plus unknown-time records) were **0.71/1.18 ms** and
+**1.83/3.37 ms**. Rendering 24 buckets was **0.92/1.18 ms** and **1.18/3.76 ms**;
+responses stayed about 7.8 KB. Backend table memory was 29.7/32.0 MB, including the
+whole synthetic store. See the contract for all sample sizes and workload details.
+These are single-reader measurements, not a multi-viewer polling or fleet SLA.
+
+D4 remains open: remote executor inventory/health, usage aggregation, telemetry,
+host-scoped navigation and representative concurrency/scale qualification remain.
+No providers, paid LLM APIs, preview stores or live user servers were used.
+
 ## 2026-09-18 — D4 indexed durable reservation totals and schema 3
 
 Implemented [durable reservation cohort totals](design/reservation-observability.md)

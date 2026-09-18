@@ -18,7 +18,7 @@
     next_event_id/0
 ]).
 
--export([workflow_range/5, workflow_executions/3]).
+-export([workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 -export([open/0, put/3, get/3, list/2, delete/3, append_event/2, list_events/2, next_id/2, next_event_id/1]).
 
 -export([transaction/2, capabilities/0]).
@@ -69,7 +69,8 @@ open() ->
     Counter = ets:new(loom_instance_counter, [public, set, {keypos, 2}]),
     Index = ets:new(loom_workflow_index, [public, ordered_set, {keypos, 2}]),
     Executions = ets:new(loom_execution_index, [public, ordered_set, {keypos, 2}]),
-    {ok, {?MODULE, Tables#{counter => Counter, workflow_index => Index, execution_index => Executions}}}.
+    Finishes = ets:new(loom_finish_index, [public, ordered_set, {keypos, 2}]),
+    {ok, {?MODULE, Tables#{counter => Counter, workflow_index => Index, execution_index => Executions, finish_index => Finishes}}}.
 
 %% Serialize readers and writers, staging writes until the callback succeeds.
 %% This gives rollback for ordinary errors, not durability or crash recovery.
@@ -112,7 +113,7 @@ put(Handle, Table, Record) ->
         case {Handle, Table} of
             {{?MODULE, _}, projects} ->
                 Old = case get(Handle, projects, element(2, Record)) of {ok, R} -> R; _ -> undefined end,
-                update_workflow_index(Handle, Old, Record);
+                update_workflow_index(Handle, Old, Record), update_finish_index(Handle, Old, Record);
             {{?MODULE, _}, executions} ->
                 Old = case get(Handle, executions, element(2, Record)) of {ok, R} -> R; _ -> undefined end,
                 update_execution_index(Handle, Old, Record);
@@ -143,7 +144,8 @@ delete(Handle, Table, Id) ->
     transaction(Handle, fun() ->
         _ = table(Handle, Table),
         case {Handle, Table, get(Handle, Table, Id)} of
-            {{?MODULE, _}, projects, {ok, Old}} -> update_workflow_index(Handle, Old, undefined);
+            {{?MODULE, _}, projects, {ok, Old}} ->
+                update_workflow_index(Handle, Old, undefined), update_finish_index(Handle, Old, undefined);
             {{?MODULE, _}, executions, {ok, Old}} -> update_execution_index(Handle, Old, undefined);
             _ -> ok
         end,
@@ -186,6 +188,28 @@ execution_next(Handle, Project, Key, Rest, Limit, Acc) ->
             end;
         _ -> execution_groups(Handle, Rest, Limit, Acc)
     end.
+
+update_finish_index(Handle, Old, New) ->
+    Before = loom_store_finish_index:key(Old), After = loom_store_finish_index:key(New),
+    case Before =:= After of
+        true -> ok;
+        false ->
+            case Before of undefined -> ok; _ -> stage(Handle, finish_index, Before, deleted) end,
+            case After of undefined -> ok; _ -> stage(Handle, finish_index, After, {record, {finish_index, After}}) end
+    end.
+
+workflow_finishes(Handle, Scope, Statuses, From, Before, Limit) ->
+    transaction(Handle, fun() ->
+        0 = map_size(erlang:get({?MODULE, Handle})),
+        Next = fun(Key) -> ets:next(table(Handle, finish_index), Key) end,
+        case loom_store_finish_index:keys(Next, Scope, Statuses, From, Before, Limit) of
+            {ok, Keys} -> {ok, [begin
+                [R] = ets:lookup(table(Handle, projects), Id),
+                Key = loom_store_finish_index:key(R), R
+            end || Key = {_, _, _, Id} <- Keys]};
+            Error -> Error
+        end
+    end).
 
 workflow_range(Handle, Scope, From, Before, Limit) ->
     transaction(Handle, fun() ->

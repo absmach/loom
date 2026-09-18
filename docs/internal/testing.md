@@ -361,4 +361,21 @@ provider/worker calls. This is distinct from active-worker/concurrent-viewer sca
 qualification. Native tests add actual schema-2 backup restoration, abrupt index
 rollback/recovery, concurrent settlement, legacy uncertainty, import readiness and
 zero-local-worker/held-reservation scenarios. The combined release runner includes
-these tests and current schema-3 packaging, restore and browser checks.
+these tests and current packaging, restore and browser checks.
+
+## D4 finish-time observations
+
+From `packages/loom_dashboard`:
+
+```sh
+MIX_ENV=test mix run ../../scripts/check_dashboard_history.exs
+```
+
+Disposable ETS/Mnesia fixtures compare 100/1,000/5,000 retained workflows whose
+creation dates precede the finish interval. Twenty measured reads/renders check
+full/narrow buckets, foreign/denied records, missing timestamps and bounded refusal.
+No providers or preview servers are used. Native tests additionally cover percentiles,
+range edges, concurrent snapshots, transactional key moves, schema-3 full restoration,
+missing readiness and crash durability. SDK/host/browser tests cover real lifecycle
+transitions, revocation, refresh/reconnect, keyboard disclosures and mobile overflow.
+The combined release runner qualifies current schema-4 packaging and recovery.

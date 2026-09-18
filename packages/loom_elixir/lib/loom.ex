@@ -112,6 +112,25 @@ defmodule Loom do
   end
 
   @doc """
+  Buckets currently terminal runs by finish time, independently of their creation
+  date. Requires `:from_unix_ms`, `:before_unix_ms` and `:bucket_ms`; at most 120
+  half-open buckets. Optional `:search`, `:status` and `:scan_limit` (1..10_000)
+  retain list/read authority. Nonterminal status filters return empty buckets.
+  The bound includes matching-time candidates and terminal records with unknown
+  finish time, before search/read filtering. Oversize queries return an error.
+  `unplaced_terminal_count` identifies readable matching records with no valid
+  finish timestamp; they cannot be assigned to this interval and are not totals.
+  Duration includes waiting since creation; missing or reversed timestamps stay
+  unknown. Percentiles use nearest rank. This is current terminal state, not an
+  immutable ledger: retry/resume can remove a previous terminal observation.
+  """
+  @spec history(instance(), context(), keyword()) :: result()
+  def history(instance, context, options) do
+    query = Map.merge(%{schema_version: 1}, Map.new(options))
+    call(fn -> :loom_query.history(instance, context, query) end)
+  end
+
+  @doc """
   Reads bounded evidence for an exact attempt of a workflow step. Inputs and
   outputs are limited to 16 KiB each (omitted values retain their digest); logs
   contain at most the last 16 KiB. Every call rechecks current read authority.

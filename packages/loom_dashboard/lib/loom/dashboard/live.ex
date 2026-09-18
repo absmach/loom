@@ -20,6 +20,8 @@ defmodule Loom.Dashboard.Live do
        runs: [],
        aggregate: nil,
        cohort_error: nil,
+       history: nil,
+       history_error: nil,
        run: nil,
        events: [],
        subscription: nil,
@@ -384,43 +386,74 @@ defmodule Loom.Dashboard.Live do
         do: opts,
         else: Keyword.put(opts, :status, Enum.find(statuses(), &(to_string(&1) == p["status"])))
 
-    result =
+    {result, history_result} =
       with {:ok, from} <- parse_time(p["from"]),
            {:ok, before} <- parse_time(p["to"]),
            true <- from < before do
-        Loom.list(
-          access.instance,
-          access.context,
-          opts ++ [created_from_unix_ms: from, created_before_unix_ms: before]
-        )
+        list =
+          Loom.list(
+            access.instance,
+            access.context,
+            opts ++ [created_from_unix_ms: from, created_before_unix_ms: before]
+          )
+
+        history_opts = [
+          from_unix_ms: from,
+          before_unix_ms: before,
+          bucket_ms: max(1, div(before - from + 23, 24)),
+          search: p["q"]
+        ]
+
+        history_opts =
+          if p["status"] == "",
+            do: history_opts,
+            else:
+              Keyword.put(
+                history_opts,
+                :status,
+                Enum.find(statuses(), &(to_string(&1) == p["status"]))
+              )
+
+        {list, Loom.history(access.instance, access.context, history_opts)}
       else
-        _ -> {:error, %{code: :invalid_time_range}}
+        _ -> {{:error, %{code: :invalid_time_range}}, {:error, %{code: :invalid_time_range}}}
       end
 
-    case result do
-      {:ok, page} ->
-        assign(socket,
-          error: nil,
-          runs: page.workflows,
-          aggregate: page.aggregate,
-          cohort_error: nil,
-          next_cursor: page.next_cursor,
-          has_more: page.has_more
-        )
+    socket =
+      case result do
+        {:ok, page} ->
+          assign(socket,
+            error: nil,
+            runs: page.workflows,
+            aggregate: page.aggregate,
+            cohort_error: nil,
+            next_cursor: page.next_cursor,
+            has_more: page.has_more
+          )
 
-      {:error, %{code: code}}
-      when code in [:query_limit_exceeded, :invalid_time_range, :invalid_cursor] ->
-        assign(socket,
-          error: nil,
-          runs: [],
-          aggregate: nil,
-          cohort_error: code,
-          next_cursor: "",
-          has_more: false
-        )
+        {:error, %{code: code}}
+        when code in [:query_limit_exceeded, :invalid_time_range, :invalid_cursor] ->
+          assign(socket,
+            error: nil,
+            runs: [],
+            aggregate: nil,
+            cohort_error: code,
+            next_cursor: "",
+            has_more: false
+          )
 
-      {:error, error} ->
-        clear(socket, error)
+        {:error, error} ->
+          clear(socket, error)
+      end
+
+    if socket.assigns.error do
+      socket
+    else
+      case history_result do
+        {:ok, history} -> assign(socket, history: history, history_error: nil)
+        {:error, %{code: :forbidden} = error} -> clear(socket, error)
+        {:error, error} -> assign(socket, history: nil, history_error: error.code)
+      end
     end
   end
 
@@ -606,6 +639,8 @@ defmodule Loom.Dashboard.Live do
       runs: [],
       aggregate: nil,
       cohort_error: nil,
+      history: nil,
+      history_error: nil,
       selected: nil,
       evidence: nil,
       evidence_error: nil,
@@ -698,6 +733,8 @@ defmodule Loom.Dashboard.Live do
             runs={@runs}
             aggregate={@aggregate}
             cohort_error={@cohort_error}
+            history={@history}
+            history_error={@history_error}
             params={@params}
             base={@base_path}
             next_cursor={@next_cursor}

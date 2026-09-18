@@ -17,7 +17,7 @@
 -export([open/1, open/2, put/3, get/3, list/2, list_by/3, delete/3,
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
--export([sync/1, capabilities/1, transaction/2, commit/4, workflow_range/5, workflow_executions/3]).
+-export([sync/1, capabilities/1, transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 
 %% Transaction callbacks must contain store operations only: Mnesia may retry
 %% them. Dispatch, authorization callbacks and messages belong after commit.
@@ -75,6 +75,8 @@ workflow_range({Module, _} = Handle, Scope, From, Before, Limit) ->
 %% Callers authorize the workflows; this internal storage API owns no policy.
 workflow_executions({Module, _} = Handle, Ids, Limit) ->
     Module:workflow_executions(Handle, lists:usort(Ids), Limit).
+workflow_finishes({Module, _} = Handle, Scope, Statuses, From, Before, Limit) ->
+    Module:workflow_finishes(Handle, Scope, lists:usort(Statuses), From, Before, Limit).
 list_by(Handle, Table, FilterFun) -> lists:filter(FilterFun, list(Handle, Table)).
 delete(default, Table, Key) -> delete(Table, Key);
 delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:delete(Handle, Table, Key).

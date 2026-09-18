@@ -212,8 +212,10 @@ newest-first bound cursors and schema-2 upgrade/restore checks. The third slice 
 separate permission for the shared worker ceiling and explicit unknown/limit states.
 The fourth slice adds [indexed durable reservation totals](reservation-observability.md),
 with separate timestamps/bounds, shared outstanding-limit authority and schema-3
-upgrade/restore coverage. Remaining work includes remote executor health/inventory,
-throughput/latency buckets, usage totals and
+upgrade/restore coverage. The fifth slice adds [finish-time buckets](finish-time-observability.md),
+normalized finish rates, failed share and duration percentiles over current terminal
+outcomes, with a schema-4 finish index and explicit unknown timestamp coverage.
+Remaining work includes remote executor health/inventory, usage totals and
 telemetry, plus representative concurrency/scale qualification. Preserve D3's
 recovery and retained-receipt boundaries.
 

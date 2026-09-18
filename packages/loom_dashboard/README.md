@@ -382,3 +382,17 @@ no progress, exhausted bounds or unavailable authority/evidence explain why no n
 repair was invoked. Satisfied steps explain that verified source output was carried
 forward without an executor call. These views add no operator override or permission.
 Source receipts remain private, and disclosure state survives live refreshes.
+
+## Run finishes over time
+
+The UTC range also drives a separate finish-time panel, including readable matching
+runs created before the interval. Up to 24 outcome buckets show normalized finishes
+per hour, failed share and p95 time from creation to finish. **Inspect time buckets**
+provides exact boundaries/counts and mean/p50/p95 with known/unknown duration coverage;
+its disclosure state survives live refreshes. Missing finish timestamps have explicit
+coverage notices, and failed queries show unavailable totals.
+
+These are current retained terminal outcomes; retries can change prior buckets.
+The finish query has its own snapshot time and is independent of the creation cohort,
+reservations and local worker observations. See the
+[contract and schema-4 upgrade requirements](../../docs/internal/design/finish-time-observability.md).

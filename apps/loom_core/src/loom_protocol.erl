@@ -23,6 +23,11 @@ validate(Type, Value) ->
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value);
             workflow_aggregate -> time_range(Value);
+            workflow_history ->
+                From = maps:get(from_unix_ms, Value), Before = maps:get(before_unix_ms, Value),
+                Width = maps:get(bucket_ms, Value),
+                require(From < Before, [before_unix_ms], invalid_time_range),
+                require((Before - From + Width - 1) div Width =< 120, [bucket_ms], bucket_limit_exceeded);
             _ -> ok
         end,
         {ok, Value}
@@ -133,6 +138,11 @@ schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
     object((maps:without([after_id, limit, order, cursor], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
+schema(workflow_history) ->
+    {object, Fields} = schema(workflow_list),
+    object((maps:with([schema_version, search, status, scan_limit], Fields))#{
+        from_unix_ms => revision, before_unix_ms => revision,
+        bucket_ms => {integer, 1, 9007199254740991}});
 schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
 schema(definition) -> object(#{schema_version => version, name => id,

@@ -1,7 +1,7 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
--export([get/3, attempt/3, activity/3, events/3, list/3, aggregate/3]).
+-export([get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3]).
 
 get(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
@@ -100,6 +100,34 @@ decode_cursor(Cursor, Binding) ->
 aggregate(Instance, Context, Query) ->
     collection(workflow_aggregate, Instance, Context, Query,
         fun(Summaries, AsOf, Execution) -> aggregate_projection(Summaries, Query, AsOf, Execution) end).
+
+history(Instance, Context, Query) ->
+    case loom_workflow:boundary(workflow_history, Context, Query) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            case loom_authorization:check(Options, list, Context, Query) of
+                ok ->
+                    Snapshot = loom_store:transaction(loom_services:store(Options), fun() ->
+                        case loom_store:workflow_finishes(loom_services:store(Options), maps:get(scope, Context),
+                            loom_history:statuses(Query), maps:get(from_unix_ms, Query), maps:get(before_unix_ms, Query),
+                            maps:get(scan_limit, Query, 10000)) of
+                            {ok, Projects} -> {ok, [loom_history:summary(P) || P <- Projects, in_scope(P, Context)],
+                                erlang:system_time(millisecond)};
+                            Error -> Error
+                        end
+                    end),
+                    case Snapshot of
+                        {ok, Candidates, AsOf} ->
+                            Visible = [S || S <- Candidates, matches_search(S, maps:get(search, Query, <<>>)),
+                                ok =:= loom_authorization:check(Options, read, Context,
+                                    #{workflow_id => maps:get(workflow_id, S)})],
+                            bounded(loom_history:project(Visible, Query, AsOf));
+                        {error, Reason} -> loom_workflow:error_result(Reason)
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
+    end.
 
 collection(Type, Instance, Context, Query, Fun) ->
     case loom_workflow:boundary(Type, Context, Query) of
