@@ -1,5 +1,69 @@
 # Validation history
 
+## 2026-09-19 — D4 opt-in API telemetry
+
+Implemented [API telemetry](design/api-telemetry.md) on top of `6ae9c49`.
+Instances opt in with `telemetry: true`. Eighteen fixed native API rows count
+validated OK/error/exception completions and monotonic latency histograms, using
+one atomic ETS update per observation. Payloads, identities, reasons and arbitrary
+operation names never become labels. Cells saturate at a safe-integer sentinel;
+unavailable/overflow state never reports fabricated samples. Recording failure
+preserves the original command/query result or exception.
+
+`Loom.telemetry/2` requires separate current `observe_telemetry` permission for the
+entire instance, across scopes. Dashboard inspection and the optional
+`Loom.Telemetry.prometheus/2` formatter share this authority. The host example's
+`/demo/metrics` route resolves its current session, rejects revoked/forged access,
+accepts the text format and disables caching. No metrics dependency, network
+exporter, callback process, background collector or durable write path was added.
+
+The final candidate passed **all 26 qualification stages**, on Elixir 1.20.2 / OTP 29:
+
+- Native **182**, SDK **27**, Loom Code **30**, dashboard **25**, remote host **11**,
+  budget-enabled dashboard host **46**, separate retention **1** — **322 suite tests**,
+  plus two independent SDK consumer fixture tests.
+- Native tests exercise all 18 facades, strict query/configuration boundaries,
+  separate/revoked instance authority, cross-scope semantics, exception preservation,
+  unavailable state, saturation, supervisor reset, fixed cardinality and concurrent
+  histogram consistency. SDK tests count real submission/replay while preserving
+  durable idempotency and verify denied/disabled export has no samples.
+- Full backup/restore and abrupt-reopen fixtures verify fresh zero telemetry alongside
+  restored charges and receipts. Existing crash recovery, retry, scheduled retry,
+  repair and authenticated remote scenarios passed; the store remains schema 4.
+- Chromium **151.0.7922.34** passed in **35.22 s**. New checks exercise Prometheus
+  scrape headers/body, 18 dashboard rows, keyboard expansion, disclosure persistence
+  across updates and mobile scrolling. The mobile telemetry screenshot was inspected.
+  Host tests cover refresh/reconnect and telemetry-only versus whole-view revocation.
+- Independent SDK/dashboard package consumers, packaged assets and Code release passed.
+  Architecture (**55 engine / 12 product modules**), formatting and whitespace passed;
+  fresh xref reported **132 unused exports**, no undefined calls.
+
+Evidence: `/tmp/loom-d4-telemetry-release/report.json` and sibling logs/screenshots.
+One unchanged source SHA-256:
+`7316915b3299fc11403e22967a6dc8c746a94c1250d00a6819aaf59592b6a964`.
+
+The empty-store benchmark compares 1,000 serial list calls and 8,000 calls from
+16 concurrent callers with telemetry enabled/disabled. Enabled runs recorded all
+9,001 calls including warmup. Native telemetry retained exactly **18 rows / 15,200
+bytes** before and after the concurrent calls; enabled query-response size was
+**8,481 bytes**. ETS serial list median/p95 was **23/47 µs off**, **34/58 µs on**;
+Mnesia was **41/63 µs off**, **33/46 µs on**. Warmup/scheduling noise prevents treating
+the latter as a speedup. Enabled metric-read p95 was **35/28 µs**, server component
+render **221/57 µs**, and authorized exposition **558/294 µs**, for ETS/Mnesia fixture
+runs respectively. Full samples and limitations are in the contract and
+`/tmp/loom-d4-telemetry-benchmark.json` / `.log`.
+
+An independent `prometheus-client` **0.26.0** text parser validated the generated
+three metric families, **289 unique samples**, 18 cumulative histograms and matching
+final counts. The parser was installed only in `/tmp`; it is not a Loom dependency.
+Evidence: `/tmp/loom-d4-telemetry.prom` and `/tmp/loom-d4-telemetry-parser.json`.
+
+This is API telemetry, not durable completion accounting, OTLP tracing or provider
+lifecycle collection. Invalid envelopes, in-flight calls, untrappable caller loss
+and telemetry reads are excluded; all scopes and command replays are included.
+D4 remains open for host-scoped navigation and representative viewer/executor scale
+qualification. No paid LLM calls or existing preview stores were used in validation.
+
 ## 2026-09-19 — D4 creation-cohort usage aggregation
 
 Implemented [usage aggregation](design/usage-observability.md) on top of `a7d5856`.

@@ -1,11 +1,19 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
--export([get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3]).
+-export([get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
+
+telemetry(Instance, Context, Query) ->
+    case loom_workflow:boundary(telemetry_query, Context, Query) of
+        ok -> loom_telemetry:query(loom_instance:options(Instance), Context);
+        Error -> Error
+    end.
 
 executors(Instance, Context, Query) ->
     case loom_workflow:boundary(executor_list, Context, Query) of
-        ok -> loom_executor_view:query(loom_instance:options(Instance), Context);
+        ok ->
+            Options = loom_instance:options(Instance),
+            loom_telemetry:span(Options, executor_list, fun() -> loom_executor_view:query(Options, Context) end);
         Error -> Error
     end.
 
@@ -111,27 +119,29 @@ history(Instance, Context, Query) ->
     case loom_workflow:boundary(workflow_history, Context, Query) of
         ok ->
             Options = loom_instance:options(Instance),
-            case loom_authorization:check(Options, list, Context, Query) of
-                ok ->
-                    Snapshot = loom_store:transaction(loom_services:store(Options), fun() ->
-                        case loom_store:workflow_finishes(loom_services:store(Options), maps:get(scope, Context),
-                            loom_history:statuses(Query), maps:get(from_unix_ms, Query), maps:get(before_unix_ms, Query),
-                            maps:get(scan_limit, Query, 10000)) of
-                            {ok, Projects} -> {ok, [loom_history:summary(P) || P <- Projects, in_scope(P, Context)],
-                                erlang:system_time(millisecond)};
-                            Error -> Error
-                        end
-                    end),
-                    case Snapshot of
-                        {ok, Candidates, AsOf} ->
-                            Visible = [S || S <- Candidates, matches_search(S, maps:get(search, Query, <<>>)),
-                                ok =:= loom_authorization:check(Options, read, Context,
-                                    #{workflow_id => maps:get(workflow_id, S)})],
-                            bounded(loom_history:project(Visible, Query, AsOf));
-                        {error, Reason} -> loom_workflow:error_result(Reason)
-                    end;
-                Error -> Error
-            end;
+            loom_telemetry:span(Options, workflow_history, fun() ->
+                case loom_authorization:check(Options, list, Context, Query) of
+                    ok ->
+                        Snapshot = loom_store:transaction(loom_services:store(Options), fun() ->
+                            case loom_store:workflow_finishes(loom_services:store(Options), maps:get(scope, Context),
+                                loom_history:statuses(Query), maps:get(from_unix_ms, Query), maps:get(before_unix_ms, Query),
+                                maps:get(scan_limit, Query, 10000)) of
+                                {ok, Projects} -> {ok, [loom_history:summary(P) || P <- Projects, in_scope(P, Context)],
+                                    erlang:system_time(millisecond)};
+                                Error -> Error
+                            end
+                        end),
+                        case Snapshot of
+                            {ok, Candidates, AsOf} ->
+                                Visible = [S || S <- Candidates, matches_search(S, maps:get(search, Query, <<>>)),
+                                    ok =:= loom_authorization:check(Options, read, Context,
+                                        #{workflow_id => maps:get(workflow_id, S)})],
+                                bounded(loom_history:project(Visible, Query, AsOf));
+                            {error, Reason} -> loom_workflow:error_result(Reason)
+                        end;
+                    Error -> Error
+                end
+            end);
         Error -> Error
     end.
 
@@ -139,40 +149,42 @@ collection(Type, Instance, Context, Query, Fun) ->
     case loom_workflow:boundary(Type, Context, Query) of
         ok ->
             Options = loom_instance:options(Instance),
-            case loom_authorization:check(Options, list, Context, Query) of
-                ok ->
-                    Result = loom_store:transaction(loom_services:store(Options), fun() ->
-                        case loom_store:workflow_range(loom_services:store(Options), maps:get(scope, Context),
-                            maps:get(created_from_unix_ms, Query, 0),
-                            maps:get(created_before_unix_ms, Query, 9007199254740991),
-                            maps:get(scan_limit, Query, 10000)) of
-                            {ok, Projects} -> {ok, [{loom_workflow:summary(P), P} || P <- Projects, in_scope(P, Context)],
-                                erlang:system_time(millisecond)};
-                            Error -> Error
-                        end
-                    end),
-                    case Result of
-                        {ok, Candidates, AsOf} ->
-                            Visible = [{S, P} || {S, P} <- Candidates, matches(S, Query),
-                                ok =:= loom_authorization:check(Options, read, Context,
-                                    #{workflow_id => maps:get(workflow_id, S)})],
-                            Execution = case maps:get(include_execution, Query, false) of
-                                true -> loom_execution_view:project([P || {_, P} <- Visible], Options, Context, Query, AsOf);
-                                false -> undefined
-                            end,
-                            case Fun([S || {S, _} <- Visible], AsOf, Execution) of
-                                {error, _} = Error -> Error;
-                                Value ->
-                                    Usage = case maps:get(include_usage, Query, false) of
-                                        true -> loom_usage_view:project([P || {_, P} <- Visible], Options, Context, Query);
-                                        false -> undefined
-                                    end,
-                                    bounded(with_usage(Type, Value, Usage))
-                            end;
-                        {error, Reason} -> loom_workflow:error_result(Reason)
-                    end;
-                Error -> Error
-            end;
+            loom_telemetry:span(Options, Type, fun() ->
+                case loom_authorization:check(Options, list, Context, Query) of
+                    ok ->
+                        Result = loom_store:transaction(loom_services:store(Options), fun() ->
+                            case loom_store:workflow_range(loom_services:store(Options), maps:get(scope, Context),
+                                maps:get(created_from_unix_ms, Query, 0),
+                                maps:get(created_before_unix_ms, Query, 9007199254740991),
+                                maps:get(scan_limit, Query, 10000)) of
+                                {ok, Projects} -> {ok, [{loom_workflow:summary(P), P} || P <- Projects, in_scope(P, Context)],
+                                    erlang:system_time(millisecond)};
+                                Error -> Error
+                            end
+                        end),
+                        case Result of
+                            {ok, Candidates, AsOf} ->
+                                Visible = [{S, P} || {S, P} <- Candidates, matches(S, Query),
+                                    ok =:= loom_authorization:check(Options, read, Context,
+                                        #{workflow_id => maps:get(workflow_id, S)})],
+                                Execution = case maps:get(include_execution, Query, false) of
+                                    true -> loom_execution_view:project([P || {_, P} <- Visible], Options, Context, Query, AsOf);
+                                    false -> undefined
+                                end,
+                                case Fun([S || {S, _} <- Visible], AsOf, Execution) of
+                                    {error, _} = Error -> Error;
+                                    Value ->
+                                        Usage = case maps:get(include_usage, Query, false) of
+                                            true -> loom_usage_view:project([P || {_, P} <- Visible], Options, Context, Query);
+                                            false -> undefined
+                                        end,
+                                        bounded(with_usage(Type, Value, Usage))
+                                end;
+                            {error, Reason} -> loom_workflow:error_result(Reason)
+                        end;
+                    Error -> Error
+                end
+            end);
         Error -> Error
     end.
 
@@ -210,23 +222,25 @@ with_workflow(Type, Instance, Context, Query, Fun) ->
     case loom_workflow:boundary(Type, Context, Query) of
         ok ->
             Options = loom_instance:options(Instance),
-            case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Query)) of
-                {ok, Project} ->
-                    case loom_authorization:check(Options, read, Context, #{workflow_id => Project#project.id}) of
-                        ok ->
-                            %% Authorization is a host callback and stays outside
-                            %% retryable transactions. Read a coherent projection
-                            %% from fresh records after it grants access.
-                            loom_store:transaction(loom_services:store(Options), fun() ->
-                                case loom_workflow:lookup(Options, Context, Project#project.id) of
-                                    {ok, Current} -> Fun(Current, Options);
-                                    Error -> Error
-                                end
-                            end);
-                        Error -> Error
-                    end;
-                Error -> Error
-            end;
+            loom_telemetry:span(Options, Type, fun() ->
+                case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Query)) of
+                    {ok, Project} ->
+                        case loom_authorization:check(Options, read, Context, #{workflow_id => Project#project.id}) of
+                            ok ->
+                                %% Authorization is a host callback and stays outside
+                                %% retryable transactions. Read a coherent projection
+                                %% from fresh records after it grants access.
+                                loom_store:transaction(loom_services:store(Options), fun() ->
+                                    case loom_workflow:lookup(Options, Context, Project#project.id) of
+                                        {ok, Current} -> Fun(Current, Options);
+                                        Error -> Error
+                                    end
+                                end);
+                            Error -> Error
+                        end;
+                    Error -> Error
+                end
+            end);
         Error -> Error
     end.
 bounded(Value) ->

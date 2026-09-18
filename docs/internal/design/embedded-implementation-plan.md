@@ -499,7 +499,9 @@ adds [host-reported executor inventory](executor-inventory.md) with separate
 collection/row authority, bounded providers, freshness and authenticated receiver
 checks. The seventh adds [usage aggregation](usage-observability.md), including
 corrections, unresolved reservations and unknown coverage across retained attempts.
-Next add telemetry, host-scoped navigation, and qualify contention
+The eighth adds [API telemetry](api-telemetry.md): bounded ephemeral counters,
+latency histograms, separate instance-wide visibility and Prometheus exposition.
+Next add host-scoped navigation and qualify contention
 under a representative multi-viewer workload.
 D4 remains open; the first slice does not establish fleet-scale capacity.
 

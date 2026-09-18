@@ -62,6 +62,19 @@ defmodule Loom do
   def reconcile(instance, context, command),
     do: call(fn -> :loom_control.reconcile(instance, context, command) end)
 
+  @doc """
+  Reads opt-in, instance-wide API counters and latency histograms since instance
+  startup. Requires `:observe_telemetry` with `%{instance_id: id}` as resource.
+  This permission covers all scopes; workflow read permission alone is insufficient.
+  Enable with `telemetry: true`. Disabled, unavailable and counter-limit states
+  contain no series. Validated API completions are counted, including errors and
+  exact command replays; telemetry reads are excluded. Counters are ephemeral and
+  reset on instance supervisor restart, independently of durable workflow history.
+  """
+  @spec telemetry(instance(), context()) :: result()
+  def telemetry(instance, context),
+    do: call(fn -> :loom_query.telemetry(instance, context, %{schema_version: 1}) end)
+
   @spec get(instance(), context(), binary()) :: result()
   def get(instance, context, workflow_id),
     do:

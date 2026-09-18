@@ -229,6 +229,7 @@ defmodule RestoreQualification do
 
   defp verify(saved, root) do
     start()
+    fresh_telemetry!()
     restore_fixture_authority()
     context = Demo.context()
     true = get(saved.completed.workflow_id) == saved.completed
@@ -340,6 +341,7 @@ defmodule RestoreQualification do
 
   defp reopen(saved, root) do
     start()
+    fresh_telemetry!()
     restore_fixture_authority()
 
     after_restore =
@@ -360,6 +362,13 @@ defmodule RestoreQualification do
     {:ok, store} = :loom_store.open(@instance)
     true = :loom_store.next_event_id(store) > after_restore.counter
     IO.puts("Restored database reopened after abrupt exit without replay or replenished limits")
+  end
+
+  defp fresh_telemetry! do
+    {:ok, %{status: :available, series: rows}} =
+      Loom.telemetry(DashboardHost.Loom, Demo.context())
+
+    true = Enum.all?(rows, &(&1.count == 0))
   end
 
   defp restore_fixture_authority do

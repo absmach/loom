@@ -16,6 +16,10 @@ defmodule Loom.Authorization do
   context scope, with `%{instance_id: id}` as resource. Each row additionally requires
   `:observe_executor` with `%{instance_id: id, executor_id: id, scope: scope}`. This
   includes reported shared executor health/capacity; it grants no workflow access.
+  `:observe_telemetry` grants instance-wide API counters and latency histograms,
+  with `%{instance_id: id}` as resource. It includes calls from every scope and
+  rejected commands; scope-specific workflow read permission does not imply this
+  administrative permission. The result contains no workflow or actor identifiers.
   This synchronous callback must return promptly; it must not call back into the
   workflow owner while that owner is evaluating a command.
   """

@@ -35,6 +35,7 @@ defmodule DashboardHost.Application do
          capacity: Application.get_env(:dashboard_host, :capacity, %{}),
          authorization: %{module: DashboardHost.Policy, options: %{}},
          activity: %{module: DashboardHost.Redactor, options: %{}},
+         telemetry: true,
          executor_inventory: %{module: DashboardHost.ExecutorInventory, options: %{}},
          operations: %{
            {"fixture.repair_assess", "1"} => %{entry | module: DashboardHost.RepairOperation},

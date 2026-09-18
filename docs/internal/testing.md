@@ -413,3 +413,20 @@ SDK tests settle/correct real fixture attempts through the public API; dashboard
 and browser checks cover coverage, refresh/reconnect, revocation and mobile layout.
 Use `scripts/check_d3_release.py` for combined recovery, packaging and browser
 qualification on one frozen candidate. See the [usage contract](design/usage-observability.md).
+
+## D4 API telemetry
+
+From `packages/loom_dashboard`, run
+`MIX_ENV=test mix run ../../scripts/check_dashboard_telemetry.exs`. The disposable
+ETS/Mnesia fixture compares enabled/disabled telemetry on 1,000 empty-store list
+reads and 8,000 calls from 16 concurrent callers, verifies exact counter increments
+and fixed table size, and measures authorized reads, rendering and Prometheus export.
+It writes `/tmp/loom-d4-telemetry.prom` for independent parser/scrape inspection.
+Native tests cover all 18 instrumented APIs, bounds, errors, privacy, permissions,
+concurrent histogram consistency and supervisor lifetime. SDK tests include real
+workflow submission/replay; host and browser tests add scrape/session authority,
+revocation, refresh, keyboard disclosures and mobile layout. The restore fixture
+asserts fresh metrics after restoration and abrupt restart alongside retained usage.
+The [telemetry contract](design/api-telemetry.md) records boundaries and measurements;
+combined qualification remains `scripts/check_d3_release.py` with `CHROMIUM_PATH`
+pointing to the installed browser when Playwright's default executable is absent.

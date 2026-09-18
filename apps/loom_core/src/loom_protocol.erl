@@ -139,6 +139,7 @@ schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
     object((maps:without([after_id, limit, order, cursor], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
+schema(telemetry_query) -> object(#{schema_version => version});
 schema(executor_list) -> object(#{schema_version => version});
 schema(executor_snapshot) -> object(#{schema_version => version, observed_at_unix_ms => revision,
     executors => {list, object(#{executor_id => id, name => id, scope => scope_schema(),

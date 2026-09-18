@@ -700,3 +700,18 @@ The workflow creation range selects the cohort; these are current charges, not
 spending during that interval. Existing list/read permissions apply, and bounded
 refusals preserve run totals. See the [usage contract](../../docs/internal/design/usage-observability.md)
 for coverage, integer limits, recovery and measurements.
+
+## API telemetry and Prometheus
+
+Enable `telemetry: true` on an instance to collect bounded in-memory API counters
+and latency histograms. `Loom.telemetry(instance, context)` requires separate native
+`:observe_telemetry` authority for `%{instance_id: id}`; this is instance-wide data
+across every scope, not an own-tenant workflow view. Counters reset on instance
+supervisor restart and are not restored with durable workflows.
+
+`Loom.Telemetry.prometheus(instance, context)` rechecks authority and returns
+`{:ok, text}` or an error with no samples. Use `Loom.Telemetry.content_type/0` for
+the host's scrape response. The SDK starts no exporter or HTTP endpoint; the host
+owns scrape authentication, transport and target labels. See the
+[telemetry contract](../../docs/internal/design/api-telemetry.md) for fixed labels,
+reply-versus-workflow semantics, excluded observations, overflow and measurements.

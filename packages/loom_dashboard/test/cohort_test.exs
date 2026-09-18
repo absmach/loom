@@ -28,6 +28,47 @@ defmodule Loom.Dashboard.CohortTest do
     refute html =~ "runs-table"
   end
 
+  test "telemetry unavailable states do not invent counters" do
+    for {status, message} <- [
+          not_configured: "not enabled",
+          forbidden: "not shared",
+          unavailable: "unavailable",
+          counter_limit_exceeded: "integer range"
+        ] do
+      html =
+        render_component(&Loom.Dashboard.Components.api_telemetry/1, telemetry: %{status: status})
+
+      assert html =~ message
+      refute html =~ "api-telemetry-table"
+    end
+
+    html =
+      render_component(&Loom.Dashboard.Components.api_telemetry/1,
+        telemetry: %{
+          status: :available,
+          started_at_unix_ms: 1000,
+          as_of_unix_ms: 2000,
+          series: [
+            %{
+              category: :query,
+              operation: :get,
+              count: 0,
+              ok_count: 0,
+              error_count: 0,
+              exception_count: 0,
+              mean_duration_us: :null
+            }
+          ]
+        }
+      )
+
+    assert html =~ "Entire instance"
+    assert html =~ "do not apply"
+    assert html =~ "—"
+    assert html =~ "ignore_attrs"
+    assert html =~ "does not prove a workflow"
+  end
+
   test "usage distinguishes verified zero, missing accounting and bounded refusal" do
     view = %{
       status: :available,

@@ -220,8 +220,12 @@ separate authority, stale/unknown health and capacity, and authenticated receive
 health checks without effect dispatch. The seventh slice adds
 [current usage aggregation](usage-observability.md): effective verified charges,
 unresolved reservations and explicit accounting coverage across all retained
-attempts of the authorized creation cohort. Remaining work includes telemetry,
-host-scoped navigation and representative concurrency/scale qualification. Preserve D3's
+attempts of the authorized creation cohort. The eighth slice adds opt-in
+[API telemetry](api-telemetry.md), separate instance-wide authority, fixed counters
+and latency histograms, dashboard inspection and authorized Prometheus exposition.
+These are API measurements, not durable workflow completions or distributed traces.
+Remaining work includes host-scoped navigation and representative concurrency/scale
+qualification. Preserve D3's
 recovery and retained-receipt boundaries.
 
 **Dashboard:** workers/executors, capacity, queued/running work, wait reasons,

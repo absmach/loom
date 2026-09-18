@@ -13,6 +13,17 @@ defmodule DashboardHost.Router do
     plug(:demo_session)
   end
 
+  pipeline :metrics do
+    plug(:fetch_session)
+    plug(:demo_session)
+    plug(:put_secure_browser_headers)
+  end
+
+  scope "/demo" do
+    pipe_through(:metrics)
+    get("/metrics", DashboardHost.MetricsController, :show)
+  end
+
   scope "/" do
     pipe_through(:browser)
     get("/", DashboardHost.DemoController, :index)

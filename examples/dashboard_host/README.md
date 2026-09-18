@@ -152,3 +152,16 @@ workflow filters; stale/missing reports have unknown current capacity. The host'
 `ExecutorInventory` implements the public SDK callback and policy can revoke its
 visibility separately from workflow reads. The authenticated remote-host example
 qualifies real loopback receiver observations separately.
+
+## API telemetry demo
+
+The demo enables native `telemetry: true`. On Runs, expand **API telemetry** to see
+instance-wide API call outcomes and mean latency. It covers every fixture scope
+and ignores the workflow time range; metrics reset on instance supervisor restart.
+The loopback-only fixture endpoint `/demo/metrics` returns Prometheus text using
+`Loom.Telemetry.prometheus/2`. It resolves the current demo session, rechecks
+`:observe_telemetry`, accepts a text Accept header and disables response caching.
+Tests revoke this permission through `:allow_telemetry` without hiding readable
+workflows. Real hosts must replace the demo session with their scrape identity and
+administrative policy; no scrape route is mounted by the dashboard library itself.
+See the [telemetry contract](../../docs/internal/design/api-telemetry.md).

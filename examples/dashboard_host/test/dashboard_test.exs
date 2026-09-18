@@ -20,6 +20,29 @@ defmodule DashboardHostTest do
 
   defp path(id), do: "/loom/runs/" <> id
 
+  test "instance telemetry survives filters and reconnect and clears on revocation" do
+    {:ok, view, _} = live(build_conn(), "/loom?q=nonexistent-telemetry-fixture")
+    assert has_element?(view, "#aggregate-total strong", "0")
+    assert has_element?(view, "#api-telemetry", "Entire instance")
+    assert has_element?(view, "[data-api='query.list']")
+    assert has_element?(view, "#telemetry-freshness", "do not apply")
+    send(view.pid, :refresh)
+    {:ok, reopened, _} = live(build_conn(), "/loom")
+    assert has_element?(reopened, "#api-telemetry-table")
+    Application.put_env(:dashboard_host, :allow_telemetry, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_telemetry) end)
+    send(reopened.pid, :refresh)
+    eventually(fn -> has_element?(reopened, "#telemetry-status", "not shared") end)
+    refute has_element?(reopened, "#api-telemetry-table")
+    assert has_element?(reopened, "#run-aggregate")
+    Application.put_env(:dashboard_host, :allow_telemetry, true)
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
+    send(view.pid, :refresh)
+    eventually(fn -> has_element?(view, ".loom-error") end)
+    refute has_element?(view, "#api-telemetry")
+  end
+
   test "execution cohort survives refresh and reconnect and clears revoked limits" do
     id = submit("Executor visibility cohort")
     {:ok, _} = ready(id)

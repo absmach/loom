@@ -5,7 +5,9 @@
 
 correct_usage(Instance, Context, Command) ->
     case loom_workflow:boundary(correct_usage, Context, Command) of
-        ok -> loom_usage_correction:command(loom_instance:options(Instance), Context, Command);
+        ok ->
+            Options = loom_instance:options(Instance),
+            loom_telemetry:span(Options, correct_usage, fun() -> loom_usage_correction:command(Options, Context, Command) end);
         Error -> Error
     end.
 
@@ -15,7 +17,8 @@ schedule_retry(Instance, Context, Command) -> continuation(schedule_retry, Insta
 cancel_retry(Instance, Context, Command) -> continuation(cancel_retry, Instance, Context, Command).
 continuation(Action, Instance, Context, Command) ->
     case loom_workflow:boundary(Action, Context, Command) of
-        ok -> gen_server:call(loom_instance:service(Instance, loom_instance_recovery), {Action, Context, Command}, 30000);
+        ok -> loom_telemetry:span(loom_instance:options(Instance), Action, fun() ->
+            gen_server:call(loom_instance:service(Instance, loom_instance_recovery), {Action, Context, Command}, 30000) end);
         Error -> Error
     end.
 
@@ -24,8 +27,8 @@ cancel_effect(Instance, Context, Command) -> recover(cancel_effect, Instance, Co
 
 recover(Action, Instance, Context, Command) ->
     case loom_workflow:boundary(Action, Context, Command) of
-        ok -> gen_server:call(loom_instance:service(Instance, loom_reconciler),
-            {Action, Context, Command}, 10000);
+        ok -> loom_telemetry:span(loom_instance:options(Instance), Action, fun() ->
+            gen_server:call(loom_instance:service(Instance, loom_reconciler), {Action, Context, Command}, 10000) end);
         Error -> Error
     end.
 
@@ -33,10 +36,12 @@ submit(Instance, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
-            case maps:get(profile, Options, embedded) of
-                embedded -> admit(Instance, Options, Context, Command);
-                _ -> loom_workflow:error_result(unsupported_profile)
-            end;
+            loom_telemetry:span(Options, submission, fun() ->
+                case maps:get(profile, Options, embedded) of
+                    embedded -> admit(Instance, Options, Context, Command);
+                    _ -> loom_workflow:error_result(unsupported_profile)
+                end
+            end);
         Error -> Error
     end.
 
@@ -77,24 +82,26 @@ command(Type, Instance, Context, Command) ->
     case loom_workflow:boundary(Type, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
-            case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
-                {ok, Project} ->
-                    Manager = loom_instance:service(Instance, loom_project_sup_sup),
-                    case loom_project_sup_sup:project_pid(Manager, Project#project.id) of
-                        {ok, Sup} ->
-                            {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
-                                supervisor:which_children(Sup)),
-                            gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000);
-                        _ ->
-                            %% Terminal workflows need no live coordinator, but
-                            %% an identical command receipt remains queryable.
-                            case loom_workflow:prepare_command(Type, Project, Context, Command, Options) of
-                                {ok, Reply, _, replay} -> {ok, Reply};
-                                {error, _} = Error -> Error;
-                                _ -> loom_workflow:error_result(unavailable)
-                            end
-                    end;
-                Error -> Error
-            end;
+            loom_telemetry:span(Options, Type, fun() ->
+                case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
+                    {ok, Project} ->
+                        Manager = loom_instance:service(Instance, loom_project_sup_sup),
+                        case loom_project_sup_sup:project_pid(Manager, Project#project.id) of
+                            {ok, Sup} ->
+                                {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
+                                    supervisor:which_children(Sup)),
+                                gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000);
+                            _ ->
+                                %% Terminal workflows need no live coordinator, but
+                                %% an identical command receipt remains queryable.
+                                case loom_workflow:prepare_command(Type, Project, Context, Command, Options) of
+                                    {ok, Reply, _, replay} -> {ok, Reply};
+                                    {error, _} = Error -> Error;
+                                    _ -> loom_workflow:error_result(unavailable)
+                                end
+                        end;
+                    Error -> Error
+                end
+            end);
         Error -> Error
     end.

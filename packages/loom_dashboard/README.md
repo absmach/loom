@@ -422,3 +422,15 @@ The workflow creation range selects the cohort; these are current charges, not
 spending during that interval. Existing list/read permissions apply, and bounded
 refusals preserve run totals. See the [usage contract](../../docs/internal/design/usage-observability.md)
 for coverage, integer limits, recovery and measurements.
+
+## Instance API telemetry
+
+Runs shows **API telemetry** when reading the instance's telemetry status. Hosts
+opt in with `telemetry: true` and grant the separate native `:observe_telemetry`
+permission only to identities allowed to see instance-wide counters across scopes.
+The expandable table shows call outcomes and mean API latency since startup,
+independently of run filters or the selected interval. It preserves its open state
+while polling and clears revoked/unavailable observations. These counters describe
+API replies, not completed workflows, persisted billing or physical worker health.
+The package mounts no scrape route; the runnable host demonstrates an authorized
+Prometheus endpoint. See the [contract](../../docs/internal/design/api-telemetry.md).

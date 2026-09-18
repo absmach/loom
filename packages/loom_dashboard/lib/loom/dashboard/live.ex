@@ -23,6 +23,7 @@ defmodule Loom.Dashboard.Live do
        history: nil,
        history_error: nil,
        executor_inventory: nil,
+       telemetry: nil,
        run: nil,
        events: [],
        subscription: nil,
@@ -467,7 +468,13 @@ defmodule Loom.Dashboard.Live do
           {:error, error} -> %{status: error.code}
         end
 
-      assign(socket, executor_inventory: inventory)
+      telemetry =
+        case Loom.telemetry(access.instance, access.context) do
+          {:ok, view} -> view
+          {:error, error} -> %{status: error.code}
+        end
+
+      assign(socket, executor_inventory: inventory, telemetry: telemetry)
     end
   end
 
@@ -656,6 +663,7 @@ defmodule Loom.Dashboard.Live do
       history: nil,
       history_error: nil,
       executor_inventory: nil,
+      telemetry: nil,
       selected: nil,
       evidence: nil,
       evidence_error: nil,
@@ -751,6 +759,7 @@ defmodule Loom.Dashboard.Live do
             history={@history}
             history_error={@history_error}
             executor_inventory={@executor_inventory}
+            telemetry={@telemetry}
             params={@params}
             base={@base_path}
             next_cursor={@next_cursor}

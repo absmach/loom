@@ -53,6 +53,7 @@ defmodule Loom.Dashboard.Components do
   attr(:history, :map, default: nil)
   attr(:history_error, :atom, default: nil)
   attr(:executor_inventory, :map, default: nil)
+  attr(:telemetry, :map, default: nil)
   attr(:aggregate, :map, required: true)
   attr(:runs, :list, required: true)
   attr(:params, :map, required: true)
@@ -105,6 +106,7 @@ defmodule Loom.Dashboard.Components do
       <.execution :if={Map.has_key?(@aggregate, :execution)} execution={@aggregate.execution} />
       <.usage :if={Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} />
     </div>
+    <.api_telemetry :if={@telemetry} telemetry={@telemetry} />
     <.executors :if={@executor_inventory} inventory={@executor_inventory} />
     <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
     <div class="loom-panel">
@@ -221,6 +223,71 @@ defmodule Loom.Dashboard.Components do
     </div>
     """
   end
+
+  attr(:telemetry, :map, required: true)
+
+  def api_telemetry(assigns) do
+    ~H"""
+    <section class="loom-panel loom-telemetry" id="api-telemetry" aria-label="API telemetry">
+      <div class="loom-panel-title">
+        <h2>API telemetry</h2><span>Entire instance · since startup</span>
+      </div>
+      <p :if={@telemetry.status != :available} class="loom-muted" id="telemetry-status" role="status">
+        {telemetry_status(@telemetry.status)}
+      </p>
+      <div :if={@telemetry.status == :available}>
+        <p class="loom-muted" id="telemetry-freshness">
+          Counters started <time datetime={iso(@telemetry.started_at_unix_ms)}>{timestamp(@telemetry.started_at_unix_ms)}</time>.
+          Read at <time datetime={iso(@telemetry.as_of_unix_ms)}>{timestamp(@telemetry.as_of_unix_ms)}</time>.
+          Calls from all scopes are included. Workflow filters and the selected time range do not apply.
+        </p>
+        <details id="api-telemetry-details" phx-mounted={JS.ignore_attributes("open")}>
+          <summary>Inspect API calls and latency</summary>
+          <div
+            class="loom-table-scroll"
+            tabindex="0"
+            role="region"
+            aria-label="API counters and latency"
+          >
+            <table class="loom-table" id="api-telemetry-table">
+              <caption class="loom-sr-only">Validated API completions since instance startup</caption>
+              <thead>
+                <tr>
+                  <th>API</th><th>Calls</th><th>OK replies</th><th>Error replies</th><th>
+                    Exceptions
+                  </th><th>Mean latency</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={row <- @telemetry.series} data-api={"#{row.category}.#{row.operation}"}>
+                  <td>{label(row.category)} · {row.operation}</td><td>{row.count}</td><td>
+                    {row.ok_count}
+                  </td><td>{row.error_count}</td><td>{row.exception_count}</td><td>
+                    {api_latency(row.mean_duration_us)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <p class="loom-muted" id="telemetry-boundary">
+          Counts include repeated calls and authorization refusals. An OK reply does not prove a workflow or external effect completed.
+          Invalid inputs, interrupted callers and telemetry reads are excluded. Counters reset when the instance restarts; durable run history and accounting are separate.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  defp api_latency(:null), do: "—"
+  defp api_latency(us), do: "#{Float.round(us / 1000, 3)} ms"
+  defp telemetry_status(:not_configured), do: "The host has not enabled API telemetry."
+  defp telemetry_status(:forbidden), do: "Instance-wide telemetry is not shared by host policy."
+
+  defp telemetry_status(:counter_limit_exceeded),
+    do: "Telemetry counters exceeded the supported integer range. Measurements are unavailable."
+
+  defp telemetry_status(_), do: "API telemetry is unavailable."
 
   attr(:usage, :map, required: true)
 

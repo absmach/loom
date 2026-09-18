@@ -62,6 +62,15 @@ const fs = require("node:fs");
     assert.equal(await page.locator("#history-total strong").innerText(), "0");
     assert.equal(await page.locator("#history-duration strong").innerText(), "—");
     assert.equal(await page.locator("#finish-buckets tbody tr").count(), 24);
+    const telemetry = page.locator("#api-telemetry-details");
+    await telemetry.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator("#api-telemetry-table tbody tr").count(), 18);
+    assert((await page.locator("#telemetry-freshness").innerText()).includes("do not apply"));
+    const metrics = await context.request.get(base + "/demo/metrics", {headers: {accept: "text/plain"}});
+    assert.equal(metrics.status(), 200);
+    assert(metrics.headers()["content-type"].includes("version=0.0.4"));
+    assert((await metrics.text()).includes("# TYPE loom_api_duration_seconds histogram"));
     const buckets = page.locator("#finish-bucket-details");
     await buckets.locator("summary").focus();
     await page.keyboard.press("Enter");
@@ -71,6 +80,7 @@ const fs = require("node:fs");
     });
     await page.waitForFunction(() => window.historyPatches >= 2);
     assert(await buckets.evaluate(el => el.open), "finish buckets collapsed on refresh");
+    assert(await telemetry.evaluate(el => el.open), "telemetry collapsed on refresh");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: output + "-cohort-mobile.png", fullPage: true });
     const overflow = await page.evaluate(() => [...document.querySelectorAll(".loom-dashboard *")]
@@ -443,6 +453,7 @@ const fs = require("node:fs");
         "list",
         "bookmarked UTC cohort filters, authorized totals, mobile layout",
         "scope-wide executor inventory, stale health and capacity, mobile scrolling",
+        "instance API telemetry, Prometheus export, keyboard disclosure persistence and mobile scrolling",
         "step selection",
         "keyboard attempt selection",
         "disclosures preserve open and closed state across live refreshes",
