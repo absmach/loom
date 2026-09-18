@@ -6,7 +6,9 @@ accepted-operation ledger, receipts and cancellation fences for that specific
 storage boundary. The [remote adapter path](remote-submission.md) separately supports
 bounded submission and private references. A [remote receiver qualification](remote-effect-boundary.md)
 now exercises this boundary in a separate VM, including pre-acceptance fences.
-Production transport and generalized inbox/outbox dispatch remain separate work.
+An opt-in [sender outbox](durable-outbox.md) now persists bounded delivery/fence
+claims. Production transport and atomic enqueue alongside unrelated host mutations
+remain separate work.
 
 ## Host integration
 

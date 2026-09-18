@@ -86,6 +86,17 @@ and Chromium checks the remote evidence panel, keyboard inspection, reload and m
 The fixture uses a host-owned task; real network delivery and remote fences remain
 host responsibilities. See [remote submission](design/remote-submission.md).
 
+`rebar3 eunit --module=loom_outbox_mnesia_tests,loom_outbox_remote_tests` qualifies the
+opt-in durable sender helper: immutable identities/destinations, scoped reads,
+bounded capacity and claims, backoff/deadlines, current/revoked/cleanup authority,
+receipt verification, callback/dispatcher death and cancellation racing with delivery.
+Four sender VM boots use a separate receiver VM over ephemeral loopback sockets:
+queue/fence intent survives abrupt exit, remote completion survives sender death
+before receipt recording, and recovery produces one receiver mutation while retaining
+attempt counts. SDK tests reopen the public facade. The
+[outbox contract](design/durable-outbox.md) distinguishes sender snapshots from
+receiver evidence and documents host-owned transport/supervision.
+
 ## Loom Code
 
 ```sh

@@ -165,8 +165,10 @@ attempt limits, original deadlines and authorized dashboard confirmation. D3 is 
 complete: [explicit retry](explicit-retry.md) now consumes verified retry-safe evidence
 with separate authority, retained history and new budget admission. Quiescent full
 [backup/restore](backup-restore.md) and bounded generic
-[standalone-to-scoped import](standalone-import.md) are qualified. Production transport,
-durable sender inbox/outbox delivery, external effect boundaries beyond Mnesia and
+[standalone-to-scoped import](standalone-import.md) are qualified. The
+[durable sender outbox](durable-outbox.md) now persists bounded delivery/fence claims
+and verifies receiver evidence across sender restart. Production transport,
+end-to-end host adapter integration, external effect boundaries beyond Mnesia and
 history/accounting lifecycle qualification remain.
 [Delayed verified retry](delayed-retry.md) now persists one explicitly authorized
 schedule, rechecks evidence/authority when due and supports exact cancellation.

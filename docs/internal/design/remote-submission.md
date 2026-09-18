@@ -90,8 +90,11 @@ the initial acknowledgement and resolves it by original identity during inspecti
 
 This fixture does not make network or paid provider calls, and its task does not
 survive a whole host VM shutdown. Persisted evidence does survive. Production systems
-must supply their own executor, inbox/outbox delivery, remote idempotency, fences and
-cleanup evidence; the local Mnesia fence only protects its own transactional mutation.
+must supply their own executor, authenticated transport, remote idempotency, fences
+and cleanup evidence; the local Mnesia fence only protects its own transactional
+mutation. An opt-in [durable sender outbox](durable-outbox.md) now persists bounded
+delivery/fence claims against the qualified receiver. It is a host helper, not
+automatic engine resubmission or a verified acknowledgement merely from queueing.
 
 Native/SDK tests cover correlation and receipt rejection, separate/revoked authority,
 private reference projections, duplicate admission, missing/changed references,

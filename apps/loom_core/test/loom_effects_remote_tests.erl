@@ -1,4 +1,5 @@
 -module(loom_effects_remote_tests).
+-export([with_receiver/2, child_result/2]).
 -include_lib("eunit/include/eunit.hrl").
 
 remote_delivery_test_() -> {timeout, 45, fun() ->

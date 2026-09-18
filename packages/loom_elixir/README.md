@@ -249,6 +249,39 @@ recovery and safe workflow resume remain separate concerns. See the
 The [remote receiver qualification](../../docs/internal/design/remote-effect-boundary.md)
 tests lost requests/acknowledgements, duplicates, sender death and receiver restart.
 
+## Durable sender dispatch
+
+`Loom.Outbox` persists delivery/cancellation intent for a host-owned receiver that
+deduplicates the exact operation identity and fences its mutations. The host starts
+Mnesia, supplies authenticated transport and supervises dispatch calls.
+
+```elixir
+{:ok, outbox} = Loom.Outbox.open(:my_host_outbox, %{limit: 4096, max_attempts: 8})
+{:ok, queued} = Loom.Outbox.enqueue(outbox, envelope, "receiver-v1")
+{:ok, snapshot} = Loom.Outbox.dispatch(outbox, envelope, %{
+  authorize: &MyHost.current_delivery_authority/3,
+  deliver: &MyHost.receiver_request/3,
+  verify: &MyHost.verify_receiver_evidence/4
+})
+# Persist cancellation intent; the receiver must still confirm the actual outcome.
+{:ok, _requested} = Loom.Outbox.request_cancel(outbox, envelope)
+```
+
+Callbacks receive action (`:deliver`, `:inspect` or `:fence`), destination and the
+original envelope; verification also receives the result. Authorization returns
+`:ok`, transport returns `{:ok, result}`, and verification returns `true` only for
+authentic evidence. Authority is checked before transport and after verification.
+All callbacks are bounded and run outside Mnesia transactions. Only verified
+completed/cancelled receiver results settle an entry.
+
+`pending/2` finds bounded due work; the host owns polling. Lost replies and dispatcher
+death preserve uncertainty and consumed attempts. A queued snapshot is not a remote
+receipt. Destination aliases must remain pinned to the same receiver ledger. This
+helper supports only qualified `:idempotent_mutation` operations and does not change
+workflow state or atomically enqueue an unrelated host mutation. See the
+[sender contract](../../docs/internal/design/durable-outbox.md) for bounds, races and
+restart qualification.
+
 ## Submit and inspect
 
 ```elixir

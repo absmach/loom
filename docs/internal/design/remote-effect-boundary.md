@@ -84,7 +84,8 @@ The public SDK test reopens a cancelled tombstone and rejects delayed acceptance
 
 The test wire format is trusted loopback Erlang terms with a 64-KiB packet bound
 and three-second request timeout. It is test-only and has no authentication layer.
-Production transport authentication, durable sender inbox/outbox dispatch, current
-authority checks on redelivery, delivery backoff/limits and non-Mnesia executors
-remain host integration work. Cluster failover, power loss and remote resource
-cleanup are outside this qualification.
+The opt-in [durable sender outbox](durable-outbox.md) now adds bounded claims,
+backoff, cancellation intent and current authority callbacks across sender restart.
+Production transport authentication, end-to-end host adapter integration and
+non-Mnesia executors remain host integration work. Cluster failover, power loss
+and remote resource cleanup are outside this qualification.

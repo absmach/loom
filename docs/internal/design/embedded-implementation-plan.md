@@ -342,7 +342,10 @@ receipts and fences durably with bounded admission and crash/race qualification.
 The [remote receiver boundary](remote-effect-boundary.md) now qualifies pre-acceptance
 fences, lost request/acknowledgement, duplicate delivery, a surviving receiver worker
 after sender VM death and durable receipts across receiver restart. This covers the
-receiver's transactional Mnesia mutations; durable sender dispatch remains open.
+receiver's transactional Mnesia mutations. The [durable sender outbox](durable-outbox.md)
+now preserves original delivery/fence intent, bounded claims/backoff, current host
+authority and verified receipts across sender restart. Production authenticated
+transport and end-to-end host adapter integration remain open.
 
 **Work**
 
@@ -469,12 +472,13 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 08** with bounded host-owned durable sender outbox dispatch against
-the qualified Mnesia receiver boundary. Persist exact delivery/cancellation intent,
-recheck current authority before redelivery, retain uncertainty on lost evidence,
-and qualify dispatcher restart and cancellation racing with in-flight delivery.
-The receiver's pre-acceptance fences and separate-VM delivery failure matrix are
-qualified; this does not yet supply production transport or guaranteed delivery.
+Continue **D3 / 08** with end-to-end host adapter integration for the durable sender
+and qualified receiver: pin/authenticate receiver identity, route submit/inspect/cancel
+through public SDK contracts, and qualify current authority and reconciliation of
+asynchronous evidence. The bounded sender helper now preserves delivery/fence intent,
+claims, backoff and limits across abrupt restart; cancellation races retain the
+receiver's truthful outcome. Production transport and guaranteed delivery are not
+provided by the helper.
 The bounded generic standalone import checkpoint is qualified; see its supported
 layouts, offline preconditions and explicit product-migration exclusions.
 Fixed-DAG repairs now preserve cumulative counts and consume verified host progress;

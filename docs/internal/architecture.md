@@ -52,6 +52,11 @@ can persist before delivery and block late transactional Mnesia mutations across
 receiver restart. Dynamic repair planning and production distributed delivery remain on the
 [implementation backlog](design/embedded-implementation-plan.md).
 
+The opt-in [host sender outbox](design/durable-outbox.md) retains exact delivery and
+fence intent with bounded durable claims, backoff and current authorization. Hosts
+supply authenticated transport, evidence verification and dispatcher supervision;
+sender restart never resets limits or automatically resumes engine workflows.
+
 Hosts can perform a bounded offline [standalone import](design/standalone-import.md)
 of supported generic records through the SDK. It preserves original identity and
 recovery evidence; historical coding-product conversion is a separate host concern.

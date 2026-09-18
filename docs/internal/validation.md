@@ -1,5 +1,43 @@
 # Validation history
 
+## 2026-09-18 — D3 bounded durable sender outbox
+
+Added opt-in `loom_outbox_mnesia` and public `Loom.Outbox`: original envelope and
+destination binding, durable delivery/fence intent, bounded dispatch claims, backoff,
+current authorization before transport and after verification, and receiver evidence
+settlement. Cancellation invalidates an outstanding acknowledgement while preserving
+the receiver's actual terminal outcome. The helper does not start a dispatcher or
+change workflow state; transport and supervision remain host-owned.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **132 passed**, SDK **21 passed** — **153 tests** across these suites.
+- Nine new local sender tests cover immutable bindings/scoped reads, capacity races,
+  future/corrupt schemas, envelope bounds, nested calls, lost replies, current and
+  revoked authority, cleanup authority, forged/misbound evidence, callback timeout,
+  dispatcher death, claim expiry, deadlines, backoff, running inspection and both
+  cancellation/completion race orders. Attempts remain bounded; cancellation has
+  its own allowance and does not invent a cancelled receiver result.
+- The remote sender test uses **four sender VM boots and one receiver VM** with
+  separate temporary databases and ephemeral loopback TCP. Queue/fence intent
+  survives abrupt exit. The sender then dies after receiver commit but before saving
+  evidence; recovery produces one receiver mutation, retains consumed attempts and
+  delivers the persisted fence. Another reopen verifies final receipts/counts and
+  unchanged capacity. The SDK test exercises the facade through Mnesia reopen.
+- Fresh isolated SDK path/pinned-Git consumers and two Mnesia release boots passed.
+  The disposable packaging snapshot was
+  `80268e6c7736ef911c57fc09fa006d4ba3cfd2a0` (not a user-repository commit).
+- Architecture checks passed: **44 Erlang engine / 12 Elixir product modules**.
+  Fresh-source xref reported **122 unused exports**, no undefined calls, and the
+  expected exit status 1 for unused exports.
+- No provider/API calls, production database changes or preview-server changes
+  were made. There are no dashboard changes in this checkpoint.
+
+Evidence: `/tmp/loom-d3-outbox-{focused,eunit,sdk,package,xref}.log`.
+See the [sender contract](design/durable-outbox.md) for exact bounds and host duties.
+The transport fixture remains test-only. Authenticated end-to-end host adapter
+integration and accounting/history lifecycle qualification remain open in D3.
+
 ## 2026-09-18 — D3 remote receiver delivery and pre-acceptance fencing
 
 Added native `loom_effects_mnesia:fence/2` and public `Loom.Effects.fence/2`.
