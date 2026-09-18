@@ -215,7 +215,9 @@ with separate timestamps/bounds, shared outstanding-limit authority and schema-3
 upgrade/restore coverage. The fifth slice adds [finish-time buckets](finish-time-observability.md),
 normalized finish rates, failed share and duration percentiles over current terminal
 outcomes, with a schema-4 finish index and explicit unknown timestamp coverage.
-Remaining work includes remote executor health/inventory, usage totals and
+The sixth slice adds [host-reported executor inventory](executor-inventory.md),
+separate authority, stale/unknown health and capacity, and authenticated receiver
+health checks without effect dispatch. Remaining work includes usage totals and
 telemetry, plus representative concurrency/scale qualification. Preserve D3's
 recovery and retained-receipt boundaries.
 

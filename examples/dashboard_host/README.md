@@ -142,3 +142,13 @@ reason, persisted count and fingerprints; follow its source-step link for eviden
 to qualify retained repair counts/usage, reverified source evidence and a repeated
 candidate stop after continuation. The test preserves its fixture receipt signer;
 production receipt authority remains the host's responsibility. No LLM is invoked.
+
+## Executor inventory demo
+
+**Remote executors** shows four labelled deterministic examples: healthy, degraded,
+stale and missing-heartbeat reports. These are synthetic observations, not real
+remote workers or inferred operation health. Inventory is scoped independently of
+workflow filters; stale/missing reports have unknown current capacity. The host's
+`ExecutorInventory` implements the public SDK callback and policy can revoke its
+visibility separately from workflow reads. The authenticated remote-host example
+qualifies real loopback receiver observations separately.

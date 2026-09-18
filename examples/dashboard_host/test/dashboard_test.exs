@@ -47,6 +47,36 @@ defmodule DashboardHostTest do
     refute has_element?(reconnected, "#execution-capacity")
   end
 
+  test "executor inventory ignores workflow filters and clears revoked observations on refresh" do
+    {:ok, view, _} =
+      live(
+        build_conn(),
+        "/loom?q=no-such-workflow&from=2000-01-01T00:00:00&to=2000-01-02T00:00:00"
+      )
+
+    assert has_element?(view, "#aggregate-total strong", "0")
+    assert has_element?(view, "[data-executor='demo-healthy'] .health-healthy", "Healthy")
+    assert has_element?(view, "[data-executor='demo-stale'] .health-unknown", "Unknown")
+    assert has_element?(view, "[data-executor='demo-stale']", "Last report: Healthy")
+    assert has_element?(view, "[data-executor='demo-unknown']", "—")
+    Application.put_env(:dashboard_host, :allow_executors, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_executors) end)
+    send(view.pid, :refresh)
+    eventually(fn -> has_element?(view, "#executor-inventory-status", "not shared") end)
+    refute has_element?(view, "#executor-inventory-table")
+    assert has_element?(view, "#aggregate-total")
+    {:ok, reconnected, _} = live(build_conn(), "/loom")
+    assert has_element?(reconnected, "#executor-inventory-status", "not shared")
+    Application.put_env(:dashboard_host, :allow_executors, true)
+    send(reconnected.pid, :refresh)
+    eventually(fn -> has_element?(reconnected, "#executor-inventory-table") end)
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
+    send(reconnected.pid, :refresh)
+    eventually(fn -> has_element?(reconnected, ".loom-error") end)
+    refute has_element?(reconnected, "#executor-inventory")
+  end
+
   test "finish-time panel refreshes terminal outcomes and clears on read revocation" do
     id = submit("Finish panel coverage")
     {:ok, snapshot} = ready(id)

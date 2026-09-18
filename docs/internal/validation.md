@@ -1,5 +1,81 @@
 # Validation history
 
+## 2026-09-19 — D4 host-reported executor inventory and health
+
+Implemented [executor inventory](design/executor-inventory.md) on top of `dfd9652`.
+`Loom.executors/2` and the native query read an optional host provider independently
+of workflow filters/time ranges. Collection and per-executor permissions are separate
+from workflow reads and local capacity visibility. Reports are bounded to 128 rows /
+64 KiB before scope/authority filtering; malformed, duplicate or oversized reports
+fail as a whole. Provider failures disclose no private error/configuration details.
+
+Current health/capacity become unknown for stale, future or missing observations;
+last reported health remains explicitly labelled. A stale collection cannot make
+recent-looking rows current. Valid empty reports differ from unavailable/denied
+inventory and do not prove an empty physical fleet. Callback workers have a 250 ms
+deadline and bounded heap, with guardian cleanup on caller exit and late-reply
+suppression. No health cache, background poller, scheduling command or storage
+migration is introduced; the store remains schema 4.
+
+The Runs page adds **Remote executors**, with report times, freshness, health and
+optional activity/limit, a mobile-scrolling table, and distinct unavailable/empty/
+not-configured/denied states. Inventory ignores workflow filters. Refresh/reconnect
+reauthorize and clear revoked data. Protocol timestamps beyond the calendar library's
+range render as raw epoch milliseconds instead of crashing the view. The dashboard
+host's four labelled examples are deterministic observations, not real workers.
+
+The remote-host example adds an authenticated read-only health request, bound to
+receiver identity, nonce, request digest and exact instance/scope. Sender, receiver
+and native inventory permissions remain independent. Its transport key stays in the
+host sender rather than Loom instance configuration. Healthy means that this receiver
+answered with Mnesia running; activity/capacity and individual job progress remain
+unknown. Health requests do not dispatch pending outbox work or change effect receipts.
+
+The final candidate passed **all 26 combined qualification stages** on Linux,
+Elixir 1.20.2 / OTP 29:
+
+- Native **173**, SDK **25**, Loom Code **30**, dashboard **23**, remote host **11**,
+  budget-enabled dashboard host **44**, separate retention **1** — **307 suite
+  tests**, plus two independent SDK consumer fixture tests.
+- Native tests cover exact scope and row authority, global revocation during callback,
+  no provider call on denied collection access, stale/missing/future clocks, known
+  zero versus unknown capacity, 128/129 rows, duplicate/oversized/invalid reports,
+  exceptions, deadline and caller-exit cleanup, and invalid query/configuration.
+- Authenticated receiver tests reject wrong keys/pins and scope/instance, honor all
+  authority boundaries, preserve pending outbox state and clear health after receiver
+  loss. The seven-VM remote fixture now checks the pinned receiver's health on every
+  sender boot, including after receiver restart. All other crash/restore/retry/
+  scheduled-retry/repair scenarios passed, as did independent SDK/dashboard consumers
+  and Loom Code production release packaging.
+- Chromium **149.0.7827.55** passed in **30.98 s**, including scope inventory under
+  workflow search, stale health/capacity, mobile overflow and the existing keyboard/
+  action/recovery/reconnect suite. Desktop and mobile inventory screenshots were
+  inspected. Host tests cover independent time/search filters, refresh/reconnect and
+  inventory-only versus whole-view revocation.
+- Architecture (**53 engine / 12 product modules**), format and whitespace passed.
+  Fresh xref reported **131 unused-export warnings**, no undefined calls.
+
+The initial combined run caught an existing multi-VM fixture race: recovery could
+advance the workflow revision after a suspended snapshot was read. The fixture now
+rereads only after a `stale_revision` refusal before its explicit continuation; other
+errors still fail. Runtime revision checks and accepted-command replay remain intact.
+Final evidence: `/tmp/loom-d4-executors-complete/report.json` and sibling logs/screenshots.
+One unchanged non-Markdown source SHA-256:
+`9cb39f73bc13758b15ffb764e2c6cac2bbae2b9724fa866bf76f2b958477af6a`.
+
+The final cached-provider benchmark `/tmp/loom-d4-executors-benchmark.json` (and `.log`)
+measured 20 warm reads/renders at 1/32/128 reported rows, including foreign/denied and
+stale entries. At 128 reported / 103 visible rows, query median/p95 was **0.576/0.592 ms**,
+render median/p95 **0.502/0.565 ms**, response **19,177 bytes**, HTML **45,869 bytes**.
+The contract records all sample sizes. These single-viewer synthetic measurements
+exclude network probes and real policy costs; they do not qualify production polling
+fan-out, total VM memory or a fleet latency SLA.
+
+D4 remains open for usage aggregation, telemetry, host-scoped navigation and
+representative concurrent-viewer/executor qualification. No paid LLM providers or
+existing preview databases were used. Health is host-reported evidence, not proof of
+external-effect completion, cleanup, available slots or physical fleet completeness.
+
 ## 2026-09-18 — D4 finish-time buckets and schema 4
 
 Implemented [finish-time observations](design/finish-time-observability.md) on top

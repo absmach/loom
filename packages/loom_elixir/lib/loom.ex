@@ -131,6 +131,20 @@ defmodule Loom do
   end
 
   @doc """
+  Reads host-reported executor inventory for the exact context scope, independently
+  of workflow search, status, pagination and time range. Requires `:observe_executors`
+  and per-row `:observe_executor` authority. Stale/future/missing timestamps yield
+  unknown current health and capacity; last reported health remains labelled.
+  Missing providers, callback failures and malformed snapshots have distinct status
+  values with no rows. A successful empty snapshot means no visible reported entries,
+  not proof that no physical executors exist. See `Loom.ExecutorInventory`.
+  """
+  @spec executors(instance(), context()) :: result()
+  def executors(instance, context) do
+    call(fn -> :loom_query.executors(instance, context, %{schema_version: 1}) end)
+  end
+
+  @doc """
   Reads bounded evidence for an exact attempt of a workflow step. Inputs and
   outputs are limited to 16 KiB each (omitted values retain their digest); logs
   contain at most the last 16 KiB. Every call rechecks current read authority.

@@ -138,6 +138,12 @@ schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
     object((maps:without([after_id, limit, order, cursor], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
+schema(executor_list) -> object(#{schema_version => version});
+schema(executor_snapshot) -> object(#{schema_version => version, observed_at_unix_ms => revision,
+    executors => {list, object(#{executor_id => id, name => id, scope => scope_schema(),
+        health => {enum, [healthy, degraded, unhealthy, unknown]},
+        observed_at_unix_ms => {optional, revision},
+        active => {optional, revision}, max_concurrency => {optional, revision}}), 0, 128}});
 schema(workflow_history) ->
     {object, Fields} = schema(workflow_list),
     object((maps:with([schema_version, search, status, scan_limit], Fields))#{

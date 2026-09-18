@@ -669,3 +669,22 @@ from all time in that scope/status, before search/read filtering. Such readable
 matching records appear in `unplaced_terminal_count`, make `complete` false and are
 excluded from interval totals. Overflow returns an error without partial counts.
 See the [finish-time and schema-4 contract](../../docs/internal/design/finish-time-observability.md).
+
+## Host-reported executor inventory
+
+Configure `executor_inventory: %{module: MyHost.Inventory, options: %{},
+stale_after_ms: 30_000}` and implement `Loom.ExecutorInventory.snapshot/2`.
+`Loom.executors(instance, context)` reads the exact authorized scope independently
+of workflow ranges/filters. Hosts explicitly grant `:observe_executors` for the
+collection and `:observe_executor` per row. These permissions cover shared reported
+executor metrics and are separate from local `:observe_capacity` authority.
+
+Reports contain up to 128 rows / 64 KiB, with ID/name/scope, reported health and
+optional observation time/activity/concurrency. The engine rejects invalid or
+duplicate reports, bounds the callback, removes foreign/denied rows, and marks
+stale/future/missing observations with unknown current health/capacity. Unknown
+counts remain `:null`; a failed query does not reuse an old healthy report.
+A successful empty result means no visible reported entries, not an empty physical
+fleet. Providers own trusted collection, identities, clocks, caching and probe limits.
+This API neither dispatches work nor changes reservations. No storage upgrade is
+introduced. See the [contract](../../docs/internal/design/executor-inventory.md).

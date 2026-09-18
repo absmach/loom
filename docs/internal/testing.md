@@ -379,3 +379,22 @@ range edges, concurrent snapshots, transactional key moves, schema-3 full restor
 missing readiness and crash durability. SDK/host/browser tests cover real lifecycle
 transitions, revocation, refresh/reconnect, keyboard disclosures and mobile overflow.
 The combined release runner qualifies current schema-4 packaging and recovery.
+
+## D4 executor inventory
+
+From `packages/loom_dashboard`:
+
+```sh
+MIX_ENV=test mix run ../../scripts/check_dashboard_executors.exs
+```
+
+This disposable cached-provider benchmark measures 1/32/128 reported executors with
+foreign/denied and stale rows. It measures 20 warm reads/renders without network
+probes. Native tests cover strict row/size/version bounds, scope and authority,
+revocation during the callback, current versus last-reported health, callback failure,
+timeout and caller-exit cleanup. SDK/dashboard/host tests cover independent permissions,
+workflow-filter independence, missing-data states, refresh/reconnect and revocation.
+Remote-host tests authenticate a separate health request, reject wrong pins/keys and
+scope, preserve pending outbox state, and clear health after receiver loss. The
+multi-VM remote fixture observes the same receiver identity across restart. The
+combined release runner includes these tests and mobile Chromium checks.

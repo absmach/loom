@@ -97,9 +97,12 @@ reconnect, unknown states, mobile layout and cleared access. The cohort benchmar
 records optional-query and render timings at 100/1,000/5,000 stored workflows.
 See the [validation record](../validation.md) for measured evidence.
 
-Remote executor inventory/health, instance
-navigation, telemetry, usage, time-series and concurrent-viewer qualification
-remain later D4 work. This slice is not fleet-scale or distributed-worker qualification.
+[Finish-time buckets](finish-time-observability.md) and a separate
+[host-reported executor inventory](executor-inventory.md) are now implemented.
+The `remote_health: unknown` field here continues to describe what local leases can
+establish; the independent host inventory supplies its own evidence and authority.
+Instance navigation, telemetry, usage and concurrent-viewer qualification remain
+later D4 work. This slice is not fleet-scale or distributed-worker qualification.
 
 ## Measured baseline
 

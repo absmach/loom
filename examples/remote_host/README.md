@@ -96,3 +96,21 @@ executor cleanup remain outside this qualification. Enqueue is not atomic with a
 unrelated business transaction. Polling never resets outbox limits or automatically
 resumes a Loom workflow. See the [outbox contract](../../docs/internal/design/durable-outbox.md)
 and [receiver boundary](../../docs/internal/design/remote-effect-boundary.md).
+
+## Read-only receiver health
+
+`Loom.executors(RemoteHost.Loom, RemoteHost.context())` now invokes the host's
+`Loom.ExecutorInventory` provider. Its `health` request reuses authenticated frames,
+the receiver pin, nonce and exact request digest. Sender and receiver independently
+check current `:health` permission; native `:observe_executors` and per-row
+`:observe_executor` also apply. The receiver only accepts its exact instance/scope.
+
+Healthy means the authenticated receiver processed the health request with Mnesia
+running. It does not establish progress of a job, downstream health or free slots;
+activity/concurrency remain unknown. Health reads never deliver outbox work or
+inspect/mutate effect receipts. Receiver loss yields unavailable data. The example
+probes on demand under the native callback deadline; production providers should
+serve cached observations and own probe rate limits. The loopback/no-encryption
+boundary still applies. Integration tests cover wrong keys/pins, authority and
+receiver loss; every sender boot in the multi-VM fixture observes the pinned receiver
+across its restart. See the [inventory contract](../../docs/internal/design/executor-inventory.md).

@@ -494,8 +494,10 @@ with schema-2 migration/restore coverage. The third slice adds
 for the authorized cohort. The fourth slice adds [durable reservation totals](reservation-observability.md)
 and a schema-3 ownership index with upgrade/restore checks. The fifth slice adds
 [finish-time buckets and duration percentiles](finish-time-observability.md), with
-schema-4 migration/restore and explicit unknown timestamp coverage. Next add remote
-executor observability, usage aggregation and telemetry, and qualify contention
+schema-4 migration/restore and explicit unknown timestamp coverage. The sixth slice
+adds [host-reported executor inventory](executor-inventory.md) with separate
+collection/row authority, bounded providers, freshness and authenticated receiver
+checks. Next add usage aggregation and telemetry, host-scoped navigation, and qualify contention
 under a representative multi-viewer workload.
 D4 remains open; the first slice does not establish fleet-scale capacity.
 

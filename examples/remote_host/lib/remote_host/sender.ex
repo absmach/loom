@@ -92,6 +92,8 @@ defmodule RemoteHost.Sender do
     Loom.Outbox.pending(c.outbox, 100)
   end
 
+  def executor_snapshot(context), do: RemoteHost.ExecutorInventory.observe(context, config())
+
   def local(envelope), do: Loom.Outbox.inspect(config().outbox, envelope)
 
   def verified?(envelope, result) do

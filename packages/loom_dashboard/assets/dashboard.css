@@ -281,6 +281,13 @@
   overflow: hidden;
 }
 .loom-dashboard .loom-history { margin-bottom: 28px; }
+.loom-dashboard .loom-executors { margin-bottom: 28px; }
+.loom-dashboard .loom-executors p { padding: 16px 23px; }
+.loom-dashboard .loom-executors td small { display: block; color: var(--loom-muted); font-size: 10px; margin-top: 4px; }
+.loom-dashboard .health-healthy { color: #5fd5ae; }
+.loom-dashboard .health-degraded { color: #ecb76a; }
+.loom-dashboard .health-unhealthy { color: #f08383; }
+.loom-dashboard .health-unknown { color: var(--loom-muted); }
 .loom-dashboard .loom-history > div:not(.loom-panel-title) { padding: 20px 23px; }
 .loom-dashboard .loom-history > p { padding: 20px 23px; }
 .loom-dashboard .loom-history .loom-stats { margin-bottom: 16px; }

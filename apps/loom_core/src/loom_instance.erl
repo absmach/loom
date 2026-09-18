@@ -38,6 +38,7 @@ init(Options) ->
                 event_history_limit => maps:get(event_history_limit, Options, undefined),
                 operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
                 activity => maps:get(activity, Options, undefined),
+                executor_inventory => maps:get(executor_inventory, Options, undefined),
                 authorization => maps:get(authorization, Options, undefined)}),
             Children = [
                 child(Registry, loom_notification_service, [unregistered,
@@ -85,7 +86,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, budget_microunits, event_history_limit],
+    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, budget_microunits, event_history_limit],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -100,6 +101,7 @@ validate(Options) when is_map(Options) ->
         andalso lists:member(maps:get(profile, Options, embedded), [embedded])
         andalso valid_operations(maps:get(operations, Options, #{}))
         andalso valid_authorization(maps:get(activity, Options, undefined))
+        andalso valid_inventory(maps:get(executor_inventory, Options, undefined))
         andalso valid_authorization(maps:get(authorization, Options, undefined)),
     case Valid of true -> ok; false -> {error, invalid_instance_options} end;
 validate(_) -> {error, invalid_instance_options}.
@@ -144,3 +146,10 @@ valid_authorization(_) -> false.
 
 valid_units(N) -> is_integer(N) andalso N >= 0 andalso N =< 9007199254740991.
 valid_history_limit(N) -> is_integer(N) andalso N >= 1 andalso N =< 10000.
+
+valid_inventory(undefined) -> true;
+valid_inventory(#{module := Module, options := Options} = C) ->
+    Age = maps:get(stale_after_ms, C, 30000),
+    is_atom(Module) andalso is_map(Options) andalso is_integer(Age) andalso Age >= 100 andalso Age =< 300000
+        andalso lists:all(fun(K) -> lists:member(K, [module, options, stale_after_ms]) end, maps:keys(C));
+valid_inventory(_) -> false.

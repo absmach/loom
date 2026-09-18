@@ -329,6 +329,30 @@ defmodule LoomSDKTest do
       do: {:ok, %{record | text: String.replace(record.text, "secret", "[REDACTED]")}}
   end
 
+  defmodule Inventory do
+    @behaviour Loom.ExecutorInventory
+    def snapshot(context, _) do
+      now = System.system_time(:millisecond)
+
+      {:ok,
+       %{
+         schema_version: 1,
+         observed_at_unix_ms: now,
+         executors: [
+           %{
+             executor_id: "sdk-executor",
+             name: "SDK executor",
+             scope: context.scope,
+             health: :degraded,
+             observed_at_unix_ms: now,
+             active: 0,
+             max_concurrency: 4
+           }
+         ]
+       }}
+    end
+  end
+
   setup do
     table = :ets.new(:policy, [:set, :public])
     entry = %{module: Operation, options: %{owner: self()}, effect: :read_only}
@@ -342,6 +366,7 @@ defmodule LoomSDKTest do
            storage: :ets,
            authorization: %{module: Policy, options: %{policy: table}},
            activity: %{module: Redactor, options: %{}},
+           executor_inventory: %{module: Inventory, options: %{}},
            operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
          ]}
       )
@@ -681,6 +706,22 @@ defmodule LoomSDKTest do
     assert {:error, %{code: :invalid_input}} = Loom.history(i, c, [])
     :ets.insert(policy, {:list, :deny})
     assert {:error, %{code: :forbidden}} = Loom.history(i, c, range)
+  end
+
+  test "executor inventory has separate authority and reported capacity", %{
+    instance: i,
+    context: c,
+    policy: policy
+  } do
+    assert {:ok, %{status: :available, executors: [row]}} = Loom.executors(i, c)
+    assert row.health == :degraded
+    assert row.active == 0
+    assert row.max_concurrency == 4
+    :ets.insert(policy, {:observe_executor, :deny})
+    assert {:ok, %{status: :available, executors: []}} = Loom.executors(i, c)
+    :ets.insert(policy, {:observe_executors, :deny})
+    assert {:error, %{code: :forbidden}} = Loom.executors(i, c)
+    assert {:error, %{code: :unavailable}} = Loom.executors(__MODULE__.Missing, c)
   end
 
   test "dead instances yield a structured lifecycle error", %{context: c} do

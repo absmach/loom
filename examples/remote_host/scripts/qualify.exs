@@ -48,6 +48,13 @@ else
   {:ok, _} = RemoteHost.start_sender(config)
   context = RemoteHost.context()
 
+  # Every sender boot observes the pinned receiver, including its restarted VM.
+  {:ok, %{status: :available, executors: [executor]}} = Loom.executors(RemoteHost.Loom, context)
+  true = executor.executor_id == config.receiver_id
+  :healthy = executor.health
+  :fresh = executor.freshness
+  :null = executor.active
+
   rows = if mode == "queue", do: [], else: evidence_path |> File.read!() |> :json.decode()
 
   envelopes =

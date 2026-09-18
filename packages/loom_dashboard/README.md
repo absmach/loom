@@ -396,3 +396,17 @@ These are current retained terminal outcomes; retries can change prior buckets.
 The finish query has its own snapshot time and is independent of the creation cohort,
 reservations and local worker observations. See the
 [contract and schema-4 upgrade requirements](../../docs/internal/design/finish-time-observability.md).
+
+## Remote executor observations
+
+The Runs page now includes **Remote executors**, an independently authorized view
+of the host's `Loom.ExecutorInventory` provider. It shows current and last-reported
+health, freshness, observation time and optional reported activity/limit. Workflow
+search/status/time filters do not filter inventory. Stale or missing evidence shows
+unknown current health/capacity, and denied/unavailable/invalid/empty reports have
+separate states. Refresh/reconnect reauthorize and remove revoked rows.
+
+Hosts must grant collection/per-executor visibility separately from workflow reads
+and local capacity visibility. Executor limits may be shared across scopes; visible
+activity cannot establish free capacity or prove an operation stopped. See the
+[inventory contract](../../docs/internal/design/executor-inventory.md).

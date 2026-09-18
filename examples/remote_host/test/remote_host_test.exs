@@ -39,6 +39,75 @@ defmodule RemoteHostTest do
     %{config: config, sender: sender, receiver: receiver}
   end
 
+  test "authenticated inventory is read-only and obeys receiver pins and current permissions", %{
+    config: config
+  } do
+    {_, envelope} = queued("health-only")
+    {:ok, view} = Loom.executors(RemoteHost.Loom, RemoteHost.context())
+    assert view.status == :available
+
+    assert [
+             %{
+               executor_id: id,
+               health: :healthy,
+               freshness: :fresh,
+               active: :null,
+               max_concurrency: :null
+             }
+           ] = view.executors
+
+    assert id == config.receiver_id
+    refute :erlang.term_to_binary(view) =~ config.secret
+    refute inspect(view) =~ "remote_ref"
+    assert {:ok, %{state: :pending, attempts: 0}} = Sender.local(envelope)
+    assert %{outcome: :uncertain} = Sender.inspect_remote(envelope)
+
+    wrong_key = %{config | secret: :crypto.strong_rand_bytes(32)}
+    wrong_pin = %{config | receiver_id: "different-ledger"}
+
+    assert {:error, :unavailable} =
+             RemoteHost.ExecutorInventory.observe(RemoteHost.context(), wrong_key)
+
+    assert {:error, :unavailable} =
+             RemoteHost.ExecutorInventory.observe(RemoteHost.context(), wrong_pin)
+
+    assert {:error, :forbidden} =
+             Wire.request(config, :health, %{
+               instance_id: "other",
+               scope: RemoteHost.context().scope
+             })
+
+    RemoteHost.set_permission(:receiver, :health, false)
+
+    assert {:ok, %{status: :unavailable, executors: []}} =
+             Loom.executors(RemoteHost.Loom, RemoteHost.context())
+
+    RemoteHost.set_permission(:receiver, :health, true)
+    RemoteHost.set_permission(:sender, :health, false)
+    assert {:ok, %{status: :unavailable}} = Loom.executors(RemoteHost.Loom, RemoteHost.context())
+    RemoteHost.set_permission(:sender, :health, true)
+    RemoteHost.set_permission(:native, :observe_executor, false)
+
+    assert {:ok, %{status: :available, executors: []}} =
+             Loom.executors(RemoteHost.Loom, RemoteHost.context())
+
+    RemoteHost.set_permission(:native, :observe_executors, false)
+    assert {:error, %{code: :forbidden}} = Loom.executors(RemoteHost.Loom, RemoteHost.context())
+    assert {:ok, %{state: :pending, attempts: 0}} = Sender.local(envelope)
+  end
+
+  test "receiver loss removes current health instead of retaining a healthy report", %{
+    receiver: receiver
+  } do
+    assert {:ok, %{executors: [%{health: :healthy}]}} =
+             Loom.executors(RemoteHost.Loom, RemoteHost.context())
+
+    Supervisor.stop(receiver)
+
+    assert {:ok, %{status: :unavailable, executors: []}} =
+             Loom.executors(RemoteHost.Loom, RemoteHost.context())
+  end
+
   test "queue admission and native inspection do not execute remote work" do
     {snapshot, envelope} = queued("inspect-only")
     assert hd(hd(snapshot.steps).attempts).submission.status == :unconfirmed

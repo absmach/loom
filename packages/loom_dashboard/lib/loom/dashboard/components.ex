@@ -52,6 +52,7 @@ defmodule Loom.Dashboard.Components do
   attr(:cohort_error, :atom, default: nil)
   attr(:history, :map, default: nil)
   attr(:history_error, :atom, default: nil)
+  attr(:executor_inventory, :map, default: nil)
   attr(:aggregate, :map, required: true)
   attr(:runs, :list, required: true)
   attr(:params, :map, required: true)
@@ -103,6 +104,7 @@ defmodule Loom.Dashboard.Components do
       </p>
       <.execution :if={Map.has_key?(@aggregate, :execution)} execution={@aggregate.execution} />
     </div>
+    <.executors :if={@executor_inventory} inventory={@executor_inventory} />
     <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
     <div class="loom-panel">
       <div class="loom-panel-title">
@@ -218,6 +220,101 @@ defmodule Loom.Dashboard.Components do
     </div>
     """
   end
+
+  attr(:inventory, :map, required: true)
+
+  def executors(assigns) do
+    ~H"""
+    <section
+      class="loom-panel loom-executors"
+      id="executor-inventory"
+      aria-label="Remote executor inventory"
+    >
+      <div class="loom-panel-title">
+        <h2>Remote executors</h2><span>Authorized scope · current observations</span>
+      </div>
+      <p
+        :if={@inventory.status != :available}
+        class="loom-muted"
+        role="status"
+        id="executor-inventory-status"
+      >
+        {inventory_status(@inventory.status)}
+      </p>
+      <div :if={@inventory.status == :available}>
+        <p class="loom-muted" id="executor-inventory-freshness">
+          Host inventory: {label(@inventory.freshness)}. Reported at
+          <time datetime={iso(@inventory.observed_at_unix_ms)}>{timestamp(
+            @inventory.observed_at_unix_ms
+          )}</time>
+          UTC;
+          read at
+          <time datetime={iso(@inventory.as_of_unix_ms)}>{timestamp(@inventory.as_of_unix_ms)}</time>
+          UTC.
+          Reports expire after {duration(@inventory.stale_after_ms)}.
+        </p>
+        <p :if={@inventory.executors == []} class="loom-muted" id="executor-inventory-empty">
+          No visible executors in this host report. This does not establish that no executors exist.
+        </p>
+        <div
+          :if={@inventory.executors != []}
+          class="loom-table-scroll"
+          tabindex="0"
+          role="region"
+          aria-label="Remote executor observations"
+        >
+          <table class="loom-table" id="executor-inventory-table">
+            <caption class="loom-sr-only">
+              Host-reported executor health and capacity; independent of workflow filters
+            </caption>
+            <thead>
+              <tr>
+                <th>Executor</th><th>Current health</th><th>Observation</th><th>Reported at (UTC)</th><th>
+                  Reported active
+                </th><th>Reported limit</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={executor <- @inventory.executors} data-executor={executor.executor_id}>
+                <td><strong>{executor.name}</strong><small>{executor.executor_id}</small></td>
+                <td>
+                  <span class={"loom-badge health-#{executor.health}"}>{label(executor.health)}</span>
+                  <small :if={executor.freshness != :fresh}>Last report: {label(
+                    executor.reported_health
+                  )}</small>
+                </td>
+                <td>{label(executor.freshness)}</td>
+                <td>
+                  <time datetime={iso(executor.observed_at_unix_ms)}>{timestamp(
+                    executor.observed_at_unix_ms
+                  )}</time>
+                </td>
+                <td>{metric(executor.active)}</td><td>{metric(executor.max_concurrency)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p class="loom-muted" id="executor-inventory-boundary">
+        Host-reported health is separate from run outcomes and reservations. Workflow search, status and time range do not filter this inventory.
+        Stale, future-dated or missing observations have unknown current health and capacity.
+        Reported limits and activity may be shared with other scopes; they do not establish available slots or prove jobs have stopped.
+      </p>
+    </section>
+    """
+  end
+
+  defp inventory_status(:not_configured),
+    do: "The host has not configured executor observations. Remote health is unknown."
+
+  defp inventory_status(:forbidden), do: "Executor inventory is not shared by host policy."
+
+  defp inventory_status(:invalid_response),
+    do:
+      "The host returned an invalid or oversized executor report. Health and capacity are unknown."
+
+  defp inventory_status(_),
+    do: "Executor observations are unavailable. Health and capacity are unknown."
 
   attr(:history, :map, required: true)
   attr(:error, :atom, default: nil)
@@ -1576,13 +1673,21 @@ defmodule Loom.Dashboard.Components do
 
   def duration(_), do: "—"
 
-  def timestamp(ms) when is_integer(ms),
-    do: ms |> DateTime.from_unix!(:millisecond) |> Calendar.strftime("%b %d, %H:%M:%S UTC")
+  def timestamp(ms) when is_integer(ms) do
+    case DateTime.from_unix(ms, :millisecond) do
+      {:ok, datetime} -> Calendar.strftime(datetime, "%b %d, %H:%M:%S UTC")
+      {:error, _} -> "#{ms} ms since epoch"
+    end
+  end
 
   def timestamp(_), do: "—"
 
-  def iso(ms) when is_integer(ms),
-    do: ms |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
+  def iso(ms) when is_integer(ms) do
+    case DateTime.from_unix(ms, :millisecond) do
+      {:ok, datetime} -> DateTime.to_iso8601(datetime)
+      {:error, _} -> nil
+    end
+  end
 
   def iso(_), do: nil
 

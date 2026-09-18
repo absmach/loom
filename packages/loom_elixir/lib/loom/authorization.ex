@@ -12,6 +12,10 @@ defmodule Loom.Authorization do
   `:observe_capacity` grants visibility of shared local worker and outstanding-operation limits, with
   `%{instance_id: id}` as its resource. It does not grant access to other runs;
   execution cohort counts still require `:list` and per-workflow `:read`.
+  `:observe_executors` grants access to the host's inventory collection for the exact
+  context scope, with `%{instance_id: id}` as resource. Each row additionally requires
+  `:observe_executor` with `%{instance_id: id, executor_id: id, scope: scope}`. This
+  includes reported shared executor health/capacity; it grants no workflow access.
   This synchronous callback must return promptly; it must not call back into the
   workflow owner while that owner is evaluating a command.
   """

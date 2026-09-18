@@ -1,7 +1,13 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
--export([get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3]).
+-export([get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3]).
+
+executors(Instance, Context, Query) ->
+    case loom_workflow:boundary(executor_list, Context, Query) of
+        ok -> loom_executor_view:query(loom_instance:options(Instance), Context);
+        Error -> Error
+    end.
 
 get(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->

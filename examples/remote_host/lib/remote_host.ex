@@ -19,6 +19,10 @@ defmodule RemoteHost do
          capacity: %{max_outstanding: 8},
          budget_microunits: 40,
          authorization: %{module: RemoteHost.Policy, options: %{}},
+         executor_inventory: %{
+           module: RemoteHost.ExecutorInventory,
+           options: %{}
+         },
          operations: %{
            {"remote.write", "1"} => %{
              module: RemoteHost.Operation,

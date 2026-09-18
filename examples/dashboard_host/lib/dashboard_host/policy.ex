@@ -10,6 +10,10 @@ defmodule DashboardHost.Policy do
         _
       ) do
     cond do
+      action in [:observe_executors, :observe_executor] and
+          not Application.get_env(:dashboard_host, :allow_executors, true) ->
+        :deny
+
       action == :observe_capacity and
           not Application.get_env(:dashboard_host, :allow_capacity, true) ->
         :deny

@@ -22,6 +22,7 @@ defmodule Loom.Dashboard.Live do
        cohort_error: nil,
        history: nil,
        history_error: nil,
+       executor_inventory: nil,
        run: nil,
        events: [],
        subscription: nil,
@@ -446,14 +447,27 @@ defmodule Loom.Dashboard.Live do
           clear(socket, error)
       end
 
+    socket =
+      if socket.assigns.error do
+        socket
+      else
+        case history_result do
+          {:ok, history} -> assign(socket, history: history, history_error: nil)
+          {:error, %{code: :forbidden} = error} -> clear(socket, error)
+          {:error, error} -> assign(socket, history: nil, history_error: error.code)
+        end
+      end
+
     if socket.assigns.error do
       socket
     else
-      case history_result do
-        {:ok, history} -> assign(socket, history: history, history_error: nil)
-        {:error, %{code: :forbidden} = error} -> clear(socket, error)
-        {:error, error} -> assign(socket, history: nil, history_error: error.code)
-      end
+      inventory =
+        case Loom.executors(access.instance, access.context) do
+          {:ok, view} -> view
+          {:error, error} -> %{status: error.code}
+        end
+
+      assign(socket, executor_inventory: inventory)
     end
   end
 
@@ -641,6 +655,7 @@ defmodule Loom.Dashboard.Live do
       cohort_error: nil,
       history: nil,
       history_error: nil,
+      executor_inventory: nil,
       selected: nil,
       evidence: nil,
       evidence_error: nil,
@@ -735,6 +750,7 @@ defmodule Loom.Dashboard.Live do
             cohort_error={@cohort_error}
             history={@history}
             history_error={@history_error}
+            executor_inventory={@executor_inventory}
             params={@params}
             base={@base_path}
             next_cursor={@next_cursor}

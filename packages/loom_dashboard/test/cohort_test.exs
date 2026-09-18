@@ -56,6 +56,73 @@ defmodule Loom.Dashboard.CohortTest do
     refute html =~ "finish-buckets"
   end
 
+  test "inventory distinguishes unavailable, hidden and empty reports without claiming zero workers" do
+    for {status, text} <- [
+          not_configured: "not configured",
+          forbidden: "not shared",
+          invalid_response: "invalid or oversized",
+          unavailable: "unavailable"
+        ] do
+      html =
+        render_component(&Loom.Dashboard.Components.executors/1, inventory: %{status: status})
+
+      assert html =~ text
+      refute html =~ "executor-inventory-table"
+    end
+
+    view = %{
+      status: :available,
+      freshness: :fresh,
+      as_of_unix_ms: 1000,
+      observed_at_unix_ms: 1000,
+      stale_after_ms: 30000,
+      executors: []
+    }
+
+    html = render_component(&Loom.Dashboard.Components.executors/1, inventory: view)
+    assert html =~ "No visible executors"
+    assert html =~ "time range do not filter this inventory"
+    refute html =~ "executor-inventory-table"
+
+    row = %{
+      executor_id: "stale",
+      name: "Stale executor",
+      health: :unknown,
+      reported_health: :healthy,
+      freshness: :stale,
+      observed_at_unix_ms: 1,
+      active: :null,
+      max_concurrency: :null
+    }
+
+    html =
+      render_component(&Loom.Dashboard.Components.executors/1,
+        inventory: %{view | executors: [row]}
+      )
+
+    assert html =~ "health-unknown"
+    assert html =~ "Last report: Healthy"
+    assert html =~ "—"
+    refute html =~ "health-healthy"
+
+    # Protocol timestamps are JSON-safe integers, a wider range than DateTime's
+    # calendar. A far-future host clock must not crash the dashboard.
+    far_future = %{row | observed_at_unix_ms: 9_007_199_254_740_991, freshness: :clock_skew}
+
+    html =
+      render_component(&Loom.Dashboard.Components.executors/1,
+        inventory: %{
+          view
+          | observed_at_unix_ms: 9_007_199_254_740_991,
+            freshness: :clock_skew,
+            executors: [far_future]
+        }
+      )
+
+    assert html =~ "9007199254740991 ms since epoch"
+    assert html =~ "Clock skew"
+  end
+
   test "unavailable executor observations retain stored states without fabricated zeros" do
     html =
       render_component(&Loom.Dashboard.Components.execution/1,

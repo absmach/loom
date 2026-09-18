@@ -113,6 +113,22 @@ defmodule RemoteHost.Receiver do
     end
   end
 
+  defp perform(config, :health, request) do
+    if request == %{instance_id: "remote-host", scope: RemoteHost.context().scope} and
+         RemoteHost.allowed?(:receiver, :health) do
+      {:ok,
+       %{
+         executor_id: config.receiver_id,
+         name: "Authenticated example receiver",
+         scope: RemoteHost.context().scope,
+         observed_at_unix_ms: System.system_time(:millisecond),
+         health: if(:mnesia.system_info(:is_running) == :yes, do: :healthy, else: :unhealthy)
+       }}
+    else
+      {:error, :forbidden}
+    end
+  end
+
   defp perform(config, action, envelope) do
     if permitted?(action, envelope) do
       result =

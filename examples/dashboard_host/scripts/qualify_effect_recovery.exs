@@ -133,7 +133,10 @@ case mode do
     true = before_resume.continuation.eligible
     command = Loom.Workflow.resumption(before_resume, "resume-after-crash")
     {:ok, _} = Loom.resume(DashboardHost.Loom, context, command)
-    {:ok, resumed} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+
+    {:ok, resumed} =
+      Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+
     true = hd(resumed.steps) == hd(before_resume.steps)
     1 = Enum.at(resumed.steps, 1).attempt_count
     true = resumed.continuation.deadline_unix_ms == before_resume.continuation.deadline_unix_ms
@@ -141,7 +144,9 @@ case mode do
     :erlang.halt(0, flush: false)
 
   "verify_resume" ->
-    command = evidence_path |> Kernel.<>(".resume") |> File.read!() |> :erlang.binary_to_term([:safe])
+    command =
+      evidence_path |> Kernel.<>(".resume") |> File.read!() |> :erlang.binary_to_term([:safe])
+
     id = command.workflow_id
     {:ok, snapshot} = Loom.get(DashboardHost.Loom, context, id)
     :suspended = snapshot.status
@@ -153,13 +158,35 @@ case mode do
     {:ok, %{accepted: true}} = Loom.resume(DashboardHost.Loom, context, command)
     {:ok, still_paused} = Loom.get(DashboardHost.Loom, context, id)
     :suspended = still_paused.status
-    fresh = Loom.Workflow.resumption(still_paused, "explicit-resume-again")
-    {:ok, _} = Loom.resume(DashboardHost.Loom, context, fresh)
-    {:ok, resumed} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+    # Recovery may still settle its final revision after publishing suspended.
+    # Re-read only after a stale-revision refusal; never retry another error or
+    # weaken the revision checks on an accepted command.
+    await.(
+      await,
+      fn ->
+        {:ok, current} = Loom.get(DashboardHost.Loom, context, id)
+        :suspended = current.status
+        1 = current.continuation.count
+        fresh = Loom.Workflow.resumption(current, "explicit-resume-again")
+
+        case Loom.resume(DashboardHost.Loom, context, fresh) do
+          {:error, %{code: :stale_revision}} -> :waiting
+          {:ok, _} = accepted -> accepted
+          error -> raise "unexpected continuation refusal: #{inspect(error)}"
+        end
+      end,
+      50
+    )
+
+    {:ok, resumed} =
+      Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+
     2 = resumed.continuation.count
     1 = hd(resumed.steps).attempt_count
     1 = Enum.at(resumed.steps, 1).attempt_count
     true = resumed.continuation.deadline_unix_ms == snapshot.continuation.deadline_unix_ms
-    IO.puts("Explicit continuation survives abrupt exit; receipt replay admits no work and fresh continuation preserves outputs and charges")
 
+    IO.puts(
+      "Explicit continuation survives abrupt exit; receipt replay admits no work and fresh continuation preserves outputs and charges"
+    )
 end

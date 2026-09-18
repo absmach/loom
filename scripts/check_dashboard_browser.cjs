@@ -45,6 +45,11 @@ const fs = require("node:fs");
     assert.equal(await page.locator("#reservations-limit strong").innerText(), "Unlimited");
     assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
     assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
+    assert.equal(await page.locator("#executor-inventory-table tbody tr").count(), 4);
+    assert.equal(await page.locator('[data-executor="demo-healthy"] .health-healthy').innerText(), "Healthy");
+    assert.equal(await page.locator('[data-executor="demo-stale"] .health-unknown').innerText(), "Unknown");
+    assert.equal(await page.locator('[data-executor="demo-stale"] td').nth(4).innerText(), "—");
+    assert((await page.locator("#executor-inventory-boundary").innerText()).includes("time range do not filter this inventory"));
     assert.equal(await page.locator("#history-total strong").innerText(), "0");
     assert.equal(await page.locator("#history-duration strong").innerText(), "—");
     assert.equal(await page.locator("#finish-buckets tbody tr").count(), 24);
@@ -428,6 +433,7 @@ const fs = require("node:fs");
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
         "list",
         "bookmarked UTC cohort filters, authorized totals, mobile layout",
+        "scope-wide executor inventory, stale health and capacity, mobile scrolling",
         "step selection",
         "keyboard attempt selection",
         "disclosures preserve open and closed state across live refreshes",
