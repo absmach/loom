@@ -76,6 +76,20 @@ defmodule Loom do
   end
 
   @doc """
+  Counts all matching readable workflows in a half-open creation-time range.
+  Requires `:created_from_unix_ms` (inclusive) and `:created_before_unix_ms`
+  (exclusive); optional `:search` and `:status` match `list/3` filters.
+  Uses current `:list` and per-workflow `:read` authority. Terminal duration
+  reports known and unknown coverage. `list/3` also includes the aggregate for
+  its entire filtered cohort, independently of its page cursor and limit.
+  """
+  @spec aggregate(instance(), context(), keyword()) :: result()
+  def aggregate(instance, context, options) do
+    query = Map.merge(%{schema_version: 1}, Map.new(options))
+    call(fn -> :loom_query.aggregate(instance, context, query) end)
+  end
+
+  @doc """
   Reads bounded evidence for an exact attempt of a workflow step. Inputs and
   outputs are limited to 16 KiB each (omitted values retain their digest); logs
   contain at most the last 16 KiB. Every call rechecks current read authority.

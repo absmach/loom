@@ -602,3 +602,15 @@ preserves those bounds through retries/restart. Satisfied steps carry the exact
 source output forward without invoking an executor or reserving new cost; approval
 gates remain. See [repair progress](../../docs/internal/design/repair-progress.md)
 for the evidence schema, ordering, authority resource and conservative failure rules.
+
+## Creation-cohort aggregates
+
+`Loom.aggregate(instance, context, created_from_unix_ms: from, created_before_unix_ms: before)`
+returns status totals and terminal-duration coverage over the half-open creation
+interval. Optional `search`/`status` filters match `Loom.list/3`. Both APIs enforce
+current `:list` and per-workflow `:read` authority. `Loom.list/3` accepts the same
+optional pair of bounds and includes `aggregate` across all matching pages,
+independent of `after_id` and `limit`. Missing durations remain unknown.
+
+See the [contract, consistency boundaries and measured costs](../../docs/internal/design/workflow-aggregates.md).
+The initial implementation scans metadata; indexed fleet-scale queries remain D4 work.

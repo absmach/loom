@@ -21,11 +21,21 @@ validate(Type, Value) ->
         case Type of
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
+            workflow_list -> time_range(Value);
+            workflow_aggregate -> time_range(Value);
             _ -> ok
         end,
         {ok, Value}
     catch
         throw:{invalid, Path, Reason} -> error_map(Path, Reason)
+    end.
+
+%% A half-open creation cohort; supplying only one boundary is ambiguous.
+time_range(Value) ->
+    case {maps:find(created_from_unix_ms, Value), maps:find(created_before_unix_ms, Value)} of
+        {error, error} -> ok;
+        {{ok, From}, {ok, Before}} -> require(From < Before, [created_before_unix_ms], invalid_time_range);
+        _ -> require(false, [created_from_unix_ms], incomplete_time_range)
     end.
 
 %% Correlate a result against the engine-owned envelope, including output bounds.
@@ -106,8 +116,13 @@ schema(activity) -> object(#{schema_version => version, kind => {enum, [log, eve
     level => {enum, [debug, info, warning, error]}, text => {text, 2048},
     metadata => {optional, json}});
 schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100},
+    created_from_unix_ms => {optional, revision}, created_before_unix_ms => {optional, revision},
     search => {optional, {text, 256}}, status => {optional, {enum, [running, waiting_for_approval,
         cancelling, completed, failed, rejected, cancelled, suspended]}}});
+schema(workflow_aggregate) ->
+    {object, Fields} = schema(workflow_list),
+    object((maps:without([after_id, limit], Fields))#{
+        created_from_unix_ms => revision, created_before_unix_ms => revision});
 schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
 schema(definition) -> object(#{schema_version => version, name => id,

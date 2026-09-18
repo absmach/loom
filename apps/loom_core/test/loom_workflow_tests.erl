@@ -1997,6 +1997,73 @@ with_mnesia(Fun) ->
         file:del_dir_r(Dir)
     end.
 
+aggregate_cohort_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    Options = loom_instance:options(I), Store = loom_services:store(Options), C = context(),
+    %% Fixed timestamps, outcomes and absent legacy duration evidence. No dispatch.
+    [aggregate_fixture(Options, C, integer_to_binary(N), 1000, completed, 20) || N <- lists:seq(1, 25)],
+    aggregate_fixture(Options, C, <<"failed">>, 1500, failed, null),
+    aggregate_fixture(Options, C, <<"suspended">>, 1500, suspended, 99),
+    aggregate_fixture(Options, C, <<"waiting">>, 1500, active, null),
+    aggregate_fixture(Options, C, <<"too-old">>, 999, completed, 900),
+    aggregate_fixture(Options, C, <<"upper-bound">>, 2000, completed, 900),
+    Hidden = aggregate_fixture(Options, C, <<"denied">>, 1000, completed, 900),
+    ets:insert(Policy, {{deny_read, Hidden}, true}),
+    Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+    aggregate_fixture(Options, Other, <<"private-tenant">>, 1000, completed, 900),
+    Q = #{schema_version => 1, created_from_unix_ms => 1000, created_before_unix_ms => 2000},
+    {ok, A} = loom_query:aggregate(I, C, Q),
+    ?assertMatch(#{total := 28, by_status := #{completed := 25, failed := 1, suspended := 1,
+        waiting_for_approval := 1, running := 0}, terminal_duration := #{known_count := 25,
+        unknown_count := 1, mean_ms := 20, min_ms := 20, max_ms := 20}}, A),
+    LQ = Q#{after_id => <<>>, limit => 20},
+    {ok, Page1} = loom_query:list(I, C, LQ),
+    {ok, Page2} = loom_query:list(I, C, LQ#{after_id => maps:get(next_cursor, Page1)}),
+    ?assertEqual(20, length(maps:get(workflows, Page1))),
+    ?assertEqual(8, length(maps:get(workflows, Page2))),
+    ?assertEqual(28, maps:get(total, maps:get(aggregate, Page2))),
+    ?assertEqual(28, length(lists:usort([maps:get(workflow_id, R) || R <-
+        maps:get(workflows, Page1) ++ maps:get(workflows, Page2)]))),
+    ?assertMatch({ok, #{total := 25}}, loom_query:aggregate(I, C, Q#{status => completed})),
+    ?assertMatch({ok, #{total := 1}}, loom_query:aggregate(I, C, Q#{search => <<"FAILED">>})),
+    ?assertMatch({ok, #{total := 0, terminal_duration := #{mean_ms := null, known_count := 0}}},
+        loom_query:aggregate(I, C, Q#{search => <<"missing">>})),
+    ?assertMatch({ok, #{total := 1}}, loom_query:aggregate(I, Other, Q)),
+    ets:insert(Policy, {read, deny}),
+    ?assertMatch({ok, #{total := 0}}, loom_query:aggregate(I, C, Q)),
+    ets:insert(Policy, {list, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_query:aggregate(I, C, Q)),
+    ?assertEqual(32, length(loom_store:list(Store, projects)))
+end) end}.
+
+aggregate_snapshot_race_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    Options = loom_instance:options(I), Store = loom_services:store(Options),
+    Id = aggregate_fixture(Options, context(), <<"snapshot-race">>, 1000, completed, 20),
+    Q = #{schema_version => 1, created_from_unix_ms => 1000, created_before_unix_ms => 2000,
+        after_id => <<>>, limit => 20},
+    ets:insert(Policy, {read, {pause, self()}}), Parent = self(),
+    spawn(fun() -> Parent ! {cohort_page, loom_query:list(I, context(), Q)} end),
+    Reader = receive {authorization_waiting, Pid} -> Pid after 5000 -> error(no_reader) end,
+    %% A writer must not be blocked by a host callback inside a read transaction.
+    ets:delete(Policy, read),
+    {ok, P} = loom_store:get(Store, projects, Id),
+    ok = loom_store:put(Store, projects, P#project{status = failed}),
+    Reader ! continue_authorization,
+    receive {cohort_page, Result} ->
+        ?assertMatch({ok, #{workflows := [#{status := completed}],
+            aggregate := #{by_status := #{completed := 1, failed := 0}}}}, Result)
+        after 5000 -> error(cohort_timeout) end,
+    ?assertMatch({ok, #{workflows := [#{status := failed}],
+        aggregate := #{by_status := #{completed := 0, failed := 1}}}}, loom_query:list(I, context(), Q))
+end) end}.
+
+aggregate_fixture(Options, Context, Name, Created, Status, Duration) ->
+    P = loom_workflow:build(Options, Context, submission(Name, #{})),
+    W0 = (loom_workflow:metadata(P))#{created_at => Created, statuses => #{<<"accept">> => waiting_gate}},
+    W = case Duration of null -> W0; _ -> W0#{finished_at => Created + Duration} end,
+    ok = loom_store:put(loom_services:store(Options), projects,
+        P#project{status = Status, planning_context = #{workflow => W}}),
+    P#project.id.
+
 dashboard_projection_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
     C = context(),
     {ok, #{workflow_id := Id}} = loom_control:submit(I, C, submission(<<"Find-Me">>, #{})),
@@ -2214,6 +2281,8 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
         {[{_, {pause, TestPid}}], _, _} ->
             TestPid ! {authorization_waiting, self()},
             receive continue_authorization -> allow after 5000 -> deny end;
+        {_, read, #{workflow_id := Id}} ->
+            case ets:lookup(Policy, {deny_read, Id}) of [] -> allow; _ -> deny end;
         {_, correct_usage, #{command := #{receipt_ref := Ref}}} ->
             case ets:lookup(Policy, {correction_receipt, Ref}) of
                 [{_, Resource}] -> allow; _ -> deny

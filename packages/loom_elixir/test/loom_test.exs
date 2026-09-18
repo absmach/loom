@@ -582,6 +582,30 @@ defmodule LoomSDKTest do
     send(worker, :finish)
   end
 
+  test "aggregate exposes a creation cohort and shares list totals", %{
+    instance: i,
+    context: c,
+    policy: policy
+  } do
+    command = Loom.Workflow.submission(Loom.Testing.fixture(), "cohort", "cohort-run", %{})
+    {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+    {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+
+    range = [
+      created_from_unix_ms: snapshot.created_at_unix_ms,
+      created_before_unix_ms: snapshot.created_at_unix_ms + 1
+    ]
+
+    assert {:ok, %{total: 1, by_status: %{waiting_for_approval: 1}}} = Loom.aggregate(i, c, range)
+
+    assert {:ok, %{workflows: [], aggregate: %{total: 1}}} =
+             Loom.list(i, c, range ++ [after_id: "zz"])
+
+    assert {:error, _} = Loom.aggregate(i, c, [])
+    :ets.insert(policy, {:list, :deny})
+    assert {:error, %{code: :forbidden}} = Loom.aggregate(i, c, range)
+  end
+
   test "dead instances yield a structured lifecycle error", %{context: c} do
     assert {:error, %{code: :unavailable}} = Loom.get(__MODULE__.Missing, c, "missing")
   end

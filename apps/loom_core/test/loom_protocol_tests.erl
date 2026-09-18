@@ -116,6 +116,18 @@ query_bounds_test() ->
     ?assertMatch({error, _}, loom_protocol:validate(query, Q#{limit => 501})),
     ?assertMatch({error, _}, loom_protocol:validate(query, Q#{after_sequence => -1})).
 
+aggregate_bounds_test() ->
+    Q = #{schema_version => 1, created_from_unix_ms => 0, created_before_unix_ms => 1000},
+    ?assertEqual({ok, Q}, loom_protocol:validate(workflow_aggregate, Q)),
+    L = Q#{after_id => <<>>, limit => 20},
+    ?assertEqual({ok, L}, loom_protocol:validate(workflow_list, L)),
+    lists:foreach(fun(Bad) -> ?assertMatch({error, _}, loom_protocol:validate(workflow_aggregate, Bad)) end,
+        [Q#{created_before_unix_ms => 0}, Q#{created_from_unix_ms => 1001},
+         Q#{created_from_unix_ms => -1}, Q#{created_before_unix_ms => 9007199254740992},
+         Q#{after_id => <<>>}, maps:remove(created_before_unix_ms, Q)]),
+    ?assertMatch({error, #{reason := incomplete_time_range}},
+        loom_protocol:validate(workflow_list, maps:remove(created_before_unix_ms, L))).
+
 commands_and_events_test() ->
     Common = #{schema_version => 1, command_id => <<"command">>,
         workflow_id => <<"workflow">>, expected_revision => 2},

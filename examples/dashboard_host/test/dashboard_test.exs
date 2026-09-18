@@ -518,9 +518,58 @@ defmodule DashboardHostTest do
     refute has_element?(view, "#runs-table", "Unrelated document")
     assert has_element?(view, "#run-#{id}")
     view |> form("#run-filters", filters: %{q: "none-xyz", status: "failed"}) |> render_change()
-    assert_patch(view, "/loom?q=none-xyz&status=failed")
+    patch = assert_patch(view)
+    query = URI.decode_query(URI.parse(patch).query)
+    assert query["q"] == "none-xyz"
+    assert query["status"] == "failed"
+    assert query["from"] && query["to"]
     assert has_element?(view, ".loom-empty", "No runs found")
     {:ok, _, _} = live(build_conn(), "/loom?q[x]=bad&status=bogus&event_after[x]=bad")
+  end
+
+  test "cohort totals span pages and a fixed UTC range survives refresh and reconnect" do
+    title = "Cohort-#{System.unique_integer([:positive])}"
+    ids = for n <- 1..21, do: submit("#{title}-#{n}")
+    Enum.each(ids, &ready/1)
+    {:ok, view, _} = live(build_conn(), "/loom?q=#{title}")
+    assert has_element?(view, "#aggregate-total strong", "21")
+    assert has_element?(view, "#aggregate-waiting_for_approval strong", "21")
+    assert length(:sys.get_state(view.pid).socket.assigns.runs) == 20
+    original_range = Map.take(:sys.get_state(view.pid).socket.assigns.params, ["from", "to"])
+    view |> element(".loom-pagination a", "Next page") |> render_click()
+    bookmark = assert_patch(view)
+    assert Map.take(URI.decode_query(URI.parse(bookmark).query), ["from", "to"]) == original_range
+    assert has_element?(view, "#aggregate-total strong", "21")
+    assert length(:sys.get_state(view.pid).socket.assigns.runs) == 1
+    send(view.pid, :refresh)
+    assert has_element?(view, "#aggregate-total strong", "21")
+    {:ok, reopened, _} = live(build_conn(), bookmark)
+    assert has_element?(reopened, "#aggregate-total strong", "21")
+
+    reopened
+    |> form("#run-range", range: %{from: "2000-01-01T00:00", to: "2000-01-02T00:00"})
+    |> render_submit()
+
+    assert has_element?(reopened, "#aggregate-total strong", "0")
+    assert has_element?(reopened, ".loom-empty")
+    assert has_element?(reopened, "#aggregate-duration", "0 known · 0 unknown")
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
+    send(view.pid, :refresh)
+    assert has_element?(view, "[role='alert']")
+    refute has_element?(view, "#run-aggregate")
+  end
+
+  test "malformed and reversed time ranges never broaden a query" do
+    {:ok, view, _} = live(build_conn(), "/loom")
+    render_submit(view, "filter_range", %{"range" => "malformed"})
+    assert has_element?(view, "#run-aggregate")
+
+    for query <- ["from[bad]=x", "from=nope", "from=2026-01-02T00:00:00&to=2026-01-01T00:00:00"] do
+      {:ok, view, _} = live(build_conn(), "/loom?" <> query)
+      assert has_element?(view, "[role='alert']", "valid UTC creation range")
+      refute has_element?(view, "#run-aggregate")
+    end
   end
 
   test "graph step selection, attempts, candidate evidence and event pagination" do

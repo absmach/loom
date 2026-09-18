@@ -11,6 +11,13 @@ ordered event history. Hosts can opt into
 approve/reject/cancel controls through the Control API. Existing integrations
 remain read-only until they supply the action callbacks described below.
 
+Runs shows totals across all matching authorized pages and terminal-duration
+coverage for an explicit UTC creation range. The initial range is the preceding
+24 hours, fixed while polling; **Latest 24 hours** moves it forward to include newer
+runs. Search, status and pagination preserve the range in bookmarks. These are
+current outcomes of the creation cohort, not completions during the interval.
+See the [aggregate contract and measured scan costs](../../docs/internal/design/workflow-aggregates.md).
+
 When the instance enables event retention, run detail shows where retained history
 starts. Expired event URLs recover to the available history with a notice; cursors
 ahead of storage also show a reset notice. Subscription expiry refreshes the run

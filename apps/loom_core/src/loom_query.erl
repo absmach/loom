@@ -1,7 +1,7 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
--export([get/3, attempt/3, activity/3, events/3, list/3]).
+-export([get/3, attempt/3, activity/3, events/3, list/3, aggregate/3]).
 
 get(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
@@ -46,25 +46,62 @@ event_page(Project, Options, W, After, Limit) ->
     Cursor = case Page of [] -> After; _ -> maps:get(sequence, lists:last(Page)) end,
     bounded(#{schema_version => 1, events => Page, next_cursor => Cursor, has_more => length(Events) > Limit,
         event_history => loom_event_history:projection(W)}).
+%% Lists and aggregates share one authorized snapshot, before pagination. Host
+%% policy callbacks run outside retryable storage transactions.
 list(Instance, Context, Query) ->
-    case loom_workflow:boundary(workflow_list, Context, Query) of
+    collection(workflow_list, Instance, Context, Query, fun(Summaries, AsOf) ->
+        Sorted = lists:sort(fun(A, B) -> maps:get(workflow_id, A) < maps:get(workflow_id, B) end,
+            [S || S <- Summaries, maps:get(workflow_id, S) > maps:get(after_id, Query)]),
+        Page = lists:sublist(Sorted, maps:get(limit, Query)),
+        Cursor = case Page of [] -> maps:get(after_id, Query); _ -> maps:get(workflow_id, lists:last(Page)) end,
+        #{schema_version => 1, workflows => Page, next_cursor => Cursor,
+            has_more => length(Sorted) > length(Page), aggregate => aggregate_projection(Summaries, Query, AsOf)}
+    end).
+
+aggregate(Instance, Context, Query) ->
+    collection(workflow_aggregate, Instance, Context, Query,
+        fun(Summaries, AsOf) -> aggregate_projection(Summaries, Query, AsOf) end).
+
+collection(Type, Instance, Context, Query, Fun) ->
+    case loom_workflow:boundary(Type, Context, Query) of
         ok ->
             Options = loom_instance:options(Instance),
             case loom_authorization:check(Options, list, Context, Query) of
                 ok ->
-                    Projects = lists:keysort(#project.id, loom_store:list(loom_services:store(Options), projects)),
-                    Visible = [P || P <- Projects, P#project.id > maps:get(after_id, Query),
-                        {ok, P} =:= loom_workflow:lookup(Options, Context, P#project.id),
-                        ok =:= loom_authorization:check(Options, read, Context, #{workflow_id => P#project.id}),
-                        matches(loom_workflow:summary(P), Query)],
-                    Page = lists:sublist(Visible, maps:get(limit, Query)),
-                    Cursor = case Page of [] -> maps:get(after_id, Query); _ -> (lists:last(Page))#project.id end,
-                    bounded(#{schema_version => 1, workflows => [loom_workflow:summary(P) || P <- Page],
-                        next_cursor => Cursor, has_more => length(Visible) > length(Page)});
+                    {Candidates, AsOf} = loom_store:transaction(loom_services:store(Options), fun() ->
+                        Projects = loom_store:list(loom_services:store(Options), projects),
+                        {[loom_workflow:summary(P) || P <- Projects, in_scope(P, Context)],
+                            erlang:system_time(millisecond)}
+                    end),
+                    Visible = [S || S <- Candidates, matches(S, Query),
+                        ok =:= loom_authorization:check(Options, read, Context,
+                            #{workflow_id => maps:get(workflow_id, S)})],
+                    bounded(Fun(Visible, AsOf));
                 Error -> Error
             end;
         Error -> Error
     end.
+
+in_scope(Project, Context) ->
+    case loom_workflow:metadata(Project) of
+        #{context := #{scope := Scope}} -> Scope =:= maps:get(scope, Context);
+        _ -> false
+    end.
+
+aggregate_projection(Summaries, Query, AsOf) ->
+    Statuses = [running, waiting_for_approval, cancelling, completed, failed, rejected, cancelled, suspended],
+    Counts = lists:foldl(fun(S, Acc) -> maps:update_with(maps:get(status, S), fun(N) -> N + 1 end, Acc) end,
+        maps:from_list([{Status, 0} || Status <- Statuses]), Summaries),
+    Terminal = [S || S <- Summaries, lists:member(maps:get(status, S), [completed, failed, rejected, cancelled])],
+    Durations = [D || S <- Terminal, D <- [maps:get(duration_ms, S)], is_integer(D)],
+    Known = length(Durations),
+    #{schema_version => 1, as_of_unix_ms => AsOf, total => length(Summaries), by_status => Counts,
+        time_basis => created_at, created_from_unix_ms => maps:get(created_from_unix_ms, Query, null),
+        created_before_unix_ms => maps:get(created_before_unix_ms, Query, null),
+        terminal_duration => #{known_count => Known, unknown_count => length(Terminal) - Known,
+            mean_ms => case Known of 0 -> null; _ -> lists:sum(Durations) div Known end,
+            min_ms => case Known of 0 -> null; _ -> lists:min(Durations) end,
+            max_ms => case Known of 0 -> null; _ -> lists:max(Durations) end}}.
 
 with_workflow(Type, Instance, Context, Query, Fun) ->
     case loom_workflow:boundary(Type, Context, Query) of
@@ -102,4 +139,7 @@ matches(Summary, Query) ->
     Search = string:casefold(maps:get(search, Query, <<>>)),
     Text = string:casefold(iolist_to_binary(lists:join(<<" ">>,
         [maps:get(name, Summary), maps:get(host_run_id, Summary), maps:get(workflow_id, Summary)]))),
-    Status =:= maps:get(status, Summary) andalso (Search =:= <<>> orelse binary:match(Text, Search) =/= nomatch).
+    Created = maps:get(created_at_unix_ms, Summary),
+    InRange = Created >= maps:get(created_from_unix_ms, Query, 0) andalso
+        Created < maps:get(created_before_unix_ms, Query, 9007199254740991),
+    InRange andalso Status =:= maps:get(status, Summary) andalso (Search =:= <<>> orelse binary:match(Text, Search) =/= nomatch).

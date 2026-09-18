@@ -340,7 +340,36 @@
   font-size: 11px;
   max-width: 185px;
 }
+.loom-dashboard #run-range .loom-select {
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+}
+.loom-dashboard input[type="datetime-local"] {
+  background: transparent;
+  color: #c3ccde;
+  color-scheme: dark;
+  min-width: 0;
+  max-width: 100%;
+}
+.loom-dashboard .loom-cohort-outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  font-size: 12px;
+  color: #aeb7ca;
+}
+.loom-dashboard .loom-cohort-outcomes strong {
+  margin-left: 6px;
+  color: #e4e9f2;
+}
+.loom-dashboard #aggregate-freshness {
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 16px 0 24px;
+}
 .loom-dashboard .loom-table-scroll {
+  position: relative;
   overflow: auto;
 }
 .loom-dashboard .loom-table {

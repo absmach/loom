@@ -29,9 +29,22 @@ const fs = require("node:fs");
     await page.waitForSelector("#runs-table .status-waiting_for_approval");
     await page.screenshot({ path: output + "-runs.png", fullPage: true });
     await page.getByLabel("Search runs").fill("Product brief");
-    await page.waitForURL("**/loom?q=Product+brief");
+    await page.waitForURL(url => url.searchParams.get("q") === "Product brief");
+    const cohortFrom = new URL(page.url()).searchParams.get("from");
+    const cohortTo = new URL(page.url()).searchParams.get("to");
+    assert(cohortFrom && cohortTo, "creation range missing from bookmark");
     await page.reload();
     assert.equal(await page.locator("#runs-table tbody tr").count(), 1);
+    assert.equal(await page.locator("#aggregate-total strong").innerText(), "1");
+    assert.equal(Date.parse((await page.getByLabel("Created from (UTC)").inputValue()) + "Z"), Date.parse(cohortFrom + "Z"));
+    assert.equal(Date.parse((await page.getByLabel("Created before (UTC)").inputValue()) + "Z"), Date.parse(cohortTo + "Z"));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: output + "-cohort-mobile.png", fullPage: true });
+    const overflow = await page.evaluate(() => [...document.querySelectorAll(".loom-dashboard *")]
+      .filter(el => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".loom-table-scroll"))
+      .map(el => ({tag: el.tagName, id: el.id, class: el.className, right: el.getBoundingClientRect().right})));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "cohort filters overflow mobile: " + JSON.stringify(overflow));
+    await page.setViewportSize({ width: 1440, height: 1080 });
     await page.getByRole("link", { name: /^Product brief/ }).click();
     await page.waitForSelector(
       '#workflow-graph [data-step="accept"][aria-current="step"]',
@@ -394,7 +407,7 @@ const fs = require("node:fs");
       checks: [
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
         "list",
-        "bookmarked filters",
+        "bookmarked UTC cohort filters, authorized totals, mobile layout",
         "step selection",
         "keyboard attempt selection",
         "disclosures preserve open and closed state across live refreshes",

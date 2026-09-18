@@ -18,6 +18,7 @@ defmodule Loom.Dashboard.Live do
        pending_action: nil,
        action_notice: nil,
        runs: [],
+       aggregate: nil,
        run: nil,
        events: [],
        subscription: nil,
@@ -41,7 +42,11 @@ defmodule Loom.Dashboard.Live do
   def handle_params(params, _, socket) do
     socket = stop_subscription(socket)
 
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
     params = %{
+      "from" => time_param(params["from"], DateTime.add(now, -86_400)),
+      "to" => time_param(params["to"], DateTime.add(now, 1)),
       "q" => text(params["q"], 64),
       "status" => valid_status(params["status"]),
       "after" => text(params["after"], 256),
@@ -64,7 +69,23 @@ defmodule Loom.Dashboard.Live do
 
   @impl true
   def handle_event("filter", %{"filters" => filters}, socket) when is_map(filters) do
-    params = %{"q" => text(filters["q"], 64), "status" => valid_status(filters["status"])}
+    params = %{
+      "q" => text(filters["q"], 64),
+      "status" => valid_status(filters["status"]),
+      "from" => text(filters["from"] || socket.assigns.params["from"], 32),
+      "to" => text(filters["to"] || socket.assigns.params["to"], 32)
+    }
+
+    {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
+  end
+
+  def handle_event("filter_range", %{"range" => range}, socket) when is_map(range) do
+    params =
+      socket.assigns.params
+      |> Map.take(["q", "status"])
+      |> Map.put("from", text(range["from"], 32))
+      |> Map.put("to", text(range["to"], 32))
+
     {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
   end
 
@@ -72,7 +93,7 @@ defmodule Loom.Dashboard.Live do
       when is_map(filters) and not is_nil(socket.assigns.run) do
     params =
       socket.assigns.params
-      |> Map.drop(["id", "q", "status", "after"])
+      |> Map.drop(["id", "q", "status", "after", "from", "to"])
       |> Map.put("log_q", text(filters["q"], 128))
 
     {:noreply,
@@ -85,7 +106,7 @@ defmodule Loom.Dashboard.Live do
       when is_map(filters) and not is_nil(socket.assigns.evidence) do
     params =
       socket.assigns.params
-      |> Map.drop(["id", "q", "status", "after"])
+      |> Map.drop(["id", "q", "status", "after", "from", "to"])
       |> Map.put("activity_q", text(filters["q"], 128))
       |> Map.put("activity_level", activity_level(filters["level"]))
       |> Map.put("step", socket.assigns.selected.id)
@@ -112,7 +133,7 @@ defmodule Loom.Dashboard.Live do
     if socket.assigns.evidence do
       params =
         socket.assigns.params
-        |> Map.drop(["id", "q", "status", "after"])
+        |> Map.drop(["id", "q", "status", "after", "from", "to"])
         |> Map.put("step", socket.assigns.selected.id)
         |> Map.put("attempt", socket.assigns.evidence.attempt_id)
 
@@ -330,6 +351,22 @@ defmodule Loom.Dashboard.Live do
     end
   end
 
+  # A bookmarked UTC interval remains fixed across polling and pagination.
+  defp time_param(nil, default), do: default |> DateTime.to_iso8601() |> String.trim_trailing("Z")
+  defp time_param(value, _), do: text(value, 32)
+
+  defp parse_time(value) do
+    value = if byte_size(value) == 16, do: value <> ":00", else: value
+
+    case NaiveDateTime.from_iso8601(value) do
+      {:ok, time} ->
+        {:ok, time |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond)}
+
+      _ ->
+        {:error, :invalid_time_range}
+    end
+  end
+
   defp load_runs(socket, access) do
     p = socket.assigns.params
     opts = [after_id: p["after"], search: p["q"], limit: 20]
@@ -339,11 +376,25 @@ defmodule Loom.Dashboard.Live do
         do: opts,
         else: Keyword.put(opts, :status, Enum.find(statuses(), &(to_string(&1) == p["status"])))
 
-    case Loom.list(access.instance, access.context, opts) do
+    result =
+      with {:ok, from} <- parse_time(p["from"]),
+           {:ok, before} <- parse_time(p["to"]),
+           true <- from < before do
+        Loom.list(
+          access.instance,
+          access.context,
+          opts ++ [created_from_unix_ms: from, created_before_unix_ms: before]
+        )
+      else
+        _ -> {:error, %{code: :invalid_time_range}}
+      end
+
+    case result do
       {:ok, page} ->
         assign(socket,
           error: nil,
           runs: page.workflows,
+          aggregate: page.aggregate,
           next_cursor: page.next_cursor,
           has_more: page.has_more
         )
@@ -533,6 +584,7 @@ defmodule Loom.Dashboard.Live do
       action_notice: nil,
       run: nil,
       runs: [],
+      aggregate: nil,
       selected: nil,
       evidence: nil,
       evidence_error: nil,
@@ -623,6 +675,7 @@ defmodule Loom.Dashboard.Live do
           <.runs
             :if={is_nil(@error) && @live_action == :index}
             runs={@runs}
+            aggregate={@aggregate}
             params={@params}
             base={@base_path}
             next_cursor={@next_cursor}

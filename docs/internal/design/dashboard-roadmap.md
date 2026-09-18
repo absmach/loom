@@ -7,7 +7,7 @@ vertical slices through the dashboard, SDK and generic Erlang engine together.
 attempt inspection, live activity, scoped artifact links and provider qualification
 with a live Codex CLI workflow plus offline contracts for the other profiles.
 **D3 atomic transitions and recovery: complete for the qualified supported profile.**
-**Next milestone: D4 fleet and historical observability.** See the
+**Current milestone: D4 fleet and historical observability.** See the
 [D3 closure record](../d3-qualification.md) and [validation record](../validation.md).
 
 ## Product principles
@@ -202,9 +202,12 @@ host effect boundary.
 
 ### D4 — Fleet and historical observability
 
-**Status: next.** Start with authorized aggregate queries over explicit time ranges,
-then expose them in fleet/history views and measure query/render cost on a fixed
-workload. Preserve D3's recovery and retained-receipt boundaries.
+**Status: in progress.** The [first cohort slice](workflow-aggregates.md) implements
+authorized status totals and terminal-duration coverage across pagination, UTC
+creation-range controls and a measured 100/1,000/5,000-record baseline. Page and
+totals share one read. Remaining work includes indexed/bounded queries and stable
+time ordering, executor/capacity views, throughput/latency buckets, usage totals
+and telemetry. Preserve D3's recovery and retained-receipt boundaries.
 
 **Dashboard:** workers/executors, capacity, queued/running work, wait reasons,
 throughput, failure rate and latency over an explicit time range; instance/product

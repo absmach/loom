@@ -1,5 +1,45 @@
 # Validation history
 
+## 2026-09-18 — D4 creation-cohort aggregates and dashboard ranges
+
+Implemented [authorized creation-cohort totals](design/workflow-aggregates.md):
+`Loom.aggregate/3`, optional paired creation bounds on `Loom.list/3`, and an
+all-page aggregate returned with each page from the same metadata snapshot.
+The dashboard replaces page-only cards with matching-run/status totals and terminal
+duration coverage, adds fixed UTC range bookmarks and preserves the range through
+pagination/refresh. Unknown duration evidence stays unknown. D4 remains in progress.
+
+Validation on Linux, Elixir 1.20.2 / OTP 29:
+
+- Native **151**, SDK **23**, dashboard package **16**, budget-enabled dashboard
+  host **41** — **231 tests passed** (the separate retention scenario was excluded).
+- Native ETS/Mnesia fixtures cover both range boundaries, more than one page,
+  search/status filters, tenant isolation, per-ID read denial, revocation, empty
+  results, missing duration evidence and invalid contracts. A concurrent writer
+  proves page/totals retain one captured view and read callbacks hold no store lock.
+- LiveView checks 21 matching runs across two pages, bookmark/reconnect/polling,
+  minute-precision dates, empty ranges, malformed/reversed input and clearing totals
+  after read revocation. Existing detail URLs remain unchanged.
+- Chromium **149.0.7827.55** passed the complete dashboard browser scenarios,
+  including UTC bookmarks, mobile aggregate/range layout and existing recovery,
+  action, activity, keyboard and budget interactions. The new mobile list check
+  exposed an offscreen accessible table label escaping its scroll container;
+  positioning that container fixes the overflow without hiding the table.
+- The reusable `scripts/check_dashboard_cohort.exs` fixture measured query/render
+  latency and resident table/directory growth at 100, 1,000 and 5,000 stored runs,
+  with cross-tenant and per-workflow denied records. At 5,000 rows, Mnesia page plus
+  totals measured **332.22 ms p95**, versus **1.12 ms p95** for rendering 20 rows.
+  This is a full metadata scan baseline, not a fleet-scale or end-to-end SLA claim.
+- Architecture, asset build, Mix formatting and whitespace checks passed. No
+  provider calls or preview server changes were involved.
+
+Evidence: `/tmp/loom-d4-{native,sdk,dashboard,host}.log`,
+`/tmp/loom-d4-cohort.json`, and `/tmp/loom-d4-browser-zaa2f44h/` (browser report,
+log and desktop/mobile screenshots). The first browser attempts exposed the mobile
+layout failure; the final full run passed after the fix. D3's broader release
+matrix was not rerun for this slice. Next: bounded/indexed querying and stable time
+ordering, followed by executor/capacity views, time-series metrics and usage totals.
+
 ## 2026-09-18 — D3 supported-profile closure and combined release qualification
 
 Closed D3 for the [documented fixed-DAG, single-node Mnesia recovery profile](d3-qualification.md).

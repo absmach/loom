@@ -49,6 +49,7 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  attr(:aggregate, :map, required: true)
   attr(:runs, :list, required: true)
   attr(:params, :map, required: true)
   attr(:base, :string, required: true)
@@ -60,29 +61,42 @@ defmodule Loom.Dashboard.Components do
     <div class="loom-heading">
       <div>
         <p class="loom-eyebrow">WORKFLOW OBSERVABILITY</p><h1>
-          Runs<span class="loom-count">{length(@runs)}</span>
+          Runs<span class="loom-count">{@aggregate.total}</span>
         </h1><p>Follow every step. Understand what happens next.</p>
-      </div><span class="loom-page-label">Current page · live</span>
+      </div><span class="loom-page-label">Authorized totals · all pages</span>
     </div>
-    <div class="loom-stats">
-      <div class="loom-stat">
-        <span>Runs on this page</span><strong>{length(@runs)}</strong><small>Within your authorized scope</small>
+    <div class="loom-stats" id="run-aggregate">
+      <div class="loom-stat" id="aggregate-total">
+        <span>Matching runs</span><strong>{@aggregate.total}</strong><small>All pages · selected creation range</small>
       </div>
-      <div class="loom-stat">
-        <span><i class="loom-dot status-running"></i>Running</span><strong>{count(@runs, [:running])}</strong><small>Operations in progress</small>
+      <div
+        :for={status <- [:running, :waiting_for_approval]}
+        class="loom-stat"
+        id={"aggregate-#{status}"}
+      >
+        <span><i class={"loom-dot status-#{status}"}></i>{label(status)}</span><strong>{Map.fetch!(
+          @aggregate.by_status,
+          status
+        )}</strong><small>Current outcome in this cohort</small>
       </div>
-      <div class="loom-stat">
-        <span><i class="loom-dot status-waiting_for_approval"></i>Waiting for approval</span><strong>{count(
-          @runs,
-          [:waiting_for_approval]
-        )}</strong><small>A host decision is needed</small>
-      </div>
-      <div class="loom-stat">
-        <span><i class="loom-dot status-completed"></i>Completed</span><strong>{count(@runs, [
-          :completed
-        ])}</strong><small>All required steps finished</small>
+      <div class="loom-stat" id="aggregate-duration">
+        <span>Mean terminal duration</span><strong>{duration(@aggregate.terminal_duration.mean_ms)}</strong><small>{@aggregate.terminal_duration.known_count} known · {@aggregate.terminal_duration.unknown_count} unknown</small>
       </div>
     </div>
+    <div class="loom-cohort-outcomes" aria-label="Other run outcomes">
+      <span
+        :for={status <- [:completed, :failed, :rejected, :cancelled, :cancelling, :suspended]}
+        id={"aggregate-#{status}"}
+      >
+        {label(status)} <strong>{Map.fetch!(@aggregate.by_status, status)}</strong>
+      </span>
+    </div>
+    <p class="loom-muted" id="aggregate-freshness">
+      Runs created from {String.replace(@params["from"], "T", " ")} UTC
+      up to {String.replace(@params["to"], "T", " ")} UTC (exclusive).
+      Outcomes as of <time datetime={iso(@aggregate.as_of_unix_ms)}>{timestamp(@aggregate.as_of_unix_ms)}</time>.
+      Duration covers completed, failed, rejected and cancelled runs; — means no known durations.
+    </p>
     <div class="loom-panel">
       <div class="loom-panel-title">
         <h2>Workflow runs</h2><span>Updates automatically</span>
@@ -110,6 +124,26 @@ defmodule Loom.Dashboard.Components do
           patch={@base}
           class="loom-text-link"
         >Clear filters</.link>
+      </form>
+      <form phx-submit="filter_range" id="run-range" class="loom-filters">
+        <label class="loom-select"><span>Created from (UTC)</span><input
+          type="datetime-local"
+          step="1"
+          name="range[from]"
+          aria-label="Created from (UTC)"
+          value={@params["from"]}
+          required
+        /></label>
+        <label class="loom-select"><span>Created before (UTC)</span><input
+          type="datetime-local"
+          step="1"
+          name="range[to]"
+          aria-label="Created before (UTC)"
+          value={@params["to"]}
+          required
+        /></label>
+        <button type="submit" class="loom-button">Apply range</button>
+        <.link patch={Live.path(@base, Map.take(@params, ["q", "status"]))} class="loom-text-link">Latest 24 hours</.link>
       </form>
       <div class="loom-table-scroll">
         <table class="loom-table" id="runs-table">
@@ -148,12 +182,15 @@ defmodule Loom.Dashboard.Components do
         <span>{length(@runs)} runs shown</span><div>
           <.link
             :if={@params["after"] != ""}
-            patch={Live.path(@base, Map.take(@params, ["q", "status"]))}
+            patch={Live.path(@base, Map.take(@params, ["q", "status", "from", "to"]))}
             class="loom-button"
           >First page</.link><.link
             :if={@has_more}
             patch={
-              Live.path(@base, Map.put(Map.take(@params, ["q", "status"]), "after", @next_cursor))
+              Live.path(
+                @base,
+                Map.put(Map.take(@params, ["q", "status", "from", "to"]), "after", @next_cursor)
+              )
             }
             class="loom-button"
           >Next page →</.link>
@@ -366,7 +403,10 @@ defmodule Loom.Dashboard.Components do
                 Live.run_path(
                   @base,
                   @run.workflow_id,
-                  Map.delete(Map.drop(@params, ["id", "q", "status", "after"]), "event_after")
+                  Map.delete(
+                    Map.drop(@params, ["id", "q", "status", "after", "from", "to"]),
+                    "event_after"
+                  )
                 )
               }
               class="loom-button"
@@ -377,7 +417,7 @@ defmodule Loom.Dashboard.Components do
                   @base,
                   @run.workflow_id,
                   Map.put(
-                    Map.drop(@params, ["id", "q", "status", "after"]),
+                    Map.drop(@params, ["id", "q", "status", "after", "from", "to"]),
                     "event_after",
                     @event_cursor
                   )
@@ -1340,6 +1380,9 @@ defmodule Loom.Dashboard.Components do
 
   def error_text(:forbidden),
     do: "Your host has not authorized this view, or your access has expired."
+
+  def error_text(:invalid_time_range),
+    do: "Choose a valid UTC creation range with the start before the end."
 
   def error_text(:not_found), do: "This run is not available in your current scope."
 

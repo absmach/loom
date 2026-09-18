@@ -3,7 +3,7 @@
 **Status:** Slices 01–05 foundations implemented; D3 portions of 06–10 qualified
 for the [supported fixed-DAG recovery profile](../d3-qualification.md), 2026-09-18.
 Advanced/deferred profiles and product integration slices 11–13 remain separate work.
-The next dashboard milestone is D4 fleet and historical observability.
+The current dashboard milestone is D4 fleet and historical observability.
 
 **Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
 replaces the temporary coding compatibility runner with an Elixir application on
@@ -485,10 +485,12 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Begin **D4 — fleet and historical observability** with authorized aggregate queries
-over explicit scopes/time ranges, truthful unknown/stale data and stable pagination.
-Use those public SDK projections for fleet/history views; measure query latency,
-render cost and storage/memory growth against a documented workload.
+Continue **D4 — fleet and historical observability** from the completed
+[creation-cohort slice](workflow-aggregates.md): authorized all-page totals,
+terminal-duration coverage, fixed UTC filtering and a measured scan/render/storage
+baseline. Next address indexed/bounded querying and stable time ordering, then
+executor/capacity views, throughput/latency buckets, usage aggregation and telemetry.
+D4 remains open; the first slice does not establish fleet-scale capacity.
 
 [D3 qualification](../d3-qualification.md) records the completed compatibility audit,
 combined 26-stage release matrix, 265 suite tests and supported failure boundaries.

@@ -315,3 +315,15 @@ passthrough without invocation. Loom Code tests prove repeated trees stop anothe
 agent call and direct submissions cannot strip guards. The browser checks source links,
 fingerprints, disclosure persistence, keyboard/mobile rendering and reload. These
 fixtures invoke no paid agent or LLM API. See [repair progress](design/repair-progress.md).
+
+## D4 cohort baseline
+
+From `packages/loom_dashboard`, run
+`MIX_ENV=test mix run ../../scripts/check_dashboard_cohort.exs` for disposable
+ETS/Mnesia metadata fixtures at 100, 1,000 and 5,000 rows. It checks authorized
+aggregate totals, measures 20 warm query/list/component-render samples per size,
+and reports resident table memory plus Mnesia directory bytes. It does not execute
+operations or call providers. See the [measurement contract and limits](design/workflow-aggregates.md).
+Native and dashboard-host suites cover cohort boundaries, filtering, pagination,
+revocation, unknown durations and snapshot consistency; the browser script checks
+bookmarked UTC controls and mobile table containment.
