@@ -176,9 +176,10 @@ fresh Erlang VM boots verify the correction, original receipt, command replay, a
 event and unrelated unknown reservation across two abrupt exits.
 
 Delayed retry and fixed-DAG repair guards now preserve these charges and admissions.
-D3 remains open for accounting/history lifecycle qualification, production external
-delivery/fencing and standalone accounting import. Explicit continuation/retry and
-the quiescent full backup/restore profile are now qualified.
+Explicit continuation/retry and the quiescent full backup/restore profile are
+qualified. [D3 qualification](../d3-qualification.md) defines the supported accounting
+and event-retention profile; broader archival/receipt expiry, production external
+delivery and legacy accounting import are deferred profiles.
 
 ## Explicit retry
 

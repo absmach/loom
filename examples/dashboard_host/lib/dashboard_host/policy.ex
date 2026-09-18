@@ -53,7 +53,8 @@ defmodule DashboardHost.Policy do
               if DashboardHost.RepairOperation.valid?(
                    Map.delete(resource, :result),
                    resource.result
-                 ), do: resource.result
+                 ),
+                 do: resource.result
 
             "fixture.remote" ->
               DashboardHost.RemoteOperation.evidence(resource)

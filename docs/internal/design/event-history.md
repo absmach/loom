@@ -75,7 +75,8 @@ if concurrent writes expire that fresh cursor too. Catch-up retries are bounded.
 
 The persisted floor is not reconstructed from whichever rows happen to remain.
 Fresh-VM tests preserve the exact floor, pinned limit and command audit after abrupt
-exit, including accounting corrections, replay and a separate unknown reservation.
+exit and full backup restoration into a fresh directory, including accounting
+corrections, replay and a separate unknown reservation.
 Restores must follow the [full backup/restore contract](backup-restore.md): the
 floor, events and receipt records belong to the same recovery point. Numeric cursors
 carry no database incarnation. `cursor_ahead` detects a cursor beyond restored

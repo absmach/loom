@@ -1,6 +1,9 @@
 # Embedded Loom implementation backlog
 
-**Status:** Slices 01–05 foundations implemented; 06–09 in progress; 10–13 pending
+**Status:** Slices 01–05 foundations implemented; D3 portions of 06–10 qualified
+for the [supported fixed-DAG recovery profile](../d3-qualification.md), 2026-09-18.
+Advanced/deferred profiles and product integration slices 11–13 remain separate work.
+The next dashboard milestone is D4 fleet and historical observability.
 
 **Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
 replaces the temporary coding compatibility runner with an Elixir application on
@@ -8,13 +11,15 @@ the public SDK. Native effects now have flushed dispatch intentions, result-awar
 completion authorization and conservative uncertainty/cancellation handling. The
 application uses a fixed graph. Explicit continuation of never-dispatched work is
 available after verified completion; explicit retry additionally requires verified
-retry-safe evidence and host authorization. This does not mark slices
-06–09 complete. Atomic commits, explicit outcome inspection and external cancellation
+retry-safe evidence and host authorization. D3's supported profile is now qualified;
+the closure record explicitly defers broader lifecycle/distributed profiles.
+Atomic commits, explicit outcome inspection and external cancellation
 are implemented; local host Mnesia effect/receipt helpers are also qualified.
 Durable budgets, authorized usage corrections and safe continuation are implemented. A quiescent full scoped
 [backup/restore profile](backup-restore.md) and bounded generic
 [standalone import](standalone-import.md) are qualified. Production remote effect
-delivery and accounting/history lifecycle qualification remain pending.
+delivery, full archival/receipt expiry and historical accounting import are deferred
+profiles rather than additional gates for the closed D3 milestone.
 [Delayed retry](delayed-retry.md) now supports a durable, cancellable, explicitly authorized schedule. The historical slice descriptions below record earlier work.
 
 **Date:** 2026-09-16
@@ -480,23 +485,17 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 09** with release qualification and a recovery/version compatibility
-review against the remaining D3 gates. Opt-in [event retention](event-history.md)
-now bounds the per-workflow versioned stream, preserves command audit/receipts and
-qualifies cursor expiry through native reads, SDK subscriptions and dashboard recovery.
-Full workflow/payload archival, receipt expiry and fleet storage bounds remain outside
-that event-window checkpoint.
-Authorized [accounting corrections](operation-budgets.md#authorized-accounting-corrections)
-now preserve original charges/receipts, unknown usage and reservations across replay
-and abrupt restart, with bounded adjustments and separate host authority.
-The authenticated loopback host integration is qualified for its Mnesia
-receiver boundary, including explicit continuation after the final step is reconciled.
-General production transport and guaranteed delivery are not provided by the helper.
-The bounded generic standalone import checkpoint is qualified; see its supported
-layouts, offline preconditions and explicit product-migration exclusions.
-Fixed-DAG repairs now preserve cumulative counts and consume verified host progress;
-explicit/delayed retry preserves the same limits and costs. Production remote
-delivery/fencing and accounting/history lifecycle qualification remain open. Dynamic
-repair planning and graph expansion are not implemented. Full quiescent scoped
-backup/restore remains qualified under its recovery-point boundary. See the dashboard
-roadmap for the complete D3 gate; this checkpoint does not mark D3 complete.
+Begin **D4 — fleet and historical observability** with authorized aggregate queries
+over explicit scopes/time ranges, truthful unknown/stale data and stable pagination.
+Use those public SDK projections for fleet/history views; measure query latency,
+render cost and storage/memory growth against a documented workload.
+
+[D3 qualification](../d3-qualification.md) records the completed compatibility audit,
+combined 26-stage release matrix, 265 suite tests and supported failure boundaries.
+Event retention preserves command audit/receipts; accounting corrections preserve
+original evidence and unknown reservations; the quiescent full restore and bounded
+generic import profiles remain qualified under their documented preconditions.
+Production transport/distributed ownership, live rollback, full archival/receipt
+expiry, historical accounting backfill and dynamic graph changes are explicitly
+deferred profiles. They require separate contracts and must not weaken the closed
+D3 guarantees when introduced.

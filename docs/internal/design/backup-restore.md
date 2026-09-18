@@ -109,6 +109,12 @@ counter high-water marks, creates a pre-migration backup and leaves another inst
 unchanged. A restored unsupported future version refuses to open without resetting
 its records. This is scoped-format migration, not import from standalone tables.
 
+The native event-history fixture additionally restores a quiescent full backup with
+pruned versioned events, archived command audit and two accounting corrections.
+It preserves the exact cursor floor/pinned limit, original and effective charges,
+command replay and a separate unknown reservation; admission remains blocked by
+the retained charges. This closes the combined retention/accounting recovery check.
+
 The fixture's persisted HMAC key is test infrastructure: the demo normally rotates
 that key at startup. Production receipt authority remains the host's responsibility.
 No dashboard behavior or runtime restore API is added by this checkpoint.

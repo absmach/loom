@@ -1,9 +1,11 @@
 # Explicit retry after verified safety
 
 Status: implemented D3 checkpoint, 2026-09-18. This extends explicit continuation with
-one exact retry target. There is no automatic retry, delayed retry schedule, repair
-planner or change to the submitted graph/input. D3 remains open for those contracts,
-standalone import and production external delivery/fencing.
+one exact retry target. [Delayed retry](delayed-retry.md),
+[fixed-DAG repair guards](repair-progress.md) and [standalone import](standalone-import.md)
+have separate qualification. This command adds no inferred retry policy or change
+to the submitted graph/input. See [D3 qualification](../d3-qualification.md) for
+the supported profile and deferred production transport/dynamic-planning boundaries.
 
 ## Command and evidence
 

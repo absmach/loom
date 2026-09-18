@@ -6,8 +6,9 @@ vertical slices through the dashboard, SDK and generic Erlang engine together.
 **Current milestone:** D1 and D2 implemented and validated. D2 includes bounded
 attempt inspection, live activity, scoped artifact links and provider qualification
 with a live Codex CLI workflow plus offline contracts for the other profiles.
-**Current work: D3 atomic transitions and recovery; in progress.** See the
-[validation record](../validation.md).
+**D3 atomic transitions and recovery: complete for the qualified supported profile.**
+**Next milestone: D4 fleet and historical observability.** See the
+[D3 closure record](../d3-qualification.md) and [validation record](../validation.md).
 
 ## Product principles
 
@@ -141,7 +142,9 @@ exhaust engine/UI memory. No mandatory external logging service.
 
 ### D3 — Atomic transitions and recovery
 
-**Status: in progress.** The atomic storage foundation is implemented: conditional
+**Status: complete for the [supported recovery profile](../d3-qualification.md),
+2026-09-18.** The combined qualification passed all 26 stages and 265 suite tests,
+plus package/release and browser checks. The atomic storage foundation is implemented: conditional
 commits, transactional admission/transitions/receipts, coherent reads, scoped schema
 upgrades with backups, and abrupt-VM rollback/durability tests. Authorized
 [outcome inspection](effect-reconciliation.md) now records verified host evidence
@@ -163,8 +166,8 @@ without changing accepted work. Authorized accounting corrections preserve origi
 settlements and append bounded audit history across replay and abrupt restart.
 [Explicit continuation](workflow-continuation.md) now
 preserves verified completed work and admits only never-dispatched steps, with durable
-attempt limits, original deadlines and authorized dashboard confirmation. D3 is not
-complete: [explicit retry](explicit-retry.md) now consumes verified retry-safe evidence
+attempt limits, original deadlines and authorized dashboard confirmation.
+[Explicit retry](explicit-retry.md) now consumes verified retry-safe evidence
 with separate authority, retained history and new budget admission. Quiescent full
 [backup/restore](backup-restore.md) and bounded generic
 [standalone-to-scoped import](standalone-import.md) are qualified. The
@@ -176,7 +179,8 @@ Opt-in [event retention](event-history.md) now bounds versioned history per work
 preserves command audit/receipts and exposes cursor expiry through SDK subscriptions
 and dashboard catch-up notices.
 General production transport, external effect boundaries beyond Mnesia and
-broader archival/receipt lifecycle and release qualification remain.
+broader archival/receipt lifecycle are explicitly deferred profiles. They do not
+extend the closed D3 scope; their future qualification requires separate contracts.
 [Delayed verified retry](delayed-retry.md) now persists one explicitly authorized
 schedule, rechecks evidence/authority when due and supports exact cancellation.
 [Bounded repair guards](repair-progress.md) now count fixed-DAG repair admissions and
@@ -197,6 +201,10 @@ bypass reconciliation. No claim of exactly-once external effects without a match
 host effect boundary.
 
 ### D4 — Fleet and historical observability
+
+**Status: next.** Start with authorized aggregate queries over explicit time ranges,
+then expose them in fleet/history views and measure query/render cost on a fixed
+workload. Preserve D3's recovery and retained-receipt boundaries.
 
 **Dashboard:** workers/executors, capacity, queued/running work, wait reasons,
 throughput, failure rate and latency over an explicit time range; instance/product

@@ -3,6 +3,18 @@
 Deterministic checks require no paid agents. Validation records belong in
 [validation history](validation.md).
 
+## D3 release qualification
+
+Run `python3 scripts/check_d3_release.py` for the combined supported-profile matrix.
+It checks one source fingerprint across native/SDK/product/dashboard/host suites,
+formatting, fresh xref, multi-VM recovery/restore/retry/repair/remote scenarios,
+isolated package consumers, release builds and Chromium. It retains a JSON report,
+logs and screenshots under a new `/tmp/loom-d3-release-*` directory, uses disposable
+databases and an ephemeral HTTP port, and does not invoke providers or change Git.
+See [D3 qualification](d3-qualification.md) for the completion gates, host compatibility
+obligations, restore assumptions and explicitly deferred profiles. Hex dependencies
+may require cache/network; browser checks require the local Playwright installation.
+
 ## Generic engine
 
 From the repository root:
@@ -47,7 +59,8 @@ Event-retention fixtures in `loom_workflow_tests` cover per-workflow versioned w
 ordered cursor pages, authorization before exposing bounds, concurrent pruning/reads,
 rollback of staged pruning, retained approval audit and command replay. Three fresh
 VMs preserve floors, pinned limits, accounting corrections and unknown reservations
-through abrupt exits. SDK tests pause a subscription page until its cursor expires,
+through abrupt restart and a quiescent full backup restored into a fresh directory.
+SDK tests pause a subscription page until its cursor expires,
 then explicitly reconnect from a fresh snapshot. The dashboard scenario is:
 
 ```sh

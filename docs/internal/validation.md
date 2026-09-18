@@ -1,5 +1,54 @@
 # Validation history
 
+## 2026-09-18 — D3 supported-profile closure and combined release qualification
+
+Closed D3 for the [documented fixed-DAG, single-node Mnesia recovery profile](d3-qualification.md).
+The user-approved scope explicitly defers production transport/distributed ownership,
+live rollback, full archival/receipt expiry and historical accounting backfill.
+D4 fleet and historical observability is next; this is not a public package release
+or a claim of exactly-once arbitrary external effects.
+
+Added a real restart compatibility matrix for removed/versioned operations, changed
+adapter modules/effect/dispatch/reservation bindings, budget enablement and policy
+modules. Each incompatible deployment leaves original records and attempts unchanged.
+Returning to compatible handlers still requires current authority and explicit resume.
+Future adapter/envelope versions refuse inspection. The event-history crash fixture
+now also restores a quiescent full backup into a fresh directory, preserving archived
+correction audit, original/effective usage, exact cursor floors, replay and unknown holds.
+
+`scripts/check_d3_release.py` passed **all 26 stages** with one unchanged source
+fingerprint on Linux, Elixir 1.20.2 / OTP 29:
+
+- Native **148**, SDK **22**, Loom Code **30**, dashboard package **16**, remote host
+  **9**, budget-enabled dashboard host **39**, retention scenario **1** — **265 suite
+  tests passed**, plus two isolated SDK consumer fixture tests.
+- Six host multi-VM scenarios passed: effect/budget/continuation recovery, full
+  backup/restore, explicit retry, delayed retry, bounded repairs and authenticated
+  remote adapters. These scenarios use 25 VM boots in total and disposable data.
+- Path and pinned-Git SDK consumers compiled with the C compiler disabled; a Mnesia
+  release booted twice after source removal. The pinned-Git dashboard consumer built
+  and served its release with asset sources removed. Generic releases excluded Loom
+  Code; the separate Loom Code production release also built successfully.
+- Chromium **149.0.7827.55** passed desktop/mobile/keyboard, reconnect, activity,
+  approval/rejection/cancellation, outcome inspection, continuation/retry/scheduling,
+  repair and budget scenarios on a fresh server using an ephemeral port.
+- Fresh-source xref reported **122 unused exports**, no undefined calls. Architecture
+  checks passed with **46 engine / 12 product modules**. All checked Mix formatting
+  and whitespace checks passed; the audit corrected one pre-existing host policy
+  formatting issue.
+
+An initial browser attempt could not launch the missing Playwright headless-shell
+build; final qualification explicitly selected the installed Chrome binary. Failed
+attempts were retained separately. No browser gate was skipped, no provider calls
+were made, and preview servers 4105/4106 were not contacted or restarted.
+
+Final evidence: `/tmp/loom-d3-release-lhn_rkxm/report.json`, per-stage logs and
+`dashboard-*.png` screenshots. Base revision `d7ed1b1`; verified non-Markdown candidate
+SHA-256 `49bc1969914c4687dda12d497fb0a8a90d469d4a09d9909b5c38ab5c15349045`.
+The runner checks the fingerprint again after all stages and retains full command
+outcomes. The closure document records host versioning, clock, receipt-retention and
+restore obligations as well as explicit deferrals.
+
 ## 2026-09-18 — D3 event retention and cursor expiry
 
 Added opt-in `event_history_limit`, pinned to each new workflow, and transactional

@@ -97,14 +97,19 @@ event_retention_abrupt_restart_test_() -> {timeout, 45, fun() ->
                 filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
                 "-s", atom_to_list(?MODULE), "history_vm", "-extra", Dir, Mode]}]),
         ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
-    end, ["commit", "reopen", "reopen"])
+    end, ["commit", "reopen", "restore"])
     after file:del_dir_r(Dir) end
 end}.
 
 history_vm() ->
     [Dir, Mode] = init:get_plain_arguments(),
-    application:set_env(mnesia, dir, filename:join(Dir, "mnesia")),
+    Database = case Mode of "restore" -> "restored"; _ -> "mnesia" end,
+    application:set_env(mnesia, dir, filename:join(Dir, Database)),
     ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
+    case Mode of
+        "restore" -> ok = mnesia:install_fallback(filename:join(Dir, "history.backup"), [{scope, local}]);
+        _ -> ok
+    end,
     Limit = case Mode of "commit" -> 1; _ -> 100 end,
     with_budget(#{id => <<"history-crash">>, storage => mnesia, event_history_limit => Limit}, fun(I, Policy) ->
         Store = loom_services:store(loom_instance:options(I)),
@@ -117,8 +122,9 @@ history_vm() ->
                 {ok, _} = loom_control:correct_usage(I, context(), Next),
                 {Held, HC} = budget_attempt(I, <<"history-held">>, #{}),
                 S = snapshot(I, Id),
-                ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({Id, C, Command, Receipt, Held, HC, maps:get(event_history, S)}));
-            "reopen" ->
+                ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({Id, C, Command, Receipt, Held, HC, maps:get(event_history, S)})),
+                stop(I), ok = mnesia:backup(filename:join(Dir, "history.backup"));
+            _ ->
                 {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")),
                 {Id, C, Command, Receipt, Held, HC, History} = binary_to_term(Bytes),
                 trust_correction(I, Policy, Command),
@@ -938,9 +944,13 @@ inspection_limit_and_compatibility_test_() -> {timeout, 15, fun() -> with_instan
     loom_store:put(Store, executions, E#execution{result = maps:remove(adapter, E#execution.result)}),
     ?assertMatch({error, #{code := inspection_unsupported}}, loom_control:reconcile(I, context(), OtherC)),
     Adapter = maps:get(adapter, E#execution.result),
+    loom_store:put(Store, executions, E#execution{result = (E#execution.result)#{adapter => Adapter#{protocol_version => 2}}}),
+    ?assertMatch({error, #{code := inspection_unsupported}}, loom_control:reconcile(I, context(), OtherC)),
     loom_store:put(Store, executions, E#execution{result = (E#execution.result)#{adapter => Adapter#{module => loom_operation}}}),
     ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(I, context(), OtherC)),
     Intent = maps:get(intent, E#execution.result),
+    loom_store:put(Store, executions, E#execution{result = (E#execution.result)#{intent => Intent#{schema_version => 2}}}),
+    ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(I, context(), OtherC)),
     WrongIntent = Intent#{scope => (maps:get(scope, Intent))#{tenant => <<"other">>}},
     loom_store:put(Store, executions, E#execution{result = (E#execution.result)#{intent => WrongIntent}}),
     ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(I, context(), OtherC)),
@@ -1404,6 +1414,63 @@ continuation_activation_interruption_test_() -> {timeout, 30, fun() -> with_mnes
         ?assertEqual(Receipt, loom_control:resume(I, context(), RC)),
         {ok, _} = loom_control:resume(I, context(), (resume_command(Interrupted))#{command_id => <<"fresh-resume">>}),
         _ = await_status(I, Id, waiting_for_approval)
+    end)
+end) end}.
+
+upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_mnesia(fun() ->
+    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+        {Unknown, UC} = suspended_attempt(I, <<"upgrade-unknown">>, #{}),
+        {Ready, RC} = suspended_attempt(I, <<"upgrade-ready">>, #{<<"resume_review">> => true}),
+        {ok, _} = loom_control:reconcile(I, context(), RC),
+        _ = await_inspection(I, Ready, RC, checked), _ = inspection_worker(Ready),
+        Before = snapshot(I, Ready), Options = loom_instance:options(I),
+        Store = loom_services:store(Options), OriginalExecutions = lists:sort(loom_store:list(Store, executions)),
+        {ok, OriginalProject} = loom_store:get(Store, projects, Ready),
+        Base = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        Registry = maps:get(operations, Base), Key = {<<"fixture.draft">>, <<"1">>}, Entry = maps:get(Key, Registry),
+        stop(I),
+        Changes = [
+            {Base#{operations => maps:remove(Key, Registry)}, true},
+            {Base#{operations => (maps:remove(Key, Registry))#{{<<"fixture.draft">>, <<"2">>} => Entry}}, true},
+            {Base#{operations => Registry#{Key => Entry#{module => loom_repair_tests}}}, true},
+            {Base#{operations => Registry#{Key => Entry#{effect => billable}}}, true},
+            {Base#{operations => Registry#{Key => Entry#{dispatch => submit}}}, true},
+            {Base#{operations => Registry#{Key => Entry#{reserve_microunits => 0}}}, false},
+            {Base#{budget_microunits => 100}, false},
+            {Base#{authorization => #{module => loom_repair_tests, options => #{policy => Policy}}}, false}
+        ],
+        lists:foreach(fun({Changed, InspectionBlocked}) ->
+            {ok, Next} = loom_instance:start_link(Changed), unlink(Next),
+            try
+                ok = gen_server:call(loom_instance:service(Next, loom_instance_recovery), ready),
+                S = snapshot(Next, Ready),
+                ?assertEqual(suspended, maps:get(status, S)),
+                ?assertMatch(#{eligible := false, reason := incompatible_resume_contract}, maps:get(continuation, S)),
+                ?assertMatch({error, #{code := incompatible_resume_contract}}, loom_control:resume(Next, context(), resume_command(S))),
+                case InspectionBlocked of true ->
+                    ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(Next, context(), UC)); false -> ok end,
+                ?assertEqual({ok, OriginalProject}, loom_store:get(Store, projects, Ready)),
+                ?assertEqual(OriginalExecutions, lists:sort(loom_store:list(Store, executions)))
+            after stop(Next) end
+        end, Changes),
+        %% Current policy may revoke a compatible deployment; restoring authority
+        %% permits explicit continuation, never automatic dispatch on startup.
+        {ok, Last} = loom_instance:start_link(Base#{event_history_limit => 2}), unlink(Last),
+        try
+            Same = snapshot(Last, Ready),
+            ?assertEqual(maps:get(definition_version, Before), maps:get(definition_version, Same)),
+            ?assertEqual(maps:get(policy_version, Before), maps:get(policy_version, Same)),
+            ?assertEqual(maps:get(deadline_unix_ms, Before), maps:get(deadline_unix_ms, Same)),
+            ?assertEqual(maps:get(event_history, Before), maps:get(event_history, Same)),
+            ?assertEqual(OriginalExecutions, lists:sort(loom_store:list(Store, executions))),
+            ets:insert(Policy, {resume, deny}),
+            ?assertMatch({error, #{code := forbidden}}, loom_control:resume(Last, context(), resume_command(Same))),
+            ets:delete(Policy, resume),
+            {ok, _} = loom_control:resume(Last, context(), resume_command(Same)),
+            _ = await_status(Last, Ready, waiting_for_approval),
+            ?assertEqual(suspended, maps:get(status, snapshot(Last, Unknown))),
+            ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, snapshot(Last, Ready)))))
+        after stop(Last) end
     end)
 end) end}.
 
