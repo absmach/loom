@@ -1,5 +1,49 @@
 # Validation history
 
+## 2026-09-18 — D3 authenticated remote host adapters
+
+Added `examples/remote_host`, connecting the durable sender outbox to public SDK
+submit/inspect/cancel adapters and a pinned Mnesia receiver incarnation. A supervised
+host dispatcher uses bounded authenticated loopback messages. Queue admission stays
+uncertain; inspection never dispatches; cancellation persists fence intent. Native
+result policy checks fresh receiver evidence, current authority and verified usage.
+
+The integration exposed a continuation defect: explicit resume after reconciliation
+of the final step stayed `running`, because completed tasks produced no new status
+notification. Coordinator bootstrap now synchronizes persisted task status before
+evaluating readiness. A dedicated ETS/Mnesia regression preserves completed step
+evidence and one attempt; inspection alone still leaves the workflow suspended.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **133 passed**, SDK **21 passed**, Loom Code **30 passed**, remote host
+  **9 passed** — **193 tests** across these suites.
+- Host tests cover read-only native inspection before delivery, verified capacity
+  and zero-usage settlement, explicit final-step continuation, cancellation before
+  acceptance and after completion, sender/receiver/native authority revocation,
+  forged receipts, wrong scope/key/receiver pin, rejected replacement configuration,
+  modified/compressed/oversized frames and a signed response with the wrong nonce.
+- `scripts/check_remote_host.py` passed with **five sender VM boots and two receiver
+  VM boots** using separate disposable databases. It drops a reply after receiver
+  commit, persists cancellation through the SDK, abruptly stops/reopens the receiver
+  with its original identity, and recovers through the actual supervised dispatcher.
+  The receiver records one mutation; sender delivery count remains two and the
+  cancelled entry retains zero deliveries/one fence. SDK command replay, private
+  reference recovery, capacity/usage durability and explicit resume are verified.
+- The new host compiled with warnings as errors. Architecture checks passed:
+  **44 Erlang engine / 12 Elixir product modules**. The example consumes public SDK
+  APIs; its Mnesia tables and transport remain host-owned.
+- No provider/API calls, production data changes or preview-server changes were
+  made. This checkpoint changes no dashboard UI.
+
+Evidence: `/tmp/loom-d3-remote-host-{eunit,sdk,code,tests,recovery}.log`.
+The [example contract](../../examples/remote_host/README.md) bounds the qualified
+profile: shared-key authenticated loopback, no encryption, single-node Mnesia per
+peer and a fixture authority backend. General Internet transport, identity/key
+lifecycle, stale-storage recovery and arbitrary executor cleanup remain outside it.
+D3 remains open; authorized accounting corrections are next, followed by history
+lifecycle and remaining release qualification.
+
 ## 2026-09-18 — D3 bounded durable sender outbox
 
 Added opt-in `loom_outbox_mnesia` and public `Loom.Outbox`: original envelope and

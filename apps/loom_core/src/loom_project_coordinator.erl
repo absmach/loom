@@ -82,7 +82,10 @@ handle_info({bootstrap, Tasks}, S) ->
         {T#task.id, Pid}
     end || Spec <- Tasks]),
     Deps = maps:from_list([{T#task.id, T#task.dependencies} || Spec <- Tasks, T <- [unwrap(Spec)]]),
-    {noreply, evaluate_readiness(S#state{task_sup = Sup, task_pids = Pids, task_deps = Deps})};
+    %% Explicit continuation may restore only already-completed tasks. They do
+    %% not emit a new status transition, so settle the workflow at bootstrap too.
+    Ready = S#state{task_sup = Sup, task_pids = Pids, task_deps = Deps},
+    {noreply, workflow_status(Ready#state.project, Ready#state.task_status, Ready)};
 handle_info(workflow_deadline, S = #state{project = #project{status = active}}) ->
     {noreply, stop_workflow(S, failed, <<"deadline_exceeded">>)};
 handle_info({task_status, Id, Status}, S) ->

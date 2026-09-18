@@ -112,3 +112,20 @@ and unresolved remote attempts independently of local submission worker slots.
 Unknown results retain reservations through restart; terminal reconciliation frees
 them atomically. Currency budgets have a separate opt-in contract; remote executor
 scheduling remains host-owned.
+
+## Authenticated durable host integration
+
+The separate [remote host example](../../../examples/remote_host/README.md) registers
+a submit-only adapter backed by the durable sender outbox and Mnesia receiver. Queue
+admission returns uncertainty, not an invented acknowledgement. A host-supervised
+dispatcher supplies current authority and verifies authenticated receiver receipts.
+Its inspect callback is strictly read-only; cancellation persists fence intent before
+dispatch. Native result policy independently checks receiver evidence and current
+authority, including usage settlement. Remote references bind the original identity
+to a pinned receiver incarnation and remain private to the normal native lifecycle.
+
+Five sender and two receiver VM boots qualify a lost reply, receiver restart,
+duplicate delivery, durable cancellation, recovered references, capacity/usage
+settlement and explicit continuation with one attempt. The transport is bounded,
+authenticated loopback with a runtime shared key; encryption, general network
+deployment and real external executor cleanup are outside its qualified profile.

@@ -344,8 +344,12 @@ fences, lost request/acknowledgement, duplicate delivery, a surviving receiver w
 after sender VM death and durable receipts across receiver restart. This covers the
 receiver's transactional Mnesia mutations. The [durable sender outbox](durable-outbox.md)
 now preserves original delivery/fence intent, bounded claims/backoff, current host
-authority and verified receipts across sender restart. Production authenticated
-transport and end-to-end host adapter integration remain open.
+authority and verified receipts across sender restart. The
+[remote host example](../../../examples/remote_host/README.md) now integrates pinned,
+authenticated loopback delivery with public SDK submit/inspect/cancel adapters;
+five sender and two receiver boots qualify lost replies, cancellation, reconciliation,
+capacity/usage settlement and explicit continuation. General network deployment and
+external effects beyond this receiver profile remain unqualified.
 
 **Work**
 
@@ -472,13 +476,12 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 08** with end-to-end host adapter integration for the durable sender
-and qualified receiver: pin/authenticate receiver identity, route submit/inspect/cancel
-through public SDK contracts, and qualify current authority and reconciliation of
-asynchronous evidence. The bounded sender helper now preserves delivery/fence intent,
-claims, backoff and limits across abrupt restart; cancellation races retain the
-receiver's truthful outcome. Production transport and guaranteed delivery are not
-provided by the helper.
+Continue **D3 / 09** with accounting correction: define authorized, audited usage
+adjustments that preserve original charges/receipts, unknown usage and reservations
+across replay and restart. History retention/cursor expiry and release qualification
+follow. The authenticated loopback host integration is qualified for its Mnesia
+receiver boundary, including explicit continuation after the final step is reconciled.
+General production transport and guaranteed delivery are not provided by the helper.
 The bounded generic standalone import checkpoint is qualified; see its supported
 layouts, offline preconditions and explicit product-migration exclusions.
 Fixed-DAG repairs now preserve cumulative counts and consume verified host progress;

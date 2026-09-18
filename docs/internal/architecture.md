@@ -56,6 +56,9 @@ The opt-in [host sender outbox](design/durable-outbox.md) retains exact delivery
 fence intent with bounded durable claims, backoff and current authorization. Hosts
 supply authenticated transport, evidence verification and dispatcher supervision;
 sender restart never resets limits or automatically resumes engine workflows.
+The [remote host example](../../examples/remote_host/README.md) connects that boundary
+to public SDK adapters with authenticated loopback requests and a pinned receiver
+incarnation. Workflow reconciliation and continuation remain explicit commands.
 
 Hosts can perform a bounded offline [standalone import](design/standalone-import.md)
 of supported generic records through the SDK. It preserves original identity and

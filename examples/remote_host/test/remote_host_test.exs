@@ -1,0 +1,256 @@
+defmodule RemoteHostTest do
+  use ExUnit.Case, async: false
+  alias RemoteHost.{Receiver, Sender, Wire}
+
+  setup do
+    previous = Application.get_env(:mnesia, :dir)
+
+    directory =
+      Path.join(System.tmp_dir!(), "loom-remote-host-#{System.unique_integer([:positive])}")
+
+    :ok = RemoteHost.start_storage(directory)
+    secret = :crypto.strong_rand_bytes(32)
+    {:ok, receiver} = RemoteHost.start_receiver(secret)
+    Process.unlink(receiver)
+    config = Map.merge(Receiver.endpoint(), %{secret: secret, auto_dispatch: false})
+    {:ok, sender} = RemoteHost.start_sender(config)
+    Process.unlink(sender)
+
+    on_exit(fn ->
+      if Process.alive?(sender), do: Supervisor.stop(sender)
+      if Process.alive?(receiver), do: Supervisor.stop(receiver)
+      Application.stop(:mnesia)
+
+      if previous,
+        do: Application.put_env(:mnesia, :dir, previous),
+        else: Application.delete_env(:mnesia, :dir)
+
+      for {key, _} <- Application.get_all_env(:remote_host),
+          do: Application.delete_env(:remote_host, key)
+
+      File.rm_rf!(directory)
+    end)
+
+    %{config: config, sender: sender, receiver: receiver}
+  end
+
+  test "queue admission and native inspection do not execute remote work" do
+    {snapshot, envelope} = queued("inspect-only")
+    assert hd(hd(snapshot.steps).attempts).submission.status == :unconfirmed
+    checked = check(snapshot, :reconcile, "missing")
+    assert checked.status == :uncertain
+    assert checked.capacity.status == :held
+    assert checked.budget.status == :reserved
+    assert {:ok, %{state: :pending, attempts: 0}} = Sender.local(envelope)
+  end
+
+  test "verified receiver completion settles capacity and budget through SDK without resume" do
+    {snapshot, envelope} = queued("complete")
+    assert [{:ok, %{state: :settled}}] = Sender.drain()
+    evidence = check(snapshot, :reconcile, "observe")
+    assert evidence.status == :completed
+    assert evidence.output["writes"] == 1
+    assert evidence.capacity.status == :released
+    assert evidence.budget.status == :settled
+    assert evidence.budget.usage_microunits == 0
+    assert evidence.submission.status == :recovered
+    {:ok, paused} = Loom.get(RemoteHost.Loom, RemoteHost.context(), snapshot.workflow_id)
+    assert paused.status == :suspended
+    assert hd(paused.steps).attempt_count == 1
+
+    {:ok, _} =
+      Loom.resume(
+        RemoteHost.Loom,
+        RemoteHost.context(),
+        Loom.Workflow.resumption(paused, "resume")
+      )
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(
+               RemoteHost.Loom,
+               RemoteHost.context(),
+               snapshot.workflow_id,
+               :completed
+             )
+
+    assert %{output: %{"writes" => 1}} = Sender.inspect_remote(envelope)
+
+    assert %{outcome: :uncertain} =
+             RemoteHost.Operation.inspect(envelope, %{loom_remote_ref: "wrong"})
+  end
+
+  test "native cancellation fences queued delivery despite revoked delivery authority", %{
+    config: config
+  } do
+    {snapshot, envelope} = queued("cancel")
+    RemoteHost.set_permission(:sender, :deliver, false)
+    evidence = check(snapshot, :cancel_effect, "fence")
+    assert evidence.status == :cancelled
+    assert evidence.capacity.status == :released
+    assert evidence.budget.status == :settled
+    assert {:ok, %{intent: :fence, attempts: 0, fence_attempts: 1}} = Sender.local(envelope)
+    assert {:ok, %{outcome: :cancelled}} = Wire.request(config, :deliver, envelope)
+  end
+
+  test "cancellation reports completion when receiver mutation already won" do
+    {snapshot, _} = queued("completion-won")
+    [{:ok, %{state: :settled}}] = Sender.drain()
+
+    assert %{status: :completed, output: %{"writes" => 1}} =
+             check(snapshot, :cancel_effect, "late-stop")
+  end
+
+  test "receiver and current native authority are enforced separately" do
+    {snapshot, envelope} = queued("revoked")
+    RemoteHost.set_permission(:receiver, :deliver, false)
+    assert [{:ok, %{state: :uncertain, last_error: :delivery_failed}}] = Sender.drain()
+    assert %{outcome: :uncertain} = Sender.inspect_remote(envelope)
+    RemoteHost.set_permission(:receiver, :deliver, true)
+    Process.sleep(110)
+    assert [{:ok, %{state: :settled}}] = Sender.drain()
+    RemoteHost.set_permission(:native, :reconcile_complete, false)
+    denied = check(snapshot, :reconcile, "denied-result")
+    assert denied.status == :uncertain
+    assert denied.reconciliation.error == :forbidden
+    RemoteHost.set_permission(:native, :reconcile_complete, true)
+    {:ok, latest} = Loom.get(RemoteHost.Loom, RemoteHost.context(), snapshot.workflow_id)
+    assert %{status: :completed} = check(latest, :reconcile, "authorized-result")
+    real = Sender.inspect_remote(envelope)
+
+    assert RemoteHost.Policy.authorize(
+             :reconcile_complete,
+             RemoteHost.context(),
+             Map.put(envelope, :result, %{real | receipt_ref: "forged"}),
+             %{}
+           ) == :deny
+
+    forged_scope = put_in(RemoteHost.context(), [:scope, :tenant], "other")
+    assert {:error, _} = Loom.get(RemoteHost.Loom, forged_scope, snapshot.workflow_id)
+  end
+
+  test "wrong keys, receiver identities and malformed frames cannot execute", %{config: config} do
+    {_, envelope} = queued("authentication")
+
+    assert {:error, _} =
+             Wire.request(%{config | secret: :crypto.strong_rand_bytes(32)}, :deliver, envelope)
+
+    assert {:error, _} = Wire.request(%{config | receiver_id: "other-ledger"}, :deliver, envelope)
+    assert {:error, :not_found} = Wire.request(config, :inspect, envelope)
+    frame = Wire.encode({:request, 1}, config.secret)
+    <<first, rest::binary>> = frame
+
+    assert {:error, :invalid_frame} =
+             Wire.decode(<<Bitwise.bxor(first, 1), rest::binary>>, config.secret)
+
+    compressed = :erlang.term_to_binary(List.duplicate("x", 100), [:compressed])
+    signed = :crypto.mac(:hmac, :sha256, config.secret, compressed) <> compressed
+    assert {:error, :invalid_frame} = Wire.decode(signed, config.secret)
+    assert {:error, :invalid_frame} = Wire.decode(:binary.copy(<<0>>, 131_073), config.secret)
+  end
+
+  test "signed response with the wrong request nonce is rejected", %{config: config} do
+    {_, envelope} = queued("replay")
+    {:ok, listener} = :gen_tcp.listen(0, Wire.options() ++ [ip: {127, 0, 0, 1}])
+    {:ok, {_, port}} = :inet.sockname(listener)
+
+    peer =
+      Task.async(fn ->
+        {:ok, socket} = :gen_tcp.accept(listener)
+        {:ok, frame} = :gen_tcp.recv(socket, 0, 1_000)
+        {:ok, {:request, 1, id, _, action, _}} = Wire.decode(frame, config.secret)
+
+        stale =
+          {:response, 1, id, :crypto.strong_rand_bytes(16), action, :crypto.hash(:sha256, frame),
+           {:error, :not_found}}
+
+        :ok = :gen_tcp.send(socket, Wire.encode(stale, config.secret))
+        :gen_tcp.close(socket)
+      end)
+
+    try do
+      assert {:error, :unverified_response} =
+               Wire.request(%{config | port: port}, :inspect, envelope)
+
+      Task.await(peer)
+    after
+      :gen_tcp.close(listener)
+    end
+  end
+
+  test "changed receiver configuration cannot repoint an existing operation", %{
+    sender: original,
+    config: config
+  } do
+    {_, envelope} = queued("pin")
+    :ok = Supervisor.stop(original)
+    {:ok, restarted} = RemoteHost.start_sender(%{config | receiver_id: "replacement-ledger"})
+    Process.unlink(restarted)
+
+    try do
+      assert [{:error, :receiver_changed}] = Sender.drain()
+      assert %{outcome: :uncertain} = Sender.inspect_remote(envelope)
+      assert {:error, :not_found} = Wire.request(config, :inspect, envelope)
+      assert {:ok, %{attempts: 0, destination: id}} = Sender.local(envelope)
+      assert id == config.receiver_id
+    after
+      Supervisor.stop(restarted)
+    end
+  end
+
+  test "delivery authority revoked after queueing stops the dispatcher" do
+    {_, envelope} = queued("delivery-revoked")
+    RemoteHost.set_permission(:sender, :deliver, false)
+    assert [{:ok, %{state: :uncertain, last_error: :forbidden}}] = Sender.drain()
+    assert %{outcome: :uncertain} = Sender.inspect_remote(envelope)
+    RemoteHost.set_permission(:sender, :deliver, true)
+    Process.sleep(110)
+    assert [{:ok, %{state: :settled, attempts: 2}}] = Sender.drain()
+  end
+
+  defp queued(id) do
+    {:ok, %{workflow_id: workflow}} = RemoteHost.submit(id)
+
+    {:ok, snapshot} =
+      Loom.Testing.await_status(RemoteHost.Loom, RemoteHost.context(), workflow, :suspended)
+
+    {:ok, [row]} = Sender.entries()
+    {snapshot, row.envelope}
+  end
+
+  defp check(snapshot, action, id) do
+    [attempt] = hd(snapshot.steps).attempts
+    command = Loom.Workflow.reconciliation(snapshot, "write", attempt.attempt_id, id)
+    assert {:ok, receipt} = apply(Loom, action, [RemoteHost.Loom, RemoteHost.context(), command])
+
+    evidence =
+      await(fn ->
+        {:ok, evidence} =
+          Loom.attempt(
+            RemoteHost.Loom,
+            RemoteHost.context(),
+            snapshot.workflow_id,
+            "write",
+            attempt.attempt_id
+          )
+
+        if evidence.reconciliation.status not in [:not_checked, :checking], do: evidence
+      end)
+
+    assert {:ok, ^receipt} = apply(Loom, action, [RemoteHost.Loom, RemoteHost.context(), command])
+    evidence
+  end
+
+  defp await(fun, count \\ 250)
+  defp await(_, 0), do: flunk("host check timed out")
+
+  defp await(fun, count) do
+    case fun.() do
+      nil ->
+        Process.sleep(10)
+        await(fun, count - 1)
+
+      value ->
+        value
+    end
+  end
+end

@@ -30,11 +30,14 @@ Follow the [SDK guide](packages/loom_elixir/README.md) or run the
 [two-instance example](examples/embedded_host). For the dashboard, run the
 [Phoenix host](examples/dashboard_host/README.md). SDK consumers need OTP 27+
 and Elixir; they do not need the coding process helper, a model CLI or a C compiler.
+The [remote host example](examples/remote_host/README.md) connects a durable sender
+outbox and authenticated loopback receiver through submit, inspect and cancel adapters.
 
 The native executor supports fixed workflows and explicitly classified operations.
 Effects have flushed dispatch intentions and conservative suspension on interruption;
-there is no automatic replay. Atomic Mnesia transitions, reconciliation and durable
-budget accounting remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
+there is no automatic engine replay. Atomic Mnesia transitions, explicit reconciliation
+and durable budget reservations are implemented; accounting corrections and history
+lifecycle remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
 FluxMQ, Propeller and a standalone remote server are deferred.
 
 ## Dashboard direction

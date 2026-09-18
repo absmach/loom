@@ -148,5 +148,8 @@ receiver mutation, and reopens again with unchanged limits/receipts. Persisted f
 intent survives and blocks delayed delivery. The SDK test exercises the public facade
 through Mnesia reopen. Tests use ephemeral loopback sockets and no paid providers.
 
-Production transport and end-to-end host adapter integration with authenticated
-receiver identity remain separate work. The fixture wire format is test-only.
+The [remote host example](../../../examples/remote_host/README.md) now connects this
+helper to public SDK submit/inspect/cancel adapters with pinned receiver identity and
+authenticated loopback messages. Its seven-VM qualification preserves one mutation,
+sender limits and verified engine capacity/usage across restart. The original native
+fixture wire format remains test-only; general production transport is separate work.

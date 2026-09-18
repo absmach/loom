@@ -167,8 +167,10 @@ with separate authority, retained history and new budget admission. Quiescent fu
 [backup/restore](backup-restore.md) and bounded generic
 [standalone-to-scoped import](standalone-import.md) are qualified. The
 [durable sender outbox](durable-outbox.md) now persists bounded delivery/fence claims
-and verifies receiver evidence across sender restart. Production transport,
-end-to-end host adapter integration, external effect boundaries beyond Mnesia and
+and verifies receiver evidence across sender restart. An
+[authenticated remote host](../../../examples/remote_host/README.md) now connects it
+to public SDK adapters, with restart/reconciliation and capacity/usage qualification.
+General production transport, external effect boundaries beyond Mnesia and
 history/accounting lifecycle qualification remain.
 [Delayed verified retry](delayed-retry.md) now persists one explicitly authorized
 schedule, rechecks evidence/authority when due and supports exact cancellation.

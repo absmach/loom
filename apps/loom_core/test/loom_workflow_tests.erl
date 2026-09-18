@@ -1023,6 +1023,27 @@ continuation_test_() -> {timeout, 30, fun() ->
     with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
 end}.
 
+continuation_all_completed_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, _) ->
+        Cmd = submission(<<"resume-finished">>, #{<<"mode">> => <<"uncertain">>}),
+        D = maps:get(definition, Cmd), [Only | _] = maps:get(steps, D),
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Cmd#{definition => D#{steps => [Only]}}),
+        S = await_status(I, Id, suspended), [Step] = maps:get(steps, S), [Attempt] = maps:get(attempts, Step),
+        C = #{schema_version => 1, command_id => <<"inspect-final">>, workflow_id => Id,
+            expected_revision => maps:get(revision, S), step_id => maps:get(id, Step), attempt_id => maps:get(attempt_id, Attempt)},
+        {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
+        Before = snapshot(I, Id), ?assertEqual(suspended, maps:get(status, Before)),
+        RC = resume_command(Before), {ok, Receipt} = loom_control:resume(I, context(), RC),
+        Done = await_status(I, Id, completed),
+        ?assertEqual(maps:get(steps, Before), maps:get(steps, Done)),
+        ?assertEqual({ok, Receipt}, loom_control:resume(I, context(), RC)),
+        ?assertEqual(1, maps:get(attempt_count, hd(maps:get(steps, Done)))),
+        Events = all_events(I, Id, 0, []),
+        ?assertEqual(1, length([E || E <- Events, maps:get(type, E) =:= <<"workflow_resumed">>]))
+    end,
+    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+end}.
+
 continuation_unresolved_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     lists:foreach(fun(Outcome) ->
         {Id, C} = suspended_attempt(I, atom_to_binary(Outcome), #{<<"inspect_outcome">> => atom_to_binary(Outcome)}),
