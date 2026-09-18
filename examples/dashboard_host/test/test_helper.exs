@@ -1,5 +1,7 @@
 ExUnit.start(
-  exclude: if(Application.get_env(:dashboard_host, :budget_microunits), do: [], else: [:budget])
+  exclude:
+    if(Application.get_env(:dashboard_host, :budget_microunits), do: [], else: [:budget]) ++
+      if(Application.get_env(:dashboard_host, :event_history_limit), do: [], else: [:retention])
 )
 
 ExUnit.after_suite(fn _ ->

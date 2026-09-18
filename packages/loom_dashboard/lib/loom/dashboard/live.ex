@@ -31,6 +31,8 @@ defmodule Loom.Dashboard.Live do
        next_cursor: "",
        has_more: false,
        event_cursor: 0,
+       event_history: nil,
+       event_cursor_reset: false,
        event_more: false
      )}
   end
@@ -294,6 +296,14 @@ defmodule Loom.Dashboard.Live do
   end
 
   def handle_info(
+        {:loom_subscription_error, pid, %{code: code}},
+        %{assigns: %{subscription: pid}} = socket
+      )
+      when code in [:cursor_expired, :cursor_ahead] do
+    {:noreply, socket |> assign(subscription: nil) |> refresh() |> subscribe()}
+  end
+
+  def handle_info(
         {:loom_subscription_error, pid, error},
         %{assigns: %{subscription: pid}} = socket
       ),
@@ -347,11 +357,7 @@ defmodule Loom.Dashboard.Live do
     p = socket.assigns.params
 
     with {:ok, run} <- Loom.get(access.instance, access.context, p["id"]),
-         {:ok, page} <-
-           Loom.events(access.instance, access.context, p["id"],
-             after_sequence: p["event_after"],
-             limit: 12
-           ) do
+         {:ok, page} <- event_page(access, p["id"], p["event_after"]) do
       step =
         Enum.find(run.steps, &(&1.id == p["step"])) ||
           Enum.find(run.steps, &(&1.status in [:waiting_gate, :failed, :uncertain, :running])) ||
@@ -366,11 +372,28 @@ defmodule Loom.Dashboard.Live do
         events: page.events,
         event_cursor: page.next_cursor,
         event_more: page.has_more,
+        event_history: page.event_history,
+        event_cursor_reset: Map.get(page, :cursor_reset, false),
         page_title: "Loom · #{run.name}"
       )
       |> load_evidence(access, run, step)
     else
       {:error, error} -> clear(socket, error)
+    end
+  end
+
+  defp event_page(access, id, cursor) do
+    case Loom.events(access.instance, access.context, id, after_sequence: cursor, limit: 12) do
+      {:error, %{code: code, oldest_cursor: oldest}}
+      when code in [:cursor_expired, :cursor_ahead] ->
+        # One bounded catch-up read; a subsequent race is retried by normal refresh.
+        with {:ok, page} <-
+               Loom.events(access.instance, access.context, id, after_sequence: oldest, limit: 12) do
+          {:ok, Map.put(page, :cursor_reset, code == :cursor_ahead)}
+        end
+
+      result ->
+        result
     end
   end
 
@@ -475,8 +498,14 @@ defmodule Loom.Dashboard.Live do
              after_sequence: run.revision,
              interval: 250
            ) do
-        {:ok, pid} -> assign(socket, subscription: pid)
-        {:error, error} -> clear(socket, error)
+        {:ok, pid} ->
+          assign(socket, subscription: pid)
+
+        {:error, %{code: code}} when code in [:cursor_expired, :cursor_ahead] ->
+          assign(socket, subscription: nil)
+
+        {:error, error} ->
+          clear(socket, error)
       end
     else
       socket
@@ -625,6 +654,8 @@ defmodule Loom.Dashboard.Live do
             params={@params}
             event_more={@event_more}
             event_cursor={@event_cursor}
+            event_history={@event_history}
+            event_cursor_reset={@event_cursor_reset}
             evidence={@evidence}
             evidence_error={@evidence_error}
             activity={@activity}

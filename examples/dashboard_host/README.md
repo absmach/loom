@@ -13,6 +13,11 @@ PHX_SERVER=true mix run --no-halt
 Open **http://localhost:4105/loom**. Compiled CSS and JavaScript are included; this
 requires neither Node nor a Tailwind build. Click **Start a sample run** to watch
 steps progress into the approval gate. That action belongs to this demo host.
+
+Optional `LOOM_EVENT_HISTORY_LIMIT=1000` enables a pinned event window for new runs.
+Older runs keep their original policy. The dashboard marks expired history and
+recovers stale event URLs. The deterministic retention fixture uses a disposable
+database: `LOOM_EVENT_HISTORY_LIMIT=2 mix test --only retention`.
 The sample requires Python 3 and streams 12 deterministic process records into the
 draft attempt's **Live activity** panel. A synthetic secret is replaced before
 storage. Use pause/resume, search and level filters, or reconnect while it runs.

@@ -20,6 +20,48 @@ defmodule DashboardHostTest do
 
   defp path(id), do: "/loom/runs/" <> id
 
+  @tag :retention
+  test "expired history remains inspectable and cursor recovery preserves approval controls" do
+    id = submit("Retained history")
+    {:ok, snapshot} = ready(id)
+    assert snapshot.event_history.truncated
+    {:ok, view, _} = live(build_conn(), path(id))
+    assert has_element?(view, "#event-retention-notice", "Earlier events have expired")
+    assert has_element?(view, "#action-approve")
+    assert has_element?(view, "#event-#{snapshot.event_history.first_available_sequence}")
+    render_patch(view, path(id) <> "?event_after=999999")
+    assert has_element?(view, "#event-cursor-notice", "ahead of stored history")
+    assert has_element?(view, "#event-retention-notice")
+    assert has_element?(view, "#action-approve")
+
+    # Exercise recovery after a paused subscriber falls behind pruning.
+    state = :sys.get_state(view.pid)
+    sub = state.socket.assigns.subscription
+    GenServer.stop(sub)
+    send(view.pid, {:loom_subscription_error, sub, %{code: :cursor_expired}})
+
+    eventually(fn ->
+      has_element?(view, "#action-approve") and
+        :sys.get_state(view.pid).socket.assigns.subscription != sub
+    end)
+
+    view |> element("#action-approve") |> render_click()
+    view |> form("#confirm-action") |> render_submit()
+
+    eventually(fn ->
+      send(view.pid, :refresh)
+
+      case Loom.get(DashboardHost.Loom, DashboardHost.Demo.context(), id) do
+        {:ok, %{status: :completed}} -> true
+        _ -> false
+      end
+    end)
+
+    {:ok, reconnected, _} = live(build_conn(), path(id))
+    assert has_element?(reconnected, "#event-retention-notice")
+    refute has_element?(reconnected, "#action-approve")
+  end
+
   @tag :budget
   test "usage checks settle budget without changing an accepted draft or its gate" do
     id = submit("Usage receipt", "usage_late")

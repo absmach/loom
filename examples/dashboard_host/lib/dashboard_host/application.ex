@@ -18,6 +18,12 @@ defmodule DashboardHost.Application do
         limit -> [budget_microunits: limit]
       end
 
+    history =
+      case Application.get_env(:dashboard_host, :event_history_limit) do
+        nil -> []
+        limit -> [event_history_limit: limit]
+      end
+
     children = [
       {Phoenix.PubSub, name: DashboardHost.PubSub},
       {Task.Supervisor, name: DashboardHost.Fixtures},
@@ -47,7 +53,7 @@ defmodule DashboardHost.Application do
              reserve_microunits: 20
            }
          }
-       ] ++ budget},
+       ] ++ budget ++ history},
       DashboardHost.EffectReceipts,
       DashboardHost.Endpoint
     ]

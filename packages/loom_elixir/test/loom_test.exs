@@ -278,6 +278,51 @@ defmodule LoomSDKTest do
     assert {:error, %{code: :forbidden}} = Loom.correct_usage(i, c, correction)
   end
 
+  test "retained event cursors expire without silently skipping subscription pages", %{
+    context: c,
+    policy: policy
+  } do
+    entry = %{module: Operation, options: %{owner: self()}, effect: :read_only}
+
+    i =
+      start_supervised!(
+        {Loom,
+         id: "history-sdk",
+         storage: :ets,
+         event_history_limit: 1,
+         authorization: %{module: Policy, options: %{policy: policy}},
+         operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}}
+      )
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(i, c, Loom.Workflow.submission(Loom.Testing.fixture(), "history", "host", %{}))
+
+    {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+    assert {:error, %{code: :cursor_expired, oldest_cursor: oldest}} = Loom.events(i, c, id)
+    assert oldest == snapshot.event_history.oldest_cursor
+    assert {:error, %{code: :cursor_expired}} = Loom.subscribe(i, c, id)
+    {:ok, sub} = Loom.subscribe(i, c, id, after_sequence: oldest, interval: 10)
+    assert_receive {:loom_events, ^sub, [_], cursor}
+    monitor = Process.monitor(sub)
+
+    {:ok, command} =
+      Loom.Workflow.decision(snapshot, "accept", "approve-history", :approve, "receipt")
+
+    {:ok, receipt} = Loom.decide_gate(i, c, command)
+    {:ok, done} = Loom.Testing.await_status(i, c, id, :completed)
+    assert :ok = Loom.Subscription.ack(sub, cursor)
+    assert_receive {:loom_subscription_error, ^sub, %{code: :cursor_expired}}
+    assert_receive {:DOWN, ^monitor, :process, ^sub, :normal}
+    assert {:ok, ^receipt} = Loom.decide_gate(i, c, command)
+
+    assert {:error, %{code: :cursor_ahead}} =
+             Loom.events(i, c, id, after_sequence: done.revision + 1)
+
+    {:ok, resumed} = Loom.subscribe(i, c, id, after_sequence: done.revision, interval: 10)
+    refute_receive {:loom_events, ^resumed, _, _}, 30
+    GenServer.stop(resumed)
+  end
+
   defmodule Redactor do
     @behaviour Loom.Activity
     def redact(record, _),

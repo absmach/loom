@@ -383,8 +383,10 @@ schedule with due-time checks and cancellation. [Fixed-DAG repair guards](repair
 now count admissions and stop repeated candidates/unchanged host progress; satisfied
 steps preserve verified output without an executor call. Authorized accounting
 corrections retain original settlements and bounded adjustment history across replay
-and abrupt restart. Legacy accounting import, history retention and dynamic repair
-planning remain open.
+and abrupt restart. Opt-in [event retention](event-history.md) now pins a per-workflow
+window and atomically preserves command audit when pruning, with explicit cursor
+expiry and SDK/dashboard recovery. Legacy accounting import, broader archive/receipt
+lifecycle and dynamic repair planning remain open.
 
 **Work**
 
@@ -478,7 +480,12 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 09** with history retention/cursor expiry and release qualification.
+Continue **D3 / 09** with release qualification and a recovery/version compatibility
+review against the remaining D3 gates. Opt-in [event retention](event-history.md)
+now bounds the per-workflow versioned stream, preserves command audit/receipts and
+qualifies cursor expiry through native reads, SDK subscriptions and dashboard recovery.
+Full workflow/payload archival, receipt expiry and fleet storage bounds remain outside
+that event-window checkpoint.
 Authorized [accounting corrections](operation-budgets.md#authorized-accounting-corrections)
 now preserve original charges/receipts, unknown usage and reservations across replay
 and abrupt restart, with bounded adjustments and separate host authority.

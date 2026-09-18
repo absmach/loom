@@ -19,3 +19,7 @@ config :mnesia, dir: String.to_charlist(mnesia_dir)
 if limit = System.get_env("LOOM_BUDGET_MICROUNITS") do
   config :dashboard_host, budget_microunits: String.to_integer(limit)
 end
+
+if limit = System.get_env("LOOM_EVENT_HISTORY_LIMIT") do
+  config :dashboard_host, event_history_limit: String.to_integer(limit)
+end

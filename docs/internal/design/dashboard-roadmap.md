@@ -172,8 +172,11 @@ with separate authority, retained history and new budget admission. Quiescent fu
 and verifies receiver evidence across sender restart. An
 [authenticated remote host](../../../examples/remote_host/README.md) now connects it
 to public SDK adapters, with restart/reconciliation and capacity/usage qualification.
+Opt-in [event retention](event-history.md) now bounds versioned history per workflow,
+preserves command audit/receipts and exposes cursor expiry through SDK subscriptions
+and dashboard catch-up notices.
 General production transport, external effect boundaries beyond Mnesia and
-history/accounting lifecycle qualification remain.
+broader archival/receipt lifecycle and release qualification remain.
 [Delayed verified retry](delayed-retry.md) now persists one explicitly authorized
 schedule, rechecks evidence/authority when due and supports exact cancellation.
 [Bounded repair guards](repair-progress.md) now count fixed-DAG repair admissions and

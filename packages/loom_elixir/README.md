@@ -360,9 +360,20 @@ interval is 250 ms; no polling occurs while acknowledgment is pending.
 On failure it sends `{:loom_subscription_error, pid, error}` and stops normally.
 Reconnect with fresh context and your last processed cursor. Deduplicate by
 workflow ID and event sequence when replaying a page. Cursor persistence belongs
-to the consumer; these subscriptions are not a durable message broker. Existing
-event/state writes still await atomic commit qualification. Already delivered
+to the consumer; these subscriptions are not a durable message broker. Event/state
+writes commit atomically. Already delivered
 content cannot be retracted after permission revocation.
+
+Opt in to `event_history_limit: 1000` (1..10,000) to retain that many versioned
+events per new workflow. The limit is persisted per workflow; changing startup
+configuration does not prune older workflows. Omission retains unlimited history.
+Snapshots and event pages expose `event_history` with the retained cursor bounds.
+`cursor_expired` and `cursor_ahead` errors include `oldest_cursor` and `latest_cursor`;
+a subscription reports the error and stops. Read a fresh snapshot and subscribe
+from its revision, or query from `oldest_cursor` to inspect retained events.
+Command receipts/audit evidence and accounting records remain retained after events
+expire. See [event history](../../docs/internal/design/event-history.md) for recovery,
+backup cursor assumptions and storage bounds.
 
 For host supervision, `Loom.Subscription.child_spec/1` requires an explicit
 `:subscriber` PID and uses temporary restart semantics. This lets a view own its

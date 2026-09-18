@@ -21,7 +21,8 @@ build(Options, Context, Command) ->
         || S <- maps:get(steps, Definition)]),
     W = #{instance_id => InstanceId, context => Context, definition => Definition,
         submission => Command, digest => Digest, revision => 0, statuses => #{}, commands => #{},
-        task_ids => TaskIds, created_at => Now, resume_contract => loom_continuation:contract(Definition, Options),
+        task_ids => TaskIds, created_at => Now, event_history_limit => maps:get(event_history_limit, Options, undefined),
+        resume_contract => loom_continuation:contract(Definition, Options),
         deadline => Now + maps:get(max_duration_ms, maps:get(limits, Definition))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => W}}.
@@ -70,8 +71,6 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
         true -> W#{finished_at => maps:get(finished_at, W, Now)};
         false -> W
     end,
-    Updated = Project#project{planning_context = #{workflow => Timed#{revision => Revision,
-        statuses => Statuses, updated_at => Now}}},
     Store = loom_services:store(Options),
     Expected = case loom_store:get(Store, projects, Project#project.id) of
         {error, not_found} when Type =:= workflow_submitted -> {error, not_found};
@@ -80,6 +79,9 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
                 true -> {ok, Existing}; false -> error(stale_revision)
             end
     end,
+    Retained = loom_event_history:advance(Store, Project#project.id, Timed, Revision),
+    Updated = Project#project{planning_context = #{workflow => Retained#{revision => Revision,
+        statuses => Statuses, updated_at => Now}}},
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],
         [{projects, Updated} | Writes], [#event{project_id = Project#project.id, type = Type,
             payload = #{workflow_revision => Revision, data => Data}, at = Now}]),
@@ -154,7 +156,8 @@ snapshot(Project, Options) ->
             _ -> Projected
         end
     end || S <- maps:get(steps, Definition)],
-    (summary(Project))#{steps => Steps, continuation => loom_continuation:projection(Project, Options)}.
+    (summary(Project))#{steps => Steps, continuation => loom_continuation:projection(Project, Options),
+        event_history => loom_event_history:projection(W)}.
 
 summary(Project) ->
     W = metadata(Project), Definition = maps:get(definition, W),

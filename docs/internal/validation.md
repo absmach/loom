@@ -1,5 +1,46 @@
 # Validation history
 
+## 2026-09-18 — D3 event retention and cursor expiry
+
+Added opt-in `event_history_limit`, pinned to each new workflow, and transactional
+pruning of its versioned event stream. The durable cursor floor advances with the
+transition and rolls back with it. Pruned command audit details move into retained
+idempotency receipts; tasks, effect evidence, accounting and unknown reservations
+remain intact. Queries expose window metadata and explicit expiry/ahead errors.
+SDK subscriptions report expiry and stop; dashboard history catches up with a notice
+and keeps the run/action view usable.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **147 passed**, SDK **22 passed**, dashboard package **16 passed**,
+  dashboard host with budget enabled **39 passed**, dedicated retention host scenario
+  **1 passed** — **225 tests** across these suites/scenarios.
+- Six new native tests cover ETS/Mnesia window bounds, ordered pagination, expired
+  and ahead cursors, default/invalid configuration, scope/revocation, transactional
+  rollback, pruning racing an authorized reader, retained gate audit and replay.
+- Three fresh Erlang VM boots preserve the exact floor and pinned limit despite a
+  changed startup limit, archived correction audit, original/effective usage,
+  idempotent replies and an unrelated unknown reservation through abrupt exits.
+  New admission stays blocked and reopening invokes no operation.
+- SDK qualification holds an unacknowledged page while pruning advances, then
+  verifies explicit expiry/normal termination, receipt replay and fresh-snapshot
+  reconnect. LiveView qualification checks notices, stale history URLs, subscription
+  recovery, approval and reload. Default host behavior and budget controls also pass.
+- The full run exposed a pre-existing restart-test race: `repair_restart_test_`
+  could read the suspended revision before coordinator bootstrap updated metadata.
+  It now waits for recovery and a coordinator mailbox barrier before building its
+  command. Production stale-revision checks remain unchanged.
+- Architecture checks passed: **46 Erlang engine / 12 Elixir product modules**.
+  Formatting and `git diff --check` passed. No paid provider calls, live preview
+  restarts or production data changes were made.
+
+Evidence: `/tmp/loom-d3-history-{eunit,sdk,dashboard,host,ui-retention}.log`.
+The [event-history contract](design/event-history.md) bounds this checkpoint:
+per-workflow versioned events only; diagnostic rows, receipts/audit, completed runs
+and payloads retain separate lifetimes. Numeric cursors require host reset after
+rollback restore. D3 remains open for release qualification, recovery/version
+compatibility review and the remaining lifecycle/production boundaries.
+
 ## 2026-09-18 — D3 authorized accounting corrections
 
 Added native `correct_usage` and public `Loom.correct_usage/3` with a validated

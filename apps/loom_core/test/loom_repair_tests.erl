@@ -65,6 +65,12 @@ repair_restart_test_() -> {timeout, 30, fun() -> with_store(mnesia, fun() -> wit
     O = loom_instance:options(I), stop(I), application:stop(mnesia),
     {ok, I2} = loom_instance:start_link((maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia}), unlink(I2),
     try
+        %% Recovery stores suspended before the coordinator's queued bootstrap
+        %% finishes synchronizing metadata. Read the command revision afterwards.
+        ok = gen_server:call(loom_instance:service(I2, loom_instance_recovery), ready),
+        {ok, Sup} = loom_project_sup_sup:project_pid(loom_instance:service(I2, loom_project_sup_sup), Id),
+        {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1, supervisor:which_children(Sup)),
+        _ = loom_project_coordinator:get_status(Coordinator),
         S = await_status(I2, Id, suspended), Assessment = step(S, <<"assess-2">>),
         [Attempt] = maps:get(attempts, Assessment),
         C = #{schema_version => 1, workflow_id => Id, command_id => <<"inspect-after-restart">>,

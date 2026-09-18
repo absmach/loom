@@ -1,7 +1,149 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0]).
+-export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0, history_vm/0]).
+
+event_retention_test_() -> {timeout, 30, fun() -> each_history_store(3, fun(I, Policy) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"history">>, #{})),
+    S = await_status(I, Id, waiting_for_approval), Revision = maps:get(revision, S),
+    #{limit := 3, oldest_cursor := Floor, latest_cursor := Revision, truncated := true} = maps:get(event_history, S),
+    ?assertEqual(Revision - 3, Floor),
+    ?assertMatch({error, #{code := cursor_expired, oldest_cursor := Floor}}, event_page(I, Id, 0, 10)),
+    {ok, #{events := [First], next_cursor := Next, has_more := true}} = event_page(I, Id, Floor, 1),
+    ?assertEqual(Floor + 1, maps:get(sequence, First)),
+    {ok, #{events := Rest, next_cursor := Revision, has_more := false}} = event_page(I, Id, Next, 10),
+    ?assertEqual(lists:seq(Floor + 2, Revision), [maps:get(sequence, E) || E <- Rest]),
+    ?assertMatch({ok, #{events := [], next_cursor := Revision}}, event_page(I, Id, Revision, 10)),
+    ?assertMatch({error, #{code := cursor_ahead, latest_cursor := Revision}}, event_page(I, Id, Revision + 1, 10)),
+    Other = (context())#{scope => (maps:get(scope, context()))#{resource => <<"other">>}},
+    Q = #{schema_version => 1, workflow_id => Id, after_sequence => 0, limit => 10},
+    ?assertEqual(loom_workflow:error_result(not_found), loom_query:events(I, Other, Q)),
+    ets:insert(Policy, {read, deny}),
+    ?assertEqual(loom_workflow:error_result(forbidden), event_page(I, Id, 0, 10)),
+    ets:delete(Policy, read),
+    Store = loom_services:store(loom_instance:options(I)),
+    ?assertEqual(3, length(history_events(Store, Id))),
+    {ok, #{workflow_id := Second}} = loom_control:submit(I, context(), submission(<<"other-history">>, #{})),
+    _ = await_status(I, Second, waiting_for_approval),
+    ?assertEqual(3, length(history_events(Store, Id))),
+    ?assertEqual(3, length(history_events(Store, Second)))
+end) end}.
+
+event_receipt_retention_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, _) ->
+    Submit = submission(<<"retained-decision">>, #{}),
+    {ok, Submitted = #{workflow_id := Id}} = loom_control:submit(I, context(), Submit),
+    S = await_status(I, Id, waiting_for_approval), Gate = lists:last(maps:get(steps, S)),
+    C = decision(S, Gate, approve), {ok, Receipt} = loom_control:decide_gate(I, context(), C),
+    Final = await_status(I, Id, completed),
+    ?assertEqual({ok, Receipt}, loom_control:decide_gate(I, context(), C)),
+    ?assertEqual({ok, Submitted}, loom_control:submit(I, context(), Submit)),
+    ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:decide_gate(I, context(), C#{decision => reject})),
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, P} = loom_store:get(Store, projects, Id),
+    #{audit := Audits} = maps:get(maps:get(command_id, C), maps:get(commands, loom_workflow:metadata(P))),
+    [#{type := workflow_gate_decided, data := Audit}] = Audits,
+    ?assertEqual(<<"host-receipt">>, maps:get(<<"receipt_ref">>, Audit)),
+    ?assertEqual(maps:get(candidate_digest, C), maps:get(<<"candidate_digest">>, Audit)),
+    ?assertEqual(<<"host-user">>, maps:get(<<"actor_id">>, Audit)),
+    #{oldest_cursor := Floor} = maps:get(event_history, Final),
+    {ok, #{events := [Event]}} = event_page(I, Id, Floor, 10),
+    ?assertNotEqual(<<"workflow_gate_decided">>, maps:get(type, Event)),
+    ?assertEqual(1, length(history_events(Store, Id)))
+end) end}.
+
+event_retention_rollback_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, _) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"rollback-history">>, #{})),
+    _ = await_status(I, Id, waiting_for_approval),
+    Options = loom_instance:options(I), Store = loom_services:store(Options),
+    {ok, Before} = loom_store:get(Store, projects, Id), Events = loom_store:list_events(Store, Id),
+    _ = catch loom_store:transaction(Store, fun() ->
+        loom_workflow:save(Before, maps:get(statuses, loom_workflow:metadata(Before)), Options, test_history, #{}),
+        error(injected_after_prune)
+    end),
+    ?assertEqual({ok, Before}, loom_store:get(Store, projects, Id)),
+    ?assertEqual(Events, loom_store:list_events(Store, Id))
+end) end}.
+
+event_retention_read_race_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"history-race">>, #{})),
+    S = await_status(I, Id, waiting_for_approval), Cursor = maps:get(revision, S),
+    ets:insert(Policy, {read, {pause, self()}}), Parent = self(),
+    spawn(fun() -> Parent ! {history_page, event_page(I, Id, Cursor, 10)} end),
+    Reader = receive {authorization_waiting, Pid} -> Pid after 5000 -> error(no_reader) end,
+    ets:delete(Policy, read),
+    {ok, _} = loom_control:decide_gate(I, context(), decision(S, lists:last(maps:get(steps, S)), approve)),
+    _ = await_status(I, Id, completed), Reader ! continue_authorization,
+    receive {history_page, Result} -> ?assertMatch({error, #{code := cursor_expired}}, Result)
+        after 5000 -> error(history_timeout) end
+end) end}.
+
+event_retention_options_test_() -> {timeout, 20, fun() ->
+    [ ?assertEqual({error, invalid_instance_options}, loom_instance:start_link(#{id => <<"bad-history">>, event_history_limit => N}))
+        || N <- [0, -1, 1.5, 10001, infinity, undefined] ],
+    with_instance(fun(I, _) ->
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"unbounded-history">>, #{})),
+        S = await_status(I, Id, waiting_for_approval),
+        ?assertMatch(#{limit := null, oldest_cursor := 0, truncated := false}, maps:get(event_history, S)),
+        {ok, #{events := Events}} = event_page(I, Id, 0, 500),
+        ?assertEqual(maps:get(revision, S), length(Events))
+    end)
+end}.
+
+event_retention_abrupt_restart_test_() -> {timeout, 45, fun() ->
+    Dir = filename:join("/tmp", "loom-history-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
+    try lists:foreach(fun(Mode) ->
+        Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
+            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
+                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
+                "-s", atom_to_list(?MODULE), "history_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+    end, ["commit", "reopen", "reopen"])
+    after file:del_dir_r(Dir) end
+end}.
+
+history_vm() ->
+    [Dir, Mode] = init:get_plain_arguments(),
+    application:set_env(mnesia, dir, filename:join(Dir, "mnesia")),
+    ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
+    Limit = case Mode of "commit" -> 1; _ -> 100 end,
+    with_budget(#{id => <<"history-crash">>, storage => mnesia, event_history_limit => Limit}, fun(I, Policy) ->
+        Store = loom_services:store(loom_instance:options(I)),
+        case Mode of
+            "commit" ->
+                {Id, C} = budget_attempt(I, <<"history-accounting">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 60}),
+                Command = correction(I, Policy, C, <<"archived-correction">>, 60, 25),
+                {ok, Receipt} = loom_control:correct_usage(I, context(), Command),
+                Next = correction(I, Policy, C, <<"next-correction">>, 25, 30),
+                {ok, _} = loom_control:correct_usage(I, context(), Next),
+                {Held, HC} = budget_attempt(I, <<"history-held">>, #{}),
+                S = snapshot(I, Id),
+                ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({Id, C, Command, Receipt, Held, HC, maps:get(event_history, S)}));
+            "reopen" ->
+                {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")),
+                {Id, C, Command, Receipt, Held, HC, History} = binary_to_term(Bytes),
+                trust_correction(I, Policy, Command),
+                {ok, Receipt} = loom_control:correct_usage(I, context(), Command),
+                History = maps:get(event_history, snapshot(I, Id)),
+                #{limit := 1, oldest_cursor := Floor} = History,
+                {error, #{code := cursor_expired}} = event_page(I, Id, 0, 10),
+                {ok, #{events := [_]}} = event_page(I, Id, Floor, 10),
+                #{usage_microunits := 30, original_usage_microunits := 60, correction_count := 2} = maps:get(budget, evidence(I, Id, C)),
+                #{status := reserved, usage_microunits := null} = maps:get(budget, evidence(I, Held, HC)),
+                {ok, P} = loom_store:get(Store, projects, Id),
+                #{audit := [#{type := operation_usage_corrected}]} = maps:get(maps:get(command_id, Command), maps:get(commands, loom_workflow:metadata(P))),
+                {Blocked, BC} = budget_attempt(I, <<"history-blocked">>, #{}),
+                #{reason := instance_budget_exhausted} = maps:get(budget, evidence(I, Blocked, BC)),
+                receive {submission_started, _, _, _} -> error(unexpected_dispatch) after 20 -> ok end
+        end,
+        erlang:halt(0, [{flush, false}])
+    end).
+
+each_history_store(Limit, Fun) ->
+    with_instance(#{storage => ets, event_history_limit => Limit}, Fun),
+    with_mnesia(fun() -> with_instance(#{storage => mnesia, event_history_limit => Limit}, Fun) end).
+event_page(I, Id, After, Limit) -> loom_query:events(I, context(),
+    #{schema_version => 1, workflow_id => Id, after_sequence => After, limit => Limit}).
+history_events(Store, Id) -> [E || E = #event{payload = #{workflow_revision := _}} <- loom_store:list_events(Store, Id)].
 
 usage_correction_test_() -> {timeout, 30, fun() -> each_budget_store(fun(I, Policy) ->
     {Id, C} = budget_attempt(I, <<"correct">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 60}),

@@ -169,8 +169,11 @@ Queries select sequences strictly greater than `after_sequence`, in ascending
 order, with a bounded page. Sequence allocation, state revision, events, pending
 effects and command receipts must commit atomically. Reads and subscriptions
 require current authorization; notifications only prompt durable catch-up.
-Snapshot/list projections are defined below. Subscription methods, retention cursor
-errors and atomic event publication remain pending.
+Snapshot/list projections are defined below. Atomic event publication and SDK
+subscriptions are implemented. Opt-in [event retention](event-history.md) preserves
+command audit/receipts while expiring query events. `cursor_expired` and `cursor_ahead`
+include `oldest_cursor` and `latest_cursor`; snapshots/event pages expose the pinned
+window as `event_history`. Clients explicitly refresh after expiry.
 
 ## Shared deterministic fixture
 
@@ -340,7 +343,7 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_query:attempt(Instance, Context, Query)` | `attempt_get` | Bounded evidence for an exact workflow/step/attempt |
 | `loom_query:activity(Instance, Context, Query)` | `activity_query` | Bounded, sequenced activity and retention metadata |
 | `loom_query:list(Instance, Context, Query)` | `workflow_list` | Version, `workflows`, `next_cursor`, `has_more` |
-| `loom_query:events(Instance, Context, Query)` | `query` | Version, `events`, `next_cursor`, `has_more` |
+| `loom_query:events(Instance, Context, Query)` | `query` | Version, `events`, `next_cursor`, `has_more`, `event_history`; explicit cursor expiry/ahead errors |
 
 `submit` derives identity from instance, full scope and submission command ID.
 Identical submissions reuse the run; a different canonical submission under that

@@ -176,6 +176,8 @@ defmodule Loom.Dashboard.Components do
   attr(:params, :map, required: true)
   attr(:event_more, :boolean, required: true)
   attr(:event_cursor, :integer, required: true)
+  attr(:event_history, :map, required: true)
+  attr(:event_cursor_reset, :boolean, default: false)
 
   attr(:evidence, :any, default: nil)
   attr(:evidence_error, :any, default: nil)
@@ -333,7 +335,15 @@ defmodule Loom.Dashboard.Components do
       <section class="loom-panel" id="event-history">
         <div class="loom-panel-title">
           <h2>Event history</h2><span>Revision {@run.revision}</span>
-        </div><ol class="loom-timeline" tabindex="0" aria-label="Workflow events">
+        </div>
+        <p :if={@event_history.truncated} id="event-retention-notice" role="status">
+          Earlier events have expired. Available history starts at event
+          #{@event_history.first_available_sequence}. Run state and recovery records are retained.
+        </p>
+        <p :if={@event_cursor_reset} id="event-cursor-notice" role="status">
+          The saved position is ahead of stored history. Showing available events.
+        </p>
+        <ol class="loom-timeline" tabindex="0" aria-label="Workflow events">
           <li :for={event <- @events} id={"event-#{event.sequence}"}>
             <span class="loom-timeline-dot"></span><div>
               <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p>

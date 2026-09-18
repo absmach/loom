@@ -30,16 +30,22 @@ with_attempt(Type, Instance, Context, Query, Fun) ->
 events(Instance, Context, Query) ->
     with_workflow(query, Instance, Context, Query, fun(Project, Options) ->
         W = loom_workflow:metadata(Project), After = maps:get(after_sequence, Query), Limit = maps:get(limit, Query),
-        Events = [#{schema_version => 1, instance_id => maps:get(instance_id, W),
-            scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
-            sequence => Revision, workflow_revision => Revision, type => atom_to_binary(E#event.type),
-            at_unix_ms => E#event.at, data => Data}
-            || E = #event{payload = #{workflow_revision := Revision, data := Data}} <-
-                loom_store:list_events(loom_services:store(Options), Project#project.id), Revision > After],
-        Page = lists:sublist(lists:sort(fun(A, B) -> maps:get(sequence, A) < maps:get(sequence, B) end, Events), Limit),
-        Cursor = case Page of [] -> After; _ -> maps:get(sequence, lists:last(Page)) end,
-        bounded(#{schema_version => 1, events => Page, next_cursor => Cursor, has_more => length(Events) > Limit})
+        case loom_event_history:check_cursor(W, Project#project.id, After) of
+            ok -> event_page(Project, Options, W, After, Limit);
+            Error -> Error
+        end
     end).
+event_page(Project, Options, W, After, Limit) ->
+    Events = [#{schema_version => 1, instance_id => maps:get(instance_id, W),
+        scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
+        sequence => Revision, workflow_revision => Revision, type => atom_to_binary(E#event.type),
+        at_unix_ms => E#event.at, data => Data}
+        || E = #event{payload = #{workflow_revision := Revision, data := Data}} <-
+            loom_store:list_events(loom_services:store(Options), Project#project.id), Revision > After],
+    Page = lists:sublist(lists:sort(fun(A, B) -> maps:get(sequence, A) < maps:get(sequence, B) end, Events), Limit),
+    Cursor = case Page of [] -> After; _ -> maps:get(sequence, lists:last(Page)) end,
+    bounded(#{schema_version => 1, events => Page, next_cursor => Cursor, has_more => length(Events) > Limit,
+        event_history => loom_event_history:projection(W)}).
 list(Instance, Context, Query) ->
     case loom_workflow:boundary(workflow_list, Context, Query) of
         ok ->

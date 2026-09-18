@@ -43,6 +43,22 @@ and its receipt across abrupt exits without dispatch or budget replenishment. SD
 tests exercise the same command and builder. See the
 [accounting contract](design/operation-budgets.md#authorized-accounting-corrections).
 
+Event-retention fixtures in `loom_workflow_tests` cover per-workflow versioned windows,
+ordered cursor pages, authorization before exposing bounds, concurrent pruning/reads,
+rollback of staged pruning, retained approval audit and command replay. Three fresh
+VMs preserve floors, pinned limits, accounting corrections and unknown reservations
+through abrupt exits. SDK tests pause a subscription page until its cursor expires,
+then explicitly reconnect from a fresh snapshot. The dashboard scenario is:
+
+```sh
+cd examples/dashboard_host
+LOOM_EVENT_HISTORY_LIMIT=2 mix test --only retention
+```
+
+It checks expiry/ahead notices, subscription recovery, approval controls and reconnect
+with a disposable database. See [event history](design/event-history.md) for the
+separate lifetime of event windows, command receipts/audits and diagnostic records.
+
 Outcome inspection tests cover scope/attempt bindings, command replay/conflicts,
 adapter compatibility, correlated generations, forged/missing receipts, output
 bounds, current authority, duplicate job results, eight-job capacity and the

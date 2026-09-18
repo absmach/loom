@@ -35,6 +35,7 @@ init(Options) ->
                 profile => Profile, instance_id => maps:get(id, Options),
                 operations => maps:get(operations, Options, #{}),
                 budget_microunits => maps:get(budget_microunits, Options, undefined),
+                event_history_limit => maps:get(event_history_limit, Options, undefined),
                 operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
                 activity => maps:get(activity, Options, undefined),
                 authorization => maps:get(authorization, Options, undefined)}),
@@ -84,7 +85,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, budget_microunits],
+    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, budget_microunits, event_history_limit],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -93,6 +94,7 @@ validate(Options) when is_map(Options) ->
     Valid = ValidId andalso lists:all(fun(K) -> lists:member(K, Allowed) end, maps:keys(Options))
         andalso lists:member(maps:get(storage, Options, mnesia), [mnesia, ets])
         andalso (not maps:is_key(budget_microunits, Options) orelse valid_units(maps:get(budget_microunits, Options)))
+        andalso (not maps:is_key(event_history_limit, Options) orelse valid_history_limit(maps:get(event_history_limit, Options)))
         andalso valid_capacity(Capacity) andalso valid_notification(Notification)
         andalso is_map(maps:get(project_options, Options, #{}))
         andalso lists:member(maps:get(profile, Options, embedded), [embedded])
@@ -141,3 +143,4 @@ valid_authorization(#{module := Module, options := Options} = Policy) ->
 valid_authorization(_) -> false.
 
 valid_units(N) -> is_integer(N) andalso N >= 0 andalso N =< 9007199254740991.
+valid_history_limit(N) -> is_integer(N) andalso N >= 1 andalso N =< 10000.

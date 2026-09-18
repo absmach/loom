@@ -10,6 +10,11 @@ defmodule Loom.Subscription do
   On errors, receives `{:loom_subscription_error, subscription_pid, error}` and
   stops normally. Reconnect with fresh context and your last processed cursor.
   Delivery is at least once across reconnects; deduplicate by workflow/sequence.
+  `:cursor_expired` means earlier events were pruned; `:cursor_ahead` means the
+  cursor exceeds stored history (for example after restoring an older backup).
+  Both errors include `oldest_cursor` and `latest_cursor`. Read a fresh snapshot,
+  then explicitly subscribe from its revision to follow new changes, or query
+  from `oldest_cursor` to inspect retained history. Missing events are not replayed.
   This process stores no workflow state or durable cursor. Already delivered data
   cannot be retracted when authority changes. Subscriber death stops polling.
 

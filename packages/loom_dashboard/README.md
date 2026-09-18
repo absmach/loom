@@ -11,6 +11,12 @@ ordered event history. Hosts can opt into
 approve/reject/cancel controls through the Control API. Existing integrations
 remain read-only until they supply the action callbacks described below.
 
+When the instance enables event retention, run detail shows where retained history
+starts. Expired event URLs recover to the available history with a notice; cursors
+ahead of storage also show a reset notice. Subscription expiry refreshes the run
+without removing its approval controls. Retention does not erase command receipts
+or accounting evidence. See the [event contract](../../docs/internal/design/event-history.md).
+
 The [dashboard and engine roadmap](../../docs/internal/design/dashboard-roadmap.md)
 tracks the remaining deliveries and dated Oban Pro/Web and Hatchet comparisons.
 
