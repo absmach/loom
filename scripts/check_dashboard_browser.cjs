@@ -27,6 +27,7 @@ const fs = require("node:fs");
     );
     assert((await page.locator("#runs-table tbody tr").count()) >= 6);
     await page.waitForSelector("#runs-table .status-waiting_for_approval");
+    await page.waitForSelector("#execution-capacity #executor-operations");
     await page.screenshot({ path: output + "-runs.png", fullPage: true });
     await page.getByLabel("Search runs").fill("Product brief");
     await page.waitForURL(url => url.searchParams.get("q") === "Product brief");
@@ -38,6 +39,9 @@ const fs = require("node:fs");
     assert.equal(await page.locator("#aggregate-total strong").innerText(), "1");
     assert.equal(Date.parse((await page.getByLabel("Created from (UTC)").inputValue()) + "Z"), Date.parse(cohortFrom + "Z"));
     assert.equal(Date.parse((await page.getByLabel("Created before (UTC)").inputValue()) + "Z"), Date.parse(cohortTo + "Z"));
+    assert.equal(await page.locator("#executor-gates strong").innerText(), "1");
+    assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
+    assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: output + "-cohort-mobile.png", fullPage: true });
     const overflow = await page.evaluate(() => [...document.querySelectorAll(".loom-dashboard *")]

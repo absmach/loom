@@ -207,8 +207,11 @@ authorized status totals and terminal-duration coverage across pagination, UTC
 creation-range controls and a measured 100/1,000/5,000-record baseline. Page and
 totals share one read. The second slice adds an atomic creation index, bounded range
 queries,
-newest-first bound cursors and schema-2 upgrade/restore checks. Remaining work
-includes executor/capacity views, throughput/latency buckets, usage totals and
+newest-first bound cursors and schema-2 upgrade/restore checks. The third slice adds
+[authorized local worker and step-state visibility](execution-observability.md), with
+separate permission for the shared worker ceiling and explicit unknown/limit states.
+Remaining work includes durable reservation totals, remote executor health/inventory,
+throughput/latency buckets, usage totals and
 telemetry, plus representative concurrency/scale qualification. Preserve D3's
 recovery and retained-receipt boundaries.
 

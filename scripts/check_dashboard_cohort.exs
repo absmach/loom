@@ -108,6 +108,26 @@ defmodule Loom.Dashboard.CohortCheck do
             has_more: page.has_more
           }
 
+          {:ok, execution_page} =
+            Loom.list(
+              instance,
+              context,
+              query ++ [limit: 20, order: :created_desc, include_execution: true]
+            )
+
+          ^expected = execution_page.aggregate.total
+          execution_status = execution_page.aggregate.execution.status
+
+          true =
+            execution_status ==
+              if(expected * length(definition.steps) <= 10_000,
+                do: :available,
+                else: :query_limit_exceeded
+              )
+
+          execution_assigns = %{assigns | aggregate: execution_page.aggregate}
+          execution_html = render_component(&Loom.Dashboard.Components.runs/1, execution_assigns)
+          true = String.contains?(execution_html, "execution-capacity")
           html = render_component(&Loom.Dashboard.Components.runs/1, assigns)
           true = String.contains?(html, "aggregate-total")
           Process.sleep(1)
@@ -132,6 +152,25 @@ defmodule Loom.Dashboard.CohortCheck do
               timing(fn ->
                 Loom.list(instance, context, query ++ [limit: 20, order: :created_desc])
               end),
+            execution_status: execution_status,
+            list_with_execution:
+              timing(fn ->
+                Loom.list(
+                  instance,
+                  context,
+                  query ++ [limit: 20, order: :created_desc, include_execution: true]
+                )
+              end),
+            narrow_with_execution:
+              timing(fn ->
+                Loom.aggregate(instance, context, narrow ++ [include_execution: true])
+              end),
+            render_with_execution:
+              timing(fn ->
+                render_component(&Loom.Dashboard.Components.runs/1, execution_assigns)
+              end),
+            execution_response_bytes: byte_size(Jason.encode!(execution_page)),
+            execution_html_bytes: byte_size(execution_html),
             render_20_rows:
               timing(fn -> render_component(&Loom.Dashboard.Components.runs/1, assigns) end),
             html_bytes: byte_size(html),

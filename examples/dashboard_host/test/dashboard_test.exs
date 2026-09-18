@@ -20,6 +20,29 @@ defmodule DashboardHostTest do
 
   defp path(id), do: "/loom/runs/" <> id
 
+  test "execution cohort survives refresh and reconnect and clears revoked limits" do
+    id = submit("Executor visibility cohort")
+    {:ok, _} = ready(id)
+    url = "/loom?q=Executor+visibility+cohort"
+    {:ok, view, _} = live(build_conn(), url)
+    assert has_element?(view, "#execution-capacity", "Selected cohort")
+    assert has_element?(view, "#executor-operations", "fixture.draft")
+    assert has_element?(view, "#executor-gates strong", "1")
+    Application.put_env(:dashboard_host, :allow_capacity, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_capacity) end)
+    send(view.pid, :refresh)
+    eventually(fn -> has_element?(view, "#executor-limit", "Not shared by host policy") end)
+    assert has_element?(view, "#executor-limit strong", "—")
+    {:ok, reconnected, _} = live(build_conn(), url)
+    assert has_element?(reconnected, "#executor-limit strong", "—")
+    assert has_element?(reconnected, "#executor-gates strong", "1")
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
+    send(reconnected.pid, :refresh)
+    eventually(fn -> has_element?(reconnected, ".loom-error") end)
+    refute has_element?(reconnected, "#execution-capacity")
+  end
+
   @tag :retention
   test "expired history remains inspectable and cursor recovery preserves approval controls" do
     id = submit("Retained history")

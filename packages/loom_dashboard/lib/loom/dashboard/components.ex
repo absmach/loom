@@ -99,6 +99,7 @@ defmodule Loom.Dashboard.Components do
         Outcomes as of <time datetime={iso(@aggregate.as_of_unix_ms)}>{timestamp(@aggregate.as_of_unix_ms)}</time>.
         Duration covers completed, failed, rejected and cancelled runs; — means no known durations.
       </p>
+      <.execution :if={Map.has_key?(@aggregate, :execution)} execution={@aggregate.execution} />
     </div>
     <div class="loom-panel">
       <div class="loom-panel-title">
@@ -214,6 +215,93 @@ defmodule Loom.Dashboard.Components do
     </div>
     """
   end
+
+  attr(:execution, :map, required: true)
+
+  def execution(assigns) do
+    ~H"""
+    <section class="loom-panel" id="execution-capacity" aria-label="Execution and local capacity">
+      <div class="loom-panel-title">
+        <h2>Execution and local capacity</h2><span>Selected cohort · all pages</span>
+      </div>
+      <p :if={@execution.status != :available} class="loom-muted" id="execution-limit" role="status">
+        Execution details exceed the 10,000-step, 256-operation-version or response-size limit.
+        Choose a narrower range or filter.
+        Run totals remain available.
+      </p>
+      <div :if={@execution.status == :available}>
+        <div class="loom-stats">
+          <div class="loom-stat" id="executor-active">
+            <span>Active local workers</span><strong>{metric(@execution.local.active)}</strong><small>Readable matching runs</small>
+          </div>
+          <div class="loom-stat" id="executor-queued">
+            <span>Queued for local workers</span><strong>{metric(@execution.local.queued)}</strong><small>Readable matching runs</small>
+          </div>
+          <div class="loom-stat" id="executor-limit">
+            <span>Shared worker limit</span><strong>{metric(@execution.local.max_workers)}</strong><small>{if @execution.local.limit_visible,
+              do: "Entire host instance",
+              else: "Not shared by host policy"}</small>
+          </div>
+          <div class="loom-stat" id="executor-gates">
+            <span>Waiting for approval</span><strong>{@execution.waiting_gates}</strong><small>Gates use no worker slot</small>
+          </div>
+        </div>
+        <p
+          :if={@execution.local.status != :available}
+          id="executor-unavailable"
+          class="loom-muted"
+          role="status"
+        >
+          Local worker observations are unavailable. — means unknown; stored step states remain visible.
+        </p>
+        <div :if={@execution.operations != []} class="loom-table-scroll">
+          <table class="loom-table" id="executor-operations">
+            <caption class="loom-sr-only">Operation versions and current step states</caption>
+            <thead>
+              <tr>
+                <th>Operation / version</th><th>Local active / queued</th><th>Dependencies</th><th>
+                  Ready
+                </th><th>Running</th><th>Uncertain</th><th>Completed / failed / cancelled</th><th>
+                  Unknown
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={op <- @execution.operations}>
+                <td><strong>{op.operation}</strong><small> v{op.operation_version}</small></td>
+                <td>{metric(op.active_local)} / {metric(op.queued_local)}</td>
+                <td>{op.by_status.waiting_dependencies}</td><td>{op.by_status.ready}</td><td>
+                  {op.by_status.running}
+                </td><td>{op.by_status.uncertain}</td>
+                <td>{op.by_status.completed} / {op.by_status.failed} / {op.by_status.cancelled}</td><td>
+                  {op.by_status.unknown}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p :if={@execution.operations == []} class="loom-muted">
+          No operation steps in the matching runs.
+        </p>
+        <p class="loom-muted" id="executor-freshness">
+          Step states as of <time datetime={iso(@execution.as_of_unix_ms)}>{timestamp(@execution.as_of_unix_ms)}</time>.
+          <span :if={@execution.local.status == :available}>Local workers observed at <time datetime={
+            iso(@execution.local.as_of_unix_ms)
+          }>{timestamp(@execution.local.as_of_unix_ms)}</time>.</span>
+          Ready steps can still be awaiting admission. Local counts may differ from stored step states during transitions.
+        </p>
+        <p class="loom-muted" id="executor-boundaries">
+          Other runs can share the worker limit, so these counts do not show available slots.
+          Remote worker health and outstanding reservation totals are unknown here.
+          A remote operation can keep its reservation after a local worker exits; inspect its run for evidence.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  defp metric(:null), do: "—"
+  defp metric(value), do: value
 
   attr(:run, :map, required: true)
   attr(:selected, :map, required: true)

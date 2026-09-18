@@ -9,6 +9,9 @@ defmodule Loom.Authorization do
   `resource.envelope`, `resource.original_usage_microunits` and
   `resource.original_receipt_ref`, as well as the current actor and scope. This
   authority is separate from `:settle_usage` and is checked again on command replay.
+  `:observe_capacity` grants visibility of the shared local worker limit, with
+  `%{instance_id: id}` as its resource. It does not grant access to other runs;
+  execution cohort counts still require `:list` and per-workflow `:read`.
   This synchronous callback must return promptly; it must not call back into the
   workflow owner while that owner is evaluating a command.
   """

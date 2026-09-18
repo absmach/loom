@@ -372,6 +372,24 @@
   position: relative;
   overflow: auto;
 }
+.loom-dashboard #execution-capacity {
+  margin-bottom: 24px;
+}
+.loom-dashboard #execution-capacity .loom-stats {
+  padding: 20px;
+  margin: 0;
+}
+.loom-dashboard #execution-capacity p {
+  padding: 12px 20px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.loom-dashboard #execution-capacity td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 180px;
+}
 .loom-dashboard .loom-table {
   width: 100%;
   border-collapse: collapse;

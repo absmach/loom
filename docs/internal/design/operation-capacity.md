@@ -94,3 +94,9 @@ APIs are not an operation budget-reservation contract.
 Opt-in [microunit budgets](operation-budgets.md) now account for reserved and verified
 usage independently of outstanding-operation slots. A settled operation can release
 its capacity slot while unknown usage keeps its budget reserved.
+
+The D4 [execution cohort panel](execution-observability.md) now observes local
+worker leases separately from durable attempt reservations. Its shared worker
+ceiling requires `observe_capacity` authority, and its visible-cohort counts must
+not be used to infer headroom. Durable reservation totals remain future work;
+the existing per-attempt capacity projection remains authoritative for an attempt.

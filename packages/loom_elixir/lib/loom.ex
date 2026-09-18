@@ -76,6 +76,13 @@ defmodule Loom do
   not grant authority. The default keeps the original `after_id` ordering.
   `scan_limit` (1..10_000, default 10_000) bounds creation-range candidates before
   search/status/read filtering. Oversized cohorts return `:query_limit_exceeded`.
+  `include_execution: true` adds operation step states and local worker counts
+  across the readable matching cohort to `aggregate.execution`. This optional
+  projection is capped at 10,000 steps, 256 operation/version pairs and 256 KiB,
+  and has its own availability status.
+  Local observations have a separate timestamp; remote health and durable
+  reservation totals remain unknown. The shared worker ceiling is included only
+  if host policy allows `:observe_capacity` for the instance.
   """
   @spec list(instance(), context(), keyword()) :: result()
   def list(instance, context, options \\ []) do
@@ -92,6 +99,7 @@ defmodule Loom do
   its entire filtered cohort, independently of its page cursor and limit.
   `:scan_limit` has the same meaning and bounds as in `list/3`; errors never return
   truncated totals.
+  Supports `:include_execution` with the same contract as `list/3`.
   """
   @spec aggregate(instance(), context(), keyword()) :: result()
   def aggregate(instance, context, options) do

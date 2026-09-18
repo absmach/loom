@@ -624,3 +624,19 @@ Existing nonempty namespaces receive a pre-migration backup and an atomic index
 build on opening. Quiesce writers during upgrade; schema-1 binaries cannot reopen
 the upgraded namespace. API envelope versions remain 1. See the linked contract
 for restore and migration boundaries.
+
+## Execution cohort observations
+
+Add `include_execution: true` to `Loom.list/3` or `Loom.aggregate/3` to include
+operation/version step states and local active/queued counts across all readable
+matching workflows. List responses place this in `aggregate.execution`; aggregate
+responses place it in `execution`. Counts follow the same scope, range and filters.
+The optional projection has a separate status, 10,000-step/256-operation-version/
+256-KiB bounds, and separately timestamped local observations. Timeout returns
+unknown counts rather than stale or zero values. The host must allow
+`:observe_capacity` with resource `%{instance_id: id}` to disclose the shared worker
+limit. This permission grants no additional workflow access.
+
+These are local worker leases, not remote health or durable reservation totals.
+Hidden/out-of-range work can use the shared pool; visible counts cannot establish
+free capacity. See the [contract](../../docs/internal/design/execution-observability.md).

@@ -49,11 +49,11 @@ event_page(Project, Options, W, After, Limit) ->
 %% Lists and aggregates share one authorized snapshot, before pagination. Host
 %% policy callbacks run outside retryable storage transactions.
 list(Instance, Context, Query) ->
-    collection(workflow_list, Instance, Context, Query, fun(Summaries, AsOf) ->
+    collection(workflow_list, Instance, Context, Query, fun(Summaries, AsOf, Execution) ->
         case ordered_page(Summaries, Instance, Context, Query) of
             {error, _} = Error -> Error;
             {Page, Cursor, More} -> #{schema_version => 1, workflows => Page, next_cursor => Cursor,
-                has_more => More, aggregate => aggregate_projection(Summaries, Query, AsOf)}
+                has_more => More, aggregate => aggregate_projection(Summaries, Query, AsOf, Execution)}
         end
     end).
 
@@ -99,7 +99,7 @@ decode_cursor(Cursor, Binding) ->
 
 aggregate(Instance, Context, Query) ->
     collection(workflow_aggregate, Instance, Context, Query,
-        fun(Summaries, AsOf) -> aggregate_projection(Summaries, Query, AsOf) end).
+        fun(Summaries, AsOf, Execution) -> aggregate_projection(Summaries, Query, AsOf, Execution) end).
 
 collection(Type, Instance, Context, Query, Fun) ->
     case loom_workflow:boundary(Type, Context, Query) of
@@ -112,17 +112,21 @@ collection(Type, Instance, Context, Query, Fun) ->
                             maps:get(created_from_unix_ms, Query, 0),
                             maps:get(created_before_unix_ms, Query, 9007199254740991),
                             maps:get(scan_limit, Query, 10000)) of
-                            {ok, Projects} -> {ok, [loom_workflow:summary(P) || P <- Projects, in_scope(P, Context)],
+                            {ok, Projects} -> {ok, [{loom_workflow:summary(P), P} || P <- Projects, in_scope(P, Context)],
                                 erlang:system_time(millisecond)};
                             Error -> Error
                         end
                     end),
                     case Result of
                         {ok, Candidates, AsOf} ->
-                            Visible = [S || S <- Candidates, matches(S, Query),
+                            Visible = [{S, P} || {S, P} <- Candidates, matches(S, Query),
                                 ok =:= loom_authorization:check(Options, read, Context,
                                     #{workflow_id => maps:get(workflow_id, S)})],
-                            case Fun(Visible, AsOf) of
+                            Execution = case maps:get(include_execution, Query, false) of
+                                true -> loom_execution_view:project([P || {_, P} <- Visible], Options, Context, AsOf);
+                                false -> undefined
+                            end,
+                            case Fun([S || {S, _} <- Visible], AsOf, Execution) of
                                 {error, _} = Error -> Error;
                                 Value -> bounded(Value)
                             end;
@@ -138,6 +142,10 @@ in_scope(Project, Context) ->
         #{context := #{scope := Scope}} -> Scope =:= maps:get(scope, Context);
         _ -> false
     end.
+
+aggregate_projection(Summaries, Query, AsOf, Execution) ->
+    Base = aggregate_projection(Summaries, Query, AsOf),
+    case Execution of undefined -> Base; _ -> Base#{execution => Execution} end.
 
 aggregate_projection(Summaries, Query, AsOf) ->
     Statuses = [running, waiting_for_approval, cancelling, completed, failed, rejected, cancelled, suspended],

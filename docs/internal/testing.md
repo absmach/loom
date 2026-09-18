@@ -335,3 +335,17 @@ readiness rejection. The existing abrupt-VM fixture now also checks that committ
 index keys survive and uncommitted moves disappear. The full release runner remains
 applicable to these D4 storage changes; use it to requalify recovery, imports,
 backup/restore, consumer packaging and browser behavior on one candidate.
+
+## D4 execution observations
+
+The cohort benchmark `scripts/check_dashboard_cohort.exs` now also records list and
+narrow aggregate costs with `include_execution: true`, operation-panel rendering,
+response/HTML sizes and the optional projection's limit status. Run from
+`packages/loom_dashboard` with `MIX_ENV=test mix run ../../scripts/check_dashboard_cohort.exs`.
+Synthetic records intentionally have no worker execution or persisted step states;
+unknown step counts are expected, and this is not a concurrency/worker-load benchmark.
+The 5,000-record sample exceeds the 10,000-readable-step projection budget while
+retaining valid run totals. Native real-queue and timeout/restart tests, host
+revocation/reconnect tests and the browser's scoped mobile table checks cover the
+[execution contract](design/execution-observability.md) separately. The combined
+release runner remains usable for these D4 changes.

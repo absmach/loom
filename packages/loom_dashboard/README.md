@@ -20,6 +20,16 @@ show a request to narrow the time range, never partial totals; controls remain u
 current outcomes of the creation cohort, not completions during the interval.
 See the [aggregate contract and measured scan costs](../../docs/internal/design/workflow-aggregates.md).
 
+Runs also shows **Execution and local capacity** for the entire matching cohort:
+operation/version step states, active local workers, queued local work and waiting
+gates. The instance-wide worker limit requires separate native `:observe_capacity`
+permission; denial hides that limit while preserving authorized counts. Local
+observations have a separate timestamp, and unavailable values show **—**.
+Other runs may share the pool, so these counts do not imply available slots.
+Remote health and durable reservation totals remain unknown in this view.
+Projection limits preserve run totals and offer narrowing the range or filters.
+See the [execution contract](../../docs/internal/design/execution-observability.md).
+
 When the instance enables event retention, run detail shows where retained history
 starts. Expired event URLs recover to the available history with a notice; cursors
 ahead of storage also show a reset notice. Subscription expiry refreshes the run

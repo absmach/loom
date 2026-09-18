@@ -1872,6 +1872,11 @@ restart_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     Context = loom_instance:service(I, loom_capacity_manager), exit(Context, kill),
     _ = await_status(I, Id, suspended),
     ?assertNot(is_process_alive(W)),
+    {ok, #{aggregate := #{execution := Execution}}} = loom_query:list(I, context(),
+        #{schema_version => 1, after_id => <<>>, limit => 1, include_execution => true}),
+    ?assertMatch(#{local := #{active := 0, queued := 0}, outstanding_reservations := null}, Execution),
+    [Draft | _] = maps:get(operations, Execution),
+    ?assertMatch(#{by_status := #{uncertain := 1}}, Draft),
     receive {operation_started, Id, _, _} -> error(replayed_interrupted_operation) after 100 -> ok end
 end) end}.
 
@@ -1996,6 +2001,107 @@ with_mnesia(Fun) ->
         case WasRunning of true -> application:ensure_all_started(mnesia); false -> ok end,
         file:del_dir_r(Dir)
     end.
+
+execution_cohort_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, Policy) ->
+        O = loom_instance:options(I), C = context(),
+        A = execution_fixture(O, C, <<"visible-a">>, running),
+        B = execution_fixture(O, C, <<"visible-b">>, ready),
+        Hidden = execution_fixture(O, C, <<"hidden">>, uncertain),
+        Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+        Foreign = execution_fixture(O, Other, <<"foreign">>, running),
+        ets:insert(Policy, {{deny_read, Hidden}, true}),
+        Manager = loom_instance:service(I, loom_capacity_manager),
+        {granted, RA} = loom_capacity_manager:request(Manager, A, execution_task(O, A), self(), normal, self()),
+        {queued, RH} = loom_capacity_manager:request(Manager, Hidden, execution_task(O, Hidden), self(), normal, self()),
+        {queued, _} = loom_capacity_manager:request(Manager, B, execution_task(O, B), self(), normal, self()),
+        {queued, _} = loom_capacity_manager:request(Manager, Foreign, execution_task(O, Foreign), self(), normal, self()),
+        Q = #{schema_version => 1, created_from_unix_ms => 1000, created_before_unix_ms => 2000,
+            include_execution => true, after_id => <<"zz">>, limit => 1},
+        {ok, #{workflows := [], aggregate := #{total := 2, execution := X}}} = loom_query:list(I, C, Q),
+        ?assertMatch(#{status := available, local := #{status := available, active := 1, queued := 1,
+            max_workers := 1}, waiting_gates := 2, remote_health := unknown, outstanding_reservations := null}, X),
+        [Draft, Review] = maps:get(operations, X),
+        ?assertMatch(#{operation := <<"fixture.draft">>, by_status := #{running := 1, ready := 1, uncertain := 0},
+            active_local := 1, queued_local := 1}, Draft),
+        ?assertMatch(#{by_status := #{waiting_dependencies := 2}}, Review),
+        ?assertMatch({ok, #{aggregate := #{execution := #{local := #{active := 0, queued := 1}}}}},
+            loom_query:list(I, C, Q#{search => <<"visible-b">>})),
+        ?assertMatch({ok, #{aggregate := #{total := 1, execution := #{local := #{active := 0, queued := 1}}}}},
+            loom_query:list(I, Other, Q)),
+        ets:insert(Policy, {observe_capacity, deny}),
+        {ok, #{aggregate := #{execution := Private}}} = loom_query:list(I, C, Q),
+        ?assertMatch(#{local := #{active := 1, queued := 1, max_workers := null, limit_visible := false}}, Private),
+        %% A hidden run can own the only worker. Never infer available slots
+        %% from the visible counts, and never return its identity or lease.
+        ok = loom_capacity_manager:release(Manager, RA, 5000),
+        {ok, #{aggregate := #{execution := Shared}}} = loom_query:list(I, C, Q),
+        ?assertMatch(#{local := #{active := 0, queued := 1}}, Shared),
+        ?assertEqual(nomatch, binary:match(iolist_to_binary(json:encode(Shared)), Hidden)),
+        ok = loom_capacity_manager:release(Manager, RH, 5000),
+        ok = sys:suspend(Manager),
+        try
+            {ok, #{aggregate := #{execution := Unavailable}}} = loom_query:list(I, C, Q),
+            ?assertMatch(#{local := #{status := unavailable, active := null, queued := null,
+                as_of_unix_ms := null}, waiting_gates := 2}, Unavailable)
+        after sys:resume(Manager) end,
+        ets:insert(Policy, {read, deny}),
+        ?assertMatch({ok, #{aggregate := #{total := 0, execution := #{operations := [],
+            waiting_gates := 0, local := #{active := 0, queued := 0}}}}}, loom_query:list(I, C, Q)),
+        ets:insert(Policy, {list, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_query:list(I, C, Q))
+    end,
+    with_instance(#{capacity => #{max_workers => 1}}, Check),
+    with_mnesia(fun() -> with_instance(#{storage => mnesia, capacity => #{max_workers => 1}}, Check) end)
+end}.
+
+execution_fixture(O, C, Name, Status) ->
+    P = loom_workflow:build(O, C, submission(Name, #{})), W = loom_workflow:metadata(P),
+    Ids = maps:get(task_ids, W),
+    States = #{maps:get(<<"draft">>, Ids) => Status,
+        maps:get(<<"review">>, Ids) => waiting_dependencies, maps:get(<<"accept">>, Ids) => waiting_gate},
+    ok = loom_store:put(loom_services:store(O), projects, P#project{planning_context =
+        #{workflow => W#{created_at => 1000, statuses => States}}}), P#project.id.
+execution_task(O, Id) ->
+    {ok, P} = loom_store:get(loom_services:store(O), projects, Id),
+    maps:get(<<"draft">>, maps:get(task_ids, loom_workflow:metadata(P))).
+
+execution_bounds_test_() -> {timeout, 20, fun() -> with_instance(fun(I, Policy) ->
+    O = loom_instance:options(I), Store = loom_services:store(O), C = context(),
+    Id = execution_fixture(O, C, <<"bounded">>, running),
+    {ok, P} = loom_store:get(Store, projects, Id),
+    %% Projection budget is independent of run pagination and must not replace
+    %% the valid run aggregate with invented zero counts.
+    ?assertEqual(#{status => query_limit_exceeded},
+        loom_execution_view:project(lists:duplicate(3334, P), O, C, 1000)),
+    W = loom_workflow:metadata(P), D = maps:get(definition, W),
+    [Draft, Review, Gate] = maps:get(steps, D),
+    Versions = [P#project{planning_context = #{workflow => W#{definition => D#{steps =>
+        [Draft#{operation_version => integer_to_binary(N)}, Review, Gate]}}}} || N <- lists:seq(1, 256)],
+    ?assertEqual(#{status => query_limit_exceeded}, loom_execution_view:project(Versions, O, C, 1000)),
+    Q = #{schema_version => 1, after_id => <<>>, limit => 1},
+    {ok, #{aggregate := A}} = loom_query:list(I, C, Q), ?assertNot(maps:is_key(execution, A)),
+    ets:insert(Policy, {observe_capacity, {pause, self()}}), Parent = self(),
+    spawn(fun() -> Parent ! {execution_page, loom_query:list(I, C, Q#{include_execution => true})} end),
+    Reader = receive {authorization_waiting, R} -> R after 5000 -> error(no_capacity_reader) end,
+    %% Capacity policy must not run under the store transaction.
+    ok = loom_store:put(Store, projects, P#project{status = failed}), Reader ! continue_authorization,
+    receive {execution_page, Result} -> ?assertMatch({ok, #{aggregate := #{by_status := #{failed := 0}}}}, Result)
+        after 5000 -> error(capacity_timeout) end
+end) end}.
+
+execution_live_queue_test_() -> {timeout, 30, fun() -> with_instance(#{capacity => #{max_workers => 1}}, fun(I, _) ->
+    {ok, #{workflow_id := A}} = loom_control:submit(I, context(), submission(<<"live-a">>, #{<<"mode">> => <<"delayed">>})),
+    {WA, _} = worker(A),
+    {ok, #{workflow_id := B}} = loom_control:submit(I, context(), submission(<<"live-b">>, #{<<"mode">> => <<"delayed">>})),
+    Q = #{schema_version => 1, after_id => <<>>, limit => 1, include_execution => true},
+    await(fun() -> case loom_query:list(I, context(), Q) of
+        {ok, #{aggregate := #{execution := #{local := #{active := 1, queued := 1}}}}} -> {ok, ready}; _ -> false end end),
+    WA ! finish, {WB, _} = worker(B), WB ! finish,
+    _ = await_status(I, A, waiting_for_approval), _ = await_status(I, B, waiting_for_approval),
+    await(fun() -> case loom_query:list(I, context(), Q) of
+        {ok, #{aggregate := #{execution := #{waiting_gates := 2, local := #{active := 0, queued := 0}}}}} -> {ok, settled}; _ -> false end end)
+end) end}.
 
 aggregate_cohort_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
     Options = loom_instance:options(I), Store = loom_services:store(Options), C = context(),

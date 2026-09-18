@@ -119,6 +119,8 @@ query_bounds_test() ->
 aggregate_bounds_test() ->
     Q = #{schema_version => 1, created_from_unix_ms => 0, created_before_unix_ms => 1000},
     ?assertEqual({ok, Q}, loom_protocol:validate(workflow_aggregate, Q)),
+    ?assertMatch({ok, _}, loom_protocol:validate(workflow_aggregate, Q#{include_execution => true})),
+    ?assertMatch({error, _}, loom_protocol:validate(workflow_aggregate, Q#{include_execution => <<"true">>})),
     L = Q#{after_id => <<>>, limit => 20},
     ?assertEqual({ok, L}, loom_protocol:validate(workflow_list, L)),
     ?assertMatch({ok, _}, loom_protocol:validate(workflow_list, L#{order => created_desc, cursor => <<>>, scan_limit => 1})),

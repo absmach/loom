@@ -1,5 +1,65 @@
 # Validation history
 
+## 2026-09-18 — D4 local execution cohorts and shared worker visibility
+
+Implemented the [execution observation contract](design/execution-observability.md)
+on top of `b5a3d93`. Optional `include_execution` on native/SDK list and aggregate
+queries adds operation/version step states and local active/queued counts for all
+readable matching workflows, independent of pagination. The dashboard uses this
+projection in **Execution and local capacity**. A separate `observe_capacity`
+permission discloses only the shared worker ceiling. Hidden runs can use that pool;
+visible counts never claim headroom. Runtime observations have their own timestamp.
+Timeouts become unknown, and optional size limits preserve run totals. Durable
+reservation totals and remote health remain explicitly unknown in this view.
+
+The final combined matrix passed **all 26 stages** on one unchanged non-Markdown
+candidate (Linux, Elixir 1.20.2 / OTP 29):
+
+- Native **157**, SDK **23**, Loom Code **30**, dashboard **19**, remote host **9**,
+  budget-enabled dashboard host **42**, separate retention **1** — **281 suite
+  tests**, plus the independent SDK consumer fixture tests.
+- New native coverage exercises ETS/Mnesia scope and per-run denial, hidden shared
+  occupancy, filter/page independence, revoked ceiling authority, unavailable
+  service observations, real local queuing/completion and recovery with zero local
+  leases but retained uncertain step state. Host callbacks remain outside storage
+  transactions. Step/operation-version bounds and opt-in omission are checked.
+- SDK/component/host tests cover public output, unknown values, separate projection
+  limits, reconnect and clearing revoked configuration/read access.
+- Full crash/restart, restore, retry, scheduled retry, repair and authenticated
+  remote-host scenarios passed; independent path/pinned-source/source-removed
+  SDK/dashboard consumers and Loom Code production release passed.
+- Chromium **149.0.7827.55** passed the full desktop/mobile/keyboard/activity/action/
+  recovery/bookmark checks in **32.07 s**. It also verifies execution operation rows,
+  filtered gate counts and the shared-capacity explanation; mobile overflow checks
+  include the new panel. Desktop/mobile screenshots were inspected. Rebuilt CSS
+  is included in the qualified source fingerprint.
+- Architecture, formatting and whitespace checks passed. Fresh xref reported only
+  the repository's unused-export warnings, with no undefined calls.
+
+Evidence: `/tmp/loom-d4-execution-release-final/report.json` and sibling logs/screenshots.
+Source SHA-256: `c817a1e6755064c9d0addb928c2dda72eb51035b4055bd6f5b5b05f29f491051`.
+An earlier combined run was deliberately interrupted before final qualification
+when panel spacing and compiled assets were completed; its partial results are
+not the final qualification claim.
+
+The 20-sample warm synthetic benchmark is retained in
+`/tmp/loom-d4-execution-cohort-final.json` and `.log`; the
+[contract's measurement table](design/execution-observability.md#measured-baseline)
+records all 100/1,000/5,000-row results and limits. Mnesia at 1,000 stored runs:
+**52.816 ms p95** list with execution and **1.807 ms p95** narrow execution query.
+At 5,000 stored runs the readable definitions exceed the 10,000-step projection
+budget: run totals remain valid, but **535.917 ms p95** full-list timing measures
+that optional limit path. The narrow projection remains available at **2.155 ms
+p95**. Store-resident memory remains 29,787,224 bytes. Shared-machine activity,
+synthetic idle definitions, unknown step metadata and lack of peak-memory or
+active-worker/concurrent-viewer measurement prevent fleet-scale/SLA conclusions.
+
+No schema, admission, persistence, accounting or cancellation semantics changed.
+No provider calls were made; existing preview servers were not used. **D4 remains
+open:** durable reservation totals/indexes, remote executor observations, time
+buckets, usage, telemetry, navigation and representative contention/scale evidence
+remain future slices.
+
 ## 2026-09-18 — D4 bounded creation index, newest-first cursors and schema 2
 
 Committed/pushed the preceding cohort slice as `73a949c`, then implemented the

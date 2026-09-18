@@ -614,6 +614,20 @@ defmodule LoomSDKTest do
                range ++ [order: :created_desc, cursor: page.next_cursor, search: "changed"]
              )
 
+    assert {:ok, %{execution: execution}} =
+             Loom.aggregate(i, c, range ++ [include_execution: true])
+
+    assert execution.waiting_gates == 1
+    assert Enum.map(execution.operations, & &1.operation) == ["fixture.draft", "fixture.review"]
+    assert Enum.all?(execution.operations, &(&1.by_status.completed == 1))
+    assert execution.remote_health == :unknown
+    assert execution.outstanding_reservations == :null
+    :ets.insert(policy, {:observe_capacity, :deny})
+
+    assert {:ok,
+            %{aggregate: %{execution: %{local: %{max_workers: :null, limit_visible: false}}}}} =
+             Loom.list(i, c, range ++ [include_execution: true, after_id: "zz"])
+
     assert {:error, _} = Loom.aggregate(i, c, [])
     :ets.insert(policy, {:list, :deny})
     assert {:error, %{code: :forbidden}} = Loom.aggregate(i, c, range)

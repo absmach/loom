@@ -39,10 +39,17 @@ reflect current matching runs. Status/read-authority changes may change membersh
 Both APIs check current `list` authority with the query as resource, enforce the
 instance's store namespace and exact context scope, and check `read` authority for
 each matching workflow ID. Denied workflows contribute neither counts nor durations.
-There is no new authorization action. A host that restricts the shape of its `list`
+Basic run aggregates need no additional authority. The optional
+[execution projection](execution-observability.md) uses separate `observe_capacity`
+authority to disclose the shared worker limit. A host that restricts the shape of its `list`
 resource must accept the new query fields for this feature. Policy callbacks run
 outside retryable store transactions, must return promptly, and are checked on each
 request. As with other reads, authority changes cannot recall already returned data.
+
+Both APIs also accept `include_execution: true`; the optional `execution` field
+adds bounded operation step states and local worker observations for the same
+authorized cohort. Its own limit/unavailability does not replace the run totals.
+See the [execution contract](execution-observability.md) for timestamps and bounds.
 
 The projection contains:
 

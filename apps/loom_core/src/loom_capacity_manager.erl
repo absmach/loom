@@ -17,6 +17,7 @@
     status/0
 ]).
 -export([start_link/2, request/6, release/3, cancel/3, report_cost/3, set_limit/2, status/1]).
+-export([observe/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
@@ -91,6 +92,10 @@ status() ->
 status(Server) ->
     gen_server:call(Server, status).
 
+%% Internal projection: callers supply only freshly authorized workflow/task
+%% bindings. Never return process IDs, lease references, costs or hidden work.
+observe(Server, Tasks) -> gen_server:call(Server, {observe, Tasks}, 250).
+
 init(Options) ->
     Store = maps:get(store, Options, default),
     {ok, #state{
@@ -161,6 +166,17 @@ handle_call({report_cost, ProjectId, Amount}, _From, State) when is_number(Amoun
 handle_call({set_limit, MaxWorkers}, _From, State) when is_integer(MaxWorkers), MaxWorkers > 0 ->
     State1 = dispatch_all(State#state{max_workers = MaxWorkers}),
     {reply, ok, State1};
+handle_call({observe, Tasks}, _From, State) when map_size(Tasks) =< 10000 ->
+    Reply = try
+        Active = count_visible(maps:values(State#state.active), Tasks, 1024, #{}),
+        Projects = lists:usort([P || {P, _} <- maps:keys(Tasks)]),
+        {_, Queued} = lists:foldl(fun(P, {Budget, Counts}) ->
+            count_queue(maps:get(P, State#state.queues, []), Tasks, Budget, Counts)
+        end, {10000, #{}}, Projects),
+        #{status => available, as_of_unix_ms => erlang:system_time(millisecond),
+            max_workers => State#state.max_workers, active => Active, queued => Queued}
+    catch throw:query_limit_exceeded -> #{status => query_limit_exceeded} end,
+    {reply, Reply, State};
 handle_call(status, _From, State) ->
     Reply = #{
         max_workers => State#state.max_workers,
@@ -173,6 +189,17 @@ handle_call(status, _From, State) ->
     {reply, Reply, State};
 handle_call(_Message, _From, State) ->
     {reply, {error, unknown_call}, State}.
+
+count_visible(Requests, Tasks, Budget, Counts) ->
+    {_, Result} = count_queue(Requests, Tasks, Budget, Counts), Result.
+count_queue([], _, Budget, Counts) -> {Budget, Counts};
+count_queue([_ | _], _, 0, _) -> throw(query_limit_exceeded);
+count_queue([#{project_id := P, task_id := T} | Rest], Tasks, Budget, Counts) ->
+    Next = case maps:find({P, T}, Tasks) of
+        {ok, Operation} -> maps:update_with(Operation, fun(N) -> N + 1 end, 1, Counts);
+        error -> Counts
+    end,
+    count_queue(Rest, Tasks, Budget - 1, Next).
 
 handle_cast(_Message, State) ->
     {noreply, State}.

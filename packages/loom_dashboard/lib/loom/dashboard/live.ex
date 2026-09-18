@@ -377,7 +377,7 @@ defmodule Loom.Dashboard.Live do
         do: [order: :created_desc, cursor: p["cursor"]],
         else: [after_id: p["after"]]
 
-    opts = paging ++ [search: p["q"], limit: 20]
+    opts = paging ++ [search: p["q"], limit: 20, include_execution: true]
 
     opts =
       if p["status"] == "",
