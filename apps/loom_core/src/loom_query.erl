@@ -50,13 +50,52 @@ event_page(Project, Options, W, After, Limit) ->
 %% policy callbacks run outside retryable storage transactions.
 list(Instance, Context, Query) ->
     collection(workflow_list, Instance, Context, Query, fun(Summaries, AsOf) ->
-        Sorted = lists:sort(fun(A, B) -> maps:get(workflow_id, A) < maps:get(workflow_id, B) end,
-            [S || S <- Summaries, maps:get(workflow_id, S) > maps:get(after_id, Query)]),
-        Page = lists:sublist(Sorted, maps:get(limit, Query)),
-        Cursor = case Page of [] -> maps:get(after_id, Query); _ -> maps:get(workflow_id, lists:last(Page)) end,
-        #{schema_version => 1, workflows => Page, next_cursor => Cursor,
-            has_more => length(Sorted) > length(Page), aggregate => aggregate_projection(Summaries, Query, AsOf)}
+        case ordered_page(Summaries, Instance, Context, Query) of
+            {error, _} = Error -> Error;
+            {Page, Cursor, More} -> #{schema_version => 1, workflows => Page, next_cursor => Cursor,
+                has_more => More, aggregate => aggregate_projection(Summaries, Query, AsOf)}
+        end
     end).
+
+ordered_page(Summaries, Instance, Context, Query) ->
+    case maps:get(order, Query, workflow_id) of
+        workflow_id ->
+            Sorted = lists:sort(fun(A, B) -> maps:get(workflow_id, A) < maps:get(workflow_id, B) end,
+                [S || S <- Summaries, maps:get(workflow_id, S) > maps:get(after_id, Query)]),
+            Page = lists:sublist(Sorted, maps:get(limit, Query)),
+            Cursor = case Page of [] -> maps:get(after_id, Query); _ -> maps:get(workflow_id, lists:last(Page)) end,
+            {Page, Cursor, length(Sorted) > length(Page)};
+        created_desc ->
+            Binding = cursor_binding(Instance, Context, Query),
+            case decode_cursor(maps:get(cursor, Query, <<>>), Binding) of
+                {error, _} = Error -> Error;
+                {ok, Boundary} ->
+                    %% Store traversal is already newest first, with ID as the
+                    %% deterministic tie breaker. Status changes cannot move it.
+                    Remaining = [S || S <- Summaries, Boundary =:= first orelse creation_key(S) < Boundary],
+                    Page = lists:sublist(Remaining, maps:get(limit, Query)),
+                    Cursor = case Page of [] -> maps:get(cursor, Query, <<>>);
+                        _ -> encode_cursor(creation_key(lists:last(Page)), Binding) end,
+                    {Page, Cursor, length(Remaining) > length(Page)}
+            end
+    end.
+creation_key(S) -> {maps:get(created_at_unix_ms, S), maps:get(workflow_id, S)}.
+cursor_binding(Instance, Context, Query) ->
+    Filters = #{from => maps:get(created_from_unix_ms, Query, 0),
+        before => maps:get(created_before_unix_ms, Query, 9007199254740991),
+        status => maps:get(status, Query, all), search => maps:get(search, Query, <<>>)},
+    binary:encode_hex(crypto:hash(sha256, term_to_binary({maps:get(instance_id, loom_instance:options(Instance)),
+        maps:get(scope, Context), Filters}, [deterministic])), lowercase).
+encode_cursor({Created, Id}, Binding) ->
+    base64:encode(iolist_to_binary(json:encode(#{created => Created, id => Id, binding => Binding}))).
+decode_cursor(<<>>, _) -> {ok, first};
+decode_cursor(Cursor, Binding) ->
+    try json:decode(base64:decode(Cursor)) of
+        #{<<"created">> := Created, <<"id">> := Id, <<"binding">> := Binding} = Value
+            when map_size(Value) =:= 3, is_integer(Created), Created >= 0, Created =< 9007199254740991,
+                is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 256 -> {ok, {Created, Id}};
+        _ -> loom_workflow:error_result(invalid_cursor)
+    catch _:_ -> loom_workflow:error_result(invalid_cursor) end.
 
 aggregate(Instance, Context, Query) ->
     collection(workflow_aggregate, Instance, Context, Query,
@@ -68,15 +107,27 @@ collection(Type, Instance, Context, Query, Fun) ->
             Options = loom_instance:options(Instance),
             case loom_authorization:check(Options, list, Context, Query) of
                 ok ->
-                    {Candidates, AsOf} = loom_store:transaction(loom_services:store(Options), fun() ->
-                        Projects = loom_store:list(loom_services:store(Options), projects),
-                        {[loom_workflow:summary(P) || P <- Projects, in_scope(P, Context)],
-                            erlang:system_time(millisecond)}
+                    Result = loom_store:transaction(loom_services:store(Options), fun() ->
+                        case loom_store:workflow_range(loom_services:store(Options), maps:get(scope, Context),
+                            maps:get(created_from_unix_ms, Query, 0),
+                            maps:get(created_before_unix_ms, Query, 9007199254740991),
+                            maps:get(scan_limit, Query, 10000)) of
+                            {ok, Projects} -> {ok, [loom_workflow:summary(P) || P <- Projects, in_scope(P, Context)],
+                                erlang:system_time(millisecond)};
+                            Error -> Error
+                        end
                     end),
-                    Visible = [S || S <- Candidates, matches(S, Query),
-                        ok =:= loom_authorization:check(Options, read, Context,
-                            #{workflow_id => maps:get(workflow_id, S)})],
-                    bounded(Fun(Visible, AsOf));
+                    case Result of
+                        {ok, Candidates, AsOf} ->
+                            Visible = [S || S <- Candidates, matches(S, Query),
+                                ok =:= loom_authorization:check(Options, read, Context,
+                                    #{workflow_id => maps:get(workflow_id, S)})],
+                            case Fun(Visible, AsOf) of
+                                {error, _} = Error -> Error;
+                                Value -> bounded(Value)
+                            end;
+                        {error, Reason} -> loom_workflow:error_result(Reason)
+                    end;
                 Error -> Error
             end;
         Error -> Error
@@ -136,10 +187,12 @@ bounded(Value) ->
 %% silently omit matches that happen to follow unfiltered records.
 matches(Summary, Query) ->
     Status = maps:get(status, Query, maps:get(status, Summary)),
-    Search = string:casefold(maps:get(search, Query, <<>>)),
-    Text = string:casefold(iolist_to_binary(lists:join(<<" ">>,
-        [maps:get(name, Summary), maps:get(host_run_id, Summary), maps:get(workflow_id, Summary)]))),
     Created = maps:get(created_at_unix_ms, Summary),
     InRange = Created >= maps:get(created_from_unix_ms, Query, 0) andalso
         Created < maps:get(created_before_unix_ms, Query, 9007199254740991),
-    InRange andalso Status =:= maps:get(status, Summary) andalso (Search =:= <<>> orelse binary:match(Text, Search) =/= nomatch).
+    InRange andalso Status =:= maps:get(status, Summary) andalso matches_search(Summary, maps:get(search, Query, <<>>)).
+matches_search(_, <<>>) -> true;
+matches_search(Summary, Search) ->
+    Text = string:casefold(iolist_to_binary(lists:join(<<" ">>,
+        [maps:get(name, Summary), maps:get(host_run_id, Summary), maps:get(workflow_id, Summary)]))),
+    binary:match(Text, string:casefold(Search)) =/= nomatch.

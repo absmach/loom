@@ -488,8 +488,10 @@ execution guarantee.
 Continue **D4 — fleet and historical observability** from the completed
 [creation-cohort slice](workflow-aggregates.md): authorized all-page totals,
 terminal-duration coverage, fixed UTC filtering and a measured scan/render/storage
-baseline. Next address indexed/bounded querying and stable time ordering, then
-executor/capacity views, throughput/latency buckets, usage aggregation and telemetry.
+baseline. The second slice adds indexed/bounded queries and stable newest-first cursors,
+with schema-2 migration/restore coverage. Next add executor/capacity views,
+throughput/latency buckets, usage aggregation and telemetry, and qualify contention
+under a representative multi-viewer workload.
 D4 remains open; the first slice does not establish fleet-scale capacity.
 
 [D3 qualification](../d3-qualification.md) records the completed compatibility audit,

@@ -18,6 +18,7 @@
     next_event_id/0
 ]).
 
+-export([workflow_range/5]).
 -export([open/0, put/3, get/3, list/2, delete/3, append_event/2, list_events/2, next_id/2, next_event_id/1]).
 
 -export([transaction/2, capabilities/0]).
@@ -66,7 +67,8 @@ open() ->
     Tables = maps:from_list([{Name, ets:new(Name, [public, set, {keypos, 2}])}
         || Name <- [?EVENTS_TABLE | ?TABLES]]),
     Counter = ets:new(loom_instance_counter, [public, set, {keypos, 2}]),
-    {ok, {?MODULE, Tables#{counter => Counter}}}.
+    Index = ets:new(loom_workflow_index, [public, ordered_set, {keypos, 2}]),
+    {ok, {?MODULE, Tables#{counter => Counter, workflow_index => Index}}}.
 
 %% Serialize readers and writers, staging writes until the callback succeeds.
 %% This gives rollback for ordinary errors, not durability or crash recovery.
@@ -106,6 +108,12 @@ put(Handle, Table, Record) ->
         %% Validate before publishing any member of a batch.
         true = ets:info(table(Handle, Table), keypos) =:= 2,
         true = is_tuple(Record) andalso tuple_size(Record) >= 2,
+        case {Handle, Table} of
+            {{?MODULE, _}, projects} ->
+                Old = case get(Handle, projects, element(2, Record)) of {ok, R} -> R; _ -> undefined end,
+                update_workflow_index(Handle, Old, Record);
+            _ -> ok
+        end,
         stage(Handle, Table, element(2, Record), {record, Record}), ok
     end).
 get(Handle, Table, Id) ->
@@ -128,7 +136,41 @@ list(Handle, Table) ->
         end, Base, erlang:get({?MODULE, Handle})))
     end).
 delete(Handle, Table, Id) ->
-    transaction(Handle, fun() -> _ = table(Handle, Table), stage(Handle, Table, Id, deleted), ok end).
+    transaction(Handle, fun() ->
+        _ = table(Handle, Table),
+        case {Handle, Table, get(Handle, Table, Id)} of
+            {{?MODULE, _}, projects, {ok, Old}} -> update_workflow_index(Handle, Old, undefined);
+            _ -> ok
+        end,
+        stage(Handle, Table, Id, deleted), ok
+    end).
+update_workflow_index(Handle, Old, New) ->
+    Before = loom_store_workflow_index:key(Old), After = loom_store_workflow_index:key(New),
+    case Before =:= After of
+        true -> ok;
+        false ->
+            case Before of undefined -> ok; _ -> stage(Handle, workflow_index, Before, deleted) end,
+            case After of undefined -> ok; _ -> stage(Handle, workflow_index, After, {record, {workflow_index, After}}) end
+    end.
+
+workflow_range(Handle, Scope, From, Before, Limit) ->
+    transaction(Handle, fun() ->
+        %% Collection reads are read-only; staged writes have not reached ETS.
+        0 = map_size(erlang:get({?MODULE, Handle})),
+        range_prev(Handle, Scope, From, {Scope, Before, <<>>}, Limit, [])
+    end).
+range_prev(Handle, Scope, From, Key, Limit, Acc) ->
+    case ets:prev(table(Handle, workflow_index), Key) of
+        {Scope, Created, Id} = Next when Created >= From ->
+            case Limit of
+                0 -> {error, query_limit_exceeded};
+                _ ->
+                    [R] = ets:lookup(table(Handle, projects), Id),
+                    range_prev(Handle, Scope, From, Next, Limit - 1, [R | Acc])
+            end;
+        _ -> {ok, lists:reverse(Acc)}
+    end.
+
 stage(Handle, Table, Id, Value) ->
     Key = {?MODULE, Handle}, erlang:put(Key, (erlang:get(Key))#{{Table, Id} => Value}).
 append_event(Handle, Event) -> put(Handle, events, Event).

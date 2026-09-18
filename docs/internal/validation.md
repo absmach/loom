@@ -1,5 +1,69 @@
 # Validation history
 
+## 2026-09-18 — D4 bounded creation index, newest-first cursors and schema 2
+
+Committed/pushed the preceding cohort slice as `73a949c`, then implemented the
+[indexed query checkpoint](design/workflow-aggregates.md). Project key changes,
+deletes and rollback maintain a durable scoped creation index transactionally.
+`scan_limit` caps scope/time candidates at 10,000 (caller may lower it); oversized
+ranges return `query_limit_exceeded` without partial totals. Newest-first cursors
+bind instance/scope/filters/range and use workflow ID to break creation-time ties.
+Legacy ID ordering remains available. The dashboard keeps editable range controls
+and first-page recovery links on cohort errors and does not show false zero totals.
+
+Mnesia schema 2 atomically rebuilds the index from schema 1 after a full backup of
+nonempty namespaces. Schema 0 first takes its existing normalization path. Schema-1
+binaries refuse upgraded namespaces; missing schema-2 index tables/readiness markers
+fail closed. The index joins the required full-backup inventory. Full restore,
+original command/import receipts, counters and unknown accounting evidence retain
+their existing boundaries. Partial/live restore and mixed-version writing remain
+unsupported; hosts must quiesce writers for upgrade.
+
+Final combined qualification on Linux, Elixir 1.20.2 / OTP 29 passed **all 26 stages**
+with one unchanged non-Markdown candidate:
+
+- Native **154**, SDK **23**, Loom Code **30**, dashboard **17**, remote host **9**,
+  budget-enabled dashboard host **41**, retention scenario **1** — **275 suite
+  tests**, plus the SDK consumer fixture tests in package qualification.
+- New tests cover ordered equal-time pagination, insertion between pages, forged
+  cursor/filter/scope bindings, exact limits, hidden/nonmatching candidates counting
+  toward scan bounds, narrowing a range, index moves/deletes/rollback and imported
+  aggregate visibility. The abrupt three-VM store fixture now also verifies index
+  durability and rejection of uncommitted moves. Actual schema-1 backup restoration
+  rebuilds the index, preserving records; missing schema-2 readiness is rejected.
+- All six multi-VM host scenarios passed: effects/recovery, full restore, retry,
+  scheduled retry, repair and remote delivery/fencing. SDK/dashboard package
+  consumers, source-removed releases and the Loom Code production release passed.
+- Chromium **149.0.7827.55** passed the complete desktop/mobile/keyboard, bookmark,
+  recovery-control, activity and budget scenarios on an isolated ephemeral host.
+- Architecture passed with **47 engine / 12 product modules**. Fresh xref had only
+  unused-export warnings, no undefined calls. All checked formatting and whitespace
+  gates passed.
+
+The benchmark now spreads creation times and measures a narrow final 50-position
+window plus bounded refusal. At 5,000 Mnesia rows, the narrow aggregate measured
+**1.80 ms p95**, refusal with a 25-candidate cap **0.30 ms**, and full page/totals
+**476.30 ms**. Resident store memory was 29.79 MB. Full-cohort cost remains higher
+than the earlier 332.22 ms / 27.67 MB baseline; indexing benefits selective ranges
+and gives explicit bounds, not an unconditional speedup. The contract records row
+bounds versus clock/memory limits, index read-lock contention and workload caveats.
+Separating key traversal from record reads removed an initial quadratic Mnesia
+transaction-bookkeeping regression (about 1.09 s full-range p95).
+
+The checks also exposed two fixture issues: the import replay test needed a
+coordinator bootstrap barrier before comparing snapshots, and the remote-host test
+reopened a leftover temporary directory because VM-local unique integers repeat
+across VMs. The latter stopped the first combined run. Tests/benchmark now create
+fresh directories exclusively; the final full matrix passed without skipping gates.
+No production lifecycle semantics were weakened and no provider calls or preview
+server changes were made.
+
+Evidence: `/tmp/loom-d4-index-release-final/report.json`, per-stage logs and browser
+screenshots; `/tmp/loom-d4-index-cohort-final.json` for measurements. Base `73a949c`;
+candidate SHA-256 `59478d746215361fb1b7be2ce09076e09dbf327eb6eb60f36a4ee37a0e8731ca`.
+D4 remains open for executor/capacity views, time-series outcomes/latency, usage
+aggregation, telemetry and representative concurrent-viewer scale qualification.
+
 ## 2026-09-18 — D4 creation-cohort aggregates and dashboard ranges
 
 Implemented [authorized creation-cohort totals](design/workflow-aggregates.md):

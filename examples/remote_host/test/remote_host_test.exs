@@ -6,8 +6,13 @@ defmodule RemoteHostTest do
     previous = Application.get_env(:mnesia, :dir)
 
     directory =
-      Path.join(System.tmp_dir!(), "loom-remote-host-#{System.unique_integer([:positive])}")
+      Path.join(
+        System.tmp_dir!(),
+        "loom-remote-host-#{System.system_time(:nanosecond)}-#{System.unique_integer([:positive])}"
+      )
 
+    # Never reopen a leftover fixture from another VM.
+    File.mkdir!(directory)
     :ok = RemoteHost.start_storage(directory)
     secret = :crypto.strong_rand_bytes(32)
     {:ok, receiver} = RemoteHost.start_receiver(secret)

@@ -21,7 +21,7 @@ validate(Type, Value) ->
         case Type of
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
-            workflow_list -> time_range(Value);
+            workflow_list -> time_range(Value), list_cursor(Value);
             workflow_aggregate -> time_range(Value);
             _ -> ok
         end,
@@ -36,6 +36,12 @@ time_range(Value) ->
         {error, error} -> ok;
         {{ok, From}, {ok, Before}} -> require(From < Before, [created_before_unix_ms], invalid_time_range);
         _ -> require(false, [created_from_unix_ms], incomplete_time_range)
+    end.
+
+list_cursor(Value) ->
+    case maps:get(order, Value, workflow_id) of
+        workflow_id -> require(maps:get(cursor, Value, <<>>) =:= <<>>, [cursor], incompatible_cursor);
+        created_desc -> require(maps:get(after_id, Value) =:= <<>>, [after_id], incompatible_cursor)
     end.
 
 %% Correlate a result against the engine-owned envelope, including output bounds.
@@ -116,12 +122,14 @@ schema(activity) -> object(#{schema_version => version, kind => {enum, [log, eve
     level => {enum, [debug, info, warning, error]}, text => {text, 2048},
     metadata => {optional, json}});
 schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100},
+    order => {optional, {enum, [workflow_id, created_desc]}}, cursor => {optional, {text, 1024}},
+    scan_limit => {optional, {integer, 1, 10000}},
     created_from_unix_ms => {optional, revision}, created_before_unix_ms => {optional, revision},
     search => {optional, {text, 256}}, status => {optional, {enum, [running, waiting_for_approval,
         cancelling, completed, failed, rejected, cancelled, suspended]}}});
 schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
-    object((maps:without([after_id, limit], Fields))#{
+    object((maps:without([after_id, limit, order, cursor], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
 schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});

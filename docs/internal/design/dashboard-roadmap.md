@@ -205,9 +205,12 @@ host effect boundary.
 **Status: in progress.** The [first cohort slice](workflow-aggregates.md) implements
 authorized status totals and terminal-duration coverage across pagination, UTC
 creation-range controls and a measured 100/1,000/5,000-record baseline. Page and
-totals share one read. Remaining work includes indexed/bounded queries and stable
-time ordering, executor/capacity views, throughput/latency buckets, usage totals
-and telemetry. Preserve D3's recovery and retained-receipt boundaries.
+totals share one read. The second slice adds an atomic creation index, bounded range
+queries,
+newest-first bound cursors and schema-2 upgrade/restore checks. Remaining work
+includes executor/capacity views, throughput/latency buckets, usage totals and
+telemetry, plus representative concurrency/scale qualification. Preserve D3's
+recovery and retained-receipt boundaries.
 
 **Dashboard:** workers/executors, capacity, queued/running work, wait reasons,
 throughput, failure rate and latency over an explicit time range; instance/product

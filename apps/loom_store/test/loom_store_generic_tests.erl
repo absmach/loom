@@ -121,11 +121,66 @@ restore_schema_upgrade_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
     %% Restoring a future version must not bypass the fail-closed version check.
     ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 999}),
     Future = filename:join(Dir, "future.backup"), ok = mnesia:backup(Future),
-    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 1}),
+    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 2}),
     {atomic, _} = mnesia:restore(Future, [{default_op, recreate_tables}]),
     ?assertEqual({error, {unsupported_schema_version, 999}}, loom_store:open(<<"restore-upgrade">>)),
     ?assertMatch({ok, #project{planning_context = Context}}, loom_store:get(Store, projects, <<"same-id">>)),
     ?assertEqual({ok, OtherProject}, loom_store:get(Other, projects, <<"same-id">>))
+end) end}.
+
+workflow_index_test_() -> {timeout, 30, fun() ->
+    {ok, Memory} = loom_store:open(<<"range-memory">>, ets), index_checks(Memory),
+    with_mnesia(fun() ->
+        {ok, Disk} = loom_store:open(<<"range-disk">>), index_checks(Disk),
+        {ok, Other} = loom_store:open(<<"range-other">>),
+        ?assertEqual({ok, []}, loom_store:workflow_range(Other, #{tenant => <<"a">>}, 0, 9999, 1))
+    end)
+end}.
+index_checks(Store) ->
+    Scope = #{tenant => <<"a">>},
+    A = indexed_project(<<"a">>, Scope, 10), B = indexed_project(<<"b">>, Scope, 10),
+    C = indexed_project(<<"c">>, Scope, 20),
+    [ok = loom_store:put(Store, projects, P) || P <- [A, B, C,
+        indexed_project(<<"foreign">>, #{tenant => <<"b">>}, 15)]],
+    ?assertEqual({ok, [C, B, A]}, loom_store:workflow_range(Store, Scope, 10, 21, 3)),
+    ?assertEqual({error, query_limit_exceeded}, loom_store:workflow_range(Store, Scope, 10, 21, 2)),
+    ?assertEqual({ok, [B, A]}, loom_store:workflow_range(Store, Scope, 10, 20, 2)),
+    ?assertEqual({ok, []}, loom_store:workflow_range(Store, Scope, 11, 20, 1)),
+    ?assertException(error, _, loom_store:transaction(Store, fun() ->
+        loom_store:put(Store, projects, indexed_project(<<"a">>, Scope, 30)),
+        loom_store:delete(Store, projects, <<"c">>), error(rollback_index)
+    end)),
+    ?assertEqual({ok, [C, B, A]}, loom_store:workflow_range(Store, Scope, 10, 21, 3)),
+    Moved = indexed_project(<<"a">>, #{tenant => <<"b">>}, 30),
+    ok = loom_store:put(Store, projects, Moved),
+    ok = loom_store:put(Store, projects, B#project{status = failed}),
+    ok = loom_store:delete(Store, projects, <<"c">>),
+    ?assertEqual({ok, [B#project{status = failed}]}, loom_store:workflow_range(Store, Scope, 0, 99, 1)),
+    ?assertEqual({ok, [Moved]}, loom_store:workflow_range(Store, #{tenant => <<"b">>}, 30, 31, 1)).
+indexed_project(Id, Scope, Time) -> #project{id = Id, status = completed,
+    planning_context = #{workflow => #{created_at => Time, context => #{scope => Scope}}}}.
+
+workflow_index_upgrade_restore_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    {ok, Store} = loom_store:open(<<"index-upgrade">>),
+    Scope = #{tenant => <<"a">>}, P = indexed_project(<<"retained">>, Scope, 123),
+    ok = loom_store:put(Store, projects, P),
+    %% An actual schema-1 backup has no index table. Restore it over newer data.
+    {atomic, ok} = mnesia:delete_table(loom_workflow_index),
+    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"index-upgrade">>, 1}),
+    Backup = filename:join(mnesia:system_info(directory), "schema-1.backup"),
+    ok = mnesia:backup(Backup),
+    {ok, Store} = loom_store:open(<<"index-upgrade">>),
+    ?assertMatch(#{schema_version := 2}, loom_store:capabilities(Store)),
+    ?assertEqual({ok, [P]}, loom_store:workflow_range(Store, Scope, 123, 124, 1)),
+    ?assertEqual(1, length(filelib:wildcard(filename:join(mnesia:system_info(directory), "loom-before-schema-2-*.backup")))),
+    ok = loom_store:delete(Store, projects, P#project.id),
+    {atomic, _} = mnesia:restore(Backup, [{default_op, recreate_tables}]),
+    {ok, Store} = loom_store:open(<<"index-upgrade">>),
+    ?assertEqual({ok, [P]}, loom_store:workflow_range(Store, Scope, 123, 124, 1)),
+    ?assertEqual(2, length(filelib:wildcard(filename:join(mnesia:system_info(directory), "loom-before-schema-2-*.backup")))),
+    %% Missing derived data in a schema-2 restore must not appear as zero runs.
+    ok = mnesia:dirty_delete(loom_workflow_index, {<<"index-upgrade">>, ready}),
+    ?assertEqual({error, incomplete_workflow_index}, loom_store:open(<<"index-upgrade">>))
 end) end}.
 
 with_mnesia(Fun) ->

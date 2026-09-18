@@ -613,4 +613,14 @@ optional pair of bounds and includes `aggregate` across all matching pages,
 independent of `after_id` and `limit`. Missing durations remain unknown.
 
 See the [contract, consistency boundaries and measured costs](../../docs/internal/design/workflow-aggregates.md).
-The initial implementation scans metadata; indexed fleet-scale queries remain D4 work.
+Collection reads use the transactional creation index with a candidate `scan_limit`
+of at most 10,000 (also the default), before search/status/read filtering. Oversized
+ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_desc`
+and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
+`:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
+
+Durable stores now use schema 2 and include `loom_workflow_index` in full backups.
+Existing nonempty namespaces receive a pre-migration backup and an atomic index
+build on opening. Quiesce writers during upgrade; schema-1 binaries cannot reopen
+the upgraded namespace. API envelope versions remain 1. See the linked contract
+for restore and migration boundaries.

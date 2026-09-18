@@ -69,6 +69,14 @@ defmodule Loom do
         :loom_query.get(instance, context, %{schema_version: 1, workflow_id: workflow_id})
       end)
 
+  @doc """
+  Lists readable workflows with totals for the entire matching creation cohort.
+  Use `order: :created_desc` with `cursor: page.next_cursor` for newest-first
+  pagination. Cursors bind the instance, scope, time range and filters; they do
+  not grant authority. The default keeps the original `after_id` ordering.
+  `scan_limit` (1..10_000, default 10_000) bounds creation-range candidates before
+  search/status/read filtering. Oversized cohorts return `:query_limit_exceeded`.
+  """
   @spec list(instance(), context(), keyword()) :: result()
   def list(instance, context, options \\ []) do
     query = Map.merge(%{schema_version: 1, after_id: "", limit: 50}, Map.new(options))
@@ -82,6 +90,8 @@ defmodule Loom do
   Uses current `:list` and per-workflow `:read` authority. Terminal duration
   reports known and unknown coverage. `list/3` also includes the aggregate for
   its entire filtered cohort, independently of its page cursor and limit.
+  `:scan_limit` has the same meaning and bounds as in `list/3`; errors never return
+  truncated totals.
   """
   @spec aggregate(instance(), context(), keyword()) :: result()
   def aggregate(instance, context, options) do

@@ -534,16 +534,26 @@ defmodule DashboardHostTest do
     {:ok, view, _} = live(build_conn(), "/loom?q=#{title}")
     assert has_element?(view, "#aggregate-total strong", "21")
     assert has_element?(view, "#aggregate-waiting_for_approval strong", "21")
-    assert length(:sys.get_state(view.pid).socket.assigns.runs) == 20
+    rows = :sys.get_state(view.pid).socket.assigns.runs
+    assert length(rows) == 20
+    keys = Enum.map(rows, &{&1.created_at_unix_ms, &1.workflow_id})
+    assert keys == Enum.sort(keys, :desc)
     original_range = Map.take(:sys.get_state(view.pid).socket.assigns.params, ["from", "to"])
     view |> element(".loom-pagination a", "Next page") |> render_click()
     bookmark = assert_patch(view)
+    assert URI.decode_query(URI.parse(bookmark).query)["cursor"]
     assert Map.take(URI.decode_query(URI.parse(bookmark).query), ["from", "to"]) == original_range
     assert has_element?(view, "#aggregate-total strong", "21")
     assert length(:sys.get_state(view.pid).socket.assigns.runs) == 1
     send(view.pid, :refresh)
     assert has_element?(view, "#aggregate-total strong", "21")
     {:ok, reopened, _} = live(build_conn(), bookmark)
+    assert has_element?(reopened, "#aggregate-total strong", "21")
+    bad_cursor = URI.decode_query(URI.parse(bookmark).query) |> Map.put("cursor", "invalid")
+    render_patch(reopened, "/loom?" <> URI.encode_query(bad_cursor))
+    assert has_element?(reopened, "#cohort-error", "cursor")
+    refute has_element?(reopened, "#aggregate-total")
+    reopened |> element(".loom-pagination a", "First page") |> render_click()
     assert has_element?(reopened, "#aggregate-total strong", "21")
 
     reopened
@@ -569,6 +579,7 @@ defmodule DashboardHostTest do
       {:ok, view, _} = live(build_conn(), "/loom?" <> query)
       assert has_element?(view, "[role='alert']", "valid UTC creation range")
       refute has_element?(view, "#run-aggregate")
+      assert has_element?(view, "#run-range")
     end
   end
 

@@ -17,7 +17,7 @@
 -export([open/1, open/2, put/3, get/3, list/2, list_by/3, delete/3,
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
--export([sync/1, capabilities/1, transaction/2, commit/4]).
+-export([sync/1, capabilities/1, transaction/2, commit/4, workflow_range/5]).
 
 %% Transaction callbacks must contain store operations only: Mnesia may retry
 %% them. Dispatch, authorization callbacks and messages belong after commit.
@@ -67,6 +67,10 @@ get(default, Table, Key) -> get(Table, Key);
 get({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:get(Handle, Table, Key).
 list(default, Table) -> list(Table);
 list({Module, _} = Handle, Table) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:list(Handle, Table).
+%% Read at most Limit workflow records plus one index-key lookahead. An
+%% oversized creation cohort fails explicitly; totals are never truncated.
+workflow_range({Module, _} = Handle, Scope, From, Before, Limit) ->
+    Module:workflow_range(Handle, Scope, From, Before, Limit).
 list_by(Handle, Table, FilterFun) -> lists:filter(FilterFun, list(Handle, Table)).
 delete(default, Table, Key) -> delete(Table, Key);
 delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:delete(Handle, Table, Key).

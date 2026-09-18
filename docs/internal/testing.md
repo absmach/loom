@@ -327,3 +327,11 @@ operations or call providers. See the [measurement contract and limits](design/w
 Native and dashboard-host suites cover cohort boundaries, filtering, pagination,
 revocation, unknown durations and snapshot consistency; the browser script checks
 bookmarked UTC controls and mobile table containment.
+
+The indexed variant adds newest-first bound-cursor checks, a narrow creation window
+and early refusal timings. `loom_store_generic_tests` verifies transactional index
+moves/deletes/rollback, schema-1 backup migration and restore, and missing schema-2
+readiness rejection. The existing abrupt-VM fixture now also checks that committed
+index keys survive and uncommitted moves disappear. The full release runner remains
+applicable to these D4 storage changes; use it to requalify recovery, imports,
+backup/restore, consumer packaging and browser behavior on one candidate.

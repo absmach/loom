@@ -2056,6 +2056,36 @@ aggregate_snapshot_race_test_() -> {timeout, 30, fun() -> each_history_store(1, 
         aggregate := #{by_status := #{completed := 0, failed := 1}}}}, loom_query:list(I, context(), Q))
 end) end}.
 
+creation_pagination_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    Options = loom_instance:options(I), C = context(),
+    Older = aggregate_fixture(Options, C, <<"old">>, 1000, completed, 20),
+    Ties = [aggregate_fixture(Options, C, Name, 1500, completed, 20) || Name <- [<<"tie-a">>, <<"tie-b">>]],
+    Newer = aggregate_fixture(Options, C, <<"new">>, 1999, completed, 20),
+    Hidden = aggregate_fixture(Options, C, <<"hidden">>, 1998, completed, 20),
+    ets:insert(Policy, {{deny_read, Hidden}, true}),
+    Q = #{schema_version => 1, after_id => <<>>, limit => 2, order => created_desc,
+        created_from_unix_ms => 1000, created_before_unix_ms => 2000, scan_limit => 6},
+    {ok, First} = loom_query:list(I, C, Q), Cursor = maps:get(next_cursor, First),
+    _ = aggregate_fixture(Options, C, <<"inserted-between-pages">>, 1999, completed, 20),
+    {ok, Second} = loom_query:list(I, C, Q#{cursor => Cursor}),
+    ?assertEqual([Newer] ++ lists:reverse(lists:sort(Ties)) ++ [Older],
+        [maps:get(workflow_id, S) || S <- maps:get(workflows, First) ++ maps:get(workflows, Second)]),
+    ?assertEqual(5, maps:get(total, maps:get(aggregate, Second))),
+    ?assertEqual(false, maps:get(has_more, Second)),
+    [ ?assertMatch({error, #{code := invalid_cursor}}, loom_query:list(I, C, Bad)) || Bad <-
+        [Q#{cursor => <<"not a cursor">>}, Q#{cursor => Cursor, search => <<"new">>},
+         Q#{cursor => Cursor, created_before_unix_ms => 1999}] ],
+    Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+    ?assertMatch({error, #{code := invalid_cursor}}, loom_query:list(I, Other, Q#{cursor => Cursor})),
+    ?assertMatch({error, #{code := query_limit_exceeded}}, loom_query:list(I, C, Q#{scan_limit => 4})),
+    %% Selectivity/denial cannot turn an oversized range into incomplete totals.
+    ?assertMatch({error, #{code := query_limit_exceeded}}, loom_query:list(I, C, Q#{scan_limit => 4, search => <<"no-match">>})),
+    ?assertMatch({ok, #{aggregate := #{total := 1}}}, loom_query:list(I, C,
+        Q#{scan_limit => 1, created_before_unix_ms => 1500})),
+    ets:insert(Policy, {read, deny}),
+    ?assertMatch({ok, #{workflows := [], aggregate := #{total := 0}}}, loom_query:list(I, C, Q#{cursor => Cursor}))
+end) end}.
+
 aggregate_fixture(Options, Context, Name, Created, Status, Duration) ->
     P = loom_workflow:build(Options, Context, submission(Name, #{})),
     W0 = (loom_workflow:metadata(P))#{created_at => Created, statuses => #{<<"accept">> => waiting_gate}},

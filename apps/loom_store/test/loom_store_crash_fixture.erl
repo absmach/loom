@@ -9,6 +9,7 @@ run() ->
     application:set_env(mnesia, dir, Dir),
     {ok, Store} = loom_store:open(<<"crash-profile">>),
     P = #project{id = <<"acknowledged">>, planning_context = #{workflow => #{
+        created_at => 1000, context => #{scope => #{tenant => <<"crash">>}},
         revision => 1, commands => #{<<"command">> => #{digest => <<"digest">>, reply => accepted}}}}},
     E = #execution{id = <<"intent">>, project_id = P#project.id,
         result = #{intent => #{operation_id => <<"stable-operation">>}}},
@@ -19,7 +20,8 @@ run() ->
             erlang:halt(0, [{flush, false}]);
         "interrupt" ->
             loom_store:transaction(Store, fun() ->
-                loom_store:put(Store, projects, P#project{status = failed}),
+                loom_store:put(Store, projects, P#project{status = failed, planning_context = #{workflow => #{
+                    created_at => 2000, context => #{scope => #{tenant => <<"crash">>}}}}}),
                 loom_store:put(Store, executions, #execution{id = <<"partial-intent">>}),
                 loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
                     project_id = P#project.id, type = orphan}),
@@ -28,6 +30,8 @@ run() ->
         "verify" ->
             {ok, P} = loom_store:get(Store, projects, P#project.id),
             {ok, E} = loom_store:get(Store, executions, E#execution.id),
+            {ok, [P]} = loom_store:workflow_range(Store, #{tenant => <<"crash">>}, 1000, 1001, 1),
+            {ok, []} = loom_store:workflow_range(Store, #{tenant => <<"crash">>}, 2000, 2001, 1),
             {error, not_found} = loom_store:get(Store, executions, <<"partial-intent">>),
             [#event{id = 1, type = committed}] = loom_store:list_events(Store, P#project.id),
             2 = loom_store:next_event_id(Store),

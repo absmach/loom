@@ -9,6 +9,10 @@ a distributed cluster or recovery of effects newer than the backup.
 [Standalone import](standalone-import.md) has separate qualification. For instances
 that have used it, include the fixed `loom_import_receipts` table in the full backup
 and trusted inventory alongside the scoped records, counters and schema markers.
+D4 store schema 2 also requires the durable `loom_workflow_index` table and each
+namespace's readiness marker. A schema-1 backup is indexed during startup with a
+pre-migration backup; a missing index table/readiness marker in schema 2 fails closed. See the
+[index migration contract](workflow-aggregates.md#store-schema-2-and-recovery).
 
 ## Recovery boundary
 

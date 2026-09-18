@@ -16,8 +16,13 @@ defmodule Loom.Dashboard.CohortCheck do
   def authorize(_, _, _, _), do: :allow
 
   def run do
-    root = Path.join(System.tmp_dir!(), "loom-d4-cohort-#{System.unique_integer([:positive])}")
-    File.mkdir_p!(root)
+    root =
+      Path.join(
+        System.tmp_dir!(),
+        "loom-d4-cohort-#{System.system_time(:nanosecond)}-#{System.unique_integer([:positive])}"
+      )
+
+    File.mkdir!(root)
     Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(root, "mnesia")))
 
     try do
@@ -53,7 +58,7 @@ defmodule Loom.Dashboard.CohortCheck do
     }
 
     definition = Loom.Testing.fixture()
-    query = [created_from_unix_ms: 1000, created_before_unix_ms: 2000]
+    query = [created_from_unix_ms: 1000, created_before_unix_ms: 100_000]
 
     try do
       {samples, _} =
@@ -71,7 +76,8 @@ defmodule Loom.Dashboard.CohortCheck do
                 )
 
               metadata =
-                :loom_workflow.metadata(p) |> Map.merge(%{created_at: 1000, finished_at: 1020})
+                :loom_workflow.metadata(p)
+                |> Map.merge(%{created_at: 1000 + n, finished_at: 1020 + n})
 
               p = project(p, status: :completed, planning_context: %{workflow: metadata})
               :ok = :loom_store.put(store, :projects, p)
@@ -81,7 +87,7 @@ defmodule Loom.Dashboard.CohortCheck do
             end)
 
           expected = visible + added
-          {:ok, page} = Loom.list(instance, context, query ++ [limit: 20])
+          {:ok, page} = Loom.list(instance, context, query ++ [limit: 20, order: :created_desc])
           ^expected = page.aggregate.total
           true = length(page.workflows) == 20
           {:ok, aggregate} = Loom.aggregate(instance, context, query)
@@ -107,13 +113,25 @@ defmodule Loom.Dashboard.CohortCheck do
           Process.sleep(1)
           :erlang.garbage_collect()
 
+          narrow = [created_from_unix_ms: 1000 + count - 49, created_before_unix_ms: 1001 + count]
+          {:ok, narrow_result} = Loom.aggregate(instance, context, narrow)
+          true = narrow_result.total <= 50
+
+          {:error, %{code: :query_limit_exceeded}} =
+            Loom.aggregate(instance, context, query ++ [scan_limit: 25])
+
           sample = %{
             backend: backend,
             stored_workflows: count,
             authorized_workflows: expected,
             aggregate: timing(fn -> Loom.aggregate(instance, context, query) end),
+            narrow_50_candidates: timing(fn -> Loom.aggregate(instance, context, narrow) end),
+            bounded_refusal:
+              timing(fn -> Loom.aggregate(instance, context, query ++ [scan_limit: 25]) end),
             list_with_aggregate:
-              timing(fn -> Loom.list(instance, context, query ++ [limit: 20]) end),
+              timing(fn ->
+                Loom.list(instance, context, query ++ [limit: 20, order: :created_desc])
+              end),
             render_20_rows:
               timing(fn -> render_component(&Loom.Dashboard.Components.runs/1, assigns) end),
             html_bytes: byte_size(html),

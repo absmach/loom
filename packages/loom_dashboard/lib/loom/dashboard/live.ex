@@ -19,6 +19,7 @@ defmodule Loom.Dashboard.Live do
        action_notice: nil,
        runs: [],
        aggregate: nil,
+       cohort_error: nil,
        run: nil,
        events: [],
        subscription: nil,
@@ -50,6 +51,7 @@ defmodule Loom.Dashboard.Live do
       "q" => text(params["q"], 64),
       "status" => valid_status(params["status"]),
       "after" => text(params["after"], 256),
+      "cursor" => text(params["cursor"], 1024),
       "event_after" => cursor(params["event_after"]),
       "step" => text(params["step"], 256),
       "attempt" => text(params["attempt"], 256),
@@ -93,7 +95,7 @@ defmodule Loom.Dashboard.Live do
       when is_map(filters) and not is_nil(socket.assigns.run) do
     params =
       socket.assigns.params
-      |> Map.drop(["id", "q", "status", "after", "from", "to"])
+      |> Map.drop(["id", "q", "status", "after", "cursor", "from", "to"])
       |> Map.put("log_q", text(filters["q"], 128))
 
     {:noreply,
@@ -106,7 +108,7 @@ defmodule Loom.Dashboard.Live do
       when is_map(filters) and not is_nil(socket.assigns.evidence) do
     params =
       socket.assigns.params
-      |> Map.drop(["id", "q", "status", "after", "from", "to"])
+      |> Map.drop(["id", "q", "status", "after", "cursor", "from", "to"])
       |> Map.put("activity_q", text(filters["q"], 128))
       |> Map.put("activity_level", activity_level(filters["level"]))
       |> Map.put("step", socket.assigns.selected.id)
@@ -133,7 +135,7 @@ defmodule Loom.Dashboard.Live do
     if socket.assigns.evidence do
       params =
         socket.assigns.params
-        |> Map.drop(["id", "q", "status", "after", "from", "to"])
+        |> Map.drop(["id", "q", "status", "after", "cursor", "from", "to"])
         |> Map.put("step", socket.assigns.selected.id)
         |> Map.put("attempt", socket.assigns.evidence.attempt_id)
 
@@ -369,7 +371,13 @@ defmodule Loom.Dashboard.Live do
 
   defp load_runs(socket, access) do
     p = socket.assigns.params
-    opts = [after_id: p["after"], search: p["q"], limit: 20]
+    # Keep old ID-cursor bookmarks usable; new pages use newest-first cursors.
+    paging =
+      if p["after"] == "",
+        do: [order: :created_desc, cursor: p["cursor"]],
+        else: [after_id: p["after"]]
+
+    opts = paging ++ [search: p["q"], limit: 20]
 
     opts =
       if p["status"] == "",
@@ -395,8 +403,20 @@ defmodule Loom.Dashboard.Live do
           error: nil,
           runs: page.workflows,
           aggregate: page.aggregate,
+          cohort_error: nil,
           next_cursor: page.next_cursor,
           has_more: page.has_more
+        )
+
+      {:error, %{code: code}}
+      when code in [:query_limit_exceeded, :invalid_time_range, :invalid_cursor] ->
+        assign(socket,
+          error: nil,
+          runs: [],
+          aggregate: nil,
+          cohort_error: code,
+          next_cursor: "",
+          has_more: false
         )
 
       {:error, error} ->
@@ -585,6 +605,7 @@ defmodule Loom.Dashboard.Live do
       run: nil,
       runs: [],
       aggregate: nil,
+      cohort_error: nil,
       selected: nil,
       evidence: nil,
       evidence_error: nil,
@@ -676,6 +697,7 @@ defmodule Loom.Dashboard.Live do
             :if={is_nil(@error) && @live_action == :index}
             runs={@runs}
             aggregate={@aggregate}
+            cohort_error={@cohort_error}
             params={@params}
             base={@base_path}
             next_cursor={@next_cursor}

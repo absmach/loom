@@ -49,8 +49,15 @@ target_tx(Instance, Digest) ->
             Required = [loom_scoped_records, loom_scoped_counters, loom_scoped_schemas],
             require(lists:all(fun(T) -> lists:member(T, Tables) end, Required), incomplete_target),
             require(mnesia:wait_for_tables(Required, 10000) =:= ok, target_unavailable),
-            require(mnesia:read(loom_scoped_schemas, Instance, read) =:=
-                [{loom_scoped_schema, Instance, 1}], unsupported_target_schema),
+            case mnesia:read(loom_scoped_schemas, Instance, read) of
+                [{loom_scoped_schema, Instance, 1}] -> ok; % Original receipt survives a pre-index restore.
+                [{loom_scoped_schema, Instance, 2}] ->
+                    require(lists:member(loom_workflow_index, Tables), incomplete_target),
+                    require(mnesia:wait_for_tables([loom_workflow_index], 10000) =:= ok, target_unavailable),
+                    require(mnesia:read(loom_workflow_index, {Instance, ready}, read) =:=
+                        [{loom_workflow_index, {Instance, ready}, 2}], incomplete_target);
+                _ -> throw({import_error, unsupported_target_schema})
+            end,
             case mnesia:read(loom_scoped_counters, Instance, read) of
                 [{loom_scoped_counter, Instance, N}] ->
                     require(is_integer(N) andalso N >= maps:get(counter_floor, Reply), incomplete_target);
@@ -74,7 +81,7 @@ target_tx(Instance, Digest) ->
                                 require(C =:= [] orelse C =:= [{loom_scoped_counter, Instance, 0}], target_not_empty);
                             loom_scoped_schemas ->
                                 V = mnesia:read(T, Instance, read),
-                                require(V =:= [] orelse V =:= [{loom_scoped_schema, Instance, 1}], unsupported_target_schema)
+                                require(V =:= [] orelse V =:= [{loom_scoped_schema, Instance, 1}] orelse V =:= [{loom_scoped_schema, Instance, 2}], unsupported_target_schema)
                         end
                 end
             end, [loom_scoped_schemas, loom_scoped_records, loom_scoped_counters]),

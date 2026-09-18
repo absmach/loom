@@ -121,6 +121,10 @@ aggregate_bounds_test() ->
     ?assertEqual({ok, Q}, loom_protocol:validate(workflow_aggregate, Q)),
     L = Q#{after_id => <<>>, limit => 20},
     ?assertEqual({ok, L}, loom_protocol:validate(workflow_list, L)),
+    ?assertMatch({ok, _}, loom_protocol:validate(workflow_list, L#{order => created_desc, cursor => <<>>, scan_limit => 1})),
+    [?assertMatch({error, _}, loom_protocol:validate(workflow_list, Bad)) || Bad <-
+        [L#{scan_limit => 0}, L#{scan_limit => 10001}, L#{order => created_desc, after_id => <<"old">>},
+         L#{cursor => <<"new">>}, L#{order => created_desc, cursor => binary:copy(<<"x">>, 1025)}]],
     lists:foreach(fun(Bad) -> ?assertMatch({error, _}, loom_protocol:validate(workflow_aggregate, Bad)) end,
         [Q#{created_before_unix_ms => 0}, Q#{created_from_unix_ms => 1001},
          Q#{created_from_unix_ms => -1}, Q#{created_before_unix_ms => 9007199254740992},

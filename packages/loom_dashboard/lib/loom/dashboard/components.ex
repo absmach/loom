@@ -49,6 +49,7 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  attr(:cohort_error, :atom, default: nil)
   attr(:aggregate, :map, required: true)
   attr(:runs, :list, required: true)
   attr(:params, :map, required: true)
@@ -61,42 +62,44 @@ defmodule Loom.Dashboard.Components do
     <div class="loom-heading">
       <div>
         <p class="loom-eyebrow">WORKFLOW OBSERVABILITY</p><h1>
-          Runs<span class="loom-count">{@aggregate.total}</span>
+          Runs<span :if={@aggregate} class="loom-count">{@aggregate.total}</span>
         </h1><p>Follow every step. Understand what happens next.</p>
       </div><span class="loom-page-label">Authorized totals · all pages</span>
     </div>
-    <div class="loom-stats" id="run-aggregate">
-      <div class="loom-stat" id="aggregate-total">
-        <span>Matching runs</span><strong>{@aggregate.total}</strong><small>All pages · selected creation range</small>
+    <div :if={@aggregate}>
+      <div class="loom-stats" id="run-aggregate">
+        <div class="loom-stat" id="aggregate-total">
+          <span>Matching runs</span><strong>{@aggregate.total}</strong><small>All pages · selected creation range</small>
+        </div>
+        <div
+          :for={status <- [:running, :waiting_for_approval]}
+          class="loom-stat"
+          id={"aggregate-#{status}"}
+        >
+          <span><i class={"loom-dot status-#{status}"}></i>{label(status)}</span><strong>{Map.fetch!(
+            @aggregate.by_status,
+            status
+          )}</strong><small>Current outcome in this cohort</small>
+        </div>
+        <div class="loom-stat" id="aggregate-duration">
+          <span>Mean terminal duration</span><strong>{duration(@aggregate.terminal_duration.mean_ms)}</strong><small>{@aggregate.terminal_duration.known_count} known · {@aggregate.terminal_duration.unknown_count} unknown</small>
+        </div>
       </div>
-      <div
-        :for={status <- [:running, :waiting_for_approval]}
-        class="loom-stat"
-        id={"aggregate-#{status}"}
-      >
-        <span><i class={"loom-dot status-#{status}"}></i>{label(status)}</span><strong>{Map.fetch!(
-          @aggregate.by_status,
-          status
-        )}</strong><small>Current outcome in this cohort</small>
+      <div class="loom-cohort-outcomes" aria-label="Other run outcomes">
+        <span
+          :for={status <- [:completed, :failed, :rejected, :cancelled, :cancelling, :suspended]}
+          id={"aggregate-#{status}"}
+        >
+          {label(status)} <strong>{Map.fetch!(@aggregate.by_status, status)}</strong>
+        </span>
       </div>
-      <div class="loom-stat" id="aggregate-duration">
-        <span>Mean terminal duration</span><strong>{duration(@aggregate.terminal_duration.mean_ms)}</strong><small>{@aggregate.terminal_duration.known_count} known · {@aggregate.terminal_duration.unknown_count} unknown</small>
-      </div>
+      <p class="loom-muted" id="aggregate-freshness">
+        Runs created from {String.replace(@params["from"], "T", " ")} UTC
+        up to {String.replace(@params["to"], "T", " ")} UTC (exclusive).
+        Outcomes as of <time datetime={iso(@aggregate.as_of_unix_ms)}>{timestamp(@aggregate.as_of_unix_ms)}</time>.
+        Duration covers completed, failed, rejected and cancelled runs; — means no known durations.
+      </p>
     </div>
-    <div class="loom-cohort-outcomes" aria-label="Other run outcomes">
-      <span
-        :for={status <- [:completed, :failed, :rejected, :cancelled, :cancelling, :suspended]}
-        id={"aggregate-#{status}"}
-      >
-        {label(status)} <strong>{Map.fetch!(@aggregate.by_status, status)}</strong>
-      </span>
-    </div>
-    <p class="loom-muted" id="aggregate-freshness">
-      Runs created from {String.replace(@params["from"], "T", " ")} UTC
-      up to {String.replace(@params["to"], "T", " ")} UTC (exclusive).
-      Outcomes as of <time datetime={iso(@aggregate.as_of_unix_ms)}>{timestamp(@aggregate.as_of_unix_ms)}</time>.
-      Duration covers completed, failed, rejected and cancelled runs; — means no known durations.
-    </p>
     <div class="loom-panel">
       <div class="loom-panel-title">
         <h2>Workflow runs</h2><span>Updates automatically</span>
@@ -145,7 +148,10 @@ defmodule Loom.Dashboard.Components do
         <button type="submit" class="loom-button">Apply range</button>
         <.link patch={Live.path(@base, Map.take(@params, ["q", "status"]))} class="loom-text-link">Latest 24 hours</.link>
       </form>
-      <div class="loom-table-scroll">
+      <p :if={@cohort_error} id="cohort-error" role="alert" class="loom-action-notice">
+        {error_text(@cohort_error)}
+      </p>
+      <div :if={!@cohort_error} class="loom-table-scroll">
         <table class="loom-table" id="runs-table">
           <thead>
             <tr>
@@ -173,15 +179,15 @@ defmodule Loom.Dashboard.Components do
           </tbody>
         </table>
       </div>
-      <div :if={@runs == []} class="loom-empty">
+      <div :if={@runs == [] && !@cohort_error} class="loom-empty">
         <.icon name="runs" /><h3>No runs found</h3><p>
           Try another filter, or submit a workflow from your product.
         </p>
       </div>
       <div class="loom-pagination">
-        <span>{length(@runs)} runs shown</span><div>
+        <span :if={!@cohort_error}>{length(@runs)} runs shown</span><div>
           <.link
-            :if={@params["after"] != ""}
+            :if={@params["after"] != "" || @params["cursor"] not in [nil, ""]}
             patch={Live.path(@base, Map.take(@params, ["q", "status", "from", "to"]))}
             class="loom-button"
           >First page</.link><.link
@@ -189,7 +195,11 @@ defmodule Loom.Dashboard.Components do
             patch={
               Live.path(
                 @base,
-                Map.put(Map.take(@params, ["q", "status", "from", "to"]), "after", @next_cursor)
+                Map.put(
+                  Map.take(@params, ["q", "status", "from", "to"]),
+                  if(@params["after"] == "", do: "cursor", else: "after"),
+                  @next_cursor
+                )
               )
             }
             class="loom-button"
@@ -404,7 +414,7 @@ defmodule Loom.Dashboard.Components do
                   @base,
                   @run.workflow_id,
                   Map.delete(
-                    Map.drop(@params, ["id", "q", "status", "after", "from", "to"]),
+                    Map.drop(@params, ["id", "q", "status", "after", "cursor", "from", "to"]),
                     "event_after"
                   )
                 )
@@ -417,7 +427,7 @@ defmodule Loom.Dashboard.Components do
                   @base,
                   @run.workflow_id,
                   Map.put(
-                    Map.drop(@params, ["id", "q", "status", "after", "from", "to"]),
+                    Map.drop(@params, ["id", "q", "status", "after", "cursor", "from", "to"]),
                     "event_after",
                     @event_cursor
                   )
@@ -1380,6 +1390,13 @@ defmodule Loom.Dashboard.Components do
 
   def error_text(:forbidden),
     do: "Your host has not authorized this view, or your access has expired."
+
+  def error_text(:query_limit_exceeded),
+    do:
+      "This creation range contains too many runs to query at once. Choose a narrower time range; totals are unavailable."
+
+  def error_text(:invalid_cursor),
+    do: "This page cursor does not match the selected filters. Return to the first page."
 
   def error_text(:invalid_time_range),
     do: "Choose a valid UTC creation range with the start before the end."

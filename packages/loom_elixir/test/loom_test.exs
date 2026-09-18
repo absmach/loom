@@ -601,6 +601,19 @@ defmodule LoomSDKTest do
     assert {:ok, %{workflows: [], aggregate: %{total: 1}}} =
              Loom.list(i, c, range ++ [after_id: "zz"])
 
+    assert {:ok, page} = Loom.list(i, c, range ++ [order: :created_desc, scan_limit: 1])
+    assert is_binary(page.next_cursor) && byte_size(page.next_cursor) > 0
+
+    assert {:ok, %{workflows: [], aggregate: %{total: 1}}} =
+             Loom.list(i, c, range ++ [order: :created_desc, cursor: page.next_cursor])
+
+    assert {:error, %{code: :invalid_cursor}} =
+             Loom.list(
+               i,
+               c,
+               range ++ [order: :created_desc, cursor: page.next_cursor, search: "changed"]
+             )
+
     assert {:error, _} = Loom.aggregate(i, c, [])
     :ets.insert(policy, {:list, :deny})
     assert {:error, %{code: :forbidden}} = Loom.aggregate(i, c, range)
