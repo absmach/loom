@@ -50,6 +50,10 @@ receipts commit atomically. Explicit inspection, durable budgets and
 and repeated candidates. Dynamic repair planning and production distributed delivery/fencing remain on the
 [implementation backlog](design/embedded-implementation-plan.md).
 
+Hosts can perform a bounded offline [standalone import](design/standalone-import.md)
+of supported generic records through the SDK. It preserves original identity and
+recovery evidence; historical coding-product conversion is a separate host concern.
+
 See [ADR 0006](decisions/0006-native-elixir-loom-code.md), the
 [SDK guide](../../packages/loom_elixir/README.md) and
 [Loom Code guide](../../packages/loom_code/README.md). The former seven-application

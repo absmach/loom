@@ -250,12 +250,15 @@ directory, converts supported legacy generic tuples atomically, preserves scope/
 and repairs the counter floor from retained events/attempts. Unsupported versions,
 malformed records and incompatible physical tables fail closed. Backups must succeed
 before migration. Stop old writers before upgrading; mixed-version writers and online
-migration are not supported. Existing standalone tables are preserved; importing
-those into an explicitly configured scope is still pending. Keep backups under host
+migration are not supported. Existing standalone tables are preserved;
+[offline generic import](standalone-import.md) now copies supported layouts into an
+empty scoped instance while preserving the original instance ID and scope. It never
+rebinds receipts or converts coding-product records. Keep backups under host
 retention policy; opening an already-upgraded instance does not create another backup.
 [Backup/restore qualification](backup-restore.md) now covers full quiescent scoped
 backups, host receipt/fence tables, restored schema upgrades and counter preservation.
-It does not cover standalone import or arbitrary historical rollback.
+Standalone import has its own qualification; arbitrary historical rollback remains
+unsupported.
 Never erase persisted projects to make a new layout fit.
 
 

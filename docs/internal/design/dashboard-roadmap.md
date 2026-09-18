@@ -29,7 +29,7 @@ with a live Codex CLI workflow plus offline contracts for the other profiles.
   effect stopped. Never expose retry/resume controls without qualified engine
   semantics. Missing metrics stay unknown rather than displaying invented zeros.
 
-## Competitive baseline — checked 2026-09-17
+## Competitive baseline — expanded 2026-09-18
 
 Vendor documentation is evidence of advertised capabilities, not an independent
 performance or reliability benchmark. Features/editions may change; record dates
@@ -41,6 +41,14 @@ and links whenever refreshing this comparison.
 | [Oban Pro](https://oban.pro/) | Durable workflows, retries, nested composition, distributed concurrency, rate limits and partitioning | Qualify engine recovery, capacity and fairness before claiming comparable operation |
 | [Hatchet observability](https://hatchet.run/platform/observability) | Execution traces, inputs/outputs, searchable logs and OpenTelemetry | Make every attempt explainable with bounded, scoped execution evidence |
 | [Hatchet actions](https://docs.hatchet.run/v1/bulk-retries-and-cancellations) | Manual replay and bulk cancellation/replay by IDs or filters | Define auditable, bounded bulk operations and exact replay scope |
+| [Temporal](https://docs.temporal.io/temporal) | Durable execution, worker versioning, workflow messages, history rollover and testing tools | Qualify upgrades and improve the public testing experience; design durable input and bounded history |
+| [Argo Workflows](https://argo-workflows.readthedocs.io/en/latest/) | Reusable DAG templates, synchronization, artifacts and step memoization | Improve composition and explainable admission; qualify any reuse of deterministic results |
+
+**Direction confirmed, 2026-09-18:** continue building Loom. The
+[Temporal and Argo design review](workflow-engine-lessons.md) records selected ideas,
+acceptance criteria and measurement scenarios. It preserves the embedded architecture
+and current D3 completion gates. These are design inputs, not implemented features
+or benchmarked parity claims. Oban/Hatchet's latest review remains 2026-09-17.
 
 Before D1, Loom had live runs/filtering, a selectable graph, attempt/result
 inspection, gate evidence, event history and reconnect. It had no operator buttons,
@@ -153,8 +161,9 @@ preserves verified completed work and admits only never-dispatched steps, with d
 attempt limits, original deadlines and authorized dashboard confirmation. D3 is not
 complete: [explicit retry](explicit-retry.md) now consumes verified retry-safe evidence
 with separate authority, retained history and new budget admission. Quiescent full
-[backup/restore](backup-restore.md) is qualified. Standalone-to-scoped import, production
-external fence/inbox/outbox delivery and history/accounting lifecycle qualification remain.
+[backup/restore](backup-restore.md) and bounded generic
+[standalone-to-scoped import](standalone-import.md) are qualified. Production external
+fence/inbox/outbox delivery and history/accounting lifecycle qualification remain.
 [Delayed verified retry](delayed-retry.md) now persists one explicitly authorized
 schedule, rechecks evidence/authority when due and supports exact cancellation.
 [Bounded repair guards](repair-progress.md) now count fixed-DAG repair admissions and
@@ -226,7 +235,7 @@ were not benchmarked; their fleet observability does not become a D2 parity clai
 
 For each milestone, and before release qualification:
 
-1. Revisit the official Oban Pro/Web and Hatchet docs and changelogs. Record the
+1. Revisit the official Oban Pro/Web, Hatchet, Temporal and Argo Workflows docs and changelogs. Record the
    review date, links, edition constraints and material changes here or in a dated
    follow-up. This is an engineering review cadence, not a background monitoring job.
 2. Choose a concrete operator scenario and reproduce it in our fixtures. Compare

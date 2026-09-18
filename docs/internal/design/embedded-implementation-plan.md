@@ -12,8 +12,9 @@ retry-safe evidence and host authorization. This does not mark slices
 06–09 complete. Atomic commits, explicit outcome inspection and external cancellation
 are implemented; local host Mnesia effect/receipt helpers are also qualified.
 Durable budgets and safe continuation are implemented. A quiescent full scoped
-[backup/restore profile](backup-restore.md) is qualified. Standalone import,
-production remote effect delivery and accounting/history lifecycle qualification remain pending.
+[backup/restore profile](backup-restore.md) and bounded generic
+[standalone import](standalone-import.md) are qualified. Production remote effect
+delivery and accounting/history lifecycle qualification remain pending.
 [Delayed retry](delayed-retry.md) now supports a durable, cancellable, explicitly authorized schedule. The historical slice descriptions below record earlier work.
 
 **Date:** 2026-09-16
@@ -32,12 +33,18 @@ The [dashboard and engine roadmap](dashboard-roadmap.md) turns operator needs an
 competitive observations into vertical deliveries. Its UI milestones do not waive
 the durability, authorization or recovery completion gates in this backlog.
 
+**Direction confirmed (2026-09-18):** keep building Loom's embedded engine. The
+[Temporal and Argo design review](workflow-engine-lessons.md) selects improvements
+to compatibility, testing, admission visibility and composition. Its future proposals
+do not expand the current D3 gates or change the next implementation checkpoint.
+
 ## Outcome and boundaries
 
 Build Loom as independent infrastructure for agentic AI development. Its public
 contracts and execution semantics lead the implementation; the five owned products
 are consumers and test environments. The quality target is a coherent, reliable
-and operable alternative to Hatchet and Oban, demonstrated through tests and
+and operable alternative to established workflow engines, including Hatchet, Oban,
+Temporal and Argo Workflows, demonstrated through tests and
 reproducible comparisons rather than feature-count claims.
 
 Each product imports `loom_elixir`, supervises an isolated Loom instance, supplies
@@ -274,7 +281,10 @@ use transactions; scoped version-zero migration backs up and preserves IDs/count
 Competing commits, rollback, racing gate decisions and abrupt VM exit are tested.
 Quiescent full scoped backup/restore, restored schema upgrades and host receipt/fence
 preservation are now qualified; see [backup and restore](backup-restore.md).
-Standalone-to-scoped import remains before closing this slice.
+Bounded offline [standalone-to-scoped import](standalone-import.md) now preserves
+generic identities, records, counters and receipts with backup/recovery qualification.
+Historical product-specific coding records are rejected intact; their conversion
+belongs to a compatible product deployment rather than the generic engine.
 
 **Work**
 
@@ -449,12 +459,17 @@ execution guarantee.
   after the first embedded fixture runs. Set budgets from measured baselines and
   investigate regressions before release; make no unmeasured scale claims.
 - Before an external product release, compare a representative agent workflow
-  against Hatchet and Oban using equivalent semantics and stated configurations.
+  against relevant Hatchet, Oban, Temporal and Argo Workflows configurations using
+  equivalent semantics; use the [comparison scenarios](workflow-engine-lessons.md#evidence-for-excellence).
   Capture integration effort and operational steps as well as performance.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 06** with standalone-to-scoped import and its recovery qualification.
+Continue **D3 / 08** with production remote delivery/fencing qualification: define
+one host-owned durable delivery boundary and test lost delivery/acknowledgement,
+duplicate delivery and cancellation against late execution before broader adapters.
+The bounded generic standalone import checkpoint is qualified; see its supported
+layouts, offline preconditions and explicit product-migration exclusions.
 Fixed-DAG repairs now preserve cumulative counts and consume verified host progress;
 explicit/delayed retry preserves the same limits and costs. Production remote
 delivery/fencing and accounting/history lifecycle qualification remain open. Dynamic

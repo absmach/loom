@@ -6,6 +6,10 @@ This covers the scoped store and host effect fixture. It does not qualify an onl
 rollback, a partial/per-instance restore, standalone-to-scoped import, node renaming,
 a distributed cluster or recovery of effects newer than the backup.
 
+[Standalone import](standalone-import.md) has separate qualification. For instances
+that have used it, include the fixed `loom_import_receipts` table in the full backup
+and trusted inventory alongside the scoped records, counters and schema markers.
+
 ## Recovery boundary
 
 A workflow backup must travel with its command receipts, execution intents, event

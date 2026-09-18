@@ -197,6 +197,16 @@ availability only. Local worker slots do not account for remote capacity or cost
 See [remote submission](../../docs/internal/design/remote-submission.md) for the
 contract and the deterministic fixture's qualification boundary.
 
+## Offline standalone import
+
+`Loom.Import.preview(instance_id, scope)` and `Loom.Import.apply(instance_id, scope, digest)`
+copy supported generic standalone Mnesia records into an empty scoped instance.
+The host must stop all writers and preserve the original instance ID, scope and
+effect evidence. Apply takes a backup and commits records, counters and an idempotent
+receipt together; it never starts workers. Historical coding records without generic
+workflow metadata and identity rebinding are unsupported. See the
+[import procedure and qualification](../../docs/internal/design/standalone-import.md).
+
 ## Durable host Mnesia effects
 
 `Loom.Effects` offers an accepted-operation ledger and durable receipts/fences for

@@ -1,5 +1,52 @@
 # Validation history
 
+## 2026-09-18 — D3 offline generic standalone import
+
+Added trusted host administration through `Loom.Import.preview/2` and `apply/3`.
+Supported standalone tables copy into an empty scoped instance while preserving
+original instance/scope, workflow and attempt identities, command receipts, evidence,
+budgets, legacy costs, activity and counter high-water marks. Apply requires a full
+backup and commits copied records/counters with an idempotent import receipt. It
+does not dispatch operations or overwrite later destination progress on replay.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **120 passed**, including ten import tests; the focused **10 passed**
+  again after final receipt validation and fixture assertions. SDK **20 passed** and
+  Loom Code **30 passed**, for **170 tests** across these suites.
+- Import tests cover current/pre-extraction generic layouts, unchanged source and
+  unrelated instances, preserved budgets/costs/activity, current authority, original
+  deadlines, command replay, unsupported coding data, orphan records, missing tables,
+  pending schedules, row bounds, invalid layouts, future schemas, nonempty targets,
+  stale preview/source, backup failure and source recheck under the commit lock.
+- Concurrent imports return one durable receipt. Failure after a staged project
+  write rolls back all imported rows and the receipt/counter. Empty fixed table
+  infrastructure and unused backups may remain after failure.
+- Four disposable VMs qualify acknowledged import across abrupt exit, fresh reopen
+  and conservative recovery, actual pre-import backup restoration followed by import,
+  and post-import backup restoration with the original receipt replay. Host evidence
+  survives; a fixture marker confirms that recovery invokes no operation.
+- The SDK test imports a real completed draft/review/approval workflow produced through
+  public APIs. Its full snapshot and accepted gate receipt survive; replay invokes no
+  operation, conflicting reuse rejects and revoked authority denies the old receipt.
+- Fresh isolated SDK path/pinned-Git consumers and two Mnesia release boots passed
+  with the final implementation. The disposable snapshot was
+  `a7e35e7d4bc2a2f9f9c1df1437188f05c81607c5` (not a user-repository commit).
+- Mix formatting, local documentation links, `git diff --check` and architecture
+  checks passed. Architecture is **43 Erlang engine / 12 Elixir product modules**.
+  Fresh-source xref reported the expected **115 unused exports** and no undefined
+  calls. Its exit status is 1 for those documented unused exports.
+- No provider/API calls, production database operations or dashboard changes were
+  made. Existing preview servers were not modified. Browser checks were not needed
+  for this offline administration API.
+
+Evidence: `/tmp/loom-d3-import-{compile,eunit,targeted,sdk,code,package,xref}.log`.
+See [standalone import](design/standalone-import.md) for the exact source layouts,
+10,000-row / 64-MiB bounds and offline host responsibilities. Original coding-product
+records without generic workflow metadata and identity rebinding remain unsupported.
+D3 remains open for production remote delivery/fencing and accounting/history
+lifecycle qualification; the next checkpoint is the remote delivery boundary.
+
 ## 2026-09-18 — D3 bounded repairs and host progress
 
 Added optional fixed-DAG repair policies and typed host progress evidence. The native

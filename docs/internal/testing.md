@@ -28,6 +28,13 @@ ordering. Three disposable Erlang VMs verify an acknowledged commit and an inter
 transaction across abrupt `halt` calls without orderly Mnesia shutdown. Workflow tests
 also race approvals and exercise parallel operation admission on both ETS and Mnesia.
 
+`rebar3 eunit --module=loom_import_tests` qualifies offline generic standalone import:
+source/destination identity, supported layouts, scoped reads, budgets and legacy costs,
+command receipts, backup failures, transaction rollback, concurrent imports, bounds
+and counter floors. Four disposable VMs verify abrupt exit, idempotent reopen and
+fresh restoration of pre/post-import backups, including host evidence and no
+accidental operation invocation. See [standalone import](design/standalone-import.md).
+
 Outcome inspection tests cover scope/attempt bindings, command replay/conflicts,
 adapter compatibility, correlated generations, forged/missing receipts, output
 bounds, current authority, duplicate job results, eight-job capacity and the
