@@ -19,10 +19,10 @@
 ]).
 -export([open/1, put/3, get/3, list/2, delete/3, append_event/2,
     list_events/2, next_id/2, next_event_id/1]).
--export([capabilities/0, transaction/2, sync/0, workflow_range/5]).
+-export([capabilities/0, transaction/2, sync/0, workflow_range/5, workflow_executions/3]).
 
 capabilities() -> #{conditional_commit => true, durable => true,
-    acknowledgement => local_sync_log, schema_version => 2}.
+    acknowledgement => local_sync_log, schema_version => 3}.
 
 transaction(_, Fun) ->
     case mnesia:is_transaction() of
@@ -57,6 +57,7 @@ counter(Table, Key, Tag) ->
 -define(SCOPED_COUNTERS, loom_scoped_counters).
 -define(SCOPED_SCHEMAS, loom_scoped_schemas).
 -define(WORKFLOW_INDEX, loom_workflow_index).
+-define(EXECUTION_INDEX, loom_execution_index).
 
 open(InstanceId) when is_binary(InstanceId), byte_size(InstanceId) > 0, byte_size(InstanceId) =< 256 ->
     case unicode:characters_to_binary(InstanceId, utf8, utf8) =:= InstanceId of
@@ -86,7 +87,8 @@ ensure_scoped_tables() ->
                         ok = scoped_table(?SCOPED_COUNTERS, loom_scoped_counter, [key, value], []),
                         ok = scoped_table(?SCOPED_SCHEMAS, loom_scoped_schema, [key, version], []),
                         ok = scoped_table(?WORKFLOW_INDEX, loom_workflow_index, [key, value], [{type, ordered_set}]),
-                        ok = mnesia:wait_for_tables([?SCOPED_RECORDS, ?SCOPED_COUNTERS, ?SCOPED_SCHEMAS, ?WORKFLOW_INDEX], 10000),
+                        ok = scoped_table(?EXECUTION_INDEX, loom_execution_index, [key, value], [{type, ordered_set}]),
+                        ok = mnesia:wait_for_tables([?SCOPED_RECORDS, ?SCOPED_COUNTERS, ?SCOPED_SCHEMAS, ?WORKFLOW_INDEX, ?EXECUTION_INDEX], 10000),
                         ok
                     catch
                         error:{badmatch, Reason} -> {error, {scoped_store_initialization, Reason}};
@@ -102,14 +104,25 @@ ensure_scoped_tables() ->
 %% Opening a newer schema fails closed; it never resets an existing database.
 ensure_version(Instance) ->
     case read(?SCOPED_SCHEMAS, Instance) of
-        [{loom_scoped_schema, Instance, 2}] ->
-            case read(?WORKFLOW_INDEX, {Instance, ready}) of
-                [{loom_workflow_index, _, 2}] -> ok;
-                _ -> {error, incomplete_workflow_index}
+        [{loom_scoped_schema, Instance, 3}] ->
+            case check_workflow_index(Instance) of
+                ok -> case read(?EXECUTION_INDEX, {Instance, ready}) of
+                    [{loom_execution_index, _, 3}] -> ok;
+                    _ -> {error, incomplete_execution_index}
+                end;
+                Error -> Error
             end;
-        [{loom_scoped_schema, Instance, 1}] -> migrate_workflow_index(Instance);
-        [] -> case migrate_scoped(Instance) of ok -> migrate_workflow_index(Instance); Error -> Error end;
+        [{loom_scoped_schema, Instance, 2}] ->
+            case check_workflow_index(Instance) of ok -> migrate_execution_index(Instance); Error -> Error end;
+        [{loom_scoped_schema, Instance, 1}] ->
+            case migrate_workflow_index(Instance) of ok -> ensure_version(Instance); Error -> Error end;
+        [] -> case migrate_scoped(Instance) of ok -> ensure_version(Instance); Error -> Error end;
         [{loom_scoped_schema, Instance, Version}] -> {error, {unsupported_schema_version, Version}}
+    end.
+check_workflow_index(Instance) ->
+    case read(?WORKFLOW_INDEX, {Instance, ready}) of
+        [{loom_workflow_index, _, 2}] -> ok;
+        _ -> {error, incomplete_workflow_index}
     end.
 
 migrate_scoped(Instance) ->
@@ -180,6 +193,36 @@ migrate_workflow_index(Instance) ->
     end.
 
 
+%% Schema 3 prevents older writers from silently omitting execution ownership
+%% keys. Administrative upgrades require quiescent writers and full backups.
+migrate_execution_index(Instance) ->
+    Store = {?MODULE, Instance},
+    Nonempty = ?MODULE:list(Store, executions) =/= [] orelse ?MODULE:list(Store, projects) =/= [],
+    Backup = case Nonempty of
+        false -> ok;
+        true -> mnesia:backup(filename:join(mnesia:system_info(directory),
+            "loom-before-schema-3-" ++ integer_to_list(erlang:system_time(nanosecond)) ++ ".backup"))
+    end,
+    case Backup of
+        ok ->
+            try transaction(default, fun() ->
+                case mnesia:read(?SCOPED_SCHEMAS, Instance, write) of
+                    [{loom_scoped_schema, Instance, 2}] ->
+                        mnesia:lock({table, ?EXECUTION_INDEX}, write),
+                        Old = mnesia:match_object(?EXECUTION_INDEX,
+                            {loom_execution_index, {Instance, '_', '_'}, '_'}, write),
+                        [mnesia:delete(?EXECUTION_INDEX, K, write) || {_, K, _} <- Old],
+                        [update_execution_index(Instance, undefined, R) || R <- ?MODULE:list(Store, executions)],
+                        mnesia:write(?EXECUTION_INDEX, {loom_execution_index, {Instance, ready}, 3}, write),
+                        mnesia:write(?SCOPED_SCHEMAS, {loom_scoped_schema, Instance, 3}, write), ok;
+                    [{loom_scoped_schema, Instance, 3}] -> ok;
+                    _ -> {error, schema_changed}
+                end
+            end) catch error:Reason -> {error, {schema_migration_failed, Reason}} end;
+        {error, Reason} -> {error, {schema_backup_failed, Reason}}
+    end.
+
+
 allocated_id(Id) when is_integer(Id), Id >= 0 -> Id;
 allocated_id(Id) when is_binary(Id) ->
     %% Only store-generated execution IDs share this counter with events.
@@ -221,6 +264,12 @@ put({?MODULE, Instance}, Table, Record) ->
                     [{_, _, _, Old}] -> loom_store_legacy:record(project, Old)
                 end,
                 update_workflow_index(Instance, Previous, Record);
+            executions ->
+                Previous = case mnesia:read(?SCOPED_RECORDS, Key, write) of
+                    [] -> undefined;
+                    [{_, _, _, Old}] -> loom_store_legacy:record(execution, Old)
+                end,
+                update_execution_index(Instance, Previous, Record);
             _ -> ok
         end,
         mnesia:write(?SCOPED_RECORDS, {loom_scoped_record, Key, {Instance, Table}, Record}, write)
@@ -245,6 +294,7 @@ delete({?MODULE, Instance}, Table, Key) ->
     transaction(default, fun() ->
         case {Table, mnesia:read(?SCOPED_RECORDS, {Instance, Table, Key}, write)} of
             {projects, [{_, _, _, Old}]} -> update_workflow_index(Instance, loom_store_legacy:record(project, Old), undefined);
+            {executions, [{_, _, _, Old}]} -> update_execution_index(Instance, loom_store_legacy:record(execution, Old), undefined);
             _ -> ok
         end,
         mnesia:delete(?SCOPED_RECORDS, {Instance, Table, Key}, write)
@@ -258,6 +308,43 @@ update_workflow_index(Instance, Old, New) ->
             case Before of undefined -> ok; {S0, C0, I0} -> mnesia:delete(?WORKFLOW_INDEX, {Instance, S0, C0, I0}, write) end,
             case After of undefined -> ok; {S1, C1, I1} -> mnesia:write(?WORKFLOW_INDEX,
                 {loom_workflow_index, {Instance, S1, C1, I1}, I1}, write) end
+    end.
+
+update_execution_index(Instance, Old, New) ->
+    Before = loom_store_execution_index:key(Old), After = loom_store_execution_index:key(New),
+    case Before =:= After of
+        true -> ok;
+        false ->
+            case Before of undefined -> ok; {P0, I0} -> mnesia:delete(?EXECUTION_INDEX, {Instance, P0, I0}, write) end,
+            case After of undefined -> ok; {P1, I1} -> mnesia:write(?EXECUTION_INDEX,
+                {loom_execution_index, {Instance, P1, I1}, I1}, write) end
+    end.
+
+workflow_executions({?MODULE, Instance}, Ids, Limit) ->
+    transaction(default, fun() ->
+        mnesia:lock({table, ?EXECUTION_INDEX}, read),
+        %% Gather keys before reading records, as for the creation index.
+        case execution_groups(Instance, Ids, Limit, []) of
+            {ok, Keys} -> {ok, [case mnesia:read(?SCOPED_RECORDS, {Instance, executions, Id}, read) of
+                [{_, _, _, R}] ->
+                    E = loom_store_legacy:record(execution, R),
+                    true = E#execution.project_id =:= Project, E;
+                [] -> error(incomplete_execution_index)
+            end || {Project, Id} <- Keys]};
+            Error -> Error
+        end
+    end).
+execution_groups(_, [], _, Acc) -> {ok, lists:reverse(Acc)};
+execution_groups(Instance, [Project | Rest], Limit, Acc) ->
+    execution_next(Instance, Project, {Instance, Project, 0}, Rest, Limit, Acc).
+execution_next(Instance, Project, Key, Rest, Limit, Acc) ->
+    case mnesia:next(?EXECUTION_INDEX, Key) of
+        {Instance, Project, Id} = Next ->
+            case Limit of
+                0 -> {error, query_limit_exceeded};
+                _ -> execution_next(Instance, Project, Next, Rest, Limit - 1, [{Project, Id} | Acc])
+            end;
+        _ -> execution_groups(Instance, Rest, Limit, Acc)
     end.
 
 workflow_range({?MODULE, Instance}, Scope, From, Before, Limit) ->

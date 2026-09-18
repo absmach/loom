@@ -135,6 +135,9 @@ history_vm() ->
                 {ok, #{events := [_]}} = event_page(I, Id, Floor, 10),
                 #{usage_microunits := 30, original_usage_microunits := 60, correction_count := 2} = maps:get(budget, evidence(I, Id, C)),
                 #{status := reserved, usage_microunits := null} = maps:get(budget, evidence(I, Held, HC)),
+                {ok, #{aggregate := #{execution := #{outstanding_reservations := #{held := 1}}}}} =
+                    loom_query:list(I, context(), #{schema_version => 1, after_id => <<>>, limit => 1,
+                        include_execution => true, search => <<"history-held">>}),
                 {ok, P} = loom_store:get(Store, projects, Id),
                 #{audit := [#{type := operation_usage_corrected}]} = maps:get(maps:get(command_id, Command), maps:get(commands, loom_workflow:metadata(P))),
                 {Blocked, BC} = budget_attempt(I, <<"history-blocked">>, #{}),
@@ -1874,7 +1877,7 @@ restart_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
     ?assertNot(is_process_alive(W)),
     {ok, #{aggregate := #{execution := Execution}}} = loom_query:list(I, context(),
         #{schema_version => 1, after_id => <<>>, limit => 1, include_execution => true}),
-    ?assertMatch(#{local := #{active := 0, queued := 0}, outstanding_reservations := null}, Execution),
+    ?assertMatch(#{local := #{active := 0, queued := 0}, outstanding_reservations := #{status := available}}, Execution),
     [Draft | _] = maps:get(operations, Execution),
     ?assertMatch(#{by_status := #{uncertain := 1}}, Draft),
     receive {operation_started, Id, _, _} -> error(replayed_interrupted_operation) after 100 -> ok end
@@ -2002,6 +2005,104 @@ with_mnesia(Fun) ->
         file:del_dir_r(Dir)
     end.
 
+reservation_cohort_test_() -> {timeout, 30, fun() ->
+    Check = fun(I, Policy) ->
+        O = loom_instance:options(I), Store = loom_services:store(O), C = context(),
+        A = execution_fixture(O, C, <<"reservations">>, uncertain),
+        Hidden = execution_fixture(O, C, <<"private">>, uncertain),
+        Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+        Foreign = execution_fixture(O, Other, <<"foreign">>, uncertain),
+        Cases = [{queued, #{capacity => #{reserved => true}}}, {running, #{}},
+            {uncertain, #{intent => #{operation_id => <<"dispatched">>}}},
+            {uncertain, #{capacity => #{reserved => true}}}, {uncertain, #{}},
+            {queued, #{capacity => #{reserved => false, reason => budget_denied}}},
+            {completed, #{capacity => #{reserved => true}}},
+            {superseded, #{capacity => #{reserved => true}, intent => #{}}}, {cancelled, #{}}],
+        Attempts = [#execution{id = integer_to_binary(N), project_id = A, status = State, result = Result}
+            || {N, {State, Result}} <- lists:enumerate(Cases)],
+        [ok = loom_store:put(Store, executions, E) || E <- Attempts ++ [
+            #execution{id = <<"hidden">>, project_id = Hidden}, #execution{id = <<"foreign">>, project_id = Foreign}]],
+        ets:insert(Policy, {{deny_read, Hidden}, true}),
+        Q = #{schema_version => 1, after_id => <<"zz">>, limit => 1, include_execution => true, attempt_scan_limit => 9,
+            created_from_unix_ms => 1000, created_before_unix_ms => 1001},
+        {ok, #{workflows := [], aggregate := #{total := 1, execution := X}}} = loom_query:list(I, C, Q),
+        ?assertMatch(#{local := #{active := 0, queued := 0}, outstanding_reservations := #{status := available,
+            held := 4, released := 4, denied := 1, total_attempts := 9, max_outstanding := 0, limit_kind := finite,
+            held_by_state := #{queued := 1, running := 1, uncertain := 2}}}, X),
+        %% Hidden attempts are not read or charged to this observation's budget.
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{status := query_limit_exceeded}}}}},
+            loom_query:list(I, C, Q#{attempt_scan_limit => 8})),
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{held := 1, total_attempts := 1}}}}},
+            loom_query:list(I, Other, Q#{attempt_scan_limit => 1})),
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{held := 0, total_attempts := 0}}}}},
+            loom_query:list(I, C, Q#{search => <<"no match">>, attempt_scan_limit => 1})),
+        ets:insert(Policy, {observe_capacity, deny}),
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{held := 4,
+            max_outstanding := null, limit_kind := hidden}}}}}, loom_query:list(I, C, Q)),
+        Settled = (lists:nth(3, Attempts))#execution{status = completed},
+        ok = loom_store:put(Store, executions, Settled),
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{held := 3, released := 5}}}}},
+            loom_query:list(I, C, Q)),
+        %% Rollback cannot publish an uncommitted release or index deletion.
+        _ = catch loom_store:transaction(Store, fun() ->
+            loom_store:put(Store, executions, (hd(Attempts))#execution{status = completed}),
+            loom_store:delete(Store, executions, <<"2">>), error(rollback_reservations)
+        end),
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{held := 3, total_attempts := 9}}}}},
+            loom_query:list(I, C, Q)),
+        ets:insert(Policy, {read, deny}),
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{held := 0, total_attempts := 0}}}}},
+            loom_query:list(I, C, Q)),
+        ets:insert(Policy, {list, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_query:list(I, C, Q))
+    end,
+    with_instance(#{capacity => #{max_outstanding => 0}}, Check),
+    with_mnesia(fun() -> with_instance(#{storage => mnesia, capacity => #{max_outstanding => 0}}, Check) end)
+end}.
+
+reservation_snapshot_race_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, _) ->
+    O = loom_instance:options(I), Store = loom_services:store(O),
+    Id = execution_fixture(O, context(), <<"reservation-snapshot">>, uncertain),
+    A = #execution{id = <<"a">>, project_id = Id, status = running},
+    B = #execution{id = <<"b">>, project_id = Id, status = running},
+    ok = loom_store:transaction(Store, fun() ->
+        loom_store:put(Store, executions, A), loom_store:put(Store, executions, B)
+    end),
+    Parent = self(), Writer = spawn_link(fun() ->
+        receive start -> ok end,
+        lists:foreach(fun(N) ->
+            State = case N rem 2 of 0 -> running; _ -> completed end,
+            loom_store:transaction(Store, fun() ->
+                loom_store:put(Store, executions, A#execution{status = State}),
+                loom_store:put(Store, executions, B#execution{status = State})
+            end)
+        end, lists:seq(1, 40)), Parent ! reservation_writer_done
+    end), Writer ! start,
+    lists:foreach(fun(_) ->
+        {ok, #{aggregate := #{execution := #{outstanding_reservations := R}}}} = loom_query:list(I, context(),
+            #{schema_version => 1, after_id => <<>>, limit => 1, include_execution => true}),
+        ?assert(lists:member({maps:get(held, R), maps:get(released, R)}, [{0, 2}, {2, 0}]))
+    end, lists:seq(1, 40)),
+    receive reservation_writer_done -> ok after 5000 -> error(reservation_writer_timeout) end
+end) end}.
+
+reservation_ownership_race_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    O = loom_instance:options(I), Store = loom_services:store(O), C = context(),
+    Id = execution_fixture(O, C, <<"reservation-race">>, uncertain),
+    ok = loom_store:put(Store, executions, #execution{id = <<"held">>, project_id = Id}),
+    {ok, P} = loom_store:get(Store, projects, Id), W = loom_workflow:metadata(P),
+    ets:insert(Policy, {observe_capacity, {pause, self()}}), Parent = self(),
+    spawn(fun() -> Parent ! {reservation_page, loom_query:list(I, C,
+        #{schema_version => 1, after_id => <<>>, limit => 1, include_execution => true})} end),
+    Reader = receive {authorization_waiting, R} -> R after 5000 -> error(no_reservation_reader) end,
+    Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+    ok = loom_store:put(Store, projects, P#project{planning_context = #{workflow => W#{context => Other}}}),
+    Reader ! continue_authorization,
+    receive {reservation_page, Result} ->
+        ?assertMatch({ok, #{aggregate := #{execution := #{outstanding_reservations := #{status := cohort_changed}}}}}, Result)
+        after 5000 -> error(reservation_timeout) end
+end) end}.
+
 execution_cohort_test_() -> {timeout, 30, fun() ->
     Check = fun(I, Policy) ->
         O = loom_instance:options(I), C = context(),
@@ -2020,7 +2121,7 @@ execution_cohort_test_() -> {timeout, 30, fun() ->
             include_execution => true, after_id => <<"zz">>, limit => 1},
         {ok, #{workflows := [], aggregate := #{total := 2, execution := X}}} = loom_query:list(I, C, Q),
         ?assertMatch(#{status := available, local := #{status := available, active := 1, queued := 1,
-            max_workers := 1}, waiting_gates := 2, remote_health := unknown, outstanding_reservations := null}, X),
+            max_workers := 1}, waiting_gates := 2, remote_health := unknown, outstanding_reservations := #{status := available}}, X),
         [Draft, Review] = maps:get(operations, X),
         ?assertMatch(#{operation := <<"fixture.draft">>, by_status := #{running := 1, ready := 1, uncertain := 0},
             active_local := 1, queued_local := 1}, Draft),
@@ -2073,12 +2174,12 @@ execution_bounds_test_() -> {timeout, 20, fun() -> with_instance(fun(I, Policy) 
     %% Projection budget is independent of run pagination and must not replace
     %% the valid run aggregate with invented zero counts.
     ?assertEqual(#{status => query_limit_exceeded},
-        loom_execution_view:project(lists:duplicate(3334, P), O, C, 1000)),
+        loom_execution_view:project(lists:duplicate(3334, P), O, C, #{}, 1000)),
     W = loom_workflow:metadata(P), D = maps:get(definition, W),
     [Draft, Review, Gate] = maps:get(steps, D),
     Versions = [P#project{planning_context = #{workflow => W#{definition => D#{steps =>
         [Draft#{operation_version => integer_to_binary(N)}, Review, Gate]}}}} || N <- lists:seq(1, 256)],
-    ?assertEqual(#{status => query_limit_exceeded}, loom_execution_view:project(Versions, O, C, 1000)),
+    ?assertEqual(#{status => query_limit_exceeded}, loom_execution_view:project(Versions, O, C, #{}, 1000)),
     Q = #{schema_version => 1, after_id => <<>>, limit => 1},
     {ok, #{aggregate := A}} = loom_query:list(I, C, Q), ?assertNot(maps:is_key(execution, A)),
     ets:insert(Policy, {observe_capacity, {pause, self()}}), Parent = self(),

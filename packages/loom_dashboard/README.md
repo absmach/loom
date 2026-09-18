@@ -26,7 +26,13 @@ gates. The instance-wide worker limit requires separate native `:observe_capacit
 permission; denial hides that limit while preserving authorized counts. Local
 observations have a separate timestamp, and unavailable values show **—**.
 Other runs may share the pool, so these counts do not imply available slots.
-Remote health and durable reservation totals remain unknown in this view.
+The **Durable operation reservations** section separately counts held, released
+and unadmitted attempts across all readable matching history. Its shared
+outstanding-operation limit also requires `:observe_capacity`; Unlimited, zero and
+hidden are distinct. `attempt_scan_limit` bounds this projection through the SDK,
+with the dashboard using the 10,000-attempt default. Reservation limit/ownership
+errors show unknown totals without clearing the rest of the execution panel.
+Remote health remains unknown. See the [reservation contract](../../docs/internal/design/reservation-observability.md).
 Projection limits preserve run totals and offer narrowing the range or filters.
 See the [execution contract](../../docs/internal/design/execution-observability.md).
 

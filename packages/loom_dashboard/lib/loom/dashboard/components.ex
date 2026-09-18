@@ -290,10 +290,62 @@ defmodule Loom.Dashboard.Components do
           }>{timestamp(@execution.local.as_of_unix_ms)}</time>.</span>
           Ready steps can still be awaiting admission. Local counts may differ from stored step states during transitions.
         </p>
+        <.reservations reservations={@execution.outstanding_reservations} />
         <p class="loom-muted" id="executor-boundaries">
           Other runs can share the worker limit, so these counts do not show available slots.
-          Remote worker health and outstanding reservation totals are unknown here.
+          Remote worker health remains unknown here.
           A remote operation can keep its reservation after a local worker exits; inspect its run for evidence.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  attr(:reservations, :map, required: true)
+
+  def reservations(assigns) do
+    ~H"""
+    <section id="reservation-capacity" aria-label="Durable operation reservations">
+      <div class="loom-panel-title">
+        <h2>Durable operation reservations</h2><span>Selected cohort · all attempts</span>
+      </div>
+      <p
+        :if={@reservations.status != :available}
+        id="reservation-unavailable"
+        class="loom-muted"
+        role="status"
+      >
+        <span :if={@reservations.status == :query_limit_exceeded}>Reservation history exceeds the attempt scan limit. Choose a narrower range or filter.</span>
+        <span :if={@reservations.status != :query_limit_exceeded}>Reservation data changed during this read. Waiting for a fresh observation.</span>
+        Totals are unknown; run totals and local worker observations remain available.
+      </p>
+      <div :if={@reservations.status == :available}>
+        <div class="loom-stats">
+          <div class="loom-stat" id="reservations-held">
+            <span>Held reservations</span><strong>{@reservations.held}</strong><small>Queued, running or unresolved</small>
+          </div>
+          <div class="loom-stat" id="reservations-released">
+            <span>Released attempts</span><strong>{@reservations.released}</strong><small>Settled or never dispatched</small>
+          </div>
+          <div class="loom-stat" id="reservations-denied">
+            <span>Not admitted</span><strong>{@reservations.denied}</strong><small>Capacity or budget refusal</small>
+          </div>
+          <div class="loom-stat" id="reservations-limit">
+            <span>Shared outstanding limit</span><strong>{if @reservations.limit_kind == :unlimited,
+              do: "Unlimited",
+              else: metric(@reservations.max_outstanding)}</strong><small>{if @reservations.limit_kind ==
+                                                                                :hidden,
+                                                                              do:
+                                                                                "Not shared by host policy",
+                                                                              else:
+                                                                                "Entire host instance"}</small>
+          </div>
+        </div>
+        <p id="reservation-freshness" class="loom-muted">
+          Held: {@reservations.held_by_state.queued} queued · {@reservations.held_by_state.running} running · {@reservations.held_by_state.uncertain} uncertain. {@reservations.total_attempts} stored attempts as of <time datetime={
+            iso(@reservations.as_of_unix_ms)
+          }>{timestamp(@reservations.as_of_unix_ms)}</time>.
+          Retries retain earlier attempts. Released capacity does not mean usage was zero or remote cleanup is complete.
         </p>
       </div>
     </section>

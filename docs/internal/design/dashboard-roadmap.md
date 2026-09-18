@@ -210,7 +210,9 @@ queries,
 newest-first bound cursors and schema-2 upgrade/restore checks. The third slice adds
 [authorized local worker and step-state visibility](execution-observability.md), with
 separate permission for the shared worker ceiling and explicit unknown/limit states.
-Remaining work includes durable reservation totals, remote executor health/inventory,
+The fourth slice adds [indexed durable reservation totals](reservation-observability.md),
+with separate timestamps/bounds, shared outstanding-limit authority and schema-3
+upgrade/restore coverage. Remaining work includes remote executor health/inventory,
 throughput/latency buckets, usage totals and
 telemetry, plus representative concurrency/scale qualification. Preserve D3's
 recovery and retained-receipt boundaries.

@@ -1,7 +1,9 @@
 # Execution cohorts and local worker visibility
 
 Implemented D4 slice, 2026-09-18. This describes the embedded local worker pool,
-not a distributed executor inventory. D4 remains open.
+not a distributed executor inventory. The subsequent
+[reservation slice](reservation-observability.md) adds indexed durable totals and
+store schema 3. D4 remains open.
 
 ## Public query and authority
 
@@ -15,7 +17,7 @@ current `list` authority and per-workflow `read` authority retain the
 must accept `include_execution` when enabling this feature.
 
 The separate `observe_capacity` action, with resource `#{instance_id => Id}`,
-permits disclosure of the **shared instance worker limit only**. Denying it does
+permits disclosure of the **shared instance worker and outstanding-operation limits**. Denying it does
 not prevent authorized workflow counts. It never grants access to hidden workflow
 identities, lease counts, budgets, process IDs, receipt references or operation
 options. Host policies should explicitly decide who can see shared configuration.
@@ -38,8 +40,10 @@ An available execution projection contains:
   `queued` leases, `max_workers` and `limit_visible`. Each operation row also has
   `active_local` and `queued_local`. A queue entry means that the local pool has
   accepted a waiting request. A `ready` step can still be awaiting admission.
-- `remote_health: unknown` and `outstanding_reservations: null` explicitly reserve
-  those concepts without inventing observations.
+- `remote_health: unknown` retains the remote-health boundary.
+- `outstanding_reservations` now contains the separately timestamped, bounded
+  [durable reservation projection](reservation-observability.md); the first local
+  visibility slice returned `null` here.
 
 The native capacity manager aggregates authorized workflow/task bindings. It
 returns no raw lease structures. Workflow snapshots, host policy, and runtime
@@ -72,7 +76,8 @@ becomes local `unavailable` with unknown counts, never zero or cached old values
 This is a service-call timeout, not an end-to-end query SLA: store locks, policy
 callbacks, scheduling and indexed cohort reads retain their existing costs.
 
-No storage schema or table is added. Restart loses ephemeral local leases through
+The original local-observation slice added no storage schema or table; its
+reservation extension now uses the schema-3 execution index. Restart loses ephemeral local leases through
 the existing recovery path and preserves stored uncertain step states. This query
 does not reconstruct worker leases or release durable operation reservations.
 
@@ -92,13 +97,14 @@ reconnect, unknown states, mobile layout and cleared access. The cohort benchmar
 records optional-query and render timings at 100/1,000/5,000 stored workflows.
 See the [validation record](../validation.md) for measured evidence.
 
-Durable reservation totals/indexes, remote executor inventory/health, instance
+Remote executor inventory/health, instance
 navigation, telemetry, usage, time-series and concurrent-viewer qualification
 remain later D4 work. This slice is not fleet-scale or distributed-worker qualification.
 
 ## Measured baseline
 
-A deterministic 20-sample warm-query run on September 18, 2026, used synthetic
+Before the reservation/index extension, a deterministic 20-sample warm-query run
+on September 18, 2026, used synthetic
 stored definitions at 100/1,000/5,000 rows, 10% foreign-tenant records and stable
 per-workflow read denials. No operations or providers ran in this benchmark; the
 sample's unrecorded step states are unknown. Qualification work shared the machine,

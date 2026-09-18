@@ -121,7 +121,7 @@ restore_schema_upgrade_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
     %% Restoring a future version must not bypass the fail-closed version check.
     ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 999}),
     Future = filename:join(Dir, "future.backup"), ok = mnesia:backup(Future),
-    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 2}),
+    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"restore-upgrade">>, 3}),
     {atomic, _} = mnesia:restore(Future, [{default_op, recreate_tables}]),
     ?assertEqual({error, {unsupported_schema_version, 999}}, loom_store:open(<<"restore-upgrade">>)),
     ?assertMatch({ok, #project{planning_context = Context}}, loom_store:get(Store, projects, <<"same-id">>)),
@@ -170,7 +170,7 @@ workflow_index_upgrade_restore_test_() -> {timeout, 30, fun() -> with_mnesia(fun
     Backup = filename:join(mnesia:system_info(directory), "schema-1.backup"),
     ok = mnesia:backup(Backup),
     {ok, Store} = loom_store:open(<<"index-upgrade">>),
-    ?assertMatch(#{schema_version := 2}, loom_store:capabilities(Store)),
+    ?assertMatch(#{schema_version := 3}, loom_store:capabilities(Store)),
     ?assertEqual({ok, [P]}, loom_store:workflow_range(Store, Scope, 123, 124, 1)),
     ?assertEqual(1, length(filelib:wildcard(filename:join(mnesia:system_info(directory), "loom-before-schema-2-*.backup")))),
     ok = loom_store:delete(Store, projects, P#project.id),
@@ -181,6 +181,62 @@ workflow_index_upgrade_restore_test_() -> {timeout, 30, fun() -> with_mnesia(fun
     %% Missing derived data in a schema-2 restore must not appear as zero runs.
     ok = mnesia:dirty_delete(loom_workflow_index, {<<"index-upgrade">>, ready}),
     ?assertEqual({error, incomplete_workflow_index}, loom_store:open(<<"index-upgrade">>))
+end) end}.
+
+execution_index_test_() -> {timeout, 30, fun() ->
+    {ok, Memory} = loom_store:open(<<"execution-memory">>, ets), execution_index_checks(Memory),
+    with_mnesia(fun() ->
+        {ok, Disk} = loom_store:open(<<"execution-disk">>), execution_index_checks(Disk),
+        {ok, Other} = loom_store:open(<<"execution-other">>),
+        ?assertEqual({ok, []}, loom_store:workflow_executions(Other, [<<"a">>, <<"b">>], 10))
+    end)
+end}.
+execution_index_checks(Store) ->
+    A = #execution{id = <<"one">>, project_id = <<"a">>, status = queued},
+    B = #execution{id = <<"two">>, project_id = <<"a">>, status = uncertain},
+    C = #execution{id = <<"three">>, project_id = <<"b">>, status = completed},
+    Foreign = #execution{id = <<"private">>, project_id = <<"other">>},
+    [ok = loom_store:put(Store, executions, E) || E <- [A, B, C, Foreign]],
+    ?assertEqual({ok, [A, B, C]}, loom_store:workflow_executions(Store, [<<"b">>, <<"a">>, <<"a">>], 3)),
+    ?assertEqual({error, query_limit_exceeded}, loom_store:workflow_executions(Store, [<<"a">>, <<"b">>], 2)),
+    ?assertEqual({ok, [C]}, loom_store:workflow_executions(Store, [<<"b">>], 1)),
+    ?assertEqual({ok, []}, loom_store:workflow_executions(Store, [<<"missing">>], 1)),
+    ?assertException(error, _, loom_store:transaction(Store, fun() ->
+        loom_store:put(Store, executions, A#execution{project_id = <<"b">>}),
+        loom_store:delete(Store, executions, B#execution.id), error(rollback_execution_index)
+    end)),
+    ?assertEqual({ok, [A, B]}, loom_store:workflow_executions(Store, [<<"a">>], 2)),
+    Moved = A#execution{project_id = <<"b">>, status = completed},
+    ok = loom_store:put(Store, executions, Moved),
+    ok = loom_store:put(Store, executions, C#execution{status = uncertain}),
+    ok = loom_store:delete(Store, executions, B#execution.id),
+    ?assertEqual({ok, []}, loom_store:workflow_executions(Store, [<<"a">>], 1)),
+    ?assertEqual({ok, [Moved, C#execution{status = uncertain}]}, loom_store:workflow_executions(Store, [<<"b">>], 2)).
+
+execution_index_upgrade_restore_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    Instance = <<"execution-upgrade">>, {ok, Store} = loom_store:open(Instance),
+    P = indexed_project(<<"retained">>, #{tenant => <<"a">>}, 1000),
+    E = #execution{id = <<"retained-attempt">>, project_id = P#project.id, status = uncertain,
+        result = #{intent => #{operation_id => <<"stable-operation">>}}},
+    ok = loom_store:put(Store, projects, P), ok = loom_store:put(Store, executions, E),
+    Counter = loom_store:next_event_id(Store),
+    {atomic, ok} = mnesia:delete_table(loom_execution_index),
+    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, Instance, 2}),
+    Dir = mnesia:system_info(directory), Backup = filename:join(Dir, "schema-2.backup"),
+    ok = mnesia:backup(Backup),
+    {ok, Store} = loom_store:open(Instance),
+    ?assertMatch(#{schema_version := 3}, loom_store:capabilities(Store)),
+    ?assertEqual({ok, [E]}, loom_store:workflow_executions(Store, [P#project.id], 1)),
+    ?assertEqual({ok, [P]}, loom_store:workflow_range(Store, #{tenant => <<"a">>}, 1000, 1001, 1)),
+    ?assertEqual(1, length(filelib:wildcard(filename:join(Dir, "loom-before-schema-3-*.backup")))),
+    ok = loom_store:delete(Store, executions, E#execution.id),
+    {atomic, _} = mnesia:restore(Backup, [{default_op, recreate_tables}]),
+    {ok, Store} = loom_store:open(Instance),
+    ?assertEqual({ok, [E]}, loom_store:workflow_executions(Store, [P#project.id], 1)),
+    ?assertEqual(Counter + 1, loom_store:next_event_id(Store)),
+    ?assertEqual(2, length(filelib:wildcard(filename:join(Dir, "loom-before-schema-3-*.backup")))),
+    ok = mnesia:dirty_delete(loom_execution_index, {Instance, ready}),
+    ?assertEqual({error, incomplete_execution_index}, loom_store:open(Instance))
 end) end}.
 
 with_mnesia(Fun) ->

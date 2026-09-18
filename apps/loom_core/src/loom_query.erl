@@ -123,7 +123,7 @@ collection(Type, Instance, Context, Query, Fun) ->
                                 ok =:= loom_authorization:check(Options, read, Context,
                                     #{workflow_id => maps:get(workflow_id, S)})],
                             Execution = case maps:get(include_execution, Query, false) of
-                                true -> loom_execution_view:project([P || {_, P} <- Visible], Options, Context, AsOf);
+                                true -> loom_execution_view:project([P || {_, P} <- Visible], Options, Context, Query, AsOf);
                                 false -> undefined
                             end,
                             case Fun([S || {S, _} <- Visible], AsOf, Execution) of

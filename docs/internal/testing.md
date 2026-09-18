@@ -349,3 +349,16 @@ retaining valid run totals. Native real-queue and timeout/restart tests, host
 revocation/reconnect tests and the browser's scoped mobile table checks cover the
 [execution contract](design/execution-observability.md) separately. The combined
 release runner remains usable for these D4 changes.
+
+## D4 durable reservation observations
+
+From `packages/loom_dashboard`, run
+`MIX_ENV=test mix run ../../scripts/check_dashboard_reservations.exs` for bounded
+reservation counts and render/query measurements at 100/1,000/5,000 synthetic
+workflows with three attempt records each. It covers full/narrow cohorts and
+explicit refusal rather than partial totals, with scope/read denials and no
+provider/worker calls. This is distinct from active-worker/concurrent-viewer scale
+qualification. Native tests add actual schema-2 backup restoration, abrupt index
+rollback/recovery, concurrent settlement, legacy uncertainty, import readiness and
+zero-local-worker/held-reservation scenarios. The combined release runner includes
+these tests and current schema-3 packaging, restore and browser checks.

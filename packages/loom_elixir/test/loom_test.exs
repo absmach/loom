@@ -621,7 +621,14 @@ defmodule LoomSDKTest do
     assert Enum.map(execution.operations, & &1.operation) == ["fixture.draft", "fixture.review"]
     assert Enum.all?(execution.operations, &(&1.by_status.completed == 1))
     assert execution.remote_health == :unknown
-    assert execution.outstanding_reservations == :null
+    assert execution.outstanding_reservations.status == :available
+    assert execution.outstanding_reservations.held == 0
+    assert execution.outstanding_reservations.released == 2
+    assert execution.outstanding_reservations.limit_kind == :unlimited
+
+    assert {:ok, %{execution: %{outstanding_reservations: %{status: :query_limit_exceeded}}}} =
+             Loom.aggregate(i, c, range ++ [include_execution: true, attempt_scan_limit: 1])
+
     :ets.insert(policy, {:observe_capacity, :deny})
 
     assert {:ok,

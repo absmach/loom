@@ -22,7 +22,8 @@ run() ->
             loom_store:transaction(Store, fun() ->
                 loom_store:put(Store, projects, P#project{status = failed, planning_context = #{workflow => #{
                     created_at => 2000, context => #{scope => #{tenant => <<"crash">>}}}}}),
-                loom_store:put(Store, executions, #execution{id = <<"partial-intent">>}),
+                loom_store:put(Store, executions, #execution{id = <<"partial-intent">>, project_id = P#project.id}),
+                loom_store:put(Store, executions, E#execution{project_id = <<"uncommitted-owner">>}),
                 loom_store:append_event(Store, #event{id = loom_store:next_event_id(Store),
                     project_id = P#project.id, type = orphan}),
                 erlang:halt(0, [{flush, false}])
@@ -30,6 +31,8 @@ run() ->
         "verify" ->
             {ok, P} = loom_store:get(Store, projects, P#project.id),
             {ok, E} = loom_store:get(Store, executions, E#execution.id),
+            {ok, [E]} = loom_store:workflow_executions(Store, [P#project.id], 1),
+            {ok, []} = loom_store:workflow_executions(Store, [<<"uncommitted-owner">>], 1),
             {ok, [P]} = loom_store:workflow_range(Store, #{tenant => <<"crash">>}, 1000, 1001, 1),
             {ok, []} = loom_store:workflow_range(Store, #{tenant => <<"crash">>}, 2000, 2001, 1),
             {error, not_found} = loom_store:get(Store, executions, <<"partial-intent">>),

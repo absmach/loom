@@ -98,5 +98,6 @@ its capacity slot while unknown usage keeps its budget reserved.
 The D4 [execution cohort panel](execution-observability.md) now observes local
 worker leases separately from durable attempt reservations. Its shared worker
 ceiling requires `observe_capacity` authority, and its visible-cohort counts must
-not be used to infer headroom. Durable reservation totals remain future work;
-the existing per-attempt capacity projection remains authoritative for an attempt.
+not be used to infer headroom. The [durable reservation cohort](reservation-observability.md) now sums the same
+per-attempt rules through bounded indexed reads; its own observation time and
+limits remain separate from local worker activity.

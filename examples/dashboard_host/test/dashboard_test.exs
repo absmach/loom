@@ -28,11 +28,15 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#execution-capacity", "Selected cohort")
     assert has_element?(view, "#executor-operations", "fixture.draft")
     assert has_element?(view, "#executor-gates strong", "1")
+    assert has_element?(view, "#reservations-held strong", "0")
+    assert has_element?(view, "#reservations-released strong", "2")
+    assert has_element?(view, "#reservations-limit strong", "Unlimited")
     Application.put_env(:dashboard_host, :allow_capacity, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_capacity) end)
     send(view.pid, :refresh)
     eventually(fn -> has_element?(view, "#executor-limit", "Not shared by host policy") end)
     assert has_element?(view, "#executor-limit strong", "—")
+    assert has_element?(view, "#reservations-limit strong", "—")
     {:ok, reconnected, _} = live(build_conn(), url)
     assert has_element?(reconnected, "#executor-limit strong", "—")
     assert has_element?(reconnected, "#executor-gates strong", "1")
@@ -126,6 +130,10 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#operation-capacity", "One operation reservation is held")
     refute html =~ "remote_ref"
     refute html =~ "receipt_ref"
+    {:ok, cohort, _} = live(build_conn(), "/loom?q=Remote+job")
+    assert has_element?(cohort, "#executor-active strong", "0")
+    assert has_element?(cohort, "#reservations-held strong", "1")
+    assert has_element?(cohort, "#reservation-freshness", "1 uncertain")
     Process.sleep(350)
     view |> element("#action-reconcile") |> render_click()
     view |> form("#confirm-action") |> render_submit()
@@ -142,6 +150,9 @@ defmodule DashboardHostTest do
     {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
     assert has_element?(reconnected, "#remote-submission", "host acknowledged")
     assert has_element?(reconnected, "#operation-capacity", "reservation was released")
+    send(cohort.pid, :refresh)
+    eventually(fn -> has_element?(cohort, "#reservations-held strong", "0") end)
+    assert has_element?(cohort, "#reservations-released strong", "1")
   end
 
   test "a lost remote acknowledgement is recovered without another submission" do

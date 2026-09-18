@@ -1,5 +1,73 @@
 # Validation history
 
+## 2026-09-18 — D4 indexed durable reservation totals and schema 3
+
+Implemented [durable reservation cohort totals](design/reservation-observability.md)
+on top of `07342f3`. `include_execution` now projects all stored attempts of the
+readable matching workflow cohort into held/released/denied counts, using the
+existing native capacity rules. A bounded ownership index avoids scanning unrelated
+attempt bodies. Pagination does not change totals. `attempt_scan_limit` caps readable
+attempt history at 10,000; overflow gives the reservation subprojection an explicit
+limit status without partial counts or loss of run/local-worker totals. Each data
+source has its own timestamp. Shared outstanding-limit disclosure requires
+`observe_capacity`; finite zero, unlimited and hidden are distinct. Scope totals do
+not establish shared-instance headroom, and remote health remains unknown.
+
+Schema 3 maintains `loom_execution_index` transactionally on insert, owner-key move
+and deletion, without duplicating lifecycle state. Nonempty schema-2 namespaces
+receive a full pre-upgrade backup and transactional backfill. Full backup inventory
+now includes both indexes and readiness markers. Schema-1/2 import receipt replay
+remains compatible; schema-3 replay requires execution readiness. Missing readiness
+and future versions fail closed. Existing admission scans, reservation release,
+usage accounting, commands and runtime scheduling are unchanged.
+
+The combined final candidate passed **all 26 qualification stages** on Linux,
+Elixir 1.20.2 / OTP 29:
+
+- Native **162**, SDK **23**, Loom Code **30**, dashboard **21**, remote host **9**,
+  budget-enabled dashboard host **42**, separate retention **1** — **288 suite
+  tests**, plus two independent SDK consumer fixture tests.
+- Native/store tests cover exact and overflowing limits; hidden, foreign and
+  nonmatching history; legacy uncertainty; budget/capacity refusals; zero/hidden
+  limits; rollback; ownership changes; and coherent counts during transactional
+  concurrent settlement. Public SDK and host tests verify held remote work with
+  zero local workers, then release after verified reconciliation.
+- Actual schema-2 backup restoration rebuilds execution keys while retaining
+  creation indexes, evidence and counters. The abrupt three-VM store fixture proves
+  committed key durability and rejects uncommitted insertion/ownership changes.
+  The commit/reopen/full-restore fixture now queries held reservations directly;
+  import checks verify counts and fail on missing execution readiness.
+- All multi-VM host recovery, full restore, retry, scheduled retry, repair and
+  authenticated remote delivery fixtures passed. Independent SDK/dashboard
+  path/pinned-source/source-removed consumers and Loom Code production release passed.
+- Chromium **149.0.7827.55** passed desktop/mobile/keyboard/actions/recovery/activity/
+  bookmarks in **32.36 s**, including cohort reservation counts, released history
+  and the unlimited ceiling. The mobile reservation screenshot was inspected.
+  Rebuilt CSS is included in the qualified candidate.
+- Architecture (**50 engine / 12 product modules**), format and whitespace checks
+  passed. Fresh xref reported **127 unused-export warnings**, no undefined calls.
+
+Evidence: `/tmp/loom-d4-reservations-release/report.json` and sibling logs/screenshots.
+One unchanged non-Markdown source SHA-256:
+`db26595d0722c0b85af91355a4377061837b863c6cae30aed28e5b472bc2d832`.
+
+The deterministic benchmark `/tmp/loom-d4-reservations-benchmark.json` (and `.log`)
+uses 100/1,000/5,000 stored workflows, one operation per definition, three attempts
+per workflow, foreign scopes and stable read denials. Twenty warm samples measured
+Mnesia p95 **106.140 ms** for 1,000 workflows/2,385 readable attempts and **5.756 ms**
+for the narrow query in a 5,000-workflow/15,000-attempt store. The large full cohort
+correctly reports the attempt limit (11,916 readable attempts); its **410.110 ms**
+p95 measures that limit path, not full totals. Narrow queries cover at most 135
+same-scope attempts. Store-table memory was **35,864,144 bytes** for Mnesia at 5,000
+runs/15,000 attempts; this is not peak VM/query memory. The
+[measurement table](design/reservation-observability.md#qualification-and-measured-baseline)
+records ETS results and limitations. Synthetic idle records and shared-machine
+warm timings do not qualify active-worker, concurrent-viewer or production scale.
+
+No LLM/provider calls were made, and running previews were not used or migrated.
+**D4 remains open:** throughput/latency time buckets, usage aggregation, telemetry,
+remote executor health/inventory, scoped navigation and representative load evidence.
+
 ## 2026-09-18 — D4 local execution cohorts and shared worker visibility
 
 Implemented the [execution observation contract](design/execution-observability.md)

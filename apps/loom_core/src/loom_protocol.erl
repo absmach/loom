@@ -123,6 +123,7 @@ schema(activity) -> object(#{schema_version => version, kind => {enum, [log, eve
     metadata => {optional, json}});
 schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100},
     include_execution => {optional, {enum, [true, false]}},
+    attempt_scan_limit => {optional, {integer, 1, 10000}},
     order => {optional, {enum, [workflow_id, created_desc]}}, cursor => {optional, {text, 1024}},
     scan_limit => {optional, {integer, 1, 10000}},
     created_from_unix_ms => {optional, revision}, created_before_unix_ms => {optional, revision},

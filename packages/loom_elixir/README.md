@@ -619,9 +619,10 @@ ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_d
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-Durable stores now use schema 2 and include `loom_workflow_index` in full backups.
+Durable stores now use schema 3 and include both `loom_workflow_index` and
+`loom_execution_index` (with per-instance readiness markers) in full backups.
 Existing nonempty namespaces receive a pre-migration backup and an atomic index
-build on opening. Quiesce writers during upgrade; schema-1 binaries cannot reopen
+build on opening. Quiesce writers during upgrade; schema-1/2 binaries cannot reopen
 the upgraded namespace. API envelope versions remain 1. See the linked contract
 for restore and migration boundaries.
 
@@ -637,6 +638,13 @@ unknown counts rather than stale or zero values. The host must allow
 `:observe_capacity` with resource `%{instance_id: id}` to disclose the shared worker
 limit. This permission grants no additional workflow access.
 
-These are local worker leases, not remote health or durable reservation totals.
+The local counts describe worker leases; remote health remains unknown.
+`execution.outstanding_reservations` separately reports durable held/released/denied
+attempt counts and its own timestamp. `attempt_scan_limit` (1..10,000, default
+10,000) bounds readable matching attempts including settled/retried history.
+Overflow gives that subprojection `:query_limit_exceeded` without partial counts.
+The shared outstanding-operation ceiling uses the same `:observe_capacity`
+authority, with explicit finite/unlimited/hidden states. See the
+[reservation and schema-3 contract](../../docs/internal/design/reservation-observability.md).
 Hidden/out-of-range work can use the shared pool; visible counts cannot establish
 free capacity. See the [contract](../../docs/internal/design/execution-observability.md).

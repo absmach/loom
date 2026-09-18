@@ -491,7 +491,8 @@ terminal-duration coverage, fixed UTC filtering and a measured scan/render/stora
 baseline. The second slice adds indexed/bounded queries and stable newest-first cursors,
 with schema-2 migration/restore coverage. The third slice adds
 [local worker observations and operation step states](execution-observability.md)
-for the authorized cohort. Next add durable reservation totals and remote executor
+for the authorized cohort. The fourth slice adds [durable reservation totals](reservation-observability.md)
+and a schema-3 ownership index with upgrade/restore checks. Next add remote executor
 observability, throughput/latency buckets, usage aggregation and telemetry, and qualify contention
 under a representative multi-viewer workload.
 D4 remains open; the first slice does not establish fleet-scale capacity.

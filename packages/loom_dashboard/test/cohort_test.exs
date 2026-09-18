@@ -36,6 +36,7 @@ defmodule Loom.Dashboard.CohortTest do
           as_of_unix_ms: 1000,
           waiting_gates: 2,
           operations: [],
+          outstanding_reservations: %{status: :cohort_changed},
           local: %{
             status: :unavailable,
             as_of_unix_ms: :null,
@@ -49,7 +50,7 @@ defmodule Loom.Dashboard.CohortTest do
 
     assert html =~ "Local worker observations are unavailable"
     assert html =~ "Not shared by host policy"
-    assert html =~ "Remote worker health and outstanding reservation totals are unknown"
+    assert html =~ "Remote worker health remains unknown"
     assert html =~ "—"
     refute html =~ "<strong>0</strong>"
   end
@@ -64,5 +65,49 @@ defmodule Loom.Dashboard.CohortTest do
     assert html =~ "Run totals remain available"
     refute html =~ "executor-active"
     refute html =~ "executor-operations"
+  end
+
+  test "bounded reservation failure preserves unknown totals" do
+    html =
+      render_component(&Loom.Dashboard.Components.reservations/1,
+        reservations: %{status: :query_limit_exceeded}
+      )
+
+    assert html =~ "Reservation history exceeds the attempt scan limit"
+    assert html =~ "Totals are unknown"
+    refute html =~ "reservations-held"
+  end
+
+  test "zero admission ceiling differs from unlimited and hidden" do
+    view = %{
+      status: :available,
+      held: 2,
+      released: 3,
+      denied: 1,
+      total_attempts: 6,
+      held_by_state: %{queued: 0, running: 0, uncertain: 2},
+      as_of_unix_ms: 1000,
+      limit_kind: :finite,
+      max_outstanding: 0
+    }
+
+    html = render_component(&Loom.Dashboard.Components.reservations/1, reservations: view)
+    assert html =~ "<strong>0</strong>"
+    refute html =~ "Unlimited"
+
+    unlimited =
+      render_component(&Loom.Dashboard.Components.reservations/1,
+        reservations: %{view | limit_kind: :unlimited, max_outstanding: :null}
+      )
+
+    assert unlimited =~ "Unlimited"
+
+    hidden =
+      render_component(&Loom.Dashboard.Components.reservations/1,
+        reservations: %{view | limit_kind: :hidden, max_outstanding: :null}
+      )
+
+    assert hidden =~ "Not shared by host policy"
+    assert hidden =~ "—"
   end
 end

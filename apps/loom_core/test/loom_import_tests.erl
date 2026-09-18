@@ -35,8 +35,9 @@ import_recovery_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
         ?assertEqual(completed, maps:get(status, Complete)),
         {ok, Suspended} = loom_query:get(I, context(), query(Active#project.id)),
         ?assertEqual(suspended, maps:get(status, Suspended)),
-        ?assertMatch({ok, #{total := 2}}, loom_query:aggregate(I, context(), #{schema_version => 1,
-            created_from_unix_ms => 0, created_before_unix_ms => 9007199254740991})),
+        ?assertMatch({ok, #{total := 2, execution := #{outstanding_reservations := #{status := available,
+            held := 1, released := 1, total_attempts := 2}}}}, loom_query:aggregate(I, context(), #{schema_version => 1,
+            created_from_unix_ms => 0, created_before_unix_ms => 9007199254740991, include_execution => true})),
         ?assertEqual(maps:get(deadline, loom_workflow:metadata(Active)), maps:get(deadline_unix_ms, Suspended)),
         [Step] = maps:get(steps, Suspended), [Attempt] = maps:get(attempts, Step),
         ?assertEqual(uncertain, maps:get(status, Attempt)),
@@ -56,7 +57,9 @@ import_recovery_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
         ?assertEqual(Suspended, StillSuspended),
         mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"imported">>, 999}),
         ?assertEqual({error, unsupported_target_schema}, loom_import:apply(<<"imported">>, scope(), maps:get(digest, Preview))),
-        mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"imported">>, 2}),
+        mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"imported">>, 3}),
+        mnesia:dirty_delete(loom_execution_index, {<<"imported">>, ready}),
+        ?assertEqual({error, incomplete_target}, loom_import:apply(<<"imported">>, scope(), maps:get(digest, Preview))),
         ?assertEqual(1, length(filelib:wildcard(filename:join(mnesia:system_info(directory), "loom-before-standalone-import-*.backup"))))
     after gen_server:stop(I) end
 end) end}.
@@ -143,7 +146,7 @@ target_and_digest_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
     {ok, S} = loom_store:open(<<"imported">>),
     mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"imported">>, 999}),
     ?assertEqual({error, unsupported_target_schema}, loom_import:preview(<<"imported">>, scope())),
-    mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"imported">>, 2}),
+    mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, <<"imported">>, 3}),
     loom_store:put(S, projects, #project{id = <<"existing">>}),
     ?assertEqual({error, target_not_empty}, loom_import:apply(<<"imported">>, scope(), maps:get(digest, New))),
     loom_store:delete(S, projects, <<"existing">>), loom_store:next_event_id(S),

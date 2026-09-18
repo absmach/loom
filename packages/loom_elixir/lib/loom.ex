@@ -80,8 +80,12 @@ defmodule Loom do
   across the readable matching cohort to `aggregate.execution`. This optional
   projection is capped at 10,000 steps, 256 operation/version pairs and 256 KiB,
   and has its own availability status.
-  Local observations have a separate timestamp; remote health and durable
-  reservation totals remain unknown. The shared worker ceiling is included only
+  Local observations and durable reservation totals have separate timestamps.
+  `aggregate.execution.outstanding_reservations` counts held, released and denied
+  attempts using native admission rules. `attempt_scan_limit` (1..10_000, default
+  10_000) bounds all stored attempts of the readable matching workflows; overflow
+  gives that projection its own limit status without partial totals. Remote
+  health remains unknown. Shared worker/outstanding ceilings are included only
   if host policy allows `:observe_capacity` for the instance.
   """
   @spec list(instance(), context(), keyword()) :: result()

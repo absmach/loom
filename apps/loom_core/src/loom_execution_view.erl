@@ -2,31 +2,32 @@
 %% have separate observation times; neither proves remote executor health.
 -module(loom_execution_view).
 -include_lib("loom_store/include/loom_store.hrl").
--export([project/4]).
+-export([project/5]).
 
-project(Projects, Options, Context, AsOf) ->
+project(Projects, Options, Context, Query, AsOf) ->
     Size = lists:sum([length(maps:get(steps, maps:get(definition, loom_workflow:metadata(P)))) || P <- Projects]),
     case Size =< 10000 of
         false -> #{status => query_limit_exceeded};
-        true -> project_bounded(Projects, Options, Context, AsOf)
+        true -> project_bounded(Projects, Options, Context, Query, AsOf)
     end.
 
-project_bounded(Projects, Options, Context, AsOf) ->
+project_bounded(Projects, Options, Context, Query, AsOf) ->
     {Tasks, Counts, Gates} = lists:foldl(fun steps/2, {#{}, #{}, 0}, Projects),
     case map_size(Counts) =< 256 of
         false -> #{status => query_limit_exceeded};
         true ->
-            View = project_runtime(Tasks, Counts, Gates, Options, Context, AsOf),
+            View = project_runtime(Projects, Tasks, Counts, Gates, Options, Context, Query, AsOf),
             case iolist_size(json:encode(View)) =< 262144 of
                 true -> View;
                 false -> #{status => query_limit_exceeded}
             end
     end.
 
-project_runtime(Tasks, Counts, Gates, Options, Context, AsOf) ->
+project_runtime(Projects, Tasks, Counts, Gates, Options, Context, Query, AsOf) ->
     %% Host callbacks and service calls stay outside storage transactions.
     CanSeeLimit = ok =:= loom_authorization:check(Options, observe_capacity, Context,
         #{instance_id => maps:get(instance_id, Options)}),
+    Reservations = loom_reservation_view:project(Projects, Options, Context, Query, CanSeeLimit),
     Runtime = try loom_services:capacity_call(maps:get(capacity_manager, Options), observe, [Tasks])
         catch exit:_ -> #{status => unavailable} end,
     Available = maps:get(status, Runtime) =:= available,
@@ -41,7 +42,7 @@ project_runtime(Tasks, Counts, Gates, Options, Context, AsOf) ->
         max_workers => case CanSeeLimit andalso Available of true -> maps:get(max_workers, Runtime); false -> null end,
         limit_visible => CanSeeLimit},
     #{status => available, as_of_unix_ms => AsOf, local => Local, operations => Operations,
-        waiting_gates => Gates, remote_health => unknown, outstanding_reservations => null}.
+        waiting_gates => Gates, remote_health => unknown, outstanding_reservations => Reservations}.
 
 steps(P, Acc) ->
     W = loom_workflow:metadata(P), Ids = maps:get(task_ids, W), Statuses = maps:get(statuses, W),

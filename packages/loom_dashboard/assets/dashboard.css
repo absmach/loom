@@ -390,6 +390,10 @@
   overflow-wrap: anywhere;
   min-width: 180px;
 }
+.loom-dashboard #reservations-limit strong {
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
 .loom-dashboard .loom-table {
   width: 100%;
   border-collapse: collapse;
