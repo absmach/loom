@@ -233,12 +233,21 @@ missing evidence never proves cancellation. Changed identity/generation/input
 under an existing scoped operation ID conflicts. Successful results synchronize
 the local log. Nested transactions are rejected.
 
+Use `Loom.Effects.fence(effects, envelope)` when cancellation must beat delayed
+acceptance. It persists a cancelled tombstone even if the operation has not arrived,
+including after its deadline. Later acceptance/completion returns that receipt
+without a mutation. Completed work keeps its original receipt. New fences consume
+ledger capacity; a failed fence never proves cancellation. `cancel/2` still returns
+`not_found` for a missing identity.
+
 The persisted table limit must match on reopen. New admissions fail at capacity;
 old receipts/fences are never evicted. Host policy must verify the full result
 against `inspect/2`, and native action permissions still apply. This only protects
 mutations at the local Mnesia boundary. External delivery, cleanup, storage-loss
 recovery and safe workflow resume remain separate concerns. See the
 [host effect contract](../../docs/internal/design/host-effect-boundary.md).
+The [remote receiver qualification](../../docs/internal/design/remote-effect-boundary.md)
+tests lost requests/acknowledgements, duplicates, sender death and receiver restart.
 
 ## Submit and inspect
 

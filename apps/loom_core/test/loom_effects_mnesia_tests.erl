@@ -58,11 +58,36 @@ race(H, Id) ->
     ?assertEqual(Expected, read(Id)),
     [receive {'DOWN', M, process, P, normal} -> ok after 5000 -> error(job_timeout) end || {P, M} <- Jobs].
 
+preacceptance_fence_test_() -> {timeout, 20, fun() -> with_mnesia(fun(H) ->
+    E = envelope(<<"not-delivered">>),
+    ?assertEqual({error, not_found}, loom_effects_mnesia:cancel(H, E)),
+    {ok, C = #{outcome := cancelled}} = loom_effects_mnesia:fence(H, E),
+    ?assertEqual({ok, C}, loom_effects_mnesia:fence(H, E)),
+    ?assertEqual({ok, C}, loom_effects_mnesia:accept(H, E)),
+    ?assertEqual({ok, C}, loom_effects_mnesia:complete(H, E, fun() -> error(late_delivery) end)),
+    ?assertEqual({ok, C}, loom_effects_mnesia:inspect(H, E)),
+    ?assertEqual({error, binding_conflict}, loom_effects_mnesia:fence(H, E#{generation => 2})),
+    Expired = (envelope(<<"expired-fence">>))#{deadline_unix_ms => 1, max_output_bytes => 1},
+    {ok, EC = #{outcome := cancelled}} = loom_effects_mnesia:fence(H, Expired),
+    ?assertEqual({ok, EC}, loom_effects_mnesia:accept(H, Expired)),
+    ?assertEqual({ok, EC}, loom_effects_mnesia:complete(H, Expired, fun() -> error(expired) end)),
+    Done = envelope(<<"already-done">>), {ok, _} = loom_effects_mnesia:accept(H, Done),
+    {ok, D} = loom_effects_mnesia:complete(H, Done, fun() -> 0 end),
+    ?assertEqual({ok, D}, loom_effects_mnesia:fence(H, Done)),
+    {ok, Bounded} = loom_effects_mnesia:open(fence_capacity, 1),
+    {ok, _} = loom_effects_mnesia:fence(Bounded, E),
+    ?assertEqual({error, capacity_exhausted}, loom_effects_mnesia:fence(Bounded, Done)),
+    ?assertEqual({error, capacity_exhausted}, loom_effects_mnesia:accept(Bounded, Done)),
+    ?assertEqual({error, not_found}, loom_effects_mnesia:inspect(Bounded, Done)),
+    {atomic, {error, nested_transaction}} = mnesia:transaction(fun() -> loom_effects_mnesia:fence(H, E) end)
+end) end}.
+
 bindings_test_() -> {timeout, 20, fun() -> with_mnesia(fun(H) ->
     E = envelope(<<"bindings">>), {ok, _} = loom_effects_mnesia:accept(H, E),
     lists:foreach(fun(Changed) ->
         ?assertEqual({error, binding_conflict}, loom_effects_mnesia:accept(H, Changed)),
         ?assertEqual({error, binding_conflict}, loom_effects_mnesia:cancel(H, Changed)),
+        ?assertEqual({error, binding_conflict}, loom_effects_mnesia:fence(H, Changed)),
         ?assertEqual({error, binding_conflict}, loom_effects_mnesia:inspect(H, Changed)),
         ?assertEqual({error, binding_conflict}, loom_effects_mnesia:complete(H, Changed, fun() -> error(invoked) end))
     end, [E#{generation => 2}, E#{attempt_id => <<"other">>}, E#{workflow_id => <<"other">>},

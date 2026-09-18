@@ -339,6 +339,10 @@ fence/inbox/outbox delivery remains open. Explicit retry now consumes a verified
 retry-safe certificate, with separate authority and preserved attempt evidence.
 The [host Mnesia helper](host-effect-boundary.md) now commits local host mutations,
 receipts and fences durably with bounded admission and crash/race qualification.
+The [remote receiver boundary](remote-effect-boundary.md) now qualifies pre-acceptance
+fences, lost request/acknowledgement, duplicate delivery, a surviving receiver worker
+after sender VM death and durable receipts across receiver restart. This covers the
+receiver's transactional Mnesia mutations; durable sender dispatch remains open.
 
 **Work**
 
@@ -465,9 +469,12 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 08** with production remote delivery/fencing qualification: define
-one host-owned durable delivery boundary and test lost delivery/acknowledgement,
-duplicate delivery and cancellation against late execution before broader adapters.
+Continue **D3 / 08** with bounded host-owned durable sender outbox dispatch against
+the qualified Mnesia receiver boundary. Persist exact delivery/cancellation intent,
+recheck current authority before redelivery, retain uncertainty on lost evidence,
+and qualify dispatcher restart and cancellation racing with in-flight delivery.
+The receiver's pre-acceptance fences and separate-VM delivery failure matrix are
+qualified; this does not yet supply production transport or guaranteed delivery.
 The bounded generic standalone import checkpoint is qualified; see its supported
 layouts, offline preconditions and explicit product-migration exclusions.
 Fixed-DAG repairs now preserve cumulative counts and consume verified host progress;

@@ -57,15 +57,23 @@ defmodule Loom.EffectsTest do
       assert {:atomic, [{:sdk_host_values, :draft, "saved"}]} =
                :mnesia.sync_transaction(fn -> :mnesia.read(:sdk_host_values, :draft) end)
 
-      pending = %{envelope | operation_id: "second"}
-      assert {:ok, _} = Loom.Effects.accept(handle, pending)
-      assert {:ok, %{outcome: :cancelled}} = Loom.Effects.cancel(handle, pending)
+      pending = %{envelope | operation_id: "second", deadline_unix_ms: 1}
+      assert {:error, :not_found} = Loom.Effects.cancel(handle, pending)
+      assert {:ok, fence = %{outcome: :cancelled}} = Loom.Effects.fence(handle, pending)
+      :ok = Application.stop(:mnesia)
+      {:ok, _} = Application.ensure_all_started(:mnesia)
+      assert {:ok, ^handle} = Loom.Effects.open(:sdk_host_effects, 2)
+      assert {:ok, ^fence} = Loom.Effects.fence(handle, pending)
+      assert {:ok, ^fence} = Loom.Effects.accept(handle, pending)
 
       assert {:ok, %{outcome: :cancelled}} =
                Loom.Effects.complete(handle, pending, fn -> flunk("unfenced mutation") end)
 
       assert {:error, :capacity_exhausted} =
                Loom.Effects.accept(handle, %{envelope | operation_id: "third"})
+
+      assert {:error, :capacity_exhausted} =
+               Loom.Effects.fence(handle, %{envelope | operation_id: "third"})
     after
       Application.stop(:mnesia)
 

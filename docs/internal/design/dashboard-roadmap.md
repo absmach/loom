@@ -150,6 +150,9 @@ Explicit external cancellation now persists its request separately from verified
 outcomes, with host-owned fencing and completion/cancellation race fixtures.
 The opt-in [host Mnesia effect helper](host-effect-boundary.md) now atomically commits
 host mutations/receipts and retains cancellation fences across abrupt VM restarts.
+Its [remote receiver qualification](remote-effect-boundary.md) now covers fences
+before acceptance, real loopback delivery, lost acknowledgements, duplicate delivery
+and a receiver worker surviving sender VM exit.
 Opt-in [remote submission adapters](remote-submission.md) now persist verified work
 references, enforce separate authority and bounded invocation, and recover lost
 acknowledgements without resubmission. Opt-in [outstanding-operation capacity](operation-capacity.md)
@@ -162,8 +165,9 @@ attempt limits, original deadlines and authorized dashboard confirmation. D3 is 
 complete: [explicit retry](explicit-retry.md) now consumes verified retry-safe evidence
 with separate authority, retained history and new budget admission. Quiescent full
 [backup/restore](backup-restore.md) and bounded generic
-[standalone-to-scoped import](standalone-import.md) are qualified. Production external
-fence/inbox/outbox delivery and history/accounting lifecycle qualification remain.
+[standalone-to-scoped import](standalone-import.md) are qualified. Production transport,
+durable sender inbox/outbox delivery, external effect boundaries beyond Mnesia and
+history/accounting lifecycle qualification remain.
 [Delayed verified retry](delayed-retry.md) now persists one explicitly authorized
 schedule, rechecks evidence/authority when due and supports exact cancellation.
 [Bounded repair guards](repair-progress.md) now count fixed-DAG repair admissions and

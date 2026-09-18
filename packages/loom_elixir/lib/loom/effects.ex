@@ -19,6 +19,10 @@ defmodule Loom.Effects do
   Cancellation takes the same lock. Whichever terminal outcome commits first wins;
   subsequent completion/cancellation returns that exact receipt without a callback.
   This fences mutations made through this helper only, not an external process.
+  `cancel/2` requires an existing record. `fence/2` also creates a durable cancelled
+  tombstone before acceptance, preventing a delayed delivery from starting work.
+  New fences consume capacity and remain possible after the operation deadline;
+  capacity exhaustion or any other error never proves cancellation.
   Missing evidence returns an error and never proves cancellation. Changed generation,
   attempt, input or operation settings under the same scoped operation ID conflict.
 
@@ -47,6 +51,10 @@ defmodule Loom.Effects do
 
   @spec cancel(handle(), map()) :: result()
   def cancel(handle, envelope), do: :loom_effects_mnesia.cancel(handle, envelope)
+
+  @doc "Persist a cancellation fence even before acceptance; completed work keeps its receipt."
+  @spec fence(handle(), map()) :: result()
+  def fence(handle, envelope), do: :loom_effects_mnesia.fence(handle, envelope)
 
   @spec inspect(handle(), map()) :: result()
   def inspect(handle, envelope), do: :loom_effects_mnesia.inspect(handle, envelope)

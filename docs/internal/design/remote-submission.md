@@ -4,7 +4,9 @@ D3 supports opt-in `submit/2` adapters alongside synchronous `execute/2` operati
 The engine commits the original intent before invoking the host, retains verified
 remote work references privately, and supplies them to existing inspection and
 cancellation callbacks. The deterministic fixture qualifies this lifecycle; it is
-not a network transport or a production remote executor qualification.
+not a network transport or a production remote executor qualification. A separate
+[receiver boundary qualification](remote-effect-boundary.md) now tests actual
+loopback delivery to a host Mnesia receiver in its own VM.
 
 ## Registration and invocation
 
@@ -41,8 +43,9 @@ A valid running acknowledgement settles the local attempt as uncertain and suspe
 the workflow for explicit recovery. A verified immediate terminal result follows the
 existing terminal result path. No automatic polling, submission retry, remote cancel
 or workflow continuation is introduced. Release of the local worker slot is not a
-release or measurement of remote capacity, cost or usage. Durable remote reservations
-and budget admission remain future work.
+release or measurement of remote capacity, cost or usage. Optional durable
+[outstanding-operation reservations](operation-capacity.md) and
+[budget admission](operation-budgets.md) are implemented separately.
 
 Timeout, callback failure, malformed identity/result/reference, and unavailable or
 revoked result authority preserve uncertainty. Engine-generated timeout/failure reasons
@@ -104,4 +107,5 @@ covers keyboard inspection and the submission panel at mobile size and after rel
 Optional [outstanding-operation capacity](operation-capacity.md) now bounds queued
 and unresolved remote attempts independently of local submission worker slots.
 Unknown results retain reservations through restart; terminal reconciliation frees
-them atomically. This does not provide currency budgets or remote executor scheduling.
+them atomically. Currency budgets have a separate opt-in contract; remote executor
+scheduling remains host-owned.

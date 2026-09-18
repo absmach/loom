@@ -4,8 +4,9 @@ D3 includes an opt-in native `loom_effects_mnesia` helper and public Elixir
 `Loom.Effects` facade for host-owned Mnesia mutations. This provides a durable
 accepted-operation ledger, receipts and cancellation fences for that specific
 storage boundary. The [remote adapter path](remote-submission.md) separately supports
-bounded submission and private references. Production remote delivery, external fences, generalized
-inbox/outbox dispatch, budgets and safe workflow continuation remain separate work.
+bounded submission and private references. A [remote receiver qualification](remote-effect-boundary.md)
+now exercises this boundary in a separate VM, including pre-acceptance fences.
+Production transport and generalized inbox/outbox dispatch remain separate work.
 
 ## Host integration
 
@@ -21,6 +22,7 @@ There is no automatic conversion or deletion of existing data.
 | `accept(handle, envelope)` | Persist a running receipt before admitting a new host mutation |
 | `complete(handle, envelope, zero_arity_function)` | Commit the function's transactional Mnesia writes and completed receipt together |
 | `cancel(handle, envelope)` | Fence a still-pending mutation under the same write lock used by completion |
+| `fence(handle, envelope)` | Also persist a cancelled tombstone before acceptance, blocking delayed delivery |
 | `inspect(handle, envelope)` | Read the exact persisted result; never start or repeat work |
 
 Operations return `{:ok, correlated_result}` or `{:error, code}`. `open` returns
@@ -46,14 +48,17 @@ output. Both that mutation and the completed receipt commit in one transaction.
 The first terminal outcome wins: after completion, cancellation returns the original
 completed receipt; after cancellation, completion returns the original cancelled
 receipt without calling the function. Duplicate acceptance also returns the stored
-result. Missing records return `not_found`; absence never proves cancellation.
+result. Missing records return `not_found` for inspection, completion and cancellation;
+absence never proves cancellation. `fence/2` explicitly creates a durable cancelled
+tombstone when acceptance has not arrived. It shares the same lock and preserves
+any completed result. This is a new opt-in API; `cancel/2` retains its behavior.
 
 The function MUST contain only transactional Mnesia writes in this same database
 and pure computation. Mnesia may retry it, up to five transaction retries. Network,
 filesystem, subprocess and dirty writes cannot be rolled back by this helper and
 must not occur inside it. Callback exceptions, malformed/oversized JSON and elapsed
 deadlines abort all transactional writes. Deadlines are checked before and after
-the function; inspection and cancellation remain possible after the deadline.
+the function; inspection, cancellation and fencing remain possible after the deadline.
 The running/cancelled outputs are `0` so they fit even a one-byte output limit.
 
 A host can atomically write an outbox row in the function, but this checkpoint does
@@ -72,11 +77,12 @@ what happened. Other callback failures are sanitized to `transaction_failed`.
 ## Bounds, retention and compatibility
 
 The durable limit is 1–1,000,000 operations per table, default 4096. A metadata row
-reserves capacity in the same transaction as first acceptance, so competing
+reserves capacity in the same transaction as first acceptance or a new fence, so competing
 operations cannot consume the last slot twice. Results obey the original per-operation
 output limit; the operation protocol bounds all input/output traversal and encoding.
-At capacity new accepts fail, while existing receipt inspection, completion,
-cancellation and replay remain usable. Restart does not replenish capacity.
+At capacity new accepts and new fences fail, while existing receipt inspection,
+completion, cancellation, fencing and replay remain usable. A failed fence never
+proves cancellation. Restart does not replenish capacity.
 
 There is no receipt/fence eviction, pruning or capacity-reset API. Both completed
 receipts and cancelled tombstones must outlive any old execution or command that

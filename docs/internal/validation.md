@@ -1,5 +1,41 @@
 # Validation history
 
+## 2026-09-18 — D3 remote receiver delivery and pre-acceptance fencing
+
+Added native `loom_effects_mnesia:fence/2` and public `Loom.Effects.fence/2`.
+An authorized host can persist a cancelled tombstone before an operation arrives,
+blocking delayed acceptance/completion at its transactional Mnesia boundary. Fences
+share completion's lock, preserve completed receipts, remain possible after deadline
+and consume bounded ledger capacity. Existing `cancel/2` behavior is unchanged.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **122 passed**, SDK **20 passed** — **142 tests** total.
+- The remote conformance fixture uses actual ephemeral loopback TCP connections,
+  two receiver VM boots, an abruptly halted sender VM and isolated Mnesia storage.
+  It covers lost requests, completion/fence acknowledgements, twenty delivery/fence
+  races, four concurrent duplicate deliveries, late worker completion, a receiver
+  worker surviving sender death and receipt/fence durability after receiver death.
+- A running admission survives receiver restart without inventing completed work
+  or restarting a worker. Explicit fencing then blocks late completion. Changed
+  generation/attempt bindings reject after restart; terminal receipt replay retains
+  exactly zero or one host mutation according to the committed outcome.
+- Local tests cover fencing before acceptance, after deadline, at capacity, inside
+  a nested transaction and after already completed work. The SDK reopens a cancelled
+  tombstone and verifies delayed acceptance/completion cannot execute a mutation.
+- Mix formatting, `git diff --check` and the architecture boundary check passed
+  (**43 Erlang engine / 12 Elixir product modules**).
+- The first sandboxed remote test failed at loopback bind with `eperm`. The focused
+  suite passed with local socket permission; the final full native suite used that
+  permission and passed. No provider/API calls or preview-server changes were made.
+
+Evidence: `/tmp/loom-d3-delivery-{focused,eunit,sdk}.log`.
+See the [receiver contract](design/remote-effect-boundary.md) for the qualified
+failure matrix and host obligations. The fixture transport is test-only; production
+authentication, durable sender dispatch and external effects beyond Mnesia remain
+unqualified. D3 remains in progress, with bounded host-owned sender outbox dispatch
+next, followed by remaining remote integration and accounting/history lifecycle work.
+
 ## 2026-09-18 — D3 offline generic standalone import
 
 Added trusted host administration through `Loom.Import.preview/2` and `apply/3`.

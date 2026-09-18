@@ -2,7 +2,7 @@
 %% dedicated disc_copies table. Only transactional Mnesia mutations belong in Fun;
 %% network/files/process effects cannot be made atomic by this helper.
 -module(loom_effects_mnesia).
--export([open/2, accept/2, complete/3, cancel/2, inspect/2]).
+-export([open/2, accept/2, complete/3, cancel/2, fence/2, inspect/2]).
 
 -define(RECORD, loom_host_effect).
 -define(META, '$loom_host_effect_schema').
@@ -53,6 +53,8 @@ accept(Handle, Envelope) -> perform(Handle, Envelope, accept).
 complete(Handle, Envelope, Fun) when is_function(Fun, 0) -> perform(Handle, Envelope, {complete, Fun});
 complete(_, _, _) -> {error, invalid_callback}.
 cancel(Handle, Envelope) -> perform(Handle, Envelope, cancel).
+%% Unlike cancel/2, persist a tombstone even when delivery has not arrived yet.
+fence(Handle, Envelope) -> perform(Handle, Envelope, fence).
 inspect(Handle, Envelope) -> perform(Handle, Envelope, inspect).
 
 perform({?MODULE, Table}, Envelope, Action) when is_atom(Table) ->
@@ -67,6 +69,10 @@ perform({?MODULE, Table}, Envelope, Action) when is_atom(Table) ->
                     [] when Action =:= accept ->
                         deadline(Envelope), reserve(Table),
                         Result = result(Envelope, running, 0, Receipt),
+                        save(Table, Key, Digest, Result), Result;
+                    [] when Action =:= fence ->
+                        reserve(Table),
+                        Result = result(Envelope, cancelled, 0, Receipt),
                         save(Table, Key, Digest, Result), Result;
                     [] -> abort(not_found);
                     [{?RECORD, Key, #{version := 1, binding := Digest, result := Result}}] ->
@@ -101,7 +107,8 @@ settle({complete, Fun}, Table, Key, Digest, Envelope, #{outcome := running}, Rec
             deadline(Envelope), save(Table, Key, Digest, Result), Result;
         _ -> abort(invalid_output)
     end;
-settle(cancel, Table, Key, Digest, Envelope, #{outcome := running}, Receipt) ->
+settle(Action, Table, Key, Digest, Envelope, #{outcome := running}, Receipt)
+        when Action =:= cancel; Action =:= fence ->
     %% The same write lock that gates completion commits the cancellation fence.
     %% No callback is needed: only mutations through complete/3 are protected.
     Result = result(Envelope, cancelled, 0, Receipt),

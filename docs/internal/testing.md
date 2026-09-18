@@ -65,6 +65,16 @@ separate dashboard host VMs and recovers a lost draft response after abrupt exit
 through the authorized public SDK, leaving the workflow suspended with one attempt.
 See the [host effect contract](design/host-effect-boundary.md).
 
+`rebar3 eunit --module=loom_effects_mnesia_tests,loom_effects_remote_tests` additionally
+qualifies `fence/2` before acceptance and after deadline, bounded fence admission,
+lost requests/completion/cancellation acknowledgements, concurrent duplicate delivery,
+twenty delivery/fence races and late execution. The remote fixture uses ephemeral
+loopback TCP sockets and separate sender/receiver VMs. A receiver worker survives
+abrupt sender exit; receiver restart preserves receipts/tombstones and leaves lost
+pending workers unresolved. These tests require permission to bind loopback sockets;
+the sandbox's `eperm` is not a product failure. SDK tests reopen pre-acceptance fences.
+See the [receiver contract and qualification limits](design/remote-effect-boundary.md).
+
 Remote submission tests exercise optional `submit/2`, pinned dispatch compatibility,
 separate submit/result authority, callback timeout, malformed/forged receipts,
 identity/reference mismatches, private projection, replay and Mnesia restart without

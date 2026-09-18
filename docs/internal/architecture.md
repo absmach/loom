@@ -47,7 +47,9 @@ receipts commit atomically. Explicit inspection, durable budgets and
 [Explicit retry](design/explicit-retry.md) requires verified retry-safe evidence.
 [Delayed retry](design/delayed-retry.md) adds durable explicit schedules and cancellation.
 [Repair progress guards](design/repair-progress.md) bound fixed-DAG repair admissions
-and repeated candidates. Dynamic repair planning and production distributed delivery/fencing remain on the
+and repeated candidates. [Receiver-side fences](design/remote-effect-boundary.md)
+can persist before delivery and block late transactional Mnesia mutations across
+receiver restart. Dynamic repair planning and production distributed delivery remain on the
 [implementation backlog](design/embedded-implementation-plan.md).
 
 Hosts can perform a bounded offline [standalone import](design/standalone-import.md)
