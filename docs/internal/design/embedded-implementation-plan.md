@@ -11,7 +11,7 @@ available after verified completion; explicit retry additionally requires verifi
 retry-safe evidence and host authorization. This does not mark slices
 06–09 complete. Atomic commits, explicit outcome inspection and external cancellation
 are implemented; local host Mnesia effect/receipt helpers are also qualified.
-Durable budgets and safe continuation are implemented. A quiescent full scoped
+Durable budgets, authorized usage corrections and safe continuation are implemented. A quiescent full scoped
 [backup/restore profile](backup-restore.md) and bounded generic
 [standalone import](standalone-import.md) are qualified. Production remote effect
 delivery and accounting/history lifecycle qualification remain pending.
@@ -370,7 +370,7 @@ terminated BEAM process nor a sent cancel message counts as remote cleanup evide
 
 ## 09 — Preserve limits and execution semantics across recovery
 
-**Progress (2026-09-17):** opt-in [outstanding-operation capacity](operation-capacity.md)
+**Progress (2026-09-18):** opt-in [outstanding-operation capacity](operation-capacity.md)
 uses durable attempts as reservations, counts queued/uncertain work across restart,
 and releases only settled or undispatched work. Admission and denial are atomic;
 SDK/dashboard expose held/released/denied evidence. [Budget reservations and verified usage](operation-budgets.md) now enforce instance/workflow
@@ -381,8 +381,10 @@ Explicit retry now acquires new reservations while retaining prior charges and
 unknown usage. [Delayed retry](delayed-retry.md) now persists one explicitly authorized
 schedule with due-time checks and cancellation. [Fixed-DAG repair guards](repair-progress.md)
 now count admissions and stop repeated candidates/unchanged host progress; satisfied
-steps preserve verified output without an executor call. Budget correction/import,
-history retention and dynamic repair planning remain open.
+steps preserve verified output without an executor call. Authorized accounting
+corrections retain original settlements and bounded adjustment history across replay
+and abrupt restart. Legacy accounting import, history retention and dynamic repair
+planning remain open.
 
 **Work**
 
@@ -476,10 +478,11 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D3 / 09** with accounting correction: define authorized, audited usage
-adjustments that preserve original charges/receipts, unknown usage and reservations
-across replay and restart. History retention/cursor expiry and release qualification
-follow. The authenticated loopback host integration is qualified for its Mnesia
+Continue **D3 / 09** with history retention/cursor expiry and release qualification.
+Authorized [accounting corrections](operation-budgets.md#authorized-accounting-corrections)
+now preserve original charges/receipts, unknown usage and reservations across replay
+and abrupt restart, with bounded adjustments and separate host authority.
+The authenticated loopback host integration is qualified for its Mnesia
 receiver boundary, including explicit continuation after the final step is reconciled.
 General production transport and guaranteed delivery are not provided by the helper.
 The bounded generic standalone import checkpoint is qualified; see its supported

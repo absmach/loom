@@ -159,7 +159,9 @@ acknowledgements without resubmission. Opt-in [outstanding-operation capacity](o
 now reserves across queued/uncertain attempts and restart, with atomic denial and
 terminal release visible in the dashboard. Opt-in [operation budgets](operation-budgets.md)
 now reserve integer microunits, persist verified charges and recover late usage receipts
-without changing accepted work. [Explicit continuation](workflow-continuation.md) now
+without changing accepted work. Authorized accounting corrections preserve original
+settlements and append bounded audit history across replay and abrupt restart.
+[Explicit continuation](workflow-continuation.md) now
 preserves verified completed work and admits only never-dispatched steps, with durable
 attempt limits, original deadlines and authorized dashboard confirmation. D3 is not
 complete: [explicit retry](explicit-retry.md) now consumes verified retry-safe evidence

@@ -2,7 +2,7 @@
 %% A completed operation without verified usage does not mean zero cost.
 -module(loom_budget).
 -include_lib("loom_store/include/loom_store.hrl").
--export([admit/4, envelope/1, verified/4, projection/1, pending/1]).
+-export([admit/4, envelope/1, verified/4, projection/1, pending/1, effective_usage/1, first_usage/2]).
 
 admit(_, _, _, #{budget_microunits := undefined}) -> {true, #{}};
 admit(Store, P, T, Options) ->
@@ -30,7 +30,7 @@ admit(Store, P, T, Options) ->
 
 charge(#execution{result = #{budget := #{reason := Reason}}}) when Reason =/= admitted -> 0;
 charge(#execution{result = #{capacity := #{reserved := false}}}) -> 0;
-charge(#execution{result = #{budget_usage := Used}}) -> Used;
+charge(#execution{result = #{budget_usage := _} = R}) -> effective_usage(R);
 charge(E = #execution{result = #{budget := #{reserved_microunits := Reserved}}}) ->
     case undispatched(E) of true -> 0; false -> Reserved end;
 charge(E) -> case undispatched(E) of true -> 0; false -> unknown end.
@@ -53,13 +53,24 @@ verified(#{budget := _} = Envelope, #{usage_microunits := N, receipt_ref := _, o
     end;
 verified(_, _, _, _) -> #{}.
 
+%% The first verified settlement is immutable. Later evidence can settle the
+%% operation, but changing its accounting requires an explicit correction.
+first_usage(#{budget_usage := _}, _) -> #{};
+first_usage(_, Usage) -> Usage.
+
+effective_usage(R) ->
+    case maps:get(budget_corrections, R, []) of
+        [] -> maps:get(budget_usage, R, null);
+        Corrections -> maps:get(usage_microunits, lists:last(Corrections))
+    end.
+
 pending(E = #execution{status = Status, result = R}) ->
     lists:member(Status, [completed, failed, cancelled, superseded]) andalso
         maps:is_key(budget, R) andalso maps:is_key(intent, R) andalso
         not maps:is_key(budget_usage, R) andalso not undispatched(E).
 
 projection(E = #execution{result = #{budget := B} = R}) ->
-    Used = maps:get(budget_usage, R, null), Reserved = maps:get(reserved_microunits, B),
+    Used = effective_usage(R), Reserved = maps:get(reserved_microunits, B),
     Status = case maps:get(reason, B) of
         admitted -> case {Used, undispatched(E)} of
             {null, true} -> released;
@@ -70,6 +81,8 @@ projection(E = #execution{result = #{budget := B} = R}) ->
         _ -> denied
     end,
     #{status => Status, reason => maps:get(reason, B), usage_microunits => Used,
+        original_usage_microunits => maps:get(budget_usage, R, null),
+        correction_count => length(maps:get(budget_corrections, R, [])), correction_limit => 32,
         reserved_microunits => case Reserved of undefined -> null; _ -> Reserved end,
         limit_at_admission => maps:get(limit_microunits, B),
         workflow_limit => maps:get(workflow_limit_microunits, B), usage_check_available => pending(E)};

@@ -1,7 +1,13 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -include_lib("loom_store/include/loom_store.hrl").
--export([submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3]).
+-export([submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
+
+correct_usage(Instance, Context, Command) ->
+    case loom_workflow:boundary(correct_usage, Context, Command) of
+        ok -> loom_usage_correction:command(loom_instance:options(Instance), Context, Command);
+        Error -> Error
+    end.
 
 retry(Instance, Context, Command) -> continuation(retry, Instance, Context, Command).
 resume(Instance, Context, Command) -> continuation(resume, Instance, Context, Command).

@@ -501,6 +501,15 @@ its accepted result or rerunning work. Attempt `budget` evidence distinguishes u
 from verified zero and exposes no receipts. See the [budget contract](../../docs/internal/design/operation-budgets.md)
 for examples, legacy-history admission denial, restart and current limitations.
 
+For an already verified charge, use `Loom.Workflow.usage_correction(snapshot, step_id,
+attempt_id, command_id, new_total, receipt_ref, reason)` and pass its validated command
+to `Loom.correct_usage/3`. The new amount is an absolute total. The host's separate
+`:correct_usage` policy must verify the receipt against the complete command,
+original operation envelope and original settlement. Corrections preserve those
+originals and append bounded audit history. Unknown reservations stay held. Exact
+replay rechecks current authority and returns the same receipt without adjusting
+twice. Budget projections expose original/effective usage and correction count.
+
 ## Explicit continuation
 
 After outcome inspection verifies every dispatched operation completed, a suspended

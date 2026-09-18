@@ -35,6 +35,14 @@ and counter floors. Four disposable VMs verify abrupt exit, idempotent reopen an
 fresh restoration of pre/post-import backups, including host evidence and no
 accidental operation invocation. See [standalone import](design/standalone-import.md).
 
+`loom_workflow_tests` also qualifies accounting corrections: original settlements,
+effective charges and unknown reservations, exact receipt authorization, replay and
+revocation, concurrent updates on ETS/Mnesia, schema/history bounds, unchanged gate
+evidence and subsequent reconciliation. Three fresh VMs recover one audited adjustment
+and its receipt across abrupt exits without dispatch or budget replenishment. SDK
+tests exercise the same command and builder. See the
+[accounting contract](design/operation-budgets.md#authorized-accounting-corrections).
+
 Outcome inspection tests cover scope/attempt bindings, command replay/conflicts,
 adapter compatibility, correlated generations, forged/missing receipts, output
 bounds, current authority, duplicate job results, eight-job capacity and the

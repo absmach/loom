@@ -1,7 +1,195 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2]).
+-export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0]).
+
+usage_correction_test_() -> {timeout, 30, fun() -> each_budget_store(fun(I, Policy) ->
+    {Id, C} = budget_attempt(I, <<"correct">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 60}),
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, Original} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+    Before = snapshot(I, Id),
+    Down = correction(I, Policy, C, <<"refund">>, 60, 25),
+    {ok, R1} = loom_control:correct_usage(I, context(), Down),
+    ?assertEqual({ok, R1}, loom_control:correct_usage(I, context(), Down)),
+    ?assertMatch(#{usage_microunits := 25, original_usage_microunits := 60, correction_count := 1},
+        maps:get(budget, evidence(I, Id, C))),
+    ?assertEqual(completed, maps:get(status, snapshot(I, Id))),
+    ?assertEqual(maps:get(output, hd(maps:get(steps, Before))), maps:get(output, hd(maps:get(steps, snapshot(I, Id))))),
+    {Held, HC} = budget_attempt(I, <<"now-admitted">>, #{}),
+    ?assertMatch(#{status := reserved}, maps:get(budget, evidence(I, Held, HC))),
+    Up = correction(I, Policy, C, <<"undercharge">>, 25, 150),
+    {ok, _} = loom_control:correct_usage(I, context(), Up),
+    ?assertMatch(#{status := overrun, usage_microunits := 150, original_usage_microunits := 60, correction_count := 2},
+        maps:get(budget, evidence(I, Id, C))),
+    ?assertEqual({ok, R1}, loom_control:correct_usage(I, context(), Down)),
+    {ok, After} = loom_store:get(Store, executions, Original#execution.id),
+    ?assertEqual(Original, After#execution{result = maps:remove(budget_corrections, After#execution.result)}),
+    Events = [E || E = #event{type = operation_usage_corrected} <- loom_store:list_events(Store, Id)],
+    ?assertEqual(2, length(Events)),
+    ?assertEqual(maps:get(revision, Before) + 2, maps:get(revision, snapshot(I, Id))),
+    {Denied, DC} = budget_attempt(I, <<"overrun-blocks">>, #{}),
+    ?assertMatch(#{reason := instance_budget_exhausted}, maps:get(budget, evidence(I, Denied, DC)))
+end) end}.
+
+usage_correction_waiting_gate_test_() -> {timeout, 20, fun() ->
+    Entry = #{module => ?MODULE, options => #{test_pid => self()}, effect => read_only, reserve_microunits => 60},
+    with_instance(#{budget_microunits => 1000, operations => #{{<<"fixture.draft">>, <<"1">>} => Entry#{dispatch => submit},
+        {<<"fixture.review">>, <<"1">>} => Entry}}, fun(I, Policy) ->
+        Submit = submission(<<"gate-accounting">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 60}),
+        D = maps:get(definition, Submit),
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Submit#{definition => D#{limits => (maps:get(limits, D))#{max_cost_microunits => 1000}}}),
+        S = await_status(I, Id, waiting_for_approval), _ = submitted_worker(Id),
+        [Draft, Review, Gate] = maps:get(steps, S), [Attempt] = maps:get(attempts, Draft),
+        C = #{schema_version => 1, workflow_id => Id, step_id => <<"draft">>, attempt_id => maps:get(attempt_id, Attempt)},
+        Correct = correction(I, Policy, C, <<"gate-refund">>, 60, 25),
+        {ok, _} = loom_control:correct_usage(I, context(), Correct),
+        After = snapshot(I, Id),
+        ?assertEqual(waiting_for_approval, maps:get(status, After)),
+        [_, Review, Gate] = maps:get(steps, After),
+        ?assertMatch({error, #{code := stale_revision}}, loom_control:decide_gate(I, context(), decision(S, Gate, approve))),
+        ?assertMatch({ok, _}, loom_control:decide_gate(I, context(), decision(After, Gate, approve))),
+        _ = await_status(I, Id, completed)
+    end)
+end}.
+
+usage_correction_authority_test_() -> {timeout, 20, fun() -> with_budget(#{}, fun(I, Policy) ->
+    {Id, C} = budget_attempt(I, <<"authority">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 60}),
+    Down = correction(I, Policy, C, <<"verified-refund">>, 60, 25),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:correct_usage(I, context(), Down#{usage_microunits => 0})),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:correct_usage(I, context(), Down#{receipt_ref => <<"forged">>})),
+    Other = (context())#{scope => (maps:get(scope, context()))#{tenant => <<"other">>}},
+    ?assertMatch({error, #{code := not_found}}, loom_control:correct_usage(I, Other, Down)),
+    ?assertMatch({error, #{code := usage_not_settled}}, loom_control:correct_usage(I, context(), Down#{step_id => <<"review">>})),
+    ?assertMatch({error, #{code := usage_not_settled}}, loom_control:correct_usage(I, context(), Down#{attempt_id => <<"missing">>})),
+    Stale = Down#{expected_usage_microunits => 59}, trust_correction(I, Policy, Stale),
+    ?assertMatch({error, #{code := stale_usage}}, loom_control:correct_usage(I, context(), Stale)),
+    trust_correction(I, Policy, Down),
+    {ok, Receipt} = loom_control:correct_usage(I, context(), Down),
+    Conflict = Down#{reason => <<"changed">>}, trust_correction(I, Policy, Conflict),
+    ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:correct_usage(I, context(), Conflict)),
+    trust_correction(I, Policy, Down), ets:insert(Policy, {correct_usage, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:correct_usage(I, context(), Down)),
+    ets:delete(Policy, correct_usage),
+    ?assertEqual({ok, Receipt}, loom_control:correct_usage(I, context(), Down)),
+    Reused = Down#{command_id => <<"reused">>, expected_revision => maps:get(revision, snapshot(I, Id)),
+        expected_usage_microunits => 25, usage_microunits => 0}, trust_correction(I, Policy, Reused),
+    ?assertMatch({error, #{code := usage_receipt_conflict}}, loom_control:correct_usage(I, context(), Reused)),
+    ?assertMatch(#{correction_count := 1, usage_microunits := 25}, maps:get(budget, evidence(I, Id, C)))
+end) end}.
+
+usage_correction_unknown_and_schema_test_() -> {timeout, 20, fun() ->
+    lists:foreach(fun(Input) -> with_budget(#{}, fun(I, _) ->
+        {Id, C} = budget_attempt(I, <<"unknown-correction">>, Input),
+        Command = C#{expected_usage_microunits => 0, usage_microunits => 0, reason => <<"refund">>, receipt_ref => <<"proof">>},
+        ?assertMatch({error, #{code := usage_not_settled}}, loom_control:correct_usage(I, context(), Command)),
+        ?assertMatch(#{status := reserved, usage_microunits := null}, maps:get(budget, evidence(I, Id, C))),
+        [begin
+            ?assertMatch({error, _}, loom_protocol:validate(correct_usage, Command#{usage_microunits => N})),
+            ?assertMatch({error, _}, loom_protocol:validate(correct_usage, Command#{expected_usage_microunits => N}))
+        end || N <- [-1, 0.5, 9007199254740992]],
+        ?assertMatch({error, _}, loom_protocol:validate(correct_usage, Command#{reason => binary:copy(<<"x">>, 513)})),
+        ?assertMatch({error, _}, loom_protocol:validate(correct_usage, Command#{extra => true}))
+    end) end, [#{}, #{<<"remote_mode">> => <<"completed">>}])
+end}.
+
+usage_correction_race_test_() -> {timeout, 30, fun() -> each_budget_store(fun(I, Policy) ->
+    {Id, C} = budget_attempt(I, <<"race-correction">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 60}),
+    First = correction(I, Policy, C, <<"first">>, 60, 25),
+    Second = correction(I, Policy, C, <<"second">>, 60, 0),
+    ets:insert(Policy, {correct_usage, {pause, self()}}), Parent = self(),
+    spawn(fun() -> Parent ! {correction_result, loom_control:correct_usage(I, context(), First)} end),
+    Caller = receive {authorization_waiting, Pid} -> Pid after 5000 -> error(no_authorization) end,
+    ets:delete(Policy, correct_usage), {ok, _} = loom_control:correct_usage(I, context(), Second),
+    Caller ! continue_authorization,
+    receive {correction_result, Result} -> ?assertMatch({error, #{code := stale_revision}}, Result)
+        after 5000 -> error(correction_timeout) end,
+    ?assertMatch(#{usage_microunits := 0, correction_count := 1}, maps:get(budget, evidence(I, Id, C)))
+end) end}.
+
+usage_correction_bound_test_() -> {timeout, 20, fun() -> with_budget(#{}, fun(I, Policy) ->
+    {Id, C} = budget_attempt(I, <<"correction-bound">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 0}),
+    lists:foreach(fun(N) ->
+        Command = correction(I, Policy, C, integer_to_binary(N), N - 1, N),
+        ?assertMatch({ok, _}, loom_control:correct_usage(I, context(), Command))
+    end, lists:seq(1, 32)),
+    Last = correction(I, Policy, C, <<"overflow">>, 32, 33),
+    ?assertMatch({error, #{code := usage_correction_limit_reached}}, loom_control:correct_usage(I, context(), Last)),
+    ?assertMatch(#{usage_microunits := 32, original_usage_microunits := 0, correction_count := 32}, maps:get(budget, evidence(I, Id, C)))
+end) end}.
+
+usage_correction_later_evidence_test_() -> {timeout, 20, fun() -> with_budget(#{}, fun(I, Policy) ->
+    {Id, C} = budget_attempt(I, <<"later-evidence">>, #{<<"inspect_mode">> => <<"blocked">>,
+        <<"inspect_outcome">> => <<"safely_retryable">>}),
+    {ok, _} = loom_control:reconcile(I, context(), C),
+    inspection_worker(Id) ! {finish_with_usage, 60}, _ = await_inspection(I, Id, C, checked),
+    Command = correction(I, Policy, C, <<"known-refund">>, 60, 25),
+    {ok, _} = loom_control:correct_usage(I, context(), Command),
+    Next = C#{command_id => <<"later-check">>, expected_revision => maps:get(revision, snapshot(I, Id))},
+    {ok, _} = loom_control:reconcile(I, context(), Next),
+    inspection_worker(Id) ! {finish_with_usage, 99},
+    After = await_inspection(I, Id, Next, checked),
+    ?assertMatch(#{usage_microunits := 25, original_usage_microunits := 60, correction_count := 1}, maps:get(budget, After)),
+    ?assertEqual(suspended, maps:get(status, snapshot(I, Id))),
+    ?assertEqual(uncertain, maps:get(status, After))
+end) end}.
+
+usage_correction_abrupt_restart_test_() -> {timeout, 45, fun() ->
+    Dir = filename:join("/tmp", "loom-accounting-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
+    try lists:foreach(fun(Mode) ->
+        Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
+            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
+                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
+                "-s", atom_to_list(?MODULE), "correction_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+    end, ["commit", "reopen", "reopen"])
+    after file:del_dir_r(Dir) end
+end}.
+
+correction_vm() ->
+    [Dir, Mode] = init:get_plain_arguments(),
+    application:set_env(mnesia, dir, filename:join(Dir, "mnesia")),
+    ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
+    with_budget(#{id => <<"accounting-crash">>, storage => mnesia}, fun(I, Policy) ->
+        Store = loom_services:store(loom_instance:options(I)),
+        case Mode of
+            "commit" ->
+                {Id, C} = budget_attempt(I, <<"committed">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 60}),
+                Command = correction(I, Policy, C, <<"durable-correction">>, 60, 25),
+                {ok, Receipt} = loom_control:correct_usage(I, context(), Command),
+                {Held, HC} = budget_attempt(I, <<"unknown-held">>, #{}),
+                {ok, Execution} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+                ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({Id, C, Command, Receipt, Held, HC, Execution}));
+            "reopen" ->
+                {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")),
+                {Id, C, Command, Receipt, Held, HC, Execution} = binary_to_term(Bytes),
+                trust_correction(I, Policy, Command),
+                {ok, Receipt} = loom_control:correct_usage(I, context(), Command),
+                {ok, Execution} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+                #{usage_microunits := 25, original_usage_microunits := 60, correction_count := 1} =
+                    maps:get(budget, evidence(I, Id, C)),
+                #{status := reserved, usage_microunits := null} = maps:get(budget, evidence(I, Held, HC)),
+                {Blocked, BC} = budget_attempt(I, <<"still-blocked">>, #{}),
+                #{reason := instance_budget_exhausted} = maps:get(budget, evidence(I, Blocked, BC)),
+                [_] = [Event || Event = #event{type = operation_usage_corrected} <- loom_store:list_events(Store, Id)],
+                receive {submission_started, _, _, _} -> error(unexpected_dispatch) after 20 -> ok end
+        end,
+        erlang:halt(0, [{flush, false}])
+    end).
+
+each_budget_store(Fun) ->
+    with_budget(#{storage => ets}, Fun),
+    with_mnesia(fun() -> with_budget(#{storage => mnesia}, Fun) end).
+correction(I, Policy, C, Name, Previous, Usage) ->
+    Command = C#{command_id => Name, expected_revision => maps:get(revision, snapshot(I, maps:get(workflow_id, C))),
+        expected_usage_microunits => Previous, usage_microunits => Usage, receipt_ref => <<"correction-", Name/binary>>,
+        reason => <<"Host verified accounting adjustment">>},
+    trust_correction(I, Policy, Command), Command.
+trust_correction(I, Policy, C) ->
+    Store = loom_services:store(loom_instance:options(I)),
+    {ok, #execution{result = R}} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
+    Resource = #{workflow_id => maps:get(workflow_id, C), command => C, envelope => maps:get(intent, R),
+        original_usage_microunits => maps:get(budget_usage, R), original_receipt_ref => maps:get(budget_receipt, R)},
+    ets:insert(Policy, {{correction_receipt, maps:get(receipt_ref, C)}, Resource}).
 
 budget_race_test_() -> {timeout, 30, fun() ->
     lists:foreach(fun(Storage) ->
@@ -1255,12 +1443,16 @@ inspect(Envelope, #{test_pid := TestPid} = Options) ->
     TestPid ! {inspection_started, maps:get(workflow_id, Envelope), self(), Envelope},
     Input = maps:get(<<"workflow">>, maps:get(input, Envelope)),
     Mode = maps:get(<<"inspect_mode">>, Input, <<>>),
-    case Mode of <<"blocked">> -> receive finish -> ok end; <<"exception">> -> error(private_exception); _ -> ok end,
+    SuppliedUsage = case Mode of
+        <<"blocked">> -> receive finish -> undefined; {finish_with_usage, N} -> N end;
+        <<"exception">> -> error(private_exception);
+        _ -> undefined
+    end,
     Outcome = binary_to_existing_atom(maps:get(<<"inspect_outcome">>, Input, <<"completed">>)),
     R0 = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
         operation_id, generation, input_digest], Envelope))#{outcome => Outcome,
             output => #{<<"verified">> => true}, receipt_ref => <<"verified-inspection">>},
-    WithUsage = fixture_usage(Envelope, R0, <<"inspect_usage">>),
+    WithUsage = case SuppliedUsage of undefined -> fixture_usage(Envelope, R0, <<"inspect_usage">>); _ -> R0#{usage_microunits => SuppliedUsage} end,
     R = case maps:get(<<"remote">>, Input, false) of
         true -> TestPid ! {remote_inspection, maps:get(workflow_id, Envelope), Options}, WithUsage#{remote_ref => <<"private-remote-id">>};
         false -> WithUsage
@@ -1813,6 +2005,10 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
         {[{_, {pause, TestPid}}], _, _} ->
             TestPid ! {authorization_waiting, self()},
             receive continue_authorization -> allow after 5000 -> deny end;
+        {_, correct_usage, #{command := #{receipt_ref := Ref}}} ->
+            case ets:lookup(Policy, {correction_receipt, Ref}) of
+                [{_, Resource}] -> allow; _ -> deny
+            end;
         {_, settle_usage, #{result := #{receipt_ref := Ref}}} when Ref =:= <<"verified-submission">>; Ref =:= <<"verified-inspection">> -> allow;
         {_, settle_usage, _} -> deny;
         {_, submit_complete, #{result := #{receipt_ref := <<"verified-submission">>}}} -> allow;

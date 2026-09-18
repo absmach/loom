@@ -1,5 +1,41 @@
 # Validation history
 
+## 2026-09-18 — D3 authorized accounting corrections
+
+Added native `correct_usage` and public `Loom.correct_usage/3` with a validated
+workflow builder. Separately authorized absolute usage adjustments preserve the
+original settlement/receipt, append bounded private history and an atomic audit
+event/command receipt, and apply to future instance/workflow budget admission.
+Unknown costs retain reservations. Later reconciliation now preserves the first
+verified settlement; changing accounting requires an explicit correction.
+
+Validation on Elixir 1.20.2 / OTP 29, Linux:
+
+- Native EUnit **141 passed**, SDK **21 passed**, Loom Code **30 passed**, remote host
+  **9 passed** — **201 tests** across these suites.
+- Eight new native tests cover downward/upward corrections, unchanged original
+  records and output, admission/overruns, exact host receipt binding, wrong scope
+  and attempt, revoked authority on replay, conflicting commands/receipts, stale
+  amounts, competing corrections on ETS/Mnesia, integer/reason/history bounds,
+  unknown reservations and preservation through subsequent outcome inspection.
+- A waiting approval gate retains its candidate and evidence; a fresh revision
+  can approve after correction. No accounting action dispatches or resumes work.
+- Three disposable Erlang VM boots verify original and corrected usage, private
+  receipts, exact command replay, one audit event and a separate unknown reservation
+  through abrupt exits. Reopening does not replenish budget or invoke an adapter.
+- SDK tests exercise the validated builder, reject unknown usage, apply/replay a
+  correction, check private receipt exclusion, and recheck revoked authority.
+- Architecture checks passed: **45 Erlang engine / 12 Elixir product modules**.
+  Mix formatting and `git diff --check` passed. No paid provider calls or preview
+  server changes were made.
+
+Evidence: `/tmp/loom-d3-accounting-{focused,eunit,sdk,code,remote}.log`.
+The [accounting contract](design/operation-budgets.md#authorized-accounting-corrections)
+documents the 32-correction attempt bound, host receipt verification and immutable
+settlements. This adds no dashboard correction action, provider refund operation,
+legacy accounting backfill or budget reset. D3 remains open; history retention/cursor
+expiry and release qualification are next.
+
 ## 2026-09-18 — D3 authenticated remote host adapters
 
 Added `examples/remote_host`, connecting the durable sender outbox to public SDK

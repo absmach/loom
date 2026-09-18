@@ -220,6 +220,18 @@ defmodule LoomSDKTest do
     [attempt] = hd(snapshot.steps).attempts
     assert attempt.budget.status == :reserved
     assert attempt.budget.usage_microunits == :null
+
+    assert {:error, %{code: :usage_not_settled}} =
+             Loom.Workflow.usage_correction(
+               snapshot,
+               "draft",
+               attempt.attempt_id,
+               "refund",
+               0,
+               "proof",
+               "refund"
+             )
+
     command = Loom.Workflow.reconciliation(snapshot, "draft", attempt.attempt_id, "settle-budget")
     assert {:ok, receipt} = Loom.reconcile(i, c, command)
 
@@ -240,6 +252,30 @@ defmodule LoomSDKTest do
     refute :erlang.term_to_binary(result) =~ "budget_receipt"
     assert {:ok, ^receipt} = Loom.reconcile(i, c, command)
     assert {:ok, %{status: :suspended}} = Loom.get(i, c, id)
+    {:ok, settled} = Loom.get(i, c, id)
+
+    {:ok, correction} =
+      Loom.Workflow.usage_correction(
+        settled,
+        "draft",
+        attempt.attempt_id,
+        "refund",
+        10,
+        "private-correction-proof",
+        "billing adjustment"
+      )
+
+    assert correction.expected_usage_microunits == 25
+    assert {:ok, corrected_receipt} = Loom.correct_usage(i, c, correction)
+    assert {:ok, ^corrected_receipt} = Loom.correct_usage(i, c, correction)
+    assert {:ok, corrected} = Loom.attempt(i, c, id, "draft", attempt.attempt_id)
+    assert corrected.budget.usage_microunits == 10
+    assert corrected.budget.original_usage_microunits == 25
+    assert corrected.budget.correction_count == 1
+    assert corrected.output == result.output
+    refute :erlang.term_to_binary(corrected) =~ "private-correction-proof"
+    :ets.insert(policy, {:correct_usage, :deny})
+    assert {:error, %{code: :forbidden}} = Loom.correct_usage(i, c, correction)
   end
 
   defmodule Redactor do

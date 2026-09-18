@@ -110,6 +110,42 @@ defmodule Loom.Workflow do
   def effect_cancellation(snapshot, step_id, attempt_id, command_id),
     do: reconciliation(snapshot, step_id, attempt_id, command_id)
 
+  @doc """
+  Build an accounting correction for a reviewed attempt with known usage.
+
+  `usage_microunits` is the replacement total, not a delta. The host must verify
+  `receipt_ref` against the entire command and original operation evidence.
+  """
+  def usage_correction(
+        snapshot,
+        step_id,
+        attempt_id,
+        command_id,
+        usage_microunits,
+        receipt_ref,
+        reason
+      ) do
+    step = Enum.find(snapshot.steps, &(&1.id == step_id))
+    attempt = step && Enum.find(step.attempts, &(&1.attempt_id == attempt_id))
+
+    case attempt do
+      %{budget: %{usage_microunits: previous}} when is_integer(previous) ->
+        command =
+          reconciliation(snapshot, step_id, attempt_id, command_id)
+          |> Map.merge(%{
+            expected_usage_microunits: previous,
+            usage_microunits: usage_microunits,
+            receipt_ref: receipt_ref,
+            reason: reason
+          })
+
+        :loom_protocol.validate(:correct_usage, command)
+
+      _ ->
+        {:error, %{schema_version: 1, code: :usage_not_settled}}
+    end
+  end
+
   @doc "Build an outcome inspection command for the exact reviewed attempt."
   def reconciliation(snapshot, step_id, attempt_id, command_id) do
     %{

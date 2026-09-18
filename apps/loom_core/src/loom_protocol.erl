@@ -132,6 +132,10 @@ schema(cancel_retry) -> object(#{schema_version => version, command_id => id,
 schema(retry) -> schema(reconcile);
 schema(resume) -> object(#{schema_version => version, command_id => id, workflow_id => id, expected_revision => revision});
 schema(cancel_effect) -> schema(reconcile);
+schema(correct_usage) ->
+    {object, Fields} = schema(reconcile),
+    object(Fields#{expected_usage_microunits => {integer, 0, ?MAX_INTEGER},
+        usage_microunits => {integer, 0, ?MAX_INTEGER}, receipt_ref => id, reason => {text, 512}});
 schema(reconcile) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, step_id => id, attempt_id => id});
 schema(query) -> object(#{schema_version => version,

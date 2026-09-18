@@ -5,6 +5,10 @@ defmodule Loom.Authorization do
   Resolve current authority from the host's trusted context. Approval must verify
   its receipt against the exact gate, candidate, evidence and policy version.
   Only `:allow` grants access. Missing policy, exceptions and other returns deny.
+  For `:correct_usage`, verify the correction receipt against `resource.command`,
+  `resource.envelope`, `resource.original_usage_microunits` and
+  `resource.original_receipt_ref`, as well as the current actor and scope. This
+  authority is separate from `:settle_usage` and is checked again on command replay.
   This synchronous callback must return promptly; it must not call back into the
   workflow owner while that owner is evaluating a command.
   """

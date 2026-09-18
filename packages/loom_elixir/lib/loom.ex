@@ -27,6 +27,11 @@ defmodule Loom do
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)
 
+  @doc "Correct a verified usage total with host-authorized evidence, retaining the original receipt."
+  @spec correct_usage(instance(), context(), map()) :: result()
+  def correct_usage(instance, context, command),
+    do: call(fn -> :loom_control.correct_usage(instance, context, command) end)
+
   @doc "Schedule one verified retry for an absolute Unix millisecond time, with fresh checks when due."
   @spec schedule_retry(instance(), context(), map()) :: result()
   def schedule_retry(instance, context, command),

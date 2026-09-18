@@ -225,7 +225,8 @@ record(Options, AttemptId, CommandId, Result, Usage) ->
                 Extra = case UsageOnly of true -> #{}; false -> ObservedExtra end,
                 Remote = case Result of {ok, ValidResult} -> loom_operation:recovered_submission(E, ValidResult); _ -> #{} end,
                 NextE = E#execution{status = Status, result = maps:merge(E#execution.result,
-                    maps:merge(maps:merge(Extra#{reconciliation => NextCheck}, Remote), Usage))},
+                    maps:merge(maps:merge(Extra#{reconciliation => NextCheck}, Remote),
+                        loom_budget:first_usage(E#execution.result, Usage)))},
                 {Statuses, Tasks} = case not UsageOnly andalso lists:member(Status, [completed, failed, cancelled]) of
                     false -> {maps:get(statuses, W), []};
                     true ->
