@@ -162,7 +162,12 @@ collection(Type, Instance, Context, Query, Fun) ->
                             end,
                             case Fun([S || {S, _} <- Visible], AsOf, Execution) of
                                 {error, _} = Error -> Error;
-                                Value -> bounded(Value)
+                                Value ->
+                                    Usage = case maps:get(include_usage, Query, false) of
+                                        true -> loom_usage_view:project([P || {_, P} <- Visible], Options, Context, Query);
+                                        false -> undefined
+                                    end,
+                                    bounded(with_usage(Type, Value, Usage))
                             end;
                         {error, Reason} -> loom_workflow:error_result(Reason)
                     end;
@@ -170,6 +175,11 @@ collection(Type, Instance, Context, Query, Fun) ->
             end;
         Error -> Error
     end.
+
+with_usage(_, Value, undefined) -> Value;
+with_usage(workflow_list, Value, Usage) ->
+    Value#{aggregate => (maps:get(aggregate, Value))#{usage => Usage}};
+with_usage(workflow_aggregate, Value, Usage) -> Value#{usage => Usage}.
 
 in_scope(Project, Context) ->
     case loom_workflow:metadata(Project) of

@@ -87,6 +87,17 @@ defmodule Loom do
   gives that projection its own limit status without partial totals. Remote
   health remains unknown. Shared worker/outstanding ceilings are included only
   if host policy allows `:observe_capacity` for the instance.
+  `include_usage: true` independently adds `aggregate.usage` for every stored
+  attempt of matching readable workflows, including failures and superseded
+  attempts. Effective verified microunits include corrections; unresolved reserves
+  remain separate. `total_usage_microunits` is `:null` while any usage is unknown.
+  `verified_usage_microunits` is `:null` without verified samples (verified zero
+  remains zero). Coverage counts distinguish reserved, unaccounted, released and
+  denied attempts. The attempt bound also applies to usage; overflow or sums
+  exceeding JSON-safe integers produce a usage status without partial totals.
+  Accounting has a separate read timestamp. Creation time selects workflows,
+  not charge dates. No instance headroom, currency conversion or legacy costs
+  are included; existing list/read authority controls access.
   """
   @spec list(instance(), context(), keyword()) :: result()
   def list(instance, context, options \\ []) do
@@ -103,7 +114,7 @@ defmodule Loom do
   its entire filtered cohort, independently of its page cursor and limit.
   `:scan_limit` has the same meaning and bounds as in `list/3`; errors never return
   truncated totals.
-  Supports `:include_execution` with the same contract as `list/3`.
+  Supports `:include_execution` and `:include_usage` with the same contracts as `list/3`.
   """
   @spec aggregate(instance(), context(), keyword()) :: result()
   def aggregate(instance, context, options) do

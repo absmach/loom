@@ -688,3 +688,15 @@ A successful empty result means no visible reported entries, not an empty physic
 fleet. Providers own trusted collection, identities, clocks, caching and probe limits.
 This API neither dispatches work nor changes reservations. No storage upgrade is
 introduced. See the [contract](../../docs/internal/design/executor-inventory.md).
+
+## Creation-cohort usage
+
+`Loom.list/3` and `Loom.aggregate/3` accept `include_usage: true`. The dashboard's
+Runs page displays this **Usage** panel automatically. Effective verified charges
+include accounting corrections and all retained attempts, including failures and
+superseded retries. Reservations stay separate; a total remains unknown until every
+stored attempt has accounted usage or was released/denied before dispatch.
+The workflow creation range selects the cohort; these are current charges, not
+spending during that interval. Existing list/read permissions apply, and bounded
+refusals preserve run totals. See the [usage contract](../../docs/internal/design/usage-observability.md)
+for coverage, integer limits, recovery and measurements.

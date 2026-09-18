@@ -64,7 +64,11 @@ The projection contains:
 
 These are **current outcomes of runs created in the interval**, not completion
 throughput during the interval or reconstructed historical state at its end. No
-costs, payloads, receipts, private execution data or hidden-workflow counts appear.
+payloads, receipts, private execution data or hidden-workflow counts appear.
+Opt-in `include_usage: true` adds current [usage accounting](usage-observability.md)
+for all stored attempts of the selected cohort, with a separate read timestamp,
+effective verified microunits and explicit unknown coverage. It uses the existing
+list/read authority and `attempt_scan_limit` independently of execution observations.
 Mnesia captures candidates in one read transaction; ETS serializes its store
 operations for a coherent in-process read, but remains ephemeral. Neither backend
 runs host policy callbacks under its storage lock.

@@ -497,7 +497,9 @@ and a schema-3 ownership index with upgrade/restore checks. The fifth slice adds
 schema-4 migration/restore and explicit unknown timestamp coverage. The sixth slice
 adds [host-reported executor inventory](executor-inventory.md) with separate
 collection/row authority, bounded providers, freshness and authenticated receiver
-checks. Next add usage aggregation and telemetry, host-scoped navigation, and qualify contention
+checks. The seventh adds [usage aggregation](usage-observability.md), including
+corrections, unresolved reservations and unknown coverage across retained attempts.
+Next add telemetry, host-scoped navigation, and qualify contention
 under a representative multi-viewer workload.
 D4 remains open; the first slice does not establish fleet-scale capacity.
 

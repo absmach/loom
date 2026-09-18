@@ -217,8 +217,11 @@ normalized finish rates, failed share and duration percentiles over current term
 outcomes, with a schema-4 finish index and explicit unknown timestamp coverage.
 The sixth slice adds [host-reported executor inventory](executor-inventory.md),
 separate authority, stale/unknown health and capacity, and authenticated receiver
-health checks without effect dispatch. Remaining work includes usage totals and
-telemetry, plus representative concurrency/scale qualification. Preserve D3's
+health checks without effect dispatch. The seventh slice adds
+[current usage aggregation](usage-observability.md): effective verified charges,
+unresolved reservations and explicit accounting coverage across all retained
+attempts of the authorized creation cohort. Remaining work includes telemetry,
+host-scoped navigation and representative concurrency/scale qualification. Preserve D3's
 recovery and retained-receipt boundaries.
 
 **Dashboard:** workers/executors, capacity, queued/running work, wait reasons,

@@ -43,6 +43,15 @@ const fs = require("node:fs");
     assert.equal(await page.locator("#reservations-held strong").innerText(), "0");
     assert.equal(await page.locator("#reservations-released strong").innerText(), "2");
     assert.equal(await page.locator("#reservations-limit strong").innerText(), "Unlimited");
+    assert((await page.locator("#usage-coverage").innerText()).includes("2 stored attempts"));
+    if (process.env.LOOM_CHECK_BUDGET === "1") {
+      assert.equal(await page.locator("#usage-verified strong").innerText(), "0");
+      assert.equal(await page.locator("#usage-total strong").innerText(), "0");
+      assert((await page.locator("#usage-total").innerText()).includes("Complete accounting coverage"));
+    } else {
+      assert.equal(await page.locator("#usage-total strong").innerText(), "—");
+    }
+    assert((await page.locator("#usage-freshness").innerText()).includes("superseded attempts"));
     assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
     assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
     assert.equal(await page.locator("#executor-inventory-table tbody tr").count(), 4);

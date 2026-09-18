@@ -281,6 +281,13 @@
   overflow: hidden;
 }
 .loom-dashboard .loom-history { margin-bottom: 28px; }
+.loom-dashboard .loom-usage { margin-bottom: 28px; }
+.loom-dashboard .loom-usage > div:not(.loom-panel-title) { padding: 20px 23px 0; }
+.loom-dashboard .loom-usage > p { padding: 0 23px 20px; }
+.loom-dashboard .loom-usage > p[role="status"] { padding-top: 20px; }
+.loom-dashboard .loom-usage .loom-stats { margin-bottom: 16px; }
+.loom-dashboard .loom-usage .loom-stat strong { overflow-wrap: anywhere; }
+.loom-dashboard .loom-usage p { margin-bottom: 16px; }
 .loom-dashboard .loom-executors { margin-bottom: 28px; }
 .loom-dashboard .loom-executors p { padding: 16px 23px; }
 .loom-dashboard .loom-executors td small { display: block; color: var(--loom-muted); font-size: 10px; margin-top: 4px; }

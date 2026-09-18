@@ -221,6 +221,22 @@ defmodule LoomSDKTest do
     assert attempt.budget.status == :reserved
     assert attempt.budget.usage_microunits == :null
 
+    range = [
+      created_from_unix_ms: snapshot.created_at_unix_ms,
+      created_before_unix_ms: snapshot.created_at_unix_ms + 1,
+      include_usage: true
+    ]
+
+    assert {:ok,
+            %{
+              usage: %{
+                reserved_microunits: 60,
+                verified_usage_microunits: :null,
+                total_usage_microunits: :null,
+                complete: false
+              }
+            }} = Loom.aggregate(i, c, range)
+
     assert {:error, %{code: :usage_not_settled}} =
              Loom.Workflow.usage_correction(
                snapshot,
@@ -249,6 +265,17 @@ defmodule LoomSDKTest do
       end)
 
     assert result.budget.usage_microunits == 25
+
+    assert {:ok,
+            %{
+              usage: %{
+                reserved_microunits: 0,
+                verified_usage_microunits: 25,
+                total_usage_microunits: 25,
+                complete: true
+              }
+            }} = Loom.aggregate(i, c, range)
+
     refute :erlang.term_to_binary(result) =~ "budget_receipt"
     assert {:ok, ^receipt} = Loom.reconcile(i, c, command)
     assert {:ok, %{status: :suspended}} = Loom.get(i, c, id)
@@ -272,6 +299,15 @@ defmodule LoomSDKTest do
     assert corrected.budget.usage_microunits == 10
     assert corrected.budget.original_usage_microunits == 25
     assert corrected.budget.correction_count == 1
+
+    assert {:ok,
+            %{
+              workflows: [],
+              aggregate: %{
+                usage: %{total_usage_microunits: 10, corrected_count: 1, correction_count: 1}
+              }
+            }} = Loom.list(i, c, range ++ [after_id: "zz"])
+
     assert corrected.output == result.output
     refute :erlang.term_to_binary(corrected) =~ "private-correction-proof"
     :ets.insert(policy, {:correct_usage, :deny})
@@ -641,6 +677,14 @@ defmodule LoomSDKTest do
 
     assert {:ok, %{execution: execution}} =
              Loom.aggregate(i, c, range ++ [include_execution: true])
+
+    assert {:ok, %{usage: %{unaccounted_count: 2, total_usage_microunits: :null}}} =
+             Loom.aggregate(i, c, range ++ [include_usage: true])
+
+    assert {:ok, %{usage: %{status: :query_limit_exceeded}}} =
+             Loom.aggregate(i, c, range ++ [include_usage: true, attempt_scan_limit: 1])
+
+    assert {:error, _} = Loom.aggregate(i, c, range ++ [include_usage: "true"])
 
     assert execution.waiting_gates == 1
     assert Enum.map(execution.operations, & &1.operation) == ["fixture.draft", "fixture.review"]

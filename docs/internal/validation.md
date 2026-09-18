@@ -1,5 +1,63 @@
 # Validation history
 
+## 2026-09-19 — D4 creation-cohort usage aggregation
+
+Implemented [usage aggregation](design/usage-observability.md) on top of `a7d5856`.
+`include_usage: true` in native/SDK list and aggregate queries summarizes every
+retained attempt of matching readable workflows, independently of pagination.
+Effective verified charges include corrections, failed/cancelled work and
+superseded retries. Reservations remain separate; incomplete accounting withholds
+the total, and verified zero differs from missing usage. Counts expose coverage,
+overruns and corrections without receipts, outputs or instance budget headroom.
+
+The existing exact-scope/list/read boundary and transactional attempt index apply.
+Accounting has its own observation timestamp and ownership recheck. Attempt-bound
+or JSON-safe integer overflow returns a usage-only refusal without partial sums.
+No store migration, new write path, accounting import or admission change is added;
+schema 4 and the qualified D3 retention/recovery boundaries remain intact.
+
+Runs adds a responsive **Usage** panel with verified charges, unresolved reserves,
+total and coverage. It follows creation-range/search/status filters across pages,
+refreshes on reconnect, and clears with revoked run access. These are current
+charges for the selected creation cohort, not spending during that time interval.
+
+The final frozen candidate passed **all 26 combined qualification stages**:
+
+- Native **176**, SDK **25**, Loom Code **30**, dashboard **24**, remote host **11**,
+  budget-enabled dashboard host **44**, separate retention **1** — **311 suite tests**,
+  plus two independent SDK consumer tests.
+- New ETS/Mnesia tests cover scoped/denied/filtered attempts, pagination independence,
+  verified zero, missing accounting, late receipts, superseded charges, corrections,
+  bounds/overflow, ownership races, coherent concurrent reads and rollback. The
+  existing abrupt-VM accounting fixture now checks totals after restart; the full
+  backup/restore fixture verifies restored usage through the public SDK.
+- SDK tests settle and correct actual fixture attempts, including idempotent replay.
+  Host tests verify 42 attempts across a 21-run paginated cohort, refresh/reconnect,
+  coverage and revocation. Chromium **151.0.7922.34** passed in **30.89 s** with
+  usage assertions, mobile overflow and the existing action/recovery/reconnect
+  scenarios. Final desktop/mobile Usage screenshots were inspected.
+- Independent SDK/dashboard consumer builds, packaged assets, Code production
+  release, remote delivery and crash/restore/retry/scheduled-retry/repair checks passed.
+  Architecture (**54 engine / 12 product modules**), formatting and whitespace passed.
+  Fresh xref reported **131 unused exports**, no undefined calls.
+
+Evidence: `/tmp/loom-d4-usage-final/report.json` and sibling logs/screenshots.
+Final source SHA-256: `d1b022b87768d9f38796c356e4128c2cc14a686e9bca321e60550082e57ec8f1`.
+The initial browser invocation lacked its default Playwright executable; qualification
+uses the already installed Chromium binary through `CHROMIUM_PATH`. Final panel
+spacing and packaged CSS are included in the frozen candidate above.
+
+The synthetic 20-sample benchmark is recorded in
+`/tmp/loom-d4-usage-benchmark.json` and `.log`. At 1,000 stored workflows / 3,000
+attempts, Mnesia full-query p95 was **50.83 ms**; a final-50-position window was
+**1.65 ms**. At 5,000 workflows / 15,000 attempts, the full query correctly refused
+usage beyond 10,000 authorized attempts, while the narrow query measured **2.67 ms**.
+This measures cached local records and a synthetic policy, not production concurrency,
+network probes or a fleet SLA. The contract records every sample and memory scope.
+
+D4 remains open for telemetry, host-scoped navigation and representative concurrent
+viewer/executor qualification. No paid LLM calls or existing preview stores were used.
+
 ## 2026-09-19 — D4 host-reported executor inventory and health
 
 Implemented [executor inventory](design/executor-inventory.md) on top of `dfd9652`.

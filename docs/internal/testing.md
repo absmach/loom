@@ -398,3 +398,18 @@ Remote-host tests authenticate a separate health request, reject wrong pins/keys
 scope, preserve pending outbox state, and clear health after receiver loss. The
 multi-VM remote fixture observes the same receiver identity across restart. The
 combined release runner includes these tests and mobile Chromium checks.
+
+## D4 usage aggregation
+
+From `packages/loom_dashboard`, run
+`MIX_ENV=test mix run ../../scripts/check_dashboard_usage.exs`. Disposable fixtures
+measure authorized full/narrow creation cohorts and bounded refusal at
+100/1,000/5,000 workflows (three attempts each), with no dispatch or paid providers.
+Native tests cover both stores, scopes/read denial, filters/pagination, verified
+zero versus missing usage, corrections, late settlement, superseded attempts,
+integer overflow, attempt bounds, ownership races, coherent concurrent reads and
+rollback. The accounting abrupt-VM fixture and full restore fixture now query usage.
+SDK tests settle/correct real fixture attempts through the public API; dashboard host
+and browser checks cover coverage, refresh/reconnect, revocation and mobile layout.
+Use `scripts/check_d3_release.py` for combined recovery, packaging and browser
+qualification on one frozen candidate. See the [usage contract](design/usage-observability.md).

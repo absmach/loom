@@ -247,6 +247,16 @@ defmodule RestoreQualification do
     :settled = evidence(saved.resumed.workflow_id).budget.status
     7 = evidence(saved.resumed.workflow_id).budget.usage_microunits
 
+    {:ok, %{aggregate: %{usage: usage}}} =
+      Loom.list(DashboardHost.Loom, context,
+        search: saved.resumed.workflow_id,
+        include_usage: true
+      )
+
+    7 = usage.verified_usage_microunits
+    0 = usage.reserved_count
+    7 = usage.total_usage_microunits
+
     # Restored receipts remain idempotent, and current authority still controls replay.
     :ok = Application.put_env(:dashboard_host, :allow_native_actions, false)
     {:error, %{code: :forbidden}} = Loom.resume(DashboardHost.Loom, context, saved.resume)

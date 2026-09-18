@@ -103,6 +103,7 @@ defmodule Loom.Dashboard.Components do
         Duration covers completed, failed, rejected and cancelled runs; — means no known durations.
       </p>
       <.execution :if={Map.has_key?(@aggregate, :execution)} execution={@aggregate.execution} />
+      <.usage :if={Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} />
     </div>
     <.executors :if={@executor_inventory} inventory={@executor_inventory} />
     <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
@@ -220,6 +221,60 @@ defmodule Loom.Dashboard.Components do
     </div>
     """
   end
+
+  attr(:usage, :map, required: true)
+
+  def usage(assigns) do
+    ~H"""
+    <section class="loom-panel loom-usage" id="cohort-usage" aria-label="Cohort usage">
+      <div class="loom-panel-title">
+        <h2>Usage</h2><span>All pages · selected creation cohort</span>
+      </div>
+      <p :if={@usage.status != :available} class="loom-muted" role="status" id="usage-status">
+        {usage_status(@usage.status)} Totals are unknown. Run totals remain available.
+      </p>
+      <div :if={@usage.status == :available}>
+        <div class="loom-stats">
+          <div class="loom-stat" id="usage-verified">
+            <span>Verified usage · microunits</span><strong>{metric(@usage.verified_usage_microunits)}</strong><small>{@usage.verified_count} verified attempts · includes corrections</small>
+          </div>
+          <div class="loom-stat" id="usage-reserved">
+            <span>Unresolved reservations · microunits</span><strong>{metric(
+              @usage.reserved_microunits
+            )}</strong><small>{@usage.reserved_count} attempts awaiting verified usage</small>
+          </div>
+          <div class="loom-stat" id="usage-total">
+            <span>Total usage · microunits</span><strong>{metric(@usage.total_usage_microunits)}</strong><small>{if @usage.complete,
+              do: "Complete accounting coverage",
+              else: "Incomplete accounting coverage"}</small>
+          </div>
+        </div>
+        <p class="loom-muted" id="usage-coverage">
+          {@usage.total_attempts} stored attempts: {@usage.verified_count} verified, {@usage.reserved_count} reserved, {@usage.unaccounted_count} without accounting, {@usage.released_count} released before dispatch, {@usage.denied_count} denied. {@usage.overrun_count} overruns; {@usage.correction_count} corrections across {@usage.corrected_count} attempts.
+        </p>
+        <p class="loom-muted" id="usage-freshness">
+          Accounting read at
+          <time datetime={iso(@usage.as_of_unix_ms)}>{timestamp(@usage.as_of_unix_ms)}</time>
+          UTC.
+          Includes failed, cancelled and superseded attempts of matching runs, regardless of when charges were recorded.
+          Late receipts and corrections can change these totals.
+        </p>
+      </div>
+      <p class="loom-muted">
+        Microunits use the host's denomination. Missing usage stays unknown; reservations are not charges.
+        This is current accounting for runs created in the selected range, not spending during that period or remaining instance budget.
+      </p>
+    </section>
+    """
+  end
+
+  defp usage_status(:query_limit_exceeded),
+    do: "Usage history exceeds the attempt scan limit. Choose a narrower range."
+
+  defp usage_status(:amount_limit_exceeded),
+    do: "Usage exceeds the supported integer total. Choose a narrower range."
+
+  defp usage_status(_), do: "The accounting snapshot is unavailable."
 
   attr(:inventory, :map, required: true)
 

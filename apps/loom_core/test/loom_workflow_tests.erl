@@ -324,6 +324,9 @@ correction_vm() ->
                 [_] = [Event || Event = #event{type = operation_usage_corrected} <- loom_store:list_events(Store, Id)],
                 receive {submission_started, _, _, _} -> error(unexpected_dispatch) after 20 -> ok end
         end,
+        {ok, #{aggregate := #{usage := #{verified_usage_microunits := 25,
+            reserved_microunits := 60, correction_count := 1, total_usage_microunits := null}}}} =
+            loom_query:list(I, context(), #{schema_version => 1, after_id => <<>>, limit => 1, include_usage => true}),
         erlang:halt(0, [{flush, false}])
     end).
 
@@ -2012,6 +2015,109 @@ with_mnesia(Fun) ->
         case WasRunning of true -> application:ensure_all_started(mnesia); false -> ok end,
         file:del_dir_r(Dir)
     end.
+
+usage_cohort_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    O = loom_instance:options(I), Store = loom_services:store(O), C = context(),
+    Id = aggregate_fixture(O, C, <<"usage">>, 1000, failed, 20),
+    Hidden = aggregate_fixture(O, C, <<"hidden">>, 1000, completed, 20),
+    Old = aggregate_fixture(O, C, <<"old">>, 999, completed, 20),
+    Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+    Foreign = aggregate_fixture(O, Other, <<"foreign">>, 1000, completed, 20),
+    B = #{reason => admitted, reserved_microunits => 10, limit_microunits => 100, workflow_limit_microunits => 100},
+    R = #{budget => B, capacity => #{reserved => true}, intent => #{}, budget_receipt => <<"private-receipt">>},
+    Cases = [{completed, R#{budget_usage => 0}},
+        {failed, R#{budget_usage => 20, budget_corrections => [#{usage_microunits => 5}]}},
+        {superseded, R#{budget_usage => 15}}, {cancelled, R},
+        {queued, maps:remove(intent, R)}, {cancelled, maps:remove(intent, R)},
+        {failed, R#{budget => B#{reason => instance_budget_exhausted}}}, {completed, #{}}],
+    Attempts = [#execution{id = integer_to_binary(N), project_id = Id, status = State, result = Result}
+        || {N, {State, Result}} <- lists:enumerate(Cases)],
+    [ok = loom_store:put(Store, executions, E) || E <- Attempts ++ [
+        #execution{id = H, project_id = H, status = completed, result = R#{budget_usage => 999}} || H <- [Hidden, Old, Foreign]]],
+    ets:insert(Policy, {{deny_read, Hidden}, true}),
+    Q = #{schema_version => 1, created_from_unix_ms => 1000, created_before_unix_ms => 1001,
+        include_usage => true, attempt_scan_limit => 8},
+    {ok, #{total := 1, usage := U}} = loom_query:aggregate(I, C, Q),
+    ?assertMatch(#{status := available, total_attempts := 8, verified_count := 3, reserved_count := 2,
+        unaccounted_count := 1, released_count := 1, denied_count := 1, overrun_count := 1,
+        corrected_count := 1, correction_count := 1, verified_usage_microunits := 20,
+        reserved_microunits := 20, complete := false, total_usage_microunits := null}, U),
+    Encoded = iolist_to_binary(json:encode(U)),
+    ?assertEqual(nomatch, binary:match(Encoded, <<"private-receipt">>)),
+    ?assertEqual(nomatch, binary:match(Encoded, Id)),
+    ?assertMatch({ok, #{workflows := [], aggregate := #{usage := #{verified_usage_microunits := 20}}}},
+        loom_query:list(I, C, Q#{after_id => <<"zz">>, limit => 1})),
+    ?assertMatch({ok, #{usage := #{total_attempts := 0, complete := true, total_usage_microunits := 0,
+        verified_usage_microunits := null}}}, loom_query:aggregate(I, C, Q#{search => <<"missing">>})),
+    ?assertMatch({ok, #{usage := #{total_attempts := 0}}}, loom_query:aggregate(I, C, Q#{status => completed})),
+    ?assertMatch({ok, #{usage := #{total_usage_microunits := 999}}}, loom_query:aggregate(I, Other, Q)),
+    ?assertMatch({ok, #{total := 1, usage := #{status := query_limit_exceeded}}},
+        loom_query:aggregate(I, C, Q#{attempt_scan_limit => 7})),
+    {ok, Without} = loom_query:aggregate(I, C, maps:remove(include_usage, Q)),
+    ?assertNot(maps:is_key(usage, Without)),
+    %% Late settlement of a cancelled attempt, then an absolute corrected charge.
+    Fourth = lists:nth(4, Attempts),
+    ok = loom_store:put(Store, executions, Fourth#execution{result = R#{budget_usage => 7}}),
+    ?assertMatch({ok, #{usage := #{verified_usage_microunits := 27, reserved_microunits := 10}}},
+        loom_query:aggregate(I, C, Q)),
+    Huge = (hd(Attempts))#execution{result = R#{budget_usage => 9007199254740991}},
+    ok = loom_store:put(Store, executions, Huge),
+    ?assertMatch({ok, #{usage := #{status := amount_limit_exceeded}}}, loom_query:aggregate(I, C, Q)),
+    ets:insert(Policy, {read, deny}),
+    ?assertMatch({ok, #{usage := #{total_attempts := 0}}}, loom_query:aggregate(I, C, Q)),
+    ets:insert(Policy, {list, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_query:aggregate(I, C, Q))
+end) end}.
+
+usage_ownership_race_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
+    O = loom_instance:options(I), Store = loom_services:store(O), C = context(),
+    Id = aggregate_fixture(O, C, <<"usage-race">>, 1000, completed, 20),
+    {ok, P} = loom_store:get(Store, projects, Id), W = loom_workflow:metadata(P),
+    ets:insert(Policy, {read, {pause, self()}}), Parent = self(),
+    spawn(fun() -> Parent ! {usage_page, loom_query:list(I, C,
+        #{schema_version => 1, after_id => <<>>, limit => 1, include_usage => true})} end),
+    Reader = receive {authorization_waiting, R} -> R after 5000 -> error(no_usage_reader) end,
+    Other = C#{scope => (maps:get(scope, C))#{tenant => <<"other">>}},
+    ok = loom_store:put(Store, projects, P#project{planning_context = #{workflow => W#{context => Other}}}),
+    Reader ! continue_authorization,
+    receive {usage_page, Result} ->
+        ?assertMatch({ok, #{aggregate := #{usage := #{status := cohort_changed}}}}, Result)
+        after 5000 -> error(usage_timeout) end
+end) end}.
+
+usage_snapshot_race_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, _) ->
+    O = loom_instance:options(I), Store = loom_services:store(O),
+    Id = aggregate_fixture(O, context(), <<"usage-snapshot">>, 1000, completed, 20),
+    R = #{budget => #{reason => admitted, reserved_microunits => 10, limit_microunits => 100,
+        workflow_limit_microunits => 100}, budget_usage => 0},
+    A = #execution{id = <<"a">>, project_id = Id, status = completed, result = R},
+    B = A#execution{id = <<"b">>},
+    ok = loom_store:transaction(Store, fun() ->
+        loom_store:put(Store, executions, A), loom_store:put(Store, executions, B)
+    end),
+    Parent = self(), Writer = spawn_link(fun() ->
+        receive start -> ok end,
+        lists:foreach(fun(N) ->
+            Next = R#{budget_usage => N rem 2},
+            loom_store:transaction(Store, fun() ->
+                loom_store:put(Store, executions, A#execution{result = Next}),
+                loom_store:put(Store, executions, B#execution{result = Next})
+            end)
+        end, lists:seq(1, 40)), Parent ! usage_writer_done
+    end), Writer ! start,
+    lists:foreach(fun(_) ->
+        {ok, #{aggregate := #{usage := U}}} = loom_query:list(I, context(),
+            #{schema_version => 1, after_id => <<>>, limit => 1, include_usage => true}),
+        ?assert(lists:member(maps:get(total_usage_microunits, U), [0, 2])),
+        ?assertEqual(true, maps:get(complete, U))
+    end, lists:seq(1, 40)),
+    receive usage_writer_done -> ok after 5000 -> error(usage_writer_timeout) end,
+    _ = catch loom_store:transaction(Store, fun() ->
+        loom_store:put(Store, executions, A#execution{result = R#{budget_usage => 99}}), error(rollback_usage)
+    end),
+    {ok, #{aggregate := #{usage := #{total_usage_microunits := 0}}}} = loom_query:list(I, context(),
+        #{schema_version => 1, after_id => <<>>, limit => 1, include_usage => true})
+end) end}.
 
 reservation_cohort_test_() -> {timeout, 30, fun() ->
     Check = fun(I, Policy) ->

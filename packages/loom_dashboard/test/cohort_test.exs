@@ -28,6 +28,42 @@ defmodule Loom.Dashboard.CohortTest do
     refute html =~ "runs-table"
   end
 
+  test "usage distinguishes verified zero, missing accounting and bounded refusal" do
+    view = %{
+      status: :available,
+      as_of_unix_ms: 1000,
+      total_attempts: 4,
+      verified_count: 1,
+      reserved_count: 1,
+      unaccounted_count: 1,
+      released_count: 1,
+      denied_count: 0,
+      overrun_count: 0,
+      corrected_count: 1,
+      correction_count: 2,
+      verified_usage_microunits: 0,
+      reserved_microunits: 20,
+      total_usage_microunits: :null,
+      complete: false
+    }
+
+    html = render_component(&Loom.Dashboard.Components.usage/1, usage: view)
+    assert html =~ "Verified usage"
+    assert html =~ "<strong>0</strong>"
+    assert html =~ "<strong>20</strong>"
+    assert html =~ "<strong>—</strong>"
+    assert html =~ "Incomplete accounting coverage"
+    assert html =~ "1 without accounting"
+    assert html =~ "2 corrections across 1 attempts"
+    assert html =~ "superseded attempts"
+
+    for status <- [:query_limit_exceeded, :amount_limit_exceeded, :cohort_changed] do
+      html = render_component(&Loom.Dashboard.Components.usage/1, usage: %{status: status})
+      assert html =~ "Totals are unknown"
+      refute html =~ "usage-total"
+    end
+  end
+
   test "finish history distinguishes empty buckets, unknown timestamps and unavailable totals" do
     query = %{from_unix_ms: 1000, before_unix_ms: 2000, bucket_ms: 400}
     empty = :loom_history.project([], query, 2001)

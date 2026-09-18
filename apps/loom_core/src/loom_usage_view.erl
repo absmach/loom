@@ -1,0 +1,62 @@
+%% Current accounting for an authorized creation cohort, including superseded
+%% attempts. This is not a receipt-time ledger or instance budget headroom.
+-module(loom_usage_view).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([project/4]).
+
+project(Projects, Options, Context, Query) ->
+    Store = loom_services:store(Options), Ids = [P#project.id || P <- Projects],
+    Snapshot = loom_store:transaction(Store, fun() ->
+        case loom_store:workflow_executions(Store, Ids, maps:get(attempt_scan_limit, Query, 10000)) of
+            {ok, Attempts} ->
+                case lists:all(fun(Id) ->
+                    case loom_workflow:lookup(Options, Context, Id) of {ok, _} -> true; _ -> false end
+                end, Ids) of
+                    true -> {ok, Attempts, erlang:system_time(millisecond)};
+                    false -> {error, cohort_changed}
+                end;
+            Error -> Error
+        end
+    end),
+    case Snapshot of
+        {ok, Attempts, AsOf} -> project_attempts(Attempts, AsOf);
+        {error, Reason} -> #{status => Reason}
+    end.
+
+project_attempts(Attempts, AsOf) ->
+    Initial = #{verified_count => 0, reserved_count => 0, unaccounted_count => 0,
+        released_count => 0, denied_count => 0, overrun_count => 0,
+        corrected_count => 0, correction_count => 0,
+        verified_usage_microunits => 0, reserved_microunits => 0},
+    Counts = lists:foldl(fun count/2, Initial, Attempts),
+    Used = maps:get(verified_usage_microunits, Counts),
+    Reserved = maps:get(reserved_microunits, Counts),
+    case Used =< 9007199254740991 andalso Reserved =< 9007199254740991 of
+        false -> #{status => amount_limit_exceeded};
+        true ->
+            Complete = maps:get(reserved_count, Counts) + maps:get(unaccounted_count, Counts) =:= 0,
+            Counts#{status => available, as_of_unix_ms => AsOf, total_attempts => length(Attempts),
+                complete => Complete, time_basis => workflow_created_at,
+                verified_usage_microunits => case maps:get(verified_count, Counts) of 0 -> null; _ -> Used end,
+                total_usage_microunits => case Complete of true -> Used; false -> null end}
+    end.
+
+count(E, Counts) ->
+    B = loom_budget:projection(E),
+    case maps:get(status, B) of
+        not_configured -> increment(unaccounted_count, Counts);
+        denied -> increment(denied_count, Counts);
+        released -> increment(released_count, Counts);
+        reserved -> add(reserved_microunits, maps:get(reserved_microunits, B), increment(reserved_count, Counts));
+        Status ->
+            C1 = add(verified_usage_microunits, maps:get(usage_microunits, B), increment(verified_count, Counts)),
+            C2 = case Status of overrun -> increment(overrun_count, C1); _ -> C1 end,
+            Corrections = maps:get(correction_count, B),
+            case Corrections of
+                0 -> C2;
+                _ -> add(correction_count, Corrections, increment(corrected_count, C2))
+            end
+    end.
+
+increment(Key, Counts) -> add(Key, 1, Counts).
+add(Key, N, Counts) -> maps:update_with(Key, fun(Value) -> Value + N end, Counts).

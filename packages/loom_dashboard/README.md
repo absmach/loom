@@ -410,3 +410,15 @@ Hosts must grant collection/per-executor visibility separately from workflow rea
 and local capacity visibility. Executor limits may be shared across scopes; visible
 activity cannot establish free capacity or prove an operation stopped. See the
 [inventory contract](../../docs/internal/design/executor-inventory.md).
+
+## Creation-cohort usage
+
+`Loom.list/3` and `Loom.aggregate/3` accept `include_usage: true`. The dashboard's
+Runs page displays this **Usage** panel automatically. Effective verified charges
+include accounting corrections and all retained attempts, including failures and
+superseded retries. Reservations stay separate; a total remains unknown until every
+stored attempt has accounted usage or was released/denied before dispatch.
+The workflow creation range selects the cohort; these are current charges, not
+spending during that interval. Existing list/read permissions apply, and bounded
+refusals preserve run totals. See the [usage contract](../../docs/internal/design/usage-observability.md)
+for coverage, integer limits, recovery and measurements.

@@ -31,6 +31,17 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#reservations-held strong", "0")
     assert has_element?(view, "#reservations-released strong", "2")
     assert has_element?(view, "#reservations-limit strong", "Unlimited")
+    assert has_element?(view, "#cohort-usage", "All pages · selected creation cohort")
+
+    if System.get_env("LOOM_BUDGET_MICROUNITS") do
+      assert has_element?(view, "#usage-verified strong", "0")
+      assert has_element?(view, "#usage-total strong", "0")
+      assert has_element?(view, "#usage-coverage", "2 verified")
+    else
+      assert has_element?(view, "#usage-total strong", "—")
+      assert has_element?(view, "#usage-coverage", "2 without accounting")
+    end
+
     Application.put_env(:dashboard_host, :allow_capacity, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_capacity) end)
     send(view.pid, :refresh)
@@ -40,11 +51,13 @@ defmodule DashboardHostTest do
     {:ok, reconnected, _} = live(build_conn(), url)
     assert has_element?(reconnected, "#executor-limit strong", "—")
     assert has_element?(reconnected, "#executor-gates strong", "1")
+    assert has_element?(reconnected, "#usage-coverage", "2 stored attempts")
     Application.put_env(:dashboard_host, :allow_reads, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
     send(reconnected.pid, :refresh)
     eventually(fn -> has_element?(reconnected, ".loom-error") end)
     refute has_element?(reconnected, "#execution-capacity")
+    refute has_element?(reconnected, "#cohort-usage")
   end
 
   test "executor inventory ignores workflow filters and clears revoked observations on refresh" do
@@ -636,6 +649,7 @@ defmodule DashboardHostTest do
     Enum.each(ids, &ready/1)
     {:ok, view, _} = live(build_conn(), "/loom?q=#{title}")
     assert has_element?(view, "#aggregate-total strong", "21")
+    assert has_element?(view, "#usage-coverage", "42 stored attempts")
     assert has_element?(view, "#aggregate-waiting_for_approval strong", "21")
     rows = :sys.get_state(view.pid).socket.assigns.runs
     assert length(rows) == 20
