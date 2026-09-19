@@ -21,7 +21,10 @@
 -export([workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 -export([open/0, put/3, get/3, list/2, delete/3, append_event/2, list_events/2, next_id/2, next_event_id/1]).
 
--export([transaction/2, capabilities/0]).
+-export([transaction/2, read_transaction/2, capabilities/0]).
+
+%% ETS keeps its existing instance transaction lock and ephemeral semantics.
+read_transaction(Handle, Fun) -> transaction(Handle, Fun).
 
 -define(TABLES, [projects, tasks, notifications, executions, cost_ledger, activity]).
 -define(EVENTS_TABLE, events).

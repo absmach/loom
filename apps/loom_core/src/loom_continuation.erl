@@ -2,7 +2,7 @@
 %% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([resume/4, bootstrap/2, contract/2, projection/2, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
+-export([resume/4, bootstrap/2, contract/2, projection/2, projection/4, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
 
 contract(Definition, Options) ->
     Registry = maps:get(operations, Options, #{}),
@@ -164,12 +164,21 @@ activate(P, Options, Id) ->
     case Result of {interrupted, Current} -> loom_workflow:recover(Current, Options); _ -> Result end.
 
 projection(P, Options) ->
-    Base = projection_for(P, Options, none),
-    Base#{retry => retry_projection(P, Options), retry_schedule => loom_retry_schedule:projection(loom_workflow:metadata(P))}.
+    Store = loom_services:store(Options),
+    projection(P, Options, attempts(P, Store), tasks(P, Store)).
+
+%% Query snapshots have already fetched the exact workflow's attempts/tasks.
+%% Reuse that coherent set instead of scanning the instance for every check.
+projection(P, Options, Attempts, Tasks) ->
+    Base = projection_for(P, Options, none, Attempts, Tasks),
+    Base#{retry => retry_projection(P, Options, Attempts, Tasks), retry_schedule => loom_retry_schedule:projection(loom_workflow:metadata(P))}.
 
 projection_for(P, Options, Target) ->
-    W = loom_workflow:metadata(P), Store = loom_services:store(Options),
-    Attempts = attempts(P, Store), Tasks = tasks(P, Store),
+    Store = loom_services:store(Options),
+    projection_for(P, Options, Target, attempts(P, Store), tasks(P, Store)).
+
+projection_for(P, Options, Target, Attempts, Tasks) ->
+    W = loom_workflow:metadata(P),
     Pending = [T || T <- Tasks, T#task.status =/= completed],
     Operations = [T || T <- Pending, T#task.worker_type =:= operation],
     C = maps:get(continuation, W, #{}), Limits = maps:get(limits, maps:get(definition, W)),
@@ -253,11 +262,10 @@ valid_target(E, Tasks, Attempts) ->
             andalso Newer#execution.attempt > E#execution.attempt
             andalso maps:is_key(intent, Newer#execution.result) end, Attempts).
 
-retry_projection(P, Options) ->
-    Store = loom_services:store(Options), Tasks = tasks(P, Store), Attempts = attempts(P, Store),
+retry_projection(P, Options, Attempts, Tasks) ->
     Candidates = [E || E <- Attempts, valid_target(E, Tasks, Attempts)],
     Projections = [begin
-        Base = projection_for(P, Options, E),
+        Base = projection_for(P, Options, E, Attempts, Tasks),
         [T] = [Task || Task <- Tasks, Task#task.id =:= E#execution.task_id],
         (maps:with([eligible, reason], Base))#{step_id => T#task.title, attempt_id => E#execution.id,
             next_attempt => count(T, Attempts) + 1}

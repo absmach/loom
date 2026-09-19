@@ -1,4 +1,6 @@
 %% Generic step lifecycle. Product validation/review/repair are registered operations.
+%% Compact transient transaction/query heaps when idle. Keep process identity,
+%% monitors, timers and command wake-up semantics; do not retire persisted runs.
 -module(loom_task).
 -behaviour(gen_statem).
 -include_lib("loom_store/include/loom_store.hrl").
@@ -8,8 +10,8 @@
 start_link(T) -> start_link(T, undefined, #{}).
 start_link(T, Owner) -> start_link(T, Owner, #{}).
 start_link({resume, T}, Owner, O) -> resume_link(T, Owner, O);
-start_link(T, Owner, O) -> gen_statem:start_link(?MODULE, {T#task{status = waiting_dependencies}, Owner, O}, []).
-resume_link(T, Owner, O) -> gen_statem:start_link(?MODULE, {T, Owner, O}, []).
+start_link(T, Owner, O) -> gen_statem:start_link(?MODULE, {T#task{status = waiting_dependencies}, Owner, O}, [{hibernate_after, 1000}]).
+resume_link(T, Owner, O) -> gen_statem:start_link(?MODULE, {T, Owner, O}, [{hibernate_after, 1000}]).
 get_task(P) -> gen_statem:call(P, get_task).
 mark_ready_async(P) -> gen_statem:cast(P, mark_ready).
 mark_ready(P) -> gen_statem:call(P, mark_ready).

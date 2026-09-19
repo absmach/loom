@@ -15,6 +15,25 @@ See [D3 qualification](d3-qualification.md) for the completion gates, host compa
 obligations, restore assumptions and explicitly deferred profiles. Hex dependencies
 may require cache/network; browser checks require the local Playwright installation.
 
+## D4 concurrent dashboard qualification
+
+After building dashboard assets, run from the repository root:
+
+```sh
+CHROMIUM_PATH=/path/to/chrome \
+python3 scripts/check_dashboard_load.py --output /tmp/loom-d4-load
+```
+
+Use a new output directory. The default matrix combines 100/1,000 retained primary
+runs, 0/1/8 Chromium viewers, four SDK readers and 80 new local workflows offered at
+four per second. It checks scoped counts, gate transitions, completion, query/render
+and interaction latency, memory/storage growth and viewer cleanup. Each profile
+uses fresh disposable Mnesia and an ephemeral loopback port. It invokes no model
+providers. Run this separately from other test/build loads, then run the release
+matrix against the same source fingerprint. See
+[load qualification](design/dashboard-load-qualification.md) for fixed gates,
+measurement definitions, reproduction details and excluded workloads.
+
 ## Generic engine
 
 From the repository root:

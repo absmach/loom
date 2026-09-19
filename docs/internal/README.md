@@ -14,6 +14,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [Adapters](adapters.md) | Extension contracts, launch options, and result normalization |
 | [Testing](testing.md) | Reproduce deterministic, packaging, and live acceptance checks |
 | [Validation history](validation.md) | Consolidated results, confirmed fixes, and evidence limits |
+| [D4 qualification](d4-qualification.md) | Observability acceptance, concurrent workload and measured operating limits |
 | [Coding product requirements](design/product-requirements.md) | Standalone coding behavior preserved during extraction |
 | [Standalone implementation plan](design/implementation-plan.md) | Existing coding delivery history and acceptance evidence |
 | [Loom product architecture](design/loom-product.md) | Canonical agreed architecture, SDK, dashboard, products and delivery scope |

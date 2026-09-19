@@ -1,5 +1,72 @@
 # Validation history
 
+## 2026-09-19 — D4 concurrent dashboard and executor qualification
+
+Implemented the [concurrent load runner](design/dashboard-load-qualification.md)
+on top of `ce89316`. Fresh Mnesia profiles seed 100/1,000 primary runs plus 10%
+foreign-resource history, run four SDK readers and offer 80 new workflows at four
+per second through four local workers. Real Chromium sessions exercise lists,
+search and watched approval-gate details. All writes use the public SDK and local
+deterministic fixtures; no paid providers or existing preview stores are used.
+
+The workload exposed excessive idle workflow heaps, exclusive query locks,
+repeated full-instance scans during workflow polling, event-payload copying and
+per-record lock traffic. Idle native processes now hibernate; coherent queries use
+shared locks, with bulk snapshots holding one shared physical-table lock. Workflow
+snapshots use indexed attempts and exact tasks, reuse their records for continuation
+projections, and retain legacy/oversized fallbacks. Event selection filters before
+copying payloads while preserving staged writes. Write acknowledgements and schema 4
+remain unchanged. Shared physical tables do not provide instance performance isolation.
+
+Four new native tests cover idle wake-up/receipt replay, simultaneous coherent
+readers versus a writer, read-mode exception/nesting cleanup and scoped event
+ordering/staged writes. Existing workflow tests passed after indexed polling.
+The final complete load matrix passed:
+
+| Primary runs / browser viewers | List p95 | History p95 | Completion p95 | Search p95 | Render p95 | Sampled active VM peak |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 / 1 | 28.5 ms | 5.8 ms | 829 ms | 349 ms | 2.3 ms | 174.0 MiB |
+| 1,000 / 0 | 190.7 ms | 37.6 ms | 1,062 ms | — | — | 412.0 MiB |
+| 1,000 / 8 | 200.8 ms | 29.5 ms | 1,475 ms | 542 ms | 5.0 ms | 509.7 MiB |
+
+Every profile completed all 80 workflows and exact scoped totals. Maximum offered
+lag was 3 ms. The eight-viewer case had a 1,164 ms maximum patch gap, 25.4 MiB largest
+sampled LiveView, empty sampled mailboxes and no surviving viewer processes after
+close. Its VM settled at 183.4 MiB; retained store tables occupied 16.22 MiB and
+files 13.32 MiB. Memory is sampled, including separate startup/seed observations;
+terminal runtime/history remains retained. Five filter interactions per browser
+profile are a small sample. Full measurement definitions and phase data are linked
+above; these figures are not production SLOs or unbounded-retention guarantees.
+
+Evidence: `/tmp/loom-d4-load-qualified/report.json`, source SHA-256
+`317652c279499b190d4de0481276711f91280c48891f7c956eebbb2be0ecbc56`, Intel Core Ultra 9
+185H / 22 logical CPUs, Linux 7.1.9, Elixir 1.20.2 / OTP 29 and Chromium
+151.0.7922.34. The host and browsers share one development machine; no test/build
+qualification ran concurrently with this final matrix. Screenshots and raw
+latency/storage/process samples are retained beside the report. Fixture logs also
+contain the demo's existing missing favicon error-template messages; tested data
+routes and LiveViews completed without browser exceptions.
+
+The same candidate passed **all 26 combined release stages and 336 suite tests**,
+plus two independent package-consumer tests:
+`/tmp/loom-d4-release-qualified/report.json`. Native 186, SDK 27, Code 30, dashboard
+29, remote host 11, dashboard host 52, separate retention 1. Recovery, full restore,
+retry, scheduled retry, repair, authenticated remote recovery, both package checks,
+Code release and desktop/mobile Chromium passed; browser duration was 37.02 s.
+Architecture remains 55 engine/12 product modules, and fresh xref reports 133 unused
+exports with no undefined calls. Formatting and whitespace checks passed.
+
+**D4 is complete for the documented measured profile.** The
+[D4 closure record](d4-qualification.md) preserves D3's recovery/lifecycle limits
+and explicitly excludes distributed scale, slow host policies, large graphs,
+nonzero budget contention and retention soaks. D5 bounded bulk operations are next.
+
+Earlier `/tmp/loom-d4-load-smoke`, `-initial`, `-idle`, `-shared`, `-indexed` and
+`-events` runs are diagnostics, including failures and interrupted superseded
+candidates. `/tmp/loom-d4-load-bulk` passed the final eight-viewer profile before
+the complete matrix above. The fixed gates were not relaxed. No commit, push or
+public package publication is part of this qualification.
+
 ## 2026-09-19 — D4 host-scoped dashboard navigation
 
 Implemented [host-scoped navigation](design/host-scoped-navigation.md) on top of

@@ -7,8 +7,10 @@ vertical slices through the dashboard, SDK and generic Erlang engine together.
 attempt inspection, live activity, scoped artifact links and provider qualification
 with a live Codex CLI workflow plus offline contracts for the other profiles.
 **D3 atomic transitions and recovery: complete for the qualified supported profile.**
-**Current milestone: D4 fleet and historical observability.** See the
-[D3 closure record](../d3-qualification.md) and [validation record](../validation.md).
+**D4 fleet and historical observability: complete for the measured supported profile.**
+**Next milestone: D5 bulk operations and scheduling.** See the
+[D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md)
+and [validation record](../validation.md).
 
 ## Product principles
 
@@ -49,7 +51,7 @@ and links whenever refreshing this comparison.
 [Temporal and Argo design review](workflow-engine-lessons.md) records selected ideas,
 acceptance criteria and measurement scenarios. It preserves the embedded architecture
 and current D3 completion gates. These are design inputs, not implemented features
-or benchmarked parity claims. Oban/Hatchet's latest review remains 2026-09-17.
+or benchmarked parity claims. The D4 review below refreshes these references on 2026-09-19.
 
 Before D1, Loom had live runs/filtering, a selectable graph, attempt/result
 inspection, gate evidence, event history and reconnect. It had no operator buttons,
@@ -202,7 +204,7 @@ host effect boundary.
 
 ### D4 — Fleet and historical observability
 
-**Status: in progress.** The [first cohort slice](workflow-aggregates.md) implements
+**Status: complete for the measured supported profile, 2026-09-19.** The [first cohort slice](workflow-aggregates.md) implements
 authorized status totals and terminal-duration coverage across pagination, UTC
 creation-range controls and a measured 100/1,000/5,000-record baseline. Page and
 totals share one read. The second slice adds an atomic creation index, bounded range
@@ -226,9 +228,12 @@ and latency histograms, dashboard inspection and authorized Prometheus expositio
 These are API measurements, not durable workflow completions or distributed traces.
 The ninth slice adds [host-scoped navigation](host-scoped-navigation.md), with
 bounded host catalogs, bookmarkable workspace/instance selection, fresh membership
-checks and cleared actions/subscriptions on switches. Representative concurrency/scale
-qualification remains. Preserve D3's
-recovery and retained-receipt boundaries.
+checks and cleared actions/subscriptions on switches. The final slice adds
+[concurrent qualification](dashboard-load-qualification.md), fixes idle heaps and
+query contention, and passes the 100/1,000-run, 0/1/8-viewer matrix alongside four
+local workers and SDK readers. All 26 release stages and 336 suite tests pass on
+the same source. The [closure record](../d4-qualification.md) bounds this claim;
+D3's recovery and retained-receipt boundaries remain in force.
 
 **Dashboard:** workers/executors, capacity, queued/running work, wait reasons,
 throughput, failure rate and latency over an explicit time range; instance/product
@@ -277,6 +282,28 @@ records tenant-scoped logs and workflow log filtering. Our reproduced scenario i
 selecting an attempt, following/searching its retained activity, reconnecting and
 opening an authorized artifact. Competitor behavior and relative responsiveness
 were not benchmarked; their fleet observability does not become a D2 parity claim.
+
+**D4 review, 2026-09-19:** checked the official documentation and release histories.
+[Oban Web 2.12](https://oban-web.hexdocs.pm/changelog.html) adds workflow and cron
+views; workflow aggregate tables and dynamic cron controls depend on Pro. Its
+bounded history-query fix reinforces measuring reads while writes continue.
+[Oban Pro](https://oban.pro/docs/pro/changelog.html) remains a separate edition.
+[Hatchet](https://docs.hatchet.run/v1) documents worker health, Prometheus and
+OpenTelemetry; its [platform changelog](https://docs.hatchet.run/reference/changelog/platform)
+remains the source for release changes. [Temporal Web UI](https://docs.temporal.io/web-ui)
+exposes namespace-scoped retained executions and filters; the
+[UI releases](https://github.com/temporalio/ui/releases) are tracked separately from
+the server. [Argo metrics](https://argo-workflows.readthedocs.io/en/latest/metrics/)
+and [releases](https://github.com/argoproj/argo-workflows/releases) apply to its
+Kubernetes deployment model. These reviews do not establish equivalent licensing,
+deployment requirements or measured performance.
+
+The reproduced D4 scenario is filtering retained runs while four local workers
+execute new workflows and eight real browser sessions watch lists/details.
+Approval-gate transitions, exact scoped counts, responsiveness and viewer cleanup
+are checked together. Competitors were not deployed or benchmarked; comparative
+latency, memory and operator-step counts remain unknown. See the
+[load qualification](dashboard-load-qualification.md) for measured Loom bounds.
 
 For each milestone, and before release qualification:
 

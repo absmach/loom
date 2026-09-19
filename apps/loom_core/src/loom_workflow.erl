@@ -134,12 +134,25 @@ snapshot(Project, Options) ->
     W = metadata(Project), Definition = maps:get(definition, W),
     Statuses = maps:get(statuses, W), Ids = maps:get(task_ids, W), Store = loom_services:store(Options),
     OutputBudget = min(4096, 262144 div length(maps:get(steps, Definition))),
-    Executions = loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Project#project.id end),
+    LegacyExecutions = fun() -> loom_store:list_by(Store, executions,
+        fun(E) -> E#execution.project_id =:= Project#project.id end) end,
+    Executions = case Store of
+        default -> LegacyExecutions();
+        _ -> case loom_store:workflow_executions(Store, [Project#project.id], 10000) of
+            {ok, Records} -> Records;
+            %% Preserve legacy oversized histories; normal admitted workflows
+            %% have at most 1024 attempts. Never truncate retry/accounting evidence.
+            {error, query_limit_exceeded} -> LegacyExecutions()
+        end
+    end,
+    Tasks = [T || Id <- maps:values(Ids), {ok, T = #task{project_id = ProjectId}} <-
+        [loom_store:get(Store, tasks, Id)], ProjectId =:= Project#project.id],
+    TaskMap = maps:from_list([{T#task.id, T} || T <- Tasks]),
     Steps = [begin
         Id = maps:get(maps:get(id, S), Ids), Status = maps:get(Id, Statuses, waiting_dependencies),
         Attempts = lists:keysort(#execution.attempt, [E || E <- Executions, E#execution.task_id =:= Id]),
         Latest = lists:reverse(lists:sublist(lists:reverse(Attempts), 5)),
-        Out = case {Status, loom_store:get(Store, tasks, Id)} of
+        Out = case {Status, maps:find(Id, TaskMap)} of
             {completed, {ok, T}} -> output(T);
             {uncertain, {ok, T}} -> output(T);
             {failed, {ok, T}} -> output(T);
@@ -156,7 +169,7 @@ snapshot(Project, Options) ->
             _ -> Projected
         end
     end || S <- maps:get(steps, Definition)],
-    (summary(Project))#{steps => Steps, continuation => loom_continuation:projection(Project, Options),
+    (summary(Project))#{steps => Steps, continuation => loom_continuation:projection(Project, Options, Executions, Tasks),
         event_history => loom_event_history:projection(W)}.
 
 summary(Project) ->

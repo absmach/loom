@@ -3,7 +3,9 @@
 **Status:** Slices 01–05 foundations implemented; D3 portions of 06–10 qualified
 for the [supported fixed-DAG recovery profile](../d3-qualification.md), 2026-09-18.
 Advanced/deferred profiles and product integration slices 11–13 remain separate work.
-The current dashboard milestone is D4 fleet and historical observability.
+D4 fleet and historical observability is complete for the
+[measured supported profile](../d4-qualification.md). D5 bulk operations and
+scheduling is next.
 
 **Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
 replaces the temporary coding compatibility runner with an Elixir application on
@@ -485,26 +487,17 @@ execution guarantee.
 
 ## Next implementation checkpoint
 
-Continue **D4 — fleet and historical observability** from the completed
-[creation-cohort slice](workflow-aggregates.md): authorized all-page totals,
-terminal-duration coverage, fixed UTC filtering and a measured scan/render/storage
-baseline. The second slice adds indexed/bounded queries and stable newest-first cursors,
-with schema-2 migration/restore coverage. The third slice adds
-[local worker observations and operation step states](execution-observability.md)
-for the authorized cohort. The fourth slice adds [durable reservation totals](reservation-observability.md)
-and a schema-3 ownership index with upgrade/restore checks. The fifth slice adds
-[finish-time buckets and duration percentiles](finish-time-observability.md), with
-schema-4 migration/restore and explicit unknown timestamp coverage. The sixth slice
-adds [host-reported executor inventory](executor-inventory.md) with separate
-collection/row authority, bounded providers, freshness and authenticated receiver
-checks. The seventh adds [usage aggregation](usage-observability.md), including
-corrections, unresolved reservations and unknown coverage across retained attempts.
-The eighth adds [API telemetry](api-telemetry.md): bounded ephemeral counters,
-latency histograms, separate instance-wide visibility and Prometheus exposition.
-The ninth adds [host-scoped navigation](host-scoped-navigation.md): authorized host
-catalogs, workspace/instance switching, bookmarkable links and revocation handling.
-Next qualify contention under a representative multi-viewer/executor workload.
-D4 remains open; the first slice does not establish fleet-scale capacity.
+Begin **D5 — bulk operations and scheduling** with a bounded bulk-command contract:
+a frozen authorized target set, explicit preview, durable replay, per-item outcomes
+and audit. Filtering must not change the confirmed set. Build the native/SDK
+semantics before exposing dependent dashboard controls. Recurring schedules need
+separate durable ownership, timezone/misfire rules and idempotent occurrence IDs.
+
+[D4 qualification](../d4-qualification.md) records completed cohort/index,
+execution/capacity, reservation, finish-history, executor, usage, telemetry and
+navigation slices, plus the concurrent viewer/executor matrix. The measured
+100/1,000-run, 0/1/8-viewer envelope and 26-stage release checks passed on the same
+candidate. These measurements do not establish arbitrary fleet-scale capacity.
 
 [D3 qualification](../d3-qualification.md) records the completed compatibility audit,
 combined 26-stage release matrix, 265 suite tests and supported failure boundaries.

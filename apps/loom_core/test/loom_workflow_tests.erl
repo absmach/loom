@@ -3,6 +3,36 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0, history_vm/0]).
 
+idle_workflow_hibernation_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"idle-heaps">>, #{})),
+    S = await_status(I, Id, waiting_for_approval),
+    Manager = loom_instance:service(I, loom_project_sup_sup),
+    {ok, Sup} = loom_project_sup_sup:project_pid(Manager, Id),
+    Children = supervisor:which_children(Sup),
+    {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1, Children),
+    {loom_scheduler, Scheduler, _, _} = lists:keyfind(loom_scheduler, 1, Children),
+    {loom_task_sup, Tasks, _, _} = lists:keyfind(loom_task_sup, 1, Children),
+    Pids = [Coordinator, Scheduler | [P || {_, P, _, _} <- supervisor:which_children(Tasks)]],
+    Idle = fun() -> case lists:all(fun(P) ->
+        case process_info(P, current_function) of
+            {current_function, {erlang, hibernate, 3}} -> true;
+            {current_function, {gen_server, loop_hibernate, 4}} -> true;
+            {current_function, {gen_statem, loop_hibernate, 3}} -> true;
+            _ -> false
+        end
+    end, Pids) of true -> {ok, ok}; false -> false end end,
+    ok = await(Idle),
+    %% Native reads preserve the hibernating processes. A gate decision wakes
+    %% the coordinator/task and still commits exactly one receipt and outcome.
+    ?assertEqual(maps:get(revision, S), maps:get(revision, snapshot(I, Id))),
+    C = decision(S, lists:last(maps:get(steps, S)), approve),
+    {ok, Receipt} = loom_control:decide_gate(I, context(), C),
+    _ = await_status(I, Id, completed),
+    ok = await(Idle),
+    ?assertEqual({ok, Receipt}, loom_control:decide_gate(I, context(), C)),
+    ?assert(lists:all(fun is_process_alive/1, Pids))
+end) end}.
+
 event_retention_test_() -> {timeout, 30, fun() -> each_history_store(3, fun(I, Policy) ->
     {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"history">>, #{})),
     S = await_status(I, Id, waiting_for_approval), Revision = maps:get(revision, S),

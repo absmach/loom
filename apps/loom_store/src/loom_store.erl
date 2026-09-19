@@ -17,12 +17,17 @@
 -export([open/1, open/2, put/3, get/3, list/2, list_by/3, delete/3,
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
--export([sync/1, capabilities/1, transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
+-export([sync/1, capabilities/1, transaction/2, read_transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 
 %% Transaction callbacks must contain store operations only: Mnesia may retry
 %% them. Dispatch, authorization callbacks and messages belong after commit.
 transaction(default, Fun) -> (backend()):transaction(default, Fun);
 transaction({Module, _} = Handle, Fun) -> Module:transaction(Handle, Fun).
+
+%% Coherent query snapshots may share locks with other readers. Callbacks must
+%% contain reads only. Nested snapshots preserve their enclosing write context.
+read_transaction(default, Fun) -> (backend()):read_transaction(default, Fun);
+read_transaction({Module, _} = Handle, Fun) -> Module:read_transaction(Handle, Fun).
 
 capabilities(default) -> (backend()):capabilities();
 capabilities({Module, _}) -> Module:capabilities().

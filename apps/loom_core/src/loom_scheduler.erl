@@ -1,10 +1,12 @@
 %% Generic operation admission and supervised execution. No repository/runtime policy.
+%% Compact transient transaction/query heaps when idle. Keep process identity,
+%% monitors, timers and command wake-up semantics; do not retire persisted runs.
 -module(loom_scheduler).
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([start_link/3, status/1, cancel/4, init/1, handle_call/3, handle_cast/2, handle_info/2]).
 -record(state, {project_sup, project, coordinator, options, pending = #{}, workers = #{}}).
-start_link(Sup, P, O) -> gen_server:start_link(?MODULE, {Sup, P, O}, []).
+start_link(Sup, P, O) -> gen_server:start_link(?MODULE, {Sup, P, O}, [{hibernate_after, 1000}]).
 status(P) -> gen_server:call(P, status).
 cancel(P, Id, Actor, Reason) -> gen_server:call(P, {cancel, Id, Actor, Reason}).
 init({Sup, P, O}) -> self() ! bootstrap, {ok, #state{project_sup = Sup, project = P, options = O}}.

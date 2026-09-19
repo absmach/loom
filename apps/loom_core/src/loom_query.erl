@@ -122,7 +122,7 @@ history(Instance, Context, Query) ->
             loom_telemetry:span(Options, workflow_history, fun() ->
                 case loom_authorization:check(Options, list, Context, Query) of
                     ok ->
-                        Snapshot = loom_store:transaction(loom_services:store(Options), fun() ->
+                        Snapshot = loom_store:read_transaction(loom_services:store(Options), fun() ->
                             case loom_store:workflow_finishes(loom_services:store(Options), maps:get(scope, Context),
                                 loom_history:statuses(Query), maps:get(from_unix_ms, Query), maps:get(before_unix_ms, Query),
                                 maps:get(scan_limit, Query, 10000)) of
@@ -152,7 +152,7 @@ collection(Type, Instance, Context, Query, Fun) ->
             loom_telemetry:span(Options, Type, fun() ->
                 case loom_authorization:check(Options, list, Context, Query) of
                     ok ->
-                        Result = loom_store:transaction(loom_services:store(Options), fun() ->
+                        Result = loom_store:read_transaction(loom_services:store(Options), fun() ->
                             case loom_store:workflow_range(loom_services:store(Options), maps:get(scope, Context),
                                 maps:get(created_from_unix_ms, Query, 0),
                                 maps:get(created_before_unix_ms, Query, 9007199254740991),
@@ -230,7 +230,7 @@ with_workflow(Type, Instance, Context, Query, Fun) ->
                                 %% Authorization is a host callback and stays outside
                                 %% retryable transactions. Read a coherent projection
                                 %% from fresh records after it grants access.
-                                loom_store:transaction(loom_services:store(Options), fun() ->
+                                loom_store:read_transaction(loom_services:store(Options), fun() ->
                                     case loom_workflow:lookup(Options, Context, Project#project.id) of
                                         {ok, Current} -> Fun(Current, Options);
                                         Error -> Error

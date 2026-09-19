@@ -19,7 +19,7 @@
 ]).
 -export([open/1, put/3, get/3, list/2, delete/3, append_event/2,
     list_events/2, next_id/2, next_event_id/1]).
--export([capabilities/0, transaction/2, sync/0, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
+-export([capabilities/0, transaction/2, read_transaction/2, sync/0, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 
 capabilities() -> #{conditional_commit => true, durable => true,
     acknowledgement => local_sync_log, schema_version => 4}.
@@ -34,18 +34,37 @@ transaction(_, Fun) ->
             end
     end.
 
+%% Command transactions retain write locks and the existing sync-log barrier.
+%% Query snapshots use shared record locks; the flag is scoped to each retry.
+read_transaction(Handle, Fun) ->
+    case mnesia:is_transaction() of
+        true -> Fun();
+        false -> transaction(Handle, fun() ->
+            Previous = erlang:put({?MODULE, read_only}, true),
+            try Fun() after
+                case Previous of undefined -> erlang:erase({?MODULE, read_only});
+                    _ -> erlang:put({?MODULE, read_only}, Previous) end
+            end
+        end)
+    end.
+read_lock() -> case erlang:get({?MODULE, read_only}) of true -> read; _ -> write end.
+ensure_writable() -> case erlang:get({?MODULE, read_only}) of true -> error(read_only_transaction); _ -> ok end.
+
 sync() -> case mnesia:is_transaction() of true -> ok; false -> mnesia:sync_log() end.
 
 read(Table, Key) ->
     case mnesia:is_transaction() of
-        true -> mnesia:read(Table, Key, write);
+        true -> mnesia:read(Table, Key, read_lock());
         false -> transaction(default, fun() -> mnesia:read(Table, Key, read) end)
     end.
 write(Table, Record) ->
+    ok = ensure_writable(),
     transaction(default, fun() -> mnesia:write(Table, Record, write) end).
 remove(Table, Key) ->
+    ok = ensure_writable(),
     transaction(default, fun() -> mnesia:delete(Table, Key, write) end).
 counter(Table, Key, Tag) ->
+    ok = ensure_writable(),
     transaction(default, fun() ->
         N = case mnesia:read(Table, Key, write) of [] -> 1; [{_, _, Value}] -> Value + 1 end,
         mnesia:write(Table, {Tag, Key, N}, write), N
@@ -299,6 +318,7 @@ scoped_table(Table, RecordName, Attributes, Extra) ->
     end.
 
 put({?MODULE, Instance}, Table, Record) ->
+    ok = ensure_writable(),
     ok = valid_scoped_record(Table, Record),
     transaction(default, fun() ->
         Key = {Instance, Table, element(2, Record)},
@@ -335,6 +355,7 @@ list({?MODULE, Instance}, Table) ->
     end).
 
 delete({?MODULE, Instance}, Table, Key) ->
+    ok = ensure_writable(),
     ok = valid_scoped_table(Table),
     transaction(default, fun() ->
         case {Table, mnesia:read(?SCOPED_RECORDS, {Instance, Table, Key}, write)} of
@@ -369,6 +390,9 @@ update_execution_index(Instance, Old, New) ->
 
 workflow_executions({?MODULE, Instance}, Ids, Limit) ->
     transaction(default, fun() ->
+        %% Bulk snapshots avoid thousands of individual lock-server requests.
+        %% The shared table lock protects records for the transaction lifetime.
+        mnesia:lock({table, ?SCOPED_RECORDS}, read),
         mnesia:lock({table, ?EXECUTION_INDEX}, read),
         %% Gather keys before reading records, as for the creation index.
         case execution_groups(Instance, Ids, Limit, []) of
@@ -407,6 +431,9 @@ update_finish_index(Instance, Old, New) ->
 
 workflow_finishes({?MODULE, Instance}, Scope, Statuses, From, Before, Limit) ->
     transaction(default, fun() ->
+        %% Bulk snapshots avoid thousands of individual lock-server requests.
+        %% The shared table lock protects records for the transaction lifetime.
+        mnesia:lock({table, ?SCOPED_RECORDS}, read),
         mnesia:lock({table, ?FINISH_INDEX}, read),
         Next = fun({S, St, T, Id}) ->
             case mnesia:next(?FINISH_INDEX, {Instance, S, St, T, Id}) of
@@ -429,6 +456,9 @@ workflow_finishes({?MODULE, Instance}, Scope, Statuses, From, Before, Limit) ->
 workflow_range({?MODULE, Instance}, Scope, From, Before, Limit) ->
     transaction(default, fun() ->
         %% Hold the index against inserts/deletes while fetching the cohort.
+        %% Bulk snapshots avoid thousands of individual lock-server requests.
+        %% The shared table lock protects records for the transaction lifetime.
+        mnesia:lock({table, ?SCOPED_RECORDS}, read),
         mnesia:lock({table, ?WORKFLOW_INDEX}, read),
         %% Gather keys before reading records. Mnesia's prev compensates for
         %% transaction-local writes by scanning its transaction store; mixing
@@ -452,9 +482,17 @@ range_prev(Instance, Scope, From, Key, Limit, Acc) ->
     end.
 
 append_event(Handle, Event) -> put(Handle, events, Event).
-list_events(Handle, ProjectId) ->
-    lists:sort(fun(A, B) -> A#event.id < B#event.id end,
-        [Event || Event <- list(Handle, events), Event#event.project_id =:= ProjectId]).
+list_events({?MODULE, Instance}, ProjectId) ->
+    transaction(default, fun() ->
+        %% Filter in the table engine before copying payloads into the caller.
+        %% Leaving namespace unbound avoids index_read materializing every event
+        %% in the instance first. Transactional select includes staged writes.
+        Pattern = {loom_scoped_record, '_', '$1', #event{project_id = '$2', _ = '_'}},
+        Guards = [{'=:=', '$1', {const, {Instance, events}}},
+            {'=:=', '$2', {const, ProjectId}}],
+        Events = mnesia:select(?SCOPED_RECORDS, [{Pattern, Guards, [{element, 4, '$_'}]}], read),
+        lists:keysort(#event.id, Events)
+    end).
 next_id(Handle, Prefix) ->
     iolist_to_binary(io_lib:format("~s-~b", [Prefix, next_event_id(Handle)])).
 next_event_id({?MODULE, Instance}) ->

@@ -11,3 +11,5 @@
 -callback next_event_id() -> integer().
 -callback capabilities() -> map().
 -callback transaction(term(), fun(() -> term())) -> term().
+
+-callback read_transaction(term(), fun(() -> term())) -> term().

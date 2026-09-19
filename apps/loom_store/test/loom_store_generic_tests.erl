@@ -2,6 +2,78 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("loom_store.hrl").
 
+scoped_event_selection_test_() -> {timeout, 15, fun() -> with_mnesia(fun() ->
+    {ok, A} = loom_store:open(<<"events-a">>),
+    {ok, B} = loom_store:open(<<"events-b">>),
+    First = #event{id = 3, project_id = <<"watched">>, payload = #{data => <<"first">>}},
+    Second = First#event{id = 8},
+    ok = loom_store:append_event(A, Second),
+    ok = loom_store:append_event(A, First),
+    ok = loom_store:append_event(A, First#event{id = 5, project_id = <<"other">>}),
+    ok = loom_store:append_event(B, First#event{id = 6}),
+    ?assertEqual([First, Second], loom_store:list_events(A, <<"watched">>)),
+    ?assertEqual([], loom_store:list_events(A, <<"missing">>)),
+    ok = loom_store:transaction(A, fun() ->
+        ok = loom_store:delete(A, events, First#event.id),
+        Third = First#event{id = 10},
+        ok = loom_store:append_event(A, Third),
+        ?assertEqual([Second, Third], loom_store:list_events(A, <<"watched">>)),
+        ok
+    end)
+end) end}.
+
+shared_read_snapshots_test_() -> {timeout, 15, fun() -> with_mnesia(fun() ->
+    {ok, Store} = loom_store:open(<<"shared-readers">>),
+    P = #project{id = <<"shared">>, status = active},
+    ok = loom_store:put(Store, projects, P), Parent = self(),
+    Reader = fun() -> spawn_monitor(fun() ->
+        loom_store:read_transaction(Store, fun() ->
+            ?assertEqual({ok, P}, loom_store:get(Store, projects, P#project.id)),
+            Parent ! {reading, self()},
+            receive finish_read -> ok after 5000 -> error(reader_timeout) end,
+            ?assertEqual({ok, P}, loom_store:get(Store, projects, P#project.id))
+        end)
+    end) end,
+    {A, AM} = Reader(),
+    receive {reading, A} -> ok after 2000 -> error(first_reader_timeout) end,
+    {B, BM} = Reader(),
+    %% B enters while A holds its coherent snapshot, without exclusive locks.
+    receive {reading, B} -> ok after 2000 -> error(readers_serialized) end,
+    {Writer, WM} = spawn_monitor(fun() ->
+        Parent ! writer_started,
+        ok = loom_store:put(Store, projects, P#project{status = completed}),
+        Parent ! writer_finished
+    end),
+    receive writer_started -> ok after 2000 -> error(writer_timeout) end,
+    receive writer_finished -> error(snapshot_not_locked) after 100 -> ok end,
+    A ! finish_read, B ! finish_read,
+    [receive {'DOWN', M, process, Pid, normal} -> ok after 5000 -> error(reader_failed) end
+        || {Pid, M} <- [{A, AM}, {B, BM}]],
+    receive writer_finished -> ok after 5000 -> error(writer_blocked) end,
+    receive {'DOWN', WM, process, Writer, normal} -> ok after 5000 -> error(writer_failed) end,
+    ?assertEqual({ok, P#project{status = completed}}, loom_store:get(Store, projects, P#project.id))
+end) end}.
+
+read_snapshot_scope_test_() -> {timeout, 15, fun() -> with_mnesia(fun() ->
+    {ok, Store} = loom_store:open(<<"read-scope">>), P = #project{id = <<"scope">>},
+    ok = loom_store:put(Store, projects, P),
+    Mutations = [fun() -> loom_store:put(Store, projects, P#project{status = failed}) end,
+        fun() -> loom_store:delete(Store, projects, P#project.id) end,
+        fun() -> loom_store:next_event_id(Store) end],
+    lists:foreach(fun(Mutate) ->
+        ?assertException(error, _, loom_store:read_transaction(Store, Mutate)),
+        ?assertEqual({ok, P}, loom_store:get(Store, projects, P#project.id)),
+        %% An exception/retry must not leave read mode on the calling process.
+        ok = loom_store:put(Store, projects, P)
+    end, Mutations),
+    ok = loom_store:transaction(Store, fun() ->
+        ?assertEqual({ok, P}, loom_store:read_transaction(Store,
+            fun() -> loom_store:get(Store, projects, P#project.id) end)),
+        loom_store:put(Store, projects, P#project{status = completed})
+    end),
+    ?assertEqual({ok, P#project{status = completed}}, loom_store:get(Store, projects, P#project.id))
+end) end}.
+
 abrupt_vm_recovery_test_() -> {timeout, 30, fun() ->
     Dir = filename:join("/tmp", "loom-abrupt-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
     try

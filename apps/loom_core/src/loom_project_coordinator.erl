@@ -1,4 +1,6 @@
 %% Owns one fixed workflow graph. Business policies live in host operations.
+%% Compact transient transaction/query heaps when idle. Keep process identity,
+%% monitors, timers and command wake-up semantics; do not retire persisted runs.
 -module(loom_project_coordinator).
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
@@ -6,7 +8,7 @@
 -export([init/1, handle_call/3, handle_info/2, handle_cast/2]).
 -record(state, {project_sup, project, options, task_sup, task_pids = #{},
     task_status = #{}, task_deps = #{}, subscribers = []}).
-start_link(Sup, P, T, O) -> gen_server:start_link(?MODULE, {Sup, P, T, O}, []).
+start_link(Sup, P, T, O) -> gen_server:start_link(?MODULE, {Sup, P, T, O}, [{hibernate_after, 1000}]).
 get_status(P) -> gen_server:call(P, get_status).
 get_task_pid(P, Id) -> gen_server:call(P, {get_task_pid, Id}).
 subscribe(P, Subscriber) -> gen_server:call(P, {subscribe, Subscriber}).
