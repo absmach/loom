@@ -23,7 +23,9 @@ and [validation record](../validation.md).
 - Keep Loom generic. Agents, compilers, browsers and services share execution
   contracts. Coding diffs and repository details belong in Loom Code extensions;
   other products supply their own artifact views through the same extension model.
-- Mnesia remains the durable store. No PostgreSQL compatibility project. FluxMQ
+- Mnesia remains the durable store under [ADR 0007](../decisions/0007-mnesia-storage-and-growth-boundaries.md),
+  with explicit growth limits and reconsideration triggers. No current PostgreSQL
+  compatibility project. FluxMQ
   and Propeller remain deferred until concrete requirements justify integration.
 - Compete on measurable operator outcomes: find a failure, understand its cause,
   inspect evidence, make a safe decision, recover work and account for cost.
@@ -241,7 +243,10 @@ navigation scoped to host authority; useful filters and stable time-based orderi
 
 **Core/SDK:** authorized aggregate queries, telemetry and bounded retention/indexes;
 executor health and capacity/reservation projections; no dashboard scans of private
-store tables. OpenTelemetry/Prometheus adapters where useful.
+store tables. Prometheus exposition is implemented; optional OpenTelemetry tracing
+is accepted follow-up work under [ADR 0008](../decisions/0008-optional-opentelemetry-tracing.md),
+to be qualified before broader remote-executor deployment support. It is not part
+of D4's completed telemetry implementation and does not replace the next D5 slice.
 
 **Done when:** aggregates cover the selected authorized scope and time range across
 pagination; display missing/stale data honestly; measure query/render latency and

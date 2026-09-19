@@ -265,6 +265,13 @@ cannot qualify durable customer execution. Product data stays in each product's
 own persistence layer. Receipts must commit with those product effects and be
 reconciled with Loom's Mnesia state, including in Lydian.
 
+[ADR 0007](../decisions/0007-mnesia-storage-and-growth-boundaries.md) records why
+Mnesia remains the current choice, its memory/retention and concurrency tradeoffs,
+and when to reconsider PostgreSQL or a separate historical store. A host's SQL
+business-data commit and Loom's Mnesia commit are not one atomic transaction;
+reliable integration requires a durable outbox or equivalent delivery protocol.
+Larger-history and failover qualification remain explicit follow-up work.
+
 Before a durable embedded release, require:
 
 - Atomic conditional state transitions with ordered events, pending effect intents
@@ -284,6 +291,13 @@ Storage persistence alone does not qualify these guarantees. Start with a docume
 single-node durability envelope, and test process/VM restart, worker loss and
 cross-store uncertain effects. Detailed requirements and the full failure matrix
 live in [the embedded integration plan](embedded-loom.md).
+
+The observability direction preserves [existing API metrics](api-telemetry.md) and
+Prometheus export while adding optional OpenTelemetry tracing under
+[ADR 0008](../decisions/0008-optional-opentelemetry-tracing.md). Hosts will own
+sampling, exporters and backend access; trace correlation must not become workflow
+authority. This tracing integration remains unimplemented and will be qualified
+separately before broader remote-executor deployment support.
 
 ## Adapters, plugins and workflow packs
 

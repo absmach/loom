@@ -64,6 +64,9 @@ Mnesia is the durable workflow store for all five products. ETS may remain for
 ephemeral development/tests. There is no PostgreSQL backend, Ecto storage package
 or cross-backend conformance project in this plan. Product databases remain owned
 by their products, including any receipts that must commit with product effects.
+The [storage decision](../decisions/0007-mnesia-storage-and-growth-boundaries.md)
+records this choice's limits and reconsideration triggers; it is not a permanent
+ban on a future architecture justified by measured requirements.
 
 Implement Loom's agreed contracts first; products adapt their integration code
 to those contracts. Lydian has no special authority over engine architecture or
@@ -484,6 +487,27 @@ execution guarantee.
   against relevant Hatchet, Oban, Temporal and Argo Workflows configurations using
   equivalent semantics; use the [comparison scenarios](workflow-engine-lessons.md#evidence-for-excellence).
   Capture integration effort and operational steps as well as performance.
+
+## Storage and operational follow-up
+
+Track the [ADR 0007 follow-ups](../decisions/0007-mnesia-storage-and-growth-boundaries.md#follow-up-work-and-reconsideration-triggers)
+as separate work: full-run/payload archival and terminal-process lifecycle,
+larger-history/long-duration measurements, and qualified ownership/failover.
+Preserve receipt replay, accounting and restore evidence when designing retention.
+SQL-backed hosts need an explicit cross-store delivery/receipt protocol; the
+existing Mnesia outbox does not provide a PostgreSQL transaction bridge.
+These items do not reopen D3/D4 or replace the D5 checkpoint below.
+
+## Optional tracing follow-up
+
+[ADR 0008](../decisions/0008-optional-opentelemetry-tracing.md) defines a separate
+OpenTelemetry tracing slice before broader remote-executor deployment
+qualification. Preserve existing API metrics and Prometheus export; add API,
+dispatch and attempt spans, process/transport context propagation, and explicit
+retry/restart correlation. Hosts own sampling and export. Qualify sensitive-data
+exclusion, bounded queues, exporter failure and enabled/disabled overhead against
+deterministic fixtures. Durable receipts/accounting remain authoritative.
+This is accepted direction, not implemented tracing, and does not replace D5 below.
 
 ## Next implementation checkpoint
 

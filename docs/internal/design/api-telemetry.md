@@ -6,6 +6,11 @@ example. It measures public API replies; durable workflow outcomes, finish-time
 history and usage accounting remain separate sources of truth. This is a telemetry
 foundation, not distributed tracing or provider/executor lifecycle instrumentation.
 
+[ADR 0008](../decisions/0008-optional-opentelemetry-tracing.md) records the accepted
+direction for optional OpenTelemetry tracing alongside these metrics. Tracing,
+context propagation and OTLP export are not implemented by this API; the separate
+slice will qualify them before broader remote-executor deployment support.
+
 ## Enable and read
 
 ```elixir

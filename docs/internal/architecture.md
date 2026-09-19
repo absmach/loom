@@ -39,7 +39,13 @@ The engine binds operations to instance, scope, workflow, task, attempt, input
 digest and deadline; dependencies carry bounded JSON outputs. Approval binds a
 specific candidate and evidence to the current workflow revision.
 
-Mnesia is the durable store. The engine flushes effect intentions before invoking
+Mnesia is the durable store; [ADR 0007](decisions/0007-mnesia-storage-and-growth-boundaries.md)
+records the choice, PostgreSQL tradeoffs and conditions for reconsideration. The
+current `disc_copies` tables reside in RAM and on disk. Retained history/runtime
+growth, broader failover and cross-database host transactions require explicit
+design; the qualified profile is one active owner per instance on a local node.
+
+The engine flushes effect intentions before invoking
 workers. Interrupted effects and unfinished workflows after restart suspend for
 inspection; they are never blindly replayed. State, events, intents and command
 receipts commit atomically. Explicit inspection, durable budgets and
@@ -63,6 +69,18 @@ incarnation. Workflow reconciliation and continuation remain explicit commands.
 Hosts can perform a bounded offline [standalone import](design/standalone-import.md)
 of supported generic records through the SDK. It preserves original identity and
 recovery evidence; historical coding-product conversion is a separate host concern.
+
+## Observability
+
+The implemented [API telemetry](design/api-telemetry.md) uses bounded ephemeral ETS
+counters/histograms, a separately authorized SDK query and Prometheus exposition.
+Workflow history and accounting remain durable Mnesia evidence. Hosts own external
+metric storage and alerting.
+
+[ADR 0008](decisions/0008-optional-opentelemetry-tracing.md) accepts optional
+OpenTelemetry tracing for cross-process/service correlation, with host-owned
+sampling/export and bounded overhead. Implementation and qualification are pending;
+no Collector or tracing backend is currently required by Loom.
 
 See [ADR 0006](decisions/0006-native-elixir-loom-code.md), the
 [SDK guide](../../packages/loom_elixir/README.md) and
