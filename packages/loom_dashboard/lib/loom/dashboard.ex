@@ -63,5 +63,33 @@ defmodule Loom.Dashboard do
               target :: %{workflow_id: String.t(), step_id: String.t(), attempt_id: String.t()}
             ) :: {:ok, [%{label: String.t(), path: String.t()}]} | {:error, term()}
 
-  @optional_callbacks actions: 2, authorize_action: 3, artifact_links: 2
+  @doc """
+  Optional host-authorized workspace catalog, refreshed on every dashboard read
+  and action. Implement together with `resolve_target/2`. Return 1–50 unique
+  opaque IDs (1–64 ASCII letters, digits, `_` or `-`) with UTF-8 labels (1–160
+  bytes), and a default ID from the list. Only disclose targets visible to the
+  current session. No engine or instance discovery is performed.
+  """
+  @callback navigation(session :: map()) ::
+              {:ok, %{default: String.t(), targets: [%{id: String.t(), label: String.t()}]}}
+              | {:error, term()}
+
+  @doc """
+  Resolve an opaque catalog ID using current host authority. Recheck membership
+  and permission here; return the instance and complete context from trusted host
+  configuration, never by converting the ID into an atom or native scope.
+  The `workspace` query parameter selects a catalog entry, not authority.
+  Unknown/revoked IDs and callback failures deny without default fallback.
+  Both callbacks must return promptly. Existing resolve/1-only hosts retain
+  their single-workspace behavior and reject explicit workspace selectors.
+  """
+  @callback resolve_target(session :: map(), target :: String.t()) ::
+              {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
+              | {:error, term()}
+
+  @optional_callbacks actions: 2,
+                      authorize_action: 3,
+                      artifact_links: 2,
+                      navigation: 1,
+                      resolve_target: 2
 end

@@ -83,6 +83,35 @@ defmodule DashboardHost.Demo do
     id
   end
 
+  def seed_navigation do
+    for {target, title} <- [
+          {"review", "Review queue · Workspace isolation"},
+          {"sandbox", "Sandbox draft · Separate instance"}
+        ] do
+      {:ok, access} = DashboardHost.Access.resolve_target(%{"demo_user" => "operator"}, target)
+
+      case Loom.list(access.instance, access.context, limit: 1) do
+        {:ok, %{workflows: []}} ->
+          definition =
+            Loom.Testing.fixture()
+            |> Map.put(:name, title)
+            |> put_in([:limits, :max_duration_ms], 3_600_000)
+
+          command =
+            Loom.Workflow.submission(definition, "navigation-fixture", "navigation-fixture", %{
+              "title" => title,
+              "mode" => "wait",
+              "delay_ms" => 0
+            })
+
+          {:ok, _} = Loom.submit(access.instance, access.context, command)
+
+        _ ->
+          :ok
+      end
+    end
+  end
+
   def seed do
     case Loom.list(DashboardHost.Loom, context(), limit: 1) do
       {:ok, %{workflows: []}} ->

@@ -13,6 +13,7 @@ defmodule Loom.Dashboard.Live do
      assign(socket,
        page_title: "Loom · Runs",
        access: nil,
+       navigation: nil,
        error: nil,
        actions: [],
        pending_action: nil,
@@ -45,11 +46,15 @@ defmodule Loom.Dashboard.Live do
 
   @impl true
   def handle_params(params, _, socket) do
-    socket = stop_subscription(socket)
+    socket =
+      if socket.assigns.params["workspace"] != params["workspace"],
+        do: clear(socket, %{code: :forbidden}),
+        else: stop_subscription(socket)
 
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     params = %{
+      "workspace" => workspace_param(params),
       "from" => time_param(params["from"], DateTime.add(now, -86_400)),
       "to" => time_param(params["to"], DateTime.add(now, 1)),
       "q" => text(params["q"], 64),
@@ -76,6 +81,7 @@ defmodule Loom.Dashboard.Live do
   @impl true
   def handle_event("filter", %{"filters" => filters}, socket) when is_map(filters) do
     params = %{
+      "workspace" => socket.assigns.params["workspace"],
       "q" => text(filters["q"], 64),
       "status" => valid_status(filters["status"]),
       "from" => text(filters["from"] || socket.assigns.params["from"], 32),
@@ -85,10 +91,17 @@ defmodule Loom.Dashboard.Live do
     {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
   end
 
+  def handle_event("switch_workspace", %{"workspace" => target}, socket) do
+    # URL processing rechecks the current catalog and discards old run selections.
+    target = if is_binary(target) and byte_size(target) in 1..64, do: target, else: "invalid!"
+    socket = clear(socket, %{code: :forbidden})
+    {:noreply, push_patch(socket, to: path(socket.assigns.base_path, %{"workspace" => target}))}
+  end
+
   def handle_event("filter_range", %{"range" => range}, socket) when is_map(range) do
     params =
       socket.assigns.params
-      |> Map.take(["q", "status"])
+      |> Map.take(["workspace", "q", "status"])
       |> Map.put("from", text(range["from"], 32))
       |> Map.put("to", text(range["to"], 32))
 
@@ -339,18 +352,25 @@ defmodule Loom.Dashboard.Live do
   def handle_info(_, socket), do: {:noreply, socket}
 
   defp refresh(socket) do
-    with {:ok, access} <- Access.resolve(socket) do
+    {navigation, result} = Access.load(socket)
+    socket = assign(socket, navigation: navigation)
+
+    with {:ok, access} <- result do
       socket =
         if socket.assigns.access &&
              Actions.identity(socket.assigns.access) != Actions.identity(access),
-           do: assign(socket, pending_action: nil, action_notice: nil),
+           do: clear(socket, %{code: :forbidden}),
            else: socket
 
       socket = assign(socket, access: access)
 
       case socket.assigns.live_action do
-        :index -> load_runs(socket, access)
-        :show -> load_run(socket, access)
+        :index ->
+          load_runs(socket, access)
+
+        :show ->
+          socket = load_run(socket, access)
+          if socket.assigns.subscription, do: socket, else: subscribe(socket)
       end
     else
       {:error, error} -> clear(socket, error)
@@ -618,7 +638,7 @@ defmodule Loom.Dashboard.Live do
 
   defp subscribe(%{assigns: %{live_action: :show, error: nil, run: run, access: access}} = socket)
        when not is_nil(run) do
-    if connected?(socket) do
+    if connected?(socket) and is_nil(socket.assigns.subscription) do
       case Loom.subscribe(access.instance, access.context, run.workflow_id,
              after_sequence: run.revision,
              interval: 250
@@ -678,6 +698,14 @@ defmodule Loom.Dashboard.Live do
     )
   end
 
+  defp workspace_param(params) do
+    case Map.fetch(params, "workspace") do
+      :error -> nil
+      {:ok, value} when is_binary(value) and byte_size(value) in 1..64 -> value
+      _ -> "invalid!"
+    end
+  end
+
   defp valid_status(s) when s in @statuses, do: s
   defp valid_status(_), do: ""
   defp activity_level(level) when level in ~w(debug info warning error), do: level
@@ -695,7 +723,7 @@ defmodule Loom.Dashboard.Live do
   def path(base, params) do
     query =
       params
-      |> Enum.reject(fn {_, v} -> v in [nil, "", 0, "0"] end)
+      |> Enum.reject(fn {k, v} -> is_nil(v) or (k != "workspace" and v in ["", 0, "0"]) end)
       |> Map.new()
       |> URI.encode_query()
 
@@ -714,21 +742,52 @@ defmodule Loom.Dashboard.Live do
     ~H"""
     <div class="loom-dashboard" id="loom-dashboard">
       <aside class="loom-sidebar">
-        <.link navigate={@base_path} class="loom-brand"><.mark />
+        <.link navigate={path(@base_path, Map.take(@params, ["workspace"]))} class="loom-brand"><.mark />
         <span>loom<span class="loom-brand-dot">.</span></span></.link>
         <div class="loom-workspace">
           <span class="loom-avatar">L</span><div>
             <strong>{if @access, do: @access.title, else: "Workspace"}</strong><small>Agent orchestration</small>
           </div>
         </div>
+        <form
+          :if={@navigation}
+          id="workspace-navigation"
+          phx-change="switch_workspace"
+          phx-auto-recover="ignore"
+          class="loom-workspace-switch"
+        >
+          <label for="workspace-select">Workspace</label>
+          <select id="workspace-select" name="workspace">
+            <option
+              :if={!Enum.any?(@navigation.targets, &(&1.id == @navigation.selected))}
+              value=""
+              selected
+              disabled
+            >
+              Workspace unavailable
+            </option>
+            <option
+              :for={target <- @navigation.targets}
+              value={target.id}
+              selected={target.id == @navigation.selected}
+            >
+              {target.label}
+            </option>
+          </select>
+        </form>
         <p class="loom-nav-label">OBSERVE</p>
         <nav aria-label="Dashboard navigation">
           <.link
-            navigate={@base_path}
+            navigate={path(@base_path, Map.take(@params, ["workspace"]))}
             class={["loom-nav-item", @params["status"] != "waiting_for_approval" && "is-active"]}
           ><.icon name="runs" /> Runs <span>↗</span></.link>
           <.link
-            navigate={path(@base_path, %{"status" => "waiting_for_approval"})}
+            navigate={
+              path(
+                @base_path,
+                Map.put(Map.take(@params, ["workspace"]), "status", "waiting_for_approval")
+              )
+            }
             class={["loom-nav-item", @params["status"] == "waiting_for_approval" && "is-active"]}
           ><.icon name="attention" /> Needs attention</.link>
         </nav>
@@ -741,13 +800,15 @@ defmodule Loom.Dashboard.Live do
         <header class="loom-topbar">
           <div>
             Workspace <span>/</span>
-            <.link navigate={@base_path}>Runs</.link><span :if={@live_action == :show}>/ Run detail</span>
+            <.link navigate={path(@base_path, Map.take(@params, ["workspace"]))}>Runs</.link><span :if={
+              @live_action == :show
+            }>/ Run detail</span>
           </div><span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
         </header>
         <section class="loom-content">
           <div :if={@error} role="alert" class="loom-error">
             <.icon name="attention" /><h1>Run data unavailable</h1><p>{error_text(@error)}</p><.link
-              navigate={@base_path}
+              navigate={path(@base_path, Map.take(@params, ["workspace"]))}
               class="loom-button"
             >Return to runs</.link>
           </div>

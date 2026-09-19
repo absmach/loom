@@ -1,5 +1,55 @@
 # Validation history
 
+## 2026-09-19 — D4 host-scoped dashboard navigation
+
+Implemented [host-scoped navigation](design/host-scoped-navigation.md) on top of
+`a889f9a`. Optional host callbacks supply a bounded, currently authorized catalog
+and resolve opaque workspace IDs to trusted instance/context pairs. Legacy
+single-workspace hosts remain supported. Explicit invalid/revoked selectors deny
+without default fallback; the dashboard never discovers instances or converts
+browser selectors into native authority.
+
+Run links, pagination, filters, graph/attempt selection, activity/log inspection and
+return links preserve the workspace. Switching clears old data, confirmations and
+subscriptions. The host's artifact endpoint resolves the selected workspace again
+before native attempt/artifact permission checks. The demo offers two distinct
+resources in the existing Mnesia instance and one separate ephemeral ETS instance;
+its default submission/metrics endpoints still target Studio.
+
+Six host navigation tests cover scope/instance isolation, filtered links,
+pagination/range controls, stale confirmation/subscription cleanup, same-workspace
+reset, malformed selectors, artifact substitution and membership revocation before
+confirmation. Four dashboard contract tests cover legacy hosts, exact catalog
+membership, invalid/duplicate/oversized catalogs and resolver failures. The browser
+suite adds desktop/mobile switching, history, detail/artifact links, reconnect and
+unknown-target recovery. Browser qualification exposed LiveView replaying the
+selector form on reconnect; disabling auto-recovery for this navigation form fixes
+that regression while preserving existing activity-form recovery.
+
+The focused complete browser run passed against source fingerprint
+`3bfdf3f39bb743434c3cc1900fc2fb1ea4c5837598c2c0187b4ef8599e37545f`:
+`/tmp/loom-d4-navigation-browser-fixed/report.json`, Chromium 151.0.7922.34.
+The combined candidate passed **all 26 stages and 332 suite tests**, plus the
+independent package-consumer tests, release checks and desktop/mobile browser
+suite: `/tmp/loom-d4-navigation-qualified/report.json`, with the same source
+fingerprint. Native: 182; SDK: 27; Code: 30; Dashboard: 29; remote host: 11;
+dashboard host: 52; separate retention profile: 1. Recovery, full restore, retry,
+scheduled retry, repair, authenticated remote-host recovery, independent SDK and
+dashboard consumers, and the Code release passed. Architecture remains 55 Erlang
+engine modules and 12 Elixir product modules, using only the public SDK.
+
+The earlier `/tmp/loom-d4-navigation-release` run caught the selector form-recovery
+regression in the browser; `/tmp/loom-d4-navigation-final` was interrupted to fix it.
+These superseded runs are not the qualification evidence for this candidate.
+
+Preview: `http://localhost:4111/loom`, PID `3718403`, fresh data/logs under
+`/tmp/loom-dashboard-navigation-ready-yc0js2nc/`. All three workspaces and the
+selector's reconnect setting were checked over HTTP. Existing preview stores were
+preserved. No provider calls, commits, pushes or public package publication.
+
+D4 remains open for representative concurrent viewer/executor qualification,
+including query/render latency and storage/memory growth at a documented workload.
+
 ## 2026-09-19 — D4 opt-in API telemetry
 
 Implemented [API telemetry](design/api-telemetry.md) on top of `6ae9c49`.

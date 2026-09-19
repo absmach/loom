@@ -23,7 +23,7 @@ defmodule DashboardHost.ArtifactTest do
   test "attempt links download a scoped host report and survive reconnect" do
     {target, _} = fixture()
     url = "/loom/runs/#{target.workflow_id}?attempt=#{target.attempt_id}&step=draft"
-    report_path = DashboardHost.Artifacts.path(target)
+    report_path = DashboardHost.Artifacts.path(target) <> "?workspace=studio"
     {:ok, view, _} = live(build_conn(), url)
     assert has_element?(view, "#attempt-artifacts a[href='#{report_path}']", "Execution report")
     conn = get(build_conn(), report_path)
@@ -80,7 +80,7 @@ defmodule DashboardHost.ArtifactTest do
 
   test "saved links recheck artifact and native read permission after revocation" do
     {target, _} = fixture()
-    report_path = DashboardHost.Artifacts.path(target)
+    report_path = DashboardHost.Artifacts.path(target) <> "?workspace=studio"
     {:ok, view, _} = live(build_conn(), "/loom/runs/#{target.workflow_id}?step=draft")
 
     for flag <- [:allow_artifacts, :allow_reads] do

@@ -224,8 +224,10 @@ attempts of the authorized creation cohort. The eighth slice adds opt-in
 [API telemetry](api-telemetry.md), separate instance-wide authority, fixed counters
 and latency histograms, dashboard inspection and authorized Prometheus exposition.
 These are API measurements, not durable workflow completions or distributed traces.
-Remaining work includes host-scoped navigation and representative concurrency/scale
-qualification. Preserve D3's
+The ninth slice adds [host-scoped navigation](host-scoped-navigation.md), with
+bounded host catalogs, bookmarkable workspace/instance selection, fresh membership
+checks and cleared actions/subscriptions on switches. Representative concurrency/scale
+qualification remains. Preserve D3's
 recovery and retained-receipt boundaries.
 
 **Dashboard:** workers/executors, capacity, queued/running work, wait reasons,

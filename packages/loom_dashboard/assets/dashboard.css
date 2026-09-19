@@ -1117,3 +1117,11 @@
 .loom-dashboard .loom-activity-entry small, .loom-dashboard .loom-activity-entry summary { color: var(--loom-muted); font-size: 10px; }
 .loom-dashboard .loom-activity-warning, .loom-dashboard .loom-level-warning { color: #ebc071; }
 .loom-dashboard .loom-level-error { color: #f38f9c; }
+
+.loom-dashboard .loom-workspace-switch { padding: 0 20px 20px; min-width: 0; }
+.loom-dashboard .loom-workspace-switch label { display: block; color: var(--loom-muted); font-size: 12px; margin-bottom: 6px; }
+.loom-dashboard .loom-workspace-switch select { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--loom-border); border-radius: 6px; background: var(--loom-panel); color: var(--loom-text); }
+@media (max-width: 720px) {
+  .loom-dashboard .loom-sidebar { flex-wrap: wrap; }
+  .loom-dashboard .loom-workspace-switch { order: 3; flex: 1 1 100%; padding: 8px 0 0; }
+}

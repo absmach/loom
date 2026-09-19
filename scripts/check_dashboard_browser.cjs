@@ -25,6 +25,63 @@ const fs = require("node:fs");
     await page.waitForFunction(
       () => window.liveSocket && document.querySelector(".phx-connected"),
     );
+    // Host-scoped navigation across two resources and a separate instance.
+    assert.equal(await page.locator("#workspace-select option").count(), 3);
+    await page.getByLabel("Workspace", {exact: true}).selectOption("review");
+    await page.waitForURL(url => url.searchParams.get("workspace") === "review");
+    await page.getByRole("link", {name: /^Review queue/}).click();
+    await page.waitForSelector("#action-approve");
+    const reviewURL = page.url();
+    assert.equal(new URL(reviewURL).searchParams.get("workspace"), "review");
+    await page.locator("#action-approve").click();
+    await page.waitForSelector("#action-confirmation");
+    await page.getByLabel("Workspace", {exact: true}).selectOption("sandbox");
+    await page.waitForURL(url => url.pathname === "/loom" && url.searchParams.get("workspace") === "sandbox");
+    assert.equal(await page.locator("#action-confirmation").count(), 0);
+    assert.equal(await page.locator("#runs-table tbody tr").count(), 1);
+    await page.getByRole("link", {name: /^Sandbox draft/}).click();
+    await page.waitForSelector("#workflow-graph");
+    assert((await page.locator(".loom-run-identity").textContent()).includes("dashboard-sandbox"));
+    await page.locator('[data-step="draft"]').click();
+    await page.waitForSelector("#attempt-artifacts a");
+    assert.equal(new URL(page.url()).searchParams.get("workspace"), "sandbox");
+    const sandboxArtifact = await page.locator("#attempt-artifacts a").getAttribute("href");
+    assert.equal((await context.request.get(base + sandboxArtifact)).status(), 200);
+    assert.equal((await context.request.get(base + sandboxArtifact.replace("workspace=sandbox", "workspace=studio"))).status(), 404);
+    await page.reload();
+    await page.waitForSelector("#attempt-evidence");
+    assert.equal(await page.getByLabel("Workspace", {exact: true}).inputValue(), "sandbox");
+    const sandboxDetailURL = page.url();
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForFunction(() => document.querySelector(".phx-connected"));
+    await page.waitForTimeout(300);
+    assert.equal(new URL(page.url()).pathname, new URL(sandboxDetailURL).pathname, "workspace form recovery navigated away from detail");
+    assert.equal(new URL(page.url()).searchParams.get("workspace"), "sandbox");
+    assert.equal(new URL(page.url()).searchParams.get("step"), "draft");
+    assert.equal(await page.locator("#attempt-evidence").count(), 1);
+    await page.setViewportSize({width: 390, height: 844});
+    await page.getByLabel("Workspace", {exact: true}).selectOption("review");
+    await page.waitForURL(url => url.pathname === "/loom" && url.searchParams.get("workspace") === "review");
+    await page.screenshot({path: output + "-navigation-mobile.png", fullPage: true});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "workspace selector overflows mobile");
+    await page.goBack();
+    await page.waitForSelector("#attempt-evidence");
+    assert.equal(await page.getByLabel("Workspace", {exact: true}).inputValue(), "sandbox");
+    await page.goto(reviewURL);
+    await page.waitForSelector("#action-approve");
+    assert.equal(await page.locator("#action-confirmation").count(), 0);
+    await page.goto(base + "/loom?workspace=missing");
+    await page.waitForSelector(".loom-error");
+    assert.equal(await page.locator("#runs-table").count(), 0);
+    await page.getByLabel("Workspace", {exact: true}).selectOption("studio");
+    await page.waitForSelector("#runs-table tbody tr");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.screenshot({path: output + "-navigation.png", fullPage: true});
+    // Continue the existing single-workspace bookmark compatibility checks.
+    await page.goto(base + "/loom");
+    await page.waitForSelector("#runs-table tbody tr");
     assert((await page.locator("#runs-table tbody tr").count()) >= 6);
     await page.waitForSelector("#runs-table .status-waiting_for_approval");
     await page.waitForSelector("#execution-capacity #executor-operations");
@@ -457,6 +514,7 @@ const fs = require("node:fs");
         "step selection",
         "keyboard attempt selection",
         "disclosures preserve open and closed state across live refreshes",
+        "host-scoped workspace and instance navigation, history, reconnect, mobile and stale action clearing",
         "keyboard artifact download with matching workflow/step/attempt",
         "bookmarked attempt evidence and log search",
         "mobile attempt evidence",

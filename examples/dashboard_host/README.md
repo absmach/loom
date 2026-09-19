@@ -165,3 +165,18 @@ Tests revoke this permission through `:allow_telemetry` without hiding readable
 workflows. Real hosts must replace the demo session with their scrape identity and
 administrative policy; no scrape route is mounted by the dashboard library itself.
 See the [telemetry contract](../../docs/internal/design/api-telemetry.md).
+
+## Workspace selector
+
+The dashboard now offers **Studio demo**, **Review workspace**, and **Sandbox ·
+separate instance**. Studio and Review use different native resource scopes in the
+same Mnesia instance. Sandbox uses its own ephemeral ETS instance and resets when
+the host restarts. Each extra workspace has a deterministic review fixture; no
+model calls are made. The demo submission form and `/demo/metrics` still target
+Studio. Artifact report links include their workspace and recheck its current
+membership, native attempt access and artifact policy when downloaded.
+
+`DashboardHost.Access` implements the optional `navigation/1` and `resolve_target/2`
+callbacks. Its loopback fixture identity and membership are demonstrations; real
+hosts must consult their own current account authority. See the
+[navigation contract](../../docs/internal/design/host-scoped-navigation.md).

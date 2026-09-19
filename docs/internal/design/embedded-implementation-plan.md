@@ -501,8 +501,9 @@ checks. The seventh adds [usage aggregation](usage-observability.md), including
 corrections, unresolved reservations and unknown coverage across retained attempts.
 The eighth adds [API telemetry](api-telemetry.md): bounded ephemeral counters,
 latency histograms, separate instance-wide visibility and Prometheus exposition.
-Next add host-scoped navigation and qualify contention
-under a representative multi-viewer workload.
+The ninth adds [host-scoped navigation](host-scoped-navigation.md): authorized host
+catalogs, workspace/instance switching, bookmarkable links and revocation handling.
+Next qualify contention under a representative multi-viewer/executor workload.
 D4 remains open; the first slice does not establish fleet-scale capacity.
 
 [D3 qualification](../d3-qualification.md) records the completed compatibility audit,

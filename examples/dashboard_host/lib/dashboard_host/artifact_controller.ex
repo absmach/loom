@@ -2,11 +2,16 @@ defmodule DashboardHost.ArtifactController do
   use Phoenix.Controller, formats: [:html]
 
   def show(conn, params) do
-    # Resolve authority from the current session, never from the link/query string.
+    # Resolve the opaque selector through the current host catalog and session.
     conn = put_resp_header(conn, "cache-control", "private, no-store")
 
     with "report.json" <- params["artifact"],
-         {:ok, access} <- DashboardHost.Access.resolve(get_session(conn)),
+         {_, {:ok, access}} <-
+           Loom.Dashboard.Access.load(
+             DashboardHost.Access,
+             get_session(conn),
+             params["workspace"]
+           ),
          target <- %{
            workflow_id: params["workflow_id"],
            step_id: params["step_id"],

@@ -56,13 +56,29 @@ defmodule DashboardHost.Application do
            }
          }
        ] ++ budget ++ history},
+      Supervisor.child_spec(
+        {Loom,
+         [
+           id: "dashboard-sandbox",
+           name: DashboardHost.Sandbox,
+           storage: :ets,
+           authorization: %{module: DashboardHost.Policy, options: %{}},
+           telemetry: true,
+           operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
+         ]},
+        id: DashboardHost.Sandbox
+      ),
       DashboardHost.EffectReceipts,
       DashboardHost.Endpoint
     ]
 
     with {:ok, pid} <-
            Supervisor.start_link(children, strategy: :one_for_one, name: DashboardHost.Supervisor) do
-      if Application.get_env(:dashboard_host, :seed), do: DashboardHost.Demo.seed()
+      if Application.get_env(:dashboard_host, :seed) do
+        DashboardHost.Demo.seed()
+        DashboardHost.Demo.seed_navigation()
+      end
+
       {:ok, pid}
     end
   end

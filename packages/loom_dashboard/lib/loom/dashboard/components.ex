@@ -133,7 +133,7 @@ defmodule Loom.Dashboard.Components do
         </option></select></label>
         <.link
           :if={@params["q"] != "" || @params["status"] != ""}
-          patch={@base}
+          patch={Live.path(@base, Map.take(@params, ["workspace"]))}
           class="loom-text-link"
         >Clear filters</.link>
       </form>
@@ -155,7 +155,10 @@ defmodule Loom.Dashboard.Components do
           required
         /></label>
         <button type="submit" class="loom-button">Apply range</button>
-        <.link patch={Live.path(@base, Map.take(@params, ["q", "status"]))} class="loom-text-link">Latest 24 hours</.link>
+        <.link
+          patch={Live.path(@base, Map.take(@params, ["workspace", "q", "status"]))}
+          class="loom-text-link"
+        >Latest 24 hours</.link>
       </form>
       <p :if={@cohort_error} id="cohort-error" role="alert" class="loom-action-notice">
         {error_text(@cohort_error)}
@@ -171,7 +174,10 @@ defmodule Loom.Dashboard.Components do
           </thead><tbody>
             <tr :for={run <- @runs} id={"run-#{run.workflow_id}"}>
               <td>
-                <.link navigate={Live.run_path(@base, run.workflow_id)} class="loom-run-name"><span class="loom-run-icon"><.icon name="runs" /></span><span><strong>{run.name}</strong><small>{run.host_run_id}</small></span></.link>
+                <.link
+                  navigate={Live.run_path(@base, run.workflow_id, Map.take(@params, ["workspace"]))}
+                  class="loom-run-name"
+                ><span class="loom-run-icon"><.icon name="runs" /></span><span><strong>{run.name}</strong><small>{run.host_run_id}</small></span></.link>
               </td>
               <td><.badge status={run.status} /></td><td>
                 <span class="loom-version">v{run.definition_version}</span>
@@ -179,7 +185,7 @@ defmodule Loom.Dashboard.Components do
                 <time datetime={iso(run.created_at_unix_ms)}>{timestamp(run.created_at_unix_ms)}</time>
               </td><td>
                 <.link
-                  navigate={Live.run_path(@base, run.workflow_id)}
+                  navigate={Live.run_path(@base, run.workflow_id, Map.take(@params, ["workspace"]))}
                   class="loom-row-arrow"
                   aria-label={"Inspect #{run.name}"}
                 >↗</.link>
@@ -197,7 +203,7 @@ defmodule Loom.Dashboard.Components do
         <span :if={!@cohort_error}>{length(@runs)} runs shown</span><div>
           <.link
             :if={@params["after"] != "" || @params["cursor"] not in [nil, ""]}
-            patch={Live.path(@base, Map.take(@params, ["q", "status", "from", "to"]))}
+            patch={Live.path(@base, Map.take(@params, ["workspace", "q", "status", "from", "to"]))}
             class="loom-button"
           >First page</.link><.link
             :if={@has_more}
@@ -205,7 +211,7 @@ defmodule Loom.Dashboard.Components do
               Live.path(
                 @base,
                 Map.put(
-                  Map.take(@params, ["q", "status", "from", "to"]),
+                  Map.take(@params, ["workspace", "q", "status", "from", "to"]),
                   if(@params["after"] == "", do: "cursor", else: "after"),
                   @next_cursor
                 )
@@ -751,7 +757,7 @@ defmodule Loom.Dashboard.Components do
 
   def detail(assigns) do
     ~H"""
-    <.link navigate={@base} class="loom-back">← All runs</.link>
+    <.link navigate={Live.path(@base, Map.take(@params, ["workspace"]))} class="loom-back">← All runs</.link>
     <div class="loom-heading">
       <div>
         <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">
@@ -809,7 +815,7 @@ defmodule Loom.Dashboard.Components do
               Live.run_path(
                 @base,
                 @run.workflow_id,
-                Map.put(Map.take(@params, ["event_after"]), "step", node.id)
+                Map.put(Map.take(@params, ["workspace", "event_after"]), "step", node.id)
               )
             }
             class={["loom-node", "status-#{node.status}", @selected.id == node.id && "is-selected"]}
@@ -851,7 +857,11 @@ defmodule Loom.Dashboard.Components do
               </dd>
               <dt>Evidence step</dt><dd>
                 <.link patch={
-                  Live.run_path(@base, @run.workflow_id, %{"step" => @selected.repair.evidence_step})
+                  Live.run_path(
+                    @base,
+                    @run.workflow_id,
+                    Map.put(Map.take(@params, ["workspace"]), "step", @selected.repair.evidence_step)
+                  )
                 }>
                   {@selected.repair.evidence_step}
                 </.link>
@@ -1006,7 +1016,7 @@ defmodule Loom.Dashboard.Components do
               Live.run_path(
                 @base,
                 @run.workflow_id,
-                Map.merge(Map.take(@params, ["event_after", "log_q"]), %{
+                Map.merge(Map.take(@params, ["workspace", "event_after", "log_q"]), %{
                   "step" => @step.id,
                   "attempt" => attempt.attempt_id
                 })

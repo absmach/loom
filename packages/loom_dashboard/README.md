@@ -434,3 +434,20 @@ while polling and clears revoked/unavailable observations. These counters descri
 API replies, not completed workflows, persisted billing or physical worker health.
 The package mounts no scrape route; the runnable host demonstrates an authorized
 Prometheus endpoint. See the [contract](../../docs/internal/design/api-telemetry.md).
+
+## Optional workspace and instance navigation
+
+Implement `navigation/1` and `resolve_target/2` together on your resolver to show a
+Workspace selector. Return only currently visible host-owned IDs/labels and a
+visible default from `navigation/1`. Recheck membership in `resolve_target/2` and
+return its trusted instance, native context and title. The optional `workspace`
+query parameter selects an opaque catalog key; it never supplies native authority.
+Catalogs are bounded to 50 unique entries. Existing `resolve/1`-only integrations
+remain supported without a selector.
+
+Workspace selection survives filters, pagination, run/attempt links and reconnect.
+Switching returns to Runs and clears selections and pending actions. Catalogs and
+resolutions are checked on every refresh and action; revoked/unknown targets fail
+closed. Artifact endpoints must independently resolve the current selector/session
+and enforce native attempt plus artifact permission before serving bytes.
+See the [contract and host integration guidance](../../docs/internal/design/host-scoped-navigation.md).
