@@ -277,7 +277,10 @@ previews, hidden disabled amounts, current authority and passive historical rece
 [Recurring schedules](recurring-schedules.md) now have a native/SDK fixed-UTC-interval
 foundation: immutable templates, pause/resume, manual triggers, scoped history and
 receipts, bounded skip/coalesce behavior and durable occurrence/submission identity.
-Next: opt-in dashboard schedule management, trigger previews and occurrence history.
+Opt-in dashboard management now adds approved-template paused creation, exact
+pause/resume and trigger previews, passive actor-scoped receipts and paged occurrence
+history with authorized run links. Next: close the D5 qualification/scope audit across
+bulk controls, runtime limits and recurring schedules.
 Calendar/cron and local-timezone rules remain outside the fixed-interval profile.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.

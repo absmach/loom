@@ -61,6 +61,26 @@ defmodule Loom.Dashboard do
   @callback budget_actions(access :: map()) :: [:set_budget]
 
   @doc """
+  Separately opt into schedules with `:read`, plus any of `:create_schedule`,
+  `:set_schedule`, `:trigger_schedule`. Mutation hints require `authorize_action/3`.
+  Native schedule and workflow permissions remain mandatory. Legacy hosts do not
+  poll schedules. Return `[:read]` for a read-only schedule page.
+  """
+  @callback schedule_actions(access :: map()) :: [
+              :read | :create_schedule | :set_schedule | :trigger_schedule
+            ]
+
+  @doc """
+  Host-approved immutable templates for paused creation. Return `{:ok, templates}`
+  with at most 20 unique UTF-8 IDs, labels, definitions and JSON inputs:
+  `%{id: id, label: label, definition: definition, input: input}`. The complete
+  catalog is bounded to 256 KiB. Resolve current template access, return promptly,
+  and do not dispatch work. Frozen template content is compared again before
+  confirmation and inside the asynchronous worker; changes require a new preview.
+  """
+  @callback schedule_templates(access :: map()) :: {:ok, [map()]} | {:error, term()}
+
+  @doc """
   Recheck current permission and authorize a server-built command. Gate commands
   omit `receipt_ref`: return `{:ok, receipt_ref}` backed by a host decision record
   bound to the full command and actor. Cancellation and outcome inspection return `:ok`. All other
@@ -69,7 +89,10 @@ defmodule Loom.Dashboard do
   """
   @callback authorize_action(
               action ::
-                :set_budget
+                :create_schedule
+                | :set_schedule
+                | :trigger_schedule
+                | :set_budget
                 | :set_outstanding_capacity
                 | :set_capacity
                 | :bulk_cancel
@@ -129,7 +152,9 @@ defmodule Loom.Dashboard do
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
               | {:error, term()}
 
-  @optional_callbacks budget_actions: 1,
+  @optional_callbacks schedule_actions: 1,
+                      schedule_templates: 1,
+                      budget_actions: 1,
                       outstanding_capacity_actions: 1,
                       capacity_actions: 1,
                       bulk_actions: 1,

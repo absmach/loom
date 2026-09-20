@@ -566,3 +566,12 @@ workflow reads because namespace scans intentionally wait on that write lock.
 It restores a paused schedule with identical history and proves later acknowledgements
 are outside the backup's recovery point. The combined release qualification includes
 this stage; no provider account or existing preview store is contacted.
+
+Dashboard `schedules_test.exs` exercises approved paused creation, polling-preserved
+forms, malformed fields/catalogs, stale revisions, template changes, separate host
+and native authority, read-only receipts, workflow-link redaction, actor/scope
+isolation, pagination, single-flight dispatch, caller loss and explicit identical
+retry. Browser qualification creates a paused local fixture, confirms one manual
+occurrence and one automatic occurrence, pauses it, checks linked runs, reloads and
+reconnects historical receipts, switches workspace and captures desktop/mobile
+screenshots. The browser owns a disposable database and never changes a user preview.

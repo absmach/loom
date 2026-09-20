@@ -35,6 +35,12 @@ defmodule Loom.ScheduleTest do
   test "paused templates, exact manual triggers, history pagination and passive receipts" do
     {instance, context, definition} = fixture()
 
+    assert {:ok, %{schedules: [], instance_id: instance_id, scope: scope}} =
+             Loom.schedules(instance, context)
+
+    assert scope == context.scope
+    assert is_binary(instance_id)
+
     command =
       Loom.Schedule.create(definition, "daily", "create-daily", %{"fixture" => true},
         interval_ms: 86_400_000,
@@ -44,6 +50,7 @@ defmodule Loom.ScheduleTest do
         reason: "Review daily fixture"
       )
 
+    assert {:ok, _} = Loom.Schedule.validate(command)
     assert {:ok, receipt} = Loom.create_schedule(instance, context, command)
     assert {:ok, ^receipt} = Loom.create_schedule(instance, context, command)
     assert {:ok, current} = Loom.schedule(instance, context, "daily")

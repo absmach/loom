@@ -812,12 +812,94 @@ const fs = require("node:fs");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "budget receipt overflows mobile");
     await page.setViewportSize({width: 1440, height: 1080});
     await page.locator("#budget-control").screenshot({path: output + "-budget-receipt.png"});
+    // Recurring schedules: paused creation, reviewed commands, scoped history and passive receipts.
+    await page.locator("#schedules-nav").click();
+    await page.waitForSelector(".phx-connected #schedules-page");
+    await page.locator("#schedule-new").click();
+    await page.waitForSelector("#schedule-form");
+    assert.equal(await page.locator("#schedule-grace").isVisible(), false);
+    await page.locator("#schedule-misfire").selectOption("skip");
+    await page.locator("#schedule-grace").fill("15");
+    await page.locator("#schedule-misfire").selectOption("coalesce");
+    assert.equal(await page.locator("#schedule-grace").isVisible(), false);
+    // One missed automatic slot on resume; the next is several minutes away.
+    await page.locator("#schedule-interval").fill("600");
+    await page.locator("#schedule-start").fill(new Date(Date.now() - 900000).toISOString().slice(0,19));
+    await page.locator("#schedule-reason").fill("Review recurring local fixture");
+    await page.waitForTimeout(1200);
+    assert.equal(await page.locator("#schedule-reason").inputValue(), "Review recurring local fixture");
+    assert.equal(await page.locator("#schedule-grace").inputValue(), "15");
+    await page.locator("#schedules-page").screenshot({path: output + "-schedule-create.png"});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator("#schedule-request").screenshot({path: output + "-schedule-create-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "schedule form overflows mobile");
+    await page.locator("#schedule-preview").click();
+    await page.waitForSelector("#schedule-preview-panel");
+    assert.equal(await page.locator("#schedule-detail").count(), 0, "preview created a schedule");
+    assert((await page.locator("#schedule-preview-panel").textContent()).includes("Paused"));
+    await page.locator("#schedule-confirm").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('#schedule-receipt[data-operation="create_schedule"]');
+    await page.waitForSelector('#schedule-detail[data-enabled="false"]');
+    await page.waitForSelector("#schedule-history-empty");
+    const createdScheduleURL = page.url();
+    await page.locator("#schedule-close").click();
+    await page.locator("#schedule-trigger").click();
+    await page.locator("#schedule-reason").fill("One reviewed manual occurrence");
+    await page.locator("#schedule-preview").click();
+    await page.locator("#schedule-confirm").click();
+    await page.waitForSelector('#schedule-receipt[data-operation="trigger_schedule"]');
+    await page.waitForSelector('#schedule-occurrence-1[data-status="accepted"]');
+    const triggeredScheduleURL = page.url();
+    await page.locator("#schedule-occurrence-1 a").click();
+    await page.waitForSelector("#workflow-graph");
+    await page.goto(triggeredScheduleURL);
+    await page.waitForSelector('.phx-connected #schedule-receipt');
+    assert.equal(await page.locator(".loom-schedule-occurrence").count(), 1);
+    await page.locator("#schedule-close").click();
+    await page.locator("#schedule-toggle").click();
+    await page.locator("#schedule-reason").fill("Enable automatic fixture");
+    await page.locator("#schedule-preview").click();
+    await page.locator("#schedule-confirm").click();
+    await page.waitForSelector('#schedule-detail[data-enabled="true"]');
+    await page.waitForSelector('#schedule-occurrence-2[data-status="accepted"]');
+    const resumedScheduleURL = page.url();
+    await page.locator("#schedule-close").click();
+    await page.locator("#schedule-toggle").click();
+    await page.locator("#schedule-reason").fill("Pause after browser qualification");
+    await page.locator("#schedule-preview").click();
+    await page.locator("#schedule-confirm").click();
+    await page.waitForSelector('#schedule-detail[data-enabled="false"][data-revision="3"]');
+    await page.waitForSelector('#schedule-receipt[data-revision="3"]');
+    await page.locator("#schedules-page").screenshot({path: output + "-schedules-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "schedule history overflows mobile");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.locator("#schedules-page").screenshot({path: output + "-schedules.png"});
+    await page.goto(resumedScheduleURL);
+    await page.waitForSelector('.phx-connected #schedule-receipt[data-revision="2"]');
+    assert.equal(await page.locator("#schedule-detail").getAttribute("data-enabled"), "false");
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector('.phx-connected #schedule-receipt[data-revision="2"]');
+    assert.equal(await page.locator(".loom-schedule-occurrence").count(), 2);
+    assert.equal(await page.locator("#schedule-confirm").count(), 0);
+    assert.equal(await page.locator("#schedule-retry").count(), 0);
+    await page.goto(createdScheduleURL);
+    await page.waitForSelector('.phx-connected #schedule-receipt[data-revision="1"]');
+    assert.equal(await page.locator("#schedule-detail").getAttribute("data-revision"), "3");
+    await page.getByLabel("Workspace", {exact: true}).selectOption("review");
+    await page.waitForURL(url => url.pathname === "/loom/schedules" && url.searchParams.get("workspace") === "review");
+    await page.waitForSelector("#schedules-empty");
+    assert.equal(await page.locator("#schedule-detail").count(), 0);
+    assert.equal(await page.locator("#schedule-receipt").count(), 0);
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "recurring schedule paused creation, preserved forms, hidden irrelevant grace, reviewed manual and automatic runs, pause/resume, workspace isolation, mobile/keyboard and passive historical receipts",
         "independent instance budget editor, finite/zero/disabled previews, hidden disabled amount, frozen drafts, keyboard/mobile confirmation and passive historical receipts",
         "independent outstanding admission control, finite/closed/unlimited previews, keyboard/mobile confirmation, passive historical receipt reconnect/reload",
         "instance capacity preview, keyboard/mobile pause and resume, current state versus historical receipt, passive reconnect/reload",

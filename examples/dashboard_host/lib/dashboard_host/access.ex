@@ -101,6 +101,43 @@ defmodule DashboardHost.Access do
   end
 
   @impl true
+  def schedule_actions(_) do
+    if Application.get_env(:dashboard_host, :allow_schedule_view, true) do
+      if Application.get_env(:dashboard_host, :allow_actions, true),
+        do: [
+          :read
+          | Application.get_env(:dashboard_host, :schedule_actions, [
+              :create_schedule,
+              :set_schedule,
+              :trigger_schedule
+            ])
+        ],
+        else: [:read]
+    else
+      []
+    end
+  end
+
+  @impl true
+  def schedule_templates(_) do
+    definition = %{
+      Loom.Testing.fixture()
+      | name: "Recurring demo draft",
+        steps: [hd(Loom.Testing.fixture().steps)]
+    }
+
+    {:ok,
+     Application.get_env(:dashboard_host, :schedule_templates, [
+       %{
+         id: "demo-draft",
+         label: "Demo draft · local fixture",
+         definition: definition,
+         input: %{"title" => "Recurring demo draft", "mode" => "complete", "delay_ms" => 0}
+       }
+     ])}
+  end
+
+  @impl true
   def authorize_action(action, access, command) do
     cond do
       not Application.get_env(:dashboard_host, :allow_actions, true) ->
@@ -122,10 +159,17 @@ defmodule DashboardHost.Access do
           not Application.get_env(:dashboard_host, :allow_budget_actions, true) ->
         {:error, :forbidden}
 
+      action in [:create_schedule, :set_schedule, :trigger_schedule] and
+          action not in schedule_actions(access) ->
+        {:error, :forbidden}
+
       Application.get_env(:dashboard_host, :receipt_failure, false) ->
         {:error, :unavailable}
 
       action in [
+        :create_schedule,
+        :set_schedule,
+        :trigger_schedule,
         :set_outstanding_capacity,
         :set_budget,
         :set_capacity,

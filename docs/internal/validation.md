@@ -1,5 +1,50 @@
 # Validation history
 
+## 2026-09-21 — D5 dashboard recurring schedule controls
+
+Implemented the opt-in **Schedules** page on base `8ceb514`. Hosts provide a
+bounded approved workflow-template catalog and separate read/create/change/trigger
+capabilities. Creation freezes the template and instance/context binding, defaults
+to paused, validates fixed UTC timing and requires an explicit reviewed reason.
+Pause/resume and manual triggers bind exact native revisions. The asynchronous
+worker rechecks current host access and native permissions; schedule observations,
+receipt bookmarks, reload and reconnect never dispatch work.
+
+Current schedule state, historical receipts and paged occurrence outcomes have
+separate padded cards. Workflow links require normal read permission. Workspace
+changes clear pending drafts/callers; uncertain callers permit only an explicit
+identical retry. Grace input is hidden when the coalesce policy makes it irrelevant.
+Fifteen host tests cover creation, real manual work, state changes, stale revisions,
+malformed fields/catalogs, template changes, host/native revocation, actor and scope
+isolation, pagination, single-flight dispatch, caller loss and passive recovery.
+The browser exposed untouched-input metadata from LiveView; normalization and a
+regression assertion now preserve those form changes while rejecting forged commands.
+
+The unchanged candidate passed **all 27 release stages and 470 suite tests**, plus
+two independent package-consumer tests: native **241**, SDK **36**, Code **30**,
+dashboard **33**, remote host **11**, dashboard host **118**, separate retention **1**.
+Crash/restart, backup/restore, retry, repair, four-VM recurring scheduling, remote
+recovery, packaging and the Code production release passed. Chromium
+**151.0.7922.34** passed the full desktop/mobile flow in **82.32 s**, including paused
+creation, one manual occurrence, one automatic occurrence, pause, linked runs,
+historical receipt reload/reconnect and workspace isolation. Architecture remains
+**61 engine / 12 product modules**; xref has **150 unused exports**, no undefined calls.
+Formatting, whitespace and changed-document relative links passed.
+
+Evidence: `/tmp/loom-d5-schedules-dashboard-qualified/report.json`, source SHA-256
+`4a846bb116b3cb598d4d5265d7d14bad8b80ed38728e32b7f9c0c603114bfc11`.
+Qualification used disposable local stores and deterministic operations, with no
+provider calls. The user's existing `http://localhost:4115/loom` preview was then
+available with the updated code and its preserved database/settings; separate visual
+inspection opened only unconfirmed drafts. No test schedules were submitted there.
+
+To inspect manually, open `/loom/schedules`, create a paused **Demo draft · local
+fixture** schedule, close its receipt and confirm **Trigger now**. Inspect occurrence
+history and **View run**. **Resume schedule** enables automatic slots; **Pause
+schedule** stops future claims. D5's combined scope/qualification audit remains next;
+calendar/cron, local-calendar/DST rules, deletion and expiry remain outside this
+fixed-interval profile.
+
 ## 2026-09-21 — D5 recurring workflow schedule foundation
 
 Implemented the [recurring schedule contract](design/recurring-schedules.md) on base

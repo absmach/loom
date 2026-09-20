@@ -29,6 +29,9 @@ defmodule Loom.Schedule do
     }
   end
 
+  @doc "Validate a create command without authorizing it or dispatching work."
+  def validate(command), do: :loom_protocol.validate(:create_schedule, command)
+
   @doc "Change only enabled state; pause does not cancel already claimed occurrences or workflows."
   def change(snapshot, command_id, enabled, reason) do
     %{

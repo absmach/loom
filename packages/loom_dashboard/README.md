@@ -308,7 +308,7 @@ catalogs and can link full artifacts stored under their own policies.
   captured log excerpts and never expand workflow snapshots. Enable capture with a
   host redactor and `:activity_append` permission; see the [SDK guide](../loom_elixir/README.md#execution-activity).
 - Approve/reject/cancel controls are host opt-in. Retry/replay, worker-management,
-  schedules, rich agent/tool views, historical metrics and cost screens remain
+  calendar schedules, rich agent/tool views, historical metrics and cost screens remain
   roadmap work. The sample launch button belongs to the demo host.
 - Effects now use flushed dispatch intentions and conservative uncertainty handling.
   Atomic Mnesia transitions, reconciliation, retries and production scaling/recovery
@@ -626,3 +626,50 @@ separately from the current setting. Reload and reconnect never reapply it. An
 uncertain request permits explicit identical retry only while retained locally.
 Worker, admission and budget drafts and receipt links are independent. See the
 [runtime budget dashboard contract](../../docs/internal/design/runtime-budget.md#dashboard-contract).
+
+## Recurring schedule controls
+
+The optional **Schedules** page at `<mount>/schedules` manages fixed UTC intervals.
+It has its own authorization and does not depend on access to the workflow list.
+Legacy hosts neither display its navigation link nor poll schedule APIs.
+
+Implement these optional host callbacks:
+
+```elixir
+def schedule_actions(_access),
+  do: [:read, :create_schedule, :set_schedule, :trigger_schedule]
+
+def schedule_templates(access) do
+  {:ok, [%{id: "approved-report", label: "Weekly report",
+    definition: approved_definition(access), input: %{}}]}
+end
+```
+
+Use `[:read]` for observation only. Writes also require `authorize_action/3` to
+accept the exact corresponding command. Supply only templates the current actor
+may use: up to 20 unique UTF-8 IDs (1–256 bytes), labels (1–160 bytes), validated
+native workflow definitions and input, within a 256 KiB JSON catalog. The callback
+must return promptly. No browser-provided definition, scope, actor, revision or
+command identity is trusted. Template contents are frozen for review and checked
+again against the current host catalog before dispatch. Native schedule-management,
+manual-trigger, automatic-creator and normal workflow submission permissions still
+apply independently.
+
+**New schedule** asks for an approved template, whole-second interval, first UTC
+slot, skip/coalesce policy and reason. It always creates paused. Grace is visible
+only for **Skip if too late**. Timing, template and input are immutable afterward.
+**Resume schedule**, **Pause schedule** and **Trigger now** show exact reviewed
+revisions before asynchronous confirmation. Pausing does not cancel claimed work;
+resuming applies the missed-slot policy. Automatic work uses the creating actor;
+manual triggers use the current actor. Normal budgets, capacity and deadlines apply.
+
+Saved receipt URLs are passive, actor-bound and scoped to the selected schedule.
+A historical receipt never replaces current schedule state. Accepted manual receipts
+record durable requests; occurrence history distinguishes pending, accepted, blocked
+and skipped submissions and links to authorized runs for actual execution outcomes.
+An interrupted caller permits an explicit identical retry only while its command
+remains in the current LiveView. Reloading, reconnecting or visiting an unknown
+receipt never dispatches work. Workspace changes clear drafts and pending callers.
+Catalog and occurrence history pages contain up to 20 entries; latest history follows
+new occurrences until an older page is selected. This profile does not provide cron,
+local-calendar/DST rules, editing immutable templates, deletion or receipt expiry.

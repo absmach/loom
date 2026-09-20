@@ -249,6 +249,23 @@ Run `python3 scripts/check_host_recurring_schedule.py` from the repository root 
 exercise fixed UTC schedules through the public SDK. It prints four PASS boundaries
 and a final passed JSON report after automatic/manual workflow submission, three
 abrupt VM exits and full restore. All stores and operations are disposable local
-fixtures. The dashboard schedule editor is the next implementation slice; current
-workflow pages can already display workflows created by schedules. See the
+fixtures. The dashboard schedule page supports approved-template creation, pause/resume,
+manual trigger previews, passive receipts and occurrence links. See the
 [SDK example](../../packages/loom_elixir/README.md#recurring-workflow-schedules).
+
+## Try recurring schedules in the dashboard
+
+Open `/loom/schedules`, choose **New schedule**, and select **Demo draft · local
+fixture**. Keep the interval at 60 seconds, review the UTC first slot, enter a
+reason, then **Review request → Confirm request**. The schedule is saved paused.
+Close the receipt and choose **Trigger now**, add a reason and confirm. Its occurrence
+history should show **accepted** with **View run**; the deterministic local draft
+finishes without any provider/API calls. Reload the receipt URL to verify there is
+still just one occurrence.
+
+Close the receipt, **Resume schedule**, and confirm to allow automatic slots. After
+one appears in history, **Pause schedule** and confirm to stop future automatic
+claims. Already claimed work continues. Switch to Review or Sandbox to verify the
+schedule is visible only in its originating workspace. Host callbacks provide the
+approved template and action capabilities; see the dashboard package README for
+read-only hosting and authorization requirements.

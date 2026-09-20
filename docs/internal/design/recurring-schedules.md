@@ -153,3 +153,22 @@ python3 scripts/check_host_recurring_schedule.py
 It owns temporary stores, prints a PASS message for each boundary and ends with a
 JSON `"result": "passed"`. It does not contact provider accounts or live previews.
 The combined release qualifier includes it alongside the existing dashboard checks.
+
+## Dashboard management
+
+The host opt-in `/schedules` page creates paused schedules from a bounded approved
+catalog; it offers no arbitrary workflow/input editor. Catalog identity and contents,
+instance/context binding, read permissions and write hints are rechecked before
+confirmation and in the asynchronous worker. Server-generated command identities and
+native revision checks bind reviewed changes. A changed template requires another
+review. Saved receipts and polling are passive; a lost caller can explicitly retry
+only its retained identical command. Reconnect never recovers a mutation from URL
+parameters. Read revocation clears private state; changing workspace cancels the
+caller and discards old drafts/results. Already accepted native work is not undone.
+
+Current state, historical receipt and occurrence outcomes occupy separate cards.
+Automatic creator authority and manual actor authority remain distinct. History links
+require normal workflow read permission. Creation defaults to paused, skip grace is
+hidden when irrelevant, and all timing labels use UTC. Catalog/history pagination is
+bounded to 20 rows, with latest history following until the user selects an older
+page. These UI additions do not expand the native delivery or lifecycle guarantees.

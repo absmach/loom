@@ -533,8 +533,10 @@ accounting history. Its independent dashboard editor adds finite/zero/disabled
 previews, hidden disabled amounts, current authority and passive historical receipts.
 [Recurring schedules](recurring-schedules.md) now implement the native/SDK fixed UTC
 interval profile with local ownership, explicit skip/coalesce policy, pause/resume,
-manual triggers and durable occurrence identities/history. The next slice is opt-in
-dashboard schedule management and trigger/history inspection. Calendar/cron and
+manual triggers and durable occurrence identities/history. Opt-in dashboard controls
+now add approved-template paused creation, exact confirmations, passive receipts and
+paged occurrence/run inspection. Next is the combined D5 qualification and scope
+audit. Calendar/cron and
 local-timezone rules remain separate from this interval profile.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,

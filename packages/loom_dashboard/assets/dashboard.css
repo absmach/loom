@@ -1175,3 +1175,33 @@
 }
 
 .loom-dashboard #budget-limit { max-width: 240px; }
+
+/* Schedule cards keep controls, explanations and history in separate padded regions. */
+.loom-schedules { display: grid; gap: 24px; }
+.loom-schedules .loom-panel { padding: 28px; min-width: 0; }
+.loom-schedule-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.loom-schedule-heading h1 { font-size: 32px; font-weight: 650; }
+.loom-schedules h2 { font-size: 20px; font-weight: 600; margin-bottom: 12px; }
+.loom-schedules p { margin: 10px 0; }
+.loom-schedules .loom-action-buttons { margin-top: 20px; flex-wrap: wrap; }
+.loom-schedule-list { display: grid; gap: 8px; }
+.loom-schedule-row { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 16px; border: 1px solid var(--loom-border); border-radius: 10px; }
+.loom-schedule-row.is-selected { background: rgba(167,139,250,.08); border-color: #a78bfa; }
+.loom-schedule-row small { display: block; color: var(--loom-muted); margin-top: 6px; }
+.loom-schedule-facts { display: grid; grid-template-columns: minmax(110px, 170px) minmax(0,1fr); gap: 10px 20px; margin: 20px 0; }
+.loom-schedule-facts dt { color: var(--loom-muted); }
+.loom-schedules dd, .loom-schedules p, .loom-schedule-row span { overflow-wrap: anywhere; min-width: 0; }
+.loom-schedule-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.loom-schedules label[hidden] { display: none; }
+.loom-schedule-occurrence { border-top: 1px solid var(--loom-border); padding: 20px 0; }
+.loom-schedule-occurrence header { display: flex; justify-content: space-between; gap: 16px; }
+@media (max-width: 700px) {
+  .loom-schedules .loom-panel { padding: 20px; }
+  .loom-schedule-heading, .loom-schedule-row { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .loom-schedule-fields { grid-template-columns: 1fr; }
+  .loom-schedule-facts { grid-template-columns: 1fr; gap: 4px; }
+  .loom-schedule-facts dd { margin-bottom: 12px; }
+  .loom-sidebar nav { flex-wrap: wrap; }
+}
+
+.loom-dashboard .loom-schedules :is(input, select) { max-width: 100%; }

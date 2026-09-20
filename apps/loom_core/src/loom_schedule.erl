@@ -114,7 +114,8 @@ read(schedule_list, Options, Context, Q) ->
                 Sc =:= Scope, Id > maps:get(after_id, Q),
                 authorize(Options, read_schedule, Context, resource(Options, {Sc, Id})) =:= ok]),
             Page = lists:sublist(Visible, maps:get(limit, Q)),
-            {ok, #{schema_version => 1, schedules => [projection(Options, S) || {_, S} <- Page],
+            {ok, #{schema_version => 1, instance_id => maps:get(instance_id, Options), scope => Scope,
+                schedules => [projection(Options, S) || {_, S} <- Page],
                 next_cursor => case Page of [] -> maps:get(after_id, Q); _ -> element(1, lists:last(Page)) end,
                 has_more => length(Visible) > length(Page)}};
         Error -> Error

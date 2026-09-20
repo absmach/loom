@@ -10,7 +10,8 @@ defmodule Loom.Dashboard.Live do
     Bulk,
     Capacity,
     Graph,
-    OutstandingCapacity
+    OutstandingCapacity,
+    Schedules
   }
 
   @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)
@@ -32,6 +33,8 @@ defmodule Loom.Dashboard.Live do
        capacity: Capacity.empty(),
        outstanding: OutstandingCapacity.empty(),
        budget: Budget.empty(),
+       schedules: Schedules.empty(),
+       schedule_capabilities: [],
        bulk_enabled: false,
        bulk_selectable: [],
        runs: [],
@@ -99,6 +102,8 @@ defmodule Loom.Dashboard.Live do
          do: Budget.reset(socket),
          else: socket
 
+    socket = Schedules.params(socket, params)
+
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     params = %{
@@ -107,6 +112,14 @@ defmodule Loom.Dashboard.Live do
       "capacity" => text(params["capacity"], 256),
       "outstanding" => text(params["outstanding"], 256),
       "budget" => text(params["budget"], 256),
+      "schedule" => text(params["schedule"], 256),
+      "schedule_after" => text(params["schedule_after"], 256),
+      "schedule_request" => text(params["schedule_request"], 256),
+      "occurrence_after" =>
+        if(params["occurrence_after"] in [nil, ""],
+          do: "",
+          else: to_string(cursor(params["occurrence_after"]))
+        ),
       "from" => time_param(params["from"], DateTime.add(now, -86_400)),
       "to" => time_param(params["to"], DateTime.add(now, 1)),
       "q" => text(params["q"], 64),
@@ -151,7 +164,13 @@ defmodule Loom.Dashboard.Live do
     # URL processing rechecks the current catalog and discards old run selections.
     target = if is_binary(target) and byte_size(target) in 1..64, do: target, else: "invalid!"
     socket = clear(socket, %{code: :forbidden})
-    {:noreply, push_patch(socket, to: path(socket.assigns.base_path, %{"workspace" => target}))}
+
+    destination =
+      if socket.assigns.live_action == :schedules,
+        do: Schedules.path(socket.assigns.base_path, %{"workspace" => target}),
+        else: path(socket.assigns.base_path, %{"workspace" => target})
+
+    {:noreply, push_patch(socket, to: destination)}
   end
 
   def handle_event("filter_range", %{"range" => range}, socket) when is_map(range) do
@@ -405,9 +424,18 @@ defmodule Loom.Dashboard.Live do
       else: {:noreply, socket}
   end
 
+  def handle_event("schedule_" <> _ = event, params, socket) do
+    if socket.assigns.live_action == :schedules and is_nil(socket.assigns.error),
+      do: {:noreply, Schedules.event(event, params, socket)},
+      else: {:noreply, socket}
+  end
+
   def handle_event(_, _, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_async({:schedule, id}, outcome, socket),
+    do: {:noreply, Schedules.finish(socket, id, outcome)}
+
   def handle_async({:outstanding, id}, outcome, socket),
     do: {:noreply, OutstandingCapacity.finish(socket, id, outcome)}
 
@@ -487,9 +515,16 @@ defmodule Loom.Dashboard.Live do
            do: clear(socket, %{code: :forbidden}),
            else: socket
 
-      socket = assign(socket, access: access)
+      socket =
+        assign(socket,
+          access: access,
+          schedule_capabilities: Schedules.capabilities(socket.assigns.resolver, access)
+        )
 
       case socket.assigns.live_action do
+        :schedules ->
+          Schedules.load(socket, access)
+
         :index ->
           socket = load_runs(socket, access)
 
@@ -808,6 +843,7 @@ defmodule Loom.Dashboard.Live do
     |> Capacity.reset()
     |> OutstandingCapacity.reset()
     |> Budget.reset()
+    |> Schedules.reset()
     |> stop_subscription()
     |> assign(
       error: Map.get(error, :code, :unavailable),
@@ -832,6 +868,7 @@ defmodule Loom.Dashboard.Live do
       has_more: false,
       event_more: false,
       access: nil,
+      schedule_capabilities: [],
       page_title: "Loom · Runs"
     )
   end
@@ -917,7 +954,10 @@ defmodule Loom.Dashboard.Live do
         <nav aria-label="Dashboard navigation">
           <.link
             navigate={path(@base_path, Map.take(@params, ["workspace"]))}
-            class={["loom-nav-item", @params["status"] != "waiting_for_approval" && "is-active"]}
+            class={[
+              "loom-nav-item",
+              @live_action != :schedules && @params["status"] != "waiting_for_approval" && "is-active"
+            ]}
           ><.icon name="runs" /> Runs <span>↗</span></.link>
           <.link
             navigate={
@@ -926,8 +966,17 @@ defmodule Loom.Dashboard.Live do
                 Map.put(Map.take(@params, ["workspace"]), "status", "waiting_for_approval")
               )
             }
-            class={["loom-nav-item", @params["status"] == "waiting_for_approval" && "is-active"]}
+            class={[
+              "loom-nav-item",
+              @live_action != :schedules && @params["status"] == "waiting_for_approval" && "is-active"
+            ]}
           ><.icon name="attention" /> Needs attention</.link>
+          <.link
+            :if={:read in @schedule_capabilities}
+            id="schedules-nav"
+            navigate={Schedules.path(@base_path, Map.take(@params, ["workspace"]))}
+            class={["loom-nav-item", @live_action == :schedules && "is-active"]}
+          ><.icon name="runs" /> Schedules</.link>
         </nav>
         <div class="loom-sidebar-bottom">
           <span class="loom-live-dot"></span>
@@ -938,18 +987,33 @@ defmodule Loom.Dashboard.Live do
         <header class="loom-topbar">
           <div>
             Workspace <span>/</span>
-            <.link navigate={path(@base_path, Map.take(@params, ["workspace"]))}>Runs</.link><span :if={
-              @live_action == :show
-            }>/ Run detail</span>
+            <.link navigate={
+              if @live_action == :schedules,
+                do: Schedules.path(@base_path, Map.take(@params, ["workspace"])),
+                else: path(@base_path, Map.take(@params, ["workspace"]))
+            }>{if @live_action ==
+                    :schedules,
+                  do: "Schedules",
+                  else: "Runs"}</.link><span :if={@live_action == :show}>/ Run detail</span>
           </div><span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
         </header>
         <section class="loom-content">
           <div :if={@error} role="alert" class="loom-error">
-            <.icon name="attention" /><h1>Run data unavailable</h1><p>{error_text(@error)}</p><.link
+            <.icon name="attention" /><h1>
+              {if @live_action == :schedules,
+                do: "Schedule data unavailable",
+                else: "Run data unavailable"}
+            </h1><p>{error_text(@error)}</p><.link
               navigate={path(@base_path, Map.take(@params, ["workspace"]))}
               class="loom-button"
             >Return to runs</.link>
           </div>
+          <Loom.Dashboard.ScheduleComponents.page
+            :if={is_nil(@error) && @live_action == :schedules}
+            state={@schedules}
+            params={@params}
+            base={@base_path}
+          />
           <.runs
             :if={is_nil(@error) && @live_action == :index}
             bulk={@bulk}

@@ -26,11 +26,21 @@ defmodule DashboardHost.Policy do
           not Application.get_env(:dashboard_host, :allow_budget, true) ->
         :deny
 
+      action in [:list_schedules, :read_schedule] and
+          not Application.get_env(:dashboard_host, :allow_schedule_reads, true) ->
+        :deny
+
+      action == :run_schedule and
+          not Application.get_env(:dashboard_host, :allow_schedule_runs, true) ->
+        :deny
+
       action in [:read, :list, :read_bulk] and
           not Application.get_env(:dashboard_host, :allow_reads, true) ->
         :deny
 
       action in [
+        :manage_schedules,
+        :trigger_schedule,
         :manage_budget,
         :manage_capacity,
         :manage_outstanding_capacity,
