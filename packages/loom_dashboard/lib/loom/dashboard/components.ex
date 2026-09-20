@@ -171,7 +171,7 @@ defmodule Loom.Dashboard.Components do
         <table class="loom-table" id="runs-table">
           <thead>
             <tr>
-              <th :if={@bulk_enabled}><span class="loom-sr-only">Select for cancellation</span></th>
+              <th :if={@bulk_enabled}><span class="loom-sr-only">Select for batch action</span></th>
               <th>Workflow / run</th><th>Status</th><th>Version</th><th>Duration</th><th>Started</th><th>
                 <span class="loom-sr-only">Inspect</span>
               </th>
@@ -184,7 +184,7 @@ defmodule Loom.Dashboard.Components do
                   type="button"
                   id={"bulk-select-#{run.workflow_id}"}
                   class="loom-bulk-select"
-                  aria-label={"Select #{run.name} for cancellation"}
+                  aria-label={"Select #{run.name} for #{if @bulk.operation == :retry, do: "retry", else: "cancellation"}"}
                   aria-pressed={to_string(Map.has_key?(@bulk.selection, run.workflow_id))}
                   phx-click="bulk_toggle"
                   phx-value-id={run.workflow_id}
@@ -258,39 +258,71 @@ defmodule Loom.Dashboard.Components do
   def bulk_panel(assigns) do
     ~H"""
     <section
-      :if={@enabled or @batch not in [nil, ""]}
-      id="bulk-cancellation"
+      :if={@bulk.operations != [] or @batch not in [nil, ""]}
+      id={if @bulk.operation == :retry, do: "bulk-retry", else: "bulk-cancellation"}
       class="loom-bulk"
-      aria-label="Bulk cancellation"
+      aria-label={if @bulk.operation == :retry, do: "Bulk retry", else: "Bulk cancellation"}
     >
       <div class="loom-panel-title">
-        <h3>Cancel selected runs</h3>
+        <h3>
+          {if @bulk.operation == :retry, do: "Retry verified attempts", else: "Cancel selected runs"}
+        </h3>
         <span :if={!@bulk.confirmed} id="bulk-selection-count">{map_size(@bulk.selection)} / 20 selected</span>
       </div>
+      <div
+        :if={!@bulk.confirmed and @batch in [nil, ""]}
+        class="loom-bulk-buttons"
+        aria-label="Batch operation"
+      >
+        <button
+          :for={operation <- @bulk.operations}
+          type="button"
+          class="loom-button"
+          id={"bulk-mode-#{operation}"}
+          phx-click="bulk_operation"
+          phx-value-operation={operation}
+          aria-pressed={to_string(@bulk.operation == operation)}
+        >
+          {if operation == :retry, do: "Retry verified attempts", else: "Cancel runs"}
+        </button>
+      </div>
+      <p :if={!@bulk.confirmed and @bulk.operation == :retry} class="loom-muted">
+        Select suspended runs with a verified safe retry. Check the outcome on a run first if it is not selectable.
+      </p>
       <p :if={!@bulk.confirmed} class="loom-muted">
-        Select runs across pages. Filters keep your selection; changing workspace or reloading clears an unconfirmed selection.
+        Select runs across pages. Filters keep your selection; changing operation, workspace or reloading clears an unconfirmed selection.
       </p>
       <p :if={@bulk.notice} id="bulk-notice" role="status" class="loom-action-notice">
         {@bulk.notice}
       </p>
       <div :if={map_size(@bulk.selection) > 0 and is_nil(@bulk.command)} class="loom-bulk-buttons">
-        <button type="button" class="loom-button" id="bulk-preview" phx-click="bulk_preview">Review cancellation</button>
+        <button type="button" class="loom-button" id="bulk-preview" phx-click="bulk_preview">
+          {if @bulk.operation == :retry, do: "Review retries", else: "Review cancellation"}
+        </button>
         <button type="button" class="loom-button" phx-click="bulk_clear">Clear selection</button>
       </div>
       <div :if={is_map(@bulk.command) and !@bulk.confirmed} id="bulk-preview-panel">
         <h3>Review {length(@bulk.command.targets)} runs</h3>
-        <p>Only these revisions will be cancelled. Runs that change will be rejected individually.</p>
+        <p>
+          Only these revisions{if @bulk.operation == :retry, do: " and original attempts"} will be submitted. Runs that change will be rejected individually.
+        </p>
         <ul class="loom-bulk-targets">
           <li :for={target <- @bulk.command.targets} data-bulk-target={target.workflow_id}>
             <strong>{@bulk.selection[target.workflow_id].name}</strong>
             <span>{target.workflow_id} · revision {target.expected_revision}</span>
+            <span :if={@bulk.operation == :retry}>Step {target.step_id} · original attempt {target.attempt_id} · verified safe retry</span>
           </li>
         </ul>
         <form id="bulk-confirm" phx-submit="bulk_confirm" phx-auto-recover="ignore">
-          <label for="bulk-reason">Cancellation reason</label>
+          <label for="bulk-reason">{if @bulk.operation == :retry,
+            do: "Retry reason",
+            else: "Cancellation reason"}</label>
           <textarea id="bulk-reason" name="bulk[reason]" required maxlength="4096" rows="3"></textarea>
           <p class="loom-muted">
-            Cancellation is a request. Active effects may still need reconciliation.
+            {if @bulk.operation == :retry,
+              do:
+                "Retry requests a new attempt using the original inputs. Evidence, permission, deadline and capacity are checked again.",
+              else: "Cancellation is a request. Active effects may still need reconciliation."}
           </p>
           <div class="loom-bulk-buttons">
             <button
@@ -298,13 +330,13 @@ defmodule Loom.Dashboard.Components do
               id="bulk-confirm-submit"
               class="loom-button loom-danger"
               phx-disable-with="Requesting…"
-            >Confirm batch cancellation</button>
+            >Confirm batch {if @bulk.operation == :retry, do: "retry", else: "cancellation"}</button>
             <button type="button" class="loom-button" phx-click="bulk_clear">Discard selection</button>
           </div>
         </form>
       </div>
       <p :if={@bulk.busy} id="bulk-working" role="status">
-        Requesting cancellation… You can keep inspecting the dashboard.
+        Requesting {if @bulk.operation == :retry, do: "retries", else: "cancellation"}… You can keep inspecting the dashboard.
       </p>
       <div :if={@bulk.confirmed} id="bulk-receipt">
         <p class="loom-muted loom-bulk-id">Batch {@bulk.command.command_id}</p>
@@ -313,11 +345,15 @@ defmodule Loom.Dashboard.Components do
           {if @bulk.result.status == :complete, do: "Batch processed", else: "Batch has pending items"} · {@bulk.result.counts.accepted} accepted · {@bulk.result.counts.rejected} rejected · {@bulk.result.counts.pending} pending · {@bulk.result.counts.withheld} withheld
         </p>
         <p class="loom-muted">
-          Accepted means cancellation was requested, not that every effect stopped. Reloading reads saved outcomes without sending work.
+          {if @bulk.operation == :retry,
+            do:
+              "Accepted means a new attempt was admitted; it does not guarantee dispatch or success.",
+            else: "Accepted means cancellation was requested, not that every effect stopped."} Reloading reads saved outcomes without sending work.
         </p>
         <ul :if={@bulk.result} id="bulk-results" class="loom-bulk-targets">
           <li :for={row <- @bulk.result.results} data-bulk-result={row.workflow_id}>
             <span>{row.workflow_id} · revision {row.expected_revision}</span>
+            <span :if={@bulk.operation == :retry}>Step {row.step_id} · original attempt {row.attempt_id}</span>
             <strong>{label(row.status)}</strong>
             <span :if={row[:code]}>{if row.status == :withheld,
               do: "Outcome not shared by current access.",

@@ -47,8 +47,13 @@ dispatch, pending reconnect/continuation and withheld receipts. The browser suit
 checks keyboard/mobile preview, confirmation and passive receipt reload. Bulk retry
 fixtures add exact-attempt eligibility/schedule checks, operation identity, stored
 version compatibility and a three-VM retry receipt-gap reopen/restore scenario.
-The SDK suite verifies retained attempts/deadlines, and a host test rejects retry
-bookmarks in cancellation controls. See [bulk retries](design/bulk-retry.md) and
+The SDK suite verifies retained attempts/deadlines. Host tests qualify verified-only
+retry selection, scheduled-attempt exclusion, exact preview across filters, mode
+switching, stale partial rejection, permission/read revocation and worker authority.
+Pending retry bookmarks remain passive until explicit continuation, preserving
+original attempts and withholding revoked outcomes. Chromium covers two verified
+retry selections, desktop/mobile preview, keyboard confirmation and typed receipt
+reconnect/reload. See [bulk retries](design/bulk-retry.md) and
 [bulk cancellation](design/bulk-cancellation.md).
 
 From the repository root:

@@ -387,7 +387,7 @@ controls. Batch IDs share cancellation's scoped namespace, so an ID cannot be
 reused for a different operation. Exact replay recovers outcomes without repeating
 accepted admissions. `:accepted` does not prove dispatch or success; a restarted
 run may remain suspended. Pending items require explicit identical resubmission.
-No dashboard retry controls are added by this native/SDK slice. See the
+The dashboard supports opt-in retry selection, exact preview and typed receipts. See the
 [bulk retry contract](../../docs/internal/design/bulk-retry.md).
 
 ## Subscribe with bounded delivery

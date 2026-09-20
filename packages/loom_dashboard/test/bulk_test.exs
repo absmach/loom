@@ -29,6 +29,8 @@ defmodule Loom.Dashboard.BulkTest do
     refute Bulk.enabled?(BrokenHost, %{})
     refute Bulk.enabled?(MalformedHost, %{})
     assert Bulk.enabled?(Host, %{})
+    refute Bulk.enabled?(Host, %{}, :retry)
+    assert Bulk.operations(Host, %{}) == [:cancel]
     assert Bulk.eligible?(Host, %{}, %{status: :waiting_for_approval})
     refute Bulk.eligible?(Host, %{}, %{status: :completed})
     refute Bulk.eligible?(Host, %{}, %{status: :suspended})

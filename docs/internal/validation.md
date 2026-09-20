@@ -1,5 +1,49 @@
 # Validation history
 
+## 2026-09-20 — D5 dashboard bulk retries
+
+Implemented the [bulk retry dashboard contract](design/bulk-retry.md#dashboard-contract)
+on top of `86f8237`. Hosts separately opt into `:retry`, authorize the frozen batch
+with `:bulk_retry`, and offer per-run retry capability. The Runs list selects up
+to 20 verified retry candidates, previews each exact revision/step/original attempt,
+requires a reason and dispatches asynchronously. Filters preserve selection;
+operation/workspace changes clear unconfirmed decisions. Stale revisions reject
+individually. Saved receipts preserve their operation and attempt identity, and
+pending continuation requires an explicit action with current authority.
+
+Five new host tests and the updated retry bookmark test cover unverified and
+scheduled-attempt exclusion, operation changes, exact preview across filters,
+stale partial outcomes, host/native/read revocation, worker reauthorization,
+cancellation-only host compatibility, passive pending receipts, explicit continuation
+and withheld outcomes. Existing cancellation tests remain in place. Two local demo
+fixtures support desktop/mobile browser checks for exact preview, reason preservation,
+keyboard confirmation and passive retry receipt reconnect/reload. No paid providers
+are used.
+
+The unchanged final candidate passed **all 26 release stages and 367 suite tests**,
+plus two independent package-consumer tests. Native **201**, SDK **29**, Code **30**,
+dashboard **30**, remote host **11**, dashboard host **65**, separate retention **1**.
+Crash recovery, full backup/restore, retry, scheduled retry, repair, authenticated
+remote recovery, package consumers and Code release passed. Desktop/mobile Chromium
+**151.0.7922.34** passed in **63.50 s**; retry preview/results fit the mobile viewport.
+Architecture remains **56 engine / 12 product modules**; xref reports **134 unused
+exports**, no undefined calls. Formatting, whitespace and modified documentation
+links passed.
+
+Evidence: `/tmp/loom-d5-bulk-retry-ui-final/report.json`, source SHA-256
+`bc3e9b49504eaf5b005b64c59f248ba7361b4455523ec2c5e6a886e26e9107eb`.
+
+The first combined run passed the suites, recovery and packaging checks but the
+new browser scenario sampled a run ID before LiveView's URL patch completed. The
+browser harness now waits for run navigation before storing that ID; final release
+evidence recorded here uses the unchanged final source, including the strengthened
+cancellation-only host compatibility assertion.
+
+D5 remains in progress. Next: authorized runtime capacity commands; recurring
+schedules still need durable ownership, timezone/misfire policy and occurrence IDs.
+Retry-mode candidate/selection reads are bounded, but the earlier D4 load matrix
+is not a measurement of this added work.
+
 ## 2026-09-20 — D5 native and SDK bulk retries
 
 Implemented [bounded bulk retries](design/bulk-retry.md) on top of `7f041bc`.

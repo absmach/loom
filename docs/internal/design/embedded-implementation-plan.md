@@ -517,10 +517,11 @@ dashboard selection, exact preview/reason, asynchronous dispatch, per-item outco
 and passive reconnect are implemented. Filtering preserves the reviewed target set;
 continuing pending items is explicit. [Native/SDK bulk retry semantics](bulk-retry.md)
 are implemented using existing verified retry eligibility, attempt fences and
-per-item receipts. Next expose retry-specific dashboard selection and confirmation,
-including exact step/attempt evidence and operation-aware saved receipts. Runtime
-capacity changes and recurring schedules remain separate work; schedules need durable ownership, timezone/misfire rules
-and idempotent occurrence IDs.
+per-item receipts. Opt-in dashboard retry selection, exact step/attempt preview,
+reason confirmation and operation-aware saved receipts are implemented, including
+explicit pending continuation. Next implement authorized runtime capacity commands.
+Recurring schedules remain separate work and need durable ownership, timezone/misfire
+rules and idempotent occurrence IDs.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,
 execution/capacity, reservation, finish-history, executor, usage, telemetry and

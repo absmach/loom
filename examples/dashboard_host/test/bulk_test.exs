@@ -14,7 +14,7 @@ defmodule DashboardHost.BulkTest do
     def authorize_action(action, access, command) do
       {owner, live} = Application.fetch_env!(:dashboard_host, :bulk_test_owner)
 
-      if action == :bulk_cancel and self() != live do
+      if action in [:bulk_cancel, :bulk_retry] and self() != live do
         send(owner, {:bulk_worker, self(), command})
 
         receive do
@@ -31,10 +31,10 @@ defmodule DashboardHost.BulkTest do
   defmodule PartialPolicy do
     def authorize(action, context, resource, %{table: table}) do
       cond do
-        action == :bulk_cancel and :ets.member(table, :deny_bulk) ->
+        action in [:bulk_cancel, :bulk_retry] and :ets.member(table, :deny_bulk) ->
           :deny
 
-        action == :cancel and :ets.member(table, :pause_after_one) ->
+        action in [:cancel, :retry] and :ets.member(table, :pause_after_one) ->
           :ets.insert(table, {:deny_bulk, true})
           :allow
 
@@ -45,6 +45,15 @@ defmodule DashboardHost.BulkTest do
           DashboardHost.Policy.authorize(action, context, resource, %{})
       end
     end
+  end
+
+  defmodule CancellationOnlyHost do
+    defdelegate resolve(session), to: DashboardHost.Access
+    defdelegate navigation(session), to: DashboardHost.Access
+    defdelegate resolve_target(session, target), to: DashboardHost.Access
+    defdelegate actions(access, run), to: DashboardHost.Access
+    defdelegate authorize_action(action, access, command), to: DashboardHost.Access
+    def bulk_actions(_), do: [:cancel]
   end
 
   defmodule PartialHost do
@@ -58,10 +67,26 @@ defmodule DashboardHost.BulkTest do
     defdelegate authorize_action(action, access, command), to: DashboardHost.Access
 
     def actions(access, run) do
-      if run.status in [:running, :waiting_for_approval],
-        do: DashboardHost.Access.actions(access, run),
-        else: []
+      case run.status do
+        :suspended ->
+          DashboardHost.Access.actions(access, run)
+
+        status when status in [:running, :waiting_for_approval] ->
+          List.delete(DashboardHost.Access.actions(access, run), :retry)
+
+        _ ->
+          []
+      end
     end
+  end
+
+  defmodule PartialCancellationOnlyHost do
+    defdelegate resolve(session), to: PartialHost
+    defdelegate navigation(session), to: PartialHost
+    defdelegate resolve_target(session, target), to: PartialHost
+    defdelegate actions(access, run), to: PartialHost
+    defdelegate authorize_action(action, access, command), to: PartialHost
+    def bulk_actions(_), do: [:cancel]
   end
 
   setup do
@@ -128,7 +153,7 @@ defmodule DashboardHost.BulkTest do
         )
   end
 
-  test "cancellation UI rejects retry receipt bookmarks without dispatching either operation" do
+  test "retry receipt bookmarks show the typed operation without dispatching work" do
     {:ok, %{workflow_id: id}} = DashboardHost.Demo.submit("Bulk retry bookmark", "retryable")
     context = DashboardHost.Demo.context()
     {:ok, run} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
@@ -155,15 +180,218 @@ defmodule DashboardHost.BulkTest do
     {:ok, _} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
     {:ok, before_events} = Loom.events(DashboardHost.Loom, context, id)
     {:ok, view, _} = live(build_conn(), "/loom?batch=sdk-retry-bookmark")
-    assert has_element?(view, "#bulk-notice", "not supported by this dashboard")
+    assert has_element?(view, "#bulk-retry", "1 accepted")
     refute has_element?(view, "#bulk-continue")
-    refute has_element?(view, "#bulk-receipt")
+    assert has_element?(view, "#bulk-receipt", "original attempt #{attempt.attempt_id}")
+    assert state(view).command == command
+    render_click(view, "bulk_operation", %{"operation" => "cancel"})
+    assert state(view).operation == :retry
     render_click(view, "bulk_continue", %{})
     render_submit(view, "bulk_confirm", %{"bulk" => %{"reason" => "forged"}})
     send(view.pid, :refresh)
-    assert has_element?(view, "#bulk-notice", "not supported by this dashboard")
+    assert has_element?(view, "#bulk-retry", "1 accepted")
     assert {:ok, ^before_events} = Loom.events(DashboardHost.Loom, context, id)
     assert {:ok, %{status: :waiting_for_approval}} = Loom.get(DashboardHost.Loom, context, id)
+  end
+
+  defp retryable(title, verify \\ true) do
+    {:ok, %{workflow_id: id}} = DashboardHost.Demo.submit(title, "retryable")
+    context = DashboardHost.Demo.context()
+    {:ok, run} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+
+    if verify do
+      attempt = hd(hd(run.steps).attempts)
+
+      {:ok, _} =
+        Loom.reconcile(
+          DashboardHost.Loom,
+          context,
+          Loom.Workflow.reconciliation(run, "draft", attempt.attempt_id, "inspect-" <> id)
+        )
+
+      eventually(fn ->
+        {:ok, current} = Loom.get(DashboardHost.Loom, context, id)
+        current.continuation.retry.eligible
+      end)
+
+      {:ok, current} = Loom.get(DashboardHost.Loom, context, id)
+      current
+    else
+      run
+    end
+  end
+
+  defp retry_mode(view), do: view |> element("#bulk-mode-retry") |> render_click()
+
+  test "retry selection requires verified evidence and mode changes discard unconfirmed targets" do
+    ready = retryable("Bulk candidate verified")
+    unknown = retryable("Bulk candidate unknown", false)
+    waiting = run("Bulk candidate waiting")
+    scheduled = retryable("Bulk candidate scheduled")
+    retry = scheduled.continuation.retry
+
+    command =
+      Loom.Workflow.schedule_retry(
+        scheduled,
+        retry.step_id,
+        retry.attempt_id,
+        "bulk-candidate-schedule",
+        scheduled.deadline_unix_ms - 1000
+      )
+
+    assert {:ok, _} =
+             Loom.schedule_retry(DashboardHost.Loom, DashboardHost.Demo.context(), command)
+
+    view = open("Bulk candidate")
+    select(view, waiting)
+    retry_mode(view)
+    assert state(view).selection == %{}
+    assert has_element?(view, "#bulk-select-#{ready.workflow_id}")
+
+    for r <- [unknown, waiting, scheduled] do
+      refute has_element?(view, "#bulk-select-#{r.workflow_id}")
+
+      render_click(view, "bulk_toggle", %{
+        "id" => r.workflow_id,
+        "revision" => to_string(r.revision)
+      })
+
+      assert state(view).selection == %{}
+    end
+
+    select(view, ready)
+    preview(view)
+    assert has_element?(view, "[data-bulk-target]", ready.continuation.retry.attempt_id)
+    view |> element("#bulk-mode-cancel") |> render_click()
+    assert state(view).selection == %{}
+    assert state(view).command == nil
+    unchanged(ready)
+  end
+
+  test "retry previews freeze original attempts across filters and reject changed revisions individually" do
+    a = retryable("Bulk retry frozen A")
+    b = retryable("Bulk retry frozen B")
+    view = open("Bulk retry frozen")
+    retry_mode(view)
+    select(view, a)
+
+    view
+    |> form("#run-filters", filters: %{q: "Bulk retry frozen B", status: ""})
+    |> render_change()
+
+    assert_patch(view)
+    select(view, b)
+    preview(view)
+    frozen = state(view).command
+
+    assert frozen ==
+             Loom.Workflow.bulk_retry(Map.values(state(view).selection), frozen.command_id, "")
+
+    confirm(view, " ")
+    assert has_element?(view, "#bulk-notice", "Enter a retry reason")
+
+    {:ok, _} =
+      Loom.retry(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        Loom.Workflow.retry(
+          b,
+          b.continuation.retry.step_id,
+          b.continuation.retry.attempt_id,
+          "bulk-external-retry"
+        )
+      )
+
+    {:ok, _} =
+      Loom.Testing.await_status(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        b.workflow_id,
+        :waiting_for_approval
+      )
+
+    send(view.pid, :refresh)
+    assert state(view).command == frozen
+
+    render_submit(view, "bulk_confirm", %{
+      "bulk" => %{"reason" => " Reviewed retry "},
+      "operation" => "cancel",
+      "targets" => []
+    })
+
+    url = assert_patch(view)
+    eventually(fn -> has_element?(view, "#bulk-progress", "1 accepted · 1 rejected") end)
+    assert has_element?(view, "#bulk-receipt", "admitted")
+    assert has_element?(view, "[data-bulk-result='#{b.workflow_id}']", "This run changed")
+    assert state(view).command.reason == "Reviewed retry"
+    {:ok, reopened, _} = live(build_conn(), url)
+    assert state(reopened).operation == :retry
+    assert state(reopened).command.targets == state(view).command.targets
+    refute has_element?(reopened, "#bulk-continue")
+
+    for r <- [a, b] do
+      {:ok, page} = Loom.events(DashboardHost.Loom, DashboardHost.Demo.context(), r.workflow_id)
+      assert Enum.count(page.events, &(&1.type == "workflow_retry_requested")) == 1
+      refute Enum.any?(page.events, &(&1.type == "workflow_stopping"))
+    end
+  end
+
+  test "retry opt-in and current host and native authority are required at confirmation" do
+    for permission <- [:allow_bulk, :allow_actions, :allow_native_actions] do
+      a = retryable("Bulk retry revoked #{permission}")
+      view = open("Bulk retry revoked #{permission}")
+      retry_mode(view)
+      select(view, a)
+      preview(view)
+      Application.put_env(:dashboard_host, permission, false)
+      confirm(view)
+      eventually(fn -> not state(view).busy end)
+      unchanged(a)
+      Application.delete_env(:dashboard_host, permission)
+    end
+
+    a = retryable("Bulk retry legacy")
+    view = open("Bulk retry legacy")
+
+    :sys.replace_state(view.pid, fn s ->
+      put_in(s.socket.assigns.resolver, CancellationOnlyHost)
+    end)
+
+    send(view.pid, :refresh)
+    refute has_element?(view, "#bulk-mode-retry")
+    render_click(view, "bulk_operation", %{"operation" => "retry"})
+    assert state(view).operation == :cancel
+    unchanged(a)
+  end
+
+  test "retry worker rechecks authority and read revocation discards frozen evidence" do
+    a = retryable("Bulk retry async")
+    view = open("Bulk retry async")
+    retry_mode(view)
+    select(view, a)
+    preview(view)
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    send(view.pid, :refresh)
+    eventually(fn -> has_element?(view, ".loom-error") end)
+    assert state(view).selection == %{}
+    assert state(view).command == nil
+    Application.delete_env(:dashboard_host, :allow_reads)
+    send(view.pid, :refresh)
+    eventually(fn -> has_element?(view, "#runs-table") end)
+    retry_mode(view)
+    select(view, a)
+    preview(view)
+    Application.put_env(:dashboard_host, :bulk_test_owner, {self(), view.pid})
+    :sys.replace_state(view.pid, fn s -> put_in(s.socket.assigns.resolver, BlockingHost) end)
+    confirm(view)
+    assert_patch(view)
+    assert_receive {:bulk_worker, worker, _}, 1000
+    render_click(view, "bulk_operation", %{"operation" => "cancel"})
+    assert state(view).operation == :retry
+    Application.put_env(:dashboard_host, :allow_bulk, false)
+    send(worker, :continue)
+    eventually(fn -> not state(view).busy end)
+    unchanged(a)
   end
 
   test "selection survives filters, exact revisions produce mixed outcomes, and reload only reads" do
@@ -357,6 +585,120 @@ defmodule DashboardHost.BulkTest do
     assert_patch(view)
     refute has_element?(view, "#bulk-receipt")
     assert {:ok, %{status: :complete}} = Loom.bulk_result(instance, context, command.command_id)
+  end
+
+  test "pending retry bookmarks preserve exact attempts and require retry opt-in to continue" do
+    table = :ets.new(:bulk_retry_policy, [:public, :set])
+    entry = %{module: DashboardHost.Operation, options: %{}, effect: :read_only}
+
+    instance =
+      start_supervised!(
+        {Loom,
+         id: "bulk-retry-ui-partial",
+         storage: :ets,
+         authorization: %{module: PartialPolicy, options: %{table: table}},
+         operations: %{
+           {"fixture.effect", "1"} => %{entry | effect: :idempotent_mutation},
+           {"fixture.review", "1"} => entry
+         }}
+      )
+
+    context = DashboardHost.Demo.context()
+    access = %{instance: instance, context: context, title: "Partial retry"}
+    Application.put_env(:dashboard_host, :bulk_test_access, access)
+
+    definition =
+      Loom.Testing.fixture()
+      |> update_in([:steps], fn steps ->
+        Enum.map(steps, fn
+          %{id: "draft"} = step -> %{step | operation: "fixture.effect"}
+          step -> step
+        end)
+      end)
+
+    runs =
+      for id <- ["partial-retry-a", "partial-retry-b"] do
+        command = Loom.Workflow.submission(definition, id, id, %{"mode" => "retryable"})
+        {:ok, %{workflow_id: workflow}} = Loom.submit(instance, context, command)
+        {:ok, run} = Loom.Testing.await_status(instance, context, workflow, :suspended)
+        attempt = hd(hd(run.steps).attempts)
+
+        {:ok, _} =
+          Loom.reconcile(
+            instance,
+            context,
+            Loom.Workflow.reconciliation(run, "draft", attempt.attempt_id, "inspect-" <> id)
+          )
+
+        eventually(fn ->
+          {:ok, current} = Loom.get(instance, context, workflow)
+          current.continuation.retry.eligible
+        end)
+
+        {:ok, current} = Loom.get(instance, context, workflow)
+        current
+      end
+
+    command = Loom.Workflow.bulk_retry(runs, "partial-ui-retry", "Resume verified attempts")
+    :ets.insert(table, {:pause_after_one, true})
+
+    assert {:ok, %{status: :pending, counts: %{accepted: 1, pending: 1}}} =
+             Loom.bulk_retry(instance, context, command)
+
+    :ets.delete(table, :pause_after_one)
+    :ets.delete(table, :deny_bulk)
+    url = "/loom?batch=partial-ui-retry"
+    {:ok, view, _} = live(build_conn(), "/loom")
+    :sys.replace_state(view.pid, fn s -> put_in(s.socket.assigns.resolver, PartialHost) end)
+    render_patch(view, url)
+    assert has_element?(view, "#bulk-retry", "1 accepted · 0 rejected · 1 pending")
+    send(view.pid, :refresh)
+
+    assert Enum.sort_by(state(view).command.targets, & &1.workflow_id) ==
+             Enum.sort_by(command.targets, & &1.workflow_id)
+
+    assert {:ok, %{status: :pending}} = Loom.bulk_result(instance, context, command.command_id)
+
+    :sys.replace_state(view.pid, fn s ->
+      put_in(s.socket.assigns.resolver, PartialCancellationOnlyHost)
+    end)
+
+    send(view.pid, :refresh)
+    assert has_element?(view, "#bulk-retry", "1 accepted")
+    refute has_element?(view, "#bulk-continue")
+    render_click(view, "bulk_continue", %{"operation" => "cancel"})
+    assert {:ok, %{status: :pending}} = Loom.bulk_result(instance, context, command.command_id)
+    :sys.replace_state(view.pid, fn s -> put_in(s.socket.assigns.resolver, PartialHost) end)
+    Application.put_env(:dashboard_host, :allow_bulk, false)
+    send(view.pid, :refresh)
+    refute has_element?(view, "#bulk-continue")
+    render_click(view, "bulk_continue", %{"operation" => "cancel"})
+    assert {:ok, %{status: :pending}} = Loom.bulk_result(instance, context, command.command_id)
+    Application.delete_env(:dashboard_host, :allow_bulk)
+    send(view.pid, :refresh)
+    assert has_element?(view, "#bulk-continue")
+
+    render_click(view, "bulk_continue", %{
+      "operation" => "cancel",
+      "targets" => [],
+      "reason" => "forged"
+    })
+
+    assert_patch(view)
+    eventually(fn -> has_element?(view, "#bulk-progress", "2 accepted") end)
+    assert state(view).command.reason == command.reason
+
+    for run <- runs do
+      {:ok, page} = Loom.events(instance, context, run.workflow_id)
+      assert Enum.count(page.events, &(&1.type == "workflow_retry_requested")) == 1
+      refute Enum.any?(page.events, &(&1.type == "workflow_stopping"))
+    end
+
+    hidden = hd(runs).workflow_id
+    :ets.insert(table, {{:hide, hidden}, true})
+    send(view.pid, :refresh)
+    eventually(fn -> has_element?(view, "[data-bulk-result='#{hidden}']", "Withheld") end)
+    refute has_element?(view, "[data-bulk-result='#{hidden}']", "Accepted")
   end
 
   test "worker is asynchronous, single flight, and workspace changes discard late completion" do

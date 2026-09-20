@@ -188,3 +188,14 @@ membership, native attempt access and artifact policy when downloaded.
 callbacks. Its loopback fixture identity and membership are demonstrations; real
 hosts must consult their own current account authority. See the
 [navigation contract](../../docs/internal/design/host-scoped-navigation.md).
+
+## Bulk retry demonstration
+
+On a fresh demo store, **Bulk retry · First draft** and **Bulk retry · Second draft**
+start suspended. Open each run and confirm **Check outcome** to verify that retry
+is safe. Return to Runs, choose **Retry verified attempts**, select both rows,
+review their original attempt IDs, and confirm with a reason. The saved batch URL
+shows accepted/rejected/pending outcomes; reload does not submit more retries.
+These deterministic fixtures use no LLM calls. The demo host opts into both bulk
+operations; real hosts must supply their own current authority checks. Existing
+demo stores are not reseeded automatically.

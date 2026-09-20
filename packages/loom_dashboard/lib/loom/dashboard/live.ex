@@ -307,7 +307,14 @@ defmodule Loom.Dashboard.Live do
   end
 
   def handle_event(event, params, socket)
-      when event in ["bulk_toggle", "bulk_preview", "bulk_confirm", "bulk_continue", "bulk_clear"] do
+      when event in [
+             "bulk_operation",
+             "bulk_toggle",
+             "bulk_preview",
+             "bulk_confirm",
+             "bulk_continue",
+             "bulk_clear"
+           ] do
     if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
       do: {:noreply, Bulk.event(event, params, socket)},
       else: {:noreply, socket}

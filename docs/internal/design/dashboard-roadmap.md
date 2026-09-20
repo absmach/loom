@@ -259,10 +259,11 @@ provides native/SDK commands for 1..20 exact reviewed run revisions, immutable b
 identity, per-item durable outcomes, current authority and explicit continuation
 after interruption. Opt-in dashboard selection across pages/filters, explicit preview
 and reason, asynchronous dispatch, visible per-item outcomes and passive reconnect
-are implemented. [Native/SDK bulk retries](bulk-retry.md) now bind exact attempts
-through verified retry admission, with distinct stored versions and replay. Retry
-dashboard controls are next; runtime capacity commands and recurring schedules
-remain separate work.
+are implemented. [Bulk retries](bulk-retry.md) bind exact attempts through verified
+retry admission, with distinct stored versions and replay. Opt-in dashboard retry
+mode, exact step/attempt preview, reason confirmation, typed saved outcomes and
+explicit pending continuation are implemented. Next: runtime capacity commands;
+recurring schedules remain separate work.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
 Queue admission controls and runtime capacity changes require explicit engine

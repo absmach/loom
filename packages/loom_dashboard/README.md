@@ -490,7 +490,24 @@ stops the local worker but cannot undo commands already committed by the engine.
 See the [bulk contract](../../docs/internal/design/bulk-cancellation.md) for limits,
 recovery, authorization and retention semantics.
 
-Bulk retry is currently a native/SDK capability. The cancellation dashboard rejects
-retry batch bookmarks and offers no continuation button for them. Retry-specific
-selection and confirmation will be added separately; do not treat every
-`Loom.bulk_result/3` response as cancellation.
+## Bulk retries
+
+Return `:retry` from `bulk_actions/1` (alone or alongside `:cancel`), offer the
+per-run `:retry` hint, and implement `authorize_action(:bulk_retry, access, command)`
+to return `:ok` for the whole reviewed command. Native policy must independently
+grant `:bulk_retry`, `:retry`, `:read_bulk` and workflow/attempt reads. Cancellation
+opt-in alone does not enable retries.
+
+**Retry verified attempts** selects suspended runs with a verified safe retry.
+Preview shows each exact workflow revision, step and original attempt before a
+required reason and confirmation. Checking the outcome on a run may make it
+eligible; pending retry schedules and unverified attempts remain unselectable.
+Changing operation clears unconfirmed selection. Filtering preserves it, and
+stale revisions are rejected individually without replacing the reviewed attempt.
+
+Saved links render either cancellation or retry receipts according to their native
+`operation`. Accepted retry means admission, not dispatch or success. Reload and
+reconnect are read-only; **Continue this batch** rechecks authority and preserves
+the original operation, targets and reason. A host without retry opt-in can still
+inspect an authorized retry receipt but cannot continue it. See the
+[bulk retry contract](../../docs/internal/design/bulk-retry.md) for bounds and recovery.

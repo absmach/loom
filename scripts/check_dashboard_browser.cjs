@@ -554,12 +554,64 @@ const fs = require("node:fs");
     await page.goto(bulkURL);
     await page.waitForSelector("#bulk-results");
     assert((await page.locator("#bulk-receipt").textContent()).includes("Browser bulk review"));
+    // Bulk retries start with two independently verified original attempts.
+    const retryRuns = [];
+    await page.setViewportSize({width: 1440, height: 1080});
+    for (const name of ["First draft", "Second draft"]) {
+      await page.goto(base + "/loom?q=" + encodeURIComponent("Bulk retry · " + name));
+      await page.getByRole("link", {name: new RegExp("^Bulk retry · " + name)}).click();
+      await page.waitForURL(url => url.pathname.startsWith("/loom/runs/"));
+      retryRuns.push(new URL(page.url()).pathname.split("/").pop());
+      await page.waitForSelector("#action-reconcile");
+      await page.locator("#action-reconcile").click();
+      await page.getByRole("button", {name: "Confirm outcome check", exact: true}).click();
+      await page.waitForSelector("#action-retry");
+    }
+    await page.goto(base + "/loom?q=Bulk+retry");
+    await page.locator("#bulk-mode-retry").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#bulk-retry");
+    for (const id of retryRuns) await page.locator("#bulk-select-" + id).click();
+    await page.locator("#bulk-preview").click();
+    await page.waitForSelector("#bulk-preview-panel");
+    assert.equal(await page.locator("[data-bulk-target]").count(), 2);
+    const reviewedAttempts = await page.locator("[data-bulk-target]").allTextContents();
+    assert(reviewedAttempts.every(text => text.includes("original attempt") && text.includes("verified safe retry")));
+    await page.getByLabel("Retry reason", {exact: true}).fill("Browser verified retry review");
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator("#bulk-reason").inputValue(), "Browser verified retry review");
+    await page.screenshot({path: output + "-bulk-retry-preview.png", fullPage: true});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.screenshot({path: output + "-bulk-retry-preview-mobile.png", fullPage: true});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "bulk retry preview overflows mobile");
+    await page.locator("#bulk-confirm-submit").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(url => !!url.searchParams.get("batch"));
+    await page.waitForFunction(() => document.querySelector("#bulk-progress")?.textContent.includes("2 accepted"));
+    const retryURL = page.url();
+    assert((await page.locator("#bulk-receipt").innerText()).includes("admitted"));
+    const originalTargets = await page.locator("[data-bulk-result]").allTextContents();
+    await page.screenshot({path: output + "-bulk-retry-results-mobile.png", fullPage: true});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "bulk retry outcomes overflow mobile");
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector(".phx-connected #bulk-retry");
+    await page.waitForSelector("#bulk-results");
+    assert.deepEqual(await page.locator("[data-bulk-result]").allTextContents(), originalTargets);
+    assert.equal(page.url(), retryURL);
+    await page.reload();
+    await page.waitForSelector("#bulk-retry #bulk-results");
+    assert.deepEqual(await page.locator("[data-bulk-result]").allTextContents(), originalTargets);
+    assert.equal(await page.locator("#bulk-continue").count(), 0);
+    assert.equal(await page.locator("#bulk-confirm").count(), 0);
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "bulk verified retry mode, exact attempt preview, keyboard/mobile confirmation, typed receipts and passive reconnect/reload",
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
         "bulk selection across filters, frozen preview, keyboard/mobile confirmation, saved outcomes and passive reconnect/reload",
         "list",

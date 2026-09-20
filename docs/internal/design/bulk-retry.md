@@ -1,8 +1,9 @@
 # Bounded bulk retries
 
-D5's retry slice exposes native/SDK fan-out through the existing verified
-single-attempt retry path. Dashboard retry selection and confirmation are the
-next slice. The cancellation dashboard explicitly rejects retry bookmarks.
+D5 exposes native/SDK fan-out through the existing verified single-attempt retry
+path, plus opt-in dashboard selection, exact attempt preview, confirmation and
+durable outcome inspection. Runtime capacity controls and recurring schedules
+remain separate D5 work.
 
 ## Contract
 
@@ -97,10 +98,11 @@ The previous cancellation-only native reader already rejects version 2, avoiding
 interpretation as a cancellation during downgrade. Full deployment rollback and
 mixed package revisions are not qualified by this format choice.
 
-The current cancellation UI checks the public `operation` before reconstructing
-commands or enabling continuation. An authorized retry bookmark reports that this
-operation is not supported in that dashboard yet. SDK consumers must likewise
-branch on `operation`; a receipt is not a generic cancellation command.
+The dashboard checks the public `operation` before reconstructing commands or
+enabling continuation. Retry receipts retain step/attempt fields and dispatch only
+through `Loom.bulk_retry/3`. Cancellation-only hosts can inspect authorized retry
+receipts but cannot continue them. Unknown operations fail closed. SDK consumers
+must likewise branch on `operation`; a receipt is not a generic cancellation command.
 
 The same scoped `bulk_commands` namespace is included in full-node backups. Three
 VMs qualify the committed-retry/batch-receipt gap across abrupt reopen and full
@@ -113,6 +115,42 @@ The existing 18 API telemetry series remain unchanged. Per-item retry calls use
 the normal retry series; bulk envelopes/result reads add no metric series or
 OpenTelemetry integration.
 
+## Dashboard contract
+
+Hosts opt into `:retry` through `bulk_actions/1`, offer the per-run `:retry` hint,
+and authorize the whole frozen command with `authorize_action(:bulk_retry, ...)`.
+Existing `[:cancel]` integrations do not acquire retry authority. Native bulk and
+per-attempt policies remain authoritative.
+
+The Runs list offers a separate **Retry verified attempts** mode. Only suspended
+runs whose public continuation reports an eligible retry and whose exact original
+attempt is readable can be selected. Unverified uncertainty and pending retry
+schedules are excluded. Operators can inspect a run and check its outcome first.
+Selection uses server snapshots matching the rendered revision, never browser-supplied
+step/attempt identities. Up to 20 selections survive filters and pagination.
+Changing operation or workspace, leaving the list, remounting, or losing read/host
+authority clears unconfirmed selections.
+
+Preview names each workflow, revision, step and original attempt. Those identities
+stay frozen even if a run changes elsewhere; native dispatch rejects stale items
+individually. Confirmation requires a nonblank reason, starts one asynchronous
+worker, and rechecks session binding and current host authority before dispatch
+and in the worker. Inputs, evidence, limits and deadlines remain engine-owned.
+
+Saved `batch` links show typed outcomes and distinguish admission from dispatch
+or success. Refresh, reconnect and reload only read receipts. **Continue this
+batch** explicitly resubmits unresolved items with the original operation, reason,
+revisions and attempt identities. Accepted/rejected items do not need to offer
+retry again. Forged browser operation/target fields cannot change the command.
+Read revocation clears previews or withholds saved outcomes. Closing a receipt
+keeps the durable record; stopping a local worker cannot undo committed commands.
+
+Retry-mode discovery adds at most one snapshot and one attempt read per suspended
+row on the 20-row page. Checking a nonempty selection adds at most 20 snapshot and
+20 attempt reads per refresh. An open receipt adds a batch read. All use public
+APIs; there is no private storage scan or filter-based target expansion. The prior
+D4 load measurements do not qualify these additional reads.
+
 ## Qualification
 
 Protocol tests cover bounds, duplicate workflows, required exact attempt fields,
@@ -121,6 +159,10 @@ and Mnesia tests exercise mixed outcomes, immutable binding, operation conflicts
 unverified/missing attempts, pending schedule exclusion, current root/item/read
 permissions, concurrent callers, legacy/future stored formats, and caller loss
 between retry commit and batch recording. SDK tests qualify builder/API replay and
-retained attempt/deadline behavior. A host LiveView test proves a retry bookmark
-cannot invoke cancellation or retry continuation through cancellation controls.
+retained attempt/deadline behavior. Host LiveView tests cover verified-only
+selection, schedule exclusion, mode changes, frozen attempts across filters,
+stale partial rejection, current host/native/read authority, asynchronous worker
+checks, typed receipt replay, pending continuation and withheld outcomes. Browser
+checks exercise two verified attempts, desktop/mobile preview, keyboard confirmation,
+reason preservation across refresh and passive reconnect/reload.
 Final combined release evidence is recorded in [validation history](../validation.md).

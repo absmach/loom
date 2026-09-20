@@ -126,6 +126,8 @@ defmodule DashboardHost.Demo do
         launch("Repair guard · No progress", "repair_stalled", 0)
         launch("Repair guard · Already satisfied", "repair_satisfied", 0)
         launch("Retryable draft · Verified retry", "retryable", 0)
+        launch("Bulk retry · First draft", "retryable", 0)
+        launch("Bulk retry · Second draft", "retryable", 0)
         launch("External draft · Stop work", "external", 0)
         launch("Remote draft · Submitted work", "remote", 0)
 
