@@ -18,6 +18,10 @@ defmodule Loom.Authorization do
   It is checked inside the capacity owner before commit and on every replay.
   `:observe_capacity` also permits current revision/limit reads and creator-bound
   capacity receipt reads in the current scope; it does not grant changes.
+  `:manage_outstanding_capacity` separately changes the shared outstanding-operation
+  admission ceiling. It receives `%{instance_id: id, command: exact_command}` and
+  requires instance administration authority. Local worker management does not
+  grant it. `:observe_capacity` permits its current state and creator/scoped receipts.
   Capacity policy callbacks must not call back into that capacity owner.
   `:observe_executors` grants access to the host's inventory collection for the exact
   context scope, with `%{instance_id: id}` as resource. Each row additionally requires

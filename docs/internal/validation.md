@@ -1,5 +1,51 @@
 # Validation history
 
+## 2026-09-20 — D5 runtime outstanding-operation admission controls
+
+Implemented the [runtime outstanding-capacity contract](design/runtime-outstanding-capacity.md)
+on top of `f216b60`. Native and SDK APIs expose revision-bound changes to the shared
+operation admission ceiling, with a required reason, separate instance administration
+permission and immutable creator/scoped receipts. Zero closes new admissions;
+already admitted queued, active and unresolved remote work retain their reservations.
+Reopening does not retry denied work. Worker limits and budget accounting stay separate.
+
+Schedulers now read the persisted setting inside the reservation transaction,
+including coordinators started before the change. Commands lock the same setting
+and recheck authority after waiting for the lock. Current reservation projections
+observe it with their attempt snapshot. Historical admission limits remain intact.
+Stored settings override later boot defaults; replay never reapplies an old limit.
+
+Mnesia schema 6 fences binaries that use startup-only admission configuration.
+Quiescent schema-4/5 upgrades retain a pre-migration backup and preserve existing
+workflows, worker settings/receipts and index readiness. Import now accepts schema-6
+targets with unchanged empty/readiness rules. Three VMs qualify abrupt closure,
+changed boot defaults, retained reservations and a full backup restore.
+
+Eight new native tests, a schema-5 migration/restore test, one SDK workflow test
+and one dashboard-host observation test cover strict fields, actor/scope isolation,
+worker-control independence, concurrent revisions, admission/close ordering, last-slot
+races, legacy reservations, current permission after owner/store waits, lost callers,
+restart and unsupported settings. The SDK proves that an existing queued reservation
+still executes while a running workflow's next operation is denied. The dashboard
+shows the shared current ceiling without changing its worker controls.
+
+The unchanged candidate passed **all 26 release stages and 399 suite tests**,
+plus two independent package-consumer tests. Native **219**, SDK **31**, Code **30**,
+dashboard **31**, remote host **11**, dashboard host **76**, separate retention **1**.
+Crash recovery, backup/restore, retry, scheduled retry, repair, authenticated remote
+recovery, package consumers and Code release passed. Desktop/mobile Chromium
+**151.0.7922.34** passed in **58.38 s**. Architecture is **58 engine / 12 product
+modules**; xref reports **140 unused exports**, no undefined calls. Formatting,
+whitespace and modified documentation links passed.
+
+Evidence: `/tmp/loom-d5-outstanding-qualified/report.json`, source SHA-256
+`b811da9dde80dedf34a598655abd4a19b6d1c2dbdea329fdaffa064aad4bd2be`. All fixtures used disposable data; the running user preview was not contacted.
+
+D5 remains in progress. The next slice is an opt-in dashboard editor for this
+separate admission limit. Runtime budget administration and recurring schedules
+remain open. No paid providers, new telemetry series, distributed-ownership claim
+or new fleet-throughput measurement are included.
+
 ## 2026-09-20 — D5 dashboard local worker capacity controls
 
 Implemented the [dashboard capacity contract](design/runtime-capacity.md#dashboard-contract)

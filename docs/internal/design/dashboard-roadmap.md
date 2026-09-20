@@ -265,8 +265,11 @@ mode, exact step/attempt preview, reason confirmation, typed saved outcomes and
 explicit pending continuation are implemented. [Runtime local worker capacity](runtime-capacity.md)
 now has native/SDK revision-bound changes, pause/drain/resume and durable receipts,
 plus opt-in dashboard editing with exact instance/revision previews, required reasons,
-fresh authority and passive saved receipts. Runtime outstanding/budget limits and
-recurring schedules remain separate work.
+fresh authority and passive saved receipts.
+[Runtime outstanding-operation limits](runtime-outstanding-capacity.md) now support
+native/SDK administration, durable closure and atomic admission ordering; the
+reservation panel observes the effective ceiling. Next: its opt-in dashboard editor.
+Runtime budget limits and recurring schedules remain separate work.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
 Queue admission controls and runtime capacity changes require explicit engine

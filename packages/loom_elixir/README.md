@@ -792,3 +792,28 @@ the host's scrape response. The SDK starts no exporter or HTTP endpoint; the hos
 owns scrape authentication, transport and target labels. See the
 [telemetry contract](../../docs/internal/design/api-telemetry.md) for fixed labels,
 reply-versus-workflow semantics, excluded observations, overflow and measurements.
+
+
+## Runtime outstanding-operation admission
+
+```elixir
+{:ok, current} = Loom.outstanding_capacity(instance, context)
+command = Loom.Capacity.outstanding_change(current, "close-maintenance", 0, "Drain outstanding work")
+{:ok, receipt} = Loom.set_outstanding_capacity(instance, context, command)
+{:ok, saved} = Loom.outstanding_capacity_result(instance, context, "close-maintenance")
+```
+
+Requires separate `:manage_outstanding_capacity` instance administration; current
+state and creating actor/scoped receipt reads require `:observe_capacity`. Limits
+are 0..1,000,000; pass `nil` to the builder for unlimited (native/SDK projection
+`:null`). Zero refuses new operation admissions, while already admitted queued,
+active and remote work retain their reservations. Workflow submission stays open;
+a newly ready operation denied by capacity fails under the existing rules.
+
+Fetch a fresh revision before changing the limit again. Reopening does not retry
+previous denials. Stored settings override later startup defaults; old command
+replay returns its receipt without restoring its limit. Local worker slots and
+budgets remain independent. The dashboard reservation panel observes the effective
+limit; editing this separate limit in the dashboard is a following slice. See the
+[admission contract](../../docs/internal/design/runtime-outstanding-capacity.md)
+for transaction ordering, schema-6 upgrade/restore and recovery boundaries.

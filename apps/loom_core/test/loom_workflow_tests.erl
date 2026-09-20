@@ -911,6 +911,10 @@ outstanding_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
             capacity => #{max_outstanding => 1}},
         {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
         try
+            %% Stored settings override boot changes. Enable the finite ceiling explicitly.
+            {ok, _} = loom_control:set_outstanding_capacity(I2, context(), #{schema_version => 1,
+                command_id => <<"enable-limit">>, expected_revision => 0, max_outstanding => 1,
+                reason => <<"Count existing legacy reservations">>}),
             ?assertMatch(#{status := held}, maps:get(capacity, evidence(I2, Id, C))),
             _ = denied_outstanding(I2, <<"after-restart">>),
             %% Incomplete legacy intent evidence must not silently free a slot.

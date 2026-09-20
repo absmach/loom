@@ -19,8 +19,10 @@ operation attempts across the instance, including queued attempts and remote wor
 whose local submission has ended. It defaults to `infinity`; finite values are
 integers from 0 through 1,000,000. Zero closes new operation admission. This is an
 operation count, not a currency/token budget or a remote executor utilization metric.
-Host startup configuration owns the current ceiling; explicitly changing it takes
-effect for new admissions without cancelling existing work. Historical limits in
+Host startup configuration seeds the initial ceiling.
+[Runtime admission commands](runtime-outstanding-capacity.md) now change the durable
+setting for new admissions without cancelling existing work; later startup defaults
+do not override it. Historical limits in
 attempt evidence are the limits at admission, not the current configuration.
 
 ## Atomic reservation and release
@@ -87,8 +89,8 @@ fill a finite ceiling after restart; verified recovery frees capacity for new wo
 
 Admission currently scans scoped execution records under the store transaction.
 This is a correctness foundation, not a fleet throughput/latency or retention
-qualification. Production indexing, durable budgets/usage, fair durable waiting,
-runtime capacity commands and retry/resume remain open. Existing legacy cost-report
+qualification. Fair durable waiting and admission throughput qualification remain open. Runtime capacity commands are now
+implemented in the linked contract. Existing legacy cost-report
 APIs are not an operation budget-reservation contract.
 
 Opt-in [microunit budgets](operation-budgets.md) now account for reserved and verified

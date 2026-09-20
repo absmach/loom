@@ -59,6 +59,9 @@ All rows include `schema_version`.
 | `question_answer` | `command_id`, `workflow_id`, `expected_revision`, `question_id`, `question_revision`, `answer` |
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
+| `outstanding_capacity_query` | No fields beyond `schema_version`; returns shared operation admission ceiling/revision |
+| `set_outstanding_capacity` | `command_id`, `expected_revision`, `max_outstanding` (0..1,000,000 or `null`), nonblank `reason` (up to 4096 UTF-8 bytes) |
+| `outstanding_capacity_result` | `command_id`; creating actor's outstanding-limit receipt in this scope |
 | `capacity_query` | No fields beyond `schema_version`; returns shared local worker ceiling/revision |
 | `set_capacity` | `command_id`, `expected_revision`, `max_workers` (0..1024), nonblank `reason` (up to 4096 UTF-8 bytes) |
 | `capacity_result` | `command_id`; creator-bound receipt in the current scope |
@@ -343,6 +346,9 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:submit(Instance, Context, Command)` | `submission` | Version and opaque `workflow_id` |
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
+| `loom_query:outstanding_capacity(Instance, Context, Query)` | `outstanding_capacity_query` | Current durable outstanding-operation ceiling, closed flag and revision |
+| `loom_control:set_outstanding_capacity(Instance, Context, Command)` | `set_outstanding_capacity` | Revision-bound admission change; existing reservations survive |
+| `loom_query:outstanding_capacity_result(Instance, Context, Query)` | `outstanding_capacity_result` | Creating actor's scoped immutable receipt; never reapplies its limit |
 | `loom_query:capacity(Instance, Context, Query)` | `capacity_query` | Current shared local worker ceiling, pause flag and revision |
 | `loom_control:set_capacity(Instance, Context, Command)` | `set_capacity` | Durable revision-bound worker-limit change; zero pauses new starts, existing work drains |
 | `loom_query:capacity_result(Instance, Context, Query)` | `capacity_result` | Current creator's saved receipt; reads/replays never reapply an older limit |
@@ -597,8 +603,8 @@ limit. There is no restart-time capacity reset or separate release decrement.
 
 Attempt projections expose `capacity.status` (`held`, `released`, `denied`),
 `reason` and `limit_at_admission` (integer or null). They expose no cross-scope
-occupancy. The current startup ceiling controls new admissions; the projected
-limit describes historical admission. See the [capacity contract](operation-capacity.md)
+occupancy. Startup configuration seeds the durable ceiling; authorized runtime
+commands change new admissions. The projected limit describes historical admission. See the [capacity contract](operation-capacity.md)
 for atomicity, queued recovery and the current scan-based implementation. This
 is operation count accounting, not durable money/token budget settlement.
 
@@ -670,11 +676,14 @@ See [delayed retry](delayed-retry.md) for timing, cancellation and recovery sema
 
 [Runtime capacity](runtime-capacity.md) defines instance-wide `manage_capacity`
 authority, exact revision/reason commands, persistent pause/drain/resume, immutable
-receipts and schema-5 downgrade fencing. `observe_capacity` reads current limits
+receipts and downgrade fencing (current store schema 6). `observe_capacity` reads current limits
 and creator-bound receipts. Workflow admission, durable outstanding reservations,
 remote executor limits and budgets remain separate. Boot worker limits seed only
 the initial persisted setting; subsequent changes require commands. Dashboard edit
-controls remain the next slice.
+controls are implemented. Separate [outstanding-operation controls](runtime-outstanding-capacity.md)
+require `manage_outstanding_capacity`, bind independent revisions and persist the
+admission ceiling. Schedulers read it under the reservation transaction; boot
+defaults do not overwrite it. Its dashboard editor remains the next slice.
 
 ### Current execution limits
 

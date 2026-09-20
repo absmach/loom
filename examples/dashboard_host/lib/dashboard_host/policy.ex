@@ -28,6 +28,7 @@ defmodule DashboardHost.Policy do
 
       action in [
         :manage_capacity,
+        :manage_outstanding_capacity,
         :bulk_cancel,
         :bulk_retry,
         :gate_decision,

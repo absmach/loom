@@ -1,8 +1,9 @@
 # Runtime local worker capacity
 
 D5 adds authorized native/SDK commands and an opt-in dashboard editor for the
-shared local worker ceiling. Outstanding-operation limits, budgets, remote
-executor limits and recurring schedules are separate controls.
+shared local worker ceiling. [Outstanding-operation limits](runtime-outstanding-capacity.md)
+have separate native/SDK controls; budgets, remote executor limits and recurring
+schedules remain separate work.
 
 ## Public contract
 
@@ -87,13 +88,13 @@ changes to managed embedded instances so it cannot bypass durable controls.
 
 The `capacity_controls` logical namespace stores a version-1 setting plus immutable
 command receipts. Mnesia uses its existing scoped-record table and synchronous
-transaction/log acknowledgement. Schema **5** prevents schema-4 binaries from
-reopening a persisted pause with boot defaults. Index readiness versions remain
-2/3/4. Upgrade requires quiescent writers and retains `loom-before-schema-5-*.backup`
-for a nonempty namespace before changing its schema marker. Schema-4 data and bulk
-receipts remain intact. Restored older supported schemas follow the same migration;
+transaction/log acknowledgement. Worker controls introduced schema 5; current
+schema **6** also fences older outstanding-admission behavior. Index readiness
+versions remain 2/3/4. Upgrade requires quiescent writers and retains
+`loom-before-schema-6-*.backup` for a nonempty schema-4/5 namespace before changing
+its marker. Workflows, worker settings and command receipts remain intact. Restored older supported schemas follow the same migration;
 unknown schemas and unsupported setting versions fail closed. Offline import
-recognizes schema-5 targets while retaining all index/empty-target requirements.
+recognizes schema-6 targets while retaining all index/empty-target requirements.
 
 The supported profile remains one active local owner per instance. Capacity-owner
 failure restarts dependent services under the existing conservative workflow

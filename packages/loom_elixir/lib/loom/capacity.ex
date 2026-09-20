@@ -10,4 +10,15 @@ defmodule Loom.Capacity do
       reason: reason
     }
   end
+
+  @doc "Build an outstanding-operation admission change. Use nil for unlimited."
+  def outstanding_change(snapshot, command_id, max_outstanding, reason) do
+    %{
+      schema_version: 1,
+      command_id: command_id,
+      expected_revision: snapshot.revision,
+      max_outstanding: if(is_nil(max_outstanding), do: :null, else: max_outstanding),
+      reason: reason
+    }
+  end
 end

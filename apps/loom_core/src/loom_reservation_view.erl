@@ -14,17 +14,18 @@ project(Projects, Options, Context, Query, CanSeeLimit) ->
                 case lists:all(fun(Id) ->
                     case loom_workflow:lookup(Options, Context, Id) of {ok, _} -> true; _ -> false end
                 end, Ids) of
-                    true -> {ok, Attempts, erlang:system_time(millisecond)};
+                    true ->
+                        Limit = case CanSeeLimit of true -> loom_outstanding_control:limit(Options); false -> infinity end,
+                        {ok, Attempts, Limit, erlang:system_time(millisecond)};
                     false -> {error, cohort_changed}
                 end;
             Error -> Error
         end
     end),
     case Snapshot of
-        {ok, Attempts, AsOf} ->
+        {ok, Attempts, Limit, AsOf} ->
             Counts = lists:foldl(fun count/2, #{held => 0, released => 0, denied => 0,
                 held_by_state => #{queued => 0, running => 0, uncertain => 0}}, Attempts),
-            Limit = maps:get(operation_limit, Options, infinity),
             Kind = case {CanSeeLimit, Limit} of
                 {false, _} -> hidden; {true, infinity} -> unlimited; _ -> finite
             end,

@@ -494,3 +494,16 @@ single-flight dispatch, interrupted callers, passive receipt links and workspace
 changes. The browser suite checks required-reason drafts through refresh,
 keyboard confirmation, mobile layout and historical receipts after resume/reconnect.
 It uses a disposable host and restores the positive ceiling before finishing.
+
+
+## D5 runtime outstanding-operation admission
+
+`loom_outstanding_control_tests` covers durable limits/receipts, owner and transaction
+wait authority, atomic admission ordering, last-slot races, existing and legacy
+reservations, corrupted settings and three-VM abrupt recovery/restore. Store/import
+fixtures cover schema-4/5 migration to 6 and empty/readiness rules. The SDK
+`outstanding_capacity_test.exs` exercises a running workflow's next step and a
+previously queued reservation through runtime closure/reopening. Dashboard host
+capacity tests confirm that the reservation panel reflects the current setting
+across shared scopes while worker controls and a separate instance remain independent.
+Run `scripts/check_d3_release.py` for combined qualification on disposable data.

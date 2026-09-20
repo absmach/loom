@@ -77,7 +77,7 @@ concurrent_test_() -> {timeout, 30, fun() -> each(fun(I, _) ->
     Results = [receive {changed, R} -> R after 3000 -> error(timeout) end || _ <- lists:seq(1, 8)],
     ?assertEqual(1, length([R || R = {ok, _} <- Results])),
     ?assertEqual(7, length([R || R = {error, #{code := stale_revision}} <- Results])),
-    ?assertEqual(3, length(loom_store:list(store(I), capacity_controls)))
+    ?assertEqual(4, length(loom_store:list(store(I), capacity_controls)))
 end) end}.
 
 authority_test_() -> {timeout, 30, fun() -> each(fun(I, Table) ->
@@ -98,7 +98,7 @@ authority_test_() -> {timeout, 30, fun() -> each(fun(I, Table) ->
     ets:insert(Table, {observe_capacity, deny}),
     ?assertMatch({error, #{code := forbidden}}, query(I)),
     ?assertMatch({error, #{code := forbidden}}, result(I, context(), <<"denied">>)),
-    ?assertEqual(2, length(loom_store:list(store(I), capacity_controls)))
+    ?assertEqual(3, length(loom_store:list(store(I), capacity_controls)))
 end) end}.
 
 caller_loss_test_() -> {timeout, 30, fun() -> each(fun(I, T) ->
@@ -113,7 +113,7 @@ caller_loss_test_() -> {timeout, 30, fun() -> each(fun(I, T) ->
     {ok, #{revision := 1, max_workers := 0}} = query(I),
     {ok, R} = result(I, context(), <<"lost-reply">>),
     ?assertEqual({ok, R}, loom_control:set_capacity(I, context(), C)),
-    ?assertEqual(2, length(loom_store:list(store(I), capacity_controls)))
+    ?assertEqual(3, length(loom_store:list(store(I), capacity_controls)))
 end) end}.
 
 restart_and_version_test_() -> {timeout, 30, fun() -> each(fun(I, _) ->

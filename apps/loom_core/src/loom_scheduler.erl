@@ -88,7 +88,7 @@ enqueue(T, Plan, S) ->
 enqueue_admitted(P, T, Number, Repair, S) ->
     EId = loom_store:next_id(store(S), "execution"),
     Now = erlang:system_time(millisecond),
-    Admission = loom_operation_capacity:admit(store(S), maps:get(operation_limit, S#state.options, infinity)),
+    Admission = loom_operation_capacity:admit(store(S), loom_outstanding_control:limit(S#state.options)),
     {Granted, Budget} = case maps:get(reserved, Admission) of
         false -> {false, #{}};
         true -> loom_budget:admit(store(S), P, T, S#state.options)

@@ -34,7 +34,10 @@ Terminal/superseded attempts are released according to the existing rules. A
 released operation can still have unknown monetary usage or incomplete remote
 cleanup. No reservation is mutated, recreated or released by this read.
 
-The current ceiling is shared across the entire instance. **Visible totals are not
+The current ceiling now comes from the
+[durable runtime setting](runtime-outstanding-capacity.md), read in the same store
+snapshot as the attempts. Startup defaults do not override a persisted setting.
+The ceiling is shared across the entire instance. **Visible totals are not
 instance utilization or free capacity.** Other scopes, time ranges and unreadable
 workflows can hold reservations. The dashboard labels that boundary alongside the
 separate local worker counts; remote worker health remains unknown.

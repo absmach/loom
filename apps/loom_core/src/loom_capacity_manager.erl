@@ -103,7 +103,11 @@ init(Options) ->
     Control = case maps:is_key(instance_id, Options) of
         true ->
             case loom_capacity_control:initialize(Options) of
-                {ok, Setting} -> Setting;
+                {ok, Setting} ->
+                    case loom_outstanding_control:initialize(Options) of
+                        {ok, _} -> Setting;
+                        {error, OutstandingReason} -> error(OutstandingReason)
+                    end;
                 {error, Reason} -> error(Reason)
             end;
         false -> undefined
@@ -149,6 +153,18 @@ handle_call({Type, Context, Value}, _From, State = #state{control = Control, con
             {reply, {ok, Receipt}, dispatch_all(Updated)};
         _ -> {reply, Result, State}
     end;
+handle_call({Type, Context, Value}, _From, State = #state{control = Control, control_options = Options})
+        when Control =/= undefined, (Type =:= set_outstanding_capacity orelse
+            Type =:= outstanding_capacity_query orelse Type =:= outstanding_capacity_result) ->
+    Result = case loom_workflow:boundary(Type, Context, Value) of
+        ok -> case Type of
+            set_outstanding_capacity -> loom_outstanding_control:change(Options, Context, Value);
+            outstanding_capacity_query -> loom_outstanding_control:query(Options, Context);
+            outstanding_capacity_result -> loom_outstanding_control:result(Options, Context, Value)
+        end;
+        Error -> Error
+    end,
+    {reply, Result, State};
 handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, State) ->
     case budget_available(ProjectId, State) of
         false ->

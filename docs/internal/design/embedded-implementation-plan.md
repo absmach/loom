@@ -522,9 +522,12 @@ reason confirmation and operation-aware saved receipts are implemented, includin
 explicit pending continuation. [Runtime local worker capacity](runtime-capacity.md)
 now supports authorized native/SDK changes, durable pause/drain/resume and immutable
 receipts. The opt-in dashboard editor adds exact revision/instance confirmation,
-required reasons, current authority and passive saved receipts. Next define runtime
-outstanding/budget limits; recurring schedules remain separate work and need
-durable ownership, timezone/misfire rules and idempotent occurrence IDs.
+required reasons, current authority and passive saved receipts.
+[Outstanding-operation controls](runtime-outstanding-capacity.md) now add native/SDK
+commands, atomic admission ordering, durable settings and passive receipts. The
+reservation panel reads the effective ceiling. Next expose its opt-in dashboard
+editor; runtime budget limits remain open. Recurring schedules still need durable
+ownership, timezone/misfire rules and idempotent occurrence IDs.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,
 execution/capacity, reservation, finish-history, executor, usage, telemetry and

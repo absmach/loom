@@ -22,7 +22,7 @@
 -export([capabilities/0, transaction/2, read_transaction/2, sync/0, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 
 capabilities() -> #{conditional_commit => true, durable => true,
-    acknowledgement => local_sync_log, schema_version => 5}.
+    acknowledgement => local_sync_log, schema_version => 6}.
 
 transaction(_, Fun) ->
     case mnesia:is_transaction() of
@@ -125,11 +125,11 @@ ensure_scoped_tables() ->
 %% Opening a newer schema fails closed; it never resets an existing database.
 ensure_version(Instance) ->
     case read(?SCOPED_SCHEMAS, Instance) of
-        [{loom_scoped_schema, Instance, Version}] when Version =:= 4; Version =:= 5 ->
+        [{loom_scoped_schema, Instance, Version}] when Version =:= 4; Version =:= 5; Version =:= 6 ->
             case check_existing_indexes(Instance) of
                 ok -> case read(?FINISH_INDEX, {Instance, ready}) of
-                    [{loom_finish_index, _, 4}] when Version =:= 5 -> ok;
-                    [{loom_finish_index, _, 4}] -> migrate_capacity_controls(Instance);
+                    [{loom_finish_index, _, 4}] when Version =:= 6 -> ok;
+                    [{loom_finish_index, _, 4}] -> migrate_capacity_controls(Instance, Version, 6);
                     _ -> {error, incomplete_finish_index}
                 end;
                 Error -> Error
@@ -291,24 +291,23 @@ migrate_finish_index(Instance) ->
     end.
 
 
-%% A schema-4 binary must not reopen an instance with durable capacity controls:
-%% it would silently restart with its boot limit and bypass a persisted pause.
+%% Older binaries must not bypass persisted worker or operation admission limits.
 %% Quiesce the instance before upgrade; retain a backup before changing its marker.
-migrate_capacity_controls(Instance) ->
+migrate_capacity_controls(Instance, From, To) ->
     Rows = transaction(default, fun() ->
         mnesia:match_object(?SCOPED_RECORDS, {loom_scoped_record, {Instance, '_', '_'}, '_', '_'}, read)
     end),
     Backup = case Rows of
         [] -> ok;
         _ -> mnesia:backup(filename:join(mnesia:system_info(directory),
-            "loom-before-schema-5-" ++ integer_to_list(erlang:system_time(nanosecond)) ++ ".backup"))
+            "loom-before-schema-" ++ integer_to_list(To) ++ "-" ++ integer_to_list(erlang:system_time(nanosecond)) ++ ".backup"))
     end,
     case Backup of
         ok -> transaction(default, fun() ->
             case mnesia:read(?SCOPED_SCHEMAS, Instance, write) of
-                [{loom_scoped_schema, Instance, 4}] ->
-                    mnesia:write(?SCOPED_SCHEMAS, {loom_scoped_schema, Instance, 5}, write), ok;
-                [{loom_scoped_schema, Instance, 5}] -> ok;
+                [{loom_scoped_schema, Instance, From}] ->
+                    mnesia:write(?SCOPED_SCHEMAS, {loom_scoped_schema, Instance, To}, write), ok;
+                [{loom_scoped_schema, Instance, To}] -> ok;
                 _ -> {error, schema_changed}
             end
         end);

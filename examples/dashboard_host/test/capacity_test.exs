@@ -99,6 +99,45 @@ defmodule DashboardHost.CapacityTest do
     :sys.replace_state(view.pid, fn s -> put_in(s.socket.assigns.resolver, BlockingHost) end)
   end
 
+  test "reservation panel observes runtime outstanding limit independently of worker controls" do
+    context = DashboardHost.Demo.context()
+    {:ok, initial} = Loom.outstanding_capacity(DashboardHost.Loom, context)
+
+    on_exit(fn ->
+      {:ok, current} = Loom.outstanding_capacity(DashboardHost.Loom, context)
+
+      command =
+        Loom.Capacity.outstanding_change(
+          current,
+          "restore-outstanding-#{System.unique_integer([:positive])}",
+          initial.max_outstanding,
+          "Restore fixture limit"
+        )
+
+      assert {:ok, _} = Loom.set_outstanding_capacity(DashboardHost.Loom, context, command)
+    end)
+
+    view = open()
+    workers = state(view).snapshot
+
+    command =
+      Loom.Capacity.outstanding_change(
+        initial,
+        "dashboard-outstanding-#{System.unique_integer([:positive])}",
+        1_000_000,
+        "Review shared reservation ceiling"
+      )
+
+    assert {:ok, _} = Loom.set_outstanding_capacity(DashboardHost.Loom, context, command)
+    render_patch(view, "/loom?q=outstanding-limit")
+    assert view |> element("#reservations-limit strong") |> render() =~ "1000000"
+    assert state(view).snapshot == workers
+    render_patch(view, "/loom?workspace=review")
+    assert view |> element("#reservations-limit strong") |> render() =~ "1000000"
+    render_patch(view, "/loom?workspace=sandbox")
+    assert view |> element("#reservations-limit strong") |> render() =~ "Unlimited"
+  end
+
   test "pause, resume and historical receipt links are explicit and passive" do
     before = snapshot()
     view = open()

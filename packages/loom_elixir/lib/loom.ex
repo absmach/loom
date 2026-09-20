@@ -43,6 +43,33 @@ defmodule Loom do
         })
       end)
 
+  @doc "Read the durable outstanding-operation ceiling and revision. `:null` means unlimited."
+  @spec outstanding_capacity(instance(), context()) :: result()
+  def outstanding_capacity(instance, context),
+    do: call(fn -> :loom_query.outstanding_capacity(instance, context, %{schema_version: 1}) end)
+
+  @doc """
+  Change the shared operation admission ceiling with :manage_outstanding_capacity.
+  Requires an exact revision, command ID and reason. Zero closes new operation
+  admissions; existing reservations and queued work remain intact. A larger limit
+  does not retry denied work. `:null` is unlimited in the native command. Stored
+  settings override boot defaults; old receipt replay never restores its limit.
+  """
+  @spec set_outstanding_capacity(instance(), context(), map()) :: result()
+  def set_outstanding_capacity(instance, context, command),
+    do: call(fn -> :loom_control.set_outstanding_capacity(instance, context, command) end)
+
+  @doc "Read this actor's outstanding-capacity receipt in the current scope without changing admission."
+  @spec outstanding_capacity_result(instance(), context(), binary()) :: result()
+  def outstanding_capacity_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_query.outstanding_capacity_result(instance, context, %{
+          schema_version: 1,
+          command_id: command_id
+        })
+      end)
+
   @spec submit(instance(), context(), map()) :: result()
   def submit(instance, context, command),
     do: call(fn -> :loom_control.submit(instance, context, command) end)
