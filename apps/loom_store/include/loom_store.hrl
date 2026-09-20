@@ -68,4 +68,9 @@
 %% Instance-wide local worker settings and immutable command receipts.
 -record(capacity_control, {id, data = #{}}).
 
+%% Recurring workflow definitions, immutable administration receipts and occurrences.
+-record(workflow_schedule, {id, data = #{}}).
+-record(schedule_command, {id, data = #{}}).
+-record(schedule_occurrence, {id, data = #{}}).
+
 -endif.

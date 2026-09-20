@@ -25,6 +25,13 @@ validate(Type, Value) ->
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            create_schedule ->
+                topology(maps:get(definition, Value)),
+                require(maps:get(misfire_grace_ms, Value) < maps:get(interval_ms, Value),
+                    [misfire_grace_ms], invalid_grace),
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            S when S =:= set_schedule; S =:= trigger_schedule ->
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value);
@@ -123,6 +130,20 @@ canonical(Value, Encode) -> json:encode_value(Value, Encode).
 key_binary(Key) when is_atom(Key) -> atom_to_binary(Key);
 key_binary(Key) when is_binary(Key) -> Key.
 
+schema(create_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
+    definition => schema(definition), input => json, reason => {text, 4096},
+    interval_ms => {integer, 1000, 31536000000}, start_at_unix_ms => {integer, 1, ?MAX_INTEGER},
+    timezone => {enum, [<<"UTC">>]}, misfire => {enum, [skip, coalesce]},
+    misfire_grace_ms => {integer, 0, 31535999999}, enabled => {enum, [true, false]}});
+schema(set_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
+    expected_revision => revision, enabled => {enum, [true, false]}, reason => {text, 4096}});
+schema(trigger_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
+    expected_revision => revision, reason => {text, 4096}});
+schema(schedule_get) -> object(#{schema_version => version, schedule_id => id});
+schema(schedule_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100}});
+schema(schedule_history) -> object(#{schema_version => version, schedule_id => id,
+    after_sequence => revision, limit => {integer, 1, 100}});
+schema(schedule_result) -> object(#{schema_version => version, command_id => id});
 schema(payload) -> object(#{schema_version => version, value => json});
 schema(workflow_get) -> object(#{schema_version => version, workflow_id => id});
 schema(attempt_get) -> object(#{schema_version => version, workflow_id => id,

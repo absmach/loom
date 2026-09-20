@@ -89,12 +89,12 @@ changes to managed embedded instances so it cannot bypass durable controls.
 The `capacity_controls` logical namespace stores a version-1 setting plus immutable
 command receipts. Mnesia uses its existing scoped-record table and synchronous
 transaction/log acknowledgement. Worker controls introduced schema 5; current
-schema **7** also fences older outstanding-admission and budget behavior. Index readiness
+schema **8** also fences older outstanding-admission, budget and recurring-schedule behavior. Index readiness
 versions remain 2/3/4. Upgrade requires quiescent writers and retains
-`loom-before-schema-7-*.backup` for a nonempty schema-4/5/6 namespace before changing
+`loom-before-schema-8-*.backup` for a nonempty schema-4/5/6/7 namespace before changing
 its marker. Workflows, worker settings and command receipts remain intact. Restored older supported schemas follow the same migration;
 unknown schemas and unsupported setting versions fail closed. Offline import
-recognizes schema-7 targets while retaining all index/empty-target requirements.
+recognizes schema-8 targets while retaining all index/empty-target requirements.
 
 The supported profile remains one active local owner per instance. Capacity-owner
 failure restarts dependent services under the existing conservative workflow

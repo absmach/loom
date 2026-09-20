@@ -531,8 +531,11 @@ finite/closed/unlimited previews, fresh authority and passive historical receipt
 separate observation/management authority, durable settings/receipts and unchanged
 accounting history. Its independent dashboard editor adds finite/zero/disabled
 previews, hidden disabled amounts, current authority and passive historical receipts.
-Recurring schedules are next and still need durable
-ownership, timezone/misfire rules and idempotent occurrence IDs.
+[Recurring schedules](recurring-schedules.md) now implement the native/SDK fixed UTC
+interval profile with local ownership, explicit skip/coalesce policy, pause/resume,
+manual triggers and durable occurrence identities/history. The next slice is opt-in
+dashboard schedule management and trigger/history inspection. Calendar/cron and
+local-timezone rules remain separate from this interval profile.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,
 execution/capacity, reservation, finish-history, executor, usage, telemetry and

@@ -156,7 +156,7 @@ class Qualification:
         self.run("host-retention", ["mix", "test", "--only", "retention"], cwd=HOST,
                  env={"LOOM_EVENT_HISTORY_LIMIT": "2"})
         for check in ("host_effect_recovery", "host_restore", "host_retry", "host_scheduled_retry",
-                      "host_repair", "remote_host", "embedded_package", "dashboard_package"):
+                      "host_repair", "host_recurring_schedule", "remote_host", "embedded_package", "dashboard_package"):
             self.run(check, ["python3", f"scripts/check_{check}.py"], timeout=900)
         self.run("code-release", ["mix", "release", "--overwrite"], cwd=ROOT / "packages/loom_code",
                  env={"MIX_ENV": "prod"}, timeout=300)

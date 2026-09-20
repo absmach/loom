@@ -39,6 +39,16 @@ defmodule Loom.Authorization do
   `:read_bulk` receives `%{schema_version: 1, command_id: id}` and permits reading
   only the creating actor's batch in the current scope. Batch responses recheck
   per-workflow `:read`; revoked or missing workflows have withheld outcomes.
+  Schedule management uses `:manage_schedules` with instance/scope/schedule ID,
+  action and the full create/set command. `:trigger_schedule` separately authorizes
+  the exact manual command. `:run_schedule` authorizes each automatic occurrence
+  with its exact generated submission. Both still require normal `:submit` and
+  operation authority. Automatic runs use the creating actor's stored context;
+  resolve current grants, never treat its authority reference as a permanent grant.
+  `:list_schedules` permits a scoped catalog; every row also needs `:read_schedule`.
+  `:read_schedule` permits state/history and the creating actor's scoped command
+  receipts. Occurrence workflow links additionally require ordinary `:read`.
+  Schedule callbacks must not reenter the instance recovery owner.
   This synchronous callback must return promptly; it must not call back into the
   workflow owner while that owner is evaluating a command.
   """

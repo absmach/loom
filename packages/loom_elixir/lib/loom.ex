@@ -15,6 +15,67 @@ defmodule Loom do
   defdelegate child_spec(options), to: Loom.Instance
   defdelegate start_link(options), to: Loom.Instance
 
+  @doc "Create a scoped fixed-interval UTC schedule with an immutable workflow template."
+  @spec create_schedule(instance(), context(), map()) :: result()
+  def create_schedule(instance, context, command),
+    do: call(fn -> :loom_control.create_schedule(instance, context, command) end)
+
+  @doc "Pause/resume future automatic occurrences at an exact schedule revision."
+  @spec set_schedule(instance(), context(), map()) :: result()
+  def set_schedule(instance, context, command),
+    do: call(fn -> :loom_control.set_schedule(instance, context, command) end)
+
+  @doc "Request one idempotent manual occurrence, including while the schedule is paused."
+  @spec trigger_schedule(instance(), context(), map()) :: result()
+  def trigger_schedule(instance, context, command),
+    do: call(fn -> :loom_control.trigger_schedule(instance, context, command) end)
+
+  @doc "Read a schedule; never advances its cursor or triggers a workflow."
+  @spec schedule(instance(), context(), binary()) :: result()
+  def schedule(instance, context, schedule_id),
+    do:
+      call(fn ->
+        :loom_query.schedule(instance, context, %{schema_version: 1, schedule_id: schedule_id})
+      end)
+
+  @doc "List currently authorized schedules in the exact context scope."
+  @spec schedules(instance(), context(), keyword()) :: result()
+  def schedules(instance, context, options \\ []),
+    do:
+      call(fn ->
+        :loom_query.schedules(
+          instance,
+          context,
+          Map.merge(%{schema_version: 1, after_id: "", limit: 50}, Map.new(options))
+        )
+      end)
+
+  @doc "Page durable occurrences; workflow links additionally require current workflow read permission."
+  @spec schedule_history(instance(), context(), binary(), keyword()) :: result()
+  def schedule_history(instance, context, schedule_id, options \\ []),
+    do:
+      call(fn ->
+        :loom_query.schedule_history(
+          instance,
+          context,
+          Map.merge(
+            %{schema_version: 1, schedule_id: schedule_id, after_sequence: 0, limit: 50},
+            Map.new(options)
+          )
+        )
+      end)
+
+  @doc "Read this actor's scoped administration receipt without triggering work."
+  @spec schedule_result(instance(), context(), binary()) :: result()
+  def schedule_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_query.schedule_result(instance, context, %{
+          schema_version: 1,
+          command_id: command_id
+        })
+      end)
+
   @doc "Read the instance-wide local worker limit and revision with current :observe_capacity authority."
   @spec capacity(instance(), context()) :: result()
   def capacity(instance, context),

@@ -1,7 +1,30 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([create_schedule/3, set_schedule/3, trigger_schedule/3, submit_scheduled/4]).
 -export([set_budget/3, set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
+
+create_schedule(Instance, Context, Command) -> loom_schedule:call(create_schedule, Instance, Context, Command).
+set_schedule(Instance, Context, Command) -> loom_schedule:call(set_schedule, Instance, Context, Command).
+trigger_schedule(Instance, Context, Command) -> loom_schedule:call(trigger_schedule, Instance, Context, Command).
+
+%% Internal serialized recovery-owner path: never calls its parent or itself.
+%% Occurrence identity is durable before this runs; normal workflow admission,
+%% current submit authority and operation registry validation remain mandatory.
+submit_scheduled(Registry, Options, Context, Command) ->
+    case loom_workflow:boundary(submission, Context, Command) of
+        ok -> case loom_protocol:validate_definition(maps:get(definition, Command), maps:keys(maps:get(operations, Options))) of
+            {ok, _} -> case loom_authorization:check(Options, submit, Context, Command) of
+                ok -> start_with(Options, Context, Command, fun(Project) ->
+                    Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
+                    loom_project_sup_sup:start_project(Manager, Project, loom_workflow:tasks(Project), Options)
+                end);
+                Error -> Error
+            end;
+            Error -> Error
+        end;
+        Error -> Error
+    end.
 
 set_budget(Instance, Context, Command) -> loom_capacity_control:call(set_budget, Instance, Context, Command).
 
@@ -67,6 +90,10 @@ admit(Instance, Options, Context, Command) ->
         Error -> Error
     end.
 start(Instance, Options, Context, Command) ->
+    start_with(Options, Context, Command, fun(Project) ->
+        loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project))
+    end).
+start_with(Options, Context, Command, Start) ->
     %% Pin the current accounting mode, while keeping the data builder pure for
     %% offline legacy import. Coordinators still read the durable limit at admission.
     BuildOptions = Options#{budget_microunits => loom_budget_control:limit(Options)},
@@ -75,7 +102,7 @@ start(Instance, Options, Context, Command) ->
     case loom_store:get(Store, projects, Project#project.id) of
         {ok, Existing} -> submitted(Existing, Project);
         {error, not_found} ->
-            case loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project)) of
+            case Start(Project) of
                 {ok, _} -> submitted(Project, Project);
                 {error, {already_started, _}} ->
                     {ok, Existing} = loom_store:get(Store, projects, Project#project.id), submitted(Existing, Project);

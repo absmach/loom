@@ -59,6 +59,13 @@ All rows include `schema_version`.
 | `question_answer` | `command_id`, `workflow_id`, `expected_revision`, `question_id`, `question_revision`, `answer` |
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
+| `create_schedule` | `command_id`, `schedule_id`, `definition`, `input`, `interval_ms` (1,000..31,536,000,000), `start_at_unix_ms`, `timezone` (`"UTC"`), `misfire` (`skip`/`coalesce`), `misfire_grace_ms` (0..interval−1), `enabled`, nonblank `reason` |
+| `set_schedule` | `command_id`, `schedule_id`, `expected_revision`, `enabled`, nonblank `reason` |
+| `trigger_schedule` | `command_id`, `schedule_id`, `expected_revision`, nonblank `reason` |
+| `schedule_get` | `schedule_id` |
+| `schedule_list` | `after_id`, `limit` (1..100) |
+| `schedule_history` | `schedule_id`, `after_sequence`, `limit` (1..100) |
+| `schedule_result` | `command_id`; creating actor's scoped administration receipt |
 | `budget_query` | No fields beyond `schema_version`; returns persisted cumulative instance budget/revision/enabled mode |
 | `set_budget` | `command_id`, `expected_revision`, `budget_microunits` (0..9,007,199,254,740,991 or `null` to disable), nonblank `reason` (up to 4096 UTF-8 bytes) |
 | `budget_result` | `command_id`; creating actor’s scoped budget receipt |
@@ -349,6 +356,13 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:submit(Instance, Context, Command)` | `submission` | Version and opaque `workflow_id` |
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
+| `loom_control:create_schedule(Instance, Context, Command)` | `create_schedule` | Durable creation receipt; fixed template and UTC interval |
+| `loom_control:set_schedule(Instance, Context, Command)` | `set_schedule` | Revision-bound pause/resume receipt |
+| `loom_control:trigger_schedule(Instance, Context, Command)` | `trigger_schedule` | Durable manual occurrence identity; execution outcome is separate |
+| `loom_query:schedule(Instance, Context, Query)` | `schedule_get` | Scoped state, revision, cadence and occurrence cursor |
+| `loom_query:schedules(Instance, Context, Query)` | `schedule_list` | Authorized scoped schedule page |
+| `loom_query:schedule_history(Instance, Context, Query)` | `schedule_history` | Occurrence outcomes, missed counts and authorized workflow links |
+| `loom_query:schedule_result(Instance, Context, Query)` | `schedule_result` | Creating actor's scoped receipt; passive read |
 | `loom_query:budget(Instance, Context, Query)` | `budget_query` | Durable instance budget/revision/mode; no cross-scope usage |
 | `loom_control:set_budget(Instance, Context, Command)` | `set_budget` | Revision-bound budget change; preserves charges and reservations |
 | `loom_query:budget_result(Instance, Context, Query)` | `budget_result` | Creating actor’s scoped receipt; never reapplies the budget |
@@ -682,7 +696,7 @@ See [delayed retry](delayed-retry.md) for timing, cancellation and recovery sema
 
 [Runtime capacity](runtime-capacity.md) defines instance-wide `manage_capacity`
 authority, exact revision/reason commands, persistent pause/drain/resume, immutable
-receipts and downgrade fencing (current store schema 7). `observe_capacity` reads current limits
+receipts and downgrade fencing (current store schema 8). `observe_capacity` reads current limits
 and creator-bound receipts. Workflow admission, durable outstanding reservations,
 remote executor limits and budgets remain separate. Boot worker limits seed only
 the initial persisted setting; subsequent changes require commands. Dashboard edit
@@ -695,6 +709,17 @@ and `observe_budget` authority, bind exact revisions/reasons and persist enabled
 disabled accounting admission settings without resetting spend. Their independently
 opted-in dashboard editor implements finite/zero/disabled previews, required reasons,
 fresh authority and passive historical receipts. Disabled hides the amount field.
+
+### Recurring workflow admission
+
+[Recurring schedules](recurring-schedules.md) persist fixed UTC intervals, immutable
+workflow templates and skip/coalesce misfire policy. Separate management, trigger,
+automatic execution and observation permissions supplement normal workflow authority.
+The local recovery owner commits an occurrence and advances its cursor before
+submission. Deterministic workflow identity closes the crash window between creation
+and occurrence acknowledgement without replaying effects. Pause/resume, explicit
+manual triggers and paged history/receipts are implemented in the native API and SDK.
+The dashboard editor is the next slice; calendar/cron scheduling is separate.
 
 ### Current execution limits
 

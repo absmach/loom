@@ -23,13 +23,22 @@ pre-migration backup; a missing index table/readiness marker in schema 2 fails c
 
 D5 [worker controls](runtime-capacity.md) and
 [outstanding-admission controls](runtime-outstanding-capacity.md), and
-[budget controls](runtime-budget.md) now use schema 7
+[budget controls](runtime-budget.md) now use schema 8
 and store settings and receipts in the existing scoped-record table. Restore also
 restores all three settings, including worker pause, closed admission and disabled
 or finite budgets, alongside charges and reservations; boot
-configuration does not override persisted values. Schema-4/5/6 backups upgrade with
+configuration does not override persisted values. Schema-4/5/6/7 backups upgrade with
 a pre-migration backup. Existing index readiness markers remain required. Older
-binaries reject schema 7. Earlier worker and outstanding-control records are preserved.
+binaries reject schema 8. Earlier worker and outstanding-control records are preserved.
+
+
+D5 [recurring schedules](recurring-schedules.md) add scoped templates, next-due cursors,
+occurrence intents/history and command receipts in the same physical scoped-record
+table. Schema 8 prevents older binaries from silently omitting schedule recovery.
+Back them up together with workflows and counters; pause state survives restore.
+An occurrence accepted after the backup can be lost just like any newer workflow
+acknowledgement. The four-VM recurring fixture qualifies both submission crash
+windows and restoration of the paused schedule and original occurrence identities.
 
 ## Recovery boundary
 

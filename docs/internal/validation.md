@@ -1,5 +1,63 @@
 # Validation history
 
+## 2026-09-21 — D5 recurring workflow schedule foundation
+
+Implemented the [recurring schedule contract](design/recurring-schedules.md) on base
+`2f4f211`. Native/SDK controls create immutable scoped workflow templates on fixed
+UTC intervals, pause/resume at exact revisions and accept explicit manual triggers.
+Separate management, automatic execution, manual triggering and read permissions
+supplement normal submission/operation authority. Automatic runs retain the creating
+actor's context and resolve current grants; manual runs use the triggering actor.
+
+The local recovery owner atomically advances the due cursor with an occurrence
+intent before submission. Deterministic submission identity closes both crash
+windows: pending intent survives loss before submission, and a created workflow is
+observed after loss before occurrence acknowledgement without being submitted again.
+Skip/coalesce policy bounds missed-run admission, records missed counts and preserves
+the fixed cadence. Pause preserves already claimed occurrences and workflows. Query
+pages and exact command receipt replay create no work; workflow links require normal
+read authority. The supported catalog is at most 128 schedules per instance, with
+16 processed per discovery pass, retained history/receipts and no delete/expiry API.
+
+Mnesia schema 8 fences older writers that omit schedules. Nonempty schema-4/5/6/7
+upgrades retain a pre-migration backup and preserve limits, receipts, accounting and
+index readiness. Generic import recognizes schema-8 targets under existing rules.
+Ten native schedule tests plus one schema-7 migration/restore test cover validation,
+time boundaries, scope/authority, exact receipts, competing revisions, automatic and
+manual behavior, both owner-loss windows and retained settings. Two SDK tests execute
+actual deterministic workflows, inspect paged history and qualify paused creation,
+manual triggers and automatic coalescing.
+
+The new four-VM fixture uses three abrupt exits and full backup/restore. It stops
+before submission and holds a Mnesia schedule-row lock after workflow creation to
+prevent occurrence acknowledgement. Recovery observes that workflow even with submit
+authority revoked. Restore retains paused state, occurrences and original receipts,
+while losing commands newer than its recovery point. During fixture development,
+namespace scans were replaced with exact-key reads to avoid waiting on the deliberate
+write-lock barrier, and restore now waits for the scoped tables before recreating
+them. The final fixture passed independently and in the integrated release run.
+
+The unchanged candidate passed **all 27 release stages and 455 suite tests**, plus
+two independent package-consumer tests: native **241**, SDK **36**, Code **30**,
+dashboard **33**, remote host **11**, dashboard host **103**, separate retention **1**.
+Existing crash/restart, backup/restore, retry, scheduled retry, repair, remote recovery,
+packaging and Code production release passed. The recurring four-VM stage took
+**8.79 s**; desktop/mobile Chromium **151.0.7922.34** passed in **78.11 s**. Architecture
+is **61 engine / 12 product modules**; xref reports **150 unused exports**, no undefined
+calls. Formatting, whitespace and changed-document relative-link checks passed.
+
+Evidence: `/tmp/loom-d5-recurring-qualified/report.json`, source SHA-256
+`86175d5656e5be042137fa984ffc678878a498178afc078b258cb661ac2bab4e`.
+All fixtures use disposable local stores and no provider calls; existing user previews
+were not contacted or restarted. To reproduce scheduling recovery from the repository
+root, run `python3 scripts/check_host_recurring_schedule.py`; it prints four PASS
+boundaries and a final JSON passed result.
+
+D5 remains in progress. Next is opt-in dashboard schedule management, explicit
+manual-trigger previews and occurrence history. Calendar/cron and local-timezone/DST
+rules remain outside this fixed-UTC-interval profile. No distributed ownership,
+partial schedule restore, receipt expiry or fleet throughput qualification is claimed.
+
 ## 2026-09-21 — D5 dashboard instance budget editor
 
 Implemented the [dashboard budget contract](design/runtime-budget.md#dashboard-contract)

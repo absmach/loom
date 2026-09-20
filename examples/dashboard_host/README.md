@@ -241,3 +241,14 @@ Reloading or reconnecting only observes. The demo operator opts in as an instanc
 administrator; real hosts must implement current `budget_actions/1`,
 `authorize_action/3`, `:observe_budget` and `:manage_budget` authority. All demo
 operations are local deterministic fixtures and make no LLM calls.
+
+
+## Recurring schedule engine qualification
+
+Run `python3 scripts/check_host_recurring_schedule.py` from the repository root to
+exercise fixed UTC schedules through the public SDK. It prints four PASS boundaries
+and a final passed JSON report after automatic/manual workflow submission, three
+abrupt VM exits and full restore. All stores and operations are disposable local
+fixtures. The dashboard schedule editor is the next implementation slice; current
+workflow pages can already display workflows created by schedules. See the
+[SDK example](../../packages/loom_elixir/README.md#recurring-workflow-schedules).

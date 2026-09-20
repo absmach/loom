@@ -817,7 +817,7 @@ budgets remain independent. The dashboard reservation panel observes the effecti
 limit; hosts can separately opt into its dashboard editor with finite/zero/unlimited
 previews, required reasons and passive receipt links. See the
 [admission contract](../../docs/internal/design/runtime-outstanding-capacity.md)
-for transaction ordering, schema-7 upgrade/restore and recovery boundaries.
+for transaction ordering, schema-8 upgrade/restore and recovery boundaries.
 
 
 ## Runtime instance budget administration
@@ -844,3 +844,52 @@ Switching accounting mode also retains the existing continuation compatibility c
 The dashboard now offers a separately opted-in budget editor with finite/disabled
 choices, exact confirmation and passive historical receipts. See the
 [runtime budget contract](../../docs/internal/design/runtime-budget.md).
+
+
+## Recurring workflow schedules
+
+Fixed UTC intervals now have native/SDK creation, pause/resume, manual triggers and
+durable occurrence history. Start with a registered workflow and trusted context:
+
+```elixir
+create = Loom.Schedule.create(definition, "hourly-report", "create-hourly", %{},
+  interval_ms: 3_600_000,
+  start_at_unix_ms: System.system_time(:millisecond) + 60_000,
+  misfire: :coalesce,
+  misfire_grace_ms: 1_000,
+  reason: "Reviewed hourly report")
+{:ok, _} = Loom.create_schedule(instance, context, create) # paused by default
+{:ok, current} = Loom.schedule(instance, context, "hourly-report")
+{:ok, _} = Loom.trigger_schedule(instance, context,
+  Loom.Schedule.trigger(current, "test-hourly", "One manual check"))
+{:ok, history} = Loom.schedule_history(instance, context, "hourly-report")
+{:ok, _} = Loom.set_schedule(instance, context,
+  Loom.Schedule.change(current, "enable-hourly", true, "Enable reviewed cadence"))
+{:ok, page} = Loom.schedules(instance, context, limit: 20)
+{:ok, receipt} = Loom.schedule_result(instance, context, "test-hourly")
+```
+
+To pause, fetch a fresh snapshot and use `Loom.Schedule.change(current, new_id,
+false, reason)`. Pause preserves already claimed occurrences and workflows. Manual
+triggers work while paused and do not change the automatic cadence. Replaying the
+same command returns its original receipt; reads and receipt replay create no work.
+
+`coalesce` submits only the latest due slot after an outage or pause. `skip` also
+discards that latest slot if its lateness exceeds `misfire_grace_ms`. Both record
+missed counts and advance the persisted cursor. Grace must be smaller than the
+interval. The supported interval range is 1 second through 365 days; timezone is
+explicitly UTC, without cron or local-calendar/DST rules. Runs may overlap subject
+to normal admission, worker, workflow and budget limits. Definitions/input and
+timing are immutable; pause and create a new schedule to change them.
+
+Hosts map separate `:manage_schedules`, `:trigger_schedule`, `:run_schedule`,
+`:list_schedules` and `:read_schedule` capabilities. Actual submission still requires
+`:submit`. Automatic occurrences recheck current authority using the creating actor's
+context. Trigger history hides workflow links without normal `:read` permission.
+At most 128 schedules per instance are retained in this local profile; history and
+receipts have no expiry. See the [recurring schedule contract](../../docs/internal/design/recurring-schedules.md)
+for delivery, schema-8 upgrade and restore boundaries.
+
+Test from the repository root with `python3 scripts/check_host_recurring_schedule.py`.
+It runs deterministic workflows across four disposable VMs and checks both submission
+crash windows and full restore without using providers or existing preview stores.

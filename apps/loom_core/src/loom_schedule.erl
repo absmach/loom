@@ -1,0 +1,289 @@
+%% One local recovery owner serializes schedule commands and bounded due batches.
+%% Cursor + occurrence intent commit before submission. Recovery reuses the exact
+%% submission identity, never replays an already-created workflow or its effects.
+-module(loom_schedule).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([call/4, query/4, initialize/1, command/5, run_due/2]).
+-define(MAX, 9007199254740991).
+
+call(Action, Instance, Context, Command) ->
+    case loom_workflow:boundary(Action, Context, Command) of
+        ok -> gen_server:call(loom_instance:service(Instance, loom_instance_recovery),
+            {Action, Context, Command}, 30000);
+        Error -> Error
+    end.
+
+initialize(Options) ->
+    Schedules = loom_store:list(store(Options), workflow_schedules),
+    true = length(Schedules) =< 128,
+    lists:foreach(fun(#workflow_schedule{id = {Scope, Id}, data = S}) ->
+        1 = maps:get(version, S), #{scope := Scope} = maps:get(context, S),
+        #{schedule_id := Id} = C = maps:get(template, S),
+        {ok, _} = loom_protocol:validate(create_schedule, C),
+        {ok, _} = loom_protocol:validate(context, maps:get(context, S))
+    end, Schedules), ok.
+
+command(Action, Registry, Options, Context, Command) ->
+    Store = store(Options), Key = key(Context, maps:get(schedule_id, Command)),
+    ReceiptKey = key(Context, maps:get(command_id, Command)),
+    {ok, Digest} = loom_protocol:digest(Action, Command), Actor = actor(Context),
+    Result = loom_store:transaction(Store, fun() ->
+        Current = loom_store:get(Store, workflow_schedules, Key),
+        %% Policy must be prompt, retry-safe and non-reentrant. Check after the
+        %% schedule lock, including receipt replay, never only in the caller.
+        case authorize(Options, action(Action), Context, (resource(Options, Key))#{command => Command, action => Action}) of
+            ok -> case loom_store:get(Store, schedule_commands, ReceiptKey) of
+                {ok, #schedule_command{data = #{version := 1, actor_id := Actor,
+                        digest := Digest, receipt := Receipt}}} -> {ok, Receipt};
+                {ok, #schedule_command{data = #{version := 1, actor_id := Other}}} when Other =/= Actor -> err(forbidden);
+                {ok, #schedule_command{data = #{version := 1}}} -> err(idempotency_conflict);
+                {ok, _} -> err(unsupported_schedule_version);
+                {error, not_found} ->
+                    case apply_command(Action, Current, Options, Context, Command) of
+                        {ok, S, Extra} ->
+                            Receipt = maps:merge(#{schema_version => 1, instance_id => maps:get(instance_id, Options),
+                                schedule_id => maps:get(schedule_id, Command), command_id => maps:get(command_id, Command),
+                                scope => maps:get(scope, Context), actor_id => Actor, operation => Action,
+                                revision => maps:get(revision, S), enabled => maps:get(enabled, S),
+                                reason => maps:get(reason, Command), accepted_at_unix_ms => utc_ms()}, Extra),
+                            ok = put_schedule(Store, Key, S),
+                            ok = loom_store:put(Store, schedule_commands, #schedule_command{id = ReceiptKey,
+                                data = #{version => 1, actor_id => Actor, digest => Digest, receipt => Receipt}}),
+                            {new, Receipt};
+                        Error -> Error
+                    end
+            end;
+            Error -> Error
+        end
+    end),
+    case Result of
+        {new, Saved} ->
+            case Action of trigger_schedule -> finish_pending(Registry, Options, Key); _ -> ok end,
+            {ok, Saved};
+        _ -> Result
+    end.
+
+apply_command(create_schedule, {error, not_found}, Options, Context, C) ->
+    case loom_protocol:validate_definition(maps:get(definition, C), maps:keys(maps:get(operations, Options))) of
+        {ok, _} -> case length(loom_store:list(store(Options), workflow_schedules)) < 128 of
+            true -> {ok, #{version => 1, template => C, context => Context, revision => 1,
+                enabled => maps:get(enabled, C), next_due => maps:get(start_at_unix_ms, C),
+                last_sequence => 0, pending => null, created_at_unix_ms => utc_ms()}, #{}};
+            false -> err(schedule_limit_reached)
+        end;
+        Error -> Error
+    end;
+apply_command(create_schedule, {ok, _}, _, _, _) -> err(schedule_exists);
+apply_command(_, {error, not_found}, _, _, _) -> err(not_found);
+apply_command(Action, {ok, #workflow_schedule{data = #{version := 1} = S}}, Options, Context, C) ->
+    case maps:get(expected_revision, C) =:= maps:get(revision, S) of
+        false -> err(stale_revision);
+        true -> update(Action, Options, Context, C, S)
+    end;
+apply_command(_, _, _, _, _) -> err(unsupported_schedule_version).
+
+update(set_schedule, _, _, C, #{revision := R} = S) when R < ?MAX ->
+    case maps:get(enabled, C) andalso maps:get(next_due, S) =:= null of
+        true -> err(schedule_exhausted);
+        false -> {ok, S#{revision => R + 1, enabled => maps:get(enabled, C)},
+            #{expected_revision => R, previous_enabled => maps:get(enabled, S)}}
+    end;
+update(set_schedule, _, _, _, _) -> err(schedule_revision_exhausted);
+update(trigger_schedule, Options, Context, C, #{pending := null, last_sequence := N} = S) when N < ?MAX ->
+    Identity = {manual, maps:get(command_id, C)},
+    Occ = occurrence(Options, S, Context, Identity, #{kind => manual, status => pending,
+        first_due_unix_ms => null, scheduled_for_unix_ms => null, missed_count => 0,
+        trigger_command => C, reason => maps:get(reason, C)}),
+    {ok, save_occurrence(Options, S, Occ), #{expected_revision => maps:get(revision, S),
+        occurrence_id => maps:get(occurrence_id, Occ), sequence => N + 1}};
+update(trigger_schedule, _, _, _, #{pending := null}) -> err(schedule_exhausted);
+update(trigger_schedule, _, _, _, _) -> err(schedule_busy).
+
+%% Reads never enter the owner, advance time or submit an occurrence.
+query(Type, Instance, Context, Query) ->
+    case loom_workflow:boundary(Type, Context, Query) of
+        ok -> read(Type, loom_instance:options(Instance), Context, Query);
+        Error -> Error
+    end.
+read(schedule_list, Options, Context, Q) ->
+    Scope = maps:get(scope, Context),
+    case authorize(Options, list_schedules, Context, #{instance_id => maps:get(instance_id, Options), scope => Scope}) of
+        ok ->
+            Rows = loom_store:list(store(Options), workflow_schedules),
+            Visible = lists:sort([{Id, S} || #workflow_schedule{id = {Sc, Id}, data = #{version := 1} = S} <- Rows,
+                Sc =:= Scope, Id > maps:get(after_id, Q),
+                authorize(Options, read_schedule, Context, resource(Options, {Sc, Id})) =:= ok]),
+            Page = lists:sublist(Visible, maps:get(limit, Q)),
+            {ok, #{schema_version => 1, schedules => [projection(Options, S) || {_, S} <- Page],
+                next_cursor => case Page of [] -> maps:get(after_id, Q); _ -> element(1, lists:last(Page)) end,
+                has_more => length(Visible) > length(Page)}};
+        Error -> Error
+    end;
+read(schedule_result, Options, Context, Q) ->
+    Actor = actor(Context),
+    case loom_store:get(store(Options), schedule_commands, key(Context, maps:get(command_id, Q))) of
+        {ok, #schedule_command{data = #{version := 1, actor_id := Actor, receipt := Receipt}}} ->
+            case authorize(Options, read_schedule, Context, resource(Options, key(Context, maps:get(schedule_id, Receipt)))) of
+                ok -> {ok, Receipt}; Error -> Error
+            end;
+        _ -> err(not_found)
+    end;
+read(Type, Options, Context, Q) ->
+    Key = key(Context, maps:get(schedule_id, Q)),
+    case authorize(Options, read_schedule, Context, resource(Options, Key)) of
+        ok -> case loom_store:get(store(Options), workflow_schedules, Key) of
+            {ok, #workflow_schedule{data = #{version := 1} = S}} ->
+                case Type of
+                    schedule_get -> {ok, projection(Options, S)};
+                    schedule_history -> history(Options, Context, Key, S, Q)
+                end;
+            {ok, _} -> err(unsupported_schedule_version);
+            _ -> err(not_found)
+        end;
+        Error -> Error
+    end.
+
+history(Options, Context, Key, S, Q) ->
+    After = maps:get(after_sequence, Q), Last = maps:get(last_sequence, S),
+    Through = min(Last, After + maps:get(limit, Q)),
+    Entries = [public_occurrence(Options, Context, O) || N <- lists:seq(After + 1, max(After, Through)),
+        {ok, #schedule_occurrence{data = #{version := 1} = O}} <-
+            [loom_store:get(store(Options), schedule_occurrences, {Key, N})]],
+    {ok, #{schema_version => 1, schedule_id => element(2, Key), occurrences => Entries,
+        next_cursor => max(After, Through), has_more => Through < Last}}.
+public_occurrence(Options, Context, O) ->
+    Public = maps:without([version, context, submission, trigger_command], O),
+    case maps:get(workflow_id, O, null) of
+        null -> Public;
+        Id -> case authorize(Options, read, Context, #{workflow_id => Id}) of
+            ok -> Public;
+            _ -> Public#{workflow_id => null, workflow_withheld => true}
+        end
+    end.
+
+projection(Options, S) ->
+    C = maps:get(template, S), D = maps:get(definition, C),
+    (maps:with([revision, enabled, last_sequence, created_at_unix_ms], S))#{schema_version => 1,
+        instance_id => maps:get(instance_id, Options), scope => maps:get(scope, maps:get(context, S)),
+        schedule_id => maps:get(schedule_id, C), name => maps:get(name, D),
+        definition_version => maps:get(definition_version, D), policy_version => maps:get(policy_version, D),
+        owner_actor_id => actor(maps:get(context, S)), next_due_unix_ms => maps:get(next_due, S),
+        pending_sequence => maps:get(pending, S), interval_ms => maps:get(interval_ms, C),
+        start_at_unix_ms => maps:get(start_at_unix_ms, C), timezone => maps:get(timezone, C),
+        misfire => maps:get(misfire, C), misfire_grace_ms => maps:get(misfire_grace_ms, C)}.
+
+run_due(Registry, Options) ->
+    Now = utc_ms(),
+    Rows = loom_store:list(store(Options), workflow_schedules),
+    Due = lists:sort([Key || #workflow_schedule{id = Key, data = #{version := 1} = S} <- Rows,
+        maps:get(pending, S) =/= null orelse (maps:get(enabled, S) andalso
+            is_integer(maps:get(next_due, S)) andalso maps:get(next_due, S) =< Now)]),
+    %% Round-robin discovery prevents unavailable submissions from starving other
+    %% schedules. This cursor is only a fairness hint; all work identity is durable.
+    CursorKey = {?MODULE, maps:get(instance_id, Options)},
+    Previous = erlang:get(CursorKey),
+    Ordered = [K || K <- Due, K > Previous] ++ [K || K <- Due, K =< Previous],
+    Batch = lists:sublist(Ordered, 16),
+    lists:foreach(fun(Key) ->
+        claim_due(Options, Key, Now),
+        finish_pending(Registry, Options, Key)
+    end, Batch),
+    case Batch of [] -> ok; _ -> erlang:put(CursorKey, lists:last(Batch)), ok end.
+
+claim_due(Options, Key, Now) ->
+    Store = store(Options),
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, workflow_schedules, Key) of
+            {ok, #workflow_schedule{data = #{version := 1, pending := null, enabled := true,
+                    last_sequence := N} = S}} when N < ?MAX ->
+                case loom_schedule_time:due(S, Now) of
+                    not_due -> ok;
+                    Plan ->
+                        Occ = occurrence(Options, S, maps:get(context, S),
+                            {scheduled, maps:get(scheduled_for_unix_ms, Plan)},
+                            (maps:remove(next_due, Plan))#{kind => scheduled}),
+                        Next = maps:get(next_due, Plan),
+                        Updated = save_occurrence(Options, S#{next_due => Next, enabled => Next =/= null}, Occ),
+                        put_schedule(Store, Key, Updated)
+                end;
+            _ -> ok
+        end
+    end).
+
+occurrence(Options, S, Context, Identity, Extra) ->
+    C = maps:get(template, S), Scope = maps:get(scope, Context), Id = maps:get(schedule_id, C),
+    Hash = binary:encode_hex(crypto:hash(sha256, term_to_binary(
+        {maps:get(instance_id, Options), Scope, Id, Identity}, [deterministic])), lowercase),
+    OccurrenceId = <<"occ-", Hash/binary>>,
+    Submission = #{schema_version => 1, command_id => OccurrenceId, host_run_id => OccurrenceId,
+        definition => maps:get(definition, C), input => maps:get(input, C)},
+    maps:merge(#{version => 1, occurrence_id => OccurrenceId, schedule_id => Id,
+        sequence => maps:get(last_sequence, S) + 1, schedule_revision => maps:get(revision, S),
+        actor_id => actor(Context), context => Context, submission => Submission,
+        workflow_id => null, recorded_at_unix_ms => utc_ms()}, Extra).
+
+save_occurrence(Options, S, O) ->
+    Key = key(maps:get(context, S), maps:get(schedule_id, maps:get(template, S))), N = maps:get(sequence, O),
+    ok = loom_store:put(store(Options), schedule_occurrences, #schedule_occurrence{id = {Key, N}, data = O}),
+    S#{last_sequence => N, pending => case maps:get(status, O) of pending -> N; _ -> null end}.
+
+finish_pending(Registry, Options, Key) ->
+    Store = store(Options),
+    {ok, #workflow_schedule{data = S}} = loom_store:get(Store, workflow_schedules, Key),
+    case maps:get(pending, S) of
+        null -> ok;
+        N ->
+            {ok, #schedule_occurrence{data = #{version := 1, status := pending} = O}} =
+                loom_store:get(Store, schedule_occurrences, {Key, N}),
+            Context = maps:get(context, O), Submission = maps:get(submission, O),
+            Id = loom_workflow:id(maps:get(instance_id, Options), maps:get(scope, Context), maps:get(command_id, Submission)),
+            %% An earlier submission may have committed before this owner's death.
+            %% Observing it must neither need new submit authority nor restart it.
+            Result = case loom_store:get(Store, projects, Id) of
+                {ok, Project} ->
+                    {ok, Digest} = loom_protocol:digest(submission, Submission),
+                    case loom_workflow:metadata(Project) of
+                        #{digest := Digest} -> {ok, #{workflow_id => Id}};
+                        _ -> err(idempotency_conflict)
+                    end;
+                {error, not_found} -> case occurrence_authority(Options, Key, O) of
+                    ok -> loom_control:submit_scheduled(Registry, Options, Context, Submission);
+                    Error -> Error
+                end
+            end,
+            case Result of
+                {error, #{code := unavailable}} -> ok; % retain exact intent for the next discovery pass
+                _ -> finish(Store, Key, N, Result)
+            end
+    end.
+
+occurrence_authority(Options, Key, O) ->
+    {Action, Resource} = case maps:get(kind, O) of
+        scheduled -> {run_schedule, (resource(Options, Key))#{submission => maps:get(submission, O)}};
+        manual -> {trigger_schedule, (resource(Options, Key))#{command => maps:get(trigger_command, O), action => trigger_schedule}}
+    end,
+    authorize(Options, Action, maps:get(context, O), Resource).
+
+finish(Store, Key, N, Result) ->
+    loom_store:transaction(Store, fun() ->
+        {ok, #workflow_schedule{data = #{pending := N} = S}} = loom_store:get(Store, workflow_schedules, Key),
+        {ok, #schedule_occurrence{data = O}} = loom_store:get(Store, schedule_occurrences, {Key, N}),
+        Outcome = case Result of
+            {ok, #{workflow_id := Id}} -> #{status => accepted, workflow_id => Id};
+            {error, #{code := Code}} -> #{status => blocked, reason => Code}
+        end,
+        ok = loom_store:put(Store, schedule_occurrences, #schedule_occurrence{id = {Key, N},
+            data = maps:merge(O#{finished_at_unix_ms => utc_ms()}, Outcome)}),
+        put_schedule(Store, Key, S#{pending => null})
+    end).
+
+action(trigger_schedule) -> trigger_schedule;
+action(_) -> manage_schedules.
+resource(Options, {Scope, Id}) -> #{instance_id => maps:get(instance_id, Options), scope => Scope, schedule_id => Id}.
+key(Context, Id) -> {maps:get(scope, Context), Id}.
+actor(Context) -> maps:get(id, maps:get(actor, Context)).
+store(Options) -> loom_services:store(Options).
+put_schedule(Store, Key, S) -> loom_store:put(Store, workflow_schedules, #workflow_schedule{id = Key, data = S}).
+authorize(Options, Action, Context, Resource) -> loom_authorization:check(Options, Action, Context, Resource).
+err(Code) -> loom_workflow:error_result(Code).
+utc_ms() -> erlang:system_time(millisecond).

@@ -274,7 +274,11 @@ now adds finite/closed/unlimited choices, exact confirmation and passive receipt
 with separate authority, durable receipts, atomic accounting admission and retained
 charges/reservations. Its independent dashboard editor now adds finite/zero/disabled
 previews, hidden disabled amounts, current authority and passive historical receipts.
-Next: recurring schedules.
+[Recurring schedules](recurring-schedules.md) now have a native/SDK fixed-UTC-interval
+foundation: immutable templates, pause/resume, manual triggers, scoped history and
+receipts, bounded skip/coalesce behavior and durable occurrence/submission identity.
+Next: opt-in dashboard schedule management, trigger previews and occurrence history.
+Calendar/cron and local-timezone rules remain outside the fixed-interval profile.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
 Queue admission controls and runtime capacity changes require explicit engine

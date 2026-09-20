@@ -545,3 +545,24 @@ automatic retry when the ceiling is raised. Chromium exercises finite/zero/disab
 previews, draft persistence, keyboard confirmation, desktop/mobile layout and passive
 historical receipt reload/reconnect. Its disposable host restores the original budget;
 user previews and provider accounts are untouched.
+
+
+## D5 recurring workflow schedules
+
+Native `loom_schedule_tests` covers strict UTC interval schemas, skip/coalesce
+boundaries, backward-clock protection, receipt identity, scoped reads/permissions,
+manual triggers, competing administration revisions, paused/automatic behavior,
+revoked submit/owner authority and both owner-loss windows on ETS and Mnesia.
+Store tests add schema-7 migration to 8 while preserving budgets and retaining a
+pre-migration backup. SDK `schedule_test.exs` executes deterministic workflows,
+checks history pagination and demonstrates explicit enabling after paused creation.
+
+From the repository root run `python3 scripts/check_host_recurring_schedule.py`.
+Four disposable VMs verify durable automatic intent before submission, actual
+workflow creation before occurrence acknowledgement, observation of that workflow
+with revoked submission authority, passive receipt replay and full backup/restore.
+The fixture holds a Mnesia schedule-row lock to stop acknowledgement; it uses exact-key
+workflow reads because namespace scans intentionally wait on that write lock.
+It restores a paused schedule with identical history and proves later acknowledgements
+are outside the backup's recovery point. The combined release qualification includes
+this stage; no provider account or existing preview store is contacted.
