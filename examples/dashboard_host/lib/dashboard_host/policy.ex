@@ -27,6 +27,7 @@ defmodule DashboardHost.Policy do
         :deny
 
       action in [
+        :manage_capacity,
         :bulk_cancel,
         :bulk_retry,
         :gate_decision,

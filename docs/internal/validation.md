@@ -1,5 +1,57 @@
 # Validation history
 
+## 2026-09-20 — D5 runtime local worker capacity APIs
+
+Implemented [runtime local worker capacity](design/runtime-capacity.md) on top of
+`84e8922`. Native `set_capacity`, `capacity` and `capacity_result` APIs and SDK
+facades/builders expose an exact revision, reason and command ID for the shared
+0..1024 worker ceiling. Zero pauses new starts, lower limits drain active work,
+and increases dispatch eligible queued work. Release and owner-death paths now
+respect the lowered ceiling. Existing workflow admission, deadlines, reservations,
+budgets and remote work keep their semantics.
+
+The capacity owner checks current instance-wide administration authority before
+commit and on replay. Settings and receipts commit atomically; old receipt replay
+never reapplies its previous limit. Creator/scope-bound reads are passive. A
+persisted setting takes precedence over changed boot defaults. Mnesia schema 5
+fences older binaries from bypassing a persisted pause; migration preserves the
+existing indexes/workflows/bulk receipts with a pre-upgrade backup. Offline import
+now recognizes schema-5 targets and still requires readiness and empty destinations.
+
+Eight new native capacity tests, one store upgrade/restore test and one SDK test
+cover strict validation, stale/concurrent edits, actor/scope identity, current
+permission after queuing, lost callers, pause/drain/resume, owner restart and
+unknown settings. Three VMs qualify an abrupt accepted pause, changed boot defaults,
+a later full backup restore and immutable older receipt replay. The SDK fixture
+pauses and resumes a real deterministic workflow without repeated execution.
+
+The unchanged final candidate passed **all 26 release stages and 377 suite tests**,
+plus two independent package-consumer tests. Native **210**, SDK **30**, Code **30**,
+dashboard **30**, remote host **11**, dashboard host **65**, separate retention **1**.
+Crash recovery, backup/restore, retry, scheduled retry, repair, authenticated remote
+recovery, package consumers and Code release passed. Desktop/mobile Chromium
+**151.0.7922.34** passed in **76.99 s**. Architecture is **57 engine / 12 product
+modules**; xref reports **137 unused exports**, no undefined calls. Formatting,
+whitespace and modified documentation links passed.
+
+Evidence: `/tmp/loom-d5-capacity-qualified/report.json`, source SHA-256
+`d05f504eaa6a826beb78c20f173120dc44b78db6719a488ee0ad09ee67417343`.
+
+The first native run exposed import's older schema allowlist and an overly broad
+mailbox assertion in the new drain test. Import now checks schema 5 with the same
+readiness requirements; the drain assertion checks only its own lease references.
+The compatibility suite then passed before the final combined run.
+
+This candidate also includes the reviewed continuation/retry-schedule panel padding
+fix. Desktop/mobile checks on the live preview verified 22/16 px horizontal padding,
+a 16 px panel-to-actions gap and no horizontal overflow. The full release browser
+run uses fresh fixtures, separate from the user's preview database.
+
+D5 remains in progress. Next: opt-in dashboard capacity editing with exact instance
+and revision confirmation. Other runtime limits and recurring schedules still need
+separate contracts. This slice makes no new fleet-scale throughput claim and adds
+no paid provider calls or telemetry series.
+
 ## 2026-09-20 — D5 dashboard bulk retries
 
 Implemented the [bulk retry dashboard contract](design/bulk-retry.md#dashboard-contract)

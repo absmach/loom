@@ -262,7 +262,9 @@ and reason, asynchronous dispatch, visible per-item outcomes and passive reconne
 are implemented. [Bulk retries](bulk-retry.md) bind exact attempts through verified
 retry admission, with distinct stored versions and replay. Opt-in dashboard retry
 mode, exact step/attempt preview, reason confirmation, typed saved outcomes and
-explicit pending continuation are implemented. Next: runtime capacity commands;
+explicit pending continuation are implemented. [Runtime local worker capacity](runtime-capacity.md)
+now has native/SDK revision-bound changes, pause/drain/resume and durable receipts.
+Next: opt-in dashboard capacity controls. Runtime outstanding/budget limits and
 recurring schedules remain separate work.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.

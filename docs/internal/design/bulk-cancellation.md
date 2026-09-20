@@ -84,9 +84,9 @@ the public SDK to inspect outcomes, never the internal batch store directly.
 A typed `bulk_commands` namespace is added within the existing scoped-record
 table. Cancellation payloads retain internal version 1; retry payloads use the
 separate version-2 format described in the retry contract. Unknown versions fail
-closed. Physical
-table layouts/indexes remain schema 4. This additive namespace does not rewrite
-existing workflow records. Full-node Mnesia backups include it; ETS retains its
+closed. Bulk operations retain the existing physical table/index layouts and do not
+rewrite workflow records. The later [runtime capacity slice](runtime-capacity.md)
+advances the instance schema marker to 5 without changing these bulk formats. Full-node Mnesia backups include it; ETS retains its
 ephemeral semantics. Downgrade behavior and importing bulk records through the
 legacy standalone importer are not qualified.
 

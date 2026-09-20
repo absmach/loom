@@ -1,7 +1,10 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
--export([bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
+-export([capacity/3, capacity_result/3, bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
+
+capacity(Instance, Context, Query) -> loom_capacity_control:call(capacity_query, Instance, Context, Query).
+capacity_result(Instance, Context, Query) -> loom_capacity_control:call(capacity_result, Instance, Context, Query).
 
 bulk_result(Instance, Context, Query) -> loom_bulk:result(Instance, Context, Query).
 

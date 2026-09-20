@@ -51,7 +51,7 @@ target_tx(Instance, Digest) ->
             require(mnesia:wait_for_tables(Required, 10000) =:= ok, target_unavailable),
             case mnesia:read(loom_scoped_schemas, Instance, read) of
                 [{loom_scoped_schema, Instance, 1}] -> ok; % Original receipt survives a pre-index restore.
-                [{loom_scoped_schema, Instance, Version}] when Version =:= 2; Version =:= 3; Version =:= 4 ->
+                [{loom_scoped_schema, Instance, Version}] when Version =:= 2; Version =:= 3; Version =:= 4; Version =:= 5 ->
                     require(lists:member(loom_workflow_index, Tables), incomplete_target),
                     require(mnesia:wait_for_tables([loom_workflow_index], 10000) =:= ok, target_unavailable),
                     require(mnesia:read(loom_workflow_index, {Instance, ready}, read) =:=
@@ -65,7 +65,7 @@ target_tx(Instance, Digest) ->
                                 [{loom_execution_index, {Instance, ready}, 3}], incomplete_target)
                     end,
                     case Version of
-                        4 ->
+                        V when V >= 4 ->
                             require(lists:member(loom_finish_index, Tables), incomplete_target),
                             require(mnesia:wait_for_tables([loom_finish_index], 10000) =:= ok, target_unavailable),
                             require(mnesia:read(loom_finish_index, {Instance, ready}, read) =:=
@@ -97,7 +97,7 @@ target_tx(Instance, Digest) ->
                                 require(C =:= [] orelse C =:= [{loom_scoped_counter, Instance, 0}], target_not_empty);
                             loom_scoped_schemas ->
                                 V = mnesia:read(T, Instance, read),
-                                require(V =:= [] orelse V =:= [{loom_scoped_schema, Instance, 1}] orelse V =:= [{loom_scoped_schema, Instance, 2}] orelse V =:= [{loom_scoped_schema, Instance, 3}] orelse V =:= [{loom_scoped_schema, Instance, 4}], unsupported_target_schema)
+                                require(V =:= [] orelse V =:= [{loom_scoped_schema, Instance, 1}] orelse V =:= [{loom_scoped_schema, Instance, 2}] orelse V =:= [{loom_scoped_schema, Instance, 3}] orelse V =:= [{loom_scoped_schema, Instance, 4}] orelse V =:= [{loom_scoped_schema, Instance, 5}], unsupported_target_schema)
                         end
                 end
             end, [loom_scoped_schemas, loom_scoped_records, loom_scoped_counters]),

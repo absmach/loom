@@ -22,6 +22,8 @@
 
 -record(state, {
     store = default,
+    control_options = undefined,
+    control = undefined,
     max_workers = 4,
     active = #{},
     queues = #{},
@@ -98,9 +100,19 @@ observe(Server, Tasks) -> gen_server:call(Server, {observe, Tasks}, 250).
 
 init(Options) ->
     Store = maps:get(store, Options, default),
+    Control = case maps:is_key(instance_id, Options) of
+        true ->
+            case loom_capacity_control:initialize(Options) of
+                {ok, Setting} -> Setting;
+                {error, Reason} -> error(Reason)
+            end;
+        false -> undefined
+    end,
     {ok, #state{
         store = Store,
-        max_workers = maps:get(max_workers, Options, 4),
+        control_options = Options,
+        control = Control,
+        max_workers = case Control of undefined -> maps:get(max_workers, Options, 4); _ -> maps:get(max_workers, Control) end,
         global_budget = maps:get(global_budget, Options, infinity),
         project_budgets = maps:get(project_budgets, Options, #{}),
         %% This service lives outside every project's one_for_all subtree, so
@@ -120,6 +132,23 @@ reconcile_costs(Store) ->
         maps:update_with(ProjectId, fun(Existing) -> Existing + Amount end, Amount, Acc)
     end, #{}, loom_store:list(Store, cost_ledger)).
 
+handle_call({Type, Context, Value}, _From, State = #state{control = Control, control_options = Options})
+        when Control =/= undefined, (Type =:= set_capacity orelse Type =:= capacity_query orelse Type =:= capacity_result) ->
+    Result = case loom_workflow:boundary(Type, Context, Value) of
+        ok -> case Type of
+            set_capacity -> loom_capacity_control:change(Options, Context, Value, Control);
+            capacity_query -> loom_capacity_control:query(Options, Context, Control);
+            capacity_result -> loom_capacity_control:result(Options, Context, Value)
+        end;
+        Error -> Error
+    end,
+    case Result of
+        {ok, Receipt, replay} -> {reply, {ok, Receipt}, State};
+        {ok, Receipt, Next} ->
+            Updated = State#state{control = Next, max_workers = maps:get(max_workers, Next)},
+            {reply, {ok, Receipt}, dispatch_all(Updated)};
+        _ -> {reply, Result, State}
+    end;
 handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, State) ->
     case budget_available(ProjectId, State) of
         false ->
@@ -163,7 +192,9 @@ handle_call({report_cost, ProjectId, Amount}, _From, State) when is_number(Amoun
     Costs1 = maps:put(ProjectId, Current + Amount, State#state.costs),
     ok = record_cost(State#state.store, ProjectId, Amount),
     {reply, ok, State#state{costs = Costs1}};
-handle_call({set_limit, MaxWorkers}, _From, State) when is_integer(MaxWorkers), MaxWorkers > 0 ->
+handle_call({set_limit, _}, _From, State = #state{control = Control}) when Control =/= undefined ->
+    {reply, {error, use_control_api}, State};
+handle_call({set_limit, MaxWorkers}, _From, State) when is_integer(MaxWorkers), MaxWorkers >= 0, MaxWorkers =< 1024 ->
     State1 = dispatch_all(State#state{max_workers = MaxWorkers}),
     {reply, ok, State1};
 handle_call({observe, Tasks}, _From, State) when map_size(Tasks) =< 10000 ->
@@ -242,6 +273,10 @@ priority_rank(normal) -> 1;
 priority_rank(low) -> 0;
 priority_rank(_) -> 1.
 
+%% Shrinking a limit (including pause) drains existing leases. Releases and
+%% owner death must not grant another lease until below the new ceiling.
+dispatch(State) when map_size(State#state.active) >= State#state.max_workers ->
+    State;
 dispatch(State = #state{rotation = []}) ->
     State;
 dispatch(State = #state{rotation = [ProjectId | Rest], queues = Queues}) ->

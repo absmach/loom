@@ -22,7 +22,7 @@
 -export([capabilities/0, transaction/2, read_transaction/2, sync/0, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 
 capabilities() -> #{conditional_commit => true, durable => true,
-    acknowledgement => local_sync_log, schema_version => 4}.
+    acknowledgement => local_sync_log, schema_version => 5}.
 
 transaction(_, Fun) ->
     case mnesia:is_transaction() of
@@ -125,16 +125,20 @@ ensure_scoped_tables() ->
 %% Opening a newer schema fails closed; it never resets an existing database.
 ensure_version(Instance) ->
     case read(?SCOPED_SCHEMAS, Instance) of
-        [{loom_scoped_schema, Instance, 4}] ->
+        [{loom_scoped_schema, Instance, Version}] when Version =:= 4; Version =:= 5 ->
             case check_existing_indexes(Instance) of
                 ok -> case read(?FINISH_INDEX, {Instance, ready}) of
-                    [{loom_finish_index, _, 4}] -> ok;
+                    [{loom_finish_index, _, 4}] when Version =:= 5 -> ok;
+                    [{loom_finish_index, _, 4}] -> migrate_capacity_controls(Instance);
                     _ -> {error, incomplete_finish_index}
                 end;
                 Error -> Error
             end;
         [{loom_scoped_schema, Instance, 3}] ->
-            case check_existing_indexes(Instance) of ok -> migrate_finish_index(Instance); Error -> Error end;
+            case check_existing_indexes(Instance) of
+                ok -> case migrate_finish_index(Instance) of ok -> ensure_version(Instance); Error -> Error end;
+                Error -> Error
+            end;
         [{loom_scoped_schema, Instance, 2}] ->
             case check_workflow_index(Instance) of
                 ok -> case migrate_execution_index(Instance) of ok -> ensure_version(Instance); Error -> Error end;
@@ -283,6 +287,31 @@ migrate_finish_index(Instance) ->
                     _ -> {error, schema_changed}
                 end
             end) catch error:Reason -> {error, {schema_migration_failed, Reason}} end;
+        {error, Reason} -> {error, {schema_backup_failed, Reason}}
+    end.
+
+
+%% A schema-4 binary must not reopen an instance with durable capacity controls:
+%% it would silently restart with its boot limit and bypass a persisted pause.
+%% Quiesce the instance before upgrade; retain a backup before changing its marker.
+migrate_capacity_controls(Instance) ->
+    Rows = transaction(default, fun() ->
+        mnesia:match_object(?SCOPED_RECORDS, {loom_scoped_record, {Instance, '_', '_'}, '_', '_'}, read)
+    end),
+    Backup = case Rows of
+        [] -> ok;
+        _ -> mnesia:backup(filename:join(mnesia:system_info(directory),
+            "loom-before-schema-5-" ++ integer_to_list(erlang:system_time(nanosecond)) ++ ".backup"))
+    end,
+    case Backup of
+        ok -> transaction(default, fun() ->
+            case mnesia:read(?SCOPED_SCHEMAS, Instance, write) of
+                [{loom_scoped_schema, Instance, 4}] ->
+                    mnesia:write(?SCOPED_SCHEMAS, {loom_scoped_schema, Instance, 5}, write), ok;
+                [{loom_scoped_schema, Instance, 5}] -> ok;
+                _ -> {error, schema_changed}
+            end
+        end);
         {error, Reason} -> {error, {schema_backup_failed, Reason}}
     end.
 
@@ -520,6 +549,7 @@ next_event_id({?MODULE, Instance}) ->
     {cost_ledger, cost_ledger_entry, record_info(fields, cost_ledger_entry)},
     {activity, activity, record_info(fields, activity)},
     {bulk_commands, bulk_command, record_info(fields, bulk_command)},
+    {capacity_controls, capacity_control, record_info(fields, capacity_control)},
     {?EVENTS_TABLE, event, record_info(fields, event)}
 ]).
 

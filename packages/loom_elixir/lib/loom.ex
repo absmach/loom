@@ -15,6 +15,34 @@ defmodule Loom do
   defdelegate child_spec(options), to: Loom.Instance
   defdelegate start_link(options), to: Loom.Instance
 
+  @doc "Read the instance-wide local worker limit and revision with current :observe_capacity authority."
+  @spec capacity(instance(), context()) :: result()
+  def capacity(instance, context),
+    do: call(fn -> :loom_query.capacity(instance, context, %{schema_version: 1}) end)
+
+  @doc """
+  Change the shared local worker ceiling with :manage_capacity authority.
+  Zero pauses new starts; active work drains without cancellation. The exact
+  revision, nonblank reason and command ID are required. Changes and receipts
+  survive Mnesia restart; replay returns the original receipt without restoring
+  its limit. All scopes in this instance share the ceiling. Outstanding-operation
+  reservations and remote executor capacity are separate and unchanged.
+  """
+  @spec set_capacity(instance(), context(), map()) :: result()
+  def set_capacity(instance, context, command),
+    do: call(fn -> :loom_control.set_capacity(instance, context, command) end)
+
+  @doc "Read the current actor's capacity command receipt in this scope; never changes capacity."
+  @spec capacity_result(instance(), context(), binary()) :: result()
+  def capacity_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_query.capacity_result(instance, context, %{
+          schema_version: 1,
+          command_id: command_id
+        })
+      end)
+
   @spec submit(instance(), context(), map()) :: result()
   def submit(instance, context, command),
     do: call(fn -> :loom_control.submit(instance, context, command) end)

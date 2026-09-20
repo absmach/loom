@@ -1069,6 +1069,14 @@
   }
 }
 
+.loom-dashboard :is(#workflow-continuation, #retry-schedule) { padding: 20px 22px; margin-bottom: 16px; }
+.loom-dashboard :is(#workflow-continuation, #retry-schedule) h2 { margin: 0 0 8px; font-size: 16px; }
+.loom-dashboard :is(#workflow-continuation, #retry-schedule) p { margin: 8px 0 0; font-size: 13px; line-height: 1.7; }
+.loom-dashboard :is(#workflow-continuation, #retry-schedule) .loom-muted { font-size: 12px; }
+.loom-dashboard #retry-schedule dl { display: grid; grid-template-columns: minmax(95px, auto) minmax(0, 1fr); gap: 10px 18px; margin: 16px 0 0; font-size: 12px; }
+.loom-dashboard #retry-schedule dt { color: var(--loom-muted); }
+.loom-dashboard #retry-schedule dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .loom-dashboard :is(#workflow-continuation, #retry-schedule) { padding: 16px; } }
 .loom-dashboard .loom-operator-actions { margin-bottom: 22px; }
 .loom-dashboard .loom-action-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .loom-dashboard .loom-action-approve { color: #70e1b8; border-color: #34715d; }

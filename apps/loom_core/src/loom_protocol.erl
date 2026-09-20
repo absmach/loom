@@ -24,6 +24,7 @@ validate(Type, Value) ->
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            set_capacity -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value);
@@ -144,6 +145,10 @@ schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
     object((maps:without([after_id, limit, order, cursor], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
+schema(capacity_query) -> object(#{schema_version => version});
+schema(capacity_result) -> object(#{schema_version => version, command_id => id});
+schema(set_capacity) -> object(#{schema_version => version, command_id => id,
+    expected_revision => revision, max_workers => {integer, 0, 1024}, reason => {text, 4096}});
 schema(telemetry_query) -> object(#{schema_version => version});
 schema(executor_list) -> object(#{schema_version => version});
 schema(executor_snapshot) -> object(#{schema_version => version, observed_at_unix_ms => revision,

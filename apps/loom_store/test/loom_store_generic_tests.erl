@@ -2,6 +2,27 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("loom_store.hrl").
 
+capacity_schema_upgrade_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
+    Id = <<"capacity-upgrade">>, {ok, Store} = loom_store:open(Id),
+    P = #project{id = <<"retained">>, status = completed},
+    B = #bulk_command{id = <<"retained-receipt">>, data = #{version => 1}},
+    ok = loom_store:put(Store, projects, P), ok = loom_store:put(Store, bulk_commands, B),
+    ok = mnesia:dirty_write(loom_scoped_schemas, {loom_scoped_schema, Id, 4}),
+    {ok, Store} = loom_store:open(Id),
+    ?assertEqual([{loom_scoped_schema, Id, 5}], mnesia:dirty_read(loom_scoped_schemas, Id)),
+    ?assertEqual({ok, P}, loom_store:get(Store, projects, P#project.id)),
+    ?assertEqual({ok, B}, loom_store:get(Store, bulk_commands, B#bulk_command.id)),
+    [Backup] = filelib:wildcard(filename:join(mnesia:system_info(directory), "loom-before-schema-5-*.backup")),
+    {ok, Store} = loom_store:open(Id),
+    ?assertEqual([Backup], filelib:wildcard(filename:join(mnesia:system_info(directory), "loom-before-schema-5-*.backup"))),
+    {atomic, _} = mnesia:restore(Backup, [{default_op, recreate_tables}]),
+    ?assertEqual([{loom_scoped_schema, Id, 4}], mnesia:dirty_read(loom_scoped_schemas, Id)),
+    {ok, Store} = loom_store:open(Id),
+    ?assertEqual([{loom_scoped_schema, Id, 5}], mnesia:dirty_read(loom_scoped_schemas, Id)),
+    ?assertEqual({ok, P}, loom_store:get(Store, projects, P#project.id)),
+    ?assertEqual({ok, B}, loom_store:get(Store, bulk_commands, B#bulk_command.id))
+end) end}.
+
 scoped_event_selection_test_() -> {timeout, 15, fun() -> with_mnesia(fun() ->
     {ok, A} = loom_store:open(<<"events-a">>),
     {ok, B} = loom_store:open(<<"events-b">>),
@@ -242,7 +263,7 @@ workflow_index_upgrade_restore_test_() -> {timeout, 30, fun() -> with_mnesia(fun
     Backup = filename:join(mnesia:system_info(directory), "schema-1.backup"),
     ok = mnesia:backup(Backup),
     {ok, Store} = loom_store:open(<<"index-upgrade">>),
-    ?assertMatch(#{schema_version := 4}, loom_store:capabilities(Store)),
+    ?assertMatch(#{schema_version := 5}, loom_store:capabilities(Store)),
     ?assertEqual({ok, [P]}, loom_store:workflow_range(Store, Scope, 123, 124, 1)),
     ?assertEqual(1, length(filelib:wildcard(filename:join(mnesia:system_info(directory), "loom-before-schema-2-*.backup")))),
     ok = loom_store:delete(Store, projects, P#project.id),
@@ -297,7 +318,7 @@ execution_index_upgrade_restore_test_() -> {timeout, 30, fun() -> with_mnesia(fu
     Dir = mnesia:system_info(directory), Backup = filename:join(Dir, "schema-2.backup"),
     ok = mnesia:backup(Backup),
     {ok, Store} = loom_store:open(Instance),
-    ?assertMatch(#{schema_version := 4}, loom_store:capabilities(Store)),
+    ?assertMatch(#{schema_version := 5}, loom_store:capabilities(Store)),
     ?assertEqual({ok, [E]}, loom_store:workflow_executions(Store, [P#project.id], 1)),
     ?assertEqual({ok, [P]}, loom_store:workflow_range(Store, #{tenant => <<"a">>}, 1000, 1001, 1)),
     ?assertEqual(1, length(filelib:wildcard(filename:join(Dir, "loom-before-schema-3-*.backup")))),
@@ -359,7 +380,7 @@ finish_index_upgrade_restore_test_() -> {timeout, 30, fun() -> with_mnesia(fun()
     Dir = mnesia:system_info(directory), Backup = filename:join(Dir, "schema-3.backup"),
     ok = mnesia:backup(Backup),
     {ok, Store} = loom_store:open(Instance),
-    ?assertMatch(#{schema_version := 4}, loom_store:capabilities(Store)),
+    ?assertMatch(#{schema_version := 5}, loom_store:capabilities(Store)),
     ?assertEqual({ok, [P, U]}, loom_store:workflow_finishes(Store, Scope, [completed, failed], 1000, 1001, 2)),
     ?assertEqual(1, length(filelib:wildcard(filename:join(Dir, "loom-before-schema-4-*.backup")))),
     ok = loom_store:delete(Store, projects, P#project.id),

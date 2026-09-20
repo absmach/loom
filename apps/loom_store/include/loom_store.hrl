@@ -65,4 +65,7 @@
 %% Frozen bulk commands and per-item outcomes; separate from workflow events.
 -record(bulk_command, {id, data = #{}}).
 
+%% Instance-wide local worker settings and immutable command receipts.
+-record(capacity_control, {id, data = #{}}).
+
 -endif.

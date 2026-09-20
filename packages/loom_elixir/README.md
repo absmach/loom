@@ -366,6 +366,32 @@ receipt inspection through this contract. See the
 [bulk contract](../../docs/internal/design/bulk-cancellation.md) for recovery,
 retention, execution-budget and authorization details.
 
+## Runtime local worker capacity
+
+```elixir
+{:ok, current} = Loom.capacity(instance, context)
+command = Loom.Capacity.change(current, "maintenance-42", 0, "Drain local workers")
+{:ok, receipt} = Loom.set_capacity(instance, context, command)
+{:ok, receipt} = Loom.capacity_result(instance, context, "maintenance-42")
+```
+
+`max_workers` accepts 0..1024. Zero pauses new starts; active work drains without
+cancellation. Raising the limit starts eligible queued work. Fetch a fresh snapshot
+and use a new command ID to change it again. Exact replay returns the original
+receipt without reverting a newer limit. A timeout may already have committed.
+
+The host must grant instance-wide `:manage_capacity` with resource
+`%{instance_id: id, command: exact_command}`; this affects all tenants/scopes in the
+instance. `:observe_capacity` permits current state and the creator's scoped receipt
+reads. Ordinary workflow permission does not grant administration.
+
+Mnesia persists the ceiling and receipts across restart/restore using store schema
+5. Boot `capacity.max_workers` seeds revision zero once; later boot changes do not
+override stored settings. ETS is ephemeral after full instance loss. Outstanding
+reservations, deadlines, budgets, remote work and suspended workflow recovery keep
+their existing semantics. The dashboard currently observes the limit; edit controls
+are a separate next slice. See the [capacity contract](../../docs/internal/design/runtime-capacity.md).
+
 ## Bulk retries
 
 Use reviewed snapshots with verified retry-safe continuation candidates:

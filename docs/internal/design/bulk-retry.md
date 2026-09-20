@@ -90,8 +90,9 @@ further pending items; it does not retract an already admitted retry.
 
 ## Stored versions and compatibility
 
-Physical Mnesia schema remains 4. Existing cancellation manifests retain internal
-version 1, their original digest and child IDs; they need no migration. Retry
+Bulk retries introduced no physical layout change under schema 4. The later
+[runtime capacity slice](runtime-capacity.md) advances the instance marker to 5.
+Existing cancellation manifests retain internal version 1, their original digest and child IDs; they need no migration. Retry
 manifests use internal version 2 with `operation: retry`. New readers/dispatchers
 support these two explicit formats and reject unknown versions/operation pairs.
 The previous cancellation-only native reader already rejects version 2, avoiding

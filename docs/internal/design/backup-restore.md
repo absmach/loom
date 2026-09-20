@@ -21,6 +21,12 @@ namespace's readiness marker. A schema-1 backup is indexed during startup with a
 pre-migration backup; a missing index table/readiness marker in schema 2 fails closed. See the
 [index migration contract](workflow-aggregates.md#store-schema-2-and-recovery).
 
+D5 [runtime capacity controls](runtime-capacity.md) use schema 5 and store their
+setting and receipts in the existing scoped-record table. Restoring a backup also
+restores its worker ceiling, including a pause; boot configuration does not override
+that persisted value. Schema-4 backups upgrade with a pre-migration backup. The
+existing index readiness markers remain required. Older binaries reject schema 5.
+
 ## Recovery boundary
 
 A workflow backup must travel with its command receipts, execution intents, event

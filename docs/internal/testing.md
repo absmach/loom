@@ -417,7 +417,8 @@ No providers or preview servers are used. Native tests additionally cover percen
 range edges, concurrent snapshots, transactional key moves, schema-3 full restoration,
 missing readiness and crash durability. SDK/host/browser tests cover real lifecycle
 transitions, revocation, refresh/reconnect, keyboard disclosures and mobile overflow.
-The combined release runner qualifies current schema-4 packaging and recovery.
+The combined release runner now qualifies schema-5 packaging and recovery while
+retaining the schema-4 finish-index readiness requirement.
 
 ## D4 executor inventory
 
@@ -469,3 +470,17 @@ asserts fresh metrics after restoration and abrupt restart alongside retained us
 The [telemetry contract](design/api-telemetry.md) records boundaries and measurements;
 combined qualification remains `scripts/check_d3_release.py` with `CHROMIUM_PATH`
 pointing to the installed browser when Playwright's default executable is absent.
+
+## D5 runtime local worker capacity
+
+`loom_capacity_tests` exercises ETS/Mnesia revision-bound changes, strict payloads,
+actor/scope isolation, concurrent edits, current permission after queuing, caller
+loss, immutable receipt replay and owner restart. Controlled leases prove that
+shrinking/pausing never grants queued work above the ceiling through either release
+or owner death. Three child VMs qualify an abrupt acknowledged pause, a changed boot
+default and full backup restore without reapplying old receipts. Store/import tests
+cover schema-4 upgrade/restore, schema-5 readiness, preserved workflows and receipts.
+The SDK test pauses a real deterministic workflow and resumes it once through the
+public API. Run `scripts/check_d3_release.py` for the combined release candidate;
+no paid providers or user preview databases are used. See the
+[runtime capacity contract](design/runtime-capacity.md).

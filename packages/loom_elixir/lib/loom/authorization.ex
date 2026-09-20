@@ -12,6 +12,13 @@ defmodule Loom.Authorization do
   `:observe_capacity` grants visibility of shared local worker and outstanding-operation limits, with
   `%{instance_id: id}` as its resource. It does not grant access to other runs;
   execution cohort counts still require `:list` and per-workflow `:read`.
+  `:manage_capacity` changes the shared local worker ceiling for every scope in
+  the instance. Its resource is `%{instance_id: id, command: exact_command}`;
+  require instance administration authority, not merely tenant workflow access.
+  It is checked inside the capacity owner before commit and on every replay.
+  `:observe_capacity` also permits current revision/limit reads and creator-bound
+  capacity receipt reads in the current scope; it does not grant changes.
+  Capacity policy callbacks must not call back into that capacity owner.
   `:observe_executors` grants access to the host's inventory collection for the exact
   context scope, with `%{instance_id: id}` as resource. Each row additionally requires
   `:observe_executor` with `%{instance_id: id, executor_id: id, scope: scope}`. This

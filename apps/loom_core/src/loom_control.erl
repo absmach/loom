@@ -1,7 +1,9 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -include_lib("loom_store/include/loom_store.hrl").
--export([bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
+-export([set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
+
+set_capacity(Instance, Context, Command) -> loom_capacity_control:call(set_capacity, Instance, Context, Command).
 
 bulk_retry(Instance, Context, Command) -> loom_bulk:retry(Instance, Context, Command).
 

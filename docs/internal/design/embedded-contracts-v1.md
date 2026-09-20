@@ -59,6 +59,9 @@ All rows include `schema_version`.
 | `question_answer` | `command_id`, `workflow_id`, `expected_revision`, `question_id`, `question_revision`, `answer` |
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
+| `capacity_query` | No fields beyond `schema_version`; returns shared local worker ceiling/revision |
+| `set_capacity` | `command_id`, `expected_revision`, `max_workers` (0..1024), nonblank `reason` (up to 4096 UTF-8 bytes) |
+| `capacity_result` | `command_id`; creator-bound receipt in the current scope |
 | `bulk_cancel` | `command_id`, nonblank `reason` (up to 4096 UTF-8 bytes), `targets` (1..20 distinct workflow ID/expected revision maps) |
 | `bulk_retry` | `command_id`, nonblank `reason` (up to 4096 UTF-8 bytes), `targets` (1..20 distinct workflow/revision/step/attempt maps) |
 | `bulk_result` | `command_id` of the current actor's batch in the current scope |
@@ -340,6 +343,9 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:submit(Instance, Context, Command)` | `submission` | Version and opaque `workflow_id` |
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
+| `loom_query:capacity(Instance, Context, Query)` | `capacity_query` | Current shared local worker ceiling, pause flag and revision |
+| `loom_control:set_capacity(Instance, Context, Command)` | `set_capacity` | Durable revision-bound worker-limit change; zero pauses new starts, existing work drains |
+| `loom_query:capacity_result(Instance, Context, Query)` | `capacity_result` | Current creator's saved receipt; reads/replays never reapply an older limit |
 | `loom_control:bulk_cancel(Instance, Context, Command)` | `bulk_cancel` | Frozen batch progress and per-item receipts/rejections; explicit replay continues pending items |
 | `loom_control:bulk_retry(Instance, Context, Command)` | `bulk_retry` | Exact-attempt retry admissions and per-item outcomes; current verified evidence and retry limits remain authoritative |
 | `loom_query:bulk_result(Instance, Context, Query)` | `bulk_result` | Read-only batch progress, with currently unreadable workflow outcomes withheld |
@@ -659,6 +665,16 @@ version/command ID fields, and cancels only a pending schedule with separate aut
 The public continuation projection includes `retry_schedule` timing/state/reason.
 Pending requests survive restart; consumed/interrupted requests never replay dispatch.
 See [delayed retry](delayed-retry.md) for timing, cancellation and recovery semantics.
+
+### Runtime local worker controls
+
+[Runtime capacity](runtime-capacity.md) defines instance-wide `manage_capacity`
+authority, exact revision/reason commands, persistent pause/drain/resume, immutable
+receipts and schema-5 downgrade fencing. `observe_capacity` reads current limits
+and creator-bound receipts. Workflow admission, durable outstanding reservations,
+remote executor limits and budgets remain separate. Boot worker limits seed only
+the initial persisted setting; subsequent changes require commands. Dashboard edit
+controls remain the next slice.
 
 ### Current execution limits
 
