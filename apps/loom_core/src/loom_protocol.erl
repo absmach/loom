@@ -19,7 +19,7 @@ validate(Type, Value) ->
         check(Schema, Value, []),
         require(iolist_size(json:encode(Value, fun canonical/2)) =< ?MAX_BYTES, [], payload_limit_exceeded),
         case Type of
-            bulk_cancel ->
+            Bulk when Bulk =:= bulk_cancel; Bulk =:= bulk_retry ->
                 Targets = maps:get(targets, Value),
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
@@ -171,6 +171,9 @@ schema(gate_decision) -> object(#{schema_version => version, command_id => id,
     candidate_digest => digest, evidence_digest => digest, policy_version => id,
     decision => {enum, [approve, reject]}, receipt_ref => id});
 schema(bulk_result) -> object(#{schema_version => version, command_id => id});
+schema(bulk_retry) -> object(#{schema_version => version, command_id => id,
+    reason => {text, 4096}, targets => {list,
+        object(#{workflow_id => id, expected_revision => revision, step_id => id, attempt_id => id}), 1, 20}});
 schema(bulk_cancel) -> object(#{schema_version => version, command_id => id,
     reason => {text, 4096}, targets => {list,
         object(#{workflow_id => id, expected_revision => revision}), 1, 20}});

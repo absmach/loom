@@ -128,6 +128,44 @@ defmodule DashboardHost.BulkTest do
         )
   end
 
+  test "cancellation UI rejects retry receipt bookmarks without dispatching either operation" do
+    {:ok, %{workflow_id: id}} = DashboardHost.Demo.submit("Bulk retry bookmark", "retryable")
+    context = DashboardHost.Demo.context()
+    {:ok, run} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
+    attempt = hd(hd(run.steps).attempts)
+
+    {:ok, _} =
+      Loom.reconcile(
+        DashboardHost.Loom,
+        context,
+        Loom.Workflow.reconciliation(run, "draft", attempt.attempt_id, "retry-bookmark-inspect")
+      )
+
+    eventually(fn ->
+      {:ok, current} = Loom.get(DashboardHost.Loom, context, id)
+      current.continuation.retry.eligible
+    end)
+
+    {:ok, current} = Loom.get(DashboardHost.Loom, context, id)
+    command = Loom.Workflow.bulk_retry([current], "sdk-retry-bookmark", "Reviewed safe retry")
+
+    assert {:ok, %{counts: %{accepted: 1}}} =
+             Loom.bulk_retry(DashboardHost.Loom, context, command)
+
+    {:ok, _} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+    {:ok, before_events} = Loom.events(DashboardHost.Loom, context, id)
+    {:ok, view, _} = live(build_conn(), "/loom?batch=sdk-retry-bookmark")
+    assert has_element?(view, "#bulk-notice", "not supported by this dashboard")
+    refute has_element?(view, "#bulk-continue")
+    refute has_element?(view, "#bulk-receipt")
+    render_click(view, "bulk_continue", %{})
+    render_submit(view, "bulk_confirm", %{"bulk" => %{"reason" => "forged"}})
+    send(view.pid, :refresh)
+    assert has_element?(view, "#bulk-notice", "not supported by this dashboard")
+    assert {:ok, ^before_events} = Loom.events(DashboardHost.Loom, context, id)
+    assert {:ok, %{status: :waiting_for_approval}} = Loom.get(DashboardHost.Loom, context, id)
+  end
+
   test "selection survives filters, exact revisions produce mixed outcomes, and reload only reads" do
     a = run("Bulk frozen A")
     b = run("Bulk frozen B")

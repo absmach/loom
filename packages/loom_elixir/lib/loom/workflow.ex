@@ -106,6 +106,23 @@ defmodule Loom.Workflow do
     }
   end
 
+  @doc """
+  Freeze retry candidates from 1..20 reviewed snapshots, including their exact
+  continuation retry step/attempt identities. Native validation, current evidence
+  and authorization decide eligibility; this builder does not grant it.
+  """
+  def bulk_retry(snapshots, command_id, reason) do
+    command = bulk_cancellation(snapshots, command_id, reason)
+
+    targets =
+      Enum.zip_with(command.targets, snapshots, fn target, snapshot ->
+        retry = snapshot.continuation.retry
+        Map.merge(target, %{step_id: retry.step_id, attempt_id: retry.attempt_id})
+      end)
+
+    %{command | targets: targets}
+  end
+
   @doc "Freeze 1..20 reviewed snapshots into a bulk cancellation command; native validation enforces bounds."
   def bulk_cancellation(snapshots, command_id, reason) do
     %{

@@ -1,7 +1,165 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0, history_vm/0, bulk_vm/0]).
+-export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0, history_vm/0, bulk_vm/0, bulk_retry_vm/0]).
+
+bulk_retry_mixed_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, _) ->
+    A = bulk_retry_run(I, <<"batch-retry-a">>), B = bulk_retry_run(I, <<"batch-retry-b">>),
+    C = bulk_retry_command(<<"retry-batch">>, [A, B#{revision => 0}]),
+    {ok, R} = loom_control:bulk_retry(I, context(), C),
+    ?assertMatch(#{operation := retry, status := complete, counts := #{accepted := 1, rejected := 1}}, R),
+    ?assertMatch([#{code := stale_revision}], [Row || Row = #{status := rejected} <- maps:get(results, R)]),
+    Id = maps:get(workflow_id, A), After = await_status(I, Id, waiting_for_approval),
+    ?assertEqual(2, maps:get(attempt_count, hd(maps:get(steps, After)))),
+    ?assertEqual(maps:get(deadline_unix_ms, A), maps:get(deadline_unix_ms, After)),
+    Events = all_events(I, Id, 0, []),
+    ?assertEqual({ok, R}, loom_control:bulk_retry(I, context(), C#{targets => lists:reverse(maps:get(targets, C))})),
+    ?assertEqual({ok, R}, bulk_result(I, <<"retry-batch">>)),
+    ?assertEqual(Events, all_events(I, Id, 0, [])),
+    [T | Rest] = maps:get(targets, C),
+    Changed = [C#{reason => <<"changed">>}, C#{targets => Rest},
+        C#{targets => [T#{attempt_id => <<"other-attempt">>} | Rest]},
+        C#{targets => [T#{step_id => <<"other-step">>} | Rest]}, bulk_retry_command(<<"retry-batch">>, [A, B])],
+    [?assertMatch({error, #{code := idempotency_conflict}}, loom_control:bulk_retry(I, context(), X)) || X <- Changed],
+    ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:bulk_cancel(I, context(), bulk_command(<<"retry-batch">>, [A]))),
+    ?assertEqual(suspended, maps:get(status, snapshot(I, maps:get(workflow_id, B)))),
+    ?assertEqual(1, length([E || E = #{type := <<"workflow_retry_requested">>} <- Events]))
+end) end}.
+
+bulk_retry_eligibility_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, _) ->
+    {Unverified, Inspect} = suspended_attempt(I, <<"bulk-unverified">>, #{}),
+    UnverifiedTarget = maps:without([schema_version, command_id], Inspect),
+    A = bulk_retry_run(I, <<"bulk-wrong-attempt">>),
+    [Wrong] = maps:get(targets, bulk_retry_command(<<"unused">>, [A])),
+    C = #{schema_version => 1, command_id => <<"unsafe-batch">>, reason => <<"Reviewed retry">>,
+        targets => [UnverifiedTarget, Wrong#{attempt_id => <<"missing">>}]},
+    ?assertMatch({ok, #{counts := #{rejected := 2, accepted := 0}}}, loom_control:bulk_retry(I, context(), C)),
+    ?assertEqual(suspended, maps:get(status, snapshot(I, Unverified))),
+    ?assertEqual(suspended, maps:get(status, snapshot(I, maps:get(workflow_id, A)))),
+    %% Pending schedules remain authoritative; a batch cannot bypass their ownership.
+    Schedule = (retry_command(A))#{not_before_unix_ms => maps:get(deadline_unix_ms, A) - 1000},
+    {ok, _} = loom_control:schedule_retry(I, context(), Schedule),
+    Current = snapshot(I, maps:get(workflow_id, A)),
+    Target = Wrong#{expected_revision => maps:get(revision, Current)},
+    ?assertMatch({ok, #{results := [#{status := rejected, code := retry_already_scheduled}]}},
+        loom_control:bulk_retry(I, context(), C#{command_id => <<"scheduled-batch">>, targets => [Target]}))
+end) end}.
+
+bulk_retry_authority_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, Policy) ->
+    Runs = [bulk_retry_run(I, <<"bulk-retry-part-a">>), bulk_retry_run(I, <<"bulk-retry-part-b">>)],
+    C = bulk_retry_command(<<"retry-partial">>, Runs),
+    ets:insert(Policy, {bulk_retry, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:bulk_retry(I, context(), C)),
+    ?assertMatch({error, #{code := not_found}}, bulk_result(I, <<"retry-partial">>)),
+    ets:delete(Policy, bulk_retry), ets:insert(Policy, {retry, revoke_bulk}),
+    ?assertMatch({ok, #{status := pending, counts := #{accepted := 1, pending := 1}}}, loom_control:bulk_retry(I, context(), C)),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:bulk_retry(I, context(), C)),
+    ets:delete(Policy, retry), ets:delete(Policy, bulk_retry),
+    ets:insert(Policy, {retry, deny}),
+    ?assertMatch({ok, #{status := complete, counts := #{accepted := 1, rejected := 1}}}, loom_control:bulk_retry(I, context(), C)),
+    ets:delete(Policy, retry),
+    ?assertMatch({ok, #{counts := #{accepted := 1, rejected := 1}}}, loom_control:bulk_retry(I, context(), C)),
+    Id = maps:get(workflow_id, hd(Runs)), ets:insert(Policy, {{deny_read, Id}, deny}),
+    {ok, Masked} = bulk_result(I, <<"retry-partial">>),
+    ?assertMatch([#{status := withheld}], [R || R = #{workflow_id := W} <- maps:get(results, Masked), W =:= Id]),
+    Other = (context())#{actor => #{id => <<"other">>, authority_ref => <<"host-grant">>}},
+    ?assertMatch({error, #{code := forbidden}}, loom_control:bulk_retry(I, Other, C)),
+    ?assertMatch({error, #{code := not_found}}, loom_query:bulk_result(I, Other, #{schema_version => 1, command_id => <<"retry-partial">>}))
+end) end}.
+
+bulk_retry_concurrent_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, _) ->
+    A = bulk_retry_run(I, <<"bulk-retry-race">>), C = bulk_retry_command(<<"retry-race">>, [A]), Parent = self(),
+    Workers = [spawn_monitor(fun() -> Parent ! {bulk_retry_race, loom_control:bulk_retry(I, context(), C)} end) || _ <- lists:seq(1, 8)],
+    [receive {bulk_retry_race, Reply} -> ?assertMatch({ok, _}, Reply) after 5000 -> error(bulk_retry_race_timeout) end || _ <- Workers],
+    [receive {'DOWN', Ref, process, Pid, normal} -> ok after 5000 -> error(bulk_retry_worker_failed) end || {Pid, Ref} <- Workers],
+    ?assertMatch({ok, #{status := complete, counts := #{accepted := 1}}}, loom_control:bulk_retry(I, context(), C)),
+    Id = maps:get(workflow_id, A), After = await_status(I, Id, waiting_for_approval),
+    ?assertEqual(2, maps:get(attempt_count, hd(maps:get(steps, After)))),
+    ?assertEqual(1, length([E || E = #{type := <<"workflow_retry_requested">>} <- all_events(I, Id, 0, [])]))
+end) end}.
+
+bulk_retry_versions_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, _) ->
+    A = bulk_run(I, <<"bulk-version-cancel">>), C = bulk_command(<<"legacy-cancel">>, [A]),
+    {ok, R} = loom_control:bulk_cancel(I, context(), C),
+    Store = loom_services:store(loom_instance:options(I)),
+    [Legacy] = loom_store:list(Store, bulk_commands),
+    ?assertMatch(#bulk_command{data = #{version := 1}}, Legacy),
+    ?assertNot(maps:is_key(operation, Legacy#bulk_command.data)),
+    ?assertEqual({ok, R}, loom_control:bulk_cancel(I, context(), C)),
+    B = bulk_retry_run(I, <<"bulk-version-retry">>), RC = bulk_retry_command(<<"version-retry">>, [B]),
+    ?assertMatch({error, #{code := idempotency_conflict}}, loom_control:bulk_retry(I, context(), RC#{command_id => <<"legacy-cancel">>})),
+    {ok, RR} = loom_control:bulk_retry(I, context(), RC),
+    [Record] = [X || X = #bulk_command{data = #{version := 2, operation := retry}} <- loom_store:list(Store, bulk_commands)],
+    lists:foreach(fun(Data) ->
+        ok = loom_store:put(Store, bulk_commands, Record#bulk_command{data = Data}),
+        ?assertMatch({error, #{code := unsupported_bulk_version}}, bulk_result(I, <<"version-retry">>)),
+        ?assertMatch({error, #{code := unsupported_bulk_version}}, loom_control:bulk_retry(I, context(), RC))
+    end, [(Record#bulk_command.data)#{version => 99}, (Record#bulk_command.data)#{operation => cancel}]),
+    ok = loom_store:put(Store, bulk_commands, Record),
+    ?assertEqual({ok, RR}, loom_control:bulk_retry(I, context(), RC))
+end) end}.
+
+bulk_retry_interruption_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, Policy) ->
+    {C, Id} = bulk_retry_gap(I, Policy),
+    Events = all_events(I, Id, 0, []),
+    ?assertMatch({ok, #{status := pending}}, bulk_result(I, maps:get(command_id, C))),
+    ?assertMatch({ok, #{counts := #{accepted := 1}}}, loom_control:bulk_retry(I, context(), C)),
+    ?assertEqual(Events, all_events(I, Id, 0, []))
+end) end}.
+
+bulk_retry_gap(I, Policy) ->
+    A = bulk_retry_run(I, <<"bulk-retry-gap">>), C = bulk_retry_command(<<"retry-gap">>, [A]),
+    ets:insert(Policy, {retry, {pause, self()}}),
+    {Caller, Ref} = spawn_monitor(fun() -> loom_control:bulk_retry(I, context(), C) end),
+    receive {authorization_waiting, Recovery} ->
+        exit(Caller, kill),
+        receive {'DOWN', Ref, process, Caller, killed} -> ok after 5000 -> error(retry_caller_alive) end,
+        ets:delete(Policy, retry), Recovery ! continue_authorization
+    after 5000 -> error(retry_gap_timeout) end,
+    Id = maps:get(workflow_id, A), _ = await_status(I, Id, waiting_for_approval), {C, Id}.
+
+bulk_retry_restore_test_() -> {timeout, 45, fun() ->
+    Dir = filename:join("/tmp", "loom-bulk-retry-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
+    try lists:foreach(fun(Mode) ->
+        Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
+            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
+                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
+                "-s", atom_to_list(?MODULE), "bulk_retry_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+    end, ["commit", "reopen", "restore"])
+    after file:del_dir_r(Dir) end
+end}.
+
+bulk_retry_vm() ->
+    [Dir, Mode] = init:get_plain_arguments(),
+    application:set_env(mnesia, dir, filename:join(Dir, case Mode of "restore" -> "restored"; _ -> "mnesia" end)),
+    ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
+    case Mode of "restore" -> ok = mnesia:install_fallback(filename:join(Dir, "bulk.backup"), [{scope, local}]); _ -> ok end,
+    with_instance(#{id => <<"bulk-retry-crash">>, storage => mnesia}, fun(I, Policy) ->
+        case Mode of
+            "commit" ->
+                {C, Id} = bulk_retry_gap(I, Policy),
+                ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({C, Id})),
+                stop(I), ok = mnesia:backup(filename:join(Dir, "bulk.backup"));
+            _ ->
+                {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")), {C, Id} = binary_to_term(Bytes),
+                S = await_status(I, Id, suspended), 2 = maps:get(attempt_count, hd(maps:get(steps, S))),
+                Events = all_events(I, Id, 0, []),
+                {ok, #{status := pending, operation := retry}} = bulk_result(I, maps:get(command_id, C)),
+                {ok, #{status := complete, counts := #{accepted := 1}}} = loom_control:bulk_retry(I, context(), C),
+                Events = all_events(I, Id, 0, []),
+                suspended = maps:get(status, snapshot(I, Id))
+        end,
+        erlang:halt(0, [{flush, false}])
+    end).
+
+bulk_retry_run(I, Name) ->
+    {Id, C} = suspended_attempt(I, Name, #{<<"inspect_outcome">> => <<"safely_retryable">>,
+        <<"retry_success">> => true, <<"resume_review">> => true}),
+    {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked), snapshot(I, Id).
+bulk_retry_command(Id, Runs) ->
+    #{schema_version => 1, command_id => Id, reason => <<"Reviewed safe retries">>,
+        targets => [maps:without([schema_version, command_id], retry_command(R)) || R <- Runs]}.
 
 bulk_cancellation_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, _) ->
     A = bulk_run(I, <<"bulk-a">>), B = bulk_run(I, <<"bulk-b">>),
@@ -2859,6 +3017,7 @@ authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{
     case {ets:lookup(Policy, Action), Action, Resource} of
         {[{_, deny}], _, _} -> deny;
         {[{_, revoke_bulk}], cancel, _} -> ets:insert(Policy, {bulk_cancel, deny}), allow;
+        {[{_, revoke_bulk}], retry, _} -> ets:insert(Policy, {bulk_retry, deny}), allow;
         {[{_, {pause, TestPid}}], _, _} ->
             TestPid ! {authorization_waiting, self()},
             receive continue_authorization -> allow after 5000 -> deny end;

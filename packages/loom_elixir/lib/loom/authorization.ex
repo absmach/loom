@@ -22,6 +22,9 @@ defmodule Loom.Authorization do
   administrative permission. The result contains no workflow or actor identifiers.
   `:bulk_cancel` receives the entire frozen batch command before binding and before
   each pending item. Each dispatch also requires the usual `:cancel` permission.
+  `:bulk_retry` receives its complete frozen retry batch at the same boundaries;
+  each item still needs `:retry` permission and verified retry-safe evidence. Bulk
+  authority does not replace the existing admission, dispatch or worker checks.
   `:read_bulk` receives `%{schema_version: 1, command_id: id}` and permits reading
   only the creating actor's batch in the current scope. Batch responses recheck
   per-workflow `:read`; revoked or missing workflows have withheld outcomes.

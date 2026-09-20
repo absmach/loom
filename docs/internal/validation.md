@@ -1,5 +1,60 @@
 # Validation history
 
+## 2026-09-20 — D5 native and SDK bulk retries
+
+Implemented [bounded bulk retries](design/bulk-retry.md) on top of `7f041bc`.
+`loom_control:bulk_retry/3`, `Loom.bulk_retry/3` and the snapshot builder bind
+1..20 distinct workflows to their exact reviewed revisions, steps and original
+attempts. Shared batch dispatch preserves immutable identity, per-item outcomes,
+creator/scope isolation and explicit continuation. Each item uses the existing
+verified retry path, including current authority, evidence, schedule ownership,
+limits, admission and dispatch checks. The reason is retained in batch audit;
+workflow input and original deadlines are preserved.
+
+Cancellation manifests keep internal version 1 and their existing hashes/child
+IDs. Retry manifests use version 2 with explicit operation identity; unknown
+version/operation pairs fail closed and cross-operation command-ID reuse conflicts.
+Physical schema remains 4. The cancellation dashboard rejects retry bookmarks
+instead of reconstructing them as cancellation commands. Retry dashboard controls
+remain the next slice.
+
+Eight new native tests cover protocol bounds and injected fields, mixed outcomes,
+exact replay/binding, unverified or missing attempts, pending-schedule exclusion,
+root/item/read revocation, concurrent callers, legacy/future stored formats and
+interruption between retry commit and batch recording. Three disposable VMs reopen
+and restore that gap: both attempts remain, the run stays suspended, and receipt
+replay does not repeat admission or activation. One SDK test covers builder/API
+replay and retained attempts/deadlines. One host test proves retry bookmarks cannot
+dispatch through cancellation controls.
+
+The final unchanged candidate passed **all 26 release stages and 362 suite tests**,
+plus two independent package-consumer tests. Native **201**, SDK **29**, Code **30**,
+dashboard **30**, remote host **11**, dashboard host **60**, separate retention **1**.
+Crash recovery, full backup/restore, retry, scheduled retry, repair, authenticated
+remote recovery, both package checks and Code release passed. Desktop/mobile
+Chromium **151.0.7922.34** passed in **60.11 s**. Architecture remains **56 engine /
+12 product modules**; fresh xref reports **134 unused exports**, no undefined calls.
+Formatting, whitespace and modified documentation links passed.
+
+Evidence: `/tmp/loom-d5-bulk-retry-final/report.json`, source SHA-256
+`d2c180a0615ed7092f94280d739b9c067558953ec8cb060642b9c48854ebab2c`.
+The runner verified the same source fingerprint before and after qualification.
+The earlier `/tmp/loom-d5-bulk-retry-qualified` passed all suite/package/recovery
+checks but failed the existing activity reconnect browser check: it disconnected
+before the resume URL patch reached the client, then reopened the paused URL.
+The browser fixture now waits for the acknowledged follow URL and rendered follow
+state before disconnecting. Its original 12-entry completeness/order assertions
+and timeout remain unchanged; the final combined run above passed them.
+
+**D5 remains in progress.** Retry-specific dashboard selection/confirmation is next;
+runtime capacity commands and recurring schedules remain open. Accepted retry
+receipts confirm admission, not dispatch or successful execution. The one-second
+batch budget is checked between items; an individual retry retains its existing
+30-second timeout. No automatic batch resume, retention expiry, distributed owner
+qualification or new telemetry series was added. D4's load matrix was not rerun.
+All fixtures were local and deterministic, with no LLM providers, commit, push or
+public package publication.
+
 ## 2026-09-20 — D5 dashboard bulk cancellation
 
 Implemented the dashboard slice of [bulk cancellation](design/bulk-cancellation.md)

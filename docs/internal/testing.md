@@ -44,7 +44,11 @@ replay recovers that receipt without repeating the workflow transition. The SDK
 suite covers the builder and public command/result APIs. Dashboard/host bulk tests
 cover opt-in, cross-page bounds, frozen selection, current authority, asynchronous
 dispatch, pending reconnect/continuation and withheld receipts. The browser suite
-checks keyboard/mobile preview, confirmation and passive receipt reload. See
+checks keyboard/mobile preview, confirmation and passive receipt reload. Bulk retry
+fixtures add exact-attempt eligibility/schedule checks, operation identity, stored
+version compatibility and a three-VM retry receipt-gap reopen/restore scenario.
+The SDK suite verifies retained attempts/deadlines, and a host test rejects retry
+bookmarks in cancellation controls. See [bulk retries](design/bulk-retry.md) and
 [bulk cancellation](design/bulk-cancellation.md).
 
 From the repository root:

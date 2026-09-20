@@ -60,6 +60,7 @@ All rows include `schema_version`.
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
 | `bulk_cancel` | `command_id`, nonblank `reason` (up to 4096 UTF-8 bytes), `targets` (1..20 distinct workflow ID/expected revision maps) |
+| `bulk_retry` | `command_id`, nonblank `reason` (up to 4096 UTF-8 bytes), `targets` (1..20 distinct workflow/revision/step/attempt maps) |
 | `bulk_result` | `command_id` of the current actor's batch in the current scope |
 | `reconcile` | `command_id`, `workflow_id`, `expected_revision`, `step_id`, `attempt_id` |
 | `cancel_effect` | `command_id`, `workflow_id`, `expected_revision`, `step_id`, `attempt_id` |
@@ -340,6 +341,7 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
 | `loom_control:bulk_cancel(Instance, Context, Command)` | `bulk_cancel` | Frozen batch progress and per-item receipts/rejections; explicit replay continues pending items |
+| `loom_control:bulk_retry(Instance, Context, Command)` | `bulk_retry` | Exact-attempt retry admissions and per-item outcomes; current verified evidence and retry limits remain authoritative |
 | `loom_query:bulk_result(Instance, Context, Query)` | `bulk_result` | Read-only batch progress, with currently unreadable workflow outcomes withheld |
 | `loom_control:cancel_effect(Instance, Context, Command)` | `cancel_effect` | Same receipt shape; request external cancellation of an uncertain attempt, without resuming |
 | `loom_control:reconcile(Instance, Context, Command)` | `reconcile` | Same receipt shape; inspect an uncertain attempt in a suspended workflow asynchronously |
@@ -351,7 +353,9 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 
 The [bulk cancellation contract](bulk-cancellation.md) defines separate
 `bulk_cancel`/`read_bulk` authority, immutable target binding, partial outcomes and
-receipt recovery. It does not provide atomic cancellation across all targets.
+receipt recovery. The [bulk retry contract](bulk-retry.md) adds distinct operation
+identity and exact step/attempt targets through the same bounded dispatcher.
+Neither provides an atomic transition across all targets.
 
 `submit` derives identity from instance, full scope and submission command ID.
 Identical submissions reuse the run; a different canonical submission under that

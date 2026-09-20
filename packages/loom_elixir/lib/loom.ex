@@ -45,6 +45,20 @@ defmodule Loom do
   def bulk_cancel(instance, context, command),
     do: call(fn -> :loom_control.bulk_cancel(instance, context, command) end)
 
+  @doc """
+  Retry 1..20 exact reviewed workflow revisions and step/attempt identities.
+  Requires `:bulk_retry` and normal per-item `:retry` authorization, verified
+  retry-safe evidence and existing workflow limits. The reason is retained in
+  the batch audit; it does not change the single-attempt retry command.
+
+  Shares bulk cancellation's immutable command identity, partial outcomes and
+  explicit continuation semantics. `:accepted` means retry admission committed,
+  not that an operation dispatched or succeeded. Reads never dispatch work.
+  """
+  @spec bulk_retry(instance(), context(), map()) :: result()
+  def bulk_retry(instance, context, command),
+    do: call(fn -> :loom_control.bulk_retry(instance, context, command) end)
+
   @doc "Read the current actor's durable batch outcomes with `:read_bulk`; never dispatches work."
   @spec bulk_result(instance(), context(), binary()) :: result()
   def bulk_result(instance, context, command_id),

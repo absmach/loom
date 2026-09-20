@@ -252,6 +252,9 @@ const fs = require("node:fs");
     assert.equal(await page.locator(".loom-activity-entries").innerText(), frozen);
     assert.equal(await page.locator("#live-activity").getAttribute("data-follow"), "false");
     await page.locator("#toggle-activity").click();
+    // Reconnect from the acknowledged follow URL, not an in-flight resume patch.
+    await page.waitForURL(url => url.searchParams.get("activity_paused") !== "1");
+    await page.waitForFunction(() => document.querySelector("#live-activity")?.dataset.follow === "true");
     await page.evaluate(() => window.liveSocket.disconnect());
     await page.waitForTimeout(1200);
     await page.evaluate(() => window.liveSocket.connect());

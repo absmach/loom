@@ -2,7 +2,8 @@
 
 D5 implements native/SDK bulk cancellation and opt-in dashboard selection, preview,
 confirmation and durable outcome inspection.
-Recurring schedules, bulk retries and runtime capacity changes remain separate work.
+[Native/SDK bulk retries](bulk-retry.md) are also available; retry dashboard controls,
+recurring schedules and runtime capacity changes remain separate work.
 
 ## Public contract
 
@@ -81,7 +82,9 @@ the public SDK to inspect outcomes, never the internal batch store directly.
 ## Persistence and interruption
 
 A typed `bulk_commands` namespace is added within the existing scoped-record
-table. Its internal payload has version 1; unknown versions fail closed. Physical
+table. Cancellation payloads retain internal version 1; retry payloads use the
+separate version-2 format described in the retry contract. Unknown versions fail
+closed. Physical
 table layouts/indexes remain schema 4. This additive namespace does not rewrite
 existing workflow records. Full-node Mnesia backups include it; ETS retains its
 ephemeral semantics. Downgrade behavior and importing bulk records through the

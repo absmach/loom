@@ -489,3 +489,8 @@ the confirmation form never auto-submits through form recovery. Switching worksp
 stops the local worker but cannot undo commands already committed by the engine.
 See the [bulk contract](../../docs/internal/design/bulk-cancellation.md) for limits,
 recovery, authorization and retention semantics.
+
+Bulk retry is currently a native/SDK capability. The cancellation dashboard rejects
+retry batch bookmarks and offers no continuation button for them. Retry-specific
+selection and confirmation will be added separately; do not treat every
+`Loom.bulk_result/3` response as cancellation.

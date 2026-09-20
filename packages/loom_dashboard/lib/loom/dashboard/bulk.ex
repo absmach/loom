@@ -49,7 +49,7 @@ defmodule Loom.Dashboard.Bulk do
       case socket.assigns.params["batch"] do
         id when is_binary(id) and id != "" ->
           case Loom.bulk_result(access.instance, access.context, id) do
-            {:ok, result} ->
+            {:ok, %{operation: :cancel} = result} ->
               command = %{
                 schema_version: 1,
                 command_id: result.command_id,
@@ -66,6 +66,9 @@ defmodule Loom.Dashboard.Bulk do
                   result: result,
                   notice: nil
               }
+
+            {:ok, _} ->
+              %{empty() | notice: "This batch operation is not supported by this dashboard yet."}
 
             {:error, %{code: code}} ->
               # A caller may reconnect before the manifest commits. No read sends
@@ -258,7 +261,7 @@ defmodule Loom.Dashboard.Bulk do
 
   defp pending_targets(access, command) do
     case Loom.bulk_result(access.instance, access.context, command.command_id) do
-      {:ok, result} ->
+      {:ok, %{operation: :cancel} = result} ->
         {:ok, Enum.reject(result.results, &(&1.status in [:accepted, :rejected]))}
 
       {:error, %{code: :not_found}} ->

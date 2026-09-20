@@ -202,3 +202,7 @@ The generated exposition was independently parsed by `prometheus-client` 0.26.0
 (installed only under `/tmp`), checking all three families, 289 unique samples,
 18 cumulative histograms and their matching final counts. Evidence:
 `/tmp/loom-d4-telemetry.prom` and `/tmp/loom-d4-telemetry-parser.json`.
+
+Native/SDK bulk retry follows the same rule as bulk cancellation: each dispatched
+`retry` call uses its existing API series, while the batch envelope/result query
+adds no series. See [bulk retries](bulk-retry.md).

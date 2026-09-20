@@ -366,6 +366,30 @@ receipt inspection through this contract. See the
 [bulk contract](../../docs/internal/design/bulk-cancellation.md) for recovery,
 retention, execution-budget and authorization details.
 
+## Bulk retries
+
+Use reviewed snapshots with verified retry-safe continuation candidates:
+
+```elixir
+command = Loom.Workflow.bulk_retry(reviewed_runs, "bulk-retry-42", "Verified retry-safe evidence")
+{:ok, batch} = Loom.bulk_retry(instance, context, command)
+{:ok, current} = Loom.bulk_result(instance, context, "bulk-retry-42")
+```
+
+Each of 1..20 distinct runs binds its revision, step and original attempt. The
+native engine still enforces verified retry-safe evidence, current `:bulk_retry`
+and per-item `:retry` authority, schedule ownership, limits and compatible
+registrations. Inputs, deadlines and original evidence are preserved. The reason
+is stored in the batch audit, not passed as a new operation input.
+
+Receipts have `operation: :retry`; inspect it before offering operation-specific
+controls. Batch IDs share cancellation's scoped namespace, so an ID cannot be
+reused for a different operation. Exact replay recovers outcomes without repeating
+accepted admissions. `:accepted` does not prove dispatch or success; a restarted
+run may remain suspended. Pending items require explicit identical resubmission.
+No dashboard retry controls are added by this native/SDK slice. See the
+[bulk retry contract](../../docs/internal/design/bulk-retry.md).
+
 ## Subscribe with bounded delivery
 
 ```elixir

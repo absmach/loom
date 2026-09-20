@@ -39,7 +39,11 @@ defmodule LoomSDKTest do
         end
 
       outcome =
-        if envelope.input["workflow"]["mode"] == "uncertain", do: :uncertain, else: :completed
+        if envelope.input["workflow"]["mode"] == "uncertain" or
+             (envelope.input["workflow"]["mode"] == "retryable" and
+                envelope.operation == "fixture.draft" and not Map.has_key?(envelope, :retry_of)),
+           do: :uncertain,
+           else: :completed
 
       Loom.Operation.result(envelope, outcome, output)
     end
@@ -49,9 +53,14 @@ defmodule LoomSDKTest do
       Loom.Operation.result(envelope, :cancelled, %{"stopped" => true}, receipt_ref: "receipt")
     end
 
-    def inspect(envelope, _),
-      do:
-        Loom.Operation.result(envelope, :completed, %{"verified" => true}, receipt_ref: "receipt")
+    def inspect(envelope, _) do
+      outcome =
+        if envelope.input["workflow"]["mode"] == "retryable",
+          do: :safely_retryable,
+          else: :completed
+
+      Loom.Operation.result(envelope, outcome, %{"verified" => true}, receipt_ref: "receipt")
+    end
 
     defp activity_loop(options) do
       receive do
@@ -73,6 +82,76 @@ defmodule LoomSDKTest do
           :ok
       end
     end
+  end
+
+  test "bulk retry freezes reviewed attempt identities and returns replayable outcomes", %{
+    instance: i,
+    context: c
+  } do
+    runs =
+      for n <- 1..2 do
+        command =
+          Loom.Workflow.submission(Loom.Testing.fixture(), "bulk-retry-#{n}", "host", %{
+            "mode" => "retryable"
+          })
+
+        {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+        {:ok, snapshot} = Loom.Testing.await_status(i, c, id, :suspended)
+        attempt = hd(hd(snapshot.steps).attempts)
+
+        {:ok, _} =
+          Loom.reconcile(
+            i,
+            c,
+            Loom.Workflow.reconciliation(snapshot, "draft", attempt.attempt_id, "inspect")
+          )
+
+        await_retry(i, c, id)
+      end
+
+    command = Loom.Workflow.bulk_retry(runs, "bulk-retry-sdk", "Verified retry-safe evidence")
+
+    assert Enum.map(command.targets, & &1.attempt_id) ==
+             Enum.map(runs, & &1.continuation.retry.attempt_id)
+
+    assert {:ok, %{operation: :retry, status: :complete, counts: %{accepted: 2}} = result} =
+             Loom.bulk_retry(i, c, command)
+
+    assert {:ok, ^result} = Loom.bulk_result(i, c, command.command_id)
+
+    assert {:ok, ^result} =
+             Loom.bulk_retry(i, c, %{command | targets: Enum.reverse(command.targets)})
+
+    assert {:error, %{code: :idempotency_conflict}} =
+             Loom.bulk_retry(i, c, %{command | reason: "Changed"})
+
+    assert {:error, %{code: :idempotency_conflict}} =
+             Loom.bulk_cancel(
+               i,
+               c,
+               Loom.Workflow.bulk_cancellation(runs, command.command_id, command.reason)
+             )
+
+    for run <- runs do
+      {:ok, after_retry} = Loom.Testing.await_status(i, c, run.workflow_id, :waiting_for_approval)
+      assert hd(after_retry.steps).attempt_count == 2
+      assert after_retry.deadline_unix_ms == run.deadline_unix_ms
+    end
+  end
+
+  defp await_retry(i, c, id, remaining \\ 200)
+  defp await_retry(_, _, _, 0), do: flunk("retry-safe evidence did not arrive")
+
+  defp await_retry(i, c, id, remaining) do
+    {:ok, run} = Loom.get(i, c, id)
+
+    if run.continuation.retry.eligible,
+      do: run,
+      else:
+        (
+          Process.sleep(10)
+          await_retry(i, c, id, remaining - 1)
+        )
   end
 
   test "bulk cancellation freezes revisions and returns durable per-run results", %{

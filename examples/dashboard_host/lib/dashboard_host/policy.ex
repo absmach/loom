@@ -28,6 +28,7 @@ defmodule DashboardHost.Policy do
 
       action in [
         :bulk_cancel,
+        :bulk_retry,
         :gate_decision,
         :cancel,
         :reconcile,

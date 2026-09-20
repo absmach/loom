@@ -169,3 +169,15 @@ bulk_bounds_test() ->
         C#{filters => #{status => active}}],
     [?assertMatch({error, #{code := invalid_input}}, loom_protocol:validate(bulk_cancel, V)) || V <- Bad],
     ?assertMatch({ok, _}, loom_protocol:validate(bulk_result, #{schema_version => 1, command_id => <<"bulk">>})).
+
+
+bulk_retry_bounds_test() ->
+    T = #{workflow_id => <<"run">>, expected_revision => 1, step_id => <<"draft">>, attempt_id => <<"original">>},
+    C = #{schema_version => 1, command_id => <<"bulk-retry">>, reason => <<"verified retry">>, targets => [T]},
+    ?assertEqual({ok, C}, loom_protocol:validate(bulk_retry, C)),
+    Bad = [C#{targets => []}, C#{targets => [T, T#{attempt_id => <<"second">>}]},
+        C#{targets => lists:duplicate(21, T)}, C#{targets => [maps:remove(attempt_id, T)]},
+        C#{targets => [T#{step_id => <<>>}]}, C#{targets => [T#{expected_revision => -1}]},
+        C#{targets => [T#{input => #{}}]}, C#{targets => [T#{receipt_ref => <<"forged">>}]},
+        C#{reason => <<" ">>}, C#{reason => binary:copy(<<"x">>, 4097)}, C#{filters => #{}}],
+    [?assertMatch({error, #{code := invalid_input}}, loom_protocol:validate(bulk_retry, V)) || V <- Bad].
