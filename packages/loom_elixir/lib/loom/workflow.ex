@@ -106,6 +106,19 @@ defmodule Loom.Workflow do
     }
   end
 
+  @doc "Freeze 1..20 reviewed snapshots into a bulk cancellation command; native validation enforces bounds."
+  def bulk_cancellation(snapshots, command_id, reason) do
+    %{
+      schema_version: 1,
+      command_id: command_id,
+      reason: reason,
+      targets:
+        Enum.map(snapshots, fn snapshot ->
+          %{workflow_id: snapshot.workflow_id, expected_revision: snapshot.revision}
+        end)
+    }
+  end
+
   @doc "Build a cancellation request for the exact reviewed external attempt."
   def effect_cancellation(snapshot, step_id, attempt_id, command_id),
     do: reconciliation(snapshot, step_id, attempt_id, command_id)

@@ -157,3 +157,15 @@ commands_and_events_test() ->
         Answer#{question_revision => -1})),
     ?assertMatch({error, _}, loom_protocol:validate(cancel,
         Cancel#{reason => binary:copy(<<"x">>, 4097)})).
+
+
+bulk_bounds_test() ->
+    T = #{workflow_id => <<"run">>, expected_revision => 1},
+    C = #{schema_version => 1, command_id => <<"bulk">>, reason => <<"stop">>, targets => [T]},
+    ?assertEqual({ok, C}, loom_protocol:validate(bulk_cancel, C)),
+    Bad = [C#{targets => []}, C#{targets => [T, T]}, C#{targets => lists:duplicate(21, T)},
+        C#{targets => [T#{expected_revision => -1}]}, C#{targets => [T#{scope => #{}}]},
+        C#{reason => <<" ">>}, C#{reason => binary:copy(<<"x">>, 4097)},
+        C#{filters => #{status => active}}],
+    [?assertMatch({error, #{code := invalid_input}}, loom_protocol:validate(bulk_cancel, V)) || V <- Bad],
+    ?assertMatch({ok, _}, loom_protocol:validate(bulk_result, #{schema_version => 1, command_id => <<"bulk">>})).

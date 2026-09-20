@@ -52,6 +52,10 @@ The fixed operation labels are:
   schedule_retry, cancel_retry, correct_usage.
 - Query: get, attempt, activity, events, list, aggregate, history, executors.
 
+D5 bulk cancellation retains these 18 series: each dispatched single-run cancel
+is instrumented normally. Batch command envelopes and batch-result reads do not
+add series, and API counts do not represent the number of completed batches.
+
 Each row contains `category`, `operation`, `count`, `ok_count`, `error_count`,
 `exception_count`, `duration_sum_us`, `mean_duration_us`, and `duration_buckets`.
 No workflow, task, attempt, actor, tenant, host operation registry name, payload,

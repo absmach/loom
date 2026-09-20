@@ -339,6 +339,33 @@ refresh the snapshot and re-evaluate authorization before deciding again.
 `Loom.Workflow.cancellation(snapshot, command_id, reason)` similarly retains the
 expected revision. Native command errors remain structured versioned maps.
 
+## Bulk cancellation
+
+Freeze the exact snapshots reviewed by the operator, including their revisions:
+
+```elixir
+command = Loom.Workflow.bulk_cancellation(reviewed_runs, "bulk-stop-42", "Stop this selection")
+{:ok, batch} = Loom.bulk_cancel(instance, context, command)
+{:ok, current} = Loom.bulk_result(instance, context, "bulk-stop-42")
+```
+
+A batch accepts 1..20 distinct runs. Its command ID binds the full target set,
+revisions and reason to the current scope and creator. Reordering is harmless;
+changing the decision conflicts. Each item uses normal cancellation authority and
+revision checks, so changed runs are rejected instead of silently refreshed.
+Batch authority is `:bulk_cancel`; receipt queries require `:read_bulk`, and
+unreadable workflow outcomes are withheld. Host policies must opt into these actions.
+
+Inspect per-item results: `:accepted` is cancellation acceptance, `:rejected` is a
+definitive refusal, and `:pending` requires explicit identical resubmission.
+`:complete` means every item has an outcome; it does not prove external effects
+stopped. Preserve the original command after a timeout or disconnect: its derived
+per-run receipts prevent duplicate transitions. No background process resumes
+pending batches. This contract is currently SDK/native only; dashboard selection
+and confirmation are the next slice. See the
+[bulk contract](../../docs/internal/design/bulk-cancellation.md) for recovery,
+retention, execution-budget and authorization details.
+
 ## Subscribe with bounded delivery
 
 ```elixir

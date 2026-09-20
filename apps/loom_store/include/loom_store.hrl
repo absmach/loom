@@ -62,4 +62,7 @@
 %% Separate bounded activity history; execution state is still scheduler-owned.
 -record(activity, {id, data = #{}}).
 
+%% Frozen bulk commands and per-item outcomes; separate from workflow events.
+-record(bulk_command, {id, data = #{}}).
+
 -endif.

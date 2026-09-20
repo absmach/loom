@@ -1,5 +1,46 @@
 # Validation history
 
+## 2026-09-20 — D5 native and SDK bulk cancellation
+
+Implemented the first [bulk cancellation slice](design/bulk-cancellation.md) on
+top of `994a7e0`. Native and SDK commands bind 1..20 exact reviewed workflow
+revisions and a nonblank reason to an immutable, scoped, actor-owned batch.
+Each item uses existing cancellation authority, revision checks and durable
+receipts. Partial outcomes remain inspectable; identical explicit resubmission
+continues pending items. There is no automatic background resume.
+
+Seven new native tests cover protocol bounds, mixed outcomes, immutable/reordered
+replay, scope/instance/actor isolation, revoked authority, concurrent callers,
+partial continuation and interruption between cancellation commit and recording
+its batch outcome. Three disposable VMs qualify abrupt Mnesia reopen and full
+backup restore of that receipt gap without duplicate workflow transitions. One
+new SDK test exercises the builder and both public APIs. Fixtures use ETS/Mnesia
+and local deterministic operations; no LLM providers are called.
+
+The unchanged candidate passed **all 26 combined release stages and 344 suite
+tests**, plus two independent package-consumer tests. Native **193**, SDK **28**,
+Code **30**, dashboard **29**, remote host **11**, dashboard host **52**, separate
+retention **1**. Crash recovery, full restore, retry, scheduled retry, repair,
+authenticated remote recovery, both package checks and Code release passed.
+Desktop/mobile Chromium passed in **30.88 s**. Architecture reports **56 engine /
+12 product modules**; fresh xref reports **134 unused exports**, no undefined calls.
+Formatting, whitespace and local documentation links passed.
+
+Evidence: `/tmp/loom-d5-bulk-qualified/report.json`, source SHA-256
+`57feb65006c84ce71ee6e6d0a75ca1138ef1f838f67e92007610f1ae23da66e5`.
+The runner verified the source fingerprint before and after qualification.
+The earlier focused native/SDK and pending-resume checks also passed; the combined
+run above qualifies the final source. D4's load matrix was not rerun for this slice.
+
+**D5 remains in progress.** Dashboard selection, preview, confirmation and bounded
+asynchronous dispatch are next. Batch records use an additive namespace within
+the existing schema-4 scoped table and have no expiry API. The single active local
+owner profile remains the supported boundary; the one-second batch budget is
+checked between items, not a hard timeout for an in-flight cancellation. Accepted
+cancellation does not prove an external effect stopped. Bulk retries, runtime
+capacity changes and recurring scheduling remain separate work. No commit, push
+or public package publication is part of this qualification.
+
 ## 2026-09-19 — D4 concurrent dashboard and executor qualification
 
 Implemented the [concurrent load runner](design/dashboard-load-qualification.md)
@@ -1932,7 +1973,7 @@ limitation, not a Loom defect, matching this project's own accepted
 "has not passed complete coding acceptance" outcome type for the easier,
 cloud-planned Phi-4 diagnostic.
 
-New [`run_local_acceptance.py`](../testing.md#provider-and-phi-diagnostics) wires
+New [`run_local_acceptance.py`](testing.md#provider-and-phi-diagnostics) wires
 `loom_planner_adapter_ollama` and `loom_review_adapter_ollama` — not just the
 coding worker — to a private Ollama server, alongside the existing
 `phi4-mini-loom` OpenCode worker profile from `run_phi4_acceptance.py`, using
@@ -1994,7 +2035,7 @@ questions routed to the planner" delivery row. 152+ deterministic tests already
 covered the state machine; this is the first real run with live models on
 both ends of the exchange.
 
-New [`run_clarification_acceptance.py`](../testing.md#worker-to-planner-clarification-acceptance)
+New [`run_clarification_acceptance.py`](testing.md#worker-to-planner-clarification-acceptance)
 builds on a disposable repository whose objective states a retry policy
 (single-region jobs: 3 attempts; cross-region: 5) and that the job in
 question is single-region — deliberately answerable from the objective's own
@@ -2396,7 +2437,7 @@ run against the code with the counter-reconstruction fix removed to confirm
 it actually fails without the fix (it does, on exactly that test) before
 confirming it passes with the fix restored — evidence the test would have
 caught the bug, not just that it currently passes.
-[loom_wiring_tests](../../packages/loom_code/test/loom_wiring_tests.erl) needed a
+`loom_wiring_tests` needed a
 matching update: `api_interrupted_project_suppresses_stale_task_actions_test`
 depended on the removed carve-out (it restarted a plain `active`
 acceptance-enabled project — one that had not even started a round — and

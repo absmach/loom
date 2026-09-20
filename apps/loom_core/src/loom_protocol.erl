@@ -19,6 +19,11 @@ validate(Type, Value) ->
         check(Schema, Value, []),
         require(iolist_size(json:encode(Value, fun canonical/2)) =< ?MAX_BYTES, [], payload_limit_exceeded),
         case Type of
+            bulk_cancel ->
+                Targets = maps:get(targets, Value),
+                Ids = [maps:get(workflow_id, T) || T <- Targets],
+                require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value);
@@ -165,6 +170,10 @@ schema(gate_decision) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, gate_id => id,
     candidate_digest => digest, evidence_digest => digest, policy_version => id,
     decision => {enum, [approve, reject]}, receipt_ref => id});
+schema(bulk_result) -> object(#{schema_version => version, command_id => id});
+schema(bulk_cancel) -> object(#{schema_version => version, command_id => id,
+    reason => {text, 4096}, targets => {list,
+        object(#{workflow_id => id, expected_revision => revision}), 1, 20}});
 schema(cancel) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, reason => {text, 4096}});
 schema(schedule_retry) ->

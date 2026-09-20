@@ -75,6 +75,38 @@ defmodule LoomSDKTest do
     end
   end
 
+  test "bulk cancellation freezes revisions and returns durable per-run results", %{
+    instance: i,
+    context: c
+  } do
+    runs =
+      for n <- 1..2 do
+        command = Loom.Workflow.submission(Loom.Testing.fixture(), "bulk-#{n}", "host", %{})
+        {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+        {:ok, run} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+        run
+      end
+
+    command = Loom.Workflow.bulk_cancellation(runs, "reviewed-batch", "Stop this selection")
+
+    assert {:ok, %{status: :complete, counts: %{accepted: 2}} = result} =
+             Loom.bulk_cancel(i, c, command)
+
+    assert {:ok, ^result} = Loom.bulk_result(i, c, "reviewed-batch")
+
+    assert {:ok, ^result} =
+             Loom.bulk_cancel(i, c, %{command | targets: Enum.reverse(command.targets)})
+
+    assert {:error, %{code: :idempotency_conflict}} =
+             Loom.bulk_cancel(i, c, %{command | reason: "Different reason"})
+
+    assert {:error, %{code: :invalid_input}} = Loom.bulk_cancel(i, c, %{command | targets: []})
+
+    for run <- runs do
+      assert {:ok, _} = Loom.Testing.await_status(i, c, run.workflow_id, :cancelled)
+    end
+  end
+
   test "reconciliation inspects a suspended attempt without resuming", %{instance: i, context: c} do
     command =
       Loom.Workflow.submission(Loom.Testing.fixture(), "reconcile", "host", %{

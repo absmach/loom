@@ -511,11 +511,14 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
-Begin **D5 — bulk operations and scheduling** with a bounded bulk-command contract:
-a frozen authorized target set, explicit preview, durable replay, per-item outcomes
-and audit. Filtering must not change the confirmed set. Build the native/SDK
-semantics before exposing dependent dashboard controls. Recurring schedules need
-separate durable ownership, timezone/misfire rules and idempotent occurrence IDs.
+Continue **D5 — bulk operations and scheduling** from the
+[native/SDK bulk cancellation contract](bulk-cancellation.md): 1..20 exact run
+revisions, immutable batch identity, durable per-item outcomes and explicit replay
+of pending items. Next expose server-owned dashboard selection, explicit preview
+and reason, bounded asynchronous dispatch, per-item outcomes and safe reconnect.
+Filtering must not change the confirmed set. Bulk retries, runtime capacity changes
+and recurring schedules remain separate work; schedules need durable ownership,
+timezone/misfire rules and idempotent occurrence IDs.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,
 execution/capacity, reservation, finish-history, executor, usage, telemetry and

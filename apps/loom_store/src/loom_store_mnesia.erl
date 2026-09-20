@@ -519,6 +519,7 @@ next_event_id({?MODULE, Instance}) ->
     {executions, execution, record_info(fields, execution)},
     {cost_ledger, cost_ledger_entry, record_info(fields, cost_ledger_entry)},
     {activity, activity, record_info(fields, activity)},
+    {bulk_commands, bulk_command, record_info(fields, bulk_command)},
     {?EVENTS_TABLE, event, record_info(fields, event)}
 ]).
 

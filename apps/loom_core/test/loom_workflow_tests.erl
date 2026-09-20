@@ -1,7 +1,138 @@
 -module(loom_workflow_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("loom_store/include/loom_store.hrl").
--export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0, history_vm/0]).
+-export([execute/2, submit/2, inspect/2, cancel/3, authorize/4, redact/2, correction_vm/0, history_vm/0, bulk_vm/0]).
+
+bulk_cancellation_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, _) ->
+    A = bulk_run(I, <<"bulk-a">>), B = bulk_run(I, <<"bulk-b">>),
+    Command = bulk_command(<<"batch">>, [A, B#{revision => maps:get(revision, B) + 1}]),
+    {ok, Result} = loom_control:bulk_cancel(I, context(), Command),
+    ?assertMatch(#{status := complete, counts := #{accepted := 1, rejected := 1}}, Result),
+    [Rejected] = [R || R = #{status := rejected} <- maps:get(results, Result)],
+    ?assertEqual(stale_revision, maps:get(code, Rejected)),
+    Id = maps:get(workflow_id, A), _ = await_status(I, Id, cancelled),
+    Events = all_events(I, Id, 0, []),
+    ?assertEqual({ok, Result}, loom_control:bulk_cancel(I, context(), Command#{targets => lists:reverse(maps:get(targets, Command))})),
+    ?assertEqual(Events, all_events(I, Id, 0, [])),
+    ?assertEqual({ok, Result}, bulk_result(I, <<"batch">>)),
+    [?assertMatch({error, #{code := idempotency_conflict}}, loom_control:bulk_cancel(I, context(), Changed)) || Changed <-
+        [Command#{reason => <<"changed">>}, bulk_command(<<"batch">>, [A]), bulk_command(<<"batch">>, [A, B])]],
+    ?assertMatch(#{status := waiting_for_approval}, snapshot(I, maps:get(workflow_id, B))),
+    ?assertMatch({ok, #{counts := #{accepted := 1}}}, loom_control:bulk_cancel(I, context(), bulk_command(<<"new-batch">>, [B])))
+end) end}.
+
+bulk_authorization_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, Policy) ->
+    A = bulk_run(I, <<"bulk-auth">>), Command = bulk_command(<<"auth-batch">>, [A]),
+    Store = loom_services:store(loom_instance:options(I)),
+    ets:insert(Policy, {bulk_cancel, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:bulk_cancel(I, context(), Command)),
+    ?assertEqual([], loom_store:list(Store, bulk_commands)), ets:delete(Policy, bulk_cancel),
+    ets:insert(Policy, {cancel, deny}),
+    ?assertMatch({ok, #{status := complete, results := [#{status := rejected, code := forbidden}]}},
+        loom_control:bulk_cancel(I, context(), Command)),
+    ets:delete(Policy, cancel),
+    %% A definitive per-item refusal stays refused when the same batch is replayed.
+    ?assertMatch({ok, #{results := [#{status := rejected}]}}, loom_control:bulk_cancel(I, context(), Command)),
+    ?assertEqual(maps:get(revision, A), maps:get(revision, snapshot(I, maps:get(workflow_id, A)))),
+    ets:insert(Policy, {{deny_read, maps:get(workflow_id, A)}, deny}),
+    ?assertMatch({ok, #{results := [#{status := withheld, code := forbidden}]}}, bulk_result(I, <<"auth-batch">>)),
+    ets:insert(Policy, {read_bulk, deny}),
+    ?assertMatch({error, #{code := forbidden}}, bulk_result(I, <<"auth-batch">>)), ets:delete(Policy, read_bulk),
+    OtherActor = (context())#{actor => #{id => <<"someone-else">>, authority_ref => <<"host-grant">>}},
+    ?assertMatch({error, #{code := forbidden}}, loom_control:bulk_cancel(I, OtherActor, Command)),
+    Q = #{schema_version => 1, command_id => <<"auth-batch">>},
+    ?assertMatch({error, #{code := not_found}}, loom_query:bulk_result(I, OtherActor, Q)),
+    OtherScope = (context())#{scope => (maps:get(scope, context()))#{resource => <<"other">>}},
+    ?assertMatch({error, #{code := not_found}}, loom_query:bulk_result(I, OtherScope, Q)),
+    ?assertMatch({ok, #{results := [#{status := withheld, code := not_found}]}}, loom_control:bulk_cancel(I, OtherScope, Command)),
+    with_instance(fun(Other, _) -> ?assertMatch({error, #{code := not_found}}, loom_query:bulk_result(Other, context(), Q)) end)
+end) end}.
+
+bulk_concurrent_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, _) ->
+    A = bulk_run(I, <<"bulk-race">>), Command = bulk_command(<<"race-batch">>, [A]), Parent = self(),
+    Workers = [spawn_monitor(fun() -> Parent ! {bulk_race, loom_control:bulk_cancel(I, context(), Command)} end) || _ <- lists:seq(1, 8)],
+    [receive {bulk_race, Reply} -> ?assertMatch({ok, _}, Reply) after 5000 -> error(bulk_race_timeout) end || _ <- Workers],
+    [receive {'DOWN', Ref, process, Pid, normal} -> ok after 5000 -> error(bulk_worker_failed) end || {Pid, Ref} <- Workers],
+    ?assertMatch({ok, #{status := complete, counts := #{accepted := 1}}}, loom_control:bulk_cancel(I, context(), Command)),
+    Id = maps:get(workflow_id, A), _ = await_status(I, Id, cancelled),
+    Stops = [E || E = #{type := <<"workflow_stopping">>} <- all_events(I, Id, 0, [])],
+    ?assertEqual(1, length(Stops))
+end) end}.
+
+bulk_pending_resume_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, Policy) ->
+    Runs = [bulk_run(I, <<"bulk-part-a">>), bulk_run(I, <<"bulk-part-b">>)],
+    Command = bulk_command(<<"partial-batch">>, Runs),
+    ets:insert(Policy, {cancel, revoke_bulk}),
+    ?assertMatch({ok, #{status := pending, counts := #{accepted := 1, pending := 1}}},
+        loom_control:bulk_cancel(I, context(), Command)),
+    ?assertMatch({error, #{code := forbidden}}, loom_control:bulk_cancel(I, context(), Command)),
+    ?assertMatch({ok, #{status := pending}}, bulk_result(I, <<"partial-batch">>)),
+    ets:delete(Policy, cancel), ets:delete(Policy, bulk_cancel),
+    ?assertMatch({ok, #{status := complete, counts := #{accepted := 2}}}, loom_control:bulk_cancel(I, context(), Command)),
+    lists:foreach(fun(#{workflow_id := Id}) ->
+        _ = await_status(I, Id, cancelled),
+        ?assertEqual(1, length([E || E = #{type := <<"workflow_stopping">>} <- all_events(I, Id, 0, [])]))
+    end, Runs)
+end) end}.
+
+bulk_interrupted_caller_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, Policy) ->
+    {Command, Id} = bulk_gap(I, Policy),
+    Events = all_events(I, Id, 0, []),
+    ?assertMatch({ok, #{status := pending, results := [#{status := pending}]}}, bulk_result(I, maps:get(command_id, Command))),
+    ?assertMatch({ok, #{status := complete, counts := #{accepted := 1}}}, loom_control:bulk_cancel(I, context(), Command)),
+    ?assertEqual(Events, all_events(I, Id, 0, []))
+end) end}.
+
+bulk_gap(I, Policy) ->
+    A = bulk_run(I, <<"bulk-gap">>), Command = bulk_command(<<"gap-batch">>, [A]),
+    ets:insert(Policy, {cancel, {pause, self()}}),
+    {Caller, Ref} = spawn_monitor(fun() -> loom_control:bulk_cancel(I, context(), Command) end),
+    receive {authorization_waiting, Coordinator} ->
+        exit(Caller, kill),
+        receive {'DOWN', Ref, process, Caller, killed} -> ok after 5000 -> error(caller_alive) end,
+        ets:delete(Policy, cancel), Coordinator ! continue_authorization
+    after 5000 -> error(bulk_gap_timeout) end,
+    Id = maps:get(workflow_id, A), _ = await_status(I, Id, cancelled), {Command, Id}.
+
+bulk_abrupt_restore_test_() -> {timeout, 45, fun() ->
+    Dir = filename:join("/tmp", "loom-bulk-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
+    try lists:foreach(fun(Mode) ->
+        Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
+            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
+                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
+                "-s", atom_to_list(?MODULE), "bulk_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+    end, ["commit", "reopen", "restore"])
+    after file:del_dir_r(Dir) end
+end}.
+
+bulk_vm() ->
+    [Dir, Mode] = init:get_plain_arguments(),
+    application:set_env(mnesia, dir, filename:join(Dir, case Mode of "restore" -> "restored"; _ -> "mnesia" end)),
+    ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
+    case Mode of "restore" -> ok = mnesia:install_fallback(filename:join(Dir, "bulk.backup"), [{scope, local}]); _ -> ok end,
+    with_instance(#{id => <<"bulk-crash">>, storage => mnesia}, fun(I, Policy) ->
+        case Mode of
+            "commit" ->
+                {Command, Id} = bulk_gap(I, Policy), Events = all_events(I, Id, 0, []),
+                ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({Command, Id, Events})),
+                stop(I), ok = mnesia:backup(filename:join(Dir, "bulk.backup"));
+            _ ->
+                {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")), {Command, Id, Events} = binary_to_term(Bytes),
+                {ok, #{status := pending}} = bulk_result(I, maps:get(command_id, Command)),
+                {ok, #{status := complete, counts := #{accepted := 1}}} = loom_control:bulk_cancel(I, context(), Command),
+                Events = all_events(I, Id, 0, []),
+                {error, #{code := idempotency_conflict}} = loom_control:bulk_cancel(I, context(), Command#{reason => <<"changed">>})
+        end,
+        erlang:halt(0, [{flush, false}])
+    end).
+
+bulk_run(I, Name) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(Name, #{})),
+    await_status(I, Id, waiting_for_approval).
+bulk_command(Id, Runs) -> #{schema_version => 1, command_id => Id, reason => <<"Operator cancellation">>,
+    targets => [#{workflow_id => maps:get(workflow_id, R), expected_revision => maps:get(revision, R)} || R <- Runs]}.
+bulk_result(I, Id) -> loom_query:bulk_result(I, context(), #{schema_version => 1, command_id => Id}).
 
 idle_workflow_hibernation_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) ->
     {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"idle-heaps">>, #{})),
@@ -2727,6 +2858,7 @@ execute(Envelope, #{test_pid := TestPid} = OperationOptions) ->
 authorize(Action, #{actor := #{authority_ref := <<"host-grant">>}}, Resource, #{policy := Policy}) ->
     case {ets:lookup(Policy, Action), Action, Resource} of
         {[{_, deny}], _, _} -> deny;
+        {[{_, revoke_bulk}], cancel, _} -> ets:insert(Policy, {bulk_cancel, deny}), allow;
         {[{_, {pause, TestPid}}], _, _} ->
             TestPid ! {authorization_waiting, self()},
             receive continue_authorization -> allow after 5000 -> deny end;

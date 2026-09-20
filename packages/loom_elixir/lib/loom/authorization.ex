@@ -20,6 +20,11 @@ defmodule Loom.Authorization do
   with `%{instance_id: id}` as resource. It includes calls from every scope and
   rejected commands; scope-specific workflow read permission does not imply this
   administrative permission. The result contains no workflow or actor identifiers.
+  `:bulk_cancel` receives the entire frozen batch command before binding and before
+  each pending item. Each dispatch also requires the usual `:cancel` permission.
+  `:read_bulk` receives `%{schema_version: 1, command_id: id}` and permits reading
+  only the creating actor's batch in the current scope. Batch responses recheck
+  per-workflow `:read`; revoked or missing workflows have withheld outcomes.
   This synchronous callback must return promptly; it must not call back into the
   workflow owner while that owner is evaluating a command.
   """

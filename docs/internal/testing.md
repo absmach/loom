@@ -36,6 +36,14 @@ measurement definitions, reproduction details and excluded workloads.
 
 ## Generic engine
 
+D5 bulk fixtures in `loom_protocol_tests` and `loom_workflow_tests` cover frozen
+target bounds, mixed outcomes, scope/actor authority, duplicate callers, revoked
+permissions and explicit continuation. Three disposable VMs reopen and restore a
+batch interrupted between a committed cancellation and recording its item receipt;
+replay recovers that receipt without repeating the workflow transition. The SDK
+suite covers the builder and public command/result APIs. See
+[bulk cancellation](design/bulk-cancellation.md).
+
 From the repository root:
 
 ```sh

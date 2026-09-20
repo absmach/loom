@@ -27,6 +27,32 @@ defmodule Loom do
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)
 
+  @doc """
+  Request cancellation for 1..20 exact reviewed workflow revisions. The command ID
+  binds the complete target set and reason to the current scope and actor ID.
+  Results are per item; `:accepted` means cancellation was requested, not that an
+  external effect stopped. `:complete` means all items have definitive receipts or
+  rejections, not that all workflows finished. Results without current workflow
+  read permission are `:withheld`.
+
+  A `:pending` batch needs an explicit identical resubmission to continue. No
+  background worker resumes it after disconnect/restart. Timeouts may have committed
+  an item; preserve the command ID and payload when retrying. Changed targets,
+  revisions or reason conflict; target order is ignored. Requires `:bulk_cancel`
+  plus the existing per-workflow `:cancel` authority for each dispatched item.
+  """
+  @spec bulk_cancel(instance(), context(), map()) :: result()
+  def bulk_cancel(instance, context, command),
+    do: call(fn -> :loom_control.bulk_cancel(instance, context, command) end)
+
+  @doc "Read the current actor's durable batch outcomes with `:read_bulk`; never dispatches work."
+  @spec bulk_result(instance(), context(), binary()) :: result()
+  def bulk_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_query.bulk_result(instance, context, %{schema_version: 1, command_id: command_id})
+      end)
+
   @doc "Correct a verified usage total with host-authorized evidence, retaining the original receipt."
   @spec correct_usage(instance(), context(), map()) :: result()
   def correct_usage(instance, context, command),
