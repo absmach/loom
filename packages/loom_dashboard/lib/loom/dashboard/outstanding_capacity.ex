@@ -400,7 +400,7 @@ defmodule Loom.Dashboard.OutstandingCapacity do
           <option value="finite" selected={@state.fields.mode == "finite"}>Finite limit</option>
           <option value="unlimited" selected={@state.fields.mode == "unlimited"}>Unlimited</option>
         </select></label>
-        <label for="outstanding-limit">Maximum outstanding operations<input
+        <label for="outstanding-limit" hidden={@state.fields.mode == "unlimited"}>Maximum outstanding operations<input
           id="outstanding-limit"
           name="outstanding[max_outstanding]"
           type="number"
@@ -411,8 +411,8 @@ defmodule Loom.Dashboard.OutstandingCapacity do
           required={@state.fields.mode == "finite"}
           readonly={@state.fields.mode == "unlimited"}
         /></label>
-        <p class="loom-muted">
-          The number applies only to a finite limit. Unlimited removes this ceiling; other workflow limits and budgets still apply.
+        <p :if={@state.fields.mode == "unlimited"} class="loom-muted">
+          Unlimited removes this ceiling; other workflow limits and budgets still apply.
         </p>
         <label for="outstanding-reason">Reason<textarea
           id="outstanding-reason"
