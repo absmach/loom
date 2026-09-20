@@ -268,8 +268,11 @@ plus opt-in dashboard editing with exact instance/revision previews, required re
 fresh authority and passive saved receipts.
 [Runtime outstanding-operation limits](runtime-outstanding-capacity.md) now support
 native/SDK administration, durable closure and atomic admission ordering; the
-reservation panel observes the effective ceiling. Next: its opt-in dashboard editor.
-Runtime budget limits and recurring schedules remain separate work.
+reservation panel observes the effective ceiling. Its independent dashboard editor
+now adds finite/closed/unlimited choices, exact confirmation and passive receipts.
+[Runtime budget administration](runtime-budget.md) now supplies native/SDK changes
+with separate authority, durable receipts, atomic accounting admission and retained
+charges/reservations. Next: its opt-in dashboard editor, then recurring schedules.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
 Queue admission controls and runtime capacity changes require explicit engine

@@ -59,6 +59,9 @@ All rows include `schema_version`.
 | `question_answer` | `command_id`, `workflow_id`, `expected_revision`, `question_id`, `question_revision`, `answer` |
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
 | `cancel` | `command_id`, `workflow_id`, `expected_revision`, `reason` (up to 4096 UTF-8 bytes) |
+| `budget_query` | No fields beyond `schema_version`; returns persisted cumulative instance budget/revision/enabled mode |
+| `set_budget` | `command_id`, `expected_revision`, `budget_microunits` (0..9,007,199,254,740,991 or `null` to disable), nonblank `reason` (up to 4096 UTF-8 bytes) |
+| `budget_result` | `command_id`; creating actor’s scoped budget receipt |
 | `outstanding_capacity_query` | No fields beyond `schema_version`; returns shared operation admission ceiling/revision |
 | `set_outstanding_capacity` | `command_id`, `expected_revision`, `max_outstanding` (0..1,000,000 or `null`), nonblank `reason` (up to 4096 UTF-8 bytes) |
 | `outstanding_capacity_result` | `command_id`; creating actor's outstanding-limit receipt in this scope |
@@ -346,6 +349,9 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_control:submit(Instance, Context, Command)` | `submission` | Version and opaque `workflow_id` |
 | `loom_control:decide_gate(Instance, Context, Command)` | `gate_decision` | Version, workflow/command IDs, `accepted => true` |
 | `loom_control:cancel(Instance, Context, Command)` | `cancel` | Same receipt shape; cancellation settles asynchronously |
+| `loom_query:budget(Instance, Context, Query)` | `budget_query` | Durable instance budget/revision/mode; no cross-scope usage |
+| `loom_control:set_budget(Instance, Context, Command)` | `set_budget` | Revision-bound budget change; preserves charges and reservations |
+| `loom_query:budget_result(Instance, Context, Query)` | `budget_result` | Creating actor’s scoped receipt; never reapplies the budget |
 | `loom_query:outstanding_capacity(Instance, Context, Query)` | `outstanding_capacity_query` | Current durable outstanding-operation ceiling, closed flag and revision |
 | `loom_control:set_outstanding_capacity(Instance, Context, Command)` | `set_outstanding_capacity` | Revision-bound admission change; existing reservations survive |
 | `loom_query:outstanding_capacity_result(Instance, Context, Query)` | `outstanding_capacity_result` | Creating actor's scoped immutable receipt; never reapplies its limit |
@@ -676,14 +682,18 @@ See [delayed retry](delayed-retry.md) for timing, cancellation and recovery sema
 
 [Runtime capacity](runtime-capacity.md) defines instance-wide `manage_capacity`
 authority, exact revision/reason commands, persistent pause/drain/resume, immutable
-receipts and downgrade fencing (current store schema 6). `observe_capacity` reads current limits
+receipts and downgrade fencing (current store schema 7). `observe_capacity` reads current limits
 and creator-bound receipts. Workflow admission, durable outstanding reservations,
 remote executor limits and budgets remain separate. Boot worker limits seed only
 the initial persisted setting; subsequent changes require commands. Dashboard edit
 controls are implemented. Separate [outstanding-operation controls](runtime-outstanding-capacity.md)
 require `manage_outstanding_capacity`, bind independent revisions and persist the
 admission ceiling. Schedulers read it under the reservation transaction; boot
-defaults do not overwrite it. Its dashboard editor remains the next slice.
+defaults do not overwrite it. Its independently opted-in dashboard editor supports
+finite/closed/unlimited previews and passive receipt links. [Runtime budget controls](runtime-budget.md) now require separate `manage_budget`
+and `observe_budget` authority, bind exact revisions/reasons and persist enabled or
+disabled accounting admission settings without resetting spend. Their opt-in dashboard
+editor remains the next administration slice.
 
 ### Current execution limits
 

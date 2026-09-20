@@ -85,6 +85,14 @@ defmodule DashboardHost.Access do
   end
 
   @impl true
+  def outstanding_capacity_actions(_) do
+    if Application.get_env(:dashboard_host, :allow_actions, true) and
+         Application.get_env(:dashboard_host, :allow_outstanding_capacity_actions, true),
+       do: [:set_outstanding_capacity],
+       else: []
+  end
+
+  @impl true
   def authorize_action(action, access, command) do
     cond do
       not Application.get_env(:dashboard_host, :allow_actions, true) ->
@@ -98,10 +106,15 @@ defmodule DashboardHost.Access do
           not Application.get_env(:dashboard_host, :allow_capacity_actions, true) ->
         {:error, :forbidden}
 
+      action == :set_outstanding_capacity and
+          not Application.get_env(:dashboard_host, :allow_outstanding_capacity_actions, true) ->
+        {:error, :forbidden}
+
       Application.get_env(:dashboard_host, :receipt_failure, false) ->
         {:error, :unavailable}
 
       action in [
+        :set_outstanding_capacity,
         :set_capacity,
         :bulk_cancel,
         :bulk_retry,

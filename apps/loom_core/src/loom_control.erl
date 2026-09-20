@@ -1,7 +1,9 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -include_lib("loom_store/include/loom_store.hrl").
--export([set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
+-export([set_budget/3, set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
+
+set_budget(Instance, Context, Command) -> loom_capacity_control:call(set_budget, Instance, Context, Command).
 
 set_outstanding_capacity(Instance, Context, Command) -> loom_capacity_control:call(set_outstanding_capacity, Instance, Context, Command).
 
@@ -65,7 +67,10 @@ admit(Instance, Options, Context, Command) ->
         Error -> Error
     end.
 start(Instance, Options, Context, Command) ->
-    Project = loom_workflow:build(Options, Context, Command),
+    %% Pin the current accounting mode, while keeping the data builder pure for
+    %% offline legacy import. Coordinators still read the durable limit at admission.
+    BuildOptions = Options#{budget_microunits => loom_budget_control:limit(Options)},
+    Project = loom_workflow:build(BuildOptions, Context, Command),
     Store = loom_services:store(Options),
     case loom_store:get(Store, projects, Project#project.id) of
         {ok, Existing} -> submitted(Existing, Project);

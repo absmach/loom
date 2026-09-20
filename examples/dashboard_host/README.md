@@ -46,6 +46,15 @@ receipt; older receipts show their historical change beside the current setting.
 Reload and reconnect never reapply a receipt. This setting persists across restart;
 changing the startup default does not replace it.
 
+On **Runs → Outstanding operation capacity**, choose **Change admission limit**.
+Select **Finite limit**, enter 0 and a reason, then review and confirm closure.
+Newly ready operations fail admission while existing queued work can continue.
+Choose a positive finite limit or explicitly select **Unlimited** to reopen admission;
+this does not retry previously denied work. Studio and Review share the setting;
+Sandbox is independent. The `outstanding` URL preserves the historical receipt
+without replaying it. This editor has its own opt-in and native administration
+permission, separate from the local worker limit.
+
 The **Recovered draft · Outcome check** sample simulates losing a response after the
 host recorded its result. Select **Check outcome** to recover that evidence. The
 attempt settles while the run stays suspended; inspection does not resume or retry.

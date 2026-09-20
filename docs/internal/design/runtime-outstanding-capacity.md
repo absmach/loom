@@ -89,13 +89,13 @@ did not persist that ceiling. Subsequent startup changes do not overwrite it. St
 shutdown remains ephemeral. The supported profile is one active local owner per
 instance, not distributed ownership or active-active scheduling.
 
-Mnesia schema **6** fences schema-5 binaries that would otherwise ignore this
-setting and use startup configuration for admissions. Quiesce writers for upgrade.
-Opening a nonempty schema-4/5 namespace retains a `loom-before-schema-6-*.backup`
+Mnesia schema **7** fences older writers: schema-5 binaries ignore this setting,
+and schema-6 binaries ignore persisted budget administration. Quiesce writers for upgrade.
+Opening a nonempty schema-4/5/6 namespace retains a `loom-before-schema-7-*.backup`
 before advancing its marker. Existing workflows, worker settings/receipts and
 index readiness versions 2/3/4 are preserved. Older backups follow the existing
 migration chain. Unknown schemas/setting versions fail closed. Offline import
-accepts schema-6 targets and retains empty-target, identity and readiness checks.
+accepts schema-7 targets and retains empty-target, identity and readiness checks.
 
 A full backup contains settings, receipts and outstanding attempts together.
 Restore reinstates that recovery point, not later acknowledged changes; the
@@ -105,10 +105,40 @@ boot defaults cannot reopen admission or discard unresolved reservations.
 The dashboard's existing **Durable operation reservations** panel and SDK
 execution projections read the persisted ceiling with the reservation snapshot.
 They preserve finite/zero/unlimited/hidden distinctions and historical per-attempt
-limits. An opt-in dashboard editor for this control is the next slice. Budget
-administration and recurring scheduling remain separate work. Existing 18 telemetry
+limits. An independently opted-in dashboard editor also changes this ceiling.
+[Budget administration](runtime-budget.md) now has independent native/SDK commands;
+its dashboard editor and recurring scheduling remain separate work. Existing 18 telemetry
 series are unchanged. Admissions still scan instance executions; these checks do
 not establish fleet-scale throughput or administration latency.
+
+## Dashboard contract
+
+Hosts opt in with `outstanding_capacity_actions(access) -> [:set_outstanding_capacity]`
+and `authorize_action(:set_outstanding_capacity, access, command) -> :ok`. This is
+independent of local worker and bulk controls. The host checks instance administration;
+native `manage_outstanding_capacity` and `observe_capacity` remain required. Hosts
+without the new callback gain no admission editor or current-setting polling.
+An authorized bookmarked receipt remains readable without management opt-in.
+
+On Runs, **Outstanding operation capacity → Change admission limit** freezes the
+instance and revision. Choose **Finite limit** (0..1,000,000) or explicitly choose
+**Unlimited**, supply a reason and review the exact old/new ceiling before confirming.
+A blank finite number is invalid. The zero preview explains that newly ready operations
+fail admission, workflow submission stays open and already admitted queued work can
+continue. Reopening does not retry denials or resume suspended workflows.
+
+The LiveView retains mode, number and reason across refresh/filter changes. Confirmation
+runs asynchronously with a fresh host binding and permission, then native authority.
+Stale revisions reject without replacing the preview. Workspace/session/instance
+changes, leaving Runs and remounts clear unconfirmed drafts. Worker and admission
+controls retain separate drafts, revisions and receipt parameters.
+
+The `outstanding` bookmark only reads the creating actor's scoped receipt. Historical
+receipts appear separately from the current ceiling; reload and reconnect never submit
+a command. An interrupted local request can be explicitly retried only while the exact
+command remains in that session. Missing receipts do not reconstruct commands.
+Observation revocation clears drafts and receipts. Closing a request removes its UI
+state without deleting the saved receipt or undoing the accepted setting.
 
 ## Qualification
 
@@ -126,3 +156,10 @@ next operation is refused. Reopening does not retry it. Shared-scope observation
 and the host dashboard verify the effective ceiling separately from local workers.
 Combined qualification is recorded in [validation history](../validation.md).
 All fixtures are local and deterministic; no paid providers are called.
+
+Dashboard package and host tests cover separate opt-in, finite/zero/unlimited input,
+frozen identities, stale revisions, host/native/observation revocation, shared versus
+isolated instances, concurrent worker drafts, passive receipts, single-flight dispatch,
+interrupted callers and real workflow denial without automatic retry. Chromium covers
+keyboard confirmation, refresh-preserved fields, desktop/mobile layout and historical
+receipt reload/reconnect after reopening admission.

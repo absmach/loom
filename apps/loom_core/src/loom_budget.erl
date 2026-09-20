@@ -4,9 +4,14 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([admit/4, envelope/1, verified/4, projection/1, pending/1, effective_usage/1, first_usage/2]).
 
-admit(_, _, _, #{budget_microunits := undefined}) -> {true, #{}};
 admit(Store, P, T, Options) ->
-    Limit = maps:get(budget_microunits, Options), W = loom_workflow:metadata(P),
+    case loom_budget_control:limit(Options) of
+        undefined -> {true, #{}};
+        Limit -> admit_enabled(Store, P, T, Options, Limit)
+    end.
+
+admit_enabled(Store, P, T, Options, Limit) ->
+    W = loom_workflow:metadata(P),
     WorkflowLimit = maps:get(max_cost_microunits, maps:get(limits, maps:get(definition, W))),
     Step = loom_workflow:step(P, T#task.id),
     Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, Options)),

@@ -548,3 +548,40 @@ request can be explicitly retried only while its exact command remains in the
 current session; reconnects cannot reconstruct it. Closing the request does not
 remove its receipt or undo the setting. See the
 [runtime capacity contract](../../docs/internal/design/runtime-capacity.md#dashboard-contract).
+
+
+## Instance-wide operation admission controls
+
+Opt in separately from worker and workflow actions:
+
+```elixir
+def outstanding_capacity_actions(access) do
+  if MyApp.InstancePolicy.admin?(access), do: [:set_outstanding_capacity], else: []
+end
+
+def authorize_action(:set_outstanding_capacity, access, command) do
+  MyApp.InstancePolicy.authorize_admission(access, command)
+end
+```
+
+Return `:ok` only for a current instance administrator. Native
+`:manage_outstanding_capacity` and `:observe_capacity` are also required. Existing
+worker or bulk opt-in does not grant this capability; the ceiling is shared by all
+workspaces and tenants in the instance.
+
+On Runs, **Outstanding operation capacity → Change admission limit** offers
+**Finite limit** (0..1,000,000) and explicit **Unlimited**. Enter a reason, review the
+frozen instance/revision and old/new limit, then confirm. Zero refuses newly ready
+operations; submission stays open and existing queued/active reservations survive.
+Lowering below held reservations blocks new admissions until enough are released.
+Reopening does not retry denied work or resume suspended workflows. Worker slots,
+deadlines and budgets remain independent.
+
+Dispatch checks current host and native authority asynchronously. Stale previews
+reject without retargeting. Fields survive live updates and filters; workspace or
+access changes clear drafts. The `outstanding` URL reads a saved creator/scoped
+receipt separately from the current limit. Reload and reconnect never reapply it.
+An interrupted local request can explicitly retry its identical command while retained
+in that session; a bookmark cannot reconstruct it. Worker and admission drafts and
+receipt links are independent. See the
+[dashboard admission contract](../../docs/internal/design/runtime-outstanding-capacity.md#dashboard-contract).

@@ -525,8 +525,11 @@ receipts. The opt-in dashboard editor adds exact revision/instance confirmation,
 required reasons, current authority and passive saved receipts.
 [Outstanding-operation controls](runtime-outstanding-capacity.md) now add native/SDK
 commands, atomic admission ordering, durable settings and passive receipts. The
-reservation panel reads the effective ceiling. Next expose its opt-in dashboard
-editor; runtime budget limits remain open. Recurring schedules still need durable
+reservation panel reads the effective ceiling. Its opt-in dashboard editor now adds
+finite/closed/unlimited previews, fresh authority and passive historical receipts.
+[Runtime budget administration](runtime-budget.md) now adds native/SDK commands,
+separate observation/management authority, durable settings/receipts and unchanged
+accounting history. Next implement its opt-in dashboard editor. Recurring schedules still need durable
 ownership, timezone/misfire rules and idempotent occurrence IDs.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,

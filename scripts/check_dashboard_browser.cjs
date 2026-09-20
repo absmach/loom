@@ -656,12 +656,83 @@ const fs = require("node:fs");
     await page.setViewportSize({width: 390, height: 844});
     await page.locator("#capacity-control").screenshot({path: output + "-capacity-receipt-mobile.png"});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "capacity receipt overflows mobile");
+    // Admission administration has its own revision, draft and receipt URL.
+    await page.waitForSelector(".phx-connected #outstanding-edit");
+    assert.equal(await page.locator("#outstanding-current").getAttribute("data-limit"), "unlimited");
+    await page.locator("#outstanding-edit").click();
+    await page.locator("#outstanding-mode").selectOption("finite");
+    await page.locator("#outstanding-limit").fill("0");
+    await page.locator("#outstanding-reason").fill("Browser reviewed admission closure");
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator("#outstanding-mode").inputValue(), "finite");
+    assert.equal(await page.locator("#outstanding-limit").inputValue(), "0");
+    assert.equal(await page.locator("#outstanding-reason").inputValue(), "Browser reviewed admission closure");
+    await page.locator("#outstanding-preview").click();
+    await page.waitForSelector("#outstanding-preview-panel");
+    assert((await page.locator("#outstanding-preview-panel").textContent()).includes("Newly ready operations will fail admission"));
+    assert.equal(await page.locator("#outstanding-current").getAttribute("data-limit"), "unlimited");
+    await page.locator("#outstanding-control").screenshot({path: output + "-outstanding-preview-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "admission preview overflows mobile");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.locator("#outstanding-control").screenshot({path: output + "-outstanding-preview.png"});
+    await page.locator("#outstanding-confirm").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(url => !!url.searchParams.get("outstanding"));
+    await page.waitForSelector('#outstanding-receipt[data-limit="0"]');
+    const admissionClosedURL = page.url();
+    const admissionClosedRevision = await page.locator("#outstanding-current").getAttribute("data-revision");
+    assert.equal(new URL(page.url()).searchParams.get("capacity"), new URL(pauseURL).searchParams.get("capacity"));
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-revision"), resumedRevision);
+    await page.reload();
+    await page.waitForSelector('.phx-connected #outstanding-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#outstanding-current").getAttribute("data-revision"), admissionClosedRevision);
+    assert.equal(await page.locator("#outstanding-retry").count(), 0);
+    await page.locator("#outstanding-close").click();
+    await page.waitForURL(url => !url.searchParams.get("outstanding"));
+    assert.equal(new URL(page.url()).searchParams.get("capacity"), new URL(pauseURL).searchParams.get("capacity"));
+    await page.locator("#outstanding-edit").click();
+    await page.locator("#outstanding-limit").fill("20");
+    await page.locator("#outstanding-reason").fill("Browser reviewed finite admission limit");
+    await page.locator("#outstanding-preview").click();
+    await page.locator("#outstanding-confirm").click();
+    await page.waitForSelector('#outstanding-receipt[data-limit="20"]');
+    await page.locator("#outstanding-close").click();
+    await page.waitForURL(url => !url.searchParams.get("outstanding"));
+    await page.locator("#outstanding-edit").click();
+    await page.locator("#outstanding-mode").selectOption("unlimited");
+    await page.locator("#outstanding-reason").fill("Browser reviewed removal of admission ceiling");
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator("#outstanding-mode").inputValue(), "unlimited");
+    assert.equal(await page.locator("#outstanding-limit").inputValue(), "20");
+    assert(await page.locator("#outstanding-limit").evaluate(el => el.readOnly));
+    await page.locator("#outstanding-control").screenshot({path: output + "-outstanding-form.png"});
+    await page.locator("#outstanding-preview").click();
+    assert((await page.locator("#outstanding-preview-panel").innerText()).includes("20 → Unlimited"));
+    await page.locator("#outstanding-confirm").click();
+    await page.waitForSelector('#outstanding-receipt[data-limit="unlimited"]');
+    const unlimitedRevision = await page.locator("#outstanding-current").getAttribute("data-revision");
+    await page.goto(admissionClosedURL);
+    await page.waitForSelector('.phx-connected #outstanding-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#outstanding-current").getAttribute("data-limit"), "unlimited");
+    assert.equal(await page.locator("#outstanding-current").getAttribute("data-revision"), unlimitedRevision);
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector('.phx-connected #outstanding-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#outstanding-current").getAttribute("data-revision"), unlimitedRevision);
+    assert.equal(await page.locator("#outstanding-confirm").count(), 0);
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-revision"), resumedRevision);
+    await page.locator("#outstanding-control").screenshot({path: output + "-outstanding-receipt.png"});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator("#outstanding-control").screenshot({path: output + "-outstanding-receipt-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "admission receipt overflows mobile");
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "independent outstanding admission control, finite/closed/unlimited previews, keyboard/mobile confirmation, passive historical receipt reconnect/reload",
         "instance capacity preview, keyboard/mobile pause and resume, current state versus historical receipt, passive reconnect/reload",
         "bulk verified retry mode, exact attempt preview, keyboard/mobile confirmation, typed receipts and passive reconnect/reload",
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",

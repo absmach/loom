@@ -46,6 +46,7 @@ init(Options) ->
                     (maps:get(notification, Options, #{}))#{store => Store}], worker),
                 child(Registry, loom_capacity_manager, [unregistered,
                     (maps:get(capacity, Options, #{}))#{store => Store, instance_id => maps:get(id, Options),
+                        budget_microunits => maps:get(budget_microunits, Options, undefined),
                         authorization => maps:get(authorization, Options, undefined)}], worker),
                 child(Registry, loom_project_sup_sup, [unregistered], supervisor),
                 child(Registry, loom_job_sup, [unregistered], supervisor),

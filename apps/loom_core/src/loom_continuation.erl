@@ -211,7 +211,9 @@ safe_task(#task{status = completed}, _, _) -> true;
 safe_task(#task{worker_type = gate, status = Status}, _, _) when Status =:= rejected; Status =:= failed -> false;
 safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
 safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso maps:is_key(intent, E#execution.result) end, Attempts).
-compatible(W, Options) -> maps:get(resume_contract, W, missing) =:= contract(maps:get(definition, W), Options).
+compatible(W, Options) ->
+    Current = Options#{budget_microunits => loom_budget_control:limit(Options)},
+    maps:get(resume_contract, W, missing) =:= contract(maps:get(definition, W), Current).
 tasks(P, Store) -> loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= P#project.id end).
 attempts(P, Store) -> loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= P#project.id end).
 count(T, Attempts) -> length([E || E <- Attempts, E#execution.task_id =:= T#task.id]).

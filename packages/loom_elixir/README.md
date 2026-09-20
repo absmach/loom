@@ -814,6 +814,32 @@ Fetch a fresh revision before changing the limit again. Reopening does not retry
 previous denials. Stored settings override later startup defaults; old command
 replay returns its receipt without restoring its limit. Local worker slots and
 budgets remain independent. The dashboard reservation panel observes the effective
-limit; editing this separate limit in the dashboard is a following slice. See the
+limit; hosts can separately opt into its dashboard editor with finite/zero/unlimited
+previews, required reasons and passive receipt links. See the
 [admission contract](../../docs/internal/design/runtime-outstanding-capacity.md)
-for transaction ordering, schema-6 upgrade/restore and recovery boundaries.
+for transaction ordering, schema-7 upgrade/restore and recovery boundaries.
+
+
+## Runtime instance budget administration
+
+```elixir
+{:ok, current} = Loom.budget(instance, context)
+command = Loom.Budget.change(current, "budget-review", 2_000_000, "Reviewed allowance")
+{:ok, receipt} = Loom.set_budget(instance, context, command)
+{:ok, saved} = Loom.budget_result(instance, context, "budget-review")
+```
+
+Separate `:manage_budget` instance authority permits changes; `:observe_budget`
+permits current settings and creating-actor/scoped receipts. Limits are integer
+microunits from 0 through 9,007,199,254,740,991. Explicit builder `nil` disables
+new accounting admission checks (native/SDK projection `:null`); existing charges
+and reservations remain. Zero can still admit free operations when existing charges
+and reservations are zero. The host owns the denomination; Loom does not price tokens.
+
+Changes bind an exact revision and reason, persist across Mnesia restart and reject
+stale previews. Exact replay only returns the historical receipt. Startup defaults
+seed the setting once. Lowering preserves existing work and accounting; raising does
+not retry denials or resume workflows. Enabling after unaccounted work fails closed.
+Switching accounting mode also retains the existing continuation compatibility check.
+The dashboard budget editor is a following slice. See the
+[runtime budget contract](../../docs/internal/design/runtime-budget.md).

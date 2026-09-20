@@ -43,6 +43,32 @@ defmodule Loom do
         })
       end)
 
+  @doc "Read the persisted instance budget setting with :observe_budget permission."
+  @spec budget(instance(), context()) :: result()
+  def budget(instance, context),
+    do: call(fn -> :loom_query.budget(instance, context, %{schema_version: 1}) end)
+
+  @doc """
+  Set the cumulative instance budget with :manage_budget permission. Bind the current
+  revision and a reason with Loom.Budget.change/4. nil in that builder disables new
+  budget checks; it does not erase recorded charges or unresolved reservations.
+  Zero allows only zero-reservation work when existing charges/reservations are zero.
+  """
+  @spec set_budget(instance(), context(), map()) :: result()
+  def set_budget(instance, context, command),
+    do: call(fn -> :loom_control.set_budget(instance, context, command) end)
+
+  @doc "Read the creating actor's scoped budget receipt; never reapplies the setting."
+  @spec budget_result(instance(), context(), binary()) :: result()
+  def budget_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_query.budget_result(instance, context, %{
+          schema_version: 1,
+          command_id: command_id
+        })
+      end)
+
   @doc "Read the durable outstanding-operation ceiling and revision. `:null` means unlimited."
   @spec outstanding_capacity(instance(), context()) :: result()
   def outstanding_capacity(instance, context),

@@ -32,9 +32,9 @@ a persisted instance's microunit denomination after restart.
 
 The workflow definition's existing `limits.max_cost_microunits` is enforced when
 budgeting is enabled. Both ceilings must cover already verified usage plus unresolved
-reservations plus the proposed reservation. Instance startup configuration owns the
-current instance ceiling; the workflow definition and each admitted reservation are
-persisted. Changing the configured reserve affects new attempts only.
+reservations plus the proposed reservation. The [runtime budget setting](runtime-budget.md) owns the current instance ceiling;
+startup configuration seeds it only once. The workflow definition and each admitted
+reservation are persisted. Changing the configured reserve affects new attempts only.
 
 Legacy `capacity.global_budget`, `project_budgets` and `report_cost` are a separate
 legacy cost ledger, not this microunit contract. No amounts are copied between them.
@@ -157,8 +157,8 @@ and storage-loss recovery need separate qualified commands.
 Enabling a finite budget over older dispatched attempts with no accounting blocks
 new admission with `budget_history_unknown`; their usage cannot be inferred as zero.
 The current interface cannot backfill those older records. Use a fresh budgeted instance
-for new workloads; production accounting import/restore remains unqualified. Explicitly
-disabling the budget removes its admission check; re-enabling cannot erase persisted
+for new workloads; production accounting import/restore remains unqualified. An explicit [runtime budget command](runtime-budget.md) can disable new admission
+checks; changing startup configuration no longer does so. Re-enabling cannot erase persisted
 charges and fails closed on new unaccounted history.
 
 Native tests cover competing admissions on ETS/Mnesia, instance/workflow ceilings,

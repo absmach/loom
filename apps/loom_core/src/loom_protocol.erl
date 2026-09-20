@@ -24,7 +24,7 @@ validate(Type, Value) ->
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
-            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value);
@@ -145,6 +145,10 @@ schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
     object((maps:without([after_id, limit, order, cursor], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
+schema(budget_query) -> object(#{schema_version => version});
+schema(budget_result) -> object(#{schema_version => version, command_id => id});
+schema(set_budget) -> object(#{schema_version => version, command_id => id,
+    expected_revision => revision, budget_microunits => budget_limit, reason => {text, 4096}});
 schema(outstanding_capacity_query) -> object(#{schema_version => version});
 schema(outstanding_capacity_result) -> object(#{schema_version => version, command_id => id});
 schema(set_outstanding_capacity) -> object(#{schema_version => version, command_id => id,
@@ -255,6 +259,8 @@ check(digest, Value, Path) ->
 check({text, Max}, Value, Path) ->
     require(is_binary(Value) andalso byte_size(Value) =< Max, Path, invalid_text),
     require(unicode:characters_to_binary(Value, utf8, utf8) =:= Value, Path, invalid_utf8);
+check(budget_limit, null, _) -> ok;
+check(budget_limit, Value, Path) -> check({integer, 0, ?MAX_INTEGER}, Value, Path);
 check(outstanding_limit, null, _) -> ok;
 check(outstanding_limit, Value, Path) -> check({integer, 0, 1000000}, Value, Path);
 check(revision, Value, Path) -> check({integer, 0, ?MAX_INTEGER}, Value, Path);

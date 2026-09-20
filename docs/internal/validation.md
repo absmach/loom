@@ -1,5 +1,110 @@
 # Validation history
 
+## 2026-09-20 — D5 runtime instance budget administration
+
+Implemented the [runtime budget contract](design/runtime-budget.md) on base `72668e9`
+plus the already-qualified outstanding-admission dashboard editor. Native/SDK APIs
+expose revision-bound cumulative microunit changes with separate `manage_budget`
+and `observe_budget` authority, required reasons and immutable creator/scoped receipts.
+Budget administration is independent of worker slots, operation reservations and
+usage settlement/correction. Zero retains its accounting meaning; explicit disabled
+mode bypasses new budget checks without erasing earlier accounting.
+
+Admissions read the durable setting in the reservation transaction, including when
+disabled. The owner rechecks management authority after waiting on its setting lock.
+Existing coordinators observe new limits; queued reservations survive reductions.
+Original budgeted attempts can still settle while disabled. Re-enabling retains
+charges, corrections and unknown reservations, and refuses unaccounted history.
+Numeric changes preserve continuation compatibility; enabled/disabled changes keep
+the pinned-mode check. Persisted settings override changed startup defaults.
+
+Mnesia schema 7 fences writers that ignore runtime budget settings. Nonempty
+schema-4/5/6 upgrades retain a pre-migration backup; worker/admission settings and
+receipts, accounting records and index readiness survive. Import accepts schema-7
+targets with the existing empty/readiness rules. An initial broader test run found
+that legacy-import fixture construction attempted to read a live setting before
+an instance existed. The workflow builder remains pure; runtime submission resolves
+its current budget mode before building, and continuation checks resolve it afresh.
+The corrected import tests, including their abrupt-VM fixture, passed. The first
+combined run also required three older worker-control count assertions to include
+the newly persisted budget setting; the corrected worker tests passed. A later
+combined run exposed a bulk-retry restore fixture race between its event snapshot
+and the coordinator’s final recovery update. The fixture now drains recovery and
+coordinator bootstrap before asserting that receipt replay adds no events.
+
+Ten new native budget tests, one schema-6 migration/restore test and three SDK tests
+cover exact receipts/identity, independent controls, competing admissions/commands,
+disabled-admission ordering, zero-cost work, workflow ceilings, unknown accounting,
+corrected charges/overruns, current authority after waits, lost callers and restart.
+Three VMs qualify abrupt acknowledgement, changed boot defaults, retained charges
+and reservations, and a full backup restore. SDK tests exercise real queued/running
+workflows, settlement while disabled and mode compatibility. The existing D3 upgrade
+fixture now verifies that startup changes cannot override a persisted disabled mode.
+
+The unchanged final candidate passed **all 26 release stages and 427 suite tests**,
+plus two independent package-consumer tests. Native **230**, SDK **34**, Code **30**,
+dashboard **32**, remote host **11**, dashboard host **89**, separate retention **1**.
+Crash recovery, backup/restore, retry, scheduled retry, repair, authenticated remote
+recovery, package consumers and Code release passed. Desktop/mobile Chromium
+**151.0.7922.34** passed in **71.58 s**. Architecture is **59 engine / 12 product
+modules**; xref reports **143 unused exports**, no undefined calls. Formatting,
+whitespace and 268 local documentation links passed.
+
+Evidence: `/tmp/loom-d5-budget-qualified-stable/report.json`, source SHA-256
+`352a380a4e2b9ccd2cc4bddbd3d5d8966b2811dab94bf8c3784a2b797c98cbf1`. Browser logs and desktop/mobile screenshots are beside the report.
+
+D5 remains in progress. Next is the separately opted-in dashboard budget editor,
+then recurring schedules. Existing user previews were not contacted or restarted.
+Fixtures remain local and deterministic, with no paid providers. No accounting reset,
+legacy invoice import, denomination change, new telemetry series or fleet-scale
+throughput qualification is included.
+
+## 2026-09-20 — D5 dashboard outstanding-operation admission controls
+
+Implemented the [dashboard admission contract](design/runtime-outstanding-capacity.md#dashboard-contract)
+on top of `72668e9`. Hosts independently opt into `outstanding_capacity_actions/1`
+and authorize `:set_outstanding_capacity` as instance administration. Runs now
+provides finite, zero and explicit unlimited choices, a required reason, frozen
+instance/revision previews and asynchronous confirmation with fresh authority.
+Closing admission preserves existing reservations and already admitted queued work;
+newly ready operations fail admission. Reopening does not retry denied work.
+
+Admission and worker controls keep independent drafts, revisions and saved URL
+parameters. Fields survive live refresh and filters. Stale previews reject without
+retargeting. Workspace/access changes clear drafts; observation revocation removes
+receipts too. Saved `outstanding` links only read creator/scoped historical receipts,
+shown separately from the current setting. Interrupted local requests can explicitly
+retry an identical retained command; remounts never reconstruct or resubmit one.
+
+Thirteen new host tests and one package opt-in test cover finite/zero/unlimited
+validation, frozen identities, current host/native/observation permissions, shared
+versus separate instances, worker-control independence, stale revisions, passive
+receipt links, single-flight workers, interrupted callers and workspace changes.
+A real workflow submitted after UI closure is denied; reopening leaves it failed.
+The focused Chromium run passed keyboard confirmation, preserved form fields,
+finite/closed/unlimited changes and passive historical receipt reload/reconnect.
+Desktop/mobile screenshot review confirmed readable padding and no horizontal overflow.
+
+The unchanged candidate passed **all 26 release stages and 413 suite tests**,
+plus two independent package-consumer tests. Native **219**, SDK **31**, Code **30**,
+dashboard **32**, remote host **11**, dashboard host **89**, separate retention **1**.
+Crash recovery, backup/restore, retry, scheduled retry, repair, authenticated remote
+recovery, package consumers and Code release passed. Desktop/mobile Chromium
+**151.0.7922.34** passed in **73.45 s**. Architecture remains **58 engine / 12 product
+modules**; xref reports **140 unused exports**, no undefined calls. Formatting,
+whitespace and modified documentation links passed.
+
+Evidence: `/tmp/loom-d5-outstanding-ui-qualified/report.json`, source SHA-256
+`491661076cc97daeb07095b199699d815313f225b1da09d606ad74db26a0c439`.
+Desktop/mobile screenshots are saved beside the report as
+`dashboard-outstanding-{preview,receipt}{,-mobile}.png`, with an additional form
+screenshot. The user's running preview was not contacted or restarted.
+
+D5 remains in progress. Next is runtime budget administration, then recurring
+schedules with durable ownership, timezone/misfire rules and idempotent occurrences.
+All checks use disposable local fixtures and no paid providers. This slice adds no
+storage migration, new telemetry series or broader fleet-scale qualification.
+
 ## 2026-09-20 — D5 runtime outstanding-operation admission controls
 
 Implemented the [runtime outstanding-capacity contract](design/runtime-outstanding-capacity.md)

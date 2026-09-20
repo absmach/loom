@@ -105,7 +105,10 @@ init(Options) ->
             case loom_capacity_control:initialize(Options) of
                 {ok, Setting} ->
                     case loom_outstanding_control:initialize(Options) of
-                        {ok, _} -> Setting;
+                        {ok, _} -> case loom_budget_control:initialize(Options) of
+                            {ok, _} -> Setting;
+                            {error, BudgetReason} -> error(BudgetReason)
+                        end;
                         {error, OutstandingReason} -> error(OutstandingReason)
                     end;
                 {error, Reason} -> error(Reason)
@@ -161,6 +164,17 @@ handle_call({Type, Context, Value}, _From, State = #state{control = Control, con
             set_outstanding_capacity -> loom_outstanding_control:change(Options, Context, Value);
             outstanding_capacity_query -> loom_outstanding_control:query(Options, Context);
             outstanding_capacity_result -> loom_outstanding_control:result(Options, Context, Value)
+        end;
+        Error -> Error
+    end,
+    {reply, Result, State};
+handle_call({Type, Context, Value}, _From, State = #state{control = Control, control_options = Options})
+        when Control =/= undefined, (Type =:= set_budget orelse Type =:= budget_query orelse Type =:= budget_result) ->
+    Result = case loom_workflow:boundary(Type, Context, Value) of
+        ok -> case Type of
+            set_budget -> loom_budget_control:change(Options, Context, Value);
+            budget_query -> loom_budget_control:query(Options, Context);
+            budget_result -> loom_budget_control:result(Options, Context, Value)
         end;
         Error -> Error
     end,

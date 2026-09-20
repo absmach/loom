@@ -49,6 +49,7 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  attr(:outstanding, :map, default: nil)
   attr(:capacity, :map, default: nil)
   attr(:bulk, :map, default: nil)
   attr(:bulk_enabled, :boolean, default: false)
@@ -111,6 +112,11 @@ defmodule Loom.Dashboard.Components do
       <.usage :if={Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} />
     </div>
     <Loom.Dashboard.Capacity.panel :if={@capacity} state={@capacity} receipt_id={@params["capacity"]} />
+    <Loom.Dashboard.OutstandingCapacity.panel
+      :if={@outstanding}
+      state={@outstanding}
+      receipt_id={@params["outstanding"]}
+    />
     <.api_telemetry :if={@telemetry} telemetry={@telemetry} />
     <.executors :if={@executor_inventory} inventory={@executor_inventory} />
     <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
@@ -138,7 +144,9 @@ defmodule Loom.Dashboard.Components do
         </option></select></label>
         <.link
           :if={@params["q"] != "" || @params["status"] != ""}
-          patch={Live.path(@base, Map.take(@params, ["workspace", "batch", "capacity"]))}
+          patch={
+            Live.path(@base, Map.take(@params, ["workspace", "batch", "capacity", "outstanding"]))
+          }
           class="loom-text-link"
         >Clear filters</.link>
       </form>
@@ -162,7 +170,10 @@ defmodule Loom.Dashboard.Components do
         <button type="submit" class="loom-button">Apply range</button>
         <.link
           patch={
-            Live.path(@base, Map.take(@params, ["workspace", "batch", "capacity", "q", "status"]))
+            Live.path(
+              @base,
+              Map.take(@params, ["workspace", "batch", "capacity", "outstanding", "q", "status"])
+            )
           }
           class="loom-text-link"
         >Latest 24 hours</.link>
@@ -229,7 +240,16 @@ defmodule Loom.Dashboard.Components do
             patch={
               Live.path(
                 @base,
-                Map.take(@params, ["workspace", "batch", "capacity", "q", "status", "from", "to"])
+                Map.take(@params, [
+                  "workspace",
+                  "batch",
+                  "capacity",
+                  "outstanding",
+                  "q",
+                  "status",
+                  "from",
+                  "to"
+                ])
               )
             }
             class="loom-button"
@@ -239,7 +259,16 @@ defmodule Loom.Dashboard.Components do
               Live.path(
                 @base,
                 Map.put(
-                  Map.take(@params, ["workspace", "batch", "capacity", "q", "status", "from", "to"]),
+                  Map.take(@params, [
+                    "workspace",
+                    "batch",
+                    "capacity",
+                    "outstanding",
+                    "q",
+                    "status",
+                    "from",
+                    "to"
+                  ]),
                   if(@params["after"] == "", do: "cursor", else: "after"),
                   @next_cursor
                 )

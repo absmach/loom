@@ -42,6 +42,16 @@ defmodule Loom.Dashboard do
   @callback capacity_actions(access :: map()) :: [:set_capacity]
 
   @doc """
+  Separately opt into outstanding-operation admission controls with
+  `[:set_outstanding_capacity]`. Authorize the frozen command via
+  `authorize_action(:set_outstanding_capacity, access, command)` returning `:ok`.
+  Require instance administration and native `:manage_outstanding_capacity` plus
+  `:observe_capacity`. Existing queued reservations survive closing admission.
+  Worker and bulk capabilities do not enable this control.
+  """
+  @callback outstanding_capacity_actions(access :: map()) :: [:set_outstanding_capacity]
+
+  @doc """
   Recheck current permission and authorize a server-built command. Gate commands
   omit `receipt_ref`: return `{:ok, receipt_ref}` backed by a host decision record
   bound to the full command and actor. Cancellation and outcome inspection return `:ok`. All other
@@ -50,7 +60,8 @@ defmodule Loom.Dashboard do
   """
   @callback authorize_action(
               action ::
-                :set_capacity
+                :set_outstanding_capacity
+                | :set_capacity
                 | :bulk_cancel
                 | :bulk_retry
                 | :approve
@@ -108,7 +119,8 @@ defmodule Loom.Dashboard do
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
               | {:error, term()}
 
-  @optional_callbacks capacity_actions: 1,
+  @optional_callbacks outstanding_capacity_actions: 1,
+                      capacity_actions: 1,
                       bulk_actions: 1,
                       actions: 2,
                       authorize_action: 3,

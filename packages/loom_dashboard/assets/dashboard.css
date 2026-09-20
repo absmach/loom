@@ -1157,15 +1157,15 @@
 .loom-dashboard .loom-capacity code, .loom-dashboard .loom-capacity dd { overflow-wrap: anywhere; }
 .loom-dashboard .loom-capacity form { display: grid; gap: 18px; margin-top: 22px; }
 .loom-dashboard .loom-capacity label { display: grid; gap: 8px; font-size: 13px; }
-.loom-dashboard .loom-capacity :is(input, textarea) { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--loom-border); border-radius: 7px; background: var(--loom-bg); color: inherit; font: inherit; }
-.loom-dashboard .loom-capacity input { max-width: 180px; }
+.loom-dashboard .loom-capacity :is(input, textarea, select) { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--loom-border); border-radius: 7px; background: var(--loom-bg); color: inherit; font: inherit; }
+.loom-dashboard .loom-capacity :is(input, select) { max-width: 180px; }
 .loom-dashboard .loom-capacity textarea { min-height: 90px; resize: vertical; }
 .loom-dashboard .loom-capacity dl { display: grid; grid-template-columns: minmax(95px, auto) minmax(0, 1fr); gap: 12px 20px; font-size: 13px; margin: 16px 0 22px; }
 .loom-dashboard .loom-capacity dt { color: var(--loom-muted); }
 .loom-dashboard .loom-capacity dd { margin: 0; }
 .loom-dashboard .loom-capacity header p { margin-bottom: 0; }
 .loom-dashboard .loom-capacity .loom-action-buttons { margin-top: 18px; flex-wrap: wrap; }
-.loom-dashboard #capacity-preview-panel, .loom-dashboard #capacity-receipt { border-top: 1px solid var(--loom-border); padding-top: 20px; margin-top: 20px; }
+.loom-dashboard :is(#capacity-preview-panel, #capacity-receipt, #outstanding-preview-panel, #outstanding-receipt) { border-top: 1px solid var(--loom-border); padding-top: 20px; margin-top: 20px; }
 @media (max-width: 600px) {
   .loom-dashboard .loom-capacity { padding: 16px; }
   .loom-dashboard .loom-capacity header { flex-wrap: wrap; }

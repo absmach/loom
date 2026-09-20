@@ -143,6 +143,14 @@ bulk_retry_vm() ->
                 stop(I), ok = mnesia:backup(filename:join(Dir, "bulk.backup"));
             _ ->
                 {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")), {C, Id} = binary_to_term(Bytes),
+                %% Suspended is visible during recovery init; the queued bootstrap
+                %% still publishes its final workflow update. Drain it before the
+                %% replay assertion so recovery events are not attributed to replay.
+                ok = gen_server:call(loom_instance:service(I, loom_instance_recovery), ready),
+                {ok, Sup} = loom_project_sup_sup:project_pid(loom_instance:service(I, loom_project_sup_sup), Id),
+                {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
+                    supervisor:which_children(Sup)),
+                _ = loom_project_coordinator:get_status(Coordinator),
                 S = await_status(I, Id, suspended), 2 = maps:get(attempt_count, hd(maps:get(steps, S))),
                 Events = all_events(I, Id, 0, []),
                 {ok, #{status := pending, operation := retry}} = bulk_result(I, maps:get(command_id, C)),
@@ -1765,7 +1773,6 @@ upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_mnesia(fun() ->
             {Base#{operations => Registry#{Key => Entry#{effect => billable}}}, true},
             {Base#{operations => Registry#{Key => Entry#{dispatch => submit}}}, true},
             {Base#{operations => Registry#{Key => Entry#{reserve_microunits => 0}}}, false},
-            {Base#{budget_microunits => 100}, false},
             {Base#{authorization => #{module => loom_repair_tests, options => #{policy => Policy}}}, false}
         ],
         lists:foreach(fun({Changed, InspectionBlocked}) ->
@@ -1784,8 +1791,11 @@ upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_mnesia(fun() ->
         end, Changes),
         %% Current policy may revoke a compatible deployment; restoring authority
         %% permits explicit continuation, never automatic dispatch on startup.
-        {ok, Last} = loom_instance:start_link(Base#{event_history_limit => 2}), unlink(Last),
+        %% A changed boot budget no longer overrides the persisted disabled mode.
+        {ok, Last} = loom_instance:start_link(Base#{event_history_limit => 2, budget_microunits => 100}), unlink(Last),
         try
+            ?assertMatch({ok, #{enabled := false, budget_microunits := null}},
+                loom_query:budget(Last, context(), #{schema_version => 1})),
             Same = snapshot(Last, Ready),
             ?assertEqual(maps:get(definition_version, Before), maps:get(definition_version, Same)),
             ?assertEqual(maps:get(policy_version, Before), maps:get(policy_version, Same)),

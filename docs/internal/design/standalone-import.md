@@ -30,7 +30,7 @@ without generic metadata require a product-specific migration using their compat
 original deployment; retain that database and its backups.
 
 The destination must have no records and no allocated counter values. An empty
-instance with a supported schema (1..6) and counter zero is allowed. Once the
+instance with a supported schema (1..7) and counter zero is allowed. Once the
 capacity owner has initialized its persisted settings, that destination is no longer
 empty; import before starting the destination instance. Unsupported target schema
 versions reject. Other scoped instances and unrelated host tables are untouched.

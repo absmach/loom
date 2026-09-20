@@ -22,12 +22,14 @@ pre-migration backup; a missing index table/readiness marker in schema 2 fails c
 [index migration contract](workflow-aggregates.md#store-schema-2-and-recovery).
 
 D5 [worker controls](runtime-capacity.md) and
-[outstanding-admission controls](runtime-outstanding-capacity.md) now use schema 6
+[outstanding-admission controls](runtime-outstanding-capacity.md), and
+[budget controls](runtime-budget.md) now use schema 7
 and store settings and receipts in the existing scoped-record table. Restore also
-restores both ceilings, including worker pause and closed operation admission; boot
-configuration does not override persisted values. Schema-4/5 backups upgrade with
+restores all three settings, including worker pause, closed admission and disabled
+or finite budgets, alongside charges and reservations; boot
+configuration does not override persisted values. Schema-4/5/6 backups upgrade with
 a pre-migration backup. Existing index readiness markers remain required. Older
-binaries reject schema 6. Worker control records introduced in schema 5 are preserved.
+binaries reject schema 7. Earlier worker and outstanding-control records are preserved.
 
 ## Recovery boundary
 

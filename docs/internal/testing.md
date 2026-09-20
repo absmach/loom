@@ -501,9 +501,34 @@ It uses a disposable host and restores the positive ceiling before finishing.
 `loom_outstanding_control_tests` covers durable limits/receipts, owner and transaction
 wait authority, atomic admission ordering, last-slot races, existing and legacy
 reservations, corrupted settings and three-VM abrupt recovery/restore. Store/import
-fixtures cover schema-4/5 migration to 6 and empty/readiness rules. The SDK
+fixtures cover schema-4/5/6 migration to 7 and empty/readiness rules. The SDK
 `outstanding_capacity_test.exs` exercises a running workflow's next step and a
 previously queued reservation through runtime closure/reopening. Dashboard host
 capacity tests confirm that the reservation panel reflects the current setting
 across shared scopes while worker controls and a separate instance remain independent.
 Run `scripts/check_d3_release.py` for combined qualification on disposable data.
+
+
+Dashboard admission tests live in
+`packages/loom_dashboard/test/outstanding_capacity_test.exs` and
+`examples/dashboard_host/test/outstanding_capacity_test.exs`. They exercise independent
+opt-in and worker drafts, finite/zero/explicit-unlimited validation, frozen server
+identity, stale changes, current authority, instance switching, passive historical
+receipts, interrupted workers and a real workflow denied after UI closure with no
+automatic retry after reopening. Chromium checks all three limit choices, preserved
+fields, keyboard confirmation, desktop/mobile overflow and passive receipt reload and
+reconnect. It uses a disposable host and restores unlimited admission before finishing.
+
+
+## D5 runtime budget administration
+
+`loom_budget_control_tests` covers ETS/Mnesia revisions, immutable scoped receipts,
+independent worker/admission controls, concurrent commands/admissions, serialization
+while disabled, zero-cost work, workflow ceilings, held reservations and corrected
+charges, unknown disabled-period history, authority after owner/store waits, caller
+loss and unsupported settings. Three VMs qualify abrupt changes, differing boot
+limits, retained charges/reservations and a full backup restore. Store/import tests
+cover schema-6 migration to 7 and unchanged readiness rules. The SDK `budget_test.exs`
+checks live queued/running workflows, late settlement while disabled, cumulative
+spend and continuation-mode compatibility. `scripts/check_d3_release.py` qualifies
+the combined candidate without contacting the user's running previews or providers.
