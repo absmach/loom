@@ -361,8 +361,8 @@ definitive refusal, and `:pending` requires explicit identical resubmission.
 `:complete` means every item has an outcome; it does not prove external effects
 stopped. Preserve the original command after a timeout or disconnect: its derived
 per-run receipts prevent duplicate transitions. No background process resumes
-pending batches. This contract is currently SDK/native only; dashboard selection
-and confirmation are the next slice. See the
+pending batches. The dashboard optionally exposes selection, confirmation and
+receipt inspection through this contract. See the
 [bulk contract](../../docs/internal/design/bulk-cancellation.md) for recovery,
 retention, execution-budget and authorization details.
 

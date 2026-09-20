@@ -500,6 +500,57 @@ const fs = require("node:fs");
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "budget evidence overflows mobile");
       await page.screenshot({path: output + "-budget-mobile.png", fullPage: true});
     }
+    // Two fresh approval-gate runs for exact bulk selection and durable reload.
+    const bulkRuns = [];
+    for (let n = 0; n < 2; n++) {
+      await page.getByRole("button", { name: /Start a sample run/ }).click();
+      await page.waitForSelector(".loom-heading .status-waiting_for_approval");
+      bulkRuns.push(new URL(page.url()).pathname.split("/").pop());
+    }
+    await page.goto(base + "/loom");
+    await page.waitForSelector("#bulk-select-" + bulkRuns[0]);
+    await page.locator("#bulk-select-" + bulkRuns[0]).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector("#bulk-selection-count").textContent.includes("1 / 20"));
+    await page.getByLabel("Search runs").fill(bulkRuns[1].slice(0, 60));
+    await page.waitForURL(url => url.searchParams.get("q") === bulkRuns[1].slice(0, 60));
+    await page.locator("#bulk-select-" + bulkRuns[1]).click();
+    await page.locator("#bulk-preview").click();
+    await page.waitForSelector("#bulk-preview-panel");
+    assert.equal(await page.locator("[data-bulk-target]").count(), 2);
+    await page.getByLabel("Cancellation reason", {exact: true}).fill("Browser bulk review");
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator("#bulk-reason").inputValue(), "Browser bulk review");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.screenshot({path: output + "-bulk-preview.png", fullPage: true});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.screenshot({path: output + "-bulk-preview-mobile.png", fullPage: true});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "bulk preview overflows mobile");
+    await page.locator("#bulk-confirm-submit").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(url => !!url.searchParams.get("batch"));
+    await page.waitForFunction(() => document.querySelector("#bulk-progress")?.textContent.includes("2 accepted"));
+    const bulkURL = page.url();
+    const batchID = new URL(bulkURL).searchParams.get("batch");
+    await page.screenshot({path: output + "-bulk-results-mobile.png", fullPage: true});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "bulk outcomes overflow mobile");
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForFunction(() => document.querySelector(".phx-connected"));
+    await page.waitForFunction(() => document.querySelector("#bulk-progress")?.textContent.includes("2 accepted"));
+    assert.equal(new URL(page.url()).searchParams.get("batch"), batchID);
+    assert.equal(await page.locator("#bulk-confirm").count(), 0);
+    assert.equal(await page.locator("#bulk-continue").count(), 0);
+    await page.reload();
+    await page.waitForSelector("#bulk-results");
+    assert.equal(await page.locator("[data-bulk-result]").count(), 2);
+    await page.locator("#bulk-close").click();
+    await page.waitForURL(url => !url.searchParams.get("batch"));
+    assert.equal(await page.locator("#bulk-results").count(), 0);
+    await page.goto(bulkURL);
+    await page.waitForSelector("#bulk-results");
+    assert((await page.locator("#bulk-receipt").textContent()).includes("Browser bulk review"));
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
@@ -507,6 +558,7 @@ const fs = require("node:fs");
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
+        "bulk selection across filters, frozen preview, keyboard/mobile confirmation, saved outcomes and passive reconnect/reload",
         "list",
         "bookmarked UTC cohort filters, authorized totals, mobile layout",
         "scope-wide executor inventory, stale health and capacity, mobile scrolling",

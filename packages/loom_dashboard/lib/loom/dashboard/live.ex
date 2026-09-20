@@ -1,7 +1,7 @@
 defmodule Loom.Dashboard.Live do
   use Phoenix.LiveView, layout: false
   import Loom.Dashboard.Components
-  alias Loom.Dashboard.{Access, Actions, Artifacts, Graph}
+  alias Loom.Dashboard.{Access, Actions, Artifacts, Bulk, Graph}
 
   @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)
 
@@ -18,6 +18,9 @@ defmodule Loom.Dashboard.Live do
        actions: [],
        pending_action: nil,
        action_notice: nil,
+       bulk: Bulk.empty(),
+       bulk_enabled: false,
+       bulk_selectable: [],
        runs: [],
        aggregate: nil,
        cohort_error: nil,
@@ -51,10 +54,19 @@ defmodule Loom.Dashboard.Live do
         do: clear(socket, %{code: :forbidden}),
         else: stop_subscription(socket)
 
+    socket =
+      if socket.assigns.live_action != :index or
+           ((socket.assigns.params["batch"] || "") != text(params["batch"], 256) and
+              (is_nil(socket.assigns.bulk.command) or
+                 socket.assigns.bulk.command.command_id != text(params["batch"], 256))),
+         do: Bulk.reset(socket),
+         else: socket
+
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     params = %{
       "workspace" => workspace_param(params),
+      "batch" => text(params["batch"], 256),
       "from" => time_param(params["from"], DateTime.add(now, -86_400)),
       "to" => time_param(params["to"], DateTime.add(now, 1)),
       "q" => text(params["q"], 64),
@@ -82,6 +94,7 @@ defmodule Loom.Dashboard.Live do
   def handle_event("filter", %{"filters" => filters}, socket) when is_map(filters) do
     params = %{
       "workspace" => socket.assigns.params["workspace"],
+      "batch" => socket.assigns.params["batch"],
       "q" => text(filters["q"], 64),
       "status" => valid_status(filters["status"]),
       "from" => text(filters["from"] || socket.assigns.params["from"], 32),
@@ -101,7 +114,7 @@ defmodule Loom.Dashboard.Live do
   def handle_event("filter_range", %{"range" => range}, socket) when is_map(range) do
     params =
       socket.assigns.params
-      |> Map.take(["workspace", "q", "status"])
+      |> Map.take(["workspace", "batch", "q", "status"])
       |> Map.put("from", text(range["from"], 32))
       |> Map.put("to", text(range["to"], 32))
 
@@ -293,7 +306,18 @@ defmodule Loom.Dashboard.Live do
     end
   end
 
+  def handle_event(event, params, socket)
+      when event in ["bulk_toggle", "bulk_preview", "bulk_confirm", "bulk_continue", "bulk_clear"] do
+    if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
+      do: {:noreply, Bulk.event(event, params, socket)},
+      else: {:noreply, socket}
+  end
+
   def handle_event(_, _, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_async({:bulk, id}, outcome, socket),
+    do: {:noreply, Bulk.finish(socket, id, outcome)}
 
   defp reconciliation_evidence(access, run, %{action: action, command: command})
        when action in [:reconcile, :cancel_effect, :retry, :schedule_retry] do
@@ -366,7 +390,8 @@ defmodule Loom.Dashboard.Live do
 
       case socket.assigns.live_action do
         :index ->
-          load_runs(socket, access)
+          socket = load_runs(socket, access)
+          if socket.assigns.error, do: socket, else: Bulk.load(socket, access)
 
         :show ->
           socket = load_run(socket, access)
@@ -670,6 +695,7 @@ defmodule Loom.Dashboard.Live do
 
   defp clear(socket, error) do
     socket
+    |> Bulk.reset()
     |> stop_subscription()
     |> assign(
       error: Map.get(error, :code, :unavailable),
@@ -814,6 +840,9 @@ defmodule Loom.Dashboard.Live do
           </div>
           <.runs
             :if={is_nil(@error) && @live_action == :index}
+            bulk={@bulk}
+            bulk_enabled={@bulk_enabled}
+            bulk_selectable={@bulk_selectable}
             runs={@runs}
             aggregate={@aggregate}
             cohort_error={@cohort_error}

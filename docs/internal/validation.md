@@ -1,5 +1,60 @@
 # Validation history
 
+## 2026-09-20 — D5 dashboard bulk cancellation
+
+Implemented the dashboard slice of [bulk cancellation](design/bulk-cancellation.md)
+on top of `c8da05d`. Hosts explicitly opt into `bulk_actions/1` and authorize the
+whole server-built command with `authorize_action(:bulk_cancel, ...)`. The example
+host enables these controls; existing integrations keep their previous behavior.
+
+Operators can select up to 20 exact run revisions across pages and filters, review
+every target and enter a reason. Selection and confirmation remain server-owned.
+One asynchronous worker per LiveView dispatches the frozen command after fresh
+session/UI authority checks; native per-item authorization remains authoritative.
+Duplicate submissions do not create another worker. Workspace/access changes clear
+selection, stop the local task and discard late responses without claiming to undo
+an already committed cancellation.
+
+The resulting `batch` bookmark reads creator/scoped native receipts on refresh,
+reconnect and reload. It never dispatches automatically. Explicit continuation
+preserves the original identity, reason and targets and checks current UI permission
+for unresolved targets; completed items need not offer cancellation again. Outcomes
+are re-read with current authority rather than rendered directly from worker replies.
+Unreadable outcomes are withheld; closing the panel preserves its durable receipt.
+
+Seven host tests cover cross-page bounds, filters, forged IDs/revisions, blank
+reasons, mixed stale/accepted results, duplicate confirmation, current host/native
+authority, read revocation, asynchronous responsiveness, workspace cleanup, pending
+reconnect/continuation, withheld outcomes and receipt retention. One dashboard test
+covers explicit opt-in and malformed/failed host callbacks. Chromium exercises
+keyboard selection/confirmation, mobile preview/results, reason persistence across
+refresh, filter-independent targets and passive reconnect/reload. Mobile screenshots
+were visually inspected. A final refinement suppresses an unavailable-receipt notice
+while an asynchronous request is still starting; the blocked-worker test covers it.
+
+The final unchanged candidate passed **all 26 release stages and 352 suite tests**,
+plus two independent package-consumer tests. Native **193**, SDK **28**, Code **30**,
+dashboard **30**, remote host **11**, dashboard host **59**, separate retention **1**.
+Crash recovery, backup/restore, retry, scheduled retry, repair, authenticated remote
+recovery, both package checks and Code release passed. Chromium **151.0.7922.34**
+passed in **52.87 s**. Architecture remains **56 engine / 12 product modules**;
+fresh xref reports **134 unused exports**, no undefined calls. Formatting,
+whitespace and local documentation links passed; packaged CSS was rebuilt.
+
+Evidence: `/tmp/loom-d5-bulk-ui-final/report.json`, source SHA-256
+`f0b8618f4f10ee4f4ff105077c0df7b625b54d4752d696fc805b08a9d1b08076`.
+The runner verified the same fingerprint before and after qualification. The earlier
+`/tmp/loom-d5-bulk-ui-qualified` run also passed before the waiting-message refinement;
+the final report above qualifies the final working-tree source.
+
+**D5 remains in progress:** bounded bulk retry semantics are next; runtime capacity
+commands and recurring schedules remain open. No batch-history catalog, receipt
+expiry or automatic continuation was added. Nonempty selections add up to 20 public
+workflow reads per refresh for current visibility, and open batches add a receipt
+read. D4's concurrent-load matrix was not rerun and does not establish the cost of
+those additional reads. All fixtures were local and deterministic; no LLM providers,
+commit, push or public package publication were used.
+
 ## 2026-09-20 — D5 native and SDK bulk cancellation
 
 Implemented the first [bulk cancellation slice](design/bulk-cancellation.md) on

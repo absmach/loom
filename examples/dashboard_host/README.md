@@ -27,6 +27,14 @@ The demo also enables **Approve step**, **Reject step** and **Cancel run** with
 explicit confirmation and a required cancellation reason. Other hosts remain
 read-only unless they opt into these callbacks.
 
+On **Runs**, select up to 20 running or approval-waiting rows, choose **Review
+cancellation**, review every target and enter a reason. Selection survives filters
+and pagination. Confirmation shows individual accepted/rejected outcomes while
+the page stays responsive. Save the resulting `batch` URL to reopen its durable
+receipt; reload only reads outcomes, and **Continue this batch** explicitly resumes
+pending items. Changing workspace clears unconfirmed selection. Closing the batch
+does not delete its receipt. See the [bulk contract](../../docs/internal/design/bulk-cancellation.md).
+
 The **Recovered draft · Outcome check** sample simulates losing a response after the
 host recorded its result. Select **Check outcome** to recover that evidence. The
 attempt settles while the run stays suspended; inspection does not resume or retry.

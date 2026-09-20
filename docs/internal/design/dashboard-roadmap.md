@@ -254,11 +254,13 @@ storage/memory growth at a documented workload.
 
 ### D5 — Bulk operations and scheduling
 
-**Status: in progress.** The first [bulk cancellation slice](bulk-cancellation.md)
-adds native/SDK commands for 1..20 exact reviewed run revisions, immutable batch
+**Status: in progress.** [Bulk cancellation](bulk-cancellation.md)
+provides native/SDK commands for 1..20 exact reviewed run revisions, immutable batch
 identity, per-item durable outcomes, current authority and explicit continuation
-after interruption. Dashboard selection/preview/confirmation is next; bulk retries,
-runtime capacity commands and recurring schedules remain separate work.
+after interruption. Opt-in dashboard selection across pages/filters, explicit preview
+and reason, asynchronous dispatch, visible per-item outcomes and passive reconnect
+are implemented. Bulk retries, runtime capacity commands and recurring schedules
+remain separate work.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
 Queue admission controls and runtime capacity changes require explicit engine

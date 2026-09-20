@@ -41,7 +41,10 @@ target bounds, mixed outcomes, scope/actor authority, duplicate callers, revoked
 permissions and explicit continuation. Three disposable VMs reopen and restore a
 batch interrupted between a committed cancellation and recording its item receipt;
 replay recovers that receipt without repeating the workflow transition. The SDK
-suite covers the builder and public command/result APIs. See
+suite covers the builder and public command/result APIs. Dashboard/host bulk tests
+cover opt-in, cross-page bounds, frozen selection, current authority, asynchronous
+dispatch, pending reconnect/continuation and withheld receipts. The browser suite
+checks keyboard/mobile preview, confirmation and passive receipt reload. See
 [bulk cancellation](design/bulk-cancellation.md).
 
 From the repository root:

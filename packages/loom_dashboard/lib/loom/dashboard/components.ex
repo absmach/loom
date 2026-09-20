@@ -49,6 +49,9 @@ defmodule Loom.Dashboard.Components do
     """
   end
 
+  attr(:bulk, :map, default: nil)
+  attr(:bulk_enabled, :boolean, default: false)
+  attr(:bulk_selectable, :list, default: [])
   attr(:cohort_error, :atom, default: nil)
   attr(:history, :map, default: nil)
   attr(:history_error, :atom, default: nil)
@@ -133,7 +136,7 @@ defmodule Loom.Dashboard.Components do
         </option></select></label>
         <.link
           :if={@params["q"] != "" || @params["status"] != ""}
-          patch={Live.path(@base, Map.take(@params, ["workspace"]))}
+          patch={Live.path(@base, Map.take(@params, ["workspace", "batch"]))}
           class="loom-text-link"
         >Clear filters</.link>
       </form>
@@ -156,10 +159,11 @@ defmodule Loom.Dashboard.Components do
         /></label>
         <button type="submit" class="loom-button">Apply range</button>
         <.link
-          patch={Live.path(@base, Map.take(@params, ["workspace", "q", "status"]))}
+          patch={Live.path(@base, Map.take(@params, ["workspace", "batch", "q", "status"]))}
           class="loom-text-link"
         >Latest 24 hours</.link>
       </form>
+      <.bulk_panel :if={@bulk} bulk={@bulk} enabled={@bulk_enabled} batch={@params["batch"]} />
       <p :if={@cohort_error} id="cohort-error" role="alert" class="loom-action-notice">
         {error_text(@cohort_error)}
       </p>
@@ -167,12 +171,27 @@ defmodule Loom.Dashboard.Components do
         <table class="loom-table" id="runs-table">
           <thead>
             <tr>
+              <th :if={@bulk_enabled}><span class="loom-sr-only">Select for cancellation</span></th>
               <th>Workflow / run</th><th>Status</th><th>Version</th><th>Duration</th><th>Started</th><th>
                 <span class="loom-sr-only">Inspect</span>
               </th>
             </tr>
           </thead><tbody>
             <tr :for={run <- @runs} id={"run-#{run.workflow_id}"}>
+              <td :if={@bulk_enabled}>
+                <button
+                  :if={run.workflow_id in @bulk_selectable}
+                  type="button"
+                  id={"bulk-select-#{run.workflow_id}"}
+                  class="loom-bulk-select"
+                  aria-label={"Select #{run.name} for cancellation"}
+                  aria-pressed={to_string(Map.has_key?(@bulk.selection, run.workflow_id))}
+                  phx-click="bulk_toggle"
+                  phx-value-id={run.workflow_id}
+                  phx-value-revision={run.revision}
+                  disabled={!is_nil(@bulk.command) or @params["batch"] not in [nil, ""]}
+                >{if Map.has_key?(@bulk.selection, run.workflow_id), do: "✓", else: "+"}</button>
+              </td>
               <td>
                 <.link
                   navigate={Live.run_path(@base, run.workflow_id, Map.take(@params, ["workspace"]))}
@@ -203,7 +222,9 @@ defmodule Loom.Dashboard.Components do
         <span :if={!@cohort_error}>{length(@runs)} runs shown</span><div>
           <.link
             :if={@params["after"] != "" || @params["cursor"] not in [nil, ""]}
-            patch={Live.path(@base, Map.take(@params, ["workspace", "q", "status", "from", "to"]))}
+            patch={
+              Live.path(@base, Map.take(@params, ["workspace", "batch", "q", "status", "from", "to"]))
+            }
             class="loom-button"
           >First page</.link><.link
             :if={@has_more}
@@ -211,7 +232,7 @@ defmodule Loom.Dashboard.Components do
               Live.path(
                 @base,
                 Map.put(
-                  Map.take(@params, ["workspace", "q", "status", "from", "to"]),
+                  Map.take(@params, ["workspace", "batch", "q", "status", "from", "to"]),
                   if(@params["after"] == "", do: "cursor", else: "after"),
                   @next_cursor
                 )
@@ -227,6 +248,98 @@ defmodule Loom.Dashboard.Components do
         Each run stays with its host. Closing this dashboard leaves your workflows running.
       </p>
     </div>
+    """
+  end
+
+  attr(:bulk, :map, required: true)
+  attr(:enabled, :boolean, required: true)
+  attr(:batch, :string, default: nil)
+
+  def bulk_panel(assigns) do
+    ~H"""
+    <section
+      :if={@enabled or @batch not in [nil, ""]}
+      id="bulk-cancellation"
+      class="loom-bulk"
+      aria-label="Bulk cancellation"
+    >
+      <div class="loom-panel-title">
+        <h3>Cancel selected runs</h3>
+        <span :if={!@bulk.confirmed} id="bulk-selection-count">{map_size(@bulk.selection)} / 20 selected</span>
+      </div>
+      <p :if={!@bulk.confirmed} class="loom-muted">
+        Select runs across pages. Filters keep your selection; changing workspace or reloading clears an unconfirmed selection.
+      </p>
+      <p :if={@bulk.notice} id="bulk-notice" role="status" class="loom-action-notice">
+        {@bulk.notice}
+      </p>
+      <div :if={map_size(@bulk.selection) > 0 and is_nil(@bulk.command)} class="loom-bulk-buttons">
+        <button type="button" class="loom-button" id="bulk-preview" phx-click="bulk_preview">Review cancellation</button>
+        <button type="button" class="loom-button" phx-click="bulk_clear">Clear selection</button>
+      </div>
+      <div :if={is_map(@bulk.command) and !@bulk.confirmed} id="bulk-preview-panel">
+        <h3>Review {length(@bulk.command.targets)} runs</h3>
+        <p>Only these revisions will be cancelled. Runs that change will be rejected individually.</p>
+        <ul class="loom-bulk-targets">
+          <li :for={target <- @bulk.command.targets} data-bulk-target={target.workflow_id}>
+            <strong>{@bulk.selection[target.workflow_id].name}</strong>
+            <span>{target.workflow_id} · revision {target.expected_revision}</span>
+          </li>
+        </ul>
+        <form id="bulk-confirm" phx-submit="bulk_confirm" phx-auto-recover="ignore">
+          <label for="bulk-reason">Cancellation reason</label>
+          <textarea id="bulk-reason" name="bulk[reason]" required maxlength="4096" rows="3"></textarea>
+          <p class="loom-muted">
+            Cancellation is a request. Active effects may still need reconciliation.
+          </p>
+          <div class="loom-bulk-buttons">
+            <button
+              type="submit"
+              id="bulk-confirm-submit"
+              class="loom-button loom-danger"
+              phx-disable-with="Requesting…"
+            >Confirm batch cancellation</button>
+            <button type="button" class="loom-button" phx-click="bulk_clear">Discard selection</button>
+          </div>
+        </form>
+      </div>
+      <p :if={@bulk.busy} id="bulk-working" role="status">
+        Requesting cancellation… You can keep inspecting the dashboard.
+      </p>
+      <div :if={@bulk.confirmed} id="bulk-receipt">
+        <p class="loom-muted loom-bulk-id">Batch {@bulk.command.command_id}</p>
+        <p><strong>Reason:</strong> {@bulk.command.reason}</p>
+        <p :if={@bulk.result} id="bulk-progress" role="status">
+          {if @bulk.result.status == :complete, do: "Batch processed", else: "Batch has pending items"} · {@bulk.result.counts.accepted} accepted · {@bulk.result.counts.rejected} rejected · {@bulk.result.counts.pending} pending · {@bulk.result.counts.withheld} withheld
+        </p>
+        <p class="loom-muted">
+          Accepted means cancellation was requested, not that every effect stopped. Reloading reads saved outcomes without sending work.
+        </p>
+        <ul :if={@bulk.result} id="bulk-results" class="loom-bulk-targets">
+          <li :for={row <- @bulk.result.results} data-bulk-result={row.workflow_id}>
+            <span>{row.workflow_id} · revision {row.expected_revision}</span>
+            <strong>{label(row.status)}</strong>
+            <span :if={row[:code]}>{if row.status == :withheld,
+              do: "Outcome not shared by current access.",
+              else: Loom.Dashboard.Actions.error(row.code)}</span>
+          </li>
+        </ul>
+        <button
+          :if={@enabled and !@bulk.busy and (is_nil(@bulk.result) or @bulk.result.status == :pending)}
+          type="button"
+          id="bulk-continue"
+          class="loom-button"
+          phx-click="bulk_continue"
+        >Continue this batch</button>
+      </div>
+      <button
+        :if={@batch not in [nil, ""] and !@bulk.busy}
+        type="button"
+        id="bulk-close"
+        class="loom-button"
+        phx-click="bulk_clear"
+      >Close batch</button>
+    </section>
     """
   end
 

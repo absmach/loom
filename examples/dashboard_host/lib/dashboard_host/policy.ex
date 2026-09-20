@@ -22,10 +22,12 @@ defmodule DashboardHost.Policy do
           not Application.get_env(:dashboard_host, :allow_capacity, true) ->
         :deny
 
-      action in [:read, :list] and not Application.get_env(:dashboard_host, :allow_reads, true) ->
+      action in [:read, :list, :read_bulk] and
+          not Application.get_env(:dashboard_host, :allow_reads, true) ->
         :deny
 
       action in [
+        :bulk_cancel,
         :gate_decision,
         :cancel,
         :reconcile,

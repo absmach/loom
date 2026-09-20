@@ -24,6 +24,15 @@ defmodule Loom.Dashboard do
             ]
 
   @doc """
+  Opt into bulk cancellation controls with `[:cancel]`. Requires the existing
+  per-run `actions/2` cancellation hint and `authorize_action(:bulk_cancel, ...)`.
+  The latter receives the entire frozen command and must authorize every target.
+  Native bulk and per-run cancellation policies remain authoritative. All host
+  callbacks must return promptly; dispatch itself runs outside the LiveView.
+  """
+  @callback bulk_actions(access :: map()) :: [:cancel]
+
+  @doc """
   Recheck current permission and authorize a server-built command. Gate commands
   omit `receipt_ref`: return `{:ok, receipt_ref}` backed by a host decision record
   bound to the full command and actor. Cancellation and outcome inspection return `:ok`. All other
@@ -32,7 +41,8 @@ defmodule Loom.Dashboard do
   """
   @callback authorize_action(
               action ::
-                :approve
+                :bulk_cancel
+                | :approve
                 | :reject
                 | :cancel
                 | :reconcile
@@ -87,7 +97,8 @@ defmodule Loom.Dashboard do
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
               | {:error, term()}
 
-  @optional_callbacks actions: 2,
+  @optional_callbacks bulk_actions: 1,
+                      actions: 2,
                       authorize_action: 3,
                       artifact_links: 2,
                       navigation: 1,

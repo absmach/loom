@@ -1,7 +1,7 @@
 # Bounded bulk cancellation
 
-D5's first slice implements the native/SDK contract. Dashboard selection, preview
-and confirmation are next; there are no new bulk controls in the dashboard yet.
+D5 implements native/SDK bulk cancellation and opt-in dashboard selection, preview,
+confirmation and durable outcome inspection.
 Recurring schedules, bulk retries and runtime capacity changes remain separate work.
 
 ## Public contract
@@ -103,6 +103,56 @@ The existing 18-series API telemetry remains unchanged: dispatched per-run cance
 calls are counted normally, while batch envelopes/result reads have no new metric
 series. No OpenTelemetry tracing is added by this slice.
 
+## Dashboard workflow and host integration
+
+Hosts opt in with `bulk_actions(access) -> [:cancel]` and
+`authorize_action(:bulk_cancel, access, command) -> :ok`. Existing resolvers gain
+no bulk controls by default. The existing per-run `actions/2` must offer `:cancel`.
+The bulk authorization callback receives the complete frozen command and must
+approve that decision for the current actor; native `bulk_cancel`, `cancel`,
+`read_bulk` and workflow `read` policies remain authoritative. Callbacks must be
+prompt and idempotent for the command ID.
+
+The Runs list allows selecting up to 20 running/approval-waiting rows across
+pages, filters and UTC ranges. Browser events supply only the displayed ID/revision
+as a selector: the stored target comes from the server's rendered row. Preview
+lists every selected name, workflow ID and original revision. It never refreshes
+those revisions silently. Confirmation accepts only a nonblank reason; client
+identity, scope, command IDs and injected targets cannot replace the server's
+selection. Unconfirmed selection is cleared on workspace changes, leaving the list,
+access changes and remount. A denied read also removes the preview on refresh.
+Refreshing a nonempty selection adds at most 20 public workflow reads for current
+visibility/capability checks. An open batch adds a receipt read; no private store
+scans are introduced. D4's earlier load matrix does not qualify this extra work.
+
+One asynchronous task per LiveView dispatches a confirmed batch. Duplicate
+confirmation/continuation events cannot launch a second task in that view; native
+batch locking/receipts cover separate callers. Session resolution and host
+permission are checked before launching and again in the worker. Continuation
+checks current per-run UI permission for unresolved targets; accepted/rejected
+items need not offer cancellation again. The bulk host callback still receives
+the whole immutable command. Native policy checks each dispatched item. Filtering
+remains responsive while cancellation is running. The native 20-item bound,
+one-second between-item budget and single-run timeout remain unchanged; this is
+not a global rate limit or permission to use slow synchronous host callbacks.
+
+Before dispatch, a `batch` bookmark is patched into the current workspace URL.
+Reconnect, reload and periodic refresh use only `Loom.bulk_result`; they never
+send cancellations. Native receipts supply the creator-bound command identity,
+targets/revisions and reason used by an explicit **Continue this batch** action.
+Pending results are not automatically retried. A bookmark reached before the
+manifest commits reports that its result is not available and retries reads only.
+An unknown or inaccessible bookmark cannot construct or dispatch a new batch.
+The confirmation form disables LiveView form recovery.
+
+Results show accepted, rejected, pending and withheld rows with current visibility.
+No receipt payload from a finished task is rendered directly: completion reloads
+through the public read API and current session. Changing workspace or losing
+access cancels the local task and discards its late response, but cannot retract
+a cancellation already committed by the engine. Closing a batch removes it from
+the view, not from durable storage; its saved URL can reopen it. No batch-history
+catalog or receipt expiry UI is implemented.
+
 ## Qualification
 
 Protocol tests reject empty/duplicate/oversized target sets, invalid revisions,
@@ -113,7 +163,12 @@ and an interrupted caller whose cancellation commits before the batch outcome.
 Three disposable VMs qualify abrupt Mnesia reopen and fresh full backup restore
 of that receipt gap. SDK tests exercise builders and both public APIs.
 
+Dashboard package tests cover explicit opt-in and malformed host callbacks. Host
+LiveView fixtures exercise cross-page bounds, filtering, forged targets/revisions,
+blank reasons, partial outcomes, duplicate submission, current UI/native authority,
+asynchronous responsiveness, workspace cleanup, pending reconnect/continuation,
+withheld outcomes and closing/reopening receipts. Desktop/mobile Chromium covers
+keyboard selection and confirmation, preview persistence across refresh, scoped
+filtering, saved results and passive reconnect/reload.
+
 Complete candidate results belong in [validation history](../validation.md).
-Dashboard controls must later add server-owned selection, explicit preview/reason,
-current host UI permission checks, bounded asynchronous dispatch, per-item results
-and safe reconnect handling without changing the frozen command.

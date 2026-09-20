@@ -451,3 +451,41 @@ resolutions are checked on every refresh and action; revoked/unknown targets fai
 closed. Artifact endpoints must independently resolve the current selector/session
 and enforce native attempt plus artifact permission before serving bytes.
 See the [contract and host integration guidance](../../docs/internal/design/host-scoped-navigation.md).
+
+## Bulk cancellation
+
+The Runs list can select up to 20 exact run revisions across pages and filters.
+Operators review the complete selection and supply a reason before cancellation.
+Add these callbacks to opt in, alongside existing per-run `:cancel` hints:
+
+```elixir
+def bulk_actions(access) do
+  if MyApp.WorkflowPolicy.bulk_cancel_allowed?(access.context), do: [:cancel], else: []
+end
+
+def authorize_action(:bulk_cancel, %{context: context}, command) do
+  MyApp.WorkflowPolicy.authorize_bulk_cancellation(context, command)
+end
+```
+
+Return `:ok` only when the whole frozen decision is authorized. The callback runs
+before dispatch and again in its worker; it must return promptly and be idempotent
+for the command ID. Native policies must also grant `:bulk_cancel`, per-run
+`:cancel`, `:read_bulk` and appropriate workflow reads. Existing integrations do
+not acquire bulk controls automatically.
+
+A single asynchronous task per connected view keeps the dashboard responsive.
+Per-run results distinguish accepted, rejected, pending and withheld outcomes.
+Accepted means cancellation was requested; external effects may still need
+reconciliation. Stale runs are rejected individually rather than silently using a
+new revision. Filtering does not alter the reviewed command.
+
+A `batch` URL parameter bookmarks saved outcomes in the current workspace. Reload
+and reconnect only read them. **Continue this batch** explicitly resubmits pending
+items with the original identity, reason and targets, after fresh authorization.
+Completed items do not need to offer cancellation again. Closing the panel keeps
+the durable receipt. Unconfirmed selection is lost on reload or workspace change;
+the confirmation form never auto-submits through form recovery. Switching workspace
+stops the local worker but cannot undo commands already committed by the engine.
+See the [bulk contract](../../docs/internal/design/bulk-cancellation.md) for limits,
+recovery, authorization and retention semantics.

@@ -71,15 +71,25 @@ defmodule DashboardHost.Access do
   end
 
   @impl true
+  def bulk_actions(_) do
+    if Application.get_env(:dashboard_host, :allow_actions, true) and
+         Application.get_env(:dashboard_host, :allow_bulk, true), do: [:cancel], else: []
+  end
+
+  @impl true
   def authorize_action(action, access, command) do
     cond do
       not Application.get_env(:dashboard_host, :allow_actions, true) ->
+        {:error, :forbidden}
+
+      action == :bulk_cancel and not Application.get_env(:dashboard_host, :allow_bulk, true) ->
         {:error, :forbidden}
 
       Application.get_env(:dashboard_host, :receipt_failure, false) ->
         {:error, :unavailable}
 
       action in [
+        :bulk_cancel,
         :cancel,
         :reconcile,
         :cancel_effect,

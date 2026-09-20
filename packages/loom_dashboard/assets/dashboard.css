@@ -1125,3 +1125,18 @@
   .loom-dashboard .loom-sidebar { flex-wrap: wrap; }
   .loom-dashboard .loom-workspace-switch { order: 3; flex: 1 1 100%; padding: 8px 0 0; }
 }
+
+/* Bounded run selection and receipts share the list panel on desktop and mobile. */
+.loom-dashboard .loom-bulk { margin: 1rem 1.25rem; padding: 1.25rem; border: 1px solid var(--loom-border); border-radius: 12px; overflow-wrap: anywhere; }
+.loom-dashboard .loom-bulk h3 { font-size: 1rem; font-weight: 600; }
+.loom-dashboard .loom-bulk p { margin: .75rem 0; }
+.loom-dashboard .loom-bulk-buttons { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+.loom-dashboard .loom-bulk-targets { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: .75rem; }
+.loom-dashboard .loom-bulk-targets li { display: grid; gap: .25rem; padding: .75rem; border: 1px solid var(--loom-border); border-radius: 8px; }
+.loom-dashboard .loom-bulk-targets span, .loom-dashboard .loom-bulk-id { font-size: .8rem; }
+.loom-dashboard .loom-bulk textarea { width: 100%; box-sizing: border-box; resize: vertical; margin-top: .5rem; padding: .75rem; background: var(--loom-bg); color: inherit; border: 1px solid var(--loom-border); border-radius: 8px; }
+.loom-dashboard .loom-bulk-select { width: 2rem; height: 2rem; border: 1px solid var(--loom-border); border-radius: 6px; cursor: pointer; color: inherit; background: transparent; }
+.loom-dashboard .loom-bulk-select[aria-pressed="true"] { color: var(--loom-accent); border-color: currentColor; }
+.loom-dashboard .loom-bulk-select:disabled { opacity: .4; cursor: default; }
+.loom-dashboard .loom-bulk button:focus-visible, .loom-dashboard .loom-bulk-select:focus-visible { outline: 2px solid var(--loom-accent); outline-offset: 3px; }
+@media (max-width: 600px) { .loom-dashboard .loom-bulk { margin: .75rem; padding: .75rem; } .loom-dashboard .loom-bulk .loom-panel-title { align-items: flex-start; gap: .5rem; flex-wrap: wrap; } }
