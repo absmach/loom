@@ -50,6 +50,7 @@ defmodule Loom.Dashboard.Components do
   end
 
   attr(:outstanding, :map, default: nil)
+  attr(:budget, :map, default: nil)
   attr(:capacity, :map, default: nil)
   attr(:bulk, :map, default: nil)
   attr(:bulk_enabled, :boolean, default: false)
@@ -117,6 +118,11 @@ defmodule Loom.Dashboard.Components do
       state={@outstanding}
       receipt_id={@params["outstanding"]}
     />
+    <Loom.Dashboard.Budget.panel
+      :if={@budget}
+      state={@budget}
+      receipt_id={@params["budget"]}
+    />
     <.api_telemetry :if={@telemetry} telemetry={@telemetry} />
     <.executors :if={@executor_inventory} inventory={@executor_inventory} />
     <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
@@ -145,7 +151,10 @@ defmodule Loom.Dashboard.Components do
         <.link
           :if={@params["q"] != "" || @params["status"] != ""}
           patch={
-            Live.path(@base, Map.take(@params, ["workspace", "batch", "capacity", "outstanding"]))
+            Live.path(
+              @base,
+              Map.take(@params, ["workspace", "batch", "capacity", "outstanding", "budget"])
+            )
           }
           class="loom-text-link"
         >Clear filters</.link>
@@ -172,7 +181,15 @@ defmodule Loom.Dashboard.Components do
           patch={
             Live.path(
               @base,
-              Map.take(@params, ["workspace", "batch", "capacity", "outstanding", "q", "status"])
+              Map.take(@params, [
+                "workspace",
+                "batch",
+                "capacity",
+                "outstanding",
+                "budget",
+                "q",
+                "status"
+              ])
             )
           }
           class="loom-text-link"
@@ -245,6 +262,7 @@ defmodule Loom.Dashboard.Components do
                   "batch",
                   "capacity",
                   "outstanding",
+                  "budget",
                   "q",
                   "status",
                   "from",
@@ -264,6 +282,7 @@ defmodule Loom.Dashboard.Components do
                     "batch",
                     "capacity",
                     "outstanding",
+                    "budget",
                     "q",
                     "status",
                     "from",

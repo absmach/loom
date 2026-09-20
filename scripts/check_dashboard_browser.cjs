@@ -731,12 +731,94 @@ const fs = require("node:fs");
     await page.setViewportSize({width: 390, height: 844});
     await page.locator("#outstanding-control").screenshot({path: output + "-outstanding-receipt-mobile.png"});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "admission receipt overflows mobile");
+    // Budget settings, admission capacity and worker capacity remain independent.
+    await page.waitForSelector(".phx-connected #budget-edit");
+    const originalBudget = await page.locator("#budget-current").getAttribute("data-limit");
+    const budgetBefore = await page.locator("#budget-current").getAttribute("data-revision");
+    await page.locator("#budget-edit").click();
+    await page.locator("#budget-mode").selectOption("finite");
+    await page.locator("#budget-limit").fill("0");
+    await page.locator("#budget-reason").fill("Browser reviewed cumulative budget");
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator("#budget-limit").inputValue(), "0");
+    assert.equal(await page.locator("#budget-reason").inputValue(), "Browser reviewed cumulative budget");
+    await page.locator("#budget-preview").click();
+    await page.waitForSelector("#budget-preview-panel");
+    assert((await page.locator("#budget-preview-panel").innerText()).includes("Zero can admit free operations"));
+    assert.equal(await page.locator("#budget-current").getAttribute("data-revision"), budgetBefore);
+    await page.locator("#budget-control").screenshot({path: output + "-budget-preview-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "budget preview overflows mobile");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.locator("#budget-control").screenshot({path: output + "-budget-preview.png"});
+    await page.locator("#budget-confirm").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('#budget-receipt[data-limit="0"]');
+    await page.waitForURL(url => !!url.searchParams.get("budget"));
+    const zeroBudgetURL = page.url();
+    const zeroBudgetRevision = await page.locator("#budget-current").getAttribute("data-revision");
+    await page.reload();
+    await page.waitForSelector('.phx-connected #budget-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#budget-current").getAttribute("data-revision"), zeroBudgetRevision);
+    await page.locator("#budget-close").click();
+    await page.waitForURL(url => !url.searchParams.get("budget"));
+    await page.locator("#budget-edit").click();
+    await page.locator("#budget-limit").fill("20");
+    await page.locator("#budget-mode").selectOption("disabled");
+    await page.locator("#budget-reason").fill("Browser reviewed disabled budget checks");
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator("#budget-limit").isVisible(), false);
+    assert.equal(await page.locator('label[for="budget-limit"]').isVisible(), false);
+    await page.locator("#budget-mode").selectOption("finite");
+    await page.waitForSelector("#budget-limit", {state: "visible"});
+    assert.equal(await page.locator("#budget-limit").inputValue(), "20");
+    await page.locator("#budget-mode").selectOption("disabled");
+    await page.waitForSelector("#budget-limit", {state: "hidden"});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator("#budget-control").screenshot({path: output + "-budget-disabled-form-mobile.png"});
+    await page.locator("#budget-preview").click();
+    const disabledText = await page.locator("#budget-preview-panel").innerText();
+    assert(disabledText.includes("Disabled skips both instance and workflow budget checks"));
+    assert(disabledText.includes("original mode is restored"));
+    assert(disabledText.includes("unknown accounting history"));
+    await page.locator("#budget-confirm").click();
+    await page.waitForSelector('#budget-receipt[data-limit="disabled"]');
+    await page.locator("#budget-close").click();
+    await page.waitForURL(url => !url.searchParams.get("budget"));
+    await page.locator("#budget-edit").click();
+    assert.equal(await page.locator("#budget-limit").isVisible(), false);
+    await page.locator("#budget-mode").selectOption(originalBudget === "disabled" ? "disabled" : "finite");
+    if (originalBudget !== "disabled") await page.locator("#budget-limit").fill(originalBudget);
+    await page.locator("#budget-reason").fill("Browser restore reviewed budget");
+    await page.locator("#budget-preview").click();
+    await page.locator("#budget-confirm").click();
+    await page.waitForSelector(`#budget-receipt[data-limit="${originalBudget}"]`);
+    const restoredBudgetRevision = await page.locator("#budget-current").getAttribute("data-revision");
+    await page.goto(zeroBudgetURL);
+    await page.waitForSelector('.phx-connected #budget-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#budget-current").getAttribute("data-limit"), originalBudget);
+    assert.equal(await page.locator("#budget-current").getAttribute("data-revision"), restoredBudgetRevision);
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector('.phx-connected #budget-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#budget-current").getAttribute("data-revision"), restoredBudgetRevision);
+    assert.equal(await page.locator("#budget-confirm").count(), 0);
+    assert.equal(await page.locator("#budget-retry").count(), 0);
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-revision"), resumedRevision);
+    assert.equal(await page.locator("#outstanding-current").getAttribute("data-revision"), unlimitedRevision);
+    assert.equal(new URL(page.url()).searchParams.get("capacity"), new URL(pauseURL).searchParams.get("capacity"));
+    assert.equal(new URL(page.url()).searchParams.get("outstanding"), new URL(admissionClosedURL).searchParams.get("outstanding"));
+    await page.locator("#budget-control").screenshot({path: output + "-budget-receipt-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "budget receipt overflows mobile");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.locator("#budget-control").screenshot({path: output + "-budget-receipt.png"});
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "independent instance budget editor, finite/zero/disabled previews, hidden disabled amount, frozen drafts, keyboard/mobile confirmation and passive historical receipts",
         "independent outstanding admission control, finite/closed/unlimited previews, keyboard/mobile confirmation, passive historical receipt reconnect/reload",
         "instance capacity preview, keyboard/mobile pause and resume, current state versus historical receipt, passive reconnect/reload",
         "bulk verified retry mode, exact attempt preview, keyboard/mobile confirmation, typed receipts and passive reconnect/reload",

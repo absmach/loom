@@ -532,3 +532,16 @@ cover schema-6 migration to 7 and unchanged readiness rules. The SDK `budget_tes
 checks live queued/running workflows, late settlement while disabled, cumulative
 spend and continuation-mode compatibility. `scripts/check_d3_release.py` qualifies
 the combined candidate without contacting the user's running previews or providers.
+
+
+Dashboard budget coverage lives in `packages/loom_dashboard/test/budget_test.exs`
+and `examples/dashboard_host/test/budget_test.exs`. It checks separate host opt-in,
+native management/observation, exact integer bounds, hidden disabled amounts with
+preserved finite values, frozen drafts and server identity, stale changes, cross-scope
+settings, independent worker/admission drafts, passive receipt links, interrupted
+callers and workspace changes. The budget-enabled host suite also submits a real
+cost-bearing operation after a confirmed zero budget and verifies denial without
+automatic retry when the ceiling is raised. Chromium exercises finite/zero/disabled
+previews, draft persistence, keyboard confirmation, desktop/mobile layout and passive
+historical receipt reload/reconnect. Its disposable host restores the original budget;
+user previews and provider accounts are untouched.

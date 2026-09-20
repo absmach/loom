@@ -1,6 +1,6 @@
 # Runtime instance budget administration
 
-D5 native/SDK checkpoint. A persisted setting controls the cumulative instance
+D5 native/SDK/dashboard checkpoint. A persisted setting controls the cumulative instance
 microunit ceiling used by [operation budget admission](operation-budgets.md).
 It never resets spend, changes denomination or adjusts verified usage.
 
@@ -108,6 +108,42 @@ Full backup/restore includes settings, receipts, charges and reservations togeth
 it returns to the backup's recovery point and cannot retain newer acknowledgements.
 The [restore preconditions](backup-restore.md) still apply.
 
+## Dashboard contract
+
+The Runs page offers a separate **Instance operation budget** panel only after host
+`budget_actions(access)` returns `[:set_budget]`. Bulk, worker and outstanding
+admission capabilities do not enable it. Confirmations require current
+`authorize_action(:set_budget, access, command)` returning `:ok`, plus native
+`observe_budget` and `manage_budget`. These are instance administrator capabilities;
+changing the budget affects every scope sharing that instance. Legacy hosts do not
+poll budget queries without opt-in or a receipt bookmark.
+
+**Change budget** freezes the server-observed instance and revision. **Finite budget**
+requires an integer amount in microunits within the native bounds. **Disabled** is
+explicit, hides the numeric field and label, and preserves its draft value for a
+switch back to finite. A blank finite amount never means disabled. Fields survive
+live refresh and filters. Required reasons and immutable previews precede dispatch;
+browser-supplied command IDs, instances, scopes and revisions cannot replace the
+server command. Zero explains its free-operation semantics; disabled explains both
+ceilings, absence of new reservations and preservation of older accounting. Mode
+changes warn about pinned continuation compatibility and unknown accounting history.
+
+The asynchronous worker resolves fresh host access, checks unchanged instance and
+context binding, and reauthorizes the exact command before calling the SDK. Native
+authority is checked by the owner as usual. Stale revisions reject without silently
+retargeting the preview. Workspace/access changes, leaving Runs or remounting clear
+unconfirmed commands. A pending caller is cancelled on navigation; late results
+cannot repopulate another workspace. Cancellation of a caller does not undo a
+command already accepted by the engine.
+
+The `budget` URL parameter passively reads the creator's scoped receipt. Current
+settings and historical receipts remain distinct; reload and reconnect never apply
+changes. Unknown bookmarks cannot reconstruct commands. An uncertain response permits
+explicit identical retry only while that command remains in the local session.
+Receipt reads recheck current observation authority. Closing removes the local
+request, not its durable receipt or setting. Worker, admission and budget drafts,
+revisions and URL parameters remain independent through filters and request closure.
+
 ## Qualification and remaining scope
 
 Native ETS/Mnesia tests cover strict bounds, scoped immutable receipts, independent
@@ -124,7 +160,11 @@ compatibility fixture now verifies that changed boot defaults cannot override th
 persisted disabled mode. Combined checks are recorded in [validation](../validation.md).
 All fixtures are deterministic; no paid provider is invoked.
 
-A separately opted-in dashboard budget editor is the next slice. Existing usage
+Dashboard tests cover independent opt-in, strict amounts, frozen identity/revisions,
+current authority, cross-scope settings, isolated instances, interrupted callers,
+passive historical receipts and real budget-denied workflow admission. Chromium
+checks finite/zero/disabled choices, hidden disabled amounts, retained drafts,
+keyboard confirmation, mobile layouts and passive reload/reconnect. Existing usage
 projections continue to report effective per-attempt accounting and cohort totals;
 those totals are not instance headroom. No new telemetry series are added. Admission
 still scans instance attempts; this checkpoint does not qualify fleet-scale throughput.

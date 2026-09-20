@@ -1,7 +1,17 @@
 defmodule Loom.Dashboard.Live do
   use Phoenix.LiveView, layout: false
   import Loom.Dashboard.Components
-  alias Loom.Dashboard.{Access, Actions, Artifacts, Bulk, Capacity, Graph, OutstandingCapacity}
+
+  alias Loom.Dashboard.{
+    Access,
+    Actions,
+    Artifacts,
+    Budget,
+    Bulk,
+    Capacity,
+    Graph,
+    OutstandingCapacity
+  }
 
   @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)
 
@@ -21,6 +31,7 @@ defmodule Loom.Dashboard.Live do
        bulk: Bulk.empty(),
        capacity: Capacity.empty(),
        outstanding: OutstandingCapacity.empty(),
+       budget: Budget.empty(),
        bulk_enabled: false,
        bulk_selectable: [],
        runs: [],
@@ -80,6 +91,14 @@ defmodule Loom.Dashboard.Live do
          do: OutstandingCapacity.reset(socket),
          else: socket
 
+    socket =
+      if socket.assigns.live_action != :index or
+           ((socket.assigns.params["budget"] || "") != text(params["budget"], 256) and
+              (is_nil(socket.assigns.budget.command) or
+                 socket.assigns.budget.command.command_id != text(params["budget"], 256))),
+         do: Budget.reset(socket),
+         else: socket
+
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     params = %{
@@ -87,6 +106,7 @@ defmodule Loom.Dashboard.Live do
       "batch" => text(params["batch"], 256),
       "capacity" => text(params["capacity"], 256),
       "outstanding" => text(params["outstanding"], 256),
+      "budget" => text(params["budget"], 256),
       "from" => time_param(params["from"], DateTime.add(now, -86_400)),
       "to" => time_param(params["to"], DateTime.add(now, 1)),
       "q" => text(params["q"], 64),
@@ -117,6 +137,7 @@ defmodule Loom.Dashboard.Live do
       "batch" => socket.assigns.params["batch"],
       "capacity" => socket.assigns.params["capacity"],
       "outstanding" => socket.assigns.params["outstanding"],
+      "budget" => socket.assigns.params["budget"],
       "q" => text(filters["q"], 64),
       "status" => valid_status(filters["status"]),
       "from" => text(filters["from"] || socket.assigns.params["from"], 32),
@@ -136,7 +157,7 @@ defmodule Loom.Dashboard.Live do
   def handle_event("filter_range", %{"range" => range}, socket) when is_map(range) do
     params =
       socket.assigns.params
-      |> Map.take(["workspace", "batch", "capacity", "outstanding", "q", "status"])
+      |> Map.take(["workspace", "batch", "capacity", "outstanding", "budget", "q", "status"])
       |> Map.put("from", text(range["from"], 32))
       |> Map.put("to", text(range["to"], 32))
 
@@ -344,6 +365,20 @@ defmodule Loom.Dashboard.Live do
 
   def handle_event(event, params, socket)
       when event in [
+             "budget_edit",
+             "budget_change",
+             "budget_preview",
+             "budget_confirm",
+             "budget_retry",
+             "budget_clear"
+           ] do
+    if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
+      do: {:noreply, Budget.event(event, params, socket)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event(event, params, socket)
+      when event in [
              "capacity_edit",
              "capacity_change",
              "capacity_preview",
@@ -375,6 +410,9 @@ defmodule Loom.Dashboard.Live do
   @impl true
   def handle_async({:outstanding, id}, outcome, socket),
     do: {:noreply, OutstandingCapacity.finish(socket, id, outcome)}
+
+  def handle_async({:budget, id}, outcome, socket),
+    do: {:noreply, Budget.finish(socket, id, outcome)}
 
   def handle_async({:capacity, id}, outcome, socket),
     do: {:noreply, Capacity.finish(socket, id, outcome)}
@@ -462,6 +500,7 @@ defmodule Loom.Dashboard.Live do
               |> Bulk.load(access)
               |> Capacity.load(access)
               |> OutstandingCapacity.load(access)
+              |> Budget.load(access)
 
         :show ->
           socket = load_run(socket, access)
@@ -768,6 +807,7 @@ defmodule Loom.Dashboard.Live do
     |> Bulk.reset()
     |> Capacity.reset()
     |> OutstandingCapacity.reset()
+    |> Budget.reset()
     |> stop_subscription()
     |> assign(
       error: Map.get(error, :code, :unavailable),
@@ -915,6 +955,7 @@ defmodule Loom.Dashboard.Live do
             bulk={@bulk}
             capacity={@capacity}
             outstanding={@outstanding}
+            budget={@budget}
             bulk_enabled={@bulk_enabled}
             bulk_selectable={@bulk_selectable}
             runs={@runs}

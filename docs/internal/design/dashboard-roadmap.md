@@ -272,7 +272,9 @@ reservation panel observes the effective ceiling. Its independent dashboard edit
 now adds finite/closed/unlimited choices, exact confirmation and passive receipts.
 [Runtime budget administration](runtime-budget.md) now supplies native/SDK changes
 with separate authority, durable receipts, atomic accounting admission and retained
-charges/reservations. Next: its opt-in dashboard editor, then recurring schedules.
+charges/reservations. Its independent dashboard editor now adds finite/zero/disabled
+previews, hidden disabled amounts, current authority and passive historical receipts.
+Next: recurring schedules.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
 Queue admission controls and runtime capacity changes require explicit engine

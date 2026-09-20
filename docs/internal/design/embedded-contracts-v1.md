@@ -692,8 +692,9 @@ admission ceiling. Schedulers read it under the reservation transaction; boot
 defaults do not overwrite it. Its independently opted-in dashboard editor supports
 finite/closed/unlimited previews and passive receipt links. [Runtime budget controls](runtime-budget.md) now require separate `manage_budget`
 and `observe_budget` authority, bind exact revisions/reasons and persist enabled or
-disabled accounting admission settings without resetting spend. Their opt-in dashboard
-editor remains the next administration slice.
+disabled accounting admission settings without resetting spend. Their independently
+opted-in dashboard editor implements finite/zero/disabled previews, required reasons,
+fresh authority and passive historical receipts. Disabled hides the amount field.
 
 ### Current execution limits
 

@@ -585,3 +585,44 @@ An interrupted local request can explicitly retry its identical command while re
 in that session; a bookmark cannot reconstruct it. Worker and admission drafts and
 receipt links are independent. See the
 [dashboard admission contract](../../docs/internal/design/runtime-outstanding-capacity.md#dashboard-contract).
+
+
+## Instance-wide budget controls
+
+Opt in separately from worker, admission and workflow actions:
+
+```elixir
+def budget_actions(access) do
+  if MyApp.InstancePolicy.admin?(access), do: [:set_budget], else: []
+end
+
+def authorize_action(:set_budget, access, command) do
+  MyApp.InstancePolicy.authorize_budget(access, command)
+end
+```
+
+Return `:ok` only for a current instance administrator, promptly and without
+submitting the command. Native `:observe_budget` and `:manage_budget` are required.
+This setting affects every workspace and tenant sharing the instance. Legacy hosts
+receive no new controls or budget polling without opt-in or a receipt bookmark.
+
+On Runs, **Instance operation budget → Change budget** offers **Finite budget**
+(0..9,007,199,254,740,991 microunits) or explicit **Disabled**. Disabled hides the
+numeric field; switching back restores its draft value. Enter a reason, review the
+frozen instance/revision and old/new setting, then confirm. Microunits use the host's
+denomination; this is a cumulative ceiling, not a periodic allowance or token price.
+
+Zero can admit free operations when existing charges and reservations are zero.
+Disabled bypasses instance and workflow budget checks and creates no new budget
+reservations; older charges and reservations remain, and budgeted work can settle.
+Re-enabling can refuse admissions after unaccounted work. Changing accounting mode
+also affects existing workflows' continuation compatibility. Raising the ceiling
+does not retry failed work, resume workflows or raise their own budget limits.
+
+Dispatch asynchronously checks fresh host/native authority. Stale revisions reject
+without changing the reviewed command. Filters preserve fields; workspace/access
+changes clear drafts. A `budget` bookmark reads the saved creator/scoped receipt,
+separately from the current setting. Reload and reconnect never reapply it. An
+uncertain request permits explicit identical retry only while retained locally.
+Worker, admission and budget drafts and receipt links are independent. See the
+[runtime budget dashboard contract](../../docs/internal/design/runtime-budget.md#dashboard-contract).

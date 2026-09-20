@@ -22,6 +22,10 @@ defmodule DashboardHost.Policy do
           not Application.get_env(:dashboard_host, :allow_capacity, true) ->
         :deny
 
+      action == :observe_budget and
+          not Application.get_env(:dashboard_host, :allow_budget, true) ->
+        :deny
+
       action in [:read, :list, :read_bulk] and
           not Application.get_env(:dashboard_host, :allow_reads, true) ->
         :deny

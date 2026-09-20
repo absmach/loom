@@ -52,6 +52,15 @@ defmodule Loom.Dashboard do
   @callback outstanding_capacity_actions(access :: map()) :: [:set_outstanding_capacity]
 
   @doc """
+  Opt into the instance-wide budget editor with `[:set_budget]`. Requires
+  `authorize_action(:set_budget, access, frozen_command)` returning `:ok`, plus
+  native `:observe_budget` and `:manage_budget` authority. Grant only to instance
+  administrators. Disabled bypasses instance and workflow budget checks for new
+  operations. Worker, admission and bulk capabilities do not enable this control.
+  """
+  @callback budget_actions(access :: map()) :: [:set_budget]
+
+  @doc """
   Recheck current permission and authorize a server-built command. Gate commands
   omit `receipt_ref`: return `{:ok, receipt_ref}` backed by a host decision record
   bound to the full command and actor. Cancellation and outcome inspection return `:ok`. All other
@@ -60,7 +69,8 @@ defmodule Loom.Dashboard do
   """
   @callback authorize_action(
               action ::
-                :set_outstanding_capacity
+                :set_budget
+                | :set_outstanding_capacity
                 | :set_capacity
                 | :bulk_cancel
                 | :bulk_retry
@@ -119,7 +129,8 @@ defmodule Loom.Dashboard do
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
               | {:error, term()}
 
-  @optional_callbacks outstanding_capacity_actions: 1,
+  @optional_callbacks budget_actions: 1,
+                      outstanding_capacity_actions: 1,
                       capacity_actions: 1,
                       bulk_actions: 1,
                       actions: 2,

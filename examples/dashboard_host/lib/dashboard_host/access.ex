@@ -93,6 +93,14 @@ defmodule DashboardHost.Access do
   end
 
   @impl true
+  def budget_actions(_) do
+    if Application.get_env(:dashboard_host, :allow_actions, true) and
+         Application.get_env(:dashboard_host, :allow_budget_actions, true),
+       do: [:set_budget],
+       else: []
+  end
+
+  @impl true
   def authorize_action(action, access, command) do
     cond do
       not Application.get_env(:dashboard_host, :allow_actions, true) ->
@@ -110,11 +118,16 @@ defmodule DashboardHost.Access do
           not Application.get_env(:dashboard_host, :allow_outstanding_capacity_actions, true) ->
         {:error, :forbidden}
 
+      action == :set_budget and
+          not Application.get_env(:dashboard_host, :allow_budget_actions, true) ->
+        {:error, :forbidden}
+
       Application.get_env(:dashboard_host, :receipt_failure, false) ->
         {:error, :unavailable}
 
       action in [
         :set_outstanding_capacity,
+        :set_budget,
         :set_capacity,
         :bulk_cancel,
         :bulk_retry,

@@ -1,5 +1,46 @@
 # Validation history
 
+## 2026-09-21 — D5 dashboard instance budget editor
+
+Implemented the [dashboard budget contract](design/runtime-budget.md#dashboard-contract)
+on base `20272e1`. A separate instance-administrator panel offers finite microunit
+ceilings and explicit Disabled mode, with required reasons, frozen revision/instance
+previews and saved creator/scoped receipts. Disabled hides the numeric field and
+label while preserving its draft value. Zero, disabled accounting, continuation
+compatibility and unknown history are explained before confirmation.
+
+The asynchronous command rechecks current host binding and authority; native budget
+observation and management remain separate permissions. Stale previews reject without
+retargeting. Workspace/access changes clear pending drafts and ignore late results.
+Worker, admission and budget drafts/receipt links remain independent. Historical
+receipt links, reload and reconnect never submit commands; interrupted requests permit
+only explicit identical retry while their command remains locally retained.
+
+One package opt-in test and fourteen host tests cover authority, numeric bounds,
+forged browser identity, frozen drafts, stale changes, disabled-field visibility,
+shared/isolated instances, independent controls, caller loss and passive receipt
+recovery. A real cost-bearing workflow is denied after a confirmed zero budget and
+remains failed after the ceiling is raised. The initial focused run needed its
+assertion corrected to use the public attempt `budget` projection; all fourteen
+then passed. Chromium adds finite/zero/disabled previews, restored finite draft
+values, keyboard confirmation, mobile overflow checks and passive historical receipts.
+Desktop and mobile screenshots were also visually reviewed.
+
+The unchanged candidate passed **all 26 release stages and 442 suite tests**, plus
+two independent package-consumer tests: native **230**, SDK **34**, Code **30**,
+dashboard **33**, remote host **11**, dashboard host **103**, separate retention **1**.
+Crash recovery, backup/restore, retry, scheduled retry, repair, remote recovery,
+package consumers and Code production release passed. Desktop/mobile Chromium
+**151.0.7922.34** passed in **77.30 s**. Architecture remains **59 engine / 12 product
+modules**; xref reports **143 unused exports**, no undefined calls. Formatting and
+whitespace checks passed; changed-document relative links were checked.
+
+Evidence: `/tmp/loom-d5-budget-dashboard-qualified/report.json`, source SHA-256
+`3ce34fb194b5bfb244425fd63d1121b969bf44d7ff508f64974241baf25e1164`.
+Browser logs and desktop/mobile screenshots are beside the report. Qualification
+used disposable local stores; existing user previews were not contacted or restarted.
+No paid provider was invoked. D5 remains in progress; recurring schedules are next.
+
 ## 2026-09-20 — D5 runtime instance budget administration
 
 Implemented the [runtime budget contract](design/runtime-budget.md) on base `72668e9`

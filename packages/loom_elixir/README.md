@@ -841,5 +841,6 @@ stale previews. Exact replay only returns the historical receipt. Startup defaul
 seed the setting once. Lowering preserves existing work and accounting; raising does
 not retry denials or resume workflows. Enabling after unaccounted work fails closed.
 Switching accounting mode also retains the existing continuation compatibility check.
-The dashboard budget editor is a following slice. See the
+The dashboard now offers a separately opted-in budget editor with finite/disabled
+choices, exact confirmation and passive historical receipts. See the
 [runtime budget contract](../../docs/internal/design/runtime-budget.md).

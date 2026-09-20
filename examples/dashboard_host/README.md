@@ -219,3 +219,25 @@ shows accepted/rejected/pending outcomes; reload does not submit more retries.
 These deterministic fixtures use no LLM calls. The demo host opts into both bulk
 operations; real hosts must supply their own current authority checks. Existing
 demo stores are not reseeded automatically.
+
+
+## Runtime budget demonstration
+
+On Runs, find **Instance operation budget**, below the worker and admission controls.
+Choose **Change budget**, select **Finite budget** or **Disabled**, enter a reason,
+then review and confirm. Disabled hides the amount field. Finite amounts are
+cumulative microunits, including retained charges and held reservations. Zero still
+allows free operations if earlier charges and reservations are zero; use admission
+limit zero to stop all newly ready operations.
+
+Disabling skips both instance and workflow budget checks for new operations while
+preserving older accounting. The preview explains continuation-mode and unknown
+history implications. Restore the reviewed finite value after testing. Existing
+Mnesia settings win over `LOOM_BUDGET_MICROUNITS` on restart; use the editor to change
+an existing store. Raising a budget does not retry already-denied work.
+
+The saved `budget` link shows the accepted change and the current setting separately.
+Reloading or reconnecting only observes. The demo operator opts in as an instance
+administrator; real hosts must implement current `budget_actions/1`,
+`authorize_action/3`, `:observe_budget` and `:manage_budget` authority. All demo
+operations are local deterministic fixtures and make no LLM calls.

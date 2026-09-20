@@ -1166,10 +1166,12 @@
 .loom-dashboard .loom-capacity dd { margin: 0; }
 .loom-dashboard .loom-capacity header p { margin-bottom: 0; }
 .loom-dashboard .loom-capacity .loom-action-buttons { margin-top: 18px; flex-wrap: wrap; }
-.loom-dashboard :is(#capacity-preview-panel, #capacity-receipt, #outstanding-preview-panel, #outstanding-receipt) { border-top: 1px solid var(--loom-border); padding-top: 20px; margin-top: 20px; }
+.loom-dashboard :is(#capacity-preview-panel, #capacity-receipt, #outstanding-preview-panel, #outstanding-receipt, #budget-preview-panel, #budget-receipt) { border-top: 1px solid var(--loom-border); padding-top: 20px; margin-top: 20px; }
 @media (max-width: 600px) {
   .loom-dashboard .loom-capacity { padding: 16px; }
   .loom-dashboard .loom-capacity header { flex-wrap: wrap; }
   .loom-dashboard .loom-capacity dl { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .loom-dashboard .loom-capacity dd { margin-bottom: 10px; }
 }
+
+.loom-dashboard #budget-limit { max-width: 240px; }
