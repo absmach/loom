@@ -33,6 +33,15 @@ defmodule Loom.Dashboard do
   @callback bulk_actions(access :: map()) :: [:cancel | :retry]
 
   @doc """
+  Opt into instance-wide local worker controls with `[:set_capacity]`.
+  Requires `authorize_action(:set_capacity, access, frozen_command)` returning
+  `:ok`, plus native `:observe_capacity` and `:manage_capacity` authority.
+  Grant only to instance administrators: the ceiling affects every tenant and
+  workspace sharing the instance, regardless of the current workflow scope.
+  """
+  @callback capacity_actions(access :: map()) :: [:set_capacity]
+
+  @doc """
   Recheck current permission and authorize a server-built command. Gate commands
   omit `receipt_ref`: return `{:ok, receipt_ref}` backed by a host decision record
   bound to the full command and actor. Cancellation and outcome inspection return `:ok`. All other
@@ -41,7 +50,8 @@ defmodule Loom.Dashboard do
   """
   @callback authorize_action(
               action ::
-                :bulk_cancel
+                :set_capacity
+                | :bulk_cancel
                 | :bulk_retry
                 | :approve
                 | :reject
@@ -98,7 +108,8 @@ defmodule Loom.Dashboard do
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
               | {:error, term()}
 
-  @optional_callbacks bulk_actions: 1,
+  @optional_callbacks capacity_actions: 1,
+                      bulk_actions: 1,
                       actions: 2,
                       authorize_action: 3,
                       artifact_links: 2,

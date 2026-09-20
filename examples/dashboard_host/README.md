@@ -35,6 +35,17 @@ receipt; reload only reads outcomes, and **Continue this batch** explicitly resu
 pending items. Changing workspace clears unconfirmed selection. Closing the batch
 does not delete its receipt. See the [bulk contract](../../docs/internal/design/bulk-cancellation.md).
 
+On **Runs → Local worker capacity**, choose **Change limit**, enter a reason and
+review the exact instance/revision before confirming. Set 0 to pause new local
+worker starts, then explicitly set a positive limit to resume eligible queued work.
+Active work continues; suspended workflows still need their own continuation.
+Studio and Review share this ceiling; Sandbox uses a separate instance. The demo
+operator has instance administration rights. Production hosts must grant these
+separately from workflow permissions. Save the `capacity` URL to read the accepted
+receipt; older receipts show their historical change beside the current setting.
+Reload and reconnect never reapply a receipt. This setting persists across restart;
+changing the startup default does not replace it.
+
 The **Recovered draft · Outcome check** sample simulates losing a response after the
 host recorded its result. Select **Check outcome** to recover that evidence. The
 attempt settles while the run stays suspended; inspection does not resume or retry.

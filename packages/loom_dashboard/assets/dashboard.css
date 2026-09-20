@@ -1148,3 +1148,27 @@
 .loom-dashboard .loom-bulk-select:disabled { opacity: .4; cursor: default; }
 .loom-dashboard .loom-bulk button:focus-visible, .loom-dashboard .loom-bulk-select:focus-visible { outline: 2px solid var(--loom-accent); outline-offset: 3px; }
 @media (max-width: 600px) { .loom-dashboard .loom-bulk { margin: .75rem; padding: .75rem; } .loom-dashboard .loom-bulk .loom-panel-title { align-items: flex-start; gap: .5rem; flex-wrap: wrap; } }
+
+.loom-dashboard .loom-capacity { padding: 20px 22px; margin-bottom: 28px; }
+.loom-dashboard .loom-capacity header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.loom-dashboard .loom-capacity h2 { font-size: 16px; margin: 0 0 8px; }
+.loom-dashboard .loom-capacity h3 { font-size: 14px; margin: 0 0 12px; }
+.loom-dashboard .loom-capacity p { font-size: 13px; line-height: 1.7; margin: 8px 0 16px; }
+.loom-dashboard .loom-capacity code, .loom-dashboard .loom-capacity dd { overflow-wrap: anywhere; }
+.loom-dashboard .loom-capacity form { display: grid; gap: 18px; margin-top: 22px; }
+.loom-dashboard .loom-capacity label { display: grid; gap: 8px; font-size: 13px; }
+.loom-dashboard .loom-capacity :is(input, textarea) { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--loom-border); border-radius: 7px; background: var(--loom-bg); color: inherit; font: inherit; }
+.loom-dashboard .loom-capacity input { max-width: 180px; }
+.loom-dashboard .loom-capacity textarea { min-height: 90px; resize: vertical; }
+.loom-dashboard .loom-capacity dl { display: grid; grid-template-columns: minmax(95px, auto) minmax(0, 1fr); gap: 12px 20px; font-size: 13px; margin: 16px 0 22px; }
+.loom-dashboard .loom-capacity dt { color: var(--loom-muted); }
+.loom-dashboard .loom-capacity dd { margin: 0; }
+.loom-dashboard .loom-capacity header p { margin-bottom: 0; }
+.loom-dashboard .loom-capacity .loom-action-buttons { margin-top: 18px; flex-wrap: wrap; }
+.loom-dashboard #capacity-preview-panel, .loom-dashboard #capacity-receipt { border-top: 1px solid var(--loom-border); padding-top: 20px; margin-top: 20px; }
+@media (max-width: 600px) {
+  .loom-dashboard .loom-capacity { padding: 16px; }
+  .loom-dashboard .loom-capacity header { flex-wrap: wrap; }
+  .loom-dashboard .loom-capacity dl { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .loom-dashboard .loom-capacity dd { margin-bottom: 10px; }
+}

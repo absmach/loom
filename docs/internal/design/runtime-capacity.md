@@ -1,9 +1,8 @@
 # Runtime local worker capacity
 
-D5's first capacity slice adds authorized native/SDK commands for the shared local
-worker ceiling. The current dashboard observes the effective limit; editing it
-through dashboard controls is the next slice. Outstanding-operation limits,
-budgets, remote executor limits and recurring schedules are separate controls.
+D5 adds authorized native/SDK commands and an opt-in dashboard editor for the
+shared local worker ceiling. Outstanding-operation limits, budgets, remote
+executor limits and recurring schedules are separate controls.
 
 ## Public contract
 
@@ -111,6 +110,40 @@ not bounded. Legacy standalone capacity/accounting import is not added. The
 existing 18 API telemetry series are unchanged; these administrative APIs add no
 new metrics or tracing spans. Earlier D4 load measurements do not qualify capacity
 change latency or queue-drain throughput.
+
+## Dashboard contract
+
+Hosts explicitly return `[:set_capacity]` from `capacity_actions/1` and implement
+`authorize_action(:set_capacity, access, command)` returning `:ok`. Existing action
+and bulk callbacks do not enable these controls. Require instance administration,
+not tenant workflow rights. Native observation and management policies still apply.
+The demo operator opts in; production hosts must supply their own administrator policy.
+
+The Runs page displays current instance identity, revision and worker limit in a
+separate **Local worker capacity** card. **Change limit** freezes the displayed
+revision. The editor requires an integer 0..1024 and a nonblank reason (up to 4096
+UTF-8 bytes). **Review change** previews the exact instance, revision, previous/new
+limits and reason. Only **Confirm capacity change** submits. Filters and ordinary
+refreshes preserve the preview; a concurrent change causes native stale-revision
+rejection, never automatic retargeting. Workspace/session/instance changes, leaving
+the Runs page and remounts discard unconfirmed state.
+
+Dispatch is asynchronous and single-flight. The LiveView and its worker each
+resolve current host access, check the complete instance/context binding, require
+capacity opt-in, observe the expected instance and authorize the frozen command.
+The native capacity owner checks current management authority at commit/replay.
+Revoked observation clears current evidence and drafts. Host opt-out clears
+unconfirmed changes; previously accepted receipts remain readable with native
+observation authority.
+
+Confirmation places only the command ID in the `capacity` URL parameter. Saved
+receipts are creator/scope-bound and recovered through the public SDK; bookmarked
+or unknown IDs never submit. Historical receipts and the current limit are labeled
+separately. An interrupted local caller may explicitly **Retry this request** with
+the identical command if its command remains in the current session. Reconnect or
+remount has only the receipt ID and cannot reconstruct/resubmit a missing command.
+If a caller is lost after commit, reading its receipt recovers acceptance. Closing
+a request only clears the UI, not the durable receipt or capacity setting.
 
 ## Qualification
 

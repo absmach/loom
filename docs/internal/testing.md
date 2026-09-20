@@ -484,3 +484,13 @@ The SDK test pauses a real deterministic workflow and resumes it once through th
 public API. Run `scripts/check_d3_release.py` for the combined release candidate;
 no paid providers or user preview databases are used. See the
 [runtime capacity contract](design/runtime-capacity.md).
+
+
+Dashboard capacity coverage lives in `packages/loom_dashboard/test/capacity_test.exs`
+and `examples/dashboard_host/test/capacity_test.exs`. It checks separate opt-in,
+strict input and server-owned identity, shared versus isolated instance limits,
+pause/resume, stale previews across filters, current permissions, asynchronous
+single-flight dispatch, interrupted callers, passive receipt links and workspace
+changes. The browser suite checks required-reason drafts through refresh,
+keyboard confirmation, mobile layout and historical receipts after resume/reconnect.
+It uses a disposable host and restores the positive ceiling before finishing.

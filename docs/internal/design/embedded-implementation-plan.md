@@ -521,10 +521,10 @@ per-item receipts. Opt-in dashboard retry selection, exact step/attempt preview,
 reason confirmation and operation-aware saved receipts are implemented, including
 explicit pending continuation. [Runtime local worker capacity](runtime-capacity.md)
 now supports authorized native/SDK changes, durable pause/drain/resume and immutable
-receipts. Next expose an opt-in dashboard editor with exact revision/instance
-confirmation and current authority. Runtime outstanding/budget limits and recurring
-schedules remain separate work and need durable ownership, timezone/misfire
-rules and idempotent occurrence IDs.
+receipts. The opt-in dashboard editor adds exact revision/instance confirmation,
+required reasons, current authority and passive saved receipts. Next define runtime
+outstanding/budget limits; recurring schedules remain separate work and need
+durable ownership, timezone/misfire rules and idempotent occurrence IDs.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,
 execution/capacity, reservation, finish-history, executor, usage, telemetry and

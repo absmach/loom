@@ -511,3 +511,40 @@ reconnect are read-only; **Continue this batch** rechecks authority and preserve
 the original operation, targets and reason. A host without retry opt-in can still
 inspect an authorized retry receipt but cannot continue it. See the
 [bulk retry contract](../../docs/internal/design/bulk-retry.md) for bounds and recovery.
+
+
+## Instance-wide local worker controls
+
+Opt in separately from workflow and bulk actions:
+
+```elixir
+def capacity_actions(access) do
+  if MyApp.InstancePolicy.admin?(access), do: [:set_capacity], else: []
+end
+
+def authorize_action(:set_capacity, access, command) do
+  MyApp.InstancePolicy.authorize_capacity(access, command)
+end
+```
+
+The authorization callback returns `:ok` only for current instance administrators.
+It receives the complete server-built command and must return promptly, without
+submitting it. Native `:observe_capacity` and `:manage_capacity` remain required.
+This shared ceiling affects every tenant/workspace using that instance; ordinary
+workflow permissions are insufficient. Legacy integrations gain no controls.
+
+On Runs, **Local worker capacity → Change limit** freezes the current revision.
+Enter a limit (0..1024) and reason, review the exact instance/revision and old/new
+limits, then confirm. Zero pauses new local worker starts; active work continues.
+A positive limit allows eligible queued work, subject to existing rules. This does
+not resume suspended workflows or change admission, deadlines, budgets or remote work.
+
+Dispatch runs outside the LiveView, rechecks current host binding and permission,
+and rejects stale revisions without automatically replacing the preview. Filters
+preserve a draft; workspace/session/instance changes, leaving Runs and remounts
+clear it. A `capacity` bookmark reads the creator's scoped receipt and never sends
+a command. Historical receipts are distinct from the current limit. An interrupted
+request can be explicitly retried only while its exact command remains in the
+current session; reconnects cannot reconstruct it. Closing the request does not
+remove its receipt or undo the setting. See the
+[runtime capacity contract](../../docs/internal/design/runtime-capacity.md#dashboard-contract).

@@ -1,5 +1,50 @@
 # Validation history
 
+## 2026-09-20 — D5 dashboard local worker capacity controls
+
+Implemented the [dashboard capacity contract](design/runtime-capacity.md#dashboard-contract)
+on top of `0489d21`. Hosts separately opt into `capacity_actions/1` and authorize
+`:set_capacity` as an instance administration action. The Runs page freezes the
+instance/revision, requires a worker limit and reason, previews the exact change,
+and submits asynchronously with fresh host binding and native authority. Zero
+pauses new starts; active work, admission and remote-work semantics remain unchanged.
+
+Saved `capacity` links only read creator/scope-bound receipts. Historical changes
+are shown separately from the current limit. Stale previews reject without automatic
+retargeting; interrupted local callers can explicitly retry the identical command.
+Remounts cannot reconstruct missing commands. Workspace/access changes discard
+unconfirmed state, and observation revocation clears drafts and receipts. Legacy
+hosts gain no capacity controls through existing workflow or bulk opt-in.
+
+Ten new host tests and one package opt-in test cover input/identity boundaries,
+shared versus separate instances, pause/resume, historical and missing receipts,
+stale previews across filters, live form drafts, current permissions, single-flight
+workers, interrupted callers and workspace changes. The first focused browser run
+caught a numeric draft resetting on refresh after focus moved to the reason field;
+explicit form-change state now preserves both inputs. The corrected browser suite
+passed keyboard confirmation, pause/resume, passive historical receipt reload and
+reconnect, and desktop/mobile overflow checks. Screenshot review also removed
+unintended whitespace in the revision/receipt layout.
+
+The unchanged final candidate passed **all 26 release stages and 388 suite tests**,
+plus two independent package-consumer tests. Native **210**, SDK **30**, Code **30**,
+dashboard **31**, remote host **11**, dashboard host **75**, separate retention **1**.
+Crash recovery, backup/restore, retry, scheduled retry, repair, authenticated remote
+recovery, package consumers and Code release passed. Desktop/mobile Chromium
+**151.0.7922.34** passed in **58.65 s**. Architecture remains **57 engine / 12 product
+modules**; xref reports **137 unused exports**, no undefined calls. Formatting,
+whitespace and modified documentation links passed.
+
+Evidence: `/tmp/loom-d5-capacity-ui-qualified/report.json`, source SHA-256
+`5f6d438236bac0098c2a74f1df8517ce131071d39c72d6b0d1dd9e495395ff32`.
+Final desktop/mobile screenshots are saved beside the report as
+`dashboard-capacity-{preview,receipt}{,-mobile}.png`. All fixtures used disposable
+data, separate from the user's running preview.
+
+D5 remains in progress. Runtime outstanding/budget limits and recurring scheduling
+need their own contracts and implementation. This slice adds no paid provider calls,
+no new telemetry series and no fleet-scale throughput claim.
+
 ## 2026-09-20 — D5 runtime local worker capacity APIs
 
 Implemented [runtime local worker capacity](design/runtime-capacity.md) on top of

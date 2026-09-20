@@ -1,7 +1,7 @@
 defmodule Loom.Dashboard.Live do
   use Phoenix.LiveView, layout: false
   import Loom.Dashboard.Components
-  alias Loom.Dashboard.{Access, Actions, Artifacts, Bulk, Graph}
+  alias Loom.Dashboard.{Access, Actions, Artifacts, Bulk, Capacity, Graph}
 
   @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)
 
@@ -19,6 +19,7 @@ defmodule Loom.Dashboard.Live do
        pending_action: nil,
        action_notice: nil,
        bulk: Bulk.empty(),
+       capacity: Capacity.empty(),
        bulk_enabled: false,
        bulk_selectable: [],
        runs: [],
@@ -62,11 +63,20 @@ defmodule Loom.Dashboard.Live do
          do: Bulk.reset(socket),
          else: socket
 
+    socket =
+      if socket.assigns.live_action != :index or
+           ((socket.assigns.params["capacity"] || "") != text(params["capacity"], 256) and
+              (is_nil(socket.assigns.capacity.command) or
+                 socket.assigns.capacity.command.command_id != text(params["capacity"], 256))),
+         do: Capacity.reset(socket),
+         else: socket
+
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     params = %{
       "workspace" => workspace_param(params),
       "batch" => text(params["batch"], 256),
+      "capacity" => text(params["capacity"], 256),
       "from" => time_param(params["from"], DateTime.add(now, -86_400)),
       "to" => time_param(params["to"], DateTime.add(now, 1)),
       "q" => text(params["q"], 64),
@@ -95,6 +105,7 @@ defmodule Loom.Dashboard.Live do
     params = %{
       "workspace" => socket.assigns.params["workspace"],
       "batch" => socket.assigns.params["batch"],
+      "capacity" => socket.assigns.params["capacity"],
       "q" => text(filters["q"], 64),
       "status" => valid_status(filters["status"]),
       "from" => text(filters["from"] || socket.assigns.params["from"], 32),
@@ -114,7 +125,7 @@ defmodule Loom.Dashboard.Live do
   def handle_event("filter_range", %{"range" => range}, socket) when is_map(range) do
     params =
       socket.assigns.params
-      |> Map.take(["workspace", "batch", "q", "status"])
+      |> Map.take(["workspace", "batch", "capacity", "q", "status"])
       |> Map.put("from", text(range["from"], 32))
       |> Map.put("to", text(range["to"], 32))
 
@@ -308,6 +319,20 @@ defmodule Loom.Dashboard.Live do
 
   def handle_event(event, params, socket)
       when event in [
+             "capacity_edit",
+             "capacity_change",
+             "capacity_preview",
+             "capacity_confirm",
+             "capacity_retry",
+             "capacity_clear"
+           ] do
+    if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
+      do: {:noreply, Capacity.event(event, params, socket)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event(event, params, socket)
+      when event in [
              "bulk_operation",
              "bulk_toggle",
              "bulk_preview",
@@ -323,6 +348,9 @@ defmodule Loom.Dashboard.Live do
   def handle_event(_, _, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_async({:capacity, id}, outcome, socket),
+    do: {:noreply, Capacity.finish(socket, id, outcome)}
+
   def handle_async({:bulk, id}, outcome, socket),
     do: {:noreply, Bulk.finish(socket, id, outcome)}
 
@@ -398,7 +426,10 @@ defmodule Loom.Dashboard.Live do
       case socket.assigns.live_action do
         :index ->
           socket = load_runs(socket, access)
-          if socket.assigns.error, do: socket, else: Bulk.load(socket, access)
+
+          if socket.assigns.error,
+            do: socket,
+            else: socket |> Bulk.load(access) |> Capacity.load(access)
 
         :show ->
           socket = load_run(socket, access)
@@ -703,6 +734,7 @@ defmodule Loom.Dashboard.Live do
   defp clear(socket, error) do
     socket
     |> Bulk.reset()
+    |> Capacity.reset()
     |> stop_subscription()
     |> assign(
       error: Map.get(error, :code, :unavailable),
@@ -848,6 +880,7 @@ defmodule Loom.Dashboard.Live do
           <.runs
             :if={is_nil(@error) && @live_action == :index}
             bulk={@bulk}
+            capacity={@capacity}
             bulk_enabled={@bulk_enabled}
             bulk_selectable={@bulk_selectable}
             runs={@runs}

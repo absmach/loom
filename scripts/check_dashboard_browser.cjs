@@ -605,12 +605,64 @@ const fs = require("node:fs");
     assert.deepEqual(await page.locator("[data-bulk-result]").allTextContents(), originalTargets);
     assert.equal(await page.locator("#bulk-continue").count(), 0);
     assert.equal(await page.locator("#bulk-confirm").count(), 0);
+    // Instance administration: frozen previews and passive historical receipts.
+    await page.goto(base + "/loom");
+    await page.waitForSelector(".phx-connected #capacity-edit");
+    const originalLimit = await page.locator("#capacity-current").getAttribute("data-limit");
+    await page.locator("#capacity-edit").click();
+    await page.getByLabel("Maximum local workers", {exact: true}).fill("0");
+    await page.locator("#capacity-reason").fill("Browser reviewed maintenance pause");
+    await page.waitForTimeout(1100);
+    assert.equal(await page.locator("#capacity-reason").inputValue(), "Browser reviewed maintenance pause");
+    assert.equal(await page.locator("#capacity-workers").inputValue(), "0");
+    await page.locator("#capacity-preview").click();
+    await page.waitForSelector("#capacity-preview-panel");
+    assert((await page.locator("#capacity-preview-panel").textContent()).includes("All new local worker starts"));
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-limit"), originalLimit);
+    await page.locator("#capacity-control").screenshot({path: output + "-capacity-preview-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "capacity preview overflows mobile");
+    await page.setViewportSize({width: 1440, height: 1080});
+    await page.locator("#capacity-control").screenshot({path: output + "-capacity-preview.png"});
+    await page.locator("#capacity-confirm").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(url => !!url.searchParams.get("capacity"));
+    await page.waitForSelector('#capacity-receipt[data-limit="0"]');
+    const pauseURL = page.url();
+    const pausedRevision = await page.locator("#capacity-current").getAttribute("data-revision");
+    await page.reload();
+    await page.waitForSelector('.phx-connected #capacity-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-revision"), pausedRevision);
+    assert.equal(await page.locator("#capacity-retry").count(), 0);
+    await page.locator("#capacity-close").click();
+    await page.waitForURL(url => !url.searchParams.get("capacity"));
+    await page.locator("#capacity-edit").click();
+    await page.locator("#capacity-workers").fill(originalLimit);
+    await page.locator("#capacity-reason").fill("Browser reviewed maintenance completed");
+    await page.locator("#capacity-preview").click();
+    await page.locator("#capacity-confirm").click();
+    await page.waitForSelector(`#capacity-receipt[data-limit="${originalLimit}"]`);
+    const resumedRevision = await page.locator("#capacity-current").getAttribute("data-revision");
+    await page.goto(pauseURL);
+    await page.waitForSelector('#capacity-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-limit"), originalLimit);
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-revision"), resumedRevision);
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector('.phx-connected #capacity-receipt[data-limit="0"]');
+    assert.equal(await page.locator("#capacity-current").getAttribute("data-revision"), resumedRevision);
+    assert.equal(await page.locator("#capacity-confirm").count(), 0);
+    await page.locator("#capacity-control").screenshot({path: output + "-capacity-receipt.png"});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator("#capacity-control").screenshot({path: output + "-capacity-receipt-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "capacity receipt overflows mobile");
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "instance capacity preview, keyboard/mobile pause and resume, current state versus historical receipt, passive reconnect/reload",
         "bulk verified retry mode, exact attempt preview, keyboard/mobile confirmation, typed receipts and passive reconnect/reload",
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
         "bulk selection across filters, frozen preview, keyboard/mobile confirmation, saved outcomes and passive reconnect/reload",
