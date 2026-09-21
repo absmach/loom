@@ -1,5 +1,34 @@
 # Validation history
 
+## 2026-09-21 — D5 closure and scope audit
+
+Closed D5 for the [bounded single-owner profile](d5-qualification.md) on committed
+implementation `63f47737fd10977002d326d2e60c3abceb2fcf63`. The acceptance audit mapped
+bulk idempotency, frozen filtered targets, explicit runtime controls, recurring
+occurrence recovery, authority, upgrades and lifecycle boundaries to existing
+native/SDK/host/browser and multi-VM fixtures. No runtime acceptance gap was found
+within the documented profile.
+
+Verified every stage in `/tmp/loom-d5-schedules-dashboard-qualified/report.json`
+passed and that its before/after source fingerprint still matches the committed
+implementation: `4a846bb116b3cb598d4d5265d7d14bad8b80ed38728e32b7f9c0c603114bfc11`.
+The evidence remains **27 stages, 470 suite tests plus two package-consumer tests**.
+No runtime source or assets changed, so the already passing suites were not rerun.
+The closure's documentation links, whitespace and source-identity checks passed.
+
+Added the D5 acceptance/limits/reproduction record; corrected current guides that
+still described delivered dashboard, reconciliation, bulk, capacity, budget and
+schedule features as future work. Kept dated historical validation records intact.
+The backup guide now explicitly covers recurring pending intents: pause alone
+cannot stop a claimed occurrence; take a paused/quiescent checkpoint and hold
+`run_schedule`/`trigger_schedule` authority closed during restore validation.
+Denied pending submissions may become blocked and do not retry when grants return.
+Already-created workflows can be acknowledged without resubmission.
+
+D6 is the next milestone, beginning with bounded host-owned artifact/evaluation
+inspection shared by Loom Code and a non-coding fixture. No preview data was changed,
+no server restart was needed and no provider calls were made for this audit.
+
 ## 2026-09-21 — D5 dashboard recurring schedule controls
 
 Implemented the opt-in **Schedules** page on base `8ceb514`. Hosts provide a

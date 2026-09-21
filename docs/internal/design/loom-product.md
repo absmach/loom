@@ -2,7 +2,10 @@
 
 **Status:** Architecture accepted in [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md);
 implementation includes [native contracts, isolated instances and read-only workflow facades](embedded-contracts-v1.md).
-The Elixir SDK and consumer build are implemented; dashboard and product integrations remain pending. The agentic AI infrastructure direction is agreed;
+The Elixir SDK, Loom Code and embeddable dashboard are implemented. Dashboard
+D3–D5 are qualified for their documented recovery, workload and bounded-control
+profiles; see [D5 qualification](../d5-qualification.md). D6 product evidence
+extensions and broader product integrations are next. The agentic AI infrastructure direction is agreed;
 market differentiation and future extensions require validation.
 **Date:** 2026-09-16
 

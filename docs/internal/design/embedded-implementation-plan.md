@@ -5,7 +5,8 @@ for the [supported fixed-DAG recovery profile](../d3-qualification.md), 2026-09-
 Advanced/deferred profiles and product integration slices 11–13 remain separate work.
 D4 fleet and historical observability is complete for the
 [measured supported profile](../d4-qualification.md). D5 bulk operations and
-scheduling is next.
+scheduling is complete for the [bounded single-owner profile](../d5-qualification.md).
+D6 agent operations and product extensions are next.
 
 **Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
 replaces the temporary coding compatibility runner with an Elixir application on
@@ -511,7 +512,15 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
-Continue **D5 — bulk operations and scheduling** from the
+Begin **D6 — agent operations and product extensions** with bounded, host-owned
+artifact/evaluation inspection bound to exact workflow/step/attempt identities.
+Qualify a Loom Code diff/check/candidate view and a non-coding fixture through the
+same dashboard extension contract, with fresh native/product authorization and no
+product fields or rendering policy added to the generic engine. Existing artifact
+links and generic attempt evidence remain the foundation.
+
+**D5 is closed** under its [scope and evidence record](../d5-qualification.md). The
+implemented baseline includes the
 [bulk cancellation contract](bulk-cancellation.md): native/SDK commands and opt-in
 dashboard selection, exact preview/reason, asynchronous dispatch, per-item outcomes
 and passive reconnect are implemented. Filtering preserves the reviewed target set;
@@ -535,9 +544,9 @@ previews, hidden disabled amounts, current authority and passive historical rece
 interval profile with local ownership, explicit skip/coalesce policy, pause/resume,
 manual triggers and durable occurrence identities/history. Opt-in dashboard controls
 now add approved-template paused creation, exact confirmations, passive receipts and
-paged occurrence/run inspection. Next is the combined D5 qualification and scope
-audit. Calendar/cron and
-local-timezone rules remain separate from this interval profile.
+paged occurrence/run inspection. All 27 combined release stages passed on the
+committed candidate. Calendar/cron and local-timezone rules remain separate from
+this interval profile.
 
 [D4 qualification](../d4-qualification.md) records completed cohort/index,
 execution/capacity, reservation, finish-history, executor, usage, telemetry and

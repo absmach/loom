@@ -1,9 +1,11 @@
 # Recurring workflow schedules
 
-D5 native/SDK checkpoint. A scoped schedule owns an immutable workflow definition
+D5 native/SDK/dashboard contract. A scoped schedule owns an immutable workflow definition
 and input, a fixed UTC interval, a durable next-due cursor and occurrence history.
 Creation, pause/resume and manual triggers are explicit commands with required
-reasons and durable creator/scoped receipts. The dashboard editor is the next slice.
+reasons and durable creator/scoped receipts. Opt-in dashboard controls provide
+approved-template creation, exact confirmations, passive receipts and occurrence
+history. See [D5 qualification](../d5-qualification.md) for the closed scope.
 
 ## Supported time and ownership policy
 

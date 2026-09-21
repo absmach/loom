@@ -3,7 +3,7 @@
 Deterministic checks require no paid agents. Validation records belong in
 [validation history](validation.md).
 
-## D3 release qualification
+## Combined D3–D5 release qualification
 
 Run `python3 scripts/check_d3_release.py` for the combined supported-profile matrix.
 It checks one source fingerprint across native/SDK/product/dashboard/host suites,
@@ -14,6 +14,9 @@ databases and an ephemeral HTTP port, and does not invoke providers or change Gi
 See [D3 qualification](d3-qualification.md) for the completion gates, host compatibility
 obligations, restore assumptions and explicitly deferred profiles. Hex dependencies
 may require cache/network; browser checks require the local Playwright installation.
+The historical D3 runner now includes the D5 bulk/control VM fixtures and recurring
+schedule/browser stage: 27 stages in the [D5 closure record](d5-qualification.md).
+Use `--output /tmp/loom-d5-release-check` with a new directory to retain a fresh report.
 
 ## D4 concurrent dashboard qualification
 

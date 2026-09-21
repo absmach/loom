@@ -3,7 +3,7 @@
 D5 exposes native/SDK fan-out through the existing verified single-attempt retry
 path, plus opt-in dashboard selection, exact attempt preview, confirmation and
 durable outcome inspection. Runtime capacity controls and recurring schedules
-remain separate D5 work.
+are implemented under their own contracts; see [D5 qualification](../d5-qualification.md).
 
 ## Contract
 

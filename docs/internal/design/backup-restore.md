@@ -62,9 +62,17 @@ it must not be reconstructed as success, cancellation or zero cost.
 
 ## Host procedure
 
-1. Disable delayed-retry authority until the restored recovery point has been
-   validated. Pending schedules can otherwise activate after startup when due; a
-   denied due check records a blocked schedule requiring a fresh command.
+1. Pause recurring schedules in every host-owned scope before backup and wait for
+   their already claimed occurrences to resolve. Pausing stops future automatic
+   claims, not pending submissions or existing workflows. Disable delayed-retry
+   authority until the restored recovery point has been validated; a denied due
+   check records a blocked retry requiring a fresh command. Hold recurring
+   `run_schedule` and manual `trigger_schedule` authority closed during restore
+   validation as well: saved pending occurrences can be processed during startup,
+   before an operator can pause them in the dashboard. Denial can record a blocked
+   occurrence and does not preserve it for later automatic retry. An already-created
+   workflow may be observed and acknowledged without resubmission. To preserve a
+   quiescent schedule checkpoint, back up paused schedules with no pending intents.
    Stop incoming submissions and operator commands. Drain or stop local workers,
    inspectors, scheduled fixture jobs and all writers to the host effect boundary.
    Fence or account for real external executors. Retain the current deployment's
@@ -86,7 +94,12 @@ it must not be reconstructed as success, cancellation or zero cost.
    sharing the scoped tables and every host receipt/fence table. An empty table
    recreated by application startup is not evidence that its backup was complete.
    Reject a missing/corrupt artifact or an incompatible schema; do not reset tables.
-5. Start the compatible host configuration with external admission still closed.
+5. Start the compatible host configuration with external admission and automatic/
+   manual schedule authority still closed. Check saved pause state, next-due cursors,
+   occurrence history and receipts before explicitly resuming schedules. A resumed
+   schedule applies skip/coalesce to time missed while paused; it can submit a due
+   slot immediately. Worker pause or admission limit zero alone does not prevent
+   schedule occurrence creation. Event retention does not prune these records.
    Confirm completed runs/approvals remain completed, interrupted runs recover to
    suspended, and original deadlines, attempt counts and charges are retained.
    Check current authority and scoped access. Replaying an accepted resume receipt

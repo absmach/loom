@@ -4,12 +4,13 @@ An optional Phoenix LiveView workflow explorer, embedded in the product that own
 its Loom instance. All engine reads go through the Elixir SDK. The dashboard owns
 no scheduler, worker pool, database, endpoint or authentication system.
 
-The dashboard supplies **Runs** and **Run detail**: URL filters, page cursors,
+The dashboard supplies **Runs**, **Run detail** and an opt-in **Schedules** page: URL filters, page cursors,
 step graph with pan/zoom, selectable attempt timeline, input/output inspection,
 failure details, searchable captured log excerpts, opt-in artifact links, approval candidate/evidence and
 ordered event history. Hosts can opt into
-approve/reject/cancel controls through the Control API. Existing integrations
-remain read-only until they supply the action callbacks described below.
+approval, cancellation, verified retry/continuation, bulk actions, runtime limits
+and recurring schedule controls through the Control API. Existing integrations
+remain read-only until they supply the corresponding callbacks described below.
 
 Runs shows totals across all matching authorized pages and terminal-duration
 coverage for an explicit UTC creation range. The initial range is the preceding
@@ -32,7 +33,8 @@ outstanding-operation limit also requires `:observe_capacity`; Unlimited, zero a
 hidden are distinct. `attempt_scan_limit` bounds this projection through the SDK,
 with the dashboard using the 10,000-attempt default. Reservation limit/ownership
 errors show unknown totals without clearing the rest of the execution panel.
-Remote health remains unknown. See the [reservation contract](../../docs/internal/design/reservation-observability.md).
+Reservation counts do not infer remote health; the separate executor inventory
+displays host-reported health when available. See the [reservation contract](../../docs/internal/design/reservation-observability.md).
 Projection limits preserve run totals and offer narrowing the range or filters.
 See the [execution contract](../../docs/internal/design/execution-observability.md).
 
@@ -277,12 +279,16 @@ catalogs and can link full artifacts stored under their own policies.
   timing and authorization. Reconnection queries the persisted snapshot/history.
 - Closing the view ends its subscription. Execution remains under the host's
   instance supervisor and continues independently.
-- List pages contain 20 rows; status/name/run-ID filters apply before paging. Stats
-  describe the current page. Native ordering is by opaque workflow ID, not time.
-- History pages contain 12 ordered events. The URL stores `q`, `status`, `after`,
-  `step`, `attempt`, `log_q`, `activity_q`, `activity_level`, `activity_paused` and
-  `event_after`, so views can be bookmarked. Starting from the first
-  page is necessary to see new rows that sort before the current cursor.
+- List pages contain 20 rows; status/name/run-ID and UTC creation filters apply
+  before paging. Totals cover the full authorized matching cohort. Dashboard order
+  is newest creation first with workflow-ID tie-breaking; legacy ID-cursor bookmarks
+  remain readable.
+- History pages contain 12 ordered events. URLs preserve workspace, UTC range,
+  filters, cursors, step/attempt selection and activity/log controls. Administrative
+  receipt URLs are passive and separate from current settings. Use **Latest 24
+  hours** to move the fixed creation window forward, and return to its first page
+  to see new rows ahead of the current cursor. Schedule URLs preserve selection,
+  occurrence paging and the saved request independently of run filters.
 - Results/candidates and log excerpts use the native bounded projection. An omitted
   result shows its digest; the dashboard does not invent an artifact download.
   Unknown timing is shown as `—`; logs are absent unless captured by the worker.
@@ -307,13 +313,18 @@ catalogs and can link full artifacts stored under their own policies.
   per attempt and the UI shows that limit. These records are separate from legacy
   captured log excerpts and never expand workflow snapshots. Enable capture with a
   host redactor and `:activity_append` permission; see the [SDK guide](../loom_elixir/README.md#execution-activity).
-- Approve/reject/cancel controls are host opt-in. Retry/replay, worker-management,
-  calendar schedules, rich agent/tool views, historical metrics and cost screens remain
-  roadmap work. The sample launch button belongs to the demo host.
-- Effects now use flushed dispatch intentions and conservative uncertainty handling.
-  Atomic Mnesia transitions, reconciliation, retries and production scaling/recovery
-  qualification remain later slices.
-  In particular, the current engine suspends unfinished runs after instance restart.
+- Operator actions, instance controls and schedules are separately host opt-in.
+  Bulk targets and action revisions stay frozen during review; queries and receipt
+  reloads never dispatch commands. The sample launch button belongs to the demo host.
+- Atomic Mnesia transitions, reconciliation, verified retry, runtime limits and
+  recurring UTC scheduling are qualified under the [D5 supported profile](../../docs/internal/d5-qualification.md).
+  Interrupted workflows recover conservatively and may need explicit continuation;
+  schedule recovery never restarts an already-created workflow just to repair its
+  occurrence acknowledgement.
+- Rich agent/tool and product evidence views are D6 work. Cron/local-calendar
+  scheduling, distributed ownership, archival/receipt expiry and broader throughput
+  qualification remain separate profiles. Existing historical metrics and accounting
+  show authorized evidence and preserve unknown usage as unknown.
 
 ## Develop and check
 

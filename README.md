@@ -35,9 +35,11 @@ outbox and authenticated loopback receiver through submit, inspect and cancel ad
 
 The native executor supports fixed workflows and explicitly classified operations.
 Effects have flushed dispatch intentions and conservative suspension on interruption;
-there is no automatic engine replay. Atomic Mnesia transitions, explicit reconciliation
-and durable budget reservations are implemented; accounting corrections and history
-lifecycle remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
+there is no automatic engine replay. Atomic Mnesia transitions, explicit reconciliation,
+durable budget reservations and authorized accounting corrections are implemented.
+Bulk controls, runtime limits and recurring UTC schedules are qualified under the
+[D5 supported profile](docs/internal/d5-qualification.md). Full archival and receipt
+expiry remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
 FluxMQ, Propeller and a standalone remote server are deferred.
 
 ## Dashboard direction

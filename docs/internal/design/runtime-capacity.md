@@ -2,8 +2,9 @@
 
 D5 adds authorized native/SDK commands and an opt-in dashboard editor for the
 shared local worker ceiling. [Outstanding-operation limits](runtime-outstanding-capacity.md)
-have separate native/SDK controls; budgets, remote executor limits and recurring
-schedules remain separate work.
+have separate native/SDK/dashboard controls, as do [budgets](runtime-budget.md)
+and [recurring schedules](recurring-schedules.md). Remote executor resizing remains
+separate work. See [D5 qualification](../d5-qualification.md).
 
 ## Public contract
 

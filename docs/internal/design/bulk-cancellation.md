@@ -3,7 +3,9 @@
 D5 implements native/SDK bulk cancellation and opt-in dashboard selection, preview,
 confirmation and durable outcome inspection.
 [Bulk retries](bulk-retry.md) also have native/SDK commands and opt-in dashboard
-controls. Recurring schedules and runtime capacity changes remain separate work.
+controls. [Runtime capacity](runtime-capacity.md) and
+[recurring schedules](recurring-schedules.md) are implemented under separate
+contracts; [D5 qualification](../d5-qualification.md) records their combined scope.
 
 ## Public contract
 

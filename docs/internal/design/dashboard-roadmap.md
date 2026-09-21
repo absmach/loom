@@ -8,9 +8,10 @@ attempt inspection, live activity, scoped artifact links and provider qualificat
 with a live Codex CLI workflow plus offline contracts for the other profiles.
 **D3 atomic transitions and recovery: complete for the qualified supported profile.**
 **D4 fleet and historical observability: complete for the measured supported profile.**
-**Next milestone: D5 bulk operations and scheduling.** See the
-[D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md)
-and [validation record](../validation.md).
+**D5 bulk operations and scheduling: complete for the bounded single-owner profile.**
+**Next milestone: D6 agent operations and product extensions.** See the
+[D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md),
+[D5 closure record](../d5-qualification.md) and [validation record](../validation.md).
 
 ## Product principles
 
@@ -254,7 +255,8 @@ storage/memory growth at a documented workload.
 
 ### D5 — Bulk operations and scheduling
 
-**Status: in progress.** [Bulk cancellation](bulk-cancellation.md)
+**Status: complete for the [qualified bounded profile](../d5-qualification.md),
+2026-09-21.** [Bulk cancellation](bulk-cancellation.md)
 provides native/SDK commands for 1..20 exact reviewed run revisions, immutable batch
 identity, per-item durable outcomes, current authority and explicit continuation
 after interruption. Opt-in dashboard selection across pages/filters, explicit preview
@@ -279,8 +281,8 @@ foundation: immutable templates, pause/resume, manual triggers, scoped history a
 receipts, bounded skip/coalesce behavior and durable occurrence/submission identity.
 Opt-in dashboard management now adds approved-template paused creation, exact
 pause/resume and trigger previews, passive actor-scoped receipts and paged occurrence
-history with authorized run links. Next: close the D5 qualification/scope audit across
-bulk controls, runtime limits and recurring schedules.
+history with authorized run links. The closure audit maps each acceptance condition
+to the unchanged candidate’s 27-stage release evidence and explicit operating limits.
 Calendar/cron and local-timezone rules remain outside the fixed-interval profile.
 
 Bulk selection with a frozen target set/preview, limits, per-item outcomes and audit.
@@ -293,6 +295,11 @@ cannot change the confirmed target set; scheduler restart cannot lose or duplica
 an occurrence beyond documented delivery guarantees.
 
 ### D6 — Agent operations and product extensions
+
+**Next implementation checkpoint:** host-owned artifact/evaluation inspection for
+an exact workflow/step/attempt, shared by Loom Code and a non-coding fixture. Build
+on existing artifact links and attempt evidence; keep product rendering and policy
+outside the generic engine. See the [D5 handoff](../d5-qualification.md#next-checkpoint).
 
 Agent/model/tool activity, token/usage/cost accounting, budget reservations,
 artifact/evaluation views and human decision history. Unknown provider usage stays

@@ -4,11 +4,13 @@ Loom turns a written objective into tasks executed by coding agents, then coordi
 validation, review, and integration. Start with the setup guide, then configure the
 workflow for your repository.
 
-For the agreed future direction, see [Loom product architecture](internal/design/loom-product.md):
-embedded engine, Elixir SDK, optional dashboard and shared product integrations.
-The [Elixir SDK guide](../packages/loom_elixir/README.md) covers the implemented
-native workflow APIs and embedded consumer. The guides below cover the standalone
-coding application; the dashboard and durable effects remain pending.
+For embedding, start with the [Elixir SDK guide](../packages/loom_elixir/README.md)
+and [Dashboard guide](../packages/loom_dashboard/README.md). Native workflow controls,
+durable effects, runtime limits and recurring UTC schedules are implemented under
+the [D5 supported profile](internal/d5-qualification.md).
+[Loom Code](../packages/loom_code/README.md) is the coding application on the same SDK.
+The guides below describe coding workflows and standalone interfaces;
+[product architecture](internal/design/loom-product.md) records the shared direction.
 
 | Guide | What it covers |
 | --- | --- |
@@ -28,8 +30,9 @@ local environment.
 [Automatic repair and follow-up replanning](configuration.md#automatic-repair-and-replanning)
 and [independent objective acceptance](configuration.md#objective-acceptance) are
 available as opt-in workflows. Acceptance can add missing work or escalate before
-declaring success. Read-only embedded workflows are available through the SDK; external-effect
-reconciliation remains planned work.
+declaring success. Embedded workflows support explicit effect reconciliation,
+verified retry and conservative recovery; see the [SDK guide](../packages/loom_elixir/README.md)
+for the supported contracts.
 
 Contributor guides, architecture, plans, decisions, and historical test results are
 kept in [Internal documentation](internal/README.md).

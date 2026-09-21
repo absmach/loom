@@ -168,4 +168,6 @@ keyboard confirmation, mobile layouts and passive reload/reconnect. Existing usa
 projections continue to report effective per-attempt accounting and cohort totals;
 those totals are not instance headroom. No new telemetry series are added. Admission
 still scans instance attempts; this checkpoint does not qualify fleet-scale throughput.
-Recurring schedules and broader archival/legacy accounting remain separate work.
+[Recurring schedules](recurring-schedules.md) are implemented and included in
+[D5 qualification](../d5-qualification.md). Broader archival/legacy accounting
+remains separate work.
