@@ -61,6 +61,8 @@ defmodule Loom.Code.Operation do
   end
 
   defp stage("validate", envelope, repository, worktree, state, config) do
+    environment = Loom.Code.EvaluationEnvironment.capture(worktree, config)
+
     evidence =
       Enum.map(repository.checks, fn {program, args} ->
         runtime =
@@ -97,7 +99,8 @@ defmodule Loom.Code.Operation do
         "subject_label" => "Tree recorded after validation",
         "subject_digest" => tree,
         "source_attempt_id" => envelope.attempt_id,
-        "recorded_at_unix_ms" => System.system_time(:millisecond)
+        "recorded_at_unix_ms" => System.system_time(:millisecond),
+        "environment" => environment
       }
     }
 

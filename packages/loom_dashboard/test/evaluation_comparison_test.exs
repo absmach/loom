@@ -28,6 +28,51 @@ defmodule Loom.Dashboard.EvaluationComparisonTest do
 
   defp update(report, f), do: %{report | panels: Enum.map(report.panels, f)}
 
+  test "environment changes prevent trend claims, ordering is immaterial and missing inventory stays unknown" do
+    items = [
+      %{"kind" => "runtime", "name" => "Elixir", "version" => "1.19", "source" => "observed"},
+      %{"kind" => "dependency", "name" => "Rules", "version" => "1", "source" => "declared"}
+    ]
+
+    a = update(report("a", :failed), &put_in(&1.provenance[:environment], items))
+    b = update(report("b", :passed), &put_in(&1.provenance[:environment], Enum.reverse(items)))
+
+    assert [
+             %{
+               environment: "Recorded environment matches · partial inventory",
+               rows: [%{change: "Improved"}]
+             }
+           ] = EvaluationComparison.compare(a, b)
+
+    same = update(a, &put_in(&1.provenance.environment, Enum.reverse(items)))
+    assert [%{relation: "Same recorded evaluation"}] = EvaluationComparison.compare(a, same)
+    changed = update(b, &put_in(&1.provenance.environment, [%{hd(items) | "version" => "1.20"}]))
+
+    assert [
+             %{
+               relation: "Environment changed",
+               environment: "Recorded environment differs",
+               rows: [%{change: "Not comparable"}]
+             }
+           ] = EvaluationComparison.compare(a, changed)
+
+    missing =
+      update(b, fn panel -> %{panel | provenance: Map.delete(panel.provenance, :environment)} end)
+
+    assert [
+             %{
+               environment: "Environment unknown on one or both sides",
+               rows: [%{change: "Improved"}]
+             }
+           ] = EvaluationComparison.compare(a, missing)
+
+    legacy = report("a", :failed)
+    explicit_nil = update(legacy, &put_in(&1.provenance[:environment], nil))
+
+    assert [%{relation: "Same recorded evaluation"}] =
+             EvaluationComparison.compare(legacy, explicit_nil)
+  end
+
   test "matching recorded evaluator compares outcomes across repair steps in both directions" do
     a = report("a", :failed)
     b = report("b", :passed)

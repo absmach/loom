@@ -57,6 +57,7 @@ defmodule Loom.Dashboard.EvaluationComparison do
         id: id,
         title: (right || left).title,
         relation: relation,
+        environment: environment_relation(left, right),
         before: left && Map.get(left, :provenance),
         after: right && Map.get(right, :provenance),
         rows: rows
@@ -69,8 +70,8 @@ defmodule Loom.Dashboard.EvaluationComparison do
   defp relation(_, nil), do: "Panel absent from selected attempt"
 
   defp relation(left, right) do
-    a = Map.get(left, :provenance)
-    b = Map.get(right, :provenance)
+    a = normalize_provenance(Map.get(left, :provenance))
+    b = normalize_provenance(Map.get(right, :provenance))
 
     cond do
       is_nil(a) or is_nil(b) -> "Unknown provenance"
@@ -79,10 +80,32 @@ defmodule Loom.Dashboard.EvaluationComparison do
       a.source_attempt_id == b.source_attempt_id and a != b -> "Conflicting evaluation identity"
       a == b and left.items != right.items -> "Conflicting evaluation identity"
       a == b -> "Same recorded evaluation"
+      environment_relation(left, right) == "Recorded environment differs" -> "Environment changed"
       a.subject_digest == b.subject_digest -> "Same candidate · same evaluator"
       true -> "Different candidate · same evaluator"
     end
   end
+
+  defp environment_relation(left, right) do
+    a = inventory(left)
+    b = inventory(right)
+
+    cond do
+      a == [] or b == [] -> "Environment unknown on one or both sides"
+      a == b -> "Recorded environment matches · partial inventory"
+      true -> "Recorded environment differs"
+    end
+  end
+
+  defp inventory(%{provenance: %{environment: entries}}) when is_list(entries),
+    do: Enum.sort_by(entries, &{&1["kind"], &1["name"]})
+
+  defp inventory(_), do: []
+
+  defp normalize_provenance(nil), do: nil
+
+  defp normalize_provenance(value),
+    do: Map.put(value, :environment, inventory(%{provenance: value}))
 
   defp change(_, _, _, true), do: "Ambiguous check label"
   defp change(nil, _, _, _), do: "Added"
@@ -193,6 +216,7 @@ defmodule Loom.Dashboard.EvaluationComparison do
           <p :if={@comparison.panels == []}>No recorded check panels to compare.</p>
           <section :for={panel <- @comparison.panels} class="loom-comparison-group">
             <h4>{panel.title}</h4><p class="loom-muted">{panel.relation}</p>
+            <p class="loom-muted loom-comparison-environment">{panel.environment}</p>
             <ul class="loom-comparison-rows">
               <li :for={row <- panel.rows}>
                 <strong>{row.label}</strong><span class="loom-comparison-change">{row.change}</span>
@@ -228,6 +252,7 @@ defmodule Loom.Dashboard.EvaluationComparison do
                       :millisecond
                     )
                     |> DateTime.to_iso8601()}
+                    <Inspection.environment provenance={provenance} />
                   </dd>
                 </div>
               </dl>

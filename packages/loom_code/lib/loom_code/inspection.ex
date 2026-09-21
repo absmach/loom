@@ -132,7 +132,8 @@ defmodule Loom.Code.Inspection do
           :subject_label,
           :subject_digest,
           :source_attempt_id,
-          :recorded_at_unix_ms
+          :recorded_at_unix_ms,
+          :environment
         ],
         into: %{},
         do: {key, value[Atom.to_string(key)]}

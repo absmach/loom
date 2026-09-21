@@ -220,6 +220,11 @@ defmodule InspectionQualification do
     true = provenance.subject_digest == candidate.output["tree"]
     true = provenance.source_attempt_id != target.attempt_id
 
+    true =
+      Enum.any?(provenance.environment, &(&1["name"] == "Git" and &1["source"] == "observed"))
+
+    true = Enum.any?(provenance.environment, &(&1["name"] == "Loom Code"))
+
     failed = Enum.find(waiting.steps, &(&1.id == "validate-1"))
 
     comparison =
@@ -231,6 +236,7 @@ defmodule InspectionQualification do
       )
 
     false = comparison.error
+    [%{environment: "Recorded environment matches · partial inventory"}] = comparison.panels
 
     [%{relation: "Different candidate · same evaluator", rows: [%{change: "Improved"}]}] =
       comparison.panels
@@ -277,6 +283,8 @@ defmodule InspectionQualification do
     true = String.contains?(html, "Passed")
     true = String.contains?(html, "Loom Code validation")
     true = String.contains?(html, "Evaluation details")
+    true = String.contains?(html, "Evaluation environment")
+    true = String.contains?(html, "Observed")
     true = String.contains?(html, "&lt;script&gt;")
     false = String.contains?(html, "<script>")
     File.write!(Path.join(root, "worktrees/#{id}/value.txt"), "unreviewed worktree change")

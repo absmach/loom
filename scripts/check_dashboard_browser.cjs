@@ -172,6 +172,10 @@ const fs = require("node:fs");
     await evaluationDetails.locator("summary").focus();
     await page.keyboard.press("Enter");
     assert((await evaluationDetails.innerText()).includes("Demo content check"));
+    assert((await evaluationDetails.innerText()).includes("Evaluation environment"));
+    assert((await evaluationDetails.innerText()).includes("Erlang/OTP"));
+    assert((await evaluationDetails.innerText()).includes("Loom Elixir SDK"));
+    assert((await evaluationDetails.innerText()).includes("Observed"));
     assert((await evaluationDetails.innerText()).includes(new URL(page.url()).searchParams.get("attempt")));
     await page.waitForTimeout(1100);
     assert(await evaluationDetails.getAttribute("open") !== null, "evaluation details collapsed on refresh");
@@ -188,6 +192,11 @@ const fs = require("node:fs");
     await page.waitForFunction(() => new URL(location.href).searchParams.has("compare_attempt"));
     await page.waitForSelector("#evaluation-comparison-results");
     assert((await comparison.innerText()).includes("Same recorded evaluation"));
+    assert((await comparison.innerText()).includes("Recorded environment matches · partial inventory"));
+    const comparisonIdentities = comparison.locator(".loom-evaluation-provenance").first();
+    await comparisonIdentities.locator("summary").click();
+    assert((await comparisonIdentities.innerText()).includes("Evaluation environment"));
+    assert((await comparisonIdentities.innerText()).includes("Loom Elixir SDK"));
     assert((await comparison.innerText()).includes("Panel absent from selected attempt"));
     await page.waitForTimeout(1200);
     assert(await comparison.evaluate(el => el.open), "comparison collapsed on refresh");
@@ -1023,6 +1032,7 @@ const fs = require("node:fs");
         "host-scoped workspace and instance navigation, history, reconnect, mobile and stale action clearing",
         "keyboard artifact download with matching workflow/step/attempt",
         "exact-attempt evaluation comparison across steps, carried evidence, keyboard selection, bookmark reload, disclosure persistence and mobile layout",
+        "recorded evaluation environment, observed runtime and dependency versions, comparison identities and partial inventory on mobile",
         "bookmarked attempt evidence and log search",
         "mobile attempt evidence",
         "real process activity with pre-storage redaction",

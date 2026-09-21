@@ -76,4 +76,41 @@ defmodule Loom.Code.InspectionTest do
                }
              })
   end
+
+  test "historical environment is projected verbatim and missing environment stays unknown",
+       fixture do
+    tree = String.duplicate("a", 40)
+
+    inventory = [
+      %{
+        "kind" => "tool",
+        "name" => "Git",
+        "version" => "historical-version",
+        "source" => "observed"
+      }
+    ]
+
+    provenance = %{
+      "evaluator" => "Recorded check",
+      "version" => "1",
+      "subject_label" => "Tree",
+      "subject_digest" => tree,
+      "source_attempt_id" => "original",
+      "recorded_at_unix_ms" => 0
+    }
+
+    for {recorded, expected} <- [
+          {Map.put(provenance, "environment", inventory), inventory},
+          {provenance, nil}
+        ] do
+      {:ok, report} =
+        inspect_output(fixture, %{
+          "tree" => tree,
+          "validation" => %{"checks" => [%{"passed" => true}], "provenance" => recorded}
+        })
+
+      assert Enum.find(report.panels, &(&1.id == "code-checks")).provenance.environment ==
+               expected
+    end
+  end
 end

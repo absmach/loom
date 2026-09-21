@@ -742,6 +742,13 @@ not replace it with current configuration or the time of inspection. The host ow
 the record's meaning and subject binding; displaying a passed check does not approve
 the workflow.
 
+Provenance may also contain an optional [environment inventory](../../docs/internal/design/evaluation-environment.md):
+up to eight entries with string keys `kind`, `name`, `version`, `source`, unique by
+kind/name and bounded to 2048 JSON bytes. Kinds are runtime/tool/dependency/image;
+sources are observed/declared. Names are nonblank UTF-8 up to 64 bytes and versions
+up to 160. Missing/nil/empty inventory displays Unknown. Record it during execution;
+inspection must not reconstruct historical versions from the current host.
+
 **Compare evaluations** selects a baseline attempt from this run and compares
 recorded check panels across retries or repair steps. The URL pins both attempts;
 reload and live updates preserve the selection. Panels match by ID and checks by
@@ -749,6 +756,8 @@ unique exact label: keep those identities stable within an evaluator version.
 Improvement/regression requires matching recorded evaluator/version and candidate
 type. Unknown provenance, ambiguous labels, missing checks and changed evaluators
 remain explicit. See [comparison semantics and bounds](../../docs/internal/design/evaluation-comparison.md).
+Known environment differences also prevent trend claims. Matching inventories are
+explicitly partial, and unknown inventory stays visible alongside outcome comparison.
 Comparison makes one additional authorized host inspection per refresh while a
 baseline is selected. It never reruns an evaluator or grants approval.
 

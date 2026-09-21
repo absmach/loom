@@ -279,6 +279,12 @@ keeps those values unchanged. Select `review`: the inherited draft check keeps i
 original attempt, while **Recorded review → Evaluation details** identifies the
 separate `Demo reviewer`. Older runs show Unknown; no historical metadata is invented.
 
+New evaluations also show **Evaluation environment** inside Evaluation details:
+observed Erlang/OTP, Elixir and Loom Elixir SDK versions. These are partial inventories
+recorded during execution. Comparison's **Evaluation identities** includes both
+inventories and flags matching/different/unknown environment evidence. Reloading
+never fills missing legacy metadata with current host versions.
+
 To compare, select `review`, open **Compare evaluations** below Product evidence,
 then choose **draft · Attempt 1**. New samples show Same recorded evaluation for
 carried draft checks and an added review panel. Old runs show Unknown provenance.

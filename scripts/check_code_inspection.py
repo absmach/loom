@@ -42,6 +42,7 @@ end
         "Codex and Claude CLI fixtures share native measurements; Claude includes per-model cache writes and ignores main-loop-only usage",
         "recorded validation provenance keeps its original attempt and Git tree through candidate inspection; legacy evaluator identity stays unknown",
         "recorded failed-to-passed repair evaluations compare through the shared renderer for both CLI fixtures, distinguishing carried evidence",
+        "execution-time runtime, Git and package versions survive candidate handoff and render through the shared environment inventory",
         "inspection does not approve, publish or start another attempt"]}))
 
 

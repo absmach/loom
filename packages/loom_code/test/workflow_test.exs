@@ -318,6 +318,24 @@ defmodule Loom.Code.WorkflowTest do
     assert byte_size(provenance.version) == 64
     assert is_integer(provenance.recorded_at_unix_ms)
 
+    assert Enum.any?(
+             provenance.environment,
+             &(&1["name"] == "Git" and &1["source"] == "observed")
+           )
+
+    assert Enum.any?(
+             provenance.environment,
+             &(&1["name"] == "Elixir" and &1["version"] == System.version())
+           )
+
+    assert Enum.any?(
+             provenance.environment,
+             &(&1["kind"] == "dependency" and &1["name"] == "Loom Code")
+           )
+
+    assert provenance.environment ==
+             step(run, "validate-2").output["validation"]["provenance"]["environment"]
+
     assert Enum.find(report.panels, &(&1.id == "code-checks")).items
            |> hd()
            |> Map.fetch!(:status) == :passed
@@ -367,6 +385,7 @@ defmodule Loom.Code.WorkflowTest do
     assert failed_provenance.source_attempt_id == hd(failed.attempts).attempt_id
     assert failed_provenance.subject_digest != provenance.subject_digest
     assert failed_provenance.version == provenance.version
+    assert failed_provenance.environment == provenance.environment
   end
 
   test "oversized recorded diffs are explicitly partial and remain bounded", fixture do

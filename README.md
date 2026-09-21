@@ -40,7 +40,14 @@ durable budget reservations and authorized accounting corrections are implemente
 Bulk controls, runtime limits and recurring UTC schedules are qualified under the
 [D5 supported profile](docs/internal/d5-qualification.md). Full archival and receipt
 expiry remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
-FluxMQ, Propeller and a standalone remote server are deferred.
+FluxMQ and Propeller remain deferred; a shared service is planned below.
+
+The accepted [product evolution](docs/internal/decisions/0009-shared-loom-service.md)
+adds a planned **Loom Server** deployment mode: multiple independent agentic
+applications share one orchestration service and a dashboard with scoped access,
+while retaining their own workers and business rules. Embedded Loom remains
+supported. The service APIs, distribution and shared-deployment qualification are
+pending; the first milestone is two independent applications using one deployment.
 
 ## Dashboard direction
 

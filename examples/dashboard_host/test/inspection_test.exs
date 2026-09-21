@@ -233,6 +233,15 @@ defmodule DashboardHost.InspectionTest do
     provenance = draft.output["evaluation"]["provenance"]
     assert provenance["source_attempt_id"] == target.attempt_id
 
+    assert Enum.any?(
+             provenance["environment"],
+             &(&1["name"] == "Elixir" and &1["version"] == System.version())
+           )
+
+    assert has_element?(view, ".loom-evaluation-environment", "Evaluation environment")
+    assert has_element?(view, ".loom-evaluation-environment", "Loom Elixir SDK")
+    assert has_element?(view, ".loom-evaluation-environment", "Observed")
+
     assert provenance["subject_digest"] ==
              :crypto.hash(:sha256, draft.output["draft"]) |> Base.encode16(case: :lower)
 

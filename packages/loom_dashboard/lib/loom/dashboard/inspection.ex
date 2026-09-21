@@ -84,14 +84,17 @@ defmodule Loom.Dashboard.Inspection do
   defp provenance?(nil), do: true
 
   defp provenance?(value) do
-    keys?(value, [
+    fields = [
       :evaluator,
       :version,
       :subject_label,
       :subject_digest,
       :source_attempt_id,
       :recorded_at_unix_ms
-    ]) and
+    ]
+
+    (keys?(value, fields) or
+       (keys?(value, fields ++ [:environment]) and environment?(value.environment))) and
       text?(value.evaluator, 160) and text?(value.version, 160) and
       text?(value.subject_label, 160) and text?(value.source_attempt_id, 256) and
       is_binary(value.subject_digest) and
@@ -99,6 +102,21 @@ defmodule Loom.Dashboard.Inspection do
       is_integer(value.recorded_at_unix_ms) and value.recorded_at_unix_ms >= 0 and
       value.recorded_at_unix_ms <= 253_402_300_799_999
   end
+
+  defp environment?(nil), do: true
+
+  defp environment?(items) when is_list(items) and length(items) <= 8 do
+    Enum.all?(items, fn item ->
+      keys?(item, ["kind", "name", "version", "source"]) and
+        item["kind"] in ["runtime", "tool", "dependency", "image"] and
+        item["source"] in ["observed", "declared"] and
+        text?(item["name"], 64) and text?(item["version"], 160)
+    end) and
+      length(Enum.uniq_by(items, &{&1["kind"], &1["name"]})) == length(items) and
+      byte_size(Jason.encode!(items)) <= 2048
+  end
+
+  defp environment?(_), do: false
 
   defp keys?(value, keys) when is_map(value), do: Enum.sort(Map.keys(value)) == Enum.sort(keys)
   defp keys?(_, _), do: false
@@ -183,6 +201,7 @@ defmodule Loom.Dashboard.Inspection do
                 <dt>Recorded at</dt><dd>{recorded_at(panel.provenance.recorded_at_unix_ms)}</dd>
               </div>
             </dl>
+            <.environment :if={Map.get(panel, :provenance)} provenance={panel.provenance} />
             <p :if={Map.get(panel, :provenance)} class="loom-muted">
               Recorded by the host. A passed check does not approve this workflow.
             </p>
@@ -195,6 +214,30 @@ defmodule Loom.Dashboard.Inspection do
         </details>
       </div>
     </section>
+    """
+  end
+
+  attr(:provenance, :any, default: nil)
+
+  def environment(assigns) do
+    entries = if assigns.provenance, do: Map.get(assigns.provenance, :environment) || [], else: []
+    assigns = assign(assigns, :entries, entries)
+
+    ~H"""
+    <div class="loom-evaluation-environment">
+      <h4>Evaluation environment</h4>
+      <p :if={@entries == []} class="loom-muted">Unknown — no environment inventory was recorded.</p>
+      <dl :if={@entries != []} class="loom-inspection-facts">
+        <div :for={entry <- @entries}>
+          <dt>{entry["name"]}<small>{String.capitalize(entry["kind"])}</small></dt>
+          <dd>{entry["version"]}<small>{String.capitalize(entry["source"])}</small></dd>
+        </div>
+      </dl>
+      <p :if={@entries != []} class="loom-muted">
+        Partial inventory recorded by the host. Unlisted components remain unknown.
+        <span :if={Enum.any?(@entries, &(&1["source"] == "declared"))}>Declared versions are supplied configuration; observed versions were captured during execution.</span>
+      </p>
+    </div>
     """
   end
 

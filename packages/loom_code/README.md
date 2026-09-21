@@ -235,6 +235,12 @@ and timestamp. Candidate handoff preserves it, repairs record new executions, an
 inspection never reruns checks. Legacy results show unknown provenance. The fingerprint
 does not establish installed tool or dependency versions.
 
+Validation also records a partial [environment inventory](../../docs/internal/design/evaluation-environment.md)
+before checks: Erlang/OTP, Elixir, the loaded Loom Code package version and Git's
+reported version when available. Inspection preserves these recorded values through
+repairs and candidate handoff. This does not enumerate arbitrary check executables,
+their dependencies or container images; unrecorded components remain unknown.
+
 The shared dashboard's **Compare evaluations** can compare a selected candidate or
 `validate-2` against `validate-1`. Matching configured checks with a failed → passed
 outcome show Improved and the different tree fingerprints. Comparing a candidate

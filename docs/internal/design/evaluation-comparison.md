@@ -46,6 +46,12 @@ provenance remains Unknown; changed evaluator/version or candidate type prevents
 an improvement/regression claim. Matching versions do not establish equal tools,
 dependencies or environments.
 
+[Recorded environment inventories](evaluation-environment.md) add a separate
+matching/different/unknown comparison. Known inventory differences prevent trend
+claims; matching inventories remain partial. Unknown inventory is explicitly shown
+and preserves the existing evaluator-based outcome comparison. Inventory order is
+irrelevant, and missing/nil/empty inventories are equivalent unknowns.
+
 Direction is always **baseline → selected**, irrespective of execution order:
 failed → passed is Improved, passed → failed is Regressed, identical known outcomes
 are Unchanged. Unknown outcomes stay Unknown. Changed details with the same known

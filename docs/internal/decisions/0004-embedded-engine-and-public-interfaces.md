@@ -4,6 +4,10 @@
 **Date:** 2026-09-16
 **Supersedes:** ADR 0003's standalone-only application boundary. Preserve the
 standalone coding product and its regression coverage.
+**Extension (2026-09-21):** [ADR 0009](0009-shared-loom-service.md) accepts a shared
+service as a planned deployment option alongside embedded Loom. The original
+initial-delivery scope below remains historical; the engine and interface boundaries
+remain in force.
 
 ## Context
 

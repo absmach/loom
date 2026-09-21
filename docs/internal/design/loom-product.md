@@ -5,9 +5,13 @@ implementation includes [native contracts, isolated instances and read-only work
 The Elixir SDK, Loom Code and embeddable dashboard are implemented. Dashboard
 D3–D5 are qualified for their documented recovery, workload and bounded-control
 profiles; see [D5 qualification](../d5-qualification.md). D6 product evidence
-extensions and broader product integrations are next. The agentic AI infrastructure direction is agreed;
-market differentiation and future extensions require validation.
+extensions are in progress; broader product integrations remain planned. The agentic
+AI infrastructure direction is agreed; market differentiation and future extensions
+require validation.
 **Date:** 2026-09-16
+**Product evolution (2026-09-21):** [ADR 0009](../decisions/0009-shared-loom-service.md)
+accepts a shared Loom service alongside embedded deployment; implementation and
+service qualification are pending.
 
 This is the canonical overview of the agreed architecture, SDK, dashboard and
 product integration direction. [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
@@ -18,6 +22,7 @@ the engineering contracts and failure tests. The original
 ### Reading guide
 
 - [Product direction and engineering principles](#product-direction-and-engineering-principles)
+- [Product evolution: shared Loom service](#product-evolution-shared-loom-service)
 - [Public architecture and terminology](#public-architecture-and-terminology)
 - [How the five products integrate](#ownership-and-integration-across-our-products)
 - [Elixir SDK](#loom-elixir-sdk)
@@ -29,10 +34,10 @@ the engineering contracts and failure tests. The original
 
 ## At a glance
 
-Loom becomes a reusable Erlang/OTP workflow engine. Clara, Synth, Lydian, Atomic
-and Parallax all use the same **Loom Elixir SDK**, each with its own embedded
-instance. Each product supplies its workflows, workers and business rules, and
-can mount the same optional **Loom Dashboard**.
+Loom is a reusable Erlang/OTP workflow engine. In the embedded integration model,
+Clara, Synth, Lydian, Atomic and Parallax use the same **Loom Elixir SDK**, each with
+its own instance. Each product supplies its workflows, workers and business rules,
+and can mount the same optional **Loom Dashboard**.
 
 ```mermaid
 flowchart LR
@@ -49,8 +54,8 @@ The SDK is useful outside Phoenix; only the dashboard requires Phoenix.
 
 ## Agreed initial scope
 
-The user selected embedded Loom only: each product imports the library and runs
-its own instance, coordinating its existing workers through native calls or their
+The initial delivery selected embedded Loom: each product imports the library and
+runs its own instance, coordinating its existing workers through native calls or their
 existing APIs. Product code defines workflows, authorization and acceptance.
 Loom owns coordination, waits, retries, cancellation, progress and recovery.
 
@@ -63,10 +68,33 @@ scenarios; they do not mandate engine internals, storage technologies or legacy
 API compatibility. A product-specific integration belongs in that product's
 adapter. A new core capability requires a justified general requirement.
 
-FluxMQ, Propeller and a standalone server distribution are deferred. The sections
-below describing them are future options, not initial implementation dependencies.
-The first integrations must work without them. Oban Pro is the closest initial
-embedded Elixir comparison; Hatchet is a broader workflow-platform comparison.
+FluxMQ and Propeller remain deferred. A standalone server is now an accepted
+product evolution under ADR 0009, with implementation pending on a separate service
+track. The first embedded integrations must work without these services. Oban Pro
+is the closest initial embedded Elixir comparison; Hatchet is a broader
+workflow-platform comparison.
+
+## Product evolution: shared Loom service
+
+Applications may choose an embedded instance or, once implemented and qualified,
+connect to a shared **Loom Server** deployment. The service hosts the same engine
+and exposes authenticated Control API, Events and Query API, and Execution Protocol
+interfaces. A shared dashboard provides scoped operational visibility across
+applications. Products retain their own workers, model credentials, workflows and
+business policy; they need not host a coordinator inside each application.
+
+[ADR 0009](../decisions/0009-shared-loom-service.md) records the accepted direction,
+required work and acceptance gates. Its first milestone is two independent
+applications with separate workers and identities using one deployment, with scoped
+access and demonstrated recovery after server/worker restart. Service APIs,
+registration, remote execution, resource fairness, deployment and upgrade contracts
+still need implementation. Existing instances and remote examples do not establish
+production multi-tenant isolation, high availability or a completed server product.
+
+Embedded deployment remains supported. This evolution preserves the current D6
+checkpoint and D3–D5 qualified profiles; detailed service sequencing is separate.
+Mnesia remains the selected store under its existing growth-boundary decision.
+Hosted SaaS, commercial terms and distributed failover are later decisions.
 
 ## Product direction and engineering principles
 
@@ -597,9 +625,11 @@ coding repository can follow once it consumes only a pinned public engine API.
 2. Validate demand outside the five owned products. A possible commercial offering
    is hosted orchestration and an operations console with customer-hosted workers,
    plus supported private deployments. Pricing and licensing remain separate decisions.
-3. Consider remote entry interfaces, another language SDK, a server distribution,
-   FluxMQ or Propeller only when the embedded integrations justify them. A plugin
-   marketplace, dynamic code loading and multi-node failover are not initial scope.
+3. Develop the separate service track accepted in
+   [ADR 0009](../decisions/0009-shared-loom-service.md), starting with explicit network
+   contracts and a two-application qualification plan. Select client languages and
+   transports from integration needs. FluxMQ, Propeller, a plugin marketplace,
+   dynamic code loading and multi-node failover remain outside initial scope.
 
 The immediate architectural deliverable is an engine that both coding and a
 non-coding product consume through the same public contracts, with independently

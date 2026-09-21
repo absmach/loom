@@ -9,7 +9,7 @@ with a live Codex CLI workflow plus offline contracts for the other profiles.
 **D3 atomic transitions and recovery: complete for the qualified supported profile.**
 **D4 fleet and historical observability: complete for the measured supported profile.**
 **D5 bulk operations and scheduling: complete for the bounded single-owner profile.**
-**Next milestone: D6 agent operations and product extensions.** See the
+**Current milestone: D6 agent operations and product extensions, in progress.** See the
 [D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md),
 [D5 closure record](../d5-qualification.md) and [validation record](../validation.md).
 
@@ -49,6 +49,7 @@ and links whenever refreshing this comparison.
 | [Hatchet actions](https://docs.hatchet.run/v1/bulk-retries-and-cancellations) | Manual replay and bulk cancellation/replay by IDs or filters | Define auditable, bounded bulk operations and exact replay scope |
 | [Temporal](https://docs.temporal.io/temporal) | Durable execution, worker versioning, workflow messages, history rollover and testing tools | Qualify upgrades and improve the public testing experience; design durable input and bounded history |
 | [Argo Workflows](https://argo-workflows.readthedocs.io/en/latest/) | Reusable DAG templates, synchronization, artifacts and step memoization | Improve composition and explainable admission; qualify any reuse of deterministic results |
+| [Kestra](https://kestra.io/) | Shared orchestration service, declarative/visual authoring, plugins, remote workers and AI execution views | Study for the future service/SaaS track; select useful ideas through concrete qualification scenarios |
 
 **Direction confirmed, 2026-09-18:** continue building Loom. The
 [Temporal and Argo design review](workflow-engine-lessons.md) records selected ideas,
@@ -312,8 +313,12 @@ cache-write dimensions through the same contracts. The [evaluation provenance sl
 adds recorded evaluator/version, subject fingerprint, original attempt and timestamp
 to shared check panels, preserving unknown legacy provenance. The [evaluation comparison slice](evaluation-comparison.md)
 adds exact-attempt baselines across retries and repair steps, explicit evaluator/candidate
-compatibility, and side-by-side recorded outcomes without rerunning checks. Next:
-richer environment provenance, remaining provider coverage,
+compatibility, and side-by-side recorded outcomes without rerunning checks. The
+[evaluation environment slice](evaluation-environment.md) adds bounded observed or
+declared runtime/tool/dependency/image inventories, execution-time capture in both
+products, and explicit environment differences in comparison. Inventories remain
+partial; legacy records stay unknown. Next: broader dependency/image capture and
+actual model attribution, remaining provider coverage,
 late/corrected reporting and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 
@@ -325,6 +330,35 @@ access; Loom Code adds diffs, checks and candidate/branch evidence.
 
 **Done when:** a coding workflow and a non-coding product workflow use the same
 contracts and dashboard; neither adds product fields or policies to the engine.
+
+## Product evolution — shared Loom service (planned)
+
+**Direction accepted, 2026-09-21:** offer a standalone Loom service alongside
+embedded Loom, using the same engine and public contracts. Multiple independent
+agentic applications can share a deployment and dashboard with scoped access while
+keeping their workers, credentials and business policy. See
+[ADR 0009](../decisions/0009-shared-loom-service.md) for required service work and
+the first milestone: two applications, separate workers/identities, one deployment,
+and qualified server/worker recovery and access isolation.
+
+This is a separate planned delivery track, not a completed capability or an addition
+to D6's current acceptance gate. Network APIs, registration, durable remote-worker
+delivery, fairness and operational packaging require their own implementation and
+qualification. Current logical instances do not establish production multi-tenant
+isolation or high availability. Embedded deployment remains supported.
+
+**Kestra research recorded, 2026-09-21:** treat Kestra as a competitor and a source
+of design ideas for the future service/SaaS variant. Later analysis should cover
+[workflow authoring and plugins](https://github.com/kestra-io/kestra),
+[control/worker separation](https://kestra.io/docs/architecture),
+[tenant boundaries and edition restrictions](https://kestra.io/docs/architecture/multi-tenancy),
+[agent execution evidence](https://kestra.io/docs/ai-tools/ai-agents), and
+[human approval](https://kestra.io/docs/use-cases/approval-processes).
+Pin the release and edition when performing that analysis; the documentation review
+does not establish tested parity or superiority. Compare a deterministic artifact →
+validation → approval → publication workflow, including loss of the completion
+response after publication, duplicate delivery, recovery effort and accounting.
+This research is deferred to the service track; continue the current D6 implementation.
 
 ## Continuous comparison and release discipline
 

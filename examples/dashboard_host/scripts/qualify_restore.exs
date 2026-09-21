@@ -116,6 +116,7 @@ defmodule RestoreQualification do
     :reported = token_report.status
     evaluation = evidence(tokens).output["evaluation"]
     true = is_integer(evaluation["provenance"]["recorded_at_unix_ms"])
+    true = Enum.any?(evaluation["provenance"]["environment"], &(&1["name"] == "Elixir"))
 
     {:ok, %{workflow_id: completed}} =
       Loom.submit(DashboardHost.Loom, context, complete_submission)

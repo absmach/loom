@@ -1,5 +1,62 @@
 # Validation history
 
+## 2026-09-22 — D6 recorded evaluation environment
+
+Implemented [evaluation environment](design/evaluation-environment.md) on base
+`6673017`. Shared provenance accepts an optional inventory of up to eight entries
+and 2048 JSON bytes, with runtime/tool/dependency/image kind, name, version and
+observed/declared source. Names and versions are bounded, duplicate identities and
+unknown fields fail closed, and the original report bounds remain in place.
+Evaluation details and comparison identities render escaped values in a compact
+mobile layout. Inventories are explicitly partial; missing/nil/empty inventory
+stays Unknown, and historical values are never replaced by current host versions.
+
+Code captures Erlang/OTP, Elixir, loaded Loom Code version and an optional bounded
+Git version observation before validation. A failed observation leaves Git unknown;
+it does not independently fail checks. The non-coding host records its runtime and
+SDK version during evaluation. Candidate handoff preserves the original inventory.
+These are point-in-time host observations, not binary attestations or a complete
+check-tool/dependency manifest. No native schema or operation version changed.
+
+Comparison ignores inventory ordering and identifies matching, differing or unknown
+recorded environments. Known differences prevent improvement/regression claims,
+while original outcomes remain visible. Unknown inventory preserves the previous
+evaluator-based outcome comparison with an explicit unknown-environment notice.
+Conflicting copies of one source evaluation remain non-comparable. Earlier strict
+dashboards may reject extended reports; producers/projectors and dashboard should
+be upgraded together.
+
+Focused schema, comparison, Code and LiveView checks passed, including historical
+projection, unavailable tool observation, repair/candidate handoff, permission cleanup
+and passive inspection. Both independent CLI fixture workflows preserve recorded
+runtime/Git/package versions through the shared renderer. Restore checks verify the
+exact stored inventory after full backup/restore and abrupt reopen. No live LLM
+provider or paid API was used.
+
+The final frozen candidate passed **all 28 stages and 536 suite tests**, plus two
+independent consumer tests: native **247**, SDK **39**, Code **46**, dashboard **59**,
+remote host **11**, dashboard host **132**, separate retention **2**. Recovery,
+restore, retry, repair, scheduling, packaging and production Code release checks
+passed. Chromium **151.0.7922.34** passed in **91.82 s**, including populated
+environment disclosures, comparison identities, reload/reconnect and mobile layout.
+Architecture remains public-SDK-only: **62 engine / 14 product modules**. Report:
+`/tmp/loom-d6-environment-final/report.json`, source SHA-256
+`0fed38a9dee0a1bfc9f10bad44fdcd21393680f916267b56c44eba824f5c1332`.
+
+The existing preview at `http://localhost:4115/loom` was refreshed with its same
+Mnesia database and inspected read-only on desktop/mobile, including reload and
+reconnect. Older Release notes evidence keeps unknown environment information;
+both recurring schedules remain paused and no preview runs were added. To test
+populated inventories, manually start a sample and open **draft → Product evidence
+→ Draft evaluation → Evaluation details**. Compare review against draft and expand
+Evaluation identities to inspect the carried inventory.
+
+The shared-service product evolution remains documented separately in
+[ADR 0009](decisions/0009-shared-loom-service.md). Kestra is recorded on the roadmap
+as a competitor to study later for the service/SaaS variant; that research does not
+replace current D6 work. Broader dependency/image capture, actual model attribution,
+remaining providers, late/corrected measurements and artifact lifecycle remain open.
+
 ## 2026-09-21 — D6 recorded evaluation comparison
 
 Implemented [evaluation comparison](design/evaluation-comparison.md) on base

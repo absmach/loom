@@ -6,7 +6,13 @@ Advanced/deferred profiles and product integration slices 11–13 remain separat
 D4 fleet and historical observability is complete for the
 [measured supported profile](../d4-qualification.md). D5 bulk operations and
 scheduling is complete for the [bounded single-owner profile](../d5-qualification.md).
-D6 agent operations and product extensions are next.
+D6 agent operations and product extensions are in progress.
+
+**Product evolution (2026-09-21):** [ADR 0009](../decisions/0009-shared-loom-service.md)
+accepts a shared Loom service alongside embedded deployment. Its network contracts,
+distribution and two-application acceptance milestone belong to a separate planned
+service track. This embedded backlog and current D6 checkpoint are unchanged;
+the existing remote example is not a production server distribution.
 
 **Architecture update (2026-09-17):** [ADR 0006](../decisions/0006-native-elixir-loom-code.md)
 replaces the temporary coding compatibility runner with an Elixir application on
@@ -76,8 +82,9 @@ internals. The same rule applies to Synth, Clara, Atomic and Parallax.
 
 Keep Erlang for orchestration and use Elixir/Phoenix LiveView for SDK/dashboard
 integration. Preserve coding behavior through the same public boundary. Existing
-remote product APIs can be wrapped; new HTTP/webhook transports, a Loom server,
-FluxMQ, Propeller and a plugin marketplace are outside this backlog.
+remote product APIs can be wrapped. Loom Server and its network interfaces are
+planned under ADR 0009, outside this embedded backlog. FluxMQ, Propeller and a
+plugin marketplace remain deferred.
 
 Reuse current state machines and extract responsibilities incrementally. Do not
 create a parallel generic engine that leaves the coding scheduler permanently

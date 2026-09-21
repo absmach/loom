@@ -25,7 +25,10 @@ Evaluator, version and subject label are nonblank UTF-8 strings of at most 160 b
 Source attempt IDs are nonblank UTF-8, at most 256 bytes. Digests must be lowercase
 40- or 64-character hex strings; the label identifies what was fingerprinted.
 Timestamps are integer Unix milliseconds from 0 through 253402300799999 (year 9999).
-Missing fields, extra keys, bad encodings and invalid values reject the report.
+The optional [environment inventory](evaluation-environment.md) records bounded
+runtime/tool/dependency/image versions and whether the host observed or declared
+them. Missing required fields, unrecognized keys, bad encodings and invalid values
+reject the report.
 The existing six-panel, twenty-row and 32 KiB aggregate limits still apply.
 
 Omitted/nil provenance is valid for legacy hosts and displays Unknown. Inspection
@@ -49,7 +52,8 @@ is `Loom Code validation`; its version is SHA-256 over the deterministic Erlang
 encoding of `{:validation_v1, configured_checks}`. This identifies the ordered
 configured executable/argument pairs and rule version without displaying commands.
 It does not establish installed tool versions, dependency versions or environment
-identity. Such provenance requires additional host records in a later slice.
+identity. A separate [recorded environment inventory](evaluation-environment.md)
+now supplies partial execution-time observations without changing that fingerprint.
 
 The subject is the Git tree recorded **after** validation, matching the existing
 operation's behavior. Checks may themselves change files; the metadata does not
@@ -93,7 +97,7 @@ Codex and Claude fixtures through the same renderer. Browser checks cover keyboa
 disclosure persistence, attempt selection and mobile layout. No live models are used.
 
 [Recorded evaluation comparison](evaluation-comparison.md) now builds on this contract.
-D6 remains open for richer evaluator/environment provenance,
+D6 remains open for broader dependency/image provenance,
 remaining provider coverage, late/corrected measurement reporting, model attribution
 and artifact retrieval/lifecycle. This is a provenance display, not a comparison
 engine, evaluator runner, policy change or claim that D6 is complete.

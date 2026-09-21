@@ -216,4 +216,67 @@ defmodule Loom.Dashboard.InspectionTest do
                Inspection.validate(report([%{evaluation() | provenance: invalid}]), @target)
     end
   end
+
+  test "environment inventory is bounded, typed, escaped and distinguishes observation from declaration" do
+    observed = %{
+      "kind" => "runtime",
+      "name" => "Elixir",
+      "version" => "1.19 <script>",
+      "source" => "observed"
+    }
+
+    declared = %{
+      "kind" => "dependency",
+      "name" => "Policy rules",
+      "version" => "v2",
+      "source" => "declared"
+    }
+
+    panel = put_in(evaluation().provenance[:environment], [observed, declared])
+    assert {:ok, valid} = Inspection.validate(report([panel]), @target)
+    html = render_component(&Inspection.panel/1, inspection: %{report: valid, error: false})
+    assert html =~ "Evaluation environment"
+    assert html =~ "Observed"
+    assert html =~ "Declared"
+    assert html =~ "&lt;script&gt;"
+    refute html =~ "<script>"
+    assert html =~ "Partial inventory"
+
+    for invalid <- [
+          %{},
+          [observed, observed],
+          List.duplicate(observed, 9),
+          [Map.put(observed, "secret", "hidden")],
+          [Map.delete(observed, "source")],
+          [%{observed | "kind" => "arbitrary"}],
+          [%{observed | "source" => "inferred"}],
+          [%{observed | "name" => " "}],
+          [%{observed | "version" => ""}],
+          [%{observed | "name" => String.duplicate("x", 65)}],
+          [%{observed | "version" => String.duplicate("x", 161)}],
+          [%{observed | "version" => <<255>>}],
+          for(
+            n <- 1..8,
+            do: %{
+              observed
+              | "name" => "#{n}" <> String.duplicate("x", 63),
+                "version" => String.duplicate("x", 160)
+            }
+          )
+        ] do
+      assert :error =
+               Inspection.validate(
+                 report([put_in(panel.provenance.environment, invalid)]),
+                 @target
+               )
+    end
+
+    for value <- [nil, []] do
+      assert {:ok, valid} =
+               Inspection.validate(report([put_in(panel.provenance.environment, value)]), @target)
+
+      html = render_component(&Inspection.panel/1, inspection: %{report: valid, error: false})
+      assert html =~ "no environment inventory was recorded"
+    end
+  end
 end
