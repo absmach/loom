@@ -113,7 +113,9 @@ longer stops numeric parsing. More than one terminal report or turn, withheld
 framing, output-limit failure or timeout makes usage unknown; if a report was already
 retained, contradictory evidence marks it conflicting. Ambiguous multiple turns are
 not summed or deduplicated by token values. A nonzero exit alone preserves an earlier
-single terminal report. Unsupported providers and custom agents stay unknown.
+single terminal report. The [Claude CLI extension](claude-token-reporting.md) now
+reports bounded per-model invocation totals through this same contract. Other
+unsupported providers and custom agents stay unknown.
 
 Loom Code declares its non-agent Git/validation stages and carried-forward approved
 work not applicable to **its configured agent token contract**. This does not audit
@@ -121,7 +123,7 @@ arbitrary external programs a host might launch from a validation command. Such 
 need adapters that report all applicable work. This reporting remains unverified.
 
 The dashboard host's manually started local sample records synthetic 123 input,
-0 cached input and 11 output tokens, with unknown reasoning usage. Its deterministic
+0 cached input, 7 cache-write input (included in 123) and 11 output tokens, with unknown reasoning usage. Its deterministic
 review declares non-applicability. No model service or paid API participates.
 
 ## Dashboard and checks
@@ -135,7 +137,7 @@ clear old evidence. The disclosure stays open through live refresh.
 
 Manually start one sample run, select `draft`, wait for the report and expand Workflow
 token usage. After draft/review finish, input/output totals are 123/11 and cached
-input is 0; reasoning remains Unknown. Reload and reconnect, then select `review`
+input is 0, with cache-write input 7; reasoning remains Unknown. Reload and reconnect, then select `review`
 to see its explicit non-applicability. Older runs remain unknown. Keep recurring
 schedules paused; none are needed for these checks.
 

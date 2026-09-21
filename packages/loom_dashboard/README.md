@@ -308,6 +308,9 @@ catalogs and can link full artifacts stored under their own policies.
   coverage. **Retained token report** follows the selected attempt. These views
   survive rolling activity pruning and remain separate from verified charges;
   see the [measurement contract](../../docs/internal/design/attempt-measurements.md).
+  **Cache write input** is a separate dimension already included in normalized
+  input, never an extra amount to add. Missing fields stay Unknown. On mobile,
+  token tables scroll inside their panels and support keyboard arrow keys.
 - **Model and tool activity** summarizes optional structured execution metadata
   from the same retained attempt window. Individual token reports preserve unknown
   fields and explicit zero; they are unverified, never summed or priced. Model

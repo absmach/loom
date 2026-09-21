@@ -2,7 +2,7 @@ defmodule Loom.Dashboard.ModelActivity do
   @moduledoc false
   use Phoenix.Component
 
-  @counts ~w(input_tokens cached_input_tokens output_tokens reasoning_output_tokens)
+  @counts ~w(input_tokens cached_input_tokens cache_creation_input_tokens output_tokens reasoning_output_tokens)
   @keys ~w(schema_version category status usage)
 
   # Optional host metadata, interpreted only after the normal authorized activity
@@ -123,6 +123,8 @@ defmodule Loom.Dashboard.ModelActivity do
           <thead>
             <tr>
               <th>Record / scope</th><th>Provider</th><th>Input</th><th>Cached input</th><th>
+                Cache write input
+              </th><th>
                 Output
               </th><th>Reasoning output</th>
             </tr>
@@ -132,6 +134,7 @@ defmodule Loom.Dashboard.ModelActivity do
               <td>#{report.sequence} · {report.usage["scope"]}</td><td>{report.provider}</td>
               <td>{Map.get(report.usage, "input_tokens", "Unknown")}</td>
               <td>{Map.get(report.usage, "cached_input_tokens", "Unknown")}</td>
+              <td>{Map.get(report.usage, "cache_creation_input_tokens", "Unknown")}</td>
               <td>{Map.get(report.usage, "output_tokens", "Unknown")}</td>
               <td>{Map.get(report.usage, "reasoning_output_tokens", "Unknown")}</td>
             </tr>

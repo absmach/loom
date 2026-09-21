@@ -66,6 +66,23 @@ defmodule Loom.Dashboard.ModelActivityTest do
     end
   end
 
+  test "invocation reports display cache writes without adding them to input" do
+    usage = %{
+      "scope" => "invocation",
+      "input_tokens" => 44,
+      "cached_input_tokens" => 20,
+      "cache_creation_input_tokens" => 7,
+      "output_tokens" => 7
+    }
+
+    html = render_component(&ModelActivity.panel/1, activity: activity([entry(1, usage)]))
+    assert html =~ "#1 · invocation"
+    assert html =~ "Cache write input"
+    assert html =~ ">44</td>"
+    assert html =~ ">7</td>"
+    refute html =~ ">71</td>"
+  end
+
   test "withheld, legacy and malformed metadata are not structured evidence" do
     base = entry(1)
 

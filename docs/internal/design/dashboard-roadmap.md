@@ -306,7 +306,9 @@ attempts. The [model activity slice](model-activity.md) adds retained agent/mode
 event summaries and individual Codex CLI token reports, separate from verified
 charges. The [retained measurement slice](attempt-measurements.md) adds immutable
 absolute attempt reports and workflow token totals across retained retries/repairs,
-with explicit unknown/conflicting coverage. Next: additional provider parsers and
+with explicit unknown/conflicting coverage. The [Claude CLI reporting slice](claude-token-reporting.md)
+adds bounded per-model result totals, normalized cache-inclusive input and explicit
+cache-write dimensions through the same contracts. Next: remaining provider parsers,
 late/corrected reporting, broader evaluation
 provenance/comparison and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.

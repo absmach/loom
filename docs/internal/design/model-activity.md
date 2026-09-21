@@ -37,7 +37,7 @@ which model the provider actually used. These fields remain host-owned JSON,
 not native engine enums. Old unstructured activity stays readable as before.
 
 Usage has `scope` (`turn` or `invocation`) and one or more of `input_tokens`,
-`cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`. Each is an
+`cached_input_tokens`, `cache_creation_input_tokens`, `output_tokens`, `reasoning_output_tokens`. Each is an
 integer from zero through 9007199254740991. Unknown fields or invalid values make
 the dashboard's usage report unavailable; they do not change operation outcomes.
 Each missing field stays Unknown; an explicit zero remains zero. Scope describes
@@ -57,9 +57,11 @@ Stage accompanies every classified event; model is the configured value, if any.
 
 The initial numeric parser supports only Codex CLI `turn.completed.usage`, as
 documented in [official OpenAI documentation](https://learn.chatgpt.com/docs/non-interactive-mode)
-(checked 2026-09-21). It copies only the four bounded integer fields above and
-labels their scope `turn`. Other providers and custom commands retain unknown
-usage until a separately validated parser is implemented. Reports are captured
+(checked 2026-09-21). It copies bounded input, cached-input, output and reasoning-output counters and
+labels their scope `turn`. The [Claude CLI extension](claude-token-reporting.md)
+uses final per-model totals with scope `invocation`, normalizes cache-inclusive
+input and preserves cache writes separately. Other providers and custom commands retain
+unknown usage until a separately validated parser is implemented. Reports are captured
 as they arrive, including if the CLI later exits unsuccessfully. No model calls,
 account credentials or API billing are required by the qualification fixtures.
 
@@ -90,7 +92,7 @@ reporting and model attribution remain D6 follow-up work.
 The dashboard host's manually started sample runs use a local process and emit
 explicitly labelled **Synthetic counts · no LLM**. Start one sample, select
 `draft`, then inspect Model and tool activity above Live activity. The fixture
-has a failed tool event and one report (123 input, 0 cached input, 11 output,
+has a failed tool event and one report (123 input, 0 cached input, 7 cache-write input, 11 output,
 unknown reasoning output). Pause/resume, filter raw activity and reload; one
 report remains one report. Select `review`: no token report means Unknown.
 Older preview runs are not backfilled and no schedules need to be enabled.

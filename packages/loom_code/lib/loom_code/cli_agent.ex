@@ -101,19 +101,15 @@ defmodule Loom.Code.CLIAgent do
           %{state | turns: state.turns + 1}
 
         {:codex, %{"type" => "turn.completed"}} ->
-          detail = ProviderStream.details("turn.completed", :codex, document)
+          terminal_measurements(state, :codex, document)
 
-          counters =
-            for {name, value} <- Map.get(detail, "usage", %{}),
-                name != "scope",
-                do: %{name: name, unit: "tokens", value: value}
+        {:claude, %{"type" => "system", "subtype" => "init"}} ->
+          %{state | turns: state.turns + 1}
 
-          report =
-            if counters == [],
-              do: unknown_measurements(),
-              else: %{schema_version: 1, status: :reported, counters: counters}
-
-          %{state | reports: state.reports + 1, report: report}
+        {:claude, %{"type" => "result"} = result} ->
+          if result["parent_tool_use_id"] == nil,
+            do: terminal_measurements(state, :claude, document),
+            else: state
 
         _ ->
           state
@@ -130,6 +126,22 @@ defmodule Loom.Code.CLIAgent do
       do: Loom.Measurements.report(options, state.report)
 
     :ok
+  end
+
+  defp terminal_measurements(state, provider, document) do
+    detail = ProviderStream.details("turn.completed", provider, document)
+
+    counters =
+      for {name, value} <- Map.get(detail, "usage", %{}),
+          name != "scope",
+          do: %{name: name, unit: "tokens", value: value}
+
+    report =
+      if counters == [],
+        do: unknown_measurements(),
+        else: %{schema_version: 1, status: :reported, counters: counters}
+
+    %{state | reports: state.reports + 1, report: report}
   end
 
   defp unknown_measurements, do: %{schema_version: 1, status: :unknown, counters: []}

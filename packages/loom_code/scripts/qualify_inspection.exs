@@ -82,7 +82,8 @@ end
 defmodule InspectionQualification do
   require Phoenix.LiveViewTest
 
-  def run(root) do
+  def run(root, provider) do
+    File.mkdir_p!(root)
     repo = Path.join(root, "repository")
     File.mkdir!(repo)
     git(repo, ["init", "-b", "main"])
@@ -108,20 +109,29 @@ defmodule InspectionQualification do
     }
 
     authorization = %{module: InspectionQualification.Policy, options: %{policy: policy}}
-    cli = Path.join(root, "codex-fixture")
+    cli = Path.join(root, "#{provider}-fixture")
 
-    File.write!(cli, """
+    codex_script = """
     #!/usr/bin/env python3
     import json
     print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":json.dumps({"plan":"Update value.txt"})}}))
     print(json.dumps({"type":"turn.completed","usage":{"input_tokens":123,"cached_input_tokens":0,"output_tokens":11,"secret":"PRIVATE"}}))
-    """)
+    """
+
+    claude_script = """
+    #!/usr/bin/env python3
+    import json
+    print(json.dumps({"type":"system","subtype":"init"}))
+    print(json.dumps({"type":"result","subtype":"success","result":json.dumps({"plan":"Update value.txt"}),"usage":{"input_tokens":999999},"modelUsage":{"PRIVATE-main":{"inputTokens":100,"cacheReadInputTokens":0,"cacheCreationInputTokens":10,"outputTokens":8},"PRIVATE-child":{"inputTokens":10,"cacheReadInputTokens":0,"cacheCreationInputTokens":3,"outputTokens":3}}}))
+    """
+
+    File.write!(cli, if(provider == :codex, do: codex_script, else: claude_script))
 
     File.chmod!(cli, 0o700)
 
     {:ok, code} =
       Loom.Code.start_link(
-        id: "code-inspection",
+        id: "code-inspection-#{provider}",
         storage: :ets,
         authorization: authorization,
         activity: %{module: InspectionQualification.Redactor, options: %{}},
@@ -131,7 +141,7 @@ defmodule InspectionQualification do
           timeout_ms: 5000,
           agent: %{
             module: InspectionQualification.Agent,
-            options: %{provider: :codex, command: cli, model: "local fixture"}
+            options: %{provider: provider, command: cli, model: "local fixture"}
           }
         }
       )
@@ -154,6 +164,17 @@ defmodule InspectionQualification do
     false = String.contains?(html, "PRIVATE")
     {:ok, evidence} = Loom.attempt(code, context, id, "plan", hd(plan.attempts).attempt_id)
     :reported = evidence.measurements.status
+
+    if provider == :claude do
+      true =
+        Enum.any?(
+          evidence.measurements.counters,
+          &(&1.name == "cache_creation_input_tokens" and &1.value == 13)
+        )
+
+      false = String.contains?(html, "999999")
+      true = String.contains?(html, ">13</td>")
+    end
 
     {:ok, %{metrics: [%{reported_value: 123, total_value: :null, unknown_count: 2}]}} =
       Loom.measurements(code, context, id, [%{name: "input_tokens", unit: "tokens"}])
@@ -265,7 +286,7 @@ defmodule InspectionQualification do
 
     {:ok, noncoding} =
       Loom.start_link(
-        id: "noncoding-inspection",
+        id: "noncoding-inspection-#{provider}",
         storage: :ets,
         authorization: authorization,
         operations: %{
@@ -312,7 +333,7 @@ defmodule InspectionQualification do
     Supervisor.stop(code)
 
     IO.puts(
-      "PASS coding and non-coding evidence through shared dashboard contract; no publication, live providers or diff helpers"
+      "PASS #{provider} coding and non-coding evidence through shared dashboard contract; no publication, live providers or diff helpers"
     )
   end
 
@@ -323,4 +344,6 @@ defmodule InspectionQualification do
 end
 
 [root] = System.argv()
-InspectionQualification.run(root)
+
+for provider <- [:codex, :claude],
+    do: InspectionQualification.run(Path.join(root, to_string(provider)), provider)

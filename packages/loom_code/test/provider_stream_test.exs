@@ -366,6 +366,178 @@ defmodule Loom.Code.ProviderStreamTest do
     end
   end
 
+  defp claude_result do
+    %{
+      "type" => "result",
+      "subtype" => "success",
+      "result" => "{\"plan\":\"inspect\"}",
+      "usage" => %{"input_tokens" => 999_999, "output_tokens" => 999_999},
+      "total_cost_usd" => 999_999,
+      "modelUsage" => %{
+        "PRIVATE-main" => %{
+          "inputTokens" => 10,
+          "cacheReadInputTokens" => 20,
+          "cacheCreationInputTokens" => 5,
+          "outputTokens" => 3,
+          "costUSD" => 999_999
+        },
+        "PRIVATE-child" => %{
+          "inputTokens" => 7,
+          "cacheReadInputTokens" => 0,
+          "cacheCreationInputTokens" => 2,
+          "outputTokens" => 4
+        }
+      }
+    }
+  end
+
+  defp claude_usage(doc), do: ProviderStream.details("turn.completed", :claude, doc)["usage"]
+
+  test "Claude result uses all model totals once, normalizing cache-inclusive input" do
+    assert claude_usage(claude_result()) == %{
+             "scope" => "invocation",
+             "input_tokens" => 44,
+             "cached_input_tokens" => 20,
+             "cache_creation_input_tokens" => 7,
+             "output_tokens" => 7
+           }
+
+    refute inspect(claude_usage(claude_result())) =~ "PRIVATE"
+    refute inspect(claude_usage(claude_result())) =~ "999999"
+
+    zero = %{
+      "inputTokens" => 0,
+      "cacheReadInputTokens" => 0,
+      "cacheCreationInputTokens" => 0,
+      "outputTokens" => 0
+    }
+
+    assert claude_usage(%{claude_result() | "modelUsage" => %{"m" => zero}})["input_tokens"] == 0
+  end
+
+  test "Claude requires every model's valid dimension and never substitutes partial totals" do
+    for bad <- [nil, -1, 1.5, "20", 9_007_199_254_740_992] do
+      doc = put_in(claude_result(), ["modelUsage", "PRIVATE-child", "cacheReadInputTokens"], bad)
+      usage = claude_usage(doc)
+      refute Map.has_key?(usage, "input_tokens")
+      refute Map.has_key?(usage, "cached_input_tokens")
+      assert usage["output_tokens"] == 7
+      assert usage["cache_creation_input_tokens"] == 7
+    end
+
+    doc =
+      update_in(claude_result(), ["modelUsage", "PRIVATE-child"], &Map.delete(&1, "outputTokens"))
+
+    refute Map.has_key?(claude_usage(doc), "output_tokens")
+    assert claude_usage(doc)["input_tokens"] == 44
+
+    overflow =
+      put_in(
+        claude_result(),
+        ["modelUsage", "PRIVATE-main", "inputTokens"],
+        9_007_199_254_740_991
+      )
+
+    refute Map.has_key?(claude_usage(overflow), "input_tokens")
+
+    overflow =
+      put_in(
+        claude_result(),
+        ["modelUsage", "PRIVATE-main", "outputTokens"],
+        9_007_199_254_740_991
+      )
+
+    refute Map.has_key?(claude_usage(overflow), "output_tokens")
+  end
+
+  test "Claude rejects missing, malformed, nested, crash and unsupported reports" do
+    for models <- [nil, %{}, [], %{"m" => nil}, Map.new(1..65, &{to_string(&1), %{}})] do
+      refute claude_usage(%{claude_result() | "modelUsage" => models})
+    end
+
+    refute claude_usage(Map.delete(claude_result(), "modelUsage"))
+    refute claude_usage(Map.put(claude_result(), "parent_tool_use_id", "PRIVATE"))
+
+    for subtype <- ["error_during_execution", "future", nil] do
+      refute claude_usage(%{claude_result() | "subtype" => subtype})
+    end
+
+    refute claude_usage(%{claude_result() | "type" => "assistant"})
+  end
+
+  for {subtype, exit_status} <- [{"success", "0"}, {"error_max_budget_usd", "2"}] do
+    @subtype subtype
+    @exit_status exit_status
+    test "Claude #{@subtype} reports before exit with unavailable activity", fixture do
+      owner = self()
+      result = %{claude_result() | "subtype" => @subtype}
+      documents = List.replace_at(docs(:claude), -1, result)
+
+      options = %{
+        provider: :claude,
+        command: fixture.command,
+        env: %{
+          "LOOM_FIXTURE_STREAM" => Base.encode64(stream(documents)),
+          "LOOM_FIXTURE_EXIT" => @exit_status
+        },
+        loom_activity: fn _ -> {:error, :capture_limit_reached} end,
+        loom_measurements: fn report ->
+          send(owner, {:measurements, report})
+          {:ok, %{}}
+        end
+      }
+
+      task = Task.async(fn -> CLIAgent.execute(:plan, fixture.request, options) end)
+      assert_receive {:measurements, %{status: :reported, counters: counters}}, 2000
+
+      assert Map.new(counters, &{&1.name, &1.value}) == %{
+               "input_tokens" => 44,
+               "cached_input_tokens" => 20,
+               "cache_creation_input_tokens" => 7,
+               "output_tokens" => 7
+             }
+
+      assert Task.yield(task, 0) == nil
+
+      if @exit_status == "0",
+        do: assert({:ok, %{"plan" => "inspect"}} = Task.await(task)),
+        else: assert({:error, %{exit_status: 2}} = Task.await(task))
+
+      assert_receive {:measurements, %{status: :reported, counters: ^counters}}
+      refute_receive {:measurements, _}
+    end
+  end
+
+  test "Claude duplicate results and second sessions make retained usage unknown", fixture do
+    owner = self()
+    result = claude_result()
+
+    for documents <- [
+          [result, result],
+          [
+            result,
+            %{"type" => "system", "subtype" => "init"},
+            %{"type" => "system", "subtype" => "init"}
+          ]
+        ] do
+      options = %{
+        provider: :claude,
+        command: fixture.command,
+        env: %{"LOOM_FIXTURE_STREAM" => Base.encode64(stream(documents))},
+        loom_measurements: fn report ->
+          send(owner, {:measurements, report})
+          {:ok, %{}}
+        end
+      }
+
+      assert {:ok, _} = CLIAgent.execute(:plan, fixture.request, options)
+      assert_receive {:measurements, %{status: :reported}}
+      assert_receive {:measurements, %{status: :unknown, counters: []}}
+      assert_receive {:measurements, %{status: :unknown, counters: []}}
+      refute_receive {:measurements, _}
+    end
+  end
+
   test "provider parser does not accept JSON echoed in prompts, reasoning or tool results" do
     fake = %{"plan" => "untrusted"}
 

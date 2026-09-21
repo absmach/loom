@@ -55,4 +55,18 @@ defmodule Loom.Dashboard.TokenUsageTest do
       refute html =~ ">123</td>"
     end
   end
+
+  test "cache writes are a separate dimension and legacy reports remain unknown" do
+    assert %{name: "cache_creation_input_tokens", unit: "tokens"} in TokenUsage.metrics()
+
+    report = %{
+      status: :reported,
+      counters: [%{name: "cache_creation_input_tokens", unit: "tokens", value: 7}]
+    }
+
+    html = render_component(&TokenUsage.attempt/1, report: report)
+    assert html =~ "Cache write input"
+    assert html =~ "<dd>7</dd>"
+    assert html =~ "<dd>Unknown</dd>"
+  end
 end

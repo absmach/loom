@@ -1,5 +1,49 @@
 # Validation history
 
+## 2026-09-21 — D6 Claude CLI token reporting and cache-write visibility
+
+Implemented the [Claude reporting slice](design/claude-token-reporting.md) on base
+`0dd8f07`. The existing local CLI profile now extracts bounded final per-model
+totals through the unchanged native measurement contract. Input includes cache
+reads/writes; cache writes have a separate dashboard dimension. No per-model names,
+cost estimates, assistant-message totals or main-loop-only usage are imported.
+Incomplete dimensions, malformed maps, arithmetic overflow, unsupported/crash
+results and ambiguous multiple terminals never become complete totals. Valid
+success/selected error results report before process exit, even without activity
+capture; native idempotency/conflict and authorization remain unchanged.
+
+Six additional CLI/parser tests cover multiple models, complete-dimension rules,
+normalization, zero, limits, privacy, early reporting and duplicate results. Two
+dashboard component tests cover cache-write visibility without adding it to input.
+The independent Code consumer now exercises both Codex and Claude executable
+fixtures through native storage and the same dashboard renderer. The non-coding
+manual sample emits synthetic cache writes of 7 within its existing input 123.
+Browser qualification checks the new row and keyboard horizontal scrolling inside
+mobile token panels. No paid model calls or live Claude sessions were used; this
+does not certify a live Claude version.
+
+The first combined run stopped at the host formatter on a new test assertion.
+After formatting, the final unchanged runtime candidate passed **all 28 stages
+and 517 suite tests**, plus two independent package-consumer tests: native **247**,
+SDK **39**, Code **42**, dashboard **48**, remote host **11**, dashboard host **128**,
+separate retention **2**. Recovery/restore/retry/repair/scheduling, packaging and the
+Code production release passed. Chromium **151.0.7922.34** passed in **87.94 s**.
+Architecture remains **62 engine / 13 product modules**, public SDK only. Report:
+`/tmp/loom-d6-claude-usage-final/report.json`; source SHA-256
+`6314465148abd1824d61c01fa25072481384f92728d8bd08fd2da11f8c72a0d0`.
+
+The existing preview was refreshed against the same Mnesia directory and inspected
+read-only at `http://localhost:4115/loom`. Older reports show Unknown for cache writes,
+the workflow disclosure remains open through refresh, and mobile token tables scroll
+with the keyboard without page overflow. Both recurring schedules remain paused;
+no preview runs were created. Manual check: **Start a sample run → draft → Retained
+token report**, then expand **Workflow token usage**. Cache-write input should be
+**7**, within input **123**; cached reads **0**, output **11**, reasoning Unknown.
+
+D6 remains open for remaining provider parsers, late/corrected reporting, model
+attribution, evaluation provenance/comparison, broader artifact retrieval/lifecycle
+and final milestone qualification.
+
 ## 2026-09-21 — D6 retained attempt measurements and workflow token totals
 
 Implemented [retained attempt measurements](design/attempt-measurements.md) on

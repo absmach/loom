@@ -274,7 +274,8 @@ read-only hosting and authorization requirements.
 
 For retained accounting, manually start one sample run, select `draft` and inspect
 **Retained token report**. Expand **Workflow token usage** below Approval history.
-After draft/review finish, input/output totals are 123/11, cached input is 0 and
+After draft/review finish, input/output totals are 123/11, cached input is 0,
+cache-write input is 7 (already included in 123), and
 reasoning usage stays Unknown. Reload/reconnect, then select `review` to see explicit
 non-applicability. These are synthetic counts, not charges. Older runs remain unknown;
 do not enable schedules or seed more runs to test this.

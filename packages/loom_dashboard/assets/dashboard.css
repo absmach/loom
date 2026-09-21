@@ -1121,6 +1121,8 @@
 .loom-dashboard .loom-token-usage summary { cursor: pointer; font-weight: 600; }
 .loom-dashboard .loom-token-usage p { margin: 12px 0; font-size: 12px; line-height: 1.7; }
 .loom-dashboard .loom-token-usage .loom-table-scroll { max-width: 100%; overflow-x: auto; }
+.loom-dashboard .loom-token-usage .loom-model-table,
+.loom-dashboard #token-usage-reports { min-width: 680px; }
 .loom-dashboard .loom-model-activity h3 { margin-top: 0; }
 .loom-dashboard .loom-model-activity h4 { margin: 20px 0 8px; }
 .loom-dashboard .loom-model-activity p { font-size: 12px; line-height: 1.7; }

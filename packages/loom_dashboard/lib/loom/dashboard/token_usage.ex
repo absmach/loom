@@ -6,6 +6,7 @@ defmodule Loom.Dashboard.TokenUsage do
   @metrics [
     {"input_tokens", "Input"},
     {"cached_input_tokens", "Cached input"},
+    {"cache_creation_input_tokens", "Cache write input"},
     {"output_tokens", "Output"},
     {"reasoning_output_tokens", "Reasoning output"}
   ]
@@ -57,7 +58,8 @@ defmodule Loom.Dashboard.TokenUsage do
           </div>
           <p class="loom-muted">
             A reported sum covers available reports only. Totals stay unknown while relevant reports are missing,
-            conflicting or work remains pending. Cached and reasoning counts are not added to other token fields.
+            conflicting or work remains pending. Cache reads and writes are included in normalized input;
+            do not add them again. Reasoning counts are not added to output.
           </p>
         </div>
       </details>

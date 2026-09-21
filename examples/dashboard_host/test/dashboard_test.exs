@@ -1003,6 +1003,12 @@ defmodule DashboardHostTest do
 
     assert has_element?(
              view,
+             "#workflow-token-usage [data-metric=cache_creation_input_tokens]",
+             "7"
+           )
+
+    assert has_element?(
+             view,
              "#workflow-token-usage [data-metric=reasoning_output_tokens]",
              "Unknown"
            )

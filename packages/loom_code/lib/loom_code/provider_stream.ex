@@ -59,7 +59,43 @@ defmodule Loom.Code.ProviderStream do
     if map_size(counts) > 0, do: Map.put(counts, "scope", "turn")
   end
 
+  # The top-level `usage` excludes subagents. Only the result's modelUsage map
+  # covers the invocation; assistant-message usage and cost estimates are ignored.
+  # Crash results may contain synthetic zero totals, so they stay unknown.
+  defp usage(:claude, %{"type" => "result", "subtype" => subtype} = doc)
+       when subtype in ["success", "error_max_turns", "error_max_budget_usd"] do
+    models = doc["modelUsage"]
+
+    if doc["parent_tool_use_id"] == nil and is_map(models) and map_size(models) in 1..64 and
+         Enum.all?(Map.values(models), &is_map/1) do
+      fields = [
+        {"input_tokens", ["inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"]},
+        {"cached_input_tokens", ["cacheReadInputTokens"]},
+        {"cache_creation_input_tokens", ["cacheCreationInputTokens"]},
+        {"output_tokens", ["outputTokens"]}
+      ]
+
+      counts =
+        for {name, keys} <- fields,
+            value = model_sum(models, keys),
+            is_integer(value),
+            into: %{},
+            do: {name, value}
+
+      if map_size(counts) > 0, do: Map.put(counts, "scope", "invocation")
+    end
+  end
+
   defp usage(_, _), do: nil
+
+  defp model_sum(models, keys) do
+    values = for model <- Map.values(models), key <- keys, do: model[key]
+
+    if Enum.all?(values, &(is_integer(&1) and &1 >= 0 and &1 <= 9_007_199_254_740_991)) do
+      sum = Enum.sum(values)
+      if sum <= 9_007_199_254_740_991, do: sum
+    end
+  end
 
   def event(provider, %{"type" => type})
       when provider in [:codex, :command] and
