@@ -98,9 +98,46 @@ defmodule DashboardHost.Operation do
           })
       end
 
+    result = evaluation(envelope, result)
+
     if input["mode"] == "usage_late" and envelope.operation == "fixture.effect",
       do: result,
       else: with_usage(envelope, result)
+  end
+
+  defp evaluation(
+         %{operation: "fixture.draft"} = envelope,
+         %{outcome: :completed, output: %{"draft" => draft} = output} = result
+       ) do
+    evaluation = %{
+      "content_present" => String.trim(draft) != "",
+      "provenance" => provenance(envelope, draft, "Demo content check")
+    }
+
+    %{result | output: Map.put(output, "evaluation", evaluation)}
+  end
+
+  defp evaluation(
+         %{operation: "fixture.review"} = envelope,
+         %{outcome: :completed, output: %{"candidate" => %{"draft" => draft}} = output} = result
+       ) do
+    %{
+      result
+      | output: Map.put(output, "review_provenance", provenance(envelope, draft, "Demo reviewer"))
+    }
+  end
+
+  defp evaluation(_, result), do: result
+
+  defp provenance(envelope, draft, evaluator) do
+    %{
+      "evaluator" => evaluator,
+      "version" => "1",
+      "subject_label" => "Draft text SHA-256",
+      "subject_digest" => :crypto.hash(:sha256, draft) |> Base.encode16(case: :lower),
+      "source_attempt_id" => envelope.attempt_id,
+      "recorded_at_unix_ms" => System.system_time(:millisecond)
+    }
   end
 
   @impl true

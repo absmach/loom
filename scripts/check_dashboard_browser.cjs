@@ -168,6 +168,13 @@ const fs = require("node:fs");
     await page.waitForTimeout(1200);
     assert(await productText.getAttribute("open") !== null, "product evidence collapsed on refresh");
     assert((await productText.textContent()).includes("A clear first draft"));
+    const evaluationDetails = page.locator('#attempt-inspection .loom-evaluation-provenance[id$="-draft-checks"]');
+    await evaluationDetails.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    assert((await evaluationDetails.innerText()).includes("Demo content check"));
+    assert((await evaluationDetails.innerText()).includes(new URL(page.url()).searchParams.get("attempt")));
+    await page.waitForTimeout(1100);
+    assert(await evaluationDetails.getAttribute("open") !== null, "evaluation details collapsed on refresh");
     await page.locator("#attempt-inspection").screenshot({path: output + "-product-evidence.png"});
     await page.setViewportSize({width: 390, height: 844});
     await page.locator("#attempt-inspection").screenshot({path: output + "-product-evidence-mobile.png"});
@@ -330,6 +337,9 @@ const fs = require("node:fs");
     await page.locator("#candidate-evidence-links a").focus();
     await page.keyboard.press("Enter");
     await page.waitForSelector('#attempt-inspection details[id$="-review-outcome"]');
+    const reviewDetails = page.locator('#attempt-inspection .loom-evaluation-provenance[id$="-review-outcome"]');
+    await reviewDetails.locator("summary").click();
+    assert((await reviewDetails.innerText()).includes("Demo reviewer"));
     assert((await page.locator("#attempt-inspection").textContent()).includes("not an independent editorial evaluation"));
     await page.goto(runURL);
     await page.waitForSelector("#action-approve");
@@ -970,6 +980,7 @@ const fs = require("node:fs");
       checks: [
         "approval-only pagination, exact decision bookmarks, current gate and candidate evidence links, passive reload/reconnect, keyboard disclosure and mobile layout",
         "bound product evidence, explicit unknown evaluation, keyboard disclosure preserved across refresh, escaped text and mobile layout",
+        "recorded evaluator version, candidate fingerprint and original source attempt with keyboard disclosure and mobile layout",
         "recurring schedule paused creation, preserved forms, hidden irrelevant grace, reviewed manual and automatic runs, pause/resume, workspace isolation, mobile/keyboard and passive historical receipts",
         "independent instance budget editor, finite/zero/disabled previews, hidden disabled amount, frozen drafts, keyboard/mobile confirmation and passive historical receipts",
         "independent outstanding admission control, finite/closed/unlimited previews, keyboard/mobile confirmation, passive historical receipt reconnect/reload",

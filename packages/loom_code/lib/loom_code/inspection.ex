@@ -35,6 +35,17 @@ defmodule Loom.Code.Inspection do
   defp panels(%{output_available: false}, _), do: {:ok, []}
   defp panels(%{output_omitted: true}, _), do: {:ok, []}
 
+  defp panels(
+         %{
+           output: %{
+             "tree" => tree,
+             "validation" => %{"provenance" => %{"subject_digest" => recorded}}
+           }
+         },
+         _
+       )
+       when tree != recorded, do: {:error, :unavailable}
+
   defp panels(%{output: output}, repository) when is_map(output) do
     facts =
       for {key, label} <- [
@@ -77,7 +88,13 @@ defmodule Loom.Code.Inspection do
 
     panels = [
       %{id: "code-candidate", title: "Coding evidence", kind: :facts, items: facts},
-      %{id: "code-checks", title: "Recorded validation", kind: :checks, items: checks}
+      %{
+        id: "code-checks",
+        title: "Recorded validation",
+        kind: :checks,
+        items: checks,
+        provenance: provenance(output)
+      }
     ]
 
     panels =
@@ -104,6 +121,24 @@ defmodule Loom.Code.Inspection do
   end
 
   defp panels(_, _), do: {:ok, []}
+
+  defp provenance(%{
+         "tree" => tree,
+         "validation" => %{"provenance" => %{"subject_digest" => tree} = value}
+       }) do
+    for key <- [
+          :evaluator,
+          :version,
+          :subject_label,
+          :subject_digest,
+          :source_attempt_id,
+          :recorded_at_unix_ms
+        ],
+        into: %{},
+        do: {key, value[Atom.to_string(key)]}
+  end
+
+  defp provenance(_), do: nil
   defp review(true), do: "Approved"
   defp review(false), do: "Not approved"
   defp review(_), do: "Unknown"

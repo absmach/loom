@@ -229,6 +229,12 @@ rejects graphs with repair guards removed, just as it rejects a missing approval
 
 ## Dashboard product evidence
 
+Validation output also retains [evaluation provenance](../../docs/internal/design/evaluation-provenance.md):
+the configured-check fingerprint, tree recorded after validation, original attempt
+and timestamp. Candidate handoff preserves it, repairs record new executions, and
+inspection never reruns checks. Legacy results show unknown provenance. The fingerprint
+does not establish installed tool or dependency versions.
+
 `Loom.Code.Inspection.fetch(instance, context, target, repositories)` projects an
 exact authorized version-2 attempt into the dashboard's bounded facts/checks/text/diff
 contract. `target` contains `workflow_id`, `step_id`, `attempt_id`; `repositories` is

@@ -101,6 +101,49 @@ defmodule DashboardHost.InspectionTest do
     refute has_element?(view, "#attempt-inspection")
   end
 
+  test "recorded evaluator provenance follows its original attempt into review", %{
+    view: view,
+    target: target,
+    id: id
+  } do
+    {:ok, draft} =
+      Loom.attempt(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        id,
+        "draft",
+        target.attempt_id
+      )
+
+    provenance = draft.output["evaluation"]["provenance"]
+    assert provenance["source_attempt_id"] == target.attempt_id
+
+    assert provenance["subject_digest"] ==
+             :crypto.hash(:sha256, draft.output["draft"]) |> Base.encode16(case: :lower)
+
+    assert has_element?(view, ".loom-evaluation-provenance", "Demo content check")
+    assert has_element?(view, ".loom-evaluation-provenance", provenance["subject_digest"])
+    refresh(view)
+
+    {:ok, after_read} =
+      Loom.attempt(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        id,
+        "draft",
+        target.attempt_id
+      )
+
+    assert after_read.output == draft.output
+    render_patch(view, "/loom/runs/#{id}?step=review")
+    assert has_element?(view, ".loom-evaluation-provenance", "Demo reviewer")
+    assert has_element?(view, ".loom-evaluation-provenance", target.attempt_id)
+    {:ok, run} = Loom.get(DashboardHost.Loom, DashboardHost.Demo.context(), id)
+    review = Enum.find(run.steps, &(&1.id == "review"))
+    assert has_element?(view, ".loom-evaluation-provenance", hd(review.attempts).attempt_id)
+    assert review.output["candidate"]["evaluation"]["provenance"] == provenance
+  end
+
   test "wrong cached identities and host failures never expose stale evidence", %{view: view} do
     :sys.replace_state(view.pid, fn s -> put_in(s.socket.assigns.resolver, OverrideHost) end)
 

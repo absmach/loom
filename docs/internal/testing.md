@@ -308,6 +308,11 @@ authority and both storage backends. CLI fixtures report before exit even when a
 capture is unavailable. The five-VM restore check preserves an exact token report and
 its workflow total; the Code consumer keeps custom-agent usage explicitly unknown.
 The browser checks retained reports and keyboard disclosure of Workflow token usage.
+Evaluation provenance checks cover schema bounds, escaping, legacy Unknown, original
+validation attempt/tree across repair and candidate handoff, native/product revocation,
+and passive inspection. Full backup/restore and abrupt reopen preserve the exact
+stored evaluator metadata; browser checks exercise keyboard disclosure persistence
+and mobile layout for the shared non-coding renderer.
 Claude CLI fixtures additionally cover multi-model totals, cache normalization,
 per-dimension completeness, zero/overflow, crash/duplicate results and early reports
 before failed exits. The independent Code consumer runs both Codex and Claude

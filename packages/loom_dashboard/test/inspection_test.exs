@@ -141,4 +141,79 @@ defmodule Loom.Dashboard.InspectionTest do
 
     assert partial =~ "Partial excerpt"
   end
+
+  defp evaluation do
+    %{
+      id: "evaluation",
+      title: "Recorded checks",
+      kind: :checks,
+      items: [%{label: "Check", status: :passed, detail: "Recorded"}],
+      provenance: %{
+        evaluator: "<script>evaluator</script>",
+        version: "v1",
+        subject_label: "Candidate SHA-256",
+        subject_digest: String.duplicate("a", 64),
+        source_attempt_id: "original-attempt",
+        recorded_at_unix_ms: 1_700_000_000_000
+      }
+    }
+  end
+
+  test "evaluation details show recorded identity and time with escaped host labels" do
+    assert {:ok, value} = Inspection.validate(report([evaluation()]), @target)
+    html = render_component(&Inspection.panel/1, inspection: %{report: value, error: false})
+    assert html =~ "Evaluation details"
+    assert html =~ "&lt;script&gt;evaluator&lt;/script&gt;"
+    refute html =~ "<script>"
+    assert html =~ "original-attempt"
+    assert html =~ "2023-11-14T22:13:20.000Z"
+    assert html =~ String.duplicate("a", 64)
+    assert html =~ "does not approve this workflow"
+  end
+
+  test "legacy checks and explicit absent provenance remain unknown" do
+    for panel <- [Map.delete(evaluation(), :provenance), %{evaluation() | provenance: nil}] do
+      assert {:ok, value} = Inspection.validate(report([panel]), @target)
+      html = render_component(&Inspection.panel/1, inspection: %{report: value, error: false})
+      assert html =~ "Unknown — evaluator version"
+      refute html =~ "original-attempt"
+      refute html =~ "2023-11-14"
+    end
+  end
+
+  test "evaluation disclosure IDs cannot collide with a host panel ID" do
+    panels = [
+      evaluation(),
+      %{id: "evaluation-provenance", title: "Another panel", kind: :facts, items: []}
+    ]
+
+    assert {:ok, value} = Inspection.validate(report(panels), @target)
+    html = render_component(&Inspection.panel/1, inspection: %{report: value, error: false})
+    ids = Regex.scan(~r/\bid="([^"]+)"/, html, capture: :all_but_first)
+    assert length(ids) == length(Enum.uniq(ids))
+  end
+
+  test "provenance fields are bounded and incomplete or malformed metadata fails closed" do
+    p = evaluation().provenance
+
+    for invalid <- [
+          [],
+          %{},
+          Map.delete(p, :source_attempt_id),
+          Map.put(p, :url, "https://private"),
+          %{p | evaluator: ""},
+          %{p | evaluator: String.duplicate("x", 161)},
+          %{p | version: <<255>>},
+          %{p | subject_label: String.duplicate("x", 161)},
+          %{p | source_attempt_id: String.duplicate("x", 257)},
+          %{p | subject_digest: "../somewhere"},
+          %{p | subject_digest: String.duplicate("a", 63)},
+          %{p | recorded_at_unix_ms: -1},
+          %{p | recorded_at_unix_ms: 1.5},
+          %{p | recorded_at_unix_ms: 253_402_300_800_000}
+        ] do
+      assert :error =
+               Inspection.validate(report([%{evaluation() | provenance: invalid}]), @target)
+    end
+  end
 end

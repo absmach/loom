@@ -21,8 +21,18 @@ defmodule DashboardHost.Inspection do
     end
   end
 
-  defp project(%{"draft" => draft, "version" => version})
+  defp project(%{"draft" => draft, "version" => version} = output)
        when is_binary(draft) and is_binary(version) do
+    evaluation = output["evaluation"]
+    provenance = provenance(if(is_map(evaluation), do: evaluation["provenance"]), draft)
+
+    content_status =
+      cond do
+        is_nil(evaluation) -> if(String.trim(draft) == "", do: :failed, else: :passed)
+        is_nil(provenance) -> :unknown
+        true -> status(evaluation["content_present"])
+      end
+
     [
       %{
         id: "draft-facts",
@@ -37,10 +47,11 @@ defmodule DashboardHost.Inspection do
         id: "draft-checks",
         title: "Draft evaluation",
         kind: :checks,
+        provenance: provenance,
         items: [
           %{
             label: "Draft content present",
-            status: if(String.trim(draft) == "", do: :failed, else: :passed),
+            status: content_status,
             detail: "Checks only whether this recorded draft has text."
           },
           %{
@@ -54,13 +65,11 @@ defmodule DashboardHost.Inspection do
     ]
   end
 
-  defp project(%{"candidate" => candidate, "approved" => approved}) do
+  defp project(%{"candidate" => candidate, "approved" => approved} = output) do
+    provenance = provenance(output["review_provenance"], candidate["draft"])
+
     status =
-      case approved do
-        true -> :passed
-        false -> :failed
-        _ -> :unknown
-      end
+      if output["review_provenance"] && is_nil(provenance), do: :unknown, else: status(approved)
 
     project(candidate) ++
       [
@@ -68,6 +77,7 @@ defmodule DashboardHost.Inspection do
           id: "review-outcome",
           title: "Recorded review",
           kind: :checks,
+          provenance: provenance,
           items: [
             %{
               label: "Fixture review outcome",
@@ -81,4 +91,24 @@ defmodule DashboardHost.Inspection do
   end
 
   defp project(_), do: []
+
+  defp provenance(%{"subject_digest" => digest} = value, draft) when is_binary(draft) do
+    if digest == :crypto.hash(:sha256, draft) |> Base.encode16(case: :lower) do
+      for key <- [
+            :evaluator,
+            :version,
+            :subject_label,
+            :subject_digest,
+            :source_attempt_id,
+            :recorded_at_unix_ms
+          ],
+          into: %{},
+          do: {key, value[Atom.to_string(key)]}
+    end
+  end
+
+  defp provenance(_, _), do: nil
+  defp status(true), do: :passed
+  defp status(false), do: :failed
+  defp status(_), do: :unknown
 end

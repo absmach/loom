@@ -114,6 +114,8 @@ defmodule RestoreQualification do
     _ = status(tokens, :waiting_for_approval)
     token_report = evidence(tokens).measurements
     :reported = token_report.status
+    evaluation = evidence(tokens).output["evaluation"]
+    true = is_integer(evaluation["provenance"]["recorded_at_unix_ms"])
 
     {:ok, %{workflow_id: completed}} =
       Loom.submit(DashboardHost.Loom, context, complete_submission)
@@ -200,6 +202,7 @@ defmodule RestoreQualification do
     data = %{
       tokens: tokens,
       token_report: token_report,
+      evaluation: evaluation,
       completed: completed_snapshot,
       resumed: resumed_snapshot,
       unknown: unknown_snapshot,
@@ -246,6 +249,7 @@ defmodule RestoreQualification do
     restore_fixture_authority()
     context = Demo.context()
     true = evidence(saved.tokens).measurements == saved.token_report
+    true = evidence(saved.tokens).output["evaluation"] == saved.evaluation
 
     {:ok, %{metrics: [%{total_value: 123}]}} =
       Loom.measurements(DashboardHost.Loom, context, saved.tokens, [
@@ -364,6 +368,7 @@ defmodule RestoreQualification do
     fresh_telemetry!()
     restore_fixture_authority()
     true = evidence(saved.tokens).measurements == saved.token_report
+    true = evidence(saved.tokens).output["evaluation"] == saved.evaluation
 
     after_restore =
       root |> Path.join("after-restore.term") |> File.read!() |> :erlang.binary_to_term()

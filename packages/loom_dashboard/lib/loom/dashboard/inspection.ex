@@ -59,7 +59,9 @@ defmodule Loom.Dashboard.Inspection do
             end)
 
         :checks ->
-          keys?(panel, [:id, :title, :kind, :items]) and
+          (keys?(panel, [:id, :title, :kind, :items]) or
+             (keys?(panel, [:id, :title, :kind, :items, :provenance]) and
+                provenance?(panel.provenance))) and
             items?(panel.items, fn item ->
               keys?(item, [:label, :status, :detail]) and text?(item.label, 160) and
                 item.status in [:passed, :failed, :unknown] and optional_text?(item.detail, 1024)
@@ -78,6 +80,26 @@ defmodule Loom.Dashboard.Inspection do
   end
 
   defp valid_panel?(_), do: false
+
+  defp provenance?(nil), do: true
+
+  defp provenance?(value) do
+    keys?(value, [
+      :evaluator,
+      :version,
+      :subject_label,
+      :subject_digest,
+      :source_attempt_id,
+      :recorded_at_unix_ms
+    ]) and
+      text?(value.evaluator, 160) and text?(value.version, 160) and
+      text?(value.subject_label, 160) and text?(value.source_attempt_id, 256) and
+      is_binary(value.subject_digest) and
+      Regex.match?(~r/\A(?:[a-f0-9]{40}|[a-f0-9]{64})\z/, value.subject_digest) and
+      is_integer(value.recorded_at_unix_ms) and value.recorded_at_unix_ms >= 0 and
+      value.recorded_at_unix_ms <= 253_402_300_799_999
+  end
+
   defp keys?(value, keys) when is_map(value), do: Enum.sort(Map.keys(value)) == Enum.sort(keys)
   defp keys?(_, _), do: false
 
@@ -106,7 +128,7 @@ defmodule Loom.Dashboard.Inspection do
       </p>
       <div :if={@inspection.report} id={"inspection-#{@inspection.report.target.attempt_id}"}>
         <p class="loom-muted">
-          Host-supplied evidence for this attempt. Check results describe the recorded evaluation, not a new execution.
+          Host-supplied evidence for this attempt. Inspection does not run checks again.
         </p>
         <p :if={@inspection.report.panels == []} class="loom-muted">
           No product evidence available for this attempt.
@@ -134,6 +156,37 @@ defmodule Loom.Dashboard.Inspection do
               <p :if={item.detail != ""}>{item.detail}</p>
             </li>
           </ul>
+          <details
+            :if={panel.kind == :checks}
+            id={"evaluation-#{@inspection.report.target.attempt_id}-#{panel.id}"}
+            class="loom-evaluation-provenance"
+            phx-mounted={JS.ignore_attributes("open")}
+          >
+            <summary>Evaluation details</summary>
+            <p :if={is_nil(Map.get(panel, :provenance))} class="loom-muted">
+              Unknown — evaluator version, candidate identity and source attempt were not recorded.
+            </p>
+            <dl :if={Map.get(panel, :provenance)} class="loom-inspection-facts">
+              <div>
+                <dt>Evaluator</dt><dd>{panel.provenance.evaluator}</dd>
+              </div>
+              <div>
+                <dt>Evaluator version</dt><dd>{panel.provenance.version}</dd>
+              </div>
+              <div>
+                <dt>{panel.provenance.subject_label}</dt><dd>{panel.provenance.subject_digest}</dd>
+              </div>
+              <div>
+                <dt>Source attempt</dt><dd>{panel.provenance.source_attempt_id}</dd>
+              </div>
+              <div>
+                <dt>Recorded at</dt><dd>{recorded_at(panel.provenance.recorded_at_unix_ms)}</dd>
+              </div>
+            </dl>
+            <p :if={Map.get(panel, :provenance)} class="loom-muted">
+              Recorded by the host. A passed check does not approve this workflow.
+            </p>
+          </details>
           <div :if={panel.kind in [:text, :diff]} class="loom-inspection-text">
             <p :if={panel.truncated} class="loom-muted">Partial excerpt — some content is omitted.</p>
             <p :if={panel.text == ""} class="loom-muted">No text in this artifact.</p>
@@ -144,6 +197,8 @@ defmodule Loom.Dashboard.Inspection do
     </section>
     """
   end
+
+  defp recorded_at(value), do: value |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
 
   defp status(:passed), do: "Passed"
   defp status(:failed), do: "Failed"

@@ -40,6 +40,7 @@ end
         "local CLI token reports pass through native activity, redaction and the shared model activity panel",
         "retained absolute CLI reports and workflow sums keep missing custom-agent usage unknown",
         "Codex and Claude CLI fixtures share native measurements; Claude includes per-model cache writes and ignores main-loop-only usage",
+        "recorded validation provenance keeps its original attempt and Git tree through candidate inspection; legacy evaluator identity stays unknown",
         "inspection does not approve, publish or start another attempt"]}))
 
 

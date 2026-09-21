@@ -60,7 +60,7 @@ defmodule Loom.Code.Operation do
     {:completed, state |> Map.delete("validation") |> Map.delete("tree")}
   end
 
-  defp stage("validate", _, repository, worktree, state, config) do
+  defp stage("validate", envelope, repository, worktree, state, config) do
     evidence =
       Enum.map(repository.checks, fn {program, args} ->
         runtime =
@@ -86,12 +86,25 @@ defmodule Loom.Code.Operation do
         end
       end)
 
-    validation = %{"passed" => Enum.all?(evidence, & &1["passed"]), "checks" => evidence}
+    tree = Repository.tree!(worktree, config)
+
+    validation = %{
+      "passed" => Enum.all?(evidence, & &1["passed"]),
+      "checks" => evidence,
+      "provenance" => %{
+        "evaluator" => "Loom Code validation",
+        "version" => fingerprint({:validation_v1, repository.checks}),
+        "subject_label" => "Tree recorded after validation",
+        "subject_digest" => tree,
+        "source_attempt_id" => envelope.attempt_id,
+        "recorded_at_unix_ms" => System.system_time(:millisecond)
+      }
+    }
 
     {:completed,
      state
      |> Map.put("validation", validation)
-     |> Map.put("tree", Repository.tree!(worktree, config))}
+     |> Map.put("tree", tree)}
   end
 
   defp stage("review", envelope, _, worktree, state, config) do

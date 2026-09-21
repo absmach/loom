@@ -204,6 +204,11 @@ defmodule InspectionQualification do
 
     report = Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
     false = report.error
+    validation = Enum.find(waiting.steps, &(&1.id == "validate-1"))
+    provenance = Enum.find(report.report.panels, &(&1.id == "code-checks")).provenance
+    true = provenance.source_attempt_id == hd(validation.attempts).attempt_id
+    true = provenance.subject_digest == candidate.output["tree"]
+    true = provenance.source_attempt_id != target.attempt_id
 
     true =
       Enum.any?(
@@ -220,6 +225,8 @@ defmodule InspectionQualification do
 
     true = String.contains?(html, candidate.output["commit"])
     true = String.contains?(html, "Passed")
+    true = String.contains?(html, "Loom Code validation")
+    true = String.contains?(html, "Evaluation details")
     true = String.contains?(html, "&lt;script&gt;")
     false = String.contains?(html, "<script>")
     File.write!(Path.join(root, "worktrees/#{id}/value.txt"), "unreviewed worktree change")
@@ -327,6 +334,7 @@ defmodule InspectionQualification do
       )
 
     true = String.contains?(html, "Unknown")
+    true = String.contains?(html, "Unknown — evaluator version")
     true = String.contains?(html, "&lt;script&gt;")
     false = String.contains?(html, "<script>")
     Supervisor.stop(noncoding)

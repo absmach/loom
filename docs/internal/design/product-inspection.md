@@ -26,6 +26,11 @@ identity, is at most 32 KiB. Only these exact field shapes are supported:
 | `:checks` | `items`: at most 20 `%{label: string, status: :passed \| :failed \| :unknown, detail: string}` rows |
 | `:text` / `:diff` | UTF-8 `text` up to 16 KiB and 400 lines, and explicit boolean `truncated` |
 
+Check panels also accept optional `provenance` (nil or the exact bounded
+[evaluation provenance map](evaluation-provenance.md)). Omitted metadata stays
+Unknown; recorded evaluator, version, candidate fingerprint, source attempt and time
+appear in a separate disclosure. Inspection never invents metadata for old reports.
+
 Row labels are nonblank and at most 160 UTF-8 bytes; values are nonblank and at most
 1024 bytes; details may be empty and are at most 1024 bytes. Text may be empty. Extra
 keys, malformed schemas, unsupported kinds/statuses, duplicate IDs, bad UTF-8 and
@@ -56,6 +61,10 @@ commit/tree/base and published branch are facts; validation booleans become chec
 outcomes; review feedback remains literal text. Omitted or unavailable native output
 is not reconstructed from the current worktree. Native read authority and unchanged
 attempt evidence are checked again after extraction.
+
+New validation output includes its original evaluator/version, recorded tree, attempt
+and time. It survives candidate handoff without being restamped; a mismatched subject
+tree makes inspection unavailable. Legacy outputs retain unknown provenance.
 
 When recorded base/tree hashes and a catalog repository are available, one bounded
 Git command compares those immutable objects. It never stages files, creates commits,

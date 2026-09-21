@@ -1,5 +1,54 @@
 # Validation history
 
+## 2026-09-21 — D6 recorded evaluation provenance
+
+Implemented [evaluation provenance](design/evaluation-provenance.md) on base
+`ab62a2a`. Shared check panels accept a bounded optional record containing evaluator,
+version, subject fingerprint, source attempt and timestamp. A collapsed Evaluation
+details disclosure preserves its state across refresh, escapes host labels and
+shows UTC time. Missing legacy metadata stays Unknown. Native schemas, operation
+versions, authorization and gate semantics are unchanged.
+
+Code validation records the configured-check fingerprint and tree captured after
+checks, with its original attempt/time. Candidate handoff retains them; repairs
+record new validation attempts. Inspection refuses a different output tree and
+does not rerun checks or stamp old evidence with current configuration. Non-coding
+demo drafts record their content-presence evaluation during execution; the reviewer
+preserves it and records separate provenance for its own outcome. Editorial quality
+remains explicitly unknown. Source IDs are host assertions, not trusted navigation
+links or independent attestations. Installed evaluator/dependency versions and
+continuous tree stability during checks are not claimed.
+
+Focused dashboard, coding and LiveView checks passed, covering bounds, malformed
+metadata, escaping, legacy Unknown, repaired candidate handoff, target mismatch,
+passive reads and permission cleanup. Restore qualification checks exact stored
+evaluation metadata across full backup/restore and abrupt reopen. The independent
+consumer exercises Code provenance through the shared renderer for both local CLI
+fixtures. No live provider calls or paid API use were needed.
+
+An initial qualification was superseded when a custom-panel/disclosure ID collision
+was found during review. The final candidate uses separate ID prefixes, with a
+regression test. It passed **all 28 stages and 524 suite tests**, plus two independent
+package-consumer tests: native **247**, SDK **39**, Code **44**, dashboard **52**,
+remote host **11**, dashboard host **129**, separate retention **2**. Recovery,
+restore, retry, repair, scheduling, packaging and Code production release checks
+passed. Chromium **151.0.7922.34** passed in **89.61 s**, including the populated
+evaluation disclosures and desktop/mobile layout. Architecture remains **62 engine
+/ 13 product modules**, public SDK only. Final report:
+`/tmp/loom-d6-evaluation-final/report.json`, source SHA-256
+`41d67537437c1168a9c2aca592b65d6ff91e3d9517553ec85070c052bd018735`.
+
+The preview at `http://localhost:4115/loom` was refreshed with the same Mnesia data
+and inspected read-only on desktop/mobile. Existing runs show Unknown for provenance,
+disclosures stay open through refresh, and both recurring schedules remain paused.
+No preview runs were seeded. Manual check: **Start a sample run → draft → Product
+evidence → Draft evaluation → Evaluation details**. Select `review` to compare the
+inherited draft source with the separate **Recorded review → Evaluation details**.
+
+D6 remains open for evaluation comparison and richer evaluator/environment records,
+remaining provider coverage, late/corrected measurements, model attribution and
+artifact retrieval/lifecycle. This provenance slice does not close the milestone.
+
 ## 2026-09-21 — D6 Claude CLI token reporting and cache-write visibility
 
 Implemented the [Claude reporting slice](design/claude-token-reporting.md) on base

@@ -310,6 +310,13 @@ defmodule Loom.Code.WorkflowTest do
     repositories = %{"repo" => %{path: fixture.repo}}
     {:ok, report} = Loom.Code.Inspection.fetch(instance, context(), target, repositories)
     assert report.target == target
+    provenance = Enum.find(report.panels, &(&1.id == "code-checks")).provenance
+    assert provenance.evaluator == "Loom Code validation"
+    assert provenance.subject_digest == candidate.output["tree"]
+    assert provenance.source_attempt_id == hd(step(run, "validate-2").attempts).attempt_id
+    assert provenance.source_attempt_id != target.attempt_id
+    assert byte_size(provenance.version) == 64
+    assert is_integer(provenance.recorded_at_unix_ms)
 
     assert Enum.find(report.panels, &(&1.id == "code-checks")).items
            |> hd()
@@ -355,6 +362,11 @@ defmodule Loom.Code.WorkflowTest do
     assert Enum.find(failed_report.panels, &(&1.id == "code-checks")).items
            |> hd()
            |> Map.fetch!(:status) == :failed
+
+    failed_provenance = Enum.find(failed_report.panels, &(&1.id == "code-checks")).provenance
+    assert failed_provenance.source_attempt_id == hd(failed.attempts).attempt_id
+    assert failed_provenance.subject_digest != provenance.subject_digest
+    assert failed_provenance.version == provenance.version
   end
 
   test "oversized recorded diffs are explicitly partial and remain bounded", fixture do

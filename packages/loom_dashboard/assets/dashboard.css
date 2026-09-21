@@ -1249,6 +1249,9 @@
 .loom-dashboard .loom-inspection-checks li { padding: 12px 0; border-top: 1px solid var(--loom-border); }
 .loom-dashboard .loom-inspection-checks li > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .loom-dashboard .loom-inspection-checks li p { margin: 6px 0 0; color: var(--loom-muted); overflow-wrap: anywhere; }
+.loom-dashboard .loom-evaluation-provenance { border-top: 1px solid var(--loom-border); }
+.loom-dashboard .loom-evaluation-provenance > p { margin: 0; padding: 0 18px 18px; font-size: 12px; line-height: 1.7; }
+.loom-dashboard .loom-evaluation-provenance > summary { color: var(--loom-muted); font-size: 12px; }
 .loom-dashboard .loom-check-status { font-size: 12px; white-space: nowrap; }
 .loom-dashboard .loom-check-status.is-passed { color: #60d5af; }
 .loom-dashboard .loom-check-status.is-failed { color: #f28b95; }

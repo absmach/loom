@@ -272,6 +272,13 @@ read-only hosting and authorization requirements.
 
 ## Inspect product evidence
 
+For **Evaluation details**, manually start a sample, select `draft`, then expand the
+disclosure under **Product evidence → Draft evaluation**. It records `Demo content
+check`, version 1, the draft-text fingerprint, source attempt and UTC time. Refresh
+keeps those values unchanged. Select `review`: the inherited draft check keeps its
+original attempt, while **Recorded review → Evaluation details** identifies the
+separate `Demo reviewer`. Older runs show Unknown; no historical metadata is invented.
+
 For retained accounting, manually start one sample run, select `draft` and inspect
 **Retained token report**. Expand **Workflow token usage** below Approval history.
 After draft/review finish, input/output totals are 123/11, cached input is 0,

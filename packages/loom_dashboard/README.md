@@ -734,6 +734,14 @@ details at most 1024; panel IDs are 1–64 ASCII alphanumeric/underscore/hyphen 
 Only the declared keys are accepted. All content is escaped; no raw HTML or renderer
 module is executed. Empty, partial, unknown and unavailable states remain explicit.
 
+Check panels may add `provenance: nil` or the exact
+[evaluation provenance map](../../docs/internal/design/evaluation-provenance.md).
+The **Evaluation details** disclosure shows the recorded evaluator/version, subject
+fingerprint, originating attempt and UTC time. Omitted metadata stays Unknown; do
+not replace it with current configuration or the time of inspection. The host owns
+the record's meaning and subject binding; displaying a passed check does not approve
+the workflow.
+
 Return promptly on each refresh, using immutable cached artifacts for expensive
 extraction. Recheck product access on every callback; native attempt permission is
 checked both before and after it. Errors, malformed reports or mismatched target

@@ -308,9 +308,11 @@ charges. The [retained measurement slice](attempt-measurements.md) adds immutabl
 absolute attempt reports and workflow token totals across retained retries/repairs,
 with explicit unknown/conflicting coverage. The [Claude CLI reporting slice](claude-token-reporting.md)
 adds bounded per-model result totals, normalized cache-inclusive input and explicit
-cache-write dimensions through the same contracts. Next: remaining provider parsers,
-late/corrected reporting, broader evaluation
-provenance/comparison and product artifact retrieval/lifecycle. The full D6 acceptance
+cache-write dimensions through the same contracts. The [evaluation provenance slice](evaluation-provenance.md)
+adds recorded evaluator/version, subject fingerprint, original attempt and timestamp
+to shared check panels, preserving unknown legacy provenance. Next: evaluation
+comparison and richer environment provenance, remaining provider coverage,
+late/corrected reporting and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 
 Agent/model/tool activity, token/usage/cost accounting, budget reservations,
