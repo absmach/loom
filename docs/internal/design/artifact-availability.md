@@ -91,5 +91,7 @@ and unknown sizes, malformed metadata, unavailable/expired/omitted states, URL s
 real native output omission, saved-link permission revocation, scope/attempt forgery,
 restore and browser byte verification. No LLM or paid API is needed.
 
-Product-specific full artifact export and archival remain separate D6 work, alongside
-remaining provider coverage, broader retained attribution and late/corrected usage.
+[Candidate patch export](candidate-patch-export.md) supplies the first product-owned
+complete export within a 256 KiB bound. Remaining formats and archival remain D6
+scope decisions, alongside remaining provider coverage, broader retained attribution
+and late/corrected usage.

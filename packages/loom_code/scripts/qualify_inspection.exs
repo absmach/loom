@@ -51,6 +51,26 @@ defmodule InspectionQualification.Draft do
 end
 
 defmodule InspectionQualification.Host do
+  def download(%{allow_artifacts: true, kind: :code} = access, target),
+    do: Loom.Code.Artifacts.patch(access.instance, access.context, target, access.repositories)
+
+  def download(_, _), do: {:error, :forbidden}
+
+  def artifact_links(access, target) do
+    with {:ok, patch} <- download(access, target) do
+      {:ok,
+       [
+         %{
+           label: "Candidate patch",
+           path:
+             "/artifacts/#{target.workflow_id}/#{target.step_id}/#{target.attempt_id}/candidate.patch",
+           byte_size: patch.byte_size,
+           sha256: patch.sha256
+         }
+       ]}
+    end
+  end
+
   def attempt_inspection(%{allow_artifacts: false}, _), do: {:error, :forbidden}
 
   def attempt_inspection(%{kind: :code} = access, target),
@@ -294,6 +314,40 @@ defmodule InspectionQualification do
 
     false = File.exists?(marker)
 
+    {:ok, patch} = InspectionQualification.Host.download(access, target)
+    artifact = Loom.Dashboard.Artifacts.list(InspectionQualification.Host, access, target)
+    false = artifact.error
+    [entry] = artifact.entries
+    true = entry.byte_size == byte_size(patch.bytes)
+    true = entry.sha256 == Base.encode16(:crypto.hash(:sha256, patch.bytes), case: :lower)
+
+    artifact_html =
+      Phoenix.LiveViewTest.render_component(&Loom.Dashboard.Components.artifact_links/1,
+        artifacts: artifact
+      )
+
+    true = String.contains?(artifact_html, "Candidate patch")
+    true = String.contains?(artifact_html, "File details")
+    true = String.contains?(artifact_html, patch.sha256)
+    patch_path = Path.join(root, "candidate.patch")
+    File.write!(patch_path, patch.bytes)
+
+    File.write!(
+      Path.join(root, "candidate-patch.json"),
+      :json.encode(%{
+        base: base,
+        tree: candidate.output["tree"],
+        sha256: patch.sha256,
+        byte_size: patch.byte_size
+      })
+      |> IO.iodata_to_binary()
+    )
+
+    destination = Path.join(root, "apply-fixture")
+    git(repo, ["clone", "--quiet", "--no-hardlinks", repo, destination])
+    git(destination, ["apply", "--index", "--binary", patch_path])
+    true = git(destination, ["write-tree"]) == candidate.output["tree"]
+
     html =
       Phoenix.LiveViewTest.render_component(&Loom.Dashboard.Inspection.panel/1,
         inspection: report
@@ -312,6 +366,7 @@ defmodule InspectionQualification do
     false = String.contains?(html, "<script>")
     File.write!(Path.join(root, "worktrees/#{id}/value.txt"), "unreviewed worktree change")
     ^report = Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
+    {:ok, ^patch} = InspectionQualification.Host.download(access, target)
     ^base = git(repo, ["rev-parse", "HEAD"])
     {:ok, unchanged} = Loom.get(code, context, id)
 
@@ -330,10 +385,21 @@ defmodule InspectionQualification do
 
     :ets.insert(policy, {:deny_read, true})
 
+    {:error, :unavailable} = InspectionQualification.Host.download(access, target)
+
+    %{error: true, entries: []} =
+      Loom.Dashboard.Artifacts.list(InspectionQualification.Host, access, target)
+
     %{error: true, report: nil} =
       Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
 
     :ets.delete(policy, :deny_read)
+
+    denied = %{access | allow_artifacts: false}
+    {:error, :forbidden} = InspectionQualification.Host.download(denied, target)
+
+    %{error: true, entries: []} =
+      Loom.Dashboard.Artifacts.list(InspectionQualification.Host, denied, target)
 
     approval = Enum.find(waiting.steps, &(&1.id == "approval"))
 

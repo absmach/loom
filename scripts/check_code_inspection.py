@@ -4,16 +4,24 @@
 Owns a temporary Mix consumer, Git repository and ETS instances. No live models,
 existing preview database, remote repository or branch publication is involved.
 """
+import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifacts-dir", type=Path,
+                        help="New directory to retain the two fixture patches and checksum manifests")
+    args = parser.parse_args()
+    if args.artifacts_dir:
+        args.artifacts_dir.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="loom-code-inspection-") as directory:
         scratch = Path(directory)
         dashboard = json.dumps(str(ROOT / "packages/loom_dashboard"))
@@ -31,6 +39,12 @@ end
         subprocess.run(["mix", "deps.get"], cwd=scratch, env=env, check=True, timeout=120)
         subprocess.run(["mix", "run", str(ROOT / "packages/loom_code/scripts/qualify_inspection.exs"), str(scratch)],
                        cwd=scratch, env=env, check=True, timeout=120)
+        if args.artifacts_dir:
+            for provider in ("codex", "claude"):
+                destination = args.artifacts_dir / provider
+                destination.mkdir()
+                for filename in ("candidate.patch", "candidate-patch.json"):
+                    shutil.copy2(scratch / provider / filename, destination / filename)
     print(json.dumps({"result": "passed", "checks": [
         "real coding and non-coding workflows share the bounded dashboard contract",
         "recorded candidate, validation and immutable Git diff render escaped",
@@ -45,6 +59,8 @@ end
         "recorded failed-to-passed repair evaluations compare through the shared renderer for both CLI fixtures, distinguishing carried evidence",
         "execution-time runtime, Git and package versions survive candidate handoff and render through the shared environment inventory",
         "candidate lockfile blob identity and declared image digest use the shared environment inventory without reading dependency contents",
+        "complete candidate patch reproduces the recorded tree and shares the generic artifact catalog, size and checksum renderer",
+        "saved patch requests and metadata fail closed after native or product access revocation",
         "inspection does not approve, publish or start another attempt"]}))
 
 

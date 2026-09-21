@@ -620,6 +620,22 @@ fit. The combined release runner now includes the shared-consumer stage: 28 stag
 See the [product inspection contract](design/product-inspection.md) for bounds and
 current limitations. D6 is not closed by this first slice.
 
+## D6 candidate patch export
+
+Run `python3 scripts/check_code_inspection.py --artifacts-dir /tmp/loom-patch-check`
+from the repository root, choosing a new output directory. This uses disposable
+repositories and local Codex/Claude fixture executables, applies each candidate patch
+to its recorded base and verifies the resulting tree. The generic artifact renderer
+shows the same byte size and SHA-256; revoked native/product access clears metadata
+and denies saved requests. It makes no live model calls or preview changes.
+
+Inspect `codex/candidate.patch` and `codex/candidate-patch.json` under that directory;
+`sha256sum` and `wc -c` should match the manifest. The Code test suite also covers
+binary content, deletion/modes/symlinks, empty exports, size limits, native omission,
+invalid identities, replacement objects, disabled helpers and mid-read revocation.
+See [candidate patch export](design/candidate-patch-export.md) for host wiring and
+retention limits. This helper adds no HTTP route to the non-coding preview.
+
 ## D6 approval navigation
 
 `Loom.events/4` now supports a bounded type filter before pagination; native

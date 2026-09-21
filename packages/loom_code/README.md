@@ -232,6 +232,20 @@ version-1 runs remain readable and require their original compatible deployment 
 recovery; there is no implicit registration migration. The canonical submission policy
 rejects graphs with repair guards removed, just as it rejects a missing approval gate.
 
+## Candidate patch downloads
+
+`Loom.Code.Artifacts.patch(instance, context, target, repositories)` exports a
+completed version-2 candidate/publish attempt as a complete Git binary-capable patch,
+with exact size and SHA-256 for the shared dashboard artifact catalog. The host must
+authorize source access and own the download route; native access is rechecked before
+and after extraction. A two-second/256 KiB bound rejects incomplete exports, and
+publicly omitted output cannot be bypassed. No approval, publication or archival is
+performed. Git repositories must be retained separately from native backups.
+
+See [candidate patch export](../../docs/internal/design/candidate-patch-export.md)
+for integration, supported formats and a deterministic CLI check that retains sample
+patches. The non-coding demo does not automatically gain a coding download route.
+
 ## Dashboard product evidence
 
 Validation output also retains [evaluation provenance](../../docs/internal/design/evaluation-provenance.md):

@@ -324,8 +324,11 @@ adds opt-in immutable candidate lockfile identities and declared execution-image
 using the same partial inventory and comparison contract. The [artifact availability slice](artifact-availability.md)
 adds explicit omitted/expired/unavailable catalog states and bounded download
 size/checksum details, including authorization and restore qualification for generated
-host reports. Next: attribution beyond retained Claude reports, remaining provider
-coverage, late/corrected reporting and product-specific full artifact export/archival. The full D6 acceptance
+host reports. The [candidate patch slice](candidate-patch-export.md) adds bounded
+complete Git patch export for coding hosts, verified by applying exports to the
+recorded base and checking the candidate tree. Next: attribution beyond retained
+Claude reports, remaining provider coverage, late/corrected reporting and remaining
+artifact formats/archival scope. The full D6 acceptance
 gate below remains open.
 
 Agent/model/tool activity, token/usage/cost accounting, budget reservations,

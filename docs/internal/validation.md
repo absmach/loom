@@ -1,5 +1,47 @@
 # Validation history
 
+## 2026-09-22 — D6 complete candidate patch export
+
+Implemented [candidate patch export](design/candidate-patch-export.md) on local base
+`734c142`. Loom Code supplies a product-owned helper for completed version-2
+candidate/publish attempts. Native access is checked before and after extraction;
+hosts still authorize source disclosure and own HTTP delivery. Immutable recorded
+Git trees produce a complete binary-capable patch, bounded to two seconds and
+256 KiB, with exact byte size and SHA-256. Oversized/native-omitted evidence returns
+no partial file. Missing objects, unsupported text encodings and revoked access
+fail closed. No generic engine fields, operation versions or dashboard dependencies
+were added to the product.
+
+All **six targeted qualification stages passed**: architecture, diff hygiene,
+**60 Code tests**, formatting, the independent coding/non-coding dashboard consumer
+and the production Code release. The consumer exercised both deterministic Codex
+and Claude CLI fixtures, rendered patch catalog metadata through the existing shared
+component, applied each patch to a fresh base checkout and matched the candidate
+tree ID. Native and product revocation deny subsequent exports and clear metadata.
+Unit tests additionally cover binary changes, deletion, file modes, symlinks, empty
+patches, overflow, native output omission, malformed/missing objects, wrong scopes,
+Git replacement objects, disabled diff helpers and revocation between reads.
+
+Architecture remains **62 engine / 15 product modules**, consuming only the public
+SDK. Qualification report: `/tmp/loom-d6-candidate-patch/report.json`, source SHA-256
+`be6e503e360976fffa05a2bd5f1357fd5ffe4a10df2de734c0b2db46ecc4724f`.
+The full unrelated native/host/browser suite was not rerun for this product API
+change; shared dashboard assets and HTTP routes are unchanged. No paid providers,
+publication or preview database changes were involved.
+
+To inspect the qualified output, open
+`/tmp/loom-d6-candidate-patch/patches/codex/candidate.patch` and its neighboring
+`candidate-patch.json`; compare `sha256sum` and `wc -c` with the manifest. To repeat,
+run `python3 scripts/check_code_inspection.py --artifacts-dir /tmp/loom-patch-check`
+with a fresh destination. The current non-coding preview retains its JSON report
+download. A coding host must wire its authorized callback/route to expose the patch
+under **Artifacts → Candidate patch / File details**.
+
+Native backups alone do not preserve Git repositories. Archival/pinning/expiry and
+additional export formats remain explicit product/host scope; this does not close
+D6. Remaining provider coverage, broader retained attribution, late/corrected
+measurements and final supported-scope qualification also remain open.
+
 ## 2026-09-22 — D6 artifact availability and download metadata
 
 Implemented [artifact availability](design/artifact-availability.md) on base `9bf5c49`.
