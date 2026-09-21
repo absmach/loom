@@ -53,8 +53,9 @@ every arbitrary configured check executable or its transitive dependencies.
 Capture describes a point in time; checks can subsequently modify their working
 environment. The candidate fingerprint remains the tree captured after validation.
 No environment variables, executable paths, prompts or source contents are collected
-by this inventory. The current producer does not discover lockfiles or container
-images, and provides no automatic complete dependency manifest.
+by this inventory. The [dependency/image extension](evaluation-dependencies.md) can
+record selected candidate lockfile identities after checks and a host-declared image
+digest. It does not discover installed packages or attest running containers.
 
 The non-coding host records Erlang/OTP, Elixir and the loaded Loom Elixir SDK version
 with its draft and review evaluations. Carried draft evidence retains the original
@@ -104,5 +105,6 @@ the restore harness verifies exact inventories across backup/restore and abrupt
 reopen. Browser checks exercise populated disclosures and comparison on mobile.
 No live LLM provider or paid API is needed.
 
-Broader dependency/image capture, actual model attribution, remaining provider
-coverage, late/corrected measurements and artifact lifecycle remain D6 work.
+Selected lockfile/image evidence and initial retained model attribution are delivered
+in subsequent slices. Remaining provider coverage, attribution beyond retained Claude
+reports, late/corrected measurements and artifact lifecycle remain D6 work.

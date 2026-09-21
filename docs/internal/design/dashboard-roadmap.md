@@ -319,8 +319,10 @@ declared runtime/tool/dependency/image inventories, execution-time capture in bo
 products, and explicit environment differences in comparison. Inventories remain
 partial; legacy records stay unknown. The [model attribution slice](model-attribution.md)
 adds bounded provider-reported invocation model identities, separate from configuration,
-with a Claude CLI producer and explicit unknown coverage. Next: broader dependency/image
-capture, attribution beyond retained Claude reports, remaining provider coverage,
+with a Claude CLI producer and explicit unknown coverage. The [dependency/image slice](evaluation-dependencies.md)
+adds opt-in immutable candidate lockfile identities and declared execution-image digests,
+using the same partial inventory and comparison contract. Next: attribution beyond
+retained Claude reports, remaining provider coverage,
 late/corrected reporting and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 

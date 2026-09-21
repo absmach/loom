@@ -71,7 +71,8 @@ children = [
        "backend" => %{
          path: "/srv/repos/backend",
          base_ref: "main",
-         checks: [{"mix", ["test"]}]
+         checks: [{"mix", ["test"]}],
+         evaluation_lockfiles: ["mix.lock"] # optional candidate dependency evidence
        }
      },
      workspace_root: "/srv/loom-code/worktrees",
@@ -242,14 +243,18 @@ does not establish installed tool or dependency versions.
 Validation also records a partial [environment inventory](../../docs/internal/design/evaluation-environment.md)
 before checks: Erlang/OTP, Elixir, the loaded Loom Code package version and Git's
 reported version when available. Inspection preserves these recorded values through
-repairs and candidate handoff. This does not enumerate arbitrary check executables,
-their dependencies or container images; unrecorded components remain unknown.
+repairs and candidate handoff. Optional [dependency/image evidence](../../docs/internal/design/evaluation-dependencies.md)
+adds up to three selected root lockfile blob identities from the recorded candidate
+tree after checks, plus a host-declared `evaluation_image_digest` (`sha256:` and 64
+lowercase hex digits). These do not prove installed dependencies or a running image.
+Missing or unrecorded components remain unknown; inventories stay partial.
 
 The shared dashboard's **Compare evaluations** can compare a selected candidate or
 `validate-2` against `validate-1`. Matching configured checks with a failed → passed
 outcome show Improved and the different tree fingerprints. Comparing a candidate
 with the validation it carries shows Same recorded evaluation. Unknown provenance
-or changed evaluator versions do not produce improvement/regression claims.
+or changed evaluator versions or recorded dependency/image evidence do not produce
+improvement/regression claims.
 
 `Loom.Code.Inspection.fetch(instance, context, target, repositories)` projects an
 exact authorized version-2 attempt into the dashboard's bounded facts/checks/text/diff

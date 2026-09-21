@@ -241,6 +241,8 @@ defmodule DashboardHost.InspectionTest do
     assert has_element?(view, ".loom-evaluation-environment", "Evaluation environment")
     assert has_element?(view, ".loom-evaluation-environment", "Loom Elixir SDK")
     assert has_element?(view, ".loom-evaluation-environment", "Observed")
+    assert has_element?(view, ".loom-evaluation-environment", "Synthetic image · no container")
+    assert has_element?(view, ".loom-evaluation-environment", "Declared")
 
     assert provenance["subject_digest"] ==
              :crypto.hash(:sha256, draft.output["draft"]) |> Base.encode16(case: :lower)

@@ -279,8 +279,10 @@ keeps those values unchanged. Select `review`: the inherited draft check keeps i
 original attempt, while **Recorded review → Evaluation details** identifies the
 separate `Demo reviewer`. Older runs show Unknown; no historical metadata is invented.
 
-New evaluations also show **Evaluation environment** inside Evaluation details:
-observed Erlang/OTP, Elixir and Loom Elixir SDK versions. These are partial inventories
+New evaluations also show **Evaluation environment** inside Evaluation details. The
+sample includes **Synthetic image · no container**, marked **Declared**, to demonstrate
+[image evidence](../../docs/internal/design/evaluation-dependencies.md) without starting
+a container. Observed entries include Erlang/OTP, Elixir and Loom Elixir SDK versions. These are partial inventories
 recorded during execution. Comparison's **Evaluation identities** includes both
 inventories and flags matching/different/unknown environment evidence. Reloading
 never fills missing legacy metadata with current host versions.

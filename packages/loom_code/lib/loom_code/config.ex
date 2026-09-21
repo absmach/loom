@@ -19,7 +19,23 @@ defmodule Loom.Code.Config do
           true = is_binary(program) and is_list(args) and Enum.all?(args, &is_binary/1)
         end)
 
-        {id, %{path: path, base_ref: base_ref, checks: checks}}
+        lockfiles = Map.get(repository, :evaluation_lockfiles, [])
+        true = is_list(lockfiles) and length(lockfiles) <= 3
+        true = length(Enum.uniq(lockfiles)) == length(lockfiles)
+        true = Enum.all?(lockfiles, &(&1 in Loom.Code.EvaluationEnvironment.lockfiles()))
+        image = Map.get(repository, :evaluation_image_digest)
+
+        true =
+          is_nil(image) or (is_binary(image) and Regex.match?(~r/\Asha256:[a-f0-9]{64}\z/, image))
+
+        {id,
+         %{
+           path: path,
+           base_ref: base_ref,
+           checks: checks,
+           evaluation_lockfiles: lockfiles,
+           evaluation_image_digest: image
+         }}
       end)
 
     %{module: agent, options: agent_options} = Map.fetch!(options, :agent)

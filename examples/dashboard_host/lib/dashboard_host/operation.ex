@@ -155,6 +155,12 @@ defmodule DashboardHost.Operation do
           "name" => "Loom Elixir SDK",
           "version" => to_string(Application.spec(:loom_elixir, :vsn)),
           "source" => "observed"
+        },
+        %{
+          "kind" => "image",
+          "name" => "Synthetic image · no container",
+          "version" => "fixture-v1",
+          "source" => "declared"
         }
       ]
     }

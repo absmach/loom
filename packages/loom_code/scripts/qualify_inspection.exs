@@ -100,6 +100,7 @@ defmodule InspectionQualification do
     git(repo, ["config", "user.name", "Inspection fixture"])
     git(repo, ["config", "user.email", "fixture@localhost"])
     File.write!(Path.join(repo, "value.txt"), "initial\n")
+    File.write!(Path.join(repo, "mix.lock"), "%{}\n")
     File.write!(Path.join(repo, ".gitattributes"), "value.txt diff=fixture\n")
     git(repo, ["add", "."])
     git(repo, ["commit", "-m", "Initial fixture"])
@@ -146,7 +147,14 @@ defmodule InspectionQualification do
         authorization: authorization,
         activity: %{module: InspectionQualification.Redactor, options: %{}},
         coding: %{
-          repositories: %{"repo" => %{path: repo, checks: [{"git", ["diff", "--check"]}]}},
+          repositories: %{
+            "repo" => %{
+              path: repo,
+              checks: [{"git", ["diff", "--check"]}],
+              evaluation_lockfiles: ["mix.lock"],
+              evaluation_image_digest: "sha256:" <> String.duplicate("a", 64)
+            }
+          },
           workspace_root: Path.join(root, "worktrees"),
           timeout_ms: 5000,
           agent: %{
@@ -227,6 +235,15 @@ defmodule InspectionQualification do
       Enum.any?(provenance.environment, &(&1["name"] == "Git" and &1["source"] == "observed"))
 
     true = Enum.any?(provenance.environment, &(&1["name"] == "Loom Code"))
+    lock = Enum.find(provenance.environment, &(&1["name"] == "Candidate lockfile: mix.lock"))
+
+    true =
+      lock["version"] ==
+        "git-sha1:" <> git(repo, ["rev-parse", provenance.subject_digest <> ":mix.lock"])
+
+    image = Enum.find(provenance.environment, &(&1["kind"] == "image"))
+    "declared" = image["source"]
+    true = image["version"] == "sha256:" <> String.duplicate("a", 64)
 
     failed = Enum.find(waiting.steps, &(&1.id == "validate-1"))
 
@@ -287,6 +304,9 @@ defmodule InspectionQualification do
     true = String.contains?(html, "Loom Code validation")
     true = String.contains?(html, "Evaluation details")
     true = String.contains?(html, "Evaluation environment")
+    true = String.contains?(html, "Candidate lockfile: mix.lock")
+    true = String.contains?(html, "Execution image (configured)")
+    true = String.contains?(html, "Declared")
     true = String.contains?(html, "Observed")
     true = String.contains?(html, "&lt;script&gt;")
     false = String.contains?(html, "<script>")

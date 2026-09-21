@@ -90,6 +90,9 @@ defmodule Loom.Code.Operation do
 
     tree = Repository.tree!(worktree, config)
 
+    environment =
+      Loom.Code.EvaluationEnvironment.candidate(environment, worktree, tree, repository, config)
+
     validation = %{
       "passed" => Enum.all?(evidence, & &1["passed"]),
       "checks" => evidence,

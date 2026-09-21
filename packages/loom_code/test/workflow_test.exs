@@ -93,6 +93,7 @@ defmodule Loom.Code.WorkflowTest do
     git!(repo, ["config", "user.name", "Fixture"])
     git!(repo, ["config", "user.email", "fixture@example.test"])
     File.write!(Path.join(repo, "value.txt"), "initial\n")
+    File.write!(Path.join(repo, "mix.lock"), "%{}\n")
     git!(repo, ["add", "."])
     git!(repo, ["commit", "-m", "initial"])
     on_exit(fn -> File.rm_rf!(root) end)
@@ -336,6 +337,19 @@ defmodule Loom.Code.WorkflowTest do
     assert provenance.environment ==
              step(run, "validate-2").output["validation"]["provenance"]["environment"]
 
+    lock_digest = git!(fixture.repo, ["rev-parse", provenance.subject_digest <> ":mix.lock"])
+
+    assert Enum.any?(
+             provenance.environment,
+             &(&1["name"] == "Candidate lockfile: mix.lock" and
+                 &1["version"] == "git-sha1:" <> lock_digest and &1["source"] == "observed")
+           )
+
+    assert Enum.any?(
+             provenance.environment,
+             &(&1["kind"] == "image" and &1["source"] == "declared")
+           )
+
     assert Enum.find(report.panels, &(&1.id == "code-checks")).items
            |> hd()
            |> Map.fetch!(:status) == :passed
@@ -425,6 +439,8 @@ defmodule Loom.Code.WorkflowTest do
          repositories: %{
            "repo" => %{
              path: fixture.repo,
+             evaluation_lockfiles: ["mix.lock"],
+             evaluation_image_digest: "sha256:" <> String.duplicate("a", 64),
              checks: [{"sh", ["-c", "test \"$(cat value.txt)\" = good"]}]
            }
          },

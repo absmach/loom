@@ -1,5 +1,58 @@
 # Validation history
 
+## 2026-09-22 — D6 candidate dependency and declared image evidence
+
+Implemented [candidate lockfiles and declared execution images](design/evaluation-dependencies.md)
+on base `8162246`. Loom Code repository configuration can opt into at most three
+allowlisted root lockfiles and a digest-only host image declaration. Existing hosts
+retain empty defaults. Workflow input cannot choose files, paths or images.
+
+Validation augments its existing runtime observations after recording the candidate
+tree, using a bounded Git tree query with replacement objects disabled. Only regular
+blob identities enter evidence; symlinks, directories, missing files and observation
+failures stay unknown. No lockfile contents, dependency resolution or registry calls
+are involved. SHA-1 and SHA-256 object identities are supported. Image evidence is
+explicitly Declared, never an assertion about an observed running container.
+
+The same bounded environment inventory, stored provenance, candidate handoff,
+comparison and retention contracts apply. Changed recorded dependency/image evidence
+suppresses improvement/regression labels while retaining original outcomes. Partial
+inventories do not establish installed dependencies or complete reproducibility.
+No native schema, operation version, workflow API or dashboard renderer changed.
+
+Focused Code and dashboard-host tests passed, covering both Git formats, changed
+worktrees, replacement objects, symlinks, missing/unavailable evidence, configuration
+bounds and inventory size limits. The non-coding sample has a clearly labeled
+synthetic declared image. No live model or paid API was used.
+
+The frozen candidate passed **all 28 stages and 543 suite tests**, plus two
+independent consumer tests: native **247**, SDK **39**, Code **51**, dashboard **61**,
+remote host **11**, dashboard host **132**, separate retention **2**. Both independent
+CLI consumers verify stored lockfile identities against the recorded candidate tree,
+image source/digest, carried evaluation identity and shared rendering. Recovery,
+restore, retries, repair, schedules, packaging and production Code release passed.
+Chromium **151.0.7922.34** passed in **79.48 s**, including the declared sample image
+in evaluation details and comparison identities, keyboard/reconnect behavior and
+mobile layout. Architecture remains **62 engine / 14 product modules**, public SDK
+only. Report: `/tmp/loom-d6-dependencies-final/report.json`, source SHA-256
+`a74e6c3085ae33048cbbc30f0b63b410b2adafe6c080716d03faa856239610f6`.
+
+The existing preview at `http://localhost:4115/loom` was refreshed with its same
+Mnesia database and inspected read-only. Historical comparison keeps unknown
+provenance, bookmarks survive reload/reconnect, and the page fits mobile. Both
+recurring schedules remain paused; no preview runs were added. To test the visible
+image evidence, manually start a sample, select **draft → Product evidence → Draft
+evaluation → Evaluation details**, and inspect **Synthetic image · no container**,
+marked **Declared**. Code lockfile evidence requires the opt-in repository settings
+in the linked design note.
+
+The supported environment profile now includes selected root lockfile identities
+and declared image digests. Complete installed-dependency attestation and automatic
+running-container identification are not claimed. D6 remains open for remaining
+provider coverage, attribution beyond retained Claude reports, late/corrected
+measurements, artifact retrieval/lifecycle and final supported-scope qualification.
+
+
 ## 2026-09-22 — D6 provider-reported model attribution
 
 Implemented [model attribution](design/model-attribution.md) on base `0922390`.

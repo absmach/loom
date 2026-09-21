@@ -44,6 +44,7 @@ end
         "recorded validation provenance keeps its original attempt and Git tree through candidate inspection; legacy evaluator identity stays unknown",
         "recorded failed-to-passed repair evaluations compare through the shared renderer for both CLI fixtures, distinguishing carried evidence",
         "execution-time runtime, Git and package versions survive candidate handoff and render through the shared environment inventory",
+        "candidate lockfile blob identity and declared image digest use the shared environment inventory without reading dependency contents",
         "inspection does not approve, publish or start another attempt"]}))
 
 
