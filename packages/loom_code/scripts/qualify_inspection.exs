@@ -152,6 +152,19 @@ defmodule InspectionQualification do
     true = String.contains?(html, ">123</td>")
     true = String.contains?(html, "Agent · Completed")
     false = String.contains?(html, "PRIVATE")
+    {:ok, evidence} = Loom.attempt(code, context, id, "plan", hd(plan.attempts).attempt_id)
+    :reported = evidence.measurements.status
+
+    {:ok, %{metrics: [%{reported_value: 123, total_value: :null, unknown_count: 2}]}} =
+      Loom.measurements(code, context, id, [%{name: "input_tokens", unit: "tokens"}])
+
+    html =
+      Phoenix.LiveViewTest.render_component(&Loom.Dashboard.TokenUsage.attempt/1,
+        report: evidence.measurements
+      )
+
+    true = String.contains?(html, "123")
+    true = String.contains?(html, "survives activity pruning")
     candidate = Enum.find(waiting.steps, &(&1.id == "candidate"))
 
     target = %{

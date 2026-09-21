@@ -998,6 +998,15 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#model-activity", "Synthetic counts · no LLM")
     assert has_element?(view, "#model-activity", "Tool · Failed")
     assert has_element?(view, "#token-usage-reports", "123")
+    assert has_element?(view, "#attempt-token-report", "123")
+    assert has_element?(view, "#workflow-token-usage [data-metric=input_tokens]", "123")
+
+    assert has_element?(
+             view,
+             "#workflow-token-usage [data-metric=reasoning_output_tokens]",
+             "Unknown"
+           )
+
     summary = view |> element("#model-activity") |> render()
     refute render(view) =~ "fixture-secret"
 
@@ -1012,9 +1021,11 @@ defmodule DashboardHostTest do
     {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
     for sequence <- 1..12, do: assert(has_element?(reconnected, "#activity-#{sequence}"))
     assert reconnected |> element("#model-activity") |> render() == summary
+    assert has_element?(reconnected, "#attempt-token-report", "123")
     assert length(Regex.scan(~r/id="activity-\d+"/, render(reconnected))) == 12
     render_patch(reconnected, path(id) <> "?step=review")
     assert has_element?(reconnected, "#token-usage-unknown")
+    assert has_element?(reconnected, "#attempt-token-report", "not applicable")
     refute has_element?(reconnected, "#model-activity", "Synthetic counts")
     render_patch(reconnected, path(id) <> "?step=draft")
     assert reconnected |> element("#model-activity") |> render() == summary
@@ -1029,6 +1040,7 @@ defmodule DashboardHostTest do
     refute render(reconnected) =~ "progress 00"
     refute has_element?(reconnected, "#live-activity")
     refute has_element?(reconnected, "#model-activity")
+    refute has_element?(reconnected, "#workflow-token-usage")
   end
 
   test "forged activity filters on a gate do not crash the view" do

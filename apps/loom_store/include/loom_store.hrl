@@ -59,7 +59,8 @@
     data = #{}
 }).
 
-%% Separate bounded activity history; execution state is still scheduler-owned.
+%% Bounded activity history and an optional absolute measurement report. The
+%% report is outside the rolling entries; execution state remains scheduler-owned.
 -record(activity, {id, data = #{}}).
 
 %% Frozen bulk commands and per-item outcomes; separate from workflow events.

@@ -303,6 +303,11 @@ catalogs and can link full artifacts stored under their own policies.
   latest retained evidence and preserves the attempt/search URL; this is not a
   streamed log cursor or historical snapshot. Hosts own safe input/output/log
   capture; the inspector does not redact already stored values.
+- **Workflow token usage** on run detail sums separate absolute reports across all
+  retained attempts, with known sums and explicit unknown/conflicting/pending
+  coverage. **Retained token report** follows the selected attempt. These views
+  survive rolling activity pruning and remain separate from verified charges;
+  see the [measurement contract](../../docs/internal/design/attempt-measurements.md).
 - **Model and tool activity** summarizes optional structured execution metadata
   from the same retained attempt window. Individual token reports preserve unknown
   fields and explicit zero; they are unverified, never summed or priced. Model

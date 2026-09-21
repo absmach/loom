@@ -304,7 +304,10 @@ The next [approval navigation slice](approval-history.md) adds retained, paged h
 decision history with exact bookmarks and links to current gates and candidate
 attempts. The [model activity slice](model-activity.md) adds retained agent/model/tool
 event summaries and individual Codex CLI token reports, separate from verified
-charges. Next: durable provider token usage and token totals across retries/repairs, broader evaluation
+charges. The [retained measurement slice](attempt-measurements.md) adds immutable
+absolute attempt reports and workflow token totals across retained retries/repairs,
+with explicit unknown/conflicting coverage. Next: additional provider parsers and
+late/corrected reporting, broader evaluation
 provenance/comparison and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 

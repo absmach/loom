@@ -61,7 +61,7 @@ accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
 %% Remote submit is bounded separately from external execution. The job is
 %% supervised and linked to its local worker; killing it proves nothing remotely.
 invoke(execute, Module, Envelope, OperationOptions, Options, Context) ->
-    loom_activity:execute(Module, Envelope, OperationOptions, Options, Context);
+    loom_measurements:invoke(execute, Module, Envelope, OperationOptions, Options, Context);
 invoke(submit, Module, Envelope, OperationOptions, Options, Context) ->
     Owner = self(), Ref = make_ref(),
     Sup = loom_services:resolve(maps:get(job_sup, Options)),

@@ -25,6 +25,7 @@ def main():
         print(json.dumps({"result": "passed", "vms": 5,
                           "restore": "fresh directory from quiescent full backup",
                           "checks": ["exact tables and counters", "two isolated instances",
+                                     "retained measurement report and workflow token total survive restore and abrupt reopen",
                                      "command replay and current authority", "original deadlines",
                                      "completed outputs and approval", "uncertain reservations",
                                      "host receipts and cancellation fence", "explicit continuation",

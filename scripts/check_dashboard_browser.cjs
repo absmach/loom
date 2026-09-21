@@ -282,6 +282,13 @@ const fs = require("node:fs");
     assert(modelActivity.includes("Tool · Failed"));
     assert((await page.locator("#token-usage-reports").innerText()).includes("123"));
     assert.equal(await page.locator("#token-usage-reports tbody tr").count(), 1);
+    assert((await page.locator("#attempt-token-report").innerText()).includes("123"));
+    await page.locator("#workflow-token-usage summary").focus();
+    await page.keyboard.press("Enter");
+    assert((await page.locator('#workflow-token-usage [data-metric="input_tokens"]').innerText()).includes("123"));
+    assert((await page.locator('#workflow-token-usage [data-metric="reasoning_output_tokens"]').innerText()).includes("Unknown"));
+    await page.waitForTimeout(1100);
+    assert(await page.locator("#workflow-token-usage details").getAttribute("open") !== null);
     const sequences = await page.locator(".loom-activity-entry").evaluateAll(rows => rows.map(row => Number(row.dataset.sequence)));
     assert.deepEqual(sequences, Array.from({length: 12}, (_, i) => i + 1));
     assert(!(await page.locator("#live-activity").innerText()).includes("fixture-secret"));
@@ -976,6 +983,7 @@ const fs = require("node:fs");
         "bookmarked attempt evidence and log search",
         "mobile attempt evidence",
         "real process activity with pre-storage redaction",
+        "retained absolute token reports and workflow coverage, keyboard disclosure preserved across refresh and mobile fit",
         "pause and resume following",
         "activity reconnect without loss or duplicates",
         "activity level filtering and mobile layout",

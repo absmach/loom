@@ -80,8 +80,10 @@ records. Selecting another attempt or losing read authority clears the old view.
 Verified charges, corrections and outstanding reservations remain in the native
 budget ledger and existing Operation budget/cohort Usage views. A successful
 provider turn does not establish operation success; a failed attempt can still
-have usage. Token totals across retries/repairs, durable provider usage receipts,
-other-provider token parsing and model attribution remain D6 follow-up work.
+have usage. The next [retained measurement slice](attempt-measurements.md) supplies
+separate absolute attempt reports and workflow token totals across retries/repairs;
+this rolling view remains unsummed. Other-provider token parsing, late/corrected
+reporting and model attribution remain D6 follow-up work.
 
 ## Checking the view
 

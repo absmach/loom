@@ -104,6 +104,17 @@ defmodule RestoreQualification do
 
     complete_submission = submission("same-command", "Completed backup", "success")
 
+    {:ok, %{workflow_id: tokens}} =
+      Loom.submit(
+        DashboardHost.Loom,
+        context,
+        submission("tokens", "Token report backup", "stream")
+      )
+
+    _ = status(tokens, :waiting_for_approval)
+    token_report = evidence(tokens).measurements
+    :reported = token_report.status
+
     {:ok, %{workflow_id: completed}} =
       Loom.submit(DashboardHost.Loom, context, complete_submission)
 
@@ -187,6 +198,8 @@ defmodule RestoreQualification do
     other_counter = :loom_store.next_event_id(other_store)
 
     data = %{
+      tokens: tokens,
+      token_report: token_report,
       completed: completed_snapshot,
       resumed: resumed_snapshot,
       unknown: unknown_snapshot,
@@ -232,6 +245,13 @@ defmodule RestoreQualification do
     fresh_telemetry!()
     restore_fixture_authority()
     context = Demo.context()
+    true = evidence(saved.tokens).measurements == saved.token_report
+
+    {:ok, %{metrics: [%{total_value: 123}]}} =
+      Loom.measurements(DashboardHost.Loom, context, saved.tokens, [
+        %{name: "input_tokens", unit: "tokens"}
+      ])
+
     true = get(saved.completed.workflow_id) == saved.completed
     resumed = get(saved.resumed.workflow_id)
     :suspended = resumed.status
@@ -343,6 +363,7 @@ defmodule RestoreQualification do
     start()
     fresh_telemetry!()
     restore_fixture_authority()
+    true = evidence(saved.tokens).measurements == saved.token_report
 
     after_restore =
       root |> Path.join("after-restore.term") |> File.read!() |> :erlang.binary_to_term()

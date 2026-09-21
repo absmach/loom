@@ -1117,6 +1117,10 @@
 .loom-dashboard .loom-log-line code { white-space: pre-wrap; overflow-wrap: anywhere; color: #a6c4c3; }
 .loom-dashboard .loom-activity { margin-bottom: 24px; }
 .loom-dashboard .loom-model-activity { margin: 0 0 24px; padding: 20px; border: 1px solid var(--loom-border); border-radius: 12px; min-width: 0; }
+.loom-dashboard .loom-token-usage { margin: 20px 0; padding: 20px; min-width: 0; }
+.loom-dashboard .loom-token-usage summary { cursor: pointer; font-weight: 600; }
+.loom-dashboard .loom-token-usage p { margin: 12px 0; font-size: 12px; line-height: 1.7; }
+.loom-dashboard .loom-token-usage .loom-table-scroll { max-width: 100%; overflow-x: auto; }
 .loom-dashboard .loom-model-activity h3 { margin-top: 0; }
 .loom-dashboard .loom-model-activity h4 { margin: 20px 0 8px; }
 .loom-dashboard .loom-model-activity p { font-size: 12px; line-height: 1.7; }

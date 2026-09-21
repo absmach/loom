@@ -246,6 +246,57 @@ defmodule Loom.Code.ProviderStreamTest do
              )
   end
 
+  test "durable usage is reported before CLI exit despite unavailable activity", fixture do
+    owner = self()
+
+    documents =
+      docs(:codex)
+      |> List.replace_at(-1, %{
+        "type" => "turn.completed",
+        "usage" => %{"input_tokens" => 123, "output_tokens" => 0}
+      })
+
+    options = %{
+      provider: :codex,
+      command: fixture.command,
+      env: %{
+        "LOOM_FIXTURE_STREAM" => Base.encode64(stream(documents)),
+        "LOOM_FIXTURE_EXIT" => "2"
+      },
+      loom_activity: fn _ -> {:error, :capture_limit_reached} end,
+      loom_measurements: fn report ->
+        send(owner, {:measurements, report})
+        {:ok, %{}}
+      end
+    }
+
+    task = Task.async(fn -> CLIAgent.execute(:plan, fixture.request, options) end)
+    assert_receive {:measurements, %{status: :reported, counters: counters}}, 2000
+    assert Enum.any?(counters, &(&1.name == "input_tokens" and &1.value == 123))
+    assert Enum.any?(counters, &(&1.name == "output_tokens" and &1.value == 0))
+    assert Task.yield(task, 0) == nil
+    assert {:error, %{exit_status: 2}} = Task.await(task)
+  end
+
+  test "multiple terminal reports make absolute usage unknown rather than adding them", fixture do
+    owner = self()
+    report = %{"type" => "turn.completed", "usage" => %{"input_tokens" => 123}}
+
+    options = %{
+      provider: :codex,
+      command: fixture.command,
+      env: %{"LOOM_FIXTURE_STREAM" => Base.encode64(stream([report, report]))},
+      loom_measurements: fn report ->
+        send(owner, {:measurements, report})
+        {:ok, %{}}
+      end
+    }
+
+    assert {:error, :invalid_agent_response} = CLIAgent.execute(:plan, fixture.request, options)
+    assert_receive {:measurements, %{status: :reported, counters: [%{value: 123}]}}
+    assert_receive {:measurements, %{status: :unknown, counters: []}}
+  end
+
   test "Codex terminal reports allow only bounded numeric tokens, including on a failed CLI exit",
        fixture do
     owner = self()

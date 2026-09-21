@@ -32,6 +32,11 @@ validate(Type, Value) ->
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             S when S =:= set_schedule; S =:= trigger_schedule ->
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            measurement_report ->
+                Counters = maps:get(counters, Value),
+                unique_metric_names(Counters),
+                require((maps:get(status, Value) =:= reported) =:= (Counters =/= []), [counters], invalid_counters);
+            measurement_query -> unique_metric_names(maps:get(metrics, Value));
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value);
@@ -49,6 +54,10 @@ validate(Type, Value) ->
     end.
 
 %% A half-open creation cohort; supplying only one boundary is ambiguous.
+unique_metric_names(Values) ->
+    Names = [maps:get(name, V) || V <- Values],
+    require(length(Names) =:= length(lists:usort(Names)), [metrics], duplicate_metric).
+
 time_range(Value) ->
     case {maps:find(created_from_unix_ms, Value), maps:find(created_before_unix_ms, Value)} of
         {error, error} -> ok;
@@ -148,6 +157,12 @@ schema(payload) -> object(#{schema_version => version, value => json});
 schema(workflow_get) -> object(#{schema_version => version, workflow_id => id});
 schema(attempt_get) -> object(#{schema_version => version, workflow_id => id,
     step_id => id, attempt_id => id});
+schema(measurement_report) -> object(#{schema_version => version,
+    status => {enum, [reported, not_applicable, unknown]},
+    counters => {list, object(#{name => metric_name, unit => metric_name, value => {integer, 0, ?MAX_INTEGER}}), 0, 16}});
+schema(measurement_query) -> object(#{schema_version => version, workflow_id => id,
+    metrics => {list, object(#{name => metric_name, unit => metric_name}), 1, 16},
+    attempt_scan_limit => {optional, {integer, 1, 10000}}});
 schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
     step_id => id, attempt_id => id, after_sequence => revision, limit => {integer, 1, 64}});
 schema(activity) -> object(#{schema_version => version, kind => {enum, [log, event]},
@@ -271,6 +286,11 @@ check({object, Fields}, Value, Path) when is_map(Value) ->
         end
     end, lists:sort(maps:to_list(Fields)));
 check(version, Value, Path) -> require(Value =:= 1, Path, unsupported_version);
+check(metric_name, Value, Path) ->
+    check({text, 64}, Value, Path),
+    require(byte_size(Value) > 0 andalso lists:all(fun(C) ->
+        (C >= $a andalso C =< $z) orelse (C >= $0 andalso C =< $9) orelse lists:member(C, "._-")
+    end, binary_to_list(Value)), Path, invalid_metric_name);
 check(id, Value, Path) ->
     check({text, 256}, Value, Path),
     require(byte_size(Value) > 0, Path, empty_id);

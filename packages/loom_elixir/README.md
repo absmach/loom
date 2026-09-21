@@ -499,6 +499,14 @@ for agent/model/tool events and individual reported token counts. These stay
 host-owned JSON and pass through the same redactor. Activity retention is not a
 durable usage ledger; missing usage stays unknown and reports never settle charges.
 
+For counters that must survive the rolling window, use `Loom.Measurements.report/2`
+during the local operation and `Loom.measurements/5` to inspect all retained attempts
+of a workflow. `Loom.attempt/5` includes the retained report. This optional
+[absolute measurement contract](../../docs/internal/design/attempt-measurements.md)
+requires `:report_measurements` authority; repeated identical reports are idempotent
+and contradictory reports make coverage unknown. Reports remain unverified and do
+not affect budget settlement. Late reporting and corrections are not supported yet.
+
 ```elixir
 {:ok, page} = Loom.activity(instance, context, workflow_id, step_id, attempt_id,
   after_sequence: 0, limit: 64)

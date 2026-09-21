@@ -301,6 +301,14 @@ The host must have Python 3, its default
 deterministic fixtures and action callbacks
 enabled.
 
+Retained measurement tests additionally cover one absolute report per attempt,
+idempotency across reordered counters, conflicts, unknown and zero coverage, generic
+units, all retained attempts beyond snapshot limits, exact integer overflow, revoked
+authority and both storage backends. CLI fixtures report before exit even when activity
+capture is unavailable. The five-VM restore check preserves an exact token report and
+its workflow total; the Code consumer keeps custom-agent usage explicitly unknown.
+The browser checks retained reports and keyboard disclosure of Workflow token usage.
+
 Outstanding-capacity tests race eight admissions on both stores, retain uncertain
 reservations through restart and revoked inspection, count legacy attempts, release
 undispatched queues, isolate instances and prevent duplicate release. The two-VM host

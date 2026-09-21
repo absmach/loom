@@ -400,6 +400,21 @@ defmodule Loom do
     end)
   end
 
+  @doc """
+  Sum absolute attempt counters across all retained attempts of one workflow.
+  `metrics` is a list of `%{name: binary, unit: binary}`. Missing fields, active
+  attempts and conflicts keep totals unknown; `reported_value` is the known sum.
+  Includes failed, uncertain and superseded attempts, independently of the latest
+  five attempts shown in snapshots. `:attempt_scan_limit` defaults to 10,000.
+  These reports are unverified and separate from financial budget accounting.
+  """
+  def measurements(instance, context, workflow_id, metrics, options \\ []) do
+    query =
+      Map.merge(Map.new(options), %{schema_version: 1, workflow_id: workflow_id, metrics: metrics})
+
+    call(fn -> :loom_query.measurements(instance, context, query) end)
+  end
+
   @doc "Starts acknowledged activity polling; see `Loom.ActivitySubscription`."
   def subscribe_activity(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
     options = options |> Map.new() |> Map.put_new(:subscriber, self())

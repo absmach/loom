@@ -4,6 +4,14 @@ defmodule DashboardHost.Operation do
   def execute(envelope, options) do
     input = envelope.input["workflow"]
 
+    if input["mode"] != "stream" or envelope.operation != "fixture.draft" do
+      Loom.Measurements.report(options, %{
+        schema_version: 1,
+        status: :not_applicable,
+        counters: []
+      })
+    end
+
     if input["mode"] == "burst" and envelope.operation == "fixture.draft" do
       for n <- 1..80 do
         Loom.Activity.emit(options, %{
@@ -163,13 +171,30 @@ defmodule DashboardHost.Operation do
 
     buffer =
       Loom.Activity.LineBuffer.new(fn line ->
+        metadata = stream_metadata(line)
+
+        if usage = get_in(metadata, ["execution", "usage"]) do
+          counters =
+            for {name, value} <- usage,
+                name != "scope",
+                do: %{name: name, unit: "tokens", value: value}
+
+          Loom.Measurements.report(options, %{
+            schema_version: 1,
+            status: :reported,
+            counters: counters
+          })
+        end
+
         Loom.Activity.emit(options, %{
           schema_version: 1,
           kind: :log,
           level: if(String.starts_with?(line, "progress 06"), do: :warning, else: :info),
           text: line,
-          metadata: stream_metadata(line)
+          metadata: metadata
         })
+
+        :ok
       end)
 
     try do

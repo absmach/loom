@@ -1,5 +1,64 @@
 # Validation history
 
+## 2026-09-21 — D6 retained attempt measurements and workflow token totals
+
+Implemented [retained attempt measurements](design/attempt-measurements.md) on
+base `0be764d`. Local operations can publish one bounded absolute report through
+the public SDK. Native storage uses generic counter names/units, separate current
+write authority, exact running-attempt ownership, synchronous persistence and
+idempotent content digests. Conflicting reports are sticky and excluded from sums.
+The optional report lives outside the activity window in the existing activity
+record; store schema 8 and financial settlement are unchanged. Activity appends
+reread the shared row transactionally after host redaction so a report made inside
+that callback cannot be overwritten.
+
+Workflow queries include all retained attempts, including retries/repairs and
+failed/uncertain work. Known sums are separate from complete totals; missing,
+conflicting or pending coverage keeps totals unknown. Explicit zero and declared
+non-applicability remain distinct from missing reports. Scan and integer bounds
+refuse partial totals. Legacy runs are not backfilled from rolling activity.
+
+The Code CLI adapter reports a single allowlisted Codex terminal measurement while
+the process is still active, independently of activity capture. A nonzero exit
+preserves received usage; ambiguous multiple turns/terminal records and incomplete
+capture become unknown/conflicting. Custom agents and unsupported providers remain
+unknown. Non-agent stages declare non-applicability to the configured agent token
+contract, without claiming to audit arbitrary host programs. The dashboard adds
+an exact-attempt **Retained token report** and collapsed **Workflow token usage**
+with per-dimension coverage. Cached/reasoning counters are not added to other fields
+or converted to charges.
+
+Focused native, SDK, CLI, dashboard and live-host checks passed. The independent
+Code consumer checks partial coverage; five-VM backup/restore qualification checks
+exact report persistence through restore and abrupt reopen. Browser checks exercise
+keyboard disclosure, live refresh, reload/reconnect and desktop/mobile layout.
+All provider data came from local deterministic fixtures; no paid calls were made.
+
+The final unchanged runtime candidate passed **all 28 qualification stages and
+509 suite tests**, plus two independent package-consumer tests: native **247**,
+SDK **39**, Code **36**, dashboard **46**, remote host **11**, dashboard host
+**128**, separate retention **2**. Recovery, restore, retry, repair, scheduling,
+packaging and the Code production release passed. Chromium **151.0.7922.34** passed
+in **89.91 s**. Architecture is **62 engine / 13 product modules**, public SDK only.
+The report is `/tmp/loom-d6-measurements-qualified/report.json`, source SHA-256
+`c64f378eb4cefa486324eebca0821911591630104d43f2b25bd1ff45c4bdfdd7`.
+
+Refreshed `http://localhost:4115/loom` against the same Mnesia directory and
+inspected the existing Release notes run read-only. Its missing reports remain
+Unknown, the disclosure stays open during refresh, and desktop/mobile panels have
+padding without page overflow. Both recurring schedules remain paused; no preview
+runs were seeded. Manual check: **Start a sample run → draft → Retained token
+report**, then expand **Workflow token usage** below Approval history. After
+draft/review finish, synthetic input/output totals are **123/11**, cached input is
+**0**, and reasoning remains **Unknown**. Reload, then select `review` to inspect
+its declared non-applicability.
+
+D6 remains open for other-provider parsers, late/corrected reporting, model
+attribution, evaluation provenance/comparison, broader artifact retrieval/lifecycle
+and final qualification. Remote measurement submission and fleet/cohort token
+aggregation are outside this slice. Retention or deletion of the entire attempt's
+activity row also removes its report; this is not a permanent usage archive.
+
 ## 2026-09-21 — D6 model/tool activity and reported token usage
 
 Implemented the [model activity slice](design/model-activity.md) on base `ae5980a`.

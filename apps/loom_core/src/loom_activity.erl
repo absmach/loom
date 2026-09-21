@@ -66,16 +66,25 @@ valid_record(Record) ->
         _ -> false
     end.
 
-save(Envelope, Safe, Redaction, Options, History) ->
-    Sequence = maps:get(next_sequence, History),
-    Event = Safe#{sequence => Sequence, at_unix_ms => erlang:system_time(millisecond),
-        redaction => Redaction},
-    Entries = lists:sublist([Event | maps:get(entries, History)], ?RETAINED),
-    Next = History#{entries => Entries, next_sequence => Sequence + 1},
+save(Envelope, Safe, Redaction, Options, _) ->
     Store = loom_services:store(Options),
-    ok = loom_store:put(Store, activity, #activity{id = maps:get(attempt_id, Envelope), data = Next}),
+    Result = loom_store:transaction(Store, fun() ->
+        %% Redaction may synchronously report measurements. Refresh the shared
+        %% row after that callback so an activity append cannot overwrite them.
+        History = history(Store, maps:get(attempt_id, Envelope)),
+        Sequence = maps:get(next_sequence, History),
+        case Sequence > ?MAX_RECORDS of
+            true -> loom_workflow:error_result(capture_limit_reached);
+            false ->
+                Event = Safe#{sequence => Sequence, at_unix_ms => erlang:system_time(millisecond), redaction => Redaction},
+                Entries = lists:sublist([Event | maps:get(entries, History)], ?RETAINED),
+                Next = History#{entries => Entries, next_sequence => Sequence + 1},
+                ok = loom_store:put(Store, activity, #activity{id = maps:get(attempt_id, Envelope), data = Next}),
+                {ok, #{schema_version => 1, sequence => Sequence}}
+        end
+    end),
     ok = loom_store:sync(Store),
-    {ok, #{schema_version => 1, sequence => Sequence}}.
+    Result.
 
 history(Store, Id) ->
     case loom_store:get(Store, activity, Id) of

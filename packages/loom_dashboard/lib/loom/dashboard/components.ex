@@ -960,6 +960,7 @@ defmodule Loom.Dashboard.Components do
   attr(:artifacts, :any, default: nil)
   attr(:inspection, :any, default: nil)
   attr(:approvals, :any, default: nil)
+  attr(:measurements, :any, default: nil)
 
   def detail(assigns) do
     ~H"""
@@ -1043,6 +1044,11 @@ defmodule Loom.Dashboard.Components do
       run={@run}
       base={@base}
       params={@params}
+    />
+    <Loom.Dashboard.TokenUsage.workflow
+      :if={@measurements}
+      usage={@measurements}
+      workflow_id={@run.workflow_id}
     />
     <div class="loom-detail-grid">
       <section class="loom-panel" id="step-inspector">
@@ -1297,6 +1303,10 @@ defmodule Loom.Dashboard.Components do
             This attempt retries <span class="loom-digest">{Map.get(@evidence.retry, :previous_attempt_id)}</span>.
           </p>
         </section>
+        <Loom.Dashboard.TokenUsage.attempt
+          :if={Map.has_key?(@evidence, :measurements)}
+          report={@evidence.measurements}
+        />
         <Loom.Dashboard.ModelActivity.panel :if={@activity} activity={@activity} />
         <.live_activity :if={@activity} activity={@activity} params={@params} />
         <.operation_budget

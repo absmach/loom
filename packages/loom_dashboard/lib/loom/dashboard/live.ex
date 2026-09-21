@@ -57,6 +57,7 @@ defmodule Loom.Dashboard.Live do
        artifacts: nil,
        inspection: nil,
        approvals: nil,
+       measurements: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -693,7 +694,14 @@ defmodule Loom.Dashboard.Live do
 
     with {:ok, run} <- Loom.get(access.instance, access.context, p["id"]),
          {:ok, page} <- event_page(access, p["id"], p["event_after"]),
-         {:ok, approvals} <- Approvals.load(access, run, p) do
+         {:ok, approvals} <- Approvals.load(access, run, p),
+         {:ok, measurements} <-
+           Loom.measurements(
+             access.instance,
+             access.context,
+             run.workflow_id,
+             Loom.Dashboard.TokenUsage.metrics()
+           ) do
       step =
         Enum.find(run.steps, &(&1.id == p["step"])) ||
           Enum.find(run.steps, &(&1.status in [:waiting_gate, :failed, :uncertain, :running])) ||
@@ -703,6 +711,7 @@ defmodule Loom.Dashboard.Live do
         error: nil,
         run: run,
         approvals: approvals,
+        measurements: measurements,
         actions: Actions.available(socket.assigns.resolver, access, run, step),
         selected: step,
         graph: Graph.layout(run.steps),
@@ -916,6 +925,7 @@ defmodule Loom.Dashboard.Live do
       inspection: nil,
       graph: nil,
       approvals: nil,
+      measurements: nil,
       events: [],
       has_more: false,
       event_more: false,
@@ -1124,6 +1134,7 @@ defmodule Loom.Dashboard.Live do
             activity={@activity}
             inspection={@inspection}
             approvals={@approvals}
+            measurements={@measurements}
             artifacts={@artifacts}
           />
         </section>

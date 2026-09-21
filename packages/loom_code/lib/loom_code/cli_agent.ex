@@ -10,6 +10,17 @@ defmodule Loom.Code.CLIAgent do
 
   @impl true
   def execute(stage, request, options) do
+    key = make_ref()
+    Process.put(key, %{turns: 0, reports: 0, report: nil, invalid: false, capture_failed: false})
+
+    try do
+      execute_cli(stage, request, Map.put(options, :measurement_state, key))
+    after
+      Process.delete(key)
+    end
+  end
+
+  defp execute_cli(stage, request, options) do
     options = Map.put(options, :activity_stage, to_string(stage))
     {command, args, env} = invocation(stage, request, options)
 
@@ -26,10 +37,18 @@ defmodule Loom.Code.CLIAgent do
 
     result =
       case Loom.Code.Process.run(command, args, runtime) do
-        {:ok, %{output: output}} -> decode(stage, output, options.provider)
+        {:ok, %{output: output}} ->
+          decode(stage, output, options.provider)
+
         # Never let captured stdout/stderr (including private provider content)
         # enter operation failure evidence through an inspected error term.
-        {:error, details} -> {:error, Map.take(details, [:reason, :exit_status])}
+        {:error, details} ->
+          if details[:reason] in ["output_limit", "timeout"] do
+            state = Process.get(options.measurement_state)
+            Process.put(options.measurement_state, %{state | report: unknown_measurements()})
+          end
+
+          {:error, Map.take(details, [:reason, :exit_status])}
       end
 
     emit(
@@ -39,6 +58,8 @@ defmodule Loom.Code.CLIAgent do
       %{"stage" => to_string(stage)}
     )
 
+    state = Process.get(options.measurement_state)
+    Loom.Measurements.report(options, state.report || unknown_measurements())
     result
   end
 
@@ -46,12 +67,72 @@ defmodule Loom.Code.CLIAgent do
   # provider JSON/text: it may contain private reasoning, prompts or tool secrets.
   defp activity(line, options) do
     document = json(line)
+    measure(document, line, options)
 
-    case ProviderStream.event(options.provider, document) do
-      {type, level} -> emit(type, level, options, %{}, document)
-      nil -> :ok
+    state = Process.get(options.measurement_state)
+
+    unless state.capture_failed do
+      result =
+        case ProviderStream.event(options.provider, document) do
+          {type, level} -> emit(type, level, options, %{}, document)
+          nil -> :ok
+        end
+
+      if match?({:error, _}, result),
+        do: Process.put(options.measurement_state, %{state | capture_failed: true})
     end
+
+    # Activity can reach its cap or be disabled. Continue parsing numeric reports.
+    :ok
   end
+
+  defp measure(document, line, options) do
+    state = Process.get(options.measurement_state)
+    previous = state.report
+
+    state =
+      if String.starts_with?(line, "[output line withheld:"),
+        do: %{state | invalid: true},
+        else: state
+
+    state =
+      case {options.provider, document} do
+        {:codex, %{"type" => "turn.started"}} ->
+          %{state | turns: state.turns + 1}
+
+        {:codex, %{"type" => "turn.completed"}} ->
+          detail = ProviderStream.details("turn.completed", :codex, document)
+
+          counters =
+            for {name, value} <- Map.get(detail, "usage", %{}),
+                name != "scope",
+                do: %{name: name, unit: "tokens", value: value}
+
+          report =
+            if counters == [],
+              do: unknown_measurements(),
+              else: %{schema_version: 1, status: :reported, counters: counters}
+
+          %{state | reports: state.reports + 1, report: report}
+
+        _ ->
+          state
+      end
+
+    state =
+      if state.invalid or state.turns > 1 or state.reports > 1,
+        do: %{state | report: unknown_measurements()},
+        else: state
+
+    Process.put(options.measurement_state, state)
+
+    if state.report && state.report != previous,
+      do: Loom.Measurements.report(options, state.report)
+
+    :ok
+  end
+
+  defp unknown_measurements, do: %{schema_version: 1, status: :unknown, counters: []}
 
   defp emit(type, level, options, extra, document \\ nil) do
     metadata = Map.merge(extra, %{"provider" => to_string(options.provider), "event" => type})

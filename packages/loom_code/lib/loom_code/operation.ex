@@ -5,6 +5,10 @@ defmodule Loom.Code.Operation do
 
   @impl true
   def execute(envelope, config) do
+    if config.stage in ["workspace", "validate", "candidate", "publish"] do
+      Loom.Measurements.report(config, %{schema_version: 1, status: :not_applicable, counters: []})
+    end
+
     # The native worker is the sole lifecycle owner. No private jobs or task store.
     remaining = envelope.deadline_unix_ms - System.system_time(:millisecond)
     config = %{config | timeout_ms: max(1, min(config.timeout_ms, remaining))}
@@ -45,9 +49,11 @@ defmodule Loom.Code.Operation do
     {:completed, Map.put(state, "plan", plan)}
   end
 
-  defp stage(stage, _, _, _, %{"approved" => true} = state, _)
-       when stage in ["code", "validate", "review"],
-       do: {:completed, state}
+  defp stage(stage, _, _, _, %{"approved" => true} = state, config)
+       when stage in ["code", "validate", "review"] do
+    Loom.Measurements.report(config, %{schema_version: 1, status: :not_applicable, counters: []})
+    {:completed, state}
+  end
 
   defp stage("code", envelope, _, worktree, state, config) do
     _ = agent(:code, envelope, worktree, state, config)
@@ -119,7 +125,7 @@ defmodule Loom.Code.Operation do
 
     %{module: module, options: options} = config.agent
 
-    options = Map.put(options, :loom_activity, Map.get(config, :loom_activity))
+    options = Map.merge(options, Map.take(config, [:loom_activity, :loom_measurements]))
 
     case module.execute(stage, request, options) do
       {:ok, output} when is_map(output) -> output

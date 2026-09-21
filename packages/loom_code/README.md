@@ -30,6 +30,13 @@ unverified activity records, not durable totals, cost estimates or budget receip
 Only host-verified budget evidence settles a charge. The model label is the
 configured value; it does not assert which model the provider actually used.
 
+The adapter also submits one [absolute retained report](../../docs/internal/design/attempt-measurements.md)
+through `Loom.Measurements.report/2`, independently of activity capture. Grant
+`:report_measurements` in the host policy. Multiple terminal reports/turns or an
+incomplete stream make coverage unknown rather than increasing totals. Non-agent
+stages declare non-applicability to the configured agent token contract; custom
+agents must report their own counters. No token price or verified charge is inferred.
+
 ```mermaid
 flowchart LR
     Host[Host application] --> SDK[Loom Elixir SDK]

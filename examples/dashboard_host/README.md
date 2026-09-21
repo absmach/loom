@@ -272,6 +272,13 @@ read-only hosting and authorization requirements.
 
 ## Inspect product evidence
 
+For retained accounting, manually start one sample run, select `draft` and inspect
+**Retained token report**. Expand **Workflow token usage** below Approval history.
+After draft/review finish, input/output totals are 123/11, cached input is 0 and
+reasoning usage stays Unknown. Reload/reconnect, then select `review` to see explicit
+non-applicability. These are synthetic counts, not charges. Older runs remain unknown;
+do not enable schedules or seed more runs to test this.
+
 To inspect **Model and tool activity**, manually start one sample run and select
 `draft`. The local fixture shows **Synthetic counts · no LLM**, a failed tool event,
 and a report with 123 input, 0 cached input and 11 output tokens. Pause/resume,
