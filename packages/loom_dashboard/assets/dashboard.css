@@ -19,6 +19,21 @@
 .loom-dashboard .loom-artifact-link:hover {
   background: var(--loom-panel);
 }
+.loom-dashboard .loom-artifact-unavailable {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-top: 6px;
+  border: 1px solid var(--loom-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.loom-dashboard .loom-artifact-metadata { margin: 8px 12px 16px; font-size: 12px; }
+.loom-dashboard .loom-artifact-metadata summary { color: var(--loom-muted); cursor: pointer; }
+.loom-dashboard .loom-artifact-metadata dl { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px 12px; margin: 12px 0 0; }
+.loom-dashboard .loom-artifact-metadata dt { color: var(--loom-muted); }
+.loom-dashboard .loom-artifact-metadata dd { margin: 0; overflow-wrap: anywhere; }
 .loom-dashboard {
   --spacing: 0.25rem;
   --loom-bg: #0b0e15;

@@ -5,6 +5,12 @@ defmodule DashboardHost.ArtifactTest do
   import Plug.Conn, only: [get_resp_header: 2]
   @endpoint DashboardHost.Endpoint
 
+  defmodule LargeOperation do
+    @behaviour Loom.Operation
+    def execute(envelope, _),
+      do: Loom.Operation.result(envelope, :completed, %{"body" => String.duplicate("x", 17_000)})
+  end
+
   defp fixture do
     {:ok, %{workflow_id: id}} = DashboardHost.Demo.submit("Artifact fixture", "wait", 0)
 
@@ -28,6 +34,17 @@ defmodule DashboardHost.ArtifactTest do
     assert has_element?(view, "#attempt-artifacts a[href='#{report_path}']", "Execution report")
     conn = get(build_conn(), report_path)
     report = conn |> response(200) |> Jason.decode!()
+    bytes = response(conn, 200)
+    digest = :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
+    assert get_resp_header(conn, "x-content-sha256") == [digest]
+
+    assert has_element?(
+             view,
+             "#attempt-artifacts .loom-artifact-metadata",
+             "#{byte_size(bytes)} bytes"
+           )
+
+    assert has_element?(view, "#attempt-artifacts .loom-artifact-metadata", digest)
     assert report["workflow_id"] == target.workflow_id
     assert report["step_id"] == "draft"
     assert report["attempt_id"] == target.attempt_id
@@ -42,6 +59,42 @@ defmodule DashboardHost.ArtifactTest do
     assert has_element?(reconnected, "#attempt-artifacts a[href='#{report_path}']")
     render_patch(reconnected, "/loom/runs/#{target.workflow_id}?step=accept")
     refute has_element?(reconnected, "#attempt-artifacts")
+  end
+
+  test "omitted inline output produces an explicit non-downloadable artifact" do
+    instance =
+      start_supervised!(
+        {Loom,
+         id: "artifact-omitted-#{System.unique_integer([:positive])}",
+         storage: :ets,
+         authorization: %{module: DashboardHost.Policy, options: %{}},
+         operations: %{
+           {"fixture.draft", "1"} => %{
+             module: LargeOperation,
+             options: %{},
+             effect: :read_only,
+             reserve_microunits: 0
+           }
+         }}
+      )
+
+    definition =
+      Loom.Testing.fixture()
+      |> update_in([:steps], &Enum.take(&1, 1))
+      |> put_in([:limits, :max_output_bytes], 32768)
+
+    context = DashboardHost.Demo.context()
+    command = Loom.Workflow.submission(definition, "omitted", "omitted", %{})
+    {:ok, %{workflow_id: id}} = Loom.submit(instance, context, command)
+    {:ok, %{steps: [step]}} = Loom.Testing.await_status(instance, context, id, :completed)
+    target = %{workflow_id: id, step_id: step.id, attempt_id: hd(step.attempts).attempt_id}
+    access = %{instance: instance, context: context, workspace: "studio"}
+    assert {:error, :omitted} = DashboardHost.Artifacts.download(access, target)
+    assert {:ok, [%{status: :omitted} = entry]} = DashboardHost.Artifacts.catalog(access, target)
+    refute Map.has_key?(entry, :path)
+    Application.put_env(:dashboard_host, :allow_artifacts, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_artifacts) end)
+    assert {:error, :unavailable} = DashboardHost.Artifacts.catalog(access, target)
   end
 
   test "download URLs bind workflow, step and attempt and reject unknown artifacts" do
@@ -89,8 +142,10 @@ defmodule DashboardHost.ArtifactTest do
       conn = get(build_conn(), report_path)
       assert response(conn, 404) == "Artifact unavailable"
       assert get_resp_header(conn, "cache-control") == ["private, no-store"]
+      assert get_resp_header(conn, "x-content-sha256") == []
       send(view.pid, :refresh)
       refute has_element?(view, "#attempt-artifacts a")
+      refute has_element?(view, "#attempt-artifacts .loom-artifact-metadata")
       Application.delete_env(:dashboard_host, flag)
       send(view.pid, :refresh)
       assert has_element?(view, "#attempt-artifacts a")

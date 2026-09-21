@@ -133,6 +133,12 @@ defmodule Loom.Dashboard do
   artifact-specific permissions and bind its catalog lookup to the supplied
   access and full target. Return `{:ok, []}` when no artifacts are available.
 
+  Optional `status` defaults to `:available`; available entries may include
+  `byte_size` (nonnegative JSON-safe integer) and `sha256` (64 lowercase hex digits).
+  `:omitted`, `:expired` and `:unavailable` entries must omit path and file metadata.
+  Apply current authorization before disclosing any status or metadata. The host
+  owns status truth and expiry; the dashboard does not infer either from a URL.
+
   Paths must lead to host endpoints that resolve the current session and recheck
   native attempt access plus artifact permissions on every request. A rendered
   link is not authorization. Do not return credentials, filesystem paths or
@@ -142,7 +148,7 @@ defmodule Loom.Dashboard do
   @callback artifact_links(
               access :: map(),
               target :: %{workflow_id: String.t(), step_id: String.t(), attempt_id: String.t()}
-            ) :: {:ok, [%{label: String.t(), path: String.t()}]} | {:error, term()}
+            ) :: {:ok, [map()]} | {:error, term()}
 
   @doc """
   Optional host-authorized workspace catalog, refreshed on every dashboard read

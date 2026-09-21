@@ -4,6 +4,7 @@ const {
 } = require("../packages/loom_dashboard/node_modules/playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 (async () => {
   const browser = await chromium.launch({
     headless: true,
@@ -220,12 +221,25 @@ const fs = require("node:fs");
     await page.setViewportSize({width: 1440, height: 1080});
     const artifact = page.locator("#attempt-artifacts a");
     assert.equal(await artifact.locator("span").first().innerText(), "Execution report · JSON");
+    const artifactDetails = page.locator("#attempt-artifacts .loom-artifact-metadata");
+    await artifactDetails.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1100);
+    assert(await artifactDetails.evaluate(el => el.open), "artifact details collapsed on refresh");
+    const fileDetails = await artifactDetails.innerText();
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "artifact metadata overflows mobile");
+    await page.locator("#attempt-artifacts").screenshot({path: output + "-artifact-mobile.png"});
+    await page.setViewportSize({width: 1440, height: 1080});
     await artifact.focus();
     const downloadPromise = page.waitForEvent("download");
     await page.keyboard.press("Enter");
     const download = await downloadPromise;
     assert.equal(download.suggestedFilename(), "execution-report.json");
-    const report = JSON.parse(fs.readFileSync(await download.path(), "utf8"));
+    const reportBytes = fs.readFileSync(await download.path());
+    assert(fileDetails.includes(`${reportBytes.length} bytes`));
+    assert(fileDetails.includes(crypto.createHash("sha256").update(reportBytes).digest("hex")));
+    const report = JSON.parse(reportBytes.toString("utf8"));
     assert.equal(report.attempt_id, new URL(page.url()).searchParams.get("attempt"));
     assert.equal(report.step_id, "draft");
     assert.equal(report.output.version, "draft-v1");
@@ -1038,7 +1052,7 @@ const fs = require("node:fs");
         "keyboard attempt selection",
         "disclosures preserve open and closed state across live refreshes",
         "host-scoped workspace and instance navigation, history, reconnect, mobile and stale action clearing",
-        "keyboard artifact download with matching workflow/step/attempt",
+        "keyboard artifact download with matching workflow/step/attempt, exact byte count/SHA-256, persistent file details and mobile fit",
         "exact-attempt evaluation comparison across steps, carried evidence, keyboard selection, bookmark reload, disclosure persistence and mobile layout",
         "recorded evaluation environment, observed runtime and dependency versions, declared synthetic image, comparison identities and partial inventory on mobile",
         "bookmarked attempt evidence and log search",

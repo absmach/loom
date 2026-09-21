@@ -1,5 +1,61 @@
 # Validation history
 
+## 2026-09-22 — D6 artifact availability and download metadata
+
+Implemented [artifact availability](design/artifact-availability.md) on base `9bf5c49`.
+The optional host catalog remains compatible with existing label/path entries and
+adds available/omitted/expired/unavailable states. Non-downloadable states cannot
+carry a path or file metadata. Available entries may supply bounded byte counts
+and SHA-256; malformed values fail closed and missing values remain Unknown.
+Metadata is in a compact File details disclosure that preserves open state through
+live updates, with identity tied to the attempt and catalog entry.
+
+The non-coding host uses one serialization routine for its catalog metadata and
+authorized download bytes, adds a custom X-Content-SHA256 response header, and keeps
+private/no-store attachment delivery. Omitted public output is explicit and cannot
+be retrieved through this generated-report endpoint. Current native and artifact
+permission is required before exposing even a status or checksum; revoked saved
+links return generic 404 responses and stale metadata is cleared.
+
+Focused contract and host tests passed, including legacy links, zero/missing sizes,
+malformed metadata, unavailable states, URL restrictions, exact byte/hash matching,
+real oversized native output, scope/attempt forgery and permission revocation.
+No native schema, operation version or storage service was added. Full export,
+archival and expiry enforcement remain host/product responsibilities; the example
+host does not invent or run an expiry policy.
+
+All **28 qualification stages and 545 suite tests** passed, plus two independent
+consumer tests: native **247**, SDK **39**, Code **51**, dashboard **62**, remote host
+**11**, dashboard host **133**, separate retention **2**. Full backup/restore and
+abrupt reopen reproduce the selected completed report's bytes, size and checksum.
+Packaging and production Code release passed. Chromium **151.0.7922.34** passed in
+**79.12 s**, checking exact downloaded byte count/SHA-256, keyboard download, open
+File details through live refresh and mobile fit. Architecture remains public-SDK-only,
+**62 engine / 14 product modules**. Full report:
+`/tmp/loom-d6-artifact-availability-final/report.json`, source SHA-256
+`ca742bdc12ac148abb51c1a11bdff24ece92f29c3dfa8b9880adf682880c4b3f`.
+
+Visual inspection identified cramped spacing below the focused File details summary.
+Only a CSS margin and its compiled stylesheet changed afterward. Assets rebuilt,
+and the full browser flow passed again in **77.78 s** on the final source; the mobile
+screenshot confirms the extra separation and wrapped checksum. Follow-up report:
+`/tmp/loom-d6-artifact-spacing/report.json`, final source SHA-256
+`c2866c9bf51a5f915ee61fff8a1b5c84d81b4df3a199435cdc7c008beda4ad2d`.
+No application logic changed after the full suite.
+
+The preview at `http://localhost:4115/loom` was refreshed with its existing database.
+A read-only check downloaded an existing 316-byte report, verified its checksum
+against both the displayed metadata and response header, and checked disclosure
+refresh, reload/reconnect and mobile fit. Both recurring schedules remain paused;
+no preview runs were added and no paid LLM calls were made. To inspect it, open an
+existing completed attempt and select **Artifacts → File details**, then download
+**Execution report · JSON** and compare with `wc -c` / `sha256sum`.
+
+D6 remains open for remaining provider coverage, broader retained attribution,
+late/corrected measurements, product-specific full artifact export/archival and
+final supported-scope qualification.
+
+
 ## 2026-09-22 — D6 candidate dependency and declared image evidence
 
 Implemented [candidate lockfiles and declared execution images](design/evaluation-dependencies.md)

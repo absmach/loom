@@ -35,25 +35,7 @@ defmodule DashboardHost.Access do
 
   @impl true
   def artifact_links(access, target) do
-    case DashboardHost.Artifacts.fetch(access, target) do
-      {:ok, _report} ->
-        {:ok,
-         [
-           %{
-             label: "Execution report · JSON",
-             path:
-               Loom.Dashboard.Live.path(DashboardHost.Artifacts.path(target), %{
-                 "workspace" => access.workspace
-               })
-           }
-         ]}
-
-      {:error, :not_found} ->
-        {:ok, []}
-
-      error ->
-        error
-    end
+    DashboardHost.Artifacts.catalog(access, target)
   end
 
   @impl true

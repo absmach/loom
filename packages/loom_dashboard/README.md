@@ -247,8 +247,13 @@ def artifact_links(access, %{workflow_id: workflow, step_id: step, attempt_id: a
 end
 ```
 
-Return `{:ok, links}` with at most 20 entries, each containing only a display
-`label` (1–160 UTF-8 bytes) and a root-relative `path` (1–2048 UTF-8 bytes). The
+Return `{:ok, links}` with at most 20 entries, each containing a display
+`label` (1–160 UTF-8 bytes). Available entries require a root-relative `path`
+(1–2048 UTF-8 bytes); missing `status` defaults to `:available`. Optional `byte_size`
+(nonnegative JSON-safe integer) and `sha256` (64 lowercase hex characters) appear
+in **File details**. `status: :omitted | :expired | :unavailable` entries must omit
+paths and file metadata; they show a state without a download link. See the
+[availability contract and lifecycle](../../docs/internal/design/artifact-availability.md). The
 dashboard rejects external URLs, protocol-relative URLs, backslashes, whitespace,
 control characters and fragments; it also checks decoded paths. Malformed or
 oversized catalogs, errors and exceptions clear links and show an unavailable
@@ -266,8 +271,9 @@ The dashboard never reads files or follows URLs from operation output.
 
 The [example host](../../examples/dashboard_host/lib/dashboard_host/artifact_controller.ex)
 serves an attachment with `private, no-store` and fresh native authorization. Its
-JSON report contains the selected attempt's available bounded output; it disappears
-when output is absent or omitted. This is a generated report, not an artifact
+JSON report contains the selected attempt's available bounded output, with exact
+size/checksum metadata and an `X-Content-SHA256` response header. Absent output has
+no report; omitted output is explicitly labeled Omitted and has no download link. This is a generated report, not an artifact
 store or a way to recover output omitted by the engine's inline limit. Native
 operation-result schemas and persistence are unchanged; products own their
 catalogs and can link full artifacts stored under their own policies.

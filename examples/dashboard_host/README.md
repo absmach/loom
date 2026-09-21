@@ -85,7 +85,11 @@ not a production remote transport or a worker that survives host VM termination.
 Select a completed operation attempt to open **Artifacts → Execution report · JSON**.
 The host generates an attachment from the available bounded output and rechecks
 the session, native attempt read and artifact permission on every download.
-Saved links cannot bypass revocation or cross workflow/step/attempt boundaries.
+Open **File details** for its exact byte count and SHA-256 checksum; compare these
+with the downloaded file (`wc -c` and `sha256sum` on Linux). The disclosure stays open
+through live refreshes and fits mobile. Oversized public output shows **Omitted from
+this report** with no link. Saved links cannot bypass revocation or cross workflow/step/attempt
+boundaries. See [availability and lifecycle](../../docs/internal/design/artifact-availability.md).
 This report fixture does not store artifact bytes or recover omitted full outputs;
 production hosts supply their own scoped catalog and authenticated download routes.
 

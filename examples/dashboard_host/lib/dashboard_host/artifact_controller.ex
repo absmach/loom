@@ -17,11 +17,10 @@ defmodule DashboardHost.ArtifactController do
            step_id: params["step_id"],
            attempt_id: params["attempt_id"]
          },
-         {:ok, report} <- DashboardHost.Artifacts.fetch(access, target) do
-      # Native JSON encoding preserves the protocol's :null representation.
-      bytes = report |> :json.encode() |> IO.iodata_to_binary()
+         {:ok, artifact} <- DashboardHost.Artifacts.download(access, target) do
+      conn = put_resp_header(conn, "x-content-sha256", artifact.sha256)
 
-      send_download(conn, {:binary, bytes},
+      send_download(conn, {:binary, artifact.bytes},
         filename: "execution-report.json",
         content_type: "application/json"
       )

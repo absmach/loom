@@ -204,6 +204,7 @@ defmodule RestoreQualification do
       tokens: tokens,
       token_report: token_report,
       evaluation: evaluation,
+      artifact: artifact(tokens),
       completed: completed_snapshot,
       resumed: resumed_snapshot,
       unknown: unknown_snapshot,
@@ -251,6 +252,7 @@ defmodule RestoreQualification do
     context = Demo.context()
     true = evidence(saved.tokens).measurements == saved.token_report
     true = evidence(saved.tokens).output["evaluation"] == saved.evaluation
+    true = artifact(saved.tokens) == saved.artifact
 
     {:ok, %{metrics: [%{total_value: 123}]}} =
       Loom.measurements(DashboardHost.Loom, context, saved.tokens, [
@@ -370,6 +372,7 @@ defmodule RestoreQualification do
     restore_fixture_authority()
     true = evidence(saved.tokens).measurements == saved.token_report
     true = evidence(saved.tokens).output["evaluation"] == saved.evaluation
+    true = artifact(saved.tokens) == saved.artifact
 
     after_restore =
       root |> Path.join("after-restore.term") |> File.read!() |> :erlang.binary_to_term()
@@ -458,6 +461,24 @@ defmodule RestoreQualification do
     attempt_id = hd(hd(run.steps).attempts).attempt_id
     {:ok, result} = Loom.attempt(DashboardHost.Loom, Demo.context(), id, "draft", attempt_id)
     result
+  end
+
+  defp artifact(id) do
+    run = get(id)
+
+    target = %{
+      workflow_id: id,
+      step_id: "draft",
+      attempt_id: hd(hd(run.steps).attempts).attempt_id
+    }
+
+    {:ok, report} =
+      DashboardHost.Artifacts.download(
+        %{instance: DashboardHost.Loom, context: Demo.context()},
+        target
+      )
+
+    report
   end
 
   defp intent(id) do

@@ -321,9 +321,11 @@ partial; legacy records stay unknown. The [model attribution slice](model-attrib
 adds bounded provider-reported invocation model identities, separate from configuration,
 with a Claude CLI producer and explicit unknown coverage. The [dependency/image slice](evaluation-dependencies.md)
 adds opt-in immutable candidate lockfile identities and declared execution-image digests,
-using the same partial inventory and comparison contract. Next: attribution beyond
-retained Claude reports, remaining provider coverage,
-late/corrected reporting and product artifact retrieval/lifecycle. The full D6 acceptance
+using the same partial inventory and comparison contract. The [artifact availability slice](artifact-availability.md)
+adds explicit omitted/expired/unavailable catalog states and bounded download
+size/checksum details, including authorization and restore qualification for generated
+host reports. Next: attribution beyond retained Claude reports, remaining provider
+coverage, late/corrected reporting and product-specific full artifact export/archival. The full D6 acceptance
 gate below remains open.
 
 Agent/model/tool activity, token/usage/cost accounting, budget reservations,

@@ -1448,9 +1448,33 @@ defmodule Loom.Dashboard.Components do
       </p>
       <ul :if={@artifacts.entries != []} class="loom-artifact-list">
         <li :for={artifact <- @artifacts.entries}>
-          <.link href={artifact.path} class="loom-artifact-link">
+          <.link :if={artifact.status == :available} href={artifact.path} class="loom-artifact-link">
             <span>{artifact.label}</span><span aria-hidden="true">↗</span>
           </.link>
+          <div :if={artifact.status != :available} class="loom-artifact-unavailable">
+            <span>{artifact.label}</span>
+            <span class="loom-muted">{case artifact.status do
+              :omitted -> "Omitted from this report"
+              :expired -> "Expired"
+              :unavailable -> "Currently unavailable"
+            end}</span>
+          </div>
+          <details
+            :if={
+              artifact.status == :available && (artifact.byte_size != nil || artifact.sha256 != nil)
+            }
+            id={artifact.id}
+            class="loom-artifact-metadata"
+            phx-mounted={JS.ignore_attributes("open")}
+          >
+            <summary>File details</summary>
+            <dl>
+              <dt>Size</dt><dd>
+                {if artifact.byte_size != nil, do: "#{artifact.byte_size} bytes", else: "Unknown"}
+              </dd>
+              <dt>SHA-256</dt><dd><code>{artifact.sha256 || "Unknown"}</code></dd>
+            </dl>
+          </details>
         </li>
       </ul>
     </section>
