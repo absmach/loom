@@ -33,8 +33,9 @@ An activity record may contain this JSON metadata:
 `completed`, `failed`, `cancelled`. Unknown schemas/fields are not interpreted.
 Provider, configured model and stage are optional UTF-8 labels of 1–160 bytes;
 missing/invalid labels display Unknown. The configured model does not establish
-which model the provider actually used. These fields remain host-owned JSON,
-not native engine enums. Old unstructured activity stays readable as before.
+which model the provider actually used. Optional [model attribution](model-attribution.md)
+records bounded invocation model identities separately in `model_attribution`. These
+fields remain host-owned JSON, not native engine enums. Old unstructured activity stays readable as before.
 
 Usage has `scope` (`turn` or `invocation`) and one or more of `input_tokens`,
 `cached_input_tokens`, `cache_creation_input_tokens`, `output_tokens`, `reasoning_output_tokens`. Each is an
@@ -51,7 +52,8 @@ Metadata is still subject to the existing whole-record 4096-byte limit.
 ## CLI adapters
 
 Loom Code classifies the public lifecycle labels it already allowlists, without
-copying commands, arguments, provider IDs, tool output, errors or reasoning text.
+copying commands, arguments, request/session IDs, tool output, errors or reasoning text.
+The Claude result parser separately allowlists bounded reported model identities.
 Known failed tool statuses and nonzero command exits appear as failed tool events.
 Stage accompanies every classified event; model is the configured value, if any.
 
@@ -67,8 +69,8 @@ account credentials or API billing are required by the qualification fixtures.
 
 ## Coverage and accounting boundaries
 
-The view groups retained events by provider, configured model, stage, category and
-status. Counts are **events**, not unique calls: provider messages can contain
+The view groups retained events by provider, configured model, reported model set,
+stage, category and status. Counts are **events**, not unique calls: provider messages can contain
 multiple tool blocks and reports can repeat. Token reports retain their activity
 sequence and scope; they are never summed, priced or used to settle reservations.
 The UI does not assert that cached/reasoning values are additive to other fields.
@@ -85,7 +87,7 @@ provider turn does not establish operation success; a failed attempt can still
 have usage. The next [retained measurement slice](attempt-measurements.md) supplies
 separate absolute attempt reports and workflow token totals across retries/repairs;
 this rolling view remains unsummed. Other-provider token parsing, late/corrected
-reporting and model attribution remain D6 follow-up work.
+reporting and attribution beyond retained Claude reports remain D6 follow-up work.
 
 ## Checking the view
 

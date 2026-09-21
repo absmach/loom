@@ -302,7 +302,9 @@ do not enable schedules or seed more runs to test this.
 
 To inspect **Model and tool activity**, manually start one sample run and select
 `draft`. The local fixture shows **Synthetic counts · no LLM**, a failed tool event,
-and a report with 123 input, 0 cached input and 11 output tokens. Pause/resume,
+and a report with 123 input, 0 cached input and 11 output tokens. **Reported models**
+shows **Synthetic drafter · no LLM** and **Synthetic helper · no LLM**, separately
+from configuration. The token row carries the same invocation identities. Pause/resume,
 filter the raw activity and reload: the report should not duplicate. Select
 `review`: usage is Unknown. Older runs are not backfilled. These are sample counts,
 not real model usage or charges; no recurring schedule is needed.

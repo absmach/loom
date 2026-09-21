@@ -38,6 +38,7 @@ end
         "current native and product permissions gate every report",
         "coding candidate navigation and explicit rejection history use the shared approval renderer",
         "local CLI token reports pass through native activity, redaction and the shared model activity panel",
+        "Claude reported invocation model identities stay separate from configured aliases; Codex attribution stays unknown",
         "retained absolute CLI reports and workflow sums keep missing custom-agent usage unknown",
         "Codex and Claude CLI fixtures share native measurements; Claude includes per-model cache writes and ignores main-loop-only usage",
         "recorded validation provenance keeps its original attempt and Git tree through candidate inspection; legacy evaluator identity stays unknown",

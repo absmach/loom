@@ -159,6 +159,12 @@ defmodule Loom.Code.CLIAgent do
     metadata =
       if model = Map.get(options, :model), do: Map.put(metadata, "model", model), else: metadata
 
+    metadata =
+      case ProviderStream.attribution(options.provider, document) do
+        nil -> metadata
+        attribution -> Map.put(metadata, "model_attribution", attribution)
+      end
+
     Loom.Activity.emit(options, %{
       schema_version: 1,
       kind: :event,

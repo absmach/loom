@@ -132,7 +132,7 @@ defmodule InspectionQualification do
     #!/usr/bin/env python3
     import json
     print(json.dumps({"type":"system","subtype":"init"}))
-    print(json.dumps({"type":"result","subtype":"success","result":json.dumps({"plan":"Update value.txt"}),"usage":{"input_tokens":999999},"modelUsage":{"PRIVATE-main":{"inputTokens":100,"cacheReadInputTokens":0,"cacheCreationInputTokens":10,"outputTokens":8},"PRIVATE-child":{"inputTokens":10,"cacheReadInputTokens":0,"cacheCreationInputTokens":3,"outputTokens":3}}}))
+    print(json.dumps({"type":"result","subtype":"success","result":json.dumps({"plan":"Update value.txt"}),"usage":{"input_tokens":999999},"modelUsage":{"fixture-main":{"inputTokens":100,"cacheReadInputTokens":0,"cacheCreationInputTokens":10,"outputTokens":8},"fixture-helper":{"inputTokens":10,"cacheReadInputTokens":0,"cacheCreationInputTokens":3,"outputTokens":3}}}))
     """
 
     File.write!(cli, if(provider == :codex, do: codex_script, else: claude_script))
@@ -176,6 +176,9 @@ defmodule InspectionQualification do
     :reported = evidence.measurements.status
 
     if provider == :claude do
+      true = String.contains?(html, "fixture-helper, fixture-main · invocation")
+      true = String.contains?(html, "Reported models")
+
       true =
         Enum.any?(
           evidence.measurements.counters,

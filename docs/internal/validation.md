@@ -1,5 +1,50 @@
 # Validation history
 
+## 2026-09-22 — D6 provider-reported model attribution
+
+Implemented [model attribution](design/model-attribution.md) on base `0922390`.
+The activity view now distinguishes configured model labels from optional reported
+invocation identities. The bounded, versioned metadata object accepts up to eight
+unique names and 2048 JSON bytes. Malformed, oversized, missing or unsupported
+attribution stays Unknown while valid numeric usage remains visible. Reported
+names are escaped and pass through existing host redaction and read authorization.
+No native schema, durable measurement or budget contract changes.
+
+Claude CLI captures model identities from supported top-level result model maps,
+including bounded error results. The corresponding result record keeps its identities
+even if the executable later exits unsuccessfully. It does not inherit those names
+into other events, infer names from configuration, or divide aggregate token counts
+among models. Other providers and older activity remain unknown. This evidence has
+the existing activity retention limits; durable per-model accounting remains open.
+
+Focused parser and renderer checks passed. The non-coding host supplies explicitly
+synthetic model identities for manually started samples; no real provider calls
+are involved.
+
+The frozen candidate passed **all 28 stages and 540 suite tests**, plus two
+independent consumer tests: native **247**, SDK **39**, Code **48**, dashboard **61**,
+remote host **11**, dashboard host **132**, separate retention **2**. Both independent
+CLI consumers passed; the Claude consumer verifies multiple reported identities
+beside its configured alias and unchanged absolute measurements. Recovery, restore,
+retry, repair, scheduling, packaging and production release checks passed.
+Chromium **151.0.7922.34** passed in **90.86 s**, including synthetic model identities,
+per-record token attribution, pause/reconnect, read revocation and mobile layout.
+Architecture remains public-SDK-only: **62 engine / 14 product modules**.
+Report: `/tmp/loom-d6-attribution-final/report.json`, source SHA-256
+`4cae91ab16f956527c05c01e8ac279a2f90963de57c1249305a21b47eff46a5c`.
+
+The preview at `http://localhost:4115/loom` was refreshed using its existing Mnesia
+database, then inspected read-only. Legacy evidence stays unknown, reload/reconnect
+preserves the bookmark, and the page fits mobile. Both recurring schedules remain
+paused and no preview runs were created. To test populated attribution, manually
+start a sample and select **draft → Model and tool activity → Reported models**.
+The two synthetic identities also appear on the token report, once.
+
+D6 remains in progress: broader dependency/image capture, attribution beyond retained
+Claude reports, remaining provider coverage, late/corrected measurements and artifact
+retrieval/lifecycle remain open.
+
+
 ## 2026-09-22 — D6 recorded evaluation environment
 
 Implemented [evaluation environment](design/evaluation-environment.md) on base

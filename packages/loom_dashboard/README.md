@@ -314,7 +314,9 @@ catalogs and can link full artifacts stored under their own policies.
 - **Model and tool activity** summarizes optional structured execution metadata
   from the same retained attempt window. Individual token reports preserve unknown
   fields and explicit zero; they are unverified, never summed or priced. Model
-  labels describe host configuration. Read revocation and step/attempt changes
+  configuration and [reported models](../../docs/internal/design/model-attribution.md)
+  appear separately. Missing attribution stays Unknown; invocation totals are not
+  allocated to individual models. Read revocation and step/attempt changes
   clear the view. See the [metadata convention and coverage bounds](../../docs/internal/design/model-activity.md).
 - Live activity uses the separate authorized `Loom.activity/6` cursor query on each
   refresh. The view retains at most 64 records, deduplicated by attempt/sequence,

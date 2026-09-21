@@ -1,9 +1,9 @@
 defmodule Loom.Code.ProviderStream do
   @moduledoc false
 
-  # Only fixed public labels cross into activity. Text, arguments, paths, IDs,
-  # reasoning and provider errors are deliberately not copied. Numeric usage is
-  # separately allowlisted below; it is reported evidence, never a charge.
+  # Public lifecycle labels, bounded model identities and numeric usage are
+  # allowlisted. Text, arguments, paths, request/session IDs, reasoning and provider
+  # errors are not copied. Reported evidence never establishes a charge.
   def details(type, provider, doc \\ nil) do
     category =
       cond do
@@ -96,6 +96,31 @@ defmodule Loom.Code.ProviderStream do
       if sum <= 9_007_199_254_740_991, do: sum
     end
   end
+
+  # Result model identities describe the invocation, including subagents. Never
+  # substitute the configured alias or assign aggregate tokens to just one model.
+  def attribution(:claude, %{"type" => "result", "subtype" => subtype} = doc)
+      when subtype in ["success", "error_max_turns", "error_max_budget_usd"] do
+    models = doc["modelUsage"]
+
+    if doc["parent_tool_use_id"] == nil and is_map(models) and map_size(models) in 1..8 and
+         Enum.all?(models, fn {name, usage} -> model_name?(name) and is_map(usage) end) do
+      attribution = %{
+        "schema_version" => 1,
+        "scope" => "invocation",
+        "models" => Enum.sort(Map.keys(models))
+      }
+
+      if IO.iodata_length(:json.encode(attribution)) <= 2048, do: attribution
+    end
+  end
+
+  def attribution(_, _), do: nil
+
+  defp model_name?(name) when is_binary(name) and byte_size(name) in 1..160,
+    do: String.valid?(name) and String.trim(name) != ""
+
+  defp model_name?(_), do: false
 
   def event(provider, %{"type" => type})
       when provider in [:codex, :command] and

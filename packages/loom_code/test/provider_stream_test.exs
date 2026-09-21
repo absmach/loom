@@ -374,14 +374,14 @@ defmodule Loom.Code.ProviderStreamTest do
       "usage" => %{"input_tokens" => 999_999, "output_tokens" => 999_999},
       "total_cost_usd" => 999_999,
       "modelUsage" => %{
-        "PRIVATE-main" => %{
+        "fixture-main" => %{
           "inputTokens" => 10,
           "cacheReadInputTokens" => 20,
           "cacheCreationInputTokens" => 5,
           "outputTokens" => 3,
           "costUSD" => 999_999
         },
-        "PRIVATE-child" => %{
+        "fixture-child" => %{
           "inputTokens" => 7,
           "cacheReadInputTokens" => 0,
           "cacheCreationInputTokens" => 2,
@@ -417,7 +417,7 @@ defmodule Loom.Code.ProviderStreamTest do
 
   test "Claude requires every model's valid dimension and never substitutes partial totals" do
     for bad <- [nil, -1, 1.5, "20", 9_007_199_254_740_992] do
-      doc = put_in(claude_result(), ["modelUsage", "PRIVATE-child", "cacheReadInputTokens"], bad)
+      doc = put_in(claude_result(), ["modelUsage", "fixture-child", "cacheReadInputTokens"], bad)
       usage = claude_usage(doc)
       refute Map.has_key?(usage, "input_tokens")
       refute Map.has_key?(usage, "cached_input_tokens")
@@ -426,7 +426,7 @@ defmodule Loom.Code.ProviderStreamTest do
     end
 
     doc =
-      update_in(claude_result(), ["modelUsage", "PRIVATE-child"], &Map.delete(&1, "outputTokens"))
+      update_in(claude_result(), ["modelUsage", "fixture-child"], &Map.delete(&1, "outputTokens"))
 
     refute Map.has_key?(claude_usage(doc), "output_tokens")
     assert claude_usage(doc)["input_tokens"] == 44
@@ -434,7 +434,7 @@ defmodule Loom.Code.ProviderStreamTest do
     overflow =
       put_in(
         claude_result(),
-        ["modelUsage", "PRIVATE-main", "inputTokens"],
+        ["modelUsage", "fixture-main", "inputTokens"],
         9_007_199_254_740_991
       )
 
@@ -443,7 +443,7 @@ defmodule Loom.Code.ProviderStreamTest do
     overflow =
       put_in(
         claude_result(),
-        ["modelUsage", "PRIVATE-main", "outputTokens"],
+        ["modelUsage", "fixture-main", "outputTokens"],
         9_007_199_254_740_991
       )
 
@@ -536,6 +536,77 @@ defmodule Loom.Code.ProviderStreamTest do
       assert_receive {:measurements, %{status: :unknown, counters: []}}
       refute_receive {:measurements, _}
     end
+  end
+
+  test "Claude model identities are bounded invocation evidence, never configured aliases" do
+    result = claude_result()
+
+    assert ProviderStream.attribution(:claude, result) == %{
+             "schema_version" => 1,
+             "scope" => "invocation",
+             "models" => ["fixture-child", "fixture-main"]
+           }
+
+    for subtype <- ["error_max_turns", "error_max_budget_usd"] do
+      assert ProviderStream.attribution(:claude, %{result | "subtype" => subtype})
+    end
+
+    for models <- [
+          nil,
+          %{},
+          [],
+          %{"model" => nil},
+          %{1 => %{}},
+          %{" " => %{}},
+          %{<<255>> => %{}},
+          %{String.duplicate("m", 161) => %{}},
+          Map.new(1..9, &{"model-#{&1}", %{}}),
+          Map.new(1..8, &{String.duplicate(<<1>>, 159) <> to_string(&1), %{}})
+        ] do
+      refute ProviderStream.attribution(:claude, %{result | "modelUsage" => models})
+    end
+
+    for doc <- [
+          Map.put(result, "parent_tool_use_id", "nested"),
+          %{result | "subtype" => "error_during_execution"},
+          %{result | "subtype" => "future"},
+          %{"type" => "system", "subtype" => "init", "model" => "configured"},
+          nil
+        ] do
+      refute ProviderStream.attribution(:claude, doc)
+    end
+
+    for provider <- [:codex, :command, :opencode, :mistral, :antigravity] do
+      refute ProviderStream.attribution(provider, result)
+    end
+  end
+
+  test "CLI captures reported models on the exact result even when the process fails", fixture do
+    owner = self()
+    result = claude_result()
+
+    options = %{
+      provider: :claude,
+      command: fixture.command,
+      model: "configured-alias",
+      env: %{"LOOM_FIXTURE_STREAM" => Base.encode64(stream([result])), "LOOM_FIXTURE_EXIT" => "2"},
+      loom_activity: fn record ->
+        send(owner, {:record, record})
+        :ok
+      end
+    }
+
+    assert {:error, %{exit_status: 2}} = CLIAgent.execute(:plan, fixture.request, options)
+    assert_receive {:record, %{text: "agent.started", metadata: started}}
+    refute Map.has_key?(started, "model_attribution")
+    assert_receive {:record, %{text: "turn.completed", metadata: metadata}}
+    assert metadata["model"] == "configured-alias"
+    assert metadata["model_attribution"]["models"] == ["fixture-child", "fixture-main"]
+    assert metadata["execution"]["usage"]["input_tokens"] == 44
+    refute inspect(metadata) =~ "999999"
+    assert byte_size(IO.iodata_to_binary(:json.encode(metadata))) < 4096
+    assert_receive {:record, %{text: "agent.failed", metadata: failed}}
+    refute Map.has_key?(failed, "model_attribution")
   end
 
   test "provider parser does not accept JSON echoed in prompts, reasoning or tool results" do

@@ -298,12 +298,22 @@ defmodule DashboardHost.Operation do
       end
 
     if detail do
-      %{
+      metadata = %{
         "provider" => "Local fixture",
         "model" => "Synthetic counts · no LLM",
         "stage" => "draft",
         "execution" => Map.put(detail, "schema_version", 1)
       }
+
+      if detail["category"] == "model" do
+        Map.put(metadata, "model_attribution", %{
+          "schema_version" => 1,
+          "scope" => "invocation",
+          "models" => ["Synthetic drafter · no LLM", "Synthetic helper · no LLM"]
+        })
+      else
+        metadata
+      end
     else
       %{}
     end

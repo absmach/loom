@@ -29,15 +29,17 @@ Input is normalized to include cache reads and writes. Those separate cache
 dimensions must not be added to input again. A missing/invalid cache field makes
 normalized input unknown even if uncached input exists. Other complete dimensions
 remain available. Never sum a partial subset of model rows or substitute the
-main-loop `usage` object. Reasoning output remains unknown. Provider model names,
-cost estimates and extra payload fields do not enter measurements or activity.
+main-loop `usage` object. Reasoning output remains unknown. Provider model names do not enter measurements. The subsequent
+[model attribution slice](model-attribution.md) allows bounded identities in activity;
+cost estimates and extra payload fields remain excluded.
 
 The accepted result subtypes are `success`, `error_max_turns`, and
 `error_max_budget_usd`. Other subtypes, especially crash results, remain unknown.
 Results with a non-null `parent_tool_use_id` are not invocation reports. Activity
 labels retain the operation's failure status independently of numeric reporting.
 The activity report's scope is `invocation`; its configured-model label still does
-not establish which models actually ran. Per-model attribution is not implemented.
+not establish which models actually ran. The optional attribution object separately
+records invocation model identities; tokens are not allocated to individual models.
 
 ## Retention and ambiguity
 

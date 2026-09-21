@@ -20,6 +20,7 @@ defmodule Loom.Dashboard.ModelActivity do
             status: detail["status"],
             provider: name(metadata["provider"]),
             model: name(metadata["model"]),
+            attribution: attribution(metadata["model_attribution"]),
             stage: name(metadata["stage"]),
             usage: usage(detail["usage"])
           }
@@ -53,6 +54,24 @@ defmodule Loom.Dashboard.ModelActivity do
 
   defp name(_), do: "Unknown"
 
+  defp attribution(%{"schema_version" => 1, "scope" => "invocation", "models" => models} = value)
+       when map_size(value) == 3 and is_list(models) and length(models) in 1..8 do
+    if Enum.all?(models, &model_name?/1) and
+         length(Enum.uniq(models)) == length(models) and
+         IO.iodata_length(:json.encode(value)) <= 2048,
+       do: Enum.sort(models)
+  end
+
+  defp attribution(_), do: nil
+
+  defp model_name?(value) when is_binary(value) and byte_size(value) in 1..160,
+    do: String.valid?(value) and String.trim(value) != ""
+
+  defp model_name?(_), do: false
+
+  defp reported_models(nil), do: "Unknown"
+  defp reported_models(models), do: Enum.join(models, ", ") <> " · invocation"
+
   attr(:activity, :map, required: true)
 
   def panel(assigns) do
@@ -60,7 +79,7 @@ defmodule Loom.Dashboard.ModelActivity do
 
     groups =
       rows
-      |> Enum.group_by(&{&1.provider, &1.model, &1.stage, &1.category, &1.status})
+      |> Enum.group_by(&{&1.provider, &1.model, &1.attribution, &1.stage, &1.category, &1.status})
       |> Enum.sort_by(fn {_, entries} -> hd(entries).sequence end)
 
     incomplete =
@@ -95,12 +114,16 @@ defmodule Loom.Dashboard.ModelActivity do
         <table class="loom-model-table">
           <thead>
             <tr>
-              <th>Provider</th><th>Configured model</th><th>Stage</th><th>Activity</th><th>Events</th>
+              <th>Provider</th><th>Configured model</th><th>Reported models</th><th>Stage</th><th>
+                Activity
+              </th><th>Events</th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={{{provider, model, stage, category, status}, entries} <- @groups}>
-              <td>{provider}</td><td>{model}</td><td>{stage}</td>
+            <tr :for={{{provider, model, attribution, stage, category, status}, entries} <- @groups}>
+              <td>{provider}</td><td>{model}</td><td>{reported_models(attribution)}</td><td>
+                {stage}
+              </td>
               <td>{String.capitalize(category)} · {String.capitalize(status)}</td><td>
                 {length(entries)}
               </td>
@@ -108,6 +131,10 @@ defmodule Loom.Dashboard.ModelActivity do
           </tbody>
         </table>
       </div>
+      <p :if={@groups != []} class="loom-muted">
+        Reported models come from provider evidence for that invocation, including subagents.
+        Configuration alone does not establish which models ran; missing reports stay unknown.
+      </p>
       <h4>Reported token usage</h4>
       <p :if={@reports == []} id="token-usage-unknown" class="loom-muted">
         Unknown — no usable token report in this retained window.
@@ -122,7 +149,9 @@ defmodule Loom.Dashboard.ModelActivity do
         <table class="loom-model-table" id="token-usage-reports">
           <thead>
             <tr>
-              <th>Record / scope</th><th>Provider</th><th>Input</th><th>Cached input</th><th>
+              <th>Record / scope</th><th>Provider</th><th>Reported models</th><th>Input</th><th>
+                Cached input
+              </th><th>
                 Cache write input
               </th><th>
                 Output
@@ -132,6 +161,7 @@ defmodule Loom.Dashboard.ModelActivity do
           <tbody>
             <tr :for={report <- @reports}>
               <td>#{report.sequence} · {report.usage["scope"]}</td><td>{report.provider}</td>
+              <td>{reported_models(report.attribution)}</td>
               <td>{Map.get(report.usage, "input_tokens", "Unknown")}</td>
               <td>{Map.get(report.usage, "cached_input_tokens", "Unknown")}</td>
               <td>{Map.get(report.usage, "cache_creation_input_tokens", "Unknown")}</td>

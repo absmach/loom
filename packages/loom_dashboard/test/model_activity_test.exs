@@ -102,6 +102,78 @@ defmodule Loom.Dashboard.ModelActivityTest do
     refute html =~ "SECRET"
   end
 
+  test "reported models stay separate from configuration and aggregate tokens" do
+    attribution = %{
+      "schema_version" => 1,
+      "scope" => "invocation",
+      "models" => ["z-helper", "<b>main</b>"]
+    }
+
+    report =
+      put_in(
+        entry(1, %{"scope" => "invocation", "input_tokens" => 44}),
+        [:metadata, "model_attribution"],
+        attribution
+      )
+
+    html = render_component(&ModelActivity.panel/1, activity: activity([report, entry(2)]))
+    assert html =~ "Configured model"
+    assert html =~ "configured-model"
+    assert html =~ "Reported models"
+    assert html =~ "&lt;b&gt;main&lt;/b&gt;, z-helper · invocation"
+    refute html =~ "<b>main</b>"
+    assert html =~ ">Unknown</td>"
+    assert html =~ ">44</td>"
+    assert length(ModelActivity.rows([report])) == 1
+    refute html =~ ">88</td>"
+
+    withheld = %{report | redaction: :withheld}
+    assert ModelActivity.rows([withheld]) == []
+    refute render_component(&ModelActivity.panel/1, activity: activity([withheld])) =~ "z-helper"
+  end
+
+  test "invalid attribution stays unknown without discarding valid token reports" do
+    base = %{"schema_version" => 1, "scope" => "invocation", "models" => ["model"]}
+
+    invalid =
+      [
+        nil,
+        [],
+        "bad",
+        Map.put(base, "schema_version", 2),
+        Map.put(base, "scope", "future"),
+        Map.put(base, "secret", "PRIVATE")
+      ] ++
+        Enum.map(
+          [
+            [],
+            ["model", "model"],
+            [nil],
+            [<<255>>],
+            [" "],
+            [String.duplicate("m", 161)],
+            Enum.map(1..9, &to_string/1),
+            Enum.map(1..8, &(String.duplicate(<<1>>, 159) <> to_string(&1)))
+          ],
+          &Map.put(base, "models", &1)
+        )
+
+    for value <- invalid do
+      report =
+        put_in(
+          entry(1, %{"scope" => "invocation", "input_tokens" => 44}),
+          [:metadata, "model_attribution"],
+          value
+        )
+
+      assert [%{attribution: nil, usage: %{"input_tokens" => 44}}] = ModelActivity.rows([report])
+      html = render_component(&ModelActivity.panel/1, activity: activity([report]))
+      assert html =~ ">Unknown</td>"
+      assert html =~ ">44</td>"
+      refute html =~ "PRIVATE"
+    end
+  end
+
   test "failed events remain visible and partial paused windows are explicit" do
     failed = put_in(entry(5), [:metadata, "execution", "status"], "failed")
     state = %{activity([failed]) | paused: true, gap: true}

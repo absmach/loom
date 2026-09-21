@@ -317,8 +317,10 @@ compatibility, and side-by-side recorded outcomes without rerunning checks. The
 [evaluation environment slice](evaluation-environment.md) adds bounded observed or
 declared runtime/tool/dependency/image inventories, execution-time capture in both
 products, and explicit environment differences in comparison. Inventories remain
-partial; legacy records stay unknown. Next: broader dependency/image capture and
-actual model attribution, remaining provider coverage,
+partial; legacy records stay unknown. The [model attribution slice](model-attribution.md)
+adds bounded provider-reported invocation model identities, separate from configuration,
+with a Claude CLI producer and explicit unknown coverage. Next: broader dependency/image
+capture, attribution beyond retained Claude reports, remaining provider coverage,
 late/corrected reporting and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 

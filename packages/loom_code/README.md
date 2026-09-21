@@ -32,6 +32,10 @@ Reports remain visible even if the CLI subsequently fails. These are individual,
 unverified activity records, not durable totals, cost estimates or budget receipts.
 Only host-verified budget evidence settles a charge. The model label is the
 configured value; it does not assert which model the provider actually used.
+[Reported model attribution](../../docs/internal/design/model-attribution.md) separately
+allowlists up to eight model identities from supported Claude invocation results.
+Unknown/oversized attribution does not discard valid token counts. Other providers
+keep unknown attribution; this rolling evidence does not survive activity expiry.
 
 The adapter also submits one [absolute retained report](../../docs/internal/design/attempt-measurements.md)
 through `Loom.Measurements.report/2`, independently of activity capture. Grant
