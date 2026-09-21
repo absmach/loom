@@ -684,3 +684,42 @@ receipt never dispatches work. Workspace changes clear drafts and pending caller
 Catalog and occurrence history pages contain up to 20 entries; latest history follows
 new occurrences until an older page is selected. This profile does not provide cron,
 local-calendar/DST rules, editing immutable templates, deletion or receipt expiry.
+
+## Inline product evidence
+
+Opt into `attempt_inspection/2` to show structured product evidence below the selected
+attempt's output. The callback receives fresh access and the exact authorized target.
+Authorize product/artifact access and return a bounded, safe-to-display report:
+
+```elixir
+def attempt_inspection(access, target) do
+  with :ok <- MyApp.Artifacts.authorize(access, target) do
+    {:ok, %{schema_version: 1, target: target, panels: [
+      %{id: "evaluation", title: "Evaluation", kind: :checks, items: [
+        %{label: "Quality review", status: :unknown, detail: "No evaluation supplied"}
+      ]}
+    ]}}
+  end
+end
+```
+
+Supported kinds are `:facts`, `:checks`, `:text`, `:diff`. At most six unique panels
+and 20 rows per facts/checks panel fit within a 32 KiB JSON report. Text/diff panels
+have `text` (at most 16 KiB/400 lines) and `truncated` (boolean). Facts have `items`
+of `%{label: text, value: text}`; checks use `%{label: text, status: status, detail: text}`
+with `:passed`, `:failed` or `:unknown`. Labels/titles are at most 160 bytes, row values/
+details at most 1024; panel IDs are 1–64 ASCII alphanumeric/underscore/hyphen bytes.
+Only the declared keys are accepted. All content is escaped; no raw HTML or renderer
+module is executed. Empty, partial, unknown and unavailable states remain explicit.
+
+Return promptly on each refresh, using immutable cached artifacts for expensive
+extraction. Recheck product access on every callback; native attempt permission is
+checked both before and after it. Errors, malformed reports or mismatched target
+identities clear old evidence. Missing callback hides the section. Disclosures keep
+their state across polling; opening or reconnecting never executes a check or action.
+Downloads through `artifact_links/2` remain separate.
+
+Loom Code hosts may call `Loom.Code.Inspection.fetch/4` inside their authorized
+callback with their trusted repository catalog. The dashboard has no dependency on
+Loom Code. See [the product inspection contract](../../docs/internal/design/product-inspection.md)
+for exact limits, Git behavior, qualification and deferred scope.

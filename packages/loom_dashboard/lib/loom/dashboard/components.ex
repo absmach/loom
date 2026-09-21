@@ -958,6 +958,7 @@ defmodule Loom.Dashboard.Components do
   attr(:evidence_error, :any, default: nil)
   attr(:activity, :any, default: nil)
   attr(:artifacts, :any, default: nil)
+  attr(:inspection, :any, default: nil)
 
   def detail(assigns) do
     ~H"""
@@ -1107,6 +1108,7 @@ defmodule Loom.Dashboard.Components do
             base={@base}
             params={@params}
             activity={@activity}
+            inspection={@inspection}
             artifacts={@artifacts}
           />
         </div>
@@ -1190,6 +1192,7 @@ defmodule Loom.Dashboard.Components do
   attr(:error, :any, default: nil)
   attr(:activity, :any, default: nil)
   attr(:artifacts, :any, default: nil)
+  attr(:inspection, :any, default: nil)
   attr(:run, :map, required: true)
   attr(:base, :string, required: true)
   attr(:params, :map, required: true)
@@ -1315,6 +1318,7 @@ defmodule Loom.Dashboard.Components do
         </details>
         <h3>Output</h3>
         <.evidence_value evidence={@evidence} field={:output} />
+        <Loom.Dashboard.Inspection.panel :if={@inspection} inspection={@inspection} />
         <.artifact_links :if={@artifacts} artifacts={@artifacts} />
         <div
           :if={is_nil(@activity) || @activity.entries == [] || @evidence.log_captured_bytes > 0}

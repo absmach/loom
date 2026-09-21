@@ -1,0 +1,238 @@
+defmodule InspectionQualification.Policy do
+  def authorize(:gate_decision, _, _, _), do: :deny
+
+  def authorize(:read, _, _, %{policy: table}) do
+    if :ets.lookup(table, :deny_read) == [], do: :allow, else: :deny
+  end
+
+  def authorize(_, _, _, _), do: :allow
+end
+
+defmodule InspectionQualification.Agent do
+  def execute(:plan, _, _), do: {:ok, %{"plan" => "Update value.txt"}}
+
+  def execute(:code, request, _) do
+    File.write!(Path.join(request.worktree, "value.txt"), "reviewed\n<script>fixture</script>\n")
+    {:ok, %{}}
+  end
+
+  def execute(:review, _, _),
+    do: {:ok, %{"approved" => true, "feedback" => "Reviewed <b>source</b>"}}
+end
+
+defmodule InspectionQualification.Draft do
+  def execute(envelope, _),
+    do:
+      Loom.Operation.result(envelope, :completed, %{
+        "draft" => "A non-coding <script>draft</script>"
+      })
+end
+
+defmodule InspectionQualification.Host do
+  def attempt_inspection(%{allow_artifacts: false}, _), do: {:error, :forbidden}
+
+  def attempt_inspection(%{kind: :code} = access, target),
+    do: Loom.Code.Inspection.fetch(access.instance, access.context, target, access.repositories)
+
+  def attempt_inspection(access, target) do
+    with {:ok, evidence} <-
+           Loom.attempt(
+             access.instance,
+             access.context,
+             target.workflow_id,
+             target.step_id,
+             target.attempt_id
+           ) do
+      {:ok,
+       %{
+         schema_version: 1,
+         target: target,
+         panels: [
+           %{
+             id: "draft",
+             title: "Draft",
+             kind: :text,
+             text: evidence.output["draft"],
+             truncated: false
+           },
+           %{
+             id: "evaluation",
+             title: "Evaluation",
+             kind: :checks,
+             items: [%{label: "Editorial quality", status: :unknown, detail: "Not evaluated"}]
+           }
+         ]
+       }}
+    end
+  end
+end
+
+defmodule InspectionQualification do
+  require Phoenix.LiveViewTest
+
+  def run(root) do
+    repo = Path.join(root, "repository")
+    File.mkdir!(repo)
+    git(repo, ["init", "-b", "main"])
+    git(repo, ["config", "user.name", "Inspection fixture"])
+    git(repo, ["config", "user.email", "fixture@localhost"])
+    File.write!(Path.join(repo, "value.txt"), "initial\n")
+    File.write!(Path.join(repo, ".gitattributes"), "value.txt diff=fixture\n")
+    git(repo, ["add", "."])
+    git(repo, ["commit", "-m", "Initial fixture"])
+    base = git(repo, ["rev-parse", "HEAD"])
+    marker = Path.join(root, "unexpected-diff-helper")
+    helper = Path.join(root, "diff-helper.sh")
+    File.write!(helper, "#!/bin/sh\ntouch '#{marker}'\n")
+    File.chmod!(helper, 0o700)
+    git(repo, ["config", "diff.external", helper])
+    git(repo, ["config", "diff.fixture.textconv", helper])
+    policy = :ets.new(:inspection_policy, [:public])
+
+    context = %{
+      schema_version: 1,
+      scope: %{application: "inspection", tenant: "fixture", resource: "repo"},
+      actor: %{id: "operator", authority_ref: "fixture"}
+    }
+
+    authorization = %{module: InspectionQualification.Policy, options: %{policy: policy}}
+
+    {:ok, code} =
+      Loom.Code.start_link(
+        id: "code-inspection",
+        storage: :ets,
+        authorization: authorization,
+        coding: %{
+          repositories: %{"repo" => %{path: repo, checks: [{"git", ["diff", "--check"]}]}},
+          workspace_root: Path.join(root, "worktrees"),
+          timeout_ms: 5000,
+          agent: %{module: InspectionQualification.Agent, options: %{}}
+        }
+      )
+
+    {:ok, %{workflow_id: id}} =
+      Loom.Code.submit(code, context, "code", "repo", "Update the fixture", max_rounds: 1)
+
+    {:ok, waiting} = Loom.Testing.await_status(code, context, id, :waiting_for_approval)
+    candidate = Enum.find(waiting.steps, &(&1.id == "candidate"))
+
+    target = %{
+      workflow_id: id,
+      step_id: "candidate",
+      attempt_id: hd(candidate.attempts).attempt_id
+    }
+
+    access = %{
+      kind: :code,
+      instance: code,
+      context: context,
+      repositories: %{"repo" => %{path: repo}},
+      allow_artifacts: true
+    }
+
+    report = Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
+    false = report.error
+
+    true =
+      Enum.any?(
+        report.report.panels,
+        &(&1.kind == :diff and String.contains?(&1.text, "+reviewed"))
+      )
+
+    false = File.exists?(marker)
+
+    html =
+      Phoenix.LiveViewTest.render_component(&Loom.Dashboard.Inspection.panel/1,
+        inspection: report
+      )
+
+    true = String.contains?(html, candidate.output["commit"])
+    true = String.contains?(html, "Passed")
+    true = String.contains?(html, "&lt;script&gt;")
+    false = String.contains?(html, "<script>")
+    File.write!(Path.join(root, "worktrees/#{id}/value.txt"), "unreviewed worktree change")
+    ^report = Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
+    ^base = git(repo, ["rev-parse", "HEAD"])
+    {:ok, unchanged} = Loom.get(code, context, id)
+
+    true =
+      Map.take(unchanged, [:status, :revision, :steps]) ==
+        Map.take(waiting, [:status, :revision, :steps])
+
+    "" = git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads/loom-code/"])
+
+    %{error: true, report: nil} =
+      Loom.Dashboard.Inspection.load(
+        InspectionQualification.Host,
+        %{access | allow_artifacts: false},
+        target
+      )
+
+    :ets.insert(policy, {:deny_read, true})
+
+    %{error: true, report: nil} =
+      Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
+
+    :ets.delete(policy, :deny_read)
+
+    {:ok, noncoding} =
+      Loom.start_link(
+        id: "noncoding-inspection",
+        storage: :ets,
+        authorization: authorization,
+        operations: %{
+          {"draft", "1"} => %{
+            module: InspectionQualification.Draft,
+            options: %{},
+            effect: :read_only
+          }
+        }
+      )
+
+    definition =
+      Loom.Workflow.new("Non-coding draft",
+        definition_version: "1",
+        policy_version: "1",
+        limits: Loom.Testing.fixture().limits
+      )
+      |> Loom.Workflow.operation("draft", "draft", "1")
+
+    {:ok, %{workflow_id: draft_id}} =
+      Loom.submit(noncoding, context, Loom.Workflow.submission(definition, "draft", "draft", %{}))
+
+    {:ok, %{steps: [step]}} = Loom.Testing.await_status(noncoding, context, draft_id, :completed)
+    target = %{workflow_id: draft_id, step_id: "draft", attempt_id: hd(step.attempts).attempt_id}
+
+    result =
+      Loom.Dashboard.Inspection.load(
+        InspectionQualification.Host,
+        %{access | kind: :draft, instance: noncoding},
+        target
+      )
+
+    false = result.error
+
+    html =
+      Phoenix.LiveViewTest.render_component(&Loom.Dashboard.Inspection.panel/1,
+        inspection: result
+      )
+
+    true = String.contains?(html, "Unknown")
+    true = String.contains?(html, "&lt;script&gt;")
+    false = String.contains?(html, "<script>")
+    Supervisor.stop(noncoding)
+    Supervisor.stop(code)
+
+    IO.puts(
+      "PASS coding and non-coding evidence through shared dashboard contract; no publication, live providers or diff helpers"
+    )
+  end
+
+  defp git(repo, args) do
+    {text, 0} = System.cmd("git", args, cd: repo, stderr_to_stdout: true)
+    String.trim(text)
+  end
+end
+
+[root] = System.argv()
+InspectionQualification.run(root)

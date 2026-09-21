@@ -296,10 +296,13 @@ an occurrence beyond documented delivery guarantees.
 
 ### D6 — Agent operations and product extensions
 
-**Next implementation checkpoint:** host-owned artifact/evaluation inspection for
-an exact workflow/step/attempt, shared by Loom Code and a non-coding fixture. Build
-on existing artifact links and attempt evidence; keep product rendering and policy
-outside the generic engine. See the [D5 handoff](../d5-qualification.md#next-checkpoint).
+**Status: in progress.** The first [product inspection slice](product-inspection.md)
+adds bounded host-owned facts/checks/text/diff panels for an exact attempt. Loom Code
+projects recorded candidate/validation/Git evidence, and a non-coding fixture uses
+the same renderer. Native schemas and package dependency boundaries are unchanged.
+Next: evaluation and human-decision navigation, richer model/tool activity and usage
+breakdowns, and broader product artifact retrieval/lifecycle. The full D6 acceptance
+gate below remains open.
 
 Agent/model/tool activity, token/usage/cost accounting, budget reservations,
 artifact/evaluation views and human decision history. Unknown provider usage stays

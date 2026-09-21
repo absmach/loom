@@ -14,6 +14,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [Adapters](adapters.md) | Extension contracts, launch options, and result normalization |
 | [Testing](testing.md) | Reproduce deterministic, packaging, and live acceptance checks |
 | [Validation history](validation.md) | Consolidated results, confirmed fixes, and evidence limits |
+| [Product inspection](design/product-inspection.md) | D6 bounded artifact/evaluation panels and shared coding/non-coding evidence |
 | [D5 qualification](d5-qualification.md) | Bulk, runtime controls and recurring schedule acceptance, recovery and operating limits |
 | [D4 qualification](d4-qualification.md) | Observability acceptance, concurrent workload and measured operating limits |
 | [Coding product requirements](design/product-requirements.md) | Standalone coding behavior preserved during extraction |

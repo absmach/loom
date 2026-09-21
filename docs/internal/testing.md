@@ -578,3 +578,21 @@ retry. Browser qualification creates a paused local fixture, confirms one manual
 occurrence and one automatic occurrence, pauses it, checks linked runs, reloads and
 reconnects historical receipts, switches workspace and captures desktop/mobile
 screenshots. The browser owns a disposable database and never changes a user preview.
+
+## D6 product evidence
+
+Run `python3 scripts/check_code_inspection.py` from the repository root for a fresh
+Mix consumer with Loom Code and the dashboard. It uses a temporary Git repository,
+deterministic coding agent and generic non-coding workflow, then renders both through
+the same bounded panel contract. It checks escaped text, recorded immutable diffs,
+validation/unknown outcomes, product/native revocation, disabled Git helper canaries
+and unchanged workflow state/publication. Dependencies use the normal Hex cache or
+network. No provider calls or preview data are involved.
+
+Focused tests are `packages/loom_dashboard/test/inspection_test.exs`,
+`examples/dashboard_host/test/inspection_test.exs`, and the inspection cases in
+`packages/loom_code/test/workflow_test.exs`; run each through its package's `mix test`.
+Chromium checks non-coding panel rendering, keyboard disclosure persistence and mobile
+fit. The combined release runner now includes the shared-consumer stage: 28 stages.
+See the [product inspection contract](design/product-inspection.md) for bounds and
+current limitations. D6 is not closed by this first slice.

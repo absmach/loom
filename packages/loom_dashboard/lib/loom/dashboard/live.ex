@@ -10,6 +10,7 @@ defmodule Loom.Dashboard.Live do
     Bulk,
     Capacity,
     Graph,
+    Inspection,
     OutstandingCapacity,
     Schedules
   }
@@ -53,6 +54,7 @@ defmodule Loom.Dashboard.Live do
        evidence_error: nil,
        activity: nil,
        artifacts: nil,
+       inspection: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -734,8 +736,16 @@ defmodule Loom.Dashboard.Live do
               attempt_id: evidence.attempt_id
             })
 
+          inspection =
+            Inspection.load(socket.assigns.resolver, access, %{
+              workflow_id: run.workflow_id,
+              step_id: step.id,
+              attempt_id: evidence.attempt_id
+            })
+
           socket
           |> assign(
+            inspection: inspection,
             evidence: evidence,
             evidence_error: nil,
             artifacts: artifacts,
@@ -744,18 +754,37 @@ defmodule Loom.Dashboard.Live do
           |> load_activity(access, run, step, evidence)
 
         {:error, %{code: :not_found}} ->
-          assign(socket, evidence: nil, evidence_error: :not_found, activity: nil, artifacts: nil)
+          assign(socket,
+            evidence: nil,
+            evidence_error: :not_found,
+            activity: nil,
+            artifacts: nil,
+            inspection: nil
+          )
 
         {:error, error} ->
           clear(socket, error)
       end
     else
-      assign(socket, evidence: nil, evidence_error: nil, activity: nil, artifacts: nil)
+      assign(socket,
+        evidence: nil,
+        evidence_error: nil,
+        activity: nil,
+        artifacts: nil,
+        inspection: nil
+      )
     end
   end
 
   defp load_evidence(socket, _, _, _),
-    do: assign(socket, evidence: nil, evidence_error: nil, activity: nil, artifacts: nil)
+    do:
+      assign(socket,
+        evidence: nil,
+        evidence_error: nil,
+        activity: nil,
+        artifacts: nil,
+        inspection: nil
+      )
 
   defp load_activity(socket, access, run, step, evidence) do
     identity = {Actions.identity(access), run.workflow_id, step.id, evidence.attempt_id}
@@ -863,6 +892,7 @@ defmodule Loom.Dashboard.Live do
       evidence_error: nil,
       activity: nil,
       artifacts: nil,
+      inspection: nil,
       graph: nil,
       events: [],
       has_more: false,
@@ -1065,6 +1095,7 @@ defmodule Loom.Dashboard.Live do
             evidence={@evidence}
             evidence_error={@evidence_error}
             activity={@activity}
+            inspection={@inspection}
             artifacts={@artifacts}
           />
         </section>

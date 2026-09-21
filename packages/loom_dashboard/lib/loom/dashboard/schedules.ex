@@ -180,6 +180,7 @@ defmodule Loom.Dashboard.Schedules do
         selected: nil,
         evidence: nil,
         artifacts: nil,
+        inspection: nil,
         graph: nil,
         page_title: "Loom · Schedules"
       )

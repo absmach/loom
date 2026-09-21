@@ -38,6 +38,13 @@ defmodule Loom.Code.FixtureAgent do
           if(good, do: "good\n", else: "bad\n")
         )
 
+        if Map.get(options, :mode) == :large_artifact,
+          do:
+            File.write!(
+              Path.join(request.worktree, "large.txt"),
+              String.duplicate("fixture line with content\n", 2000)
+            )
+
         {:ok, %{"summary" => "updated"}}
 
       :review ->
@@ -282,6 +289,99 @@ defmodule Loom.Code.WorkflowTest do
     assert Loom.Code.Receipt.valid?(envelope, signed, key)
     refute Loom.Code.Receipt.valid?(%{envelope | operation_id: "attempt-2"}, signed, key)
     refute Loom.Code.Receipt.valid?(envelope, %{signed | output: %{"commit" => "other"}}, key)
+  end
+
+  test "inspection binds recorded candidate and checks to immutable objects without publishing",
+       fixture do
+    instance = start(fixture, :repair)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.Code.submit(instance, context(), "inspection", "repo", "Update the value")
+
+    run = await(instance, id, :waiting_for_approval)
+    candidate = step(run, "candidate")
+
+    target = %{
+      workflow_id: id,
+      step_id: "candidate",
+      attempt_id: hd(candidate.attempts).attempt_id
+    }
+
+    repositories = %{"repo" => %{path: fixture.repo}}
+    {:ok, report} = Loom.Code.Inspection.fetch(instance, context(), target, repositories)
+    assert report.target == target
+
+    assert Enum.find(report.panels, &(&1.id == "code-checks")).items
+           |> hd()
+           |> Map.fetch!(:status) == :passed
+
+    diff = Enum.find(report.panels, &(&1.id == "code-diff"))
+    assert diff.text =~ "+good"
+    assert diff.text =~ "-initial"
+    refute diff.truncated
+
+    assert Enum.find(report.panels, &(&1.id == "code-candidate")).items
+           |> Enum.any?(&(&1.value == candidate.output["commit"]))
+
+    File.write!(Path.join(fixture.root, "worktrees/#{id}/value.txt"), "unreviewed mutation")
+    assert {:ok, ^report} = Loom.Code.Inspection.fetch(instance, context(), target, repositories)
+    assert git!(fixture.repo, ["rev-parse", "HEAD"]) == fixture.base
+    assert {:ok, %{status: :waiting_for_approval}} = Loom.get(instance, context(), id)
+    bad = put_in(context().actor.authority_ref, "revoked")
+
+    assert {:error, :unavailable} =
+             Loom.Code.Inspection.fetch(instance, bad, target, repositories)
+
+    assert {:error, :unavailable} =
+             Loom.Code.Inspection.fetch(
+               instance,
+               context(),
+               %{target | step_id: "review-1"},
+               repositories
+             )
+
+    {:ok, without_repository} = Loom.Code.Inspection.fetch(instance, context(), target)
+    assert Enum.find(without_repository.panels, &(&1.id == "code-diff")).kind == :facts
+    failed = step(run, "validate-1")
+
+    {:ok, failed_report} =
+      Loom.Code.Inspection.fetch(
+        instance,
+        context(),
+        %{target | step_id: "validate-1", attempt_id: hd(failed.attempts).attempt_id},
+        repositories
+      )
+
+    assert Enum.find(failed_report.panels, &(&1.id == "code-checks")).items
+           |> hd()
+           |> Map.fetch!(:status) == :failed
+  end
+
+  test "oversized recorded diffs are explicitly partial and remain bounded", fixture do
+    instance = start(fixture, :large_artifact)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.Code.submit(instance, context(), "large-artifact", "repo", "Create a large fixture",
+        max_rounds: 1
+      )
+
+    run = await(instance, id, :waiting_for_approval)
+    candidate = step(run, "candidate")
+
+    target = %{
+      workflow_id: id,
+      step_id: "candidate",
+      attempt_id: hd(candidate.attempts).attempt_id
+    }
+
+    {:ok, report} =
+      Loom.Code.Inspection.fetch(instance, context(), target, %{"repo" => %{path: fixture.repo}})
+
+    diff = Enum.find(report.panels, &(&1.id == "code-diff"))
+    assert diff.kind == :diff
+    assert diff.truncated
+    assert byte_size(diff.text) <= 8192
+    assert length(String.split(diff.text, "\n")) <= 200
   end
 
   defp start(fixture, mode) do

@@ -159,6 +159,20 @@ const fs = require("node:fs");
     await page.locator(".loom-attempt-link").focus();
     await page.keyboard.press("Enter");
     await page.waitForURL("**?attempt=*&step=draft");
+    await page.waitForSelector("#attempt-inspection details");
+    assert((await page.locator("#attempt-inspection").textContent()).includes("Unknown"));
+    const productText = page.locator('#attempt-inspection details').filter({has: page.locator('summary', {hasText: 'Draft text'})});
+    await productText.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => [...document.querySelectorAll('#attempt-inspection details')].some(d => d.open && d.querySelector('summary').textContent === 'Draft text'));
+    await page.waitForTimeout(1200);
+    assert(await productText.getAttribute("open") !== null, "product evidence collapsed on refresh");
+    assert((await productText.textContent()).includes("A clear first draft"));
+    await page.locator("#attempt-inspection").screenshot({path: output + "-product-evidence.png"});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator("#attempt-inspection").screenshot({path: output + "-product-evidence-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "product evidence overflows mobile");
+    await page.setViewportSize({width: 1440, height: 1080});
     const artifact = page.locator("#attempt-artifacts a");
     assert.equal(await artifact.locator("span").first().innerText(), "Execution report · JSON");
     await artifact.focus();
@@ -899,6 +913,7 @@ const fs = require("node:fs");
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "bound product evidence, explicit unknown evaluation, keyboard disclosure preserved across refresh, escaped text and mobile layout",
         "recurring schedule paused creation, preserved forms, hidden irrelevant grace, reviewed manual and automatic runs, pause/resume, workspace isolation, mobile/keyboard and passive historical receipts",
         "independent instance budget editor, finite/zero/disabled previews, hidden disabled amount, frozen drafts, keyboard/mobile confirmation and passive historical receipts",
         "independent outstanding admission control, finite/closed/unlimited previews, keyboard/mobile confirmation, passive historical receipt reconnect/reload",

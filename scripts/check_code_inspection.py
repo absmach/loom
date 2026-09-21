@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Qualify real coding and non-coding evidence through one dashboard contract.
+
+Owns a temporary Mix consumer, Git repository and ETS instances. No live models,
+existing preview database, remote repository or branch publication is involved.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="loom-code-inspection-") as directory:
+        scratch = Path(directory)
+        dashboard = json.dumps(str(ROOT / "packages/loom_dashboard"))
+        code = json.dumps(str(ROOT / "packages/loom_code"))
+        (scratch / "mix.exs").write_text(f"""defmodule InspectionConsumer.MixProject do
+  use Mix.Project
+  def project, do: [app: :inspection_consumer, version: "0.1.0", elixir: "~> 1.17", deps: [
+    {{:loom_dashboard, path: {dashboard}}}, {{:loom_code, path: {code}}}]]
+  def application, do: [extra_applications: [:logger]]
+end
+""")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("LOOM_", "RELEASE_")) and k not in {
+            "MIX_ENV", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "ERL_LIBS", "ERL_FLAGS", "ELIXIR_ERL_OPTIONS", "PHX_SERVER", "PORT"}}
+        env["MIX_ENV"] = "dev"
+        subprocess.run(["mix", "deps.get"], cwd=scratch, env=env, check=True, timeout=120)
+        subprocess.run(["mix", "run", str(ROOT / "packages/loom_code/scripts/qualify_inspection.exs"), str(scratch)],
+                       cwd=scratch, env=env, check=True, timeout=120)
+    print(json.dumps({"result": "passed", "checks": [
+        "real coding and non-coding workflows share the bounded dashboard contract",
+        "recorded candidate, validation and immutable Git diff render escaped",
+        "worktree changes do not retarget evidence; Git diff helpers are disabled",
+        "current native and product permissions gate every report",
+        "inspection does not approve, publish or start another attempt"]}))
+
+
+if __name__ == "__main__":
+    main()

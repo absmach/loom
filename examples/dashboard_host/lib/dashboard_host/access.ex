@@ -31,6 +31,9 @@ defmodule DashboardHost.Access do
   end
 
   @impl true
+  def attempt_inspection(access, target), do: DashboardHost.Inspection.fetch(access, target)
+
+  @impl true
   def artifact_links(access, target) do
     case DashboardHost.Artifacts.fetch(access, target) do
       {:ok, _report} ->

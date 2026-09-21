@@ -111,6 +111,22 @@ defmodule Loom.Dashboard do
             ) ::
               :ok | {:ok, String.t()} | {:error, term()}
   @doc """
+  Optional bounded product evidence for a currently authorized exact attempt.
+  Return `{:ok, %{schema_version: 1, target: target, panels: panels}}`. Target must
+  echo workflow_id/step_id/attempt_id exactly. Up to six uniquely identified panels
+  use :facts, :checks, :text or :diff; the full JSON report is at most 32 KiB.
+  Facts/checks have at most 20 rows. Text/diffs are UTF-8, at most 16 KiB/400 lines,
+  with an explicit truncated boolean. Check status is :passed, :failed or :unknown.
+  See the package README for exact field shapes. No raw HTML or renderer modules
+  are accepted. The host owns artifact permission, safe display/redaction and
+  repository lookup; callback errors or mismatched identities clear old evidence.
+  Called synchronously on refresh: return promptly, using immutable cached artifacts
+  when expensive extraction is needed. Missing callback hides the section.
+  """
+  @callback attempt_inspection(access :: map(), target :: map()) ::
+              {:ok, map()} | {:error, term()}
+
+  @doc """
   List host-owned artifacts for an authorized workflow/step/attempt identity.
   Return at most 20 maps with a UTF-8 `label` (1–160 bytes) and a root-relative
   `path` (1–2048 bytes). This synchronous callback must return promptly, enforce
@@ -152,7 +168,8 @@ defmodule Loom.Dashboard do
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
               | {:error, term()}
 
-  @optional_callbacks schedule_actions: 1,
+  @optional_callbacks attempt_inspection: 2,
+                      schedule_actions: 1,
                       schedule_templates: 1,
                       budget_actions: 1,
                       outstanding_capacity_actions: 1,

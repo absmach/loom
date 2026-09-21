@@ -512,12 +512,14 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
-Begin **D6 — agent operations and product extensions** with bounded, host-owned
-artifact/evaluation inspection bound to exact workflow/step/attempt identities.
-Qualify a Loom Code diff/check/candidate view and a non-coding fixture through the
-same dashboard extension contract, with fresh native/product authorization and no
-product fields or rendering policy added to the generic engine. Existing artifact
-links and generic attempt evidence remain the foundation.
+Continue **D6 — agent operations and product extensions**. The first
+[product inspection slice](product-inspection.md) implements bounded host-owned
+facts/checks/text/diff panels bound to exact workflow/step/attempt identities. Loom
+Code's recorded candidate/validation/Git evidence and a non-coding workflow share
+the same renderer, with current native/product access and no engine schema or package
+dependency change. Next are evaluation/human-decision navigation, richer model/tool
+activity and usage breakdowns, and broader artifact retrieval/lifecycle. D6 remains
+in progress; existing artifact links and generic attempt evidence are foundations.
 
 **D5 is closed** under its [scope and evidence record](../d5-qualification.md). The
 implemented baseline includes the

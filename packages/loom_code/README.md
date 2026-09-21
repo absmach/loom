@@ -163,9 +163,11 @@ permission, timeout or cancellation during an effect suspends the workflow.
 
 Recovery preserves evidence and suspends unfinished workflows; it never reruns an
 ambiguous effect. Inspect the worktree, candidate and provider activity before
-starting a new, explicitly identified workflow. Automated reconciliation/resume,
-transactional state/event/receipt commits, durable budget accounting and multi-node
-fencing remain engine backlog items. This is not an exactly-once execution claim.
+starting a new, explicitly identified workflow. Generic atomic state/event/receipt
+commits, verified continuation and durable budget accounting are implemented. Loom
+Code does not yet supply a product-specific reconciler for uncertain coding stages;
+viewing Git evidence does not itself certify their outcome or authorize continuation.
+Multi-node fencing remains separate work. This is not an exactly-once execution claim.
 The SIGKILL test qualifies local Mnesia log recovery, not power-loss or node-loss
 survival. ETS provides no crash durability.
 
@@ -205,3 +207,28 @@ from model feedback. Workflow/policy/operation registrations are version 2. Exis
 version-1 runs remain readable and require their original compatible deployment for
 recovery; there is no implicit registration migration. The canonical submission policy
 rejects graphs with repair guards removed, just as it rejects a missing approval gate.
+
+## Dashboard product evidence
+
+`Loom.Code.Inspection.fetch(instance, context, target, repositories)` projects an
+exact authorized version-2 attempt into the dashboard's bounded facts/checks/text/diff
+contract. `target` contains `workflow_id`, `step_id`, `attempt_id`; `repositories` is
+host-owned, for example `%{"backend" => %{path: "/srv/repos/backend"}}`. Call it only
+after authorizing product source/artifact disclosure in `attempt_inspection/2`.
+Never construct repository paths from browser parameters or agent output.
+
+The view contains recorded base/tree/candidate/branch facts, validation results,
+review feedback and a diff of immutable recorded Git objects. Inspection does not
+stage, execute checks, call agents, approve or publish. Working-file edits cannot
+retarget the diff. Git extraction is limited to one second, 8 KiB and 200 lines;
+partial content is marked. External diff/textconv helpers and replacement objects
+are disabled. This slice supports the configured ordinary repository's `.git`
+directory; missing objects or unsupported layouts leave the diff unavailable.
+Other recorded evidence remains visible. Unknown validation is never shown as passed.
+
+Use host-owned immutable caching when extraction cannot meet the dashboard refresh
+budget, and recheck product/native access when serving it. The dashboard package has
+no dependency on Loom Code. From the repository root, run
+`python3 scripts/check_code_inspection.py` to qualify both coding and non-coding
+workflows against the shared renderer with real temporary Git and no model calls.
+See the [inspection contract](../../docs/internal/design/product-inspection.md).

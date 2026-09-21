@@ -269,3 +269,20 @@ claims. Already claimed work continues. Switch to Review or Sandbox to verify th
 schedule is visible only in its originating workspace. Host callbacks provide the
 approved template and action capabilities; see the dashboard package README for
 read-only hosting and authorization requirements.
+
+## Inspect product evidence
+
+Open the existing **Product brief** run and select **draft**. There is no need to
+create or enable a recurring schedule to inspect evidence. Below its output, **Product
+evidence** shows the recorded draft version, a content-presence check, explicit
+**Unknown** editorial quality and expandable **Draft text**. Open the text, wait
+for live refresh and verify it stays open. Select another step/attempt or workspace
+to verify the panel follows the selected identity. Existing JSON downloads still
+work independently. These are deterministic non-coding fixtures, not model evaluations.
+
+The optional `attempt_inspection/2` callback supplies the same bounded report contract
+used by `Loom.Code.Inspection`. Product permissions and native read permissions are
+independent; the host's `:allow_inspection` fixture flag can revoke product evidence.
+`python3 scripts/check_code_inspection.py` from the root validates an actual coding
+candidate and a non-coding workflow through the same renderer without adding coding
+application dependencies to this host.

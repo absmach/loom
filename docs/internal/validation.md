@@ -1,5 +1,63 @@
 # Validation history
 
+## 2026-09-21 — Preview recurring-demo cleanup
+
+The user reported the run list filled with one-minute recurring demo occurrences.
+Both demo schedules were already paused when inspected. Stopped the preview and
+copied its complete Mnesia directory before removing 55 completed, zero-cost
+`Recurring demo draft` workflows identified through their exact schedule occurrence
+submissions. Removed their 55 tasks, 55 executions and 385 events through indexed
+store deletion. Verified every other stored record was unchanged: 17 other runs,
+instance settings, paused schedule definitions and occurrence/administration receipts
+remain. This was isolated preview-fixture maintenance, not a production retention API.
+
+Backup: `/tmp/loom-dashboard-preview-vxtyanje/mnesia-before-demo-cleanup-1789951443496934366`.
+Cleanup audit: `/tmp/loom-preview-demo-cleanup.json`. Restarted the same preview URL
+and verified the existing Product brief draft still displays product evidence.
+Browser verification found no recurring demo runs after another 62 seconds.
+The host guide now directs evidence testing to that existing run without enabling
+a recurring schedule. Runtime source and the prior D6 qualification are unchanged.
+
+## 2026-09-21 — D6 bounded product evidence inspection
+
+Implemented D6's first [product inspection slice](design/product-inspection.md) on
+base `a299492`. An optional host callback supplies bounded facts, checks, text and
+diff panels for the exact selected attempt. The dashboard rejects mismatched,
+malformed or oversized reports, escapes content, clears revoked evidence and
+preserves disclosure state across polling. Native permission is checked before and
+after extraction; hosts own product/source authorization and redaction.
+
+Loom Code projects recorded candidate and validation evidence through the public
+SDK and reads bounded diffs of immutable Git objects from a trusted repository
+catalog. Tests prove working-file changes cannot retarget the diff, oversized diffs
+are explicitly partial and inspection does not publish or advance the workflow.
+A fresh Mix consumer executes both a real coding workflow and a non-coding draft
+through the shared renderer. External diff/textconv canaries remain untouched.
+Missing editorial evaluation is explicitly Unknown in the non-coding demo.
+
+The final unchanged candidate passed **all 28 release stages and 482 suite tests**,
+plus two independent package-consumer tests: native **241**, SDK **36**, Code **32**,
+dashboard **38**, remote host **11**, dashboard host **123**, separate retention **1**.
+Recovery, backup/restore, recurring schedules, packaging and the Code production
+release passed. Chromium **151.0.7922.34** passed the desktop/mobile flow in **71.32 s**,
+including keyboard disclosure persistence and product evidence layout. Architecture
+checks passed for **61 engine / 13 product modules**, using only the public SDK.
+
+Evidence: `/tmp/loom-d6-inspection-final/report.json`; stable runtime source SHA-256:
+`a3d58162ef35cef0c775720540c49ec4295ebd66dadc7c4d9f1152d0fec1232d`.
+The earlier run passed every stage but was intentionally superseded because CSS
+changed during qualification. Visual inspection fixed an inherited definition-list
+grid conflict and mobile overflow from long recurring-run IDs before the final run.
+The existing preview was refreshed with its database/settings preserved, then checked
+read-only on desktop and mobile. No model/provider API calls were made.
+
+Reproduce with `python3 scripts/check_code_inspection.py` or the complete
+`CHROMIUM_PATH=/path/to/chrome python3 scripts/check_d3_release.py --output /tmp/loom-d6-check`.
+For a manual check, open a Product brief or Recurring demo draft run, select **draft**,
+and expand **Draft text** under **Product evidence**. Wait for refresh: it stays open.
+D6 remains in progress; evaluation/human-decision navigation, richer model/tool usage
+and broader artifact retrieval/lifecycle are separate remaining slices.
+
 ## 2026-09-21 — D5 closure and scope audit
 
 Closed D5 for the [bounded single-owner profile](d5-qualification.md) on committed
