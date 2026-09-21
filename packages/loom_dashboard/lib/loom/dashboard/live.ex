@@ -11,6 +11,7 @@ defmodule Loom.Dashboard.Live do
     Bulk,
     Capacity,
     Graph,
+    EvaluationComparison,
     Inspection,
     OutstandingCapacity,
     Schedules
@@ -136,6 +137,8 @@ defmodule Loom.Dashboard.Live do
       "decision" => decision_param(params["decision"]),
       "step" => text(params["step"], 256),
       "attempt" => text(params["attempt"], 256),
+      "compare_step" => text(params["compare_step"], 256),
+      "compare_attempt" => text(params["compare_attempt"], 256),
       "log_q" => text(params["log_q"], 128),
       "activity_q" => text(params["activity_q"], 128),
       "activity_level" => activity_level(params["activity_level"]),
@@ -165,6 +168,35 @@ defmodule Loom.Dashboard.Live do
     }
 
     {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
+  end
+
+  def handle_event("compare_evaluation", %{"baseline" => value}, socket) do
+    with %{workflow_id: id} <- socket.assigns.run,
+         %{attempt_id: attempt} <- socket.assigns.evidence,
+         {:ok, [step, baseline]} <- decode_baseline(value),
+         true <- is_binary(step) and is_binary(baseline) do
+      step = text(step, 256)
+      baseline = text(baseline, 256)
+
+      # LiveView restores forms on reconnect. An unchanged selection must not
+      # replace approval or other inspection bookmarks with the default attempt.
+      if step == socket.assigns.params["compare_step"] and
+           baseline == socket.assigns.params["compare_attempt"] do
+        {:noreply, socket}
+      else
+        params =
+          socket.assigns.params
+          |> Map.drop(["id", "q", "status", "after", "cursor", "from", "to"])
+          |> Map.put("attempt", attempt)
+          |> Map.put("step", socket.assigns.selected.id)
+          |> Map.put("compare_step", step)
+          |> Map.put("compare_attempt", baseline)
+
+        {:noreply, push_patch(socket, to: run_path(socket.assigns.base_path, id, params))}
+      end
+    else
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("switch_workspace", %{"workspace" => target}, socket) do
@@ -773,15 +805,46 @@ defmodule Loom.Dashboard.Live do
               attempt_id: evidence.attempt_id
             })
 
-          socket
-          |> assign(
-            inspection: inspection,
-            evidence: evidence,
-            evidence_error: nil,
-            artifacts: artifacts,
-            actions: Actions.available(socket.assigns.resolver, access, run, step, evidence)
-          )
-          |> load_activity(access, run, step, evidence)
+          inspection =
+            case inspection do
+              %{error: false, report: report} when not is_nil(report) ->
+                Map.put(
+                  inspection,
+                  :comparison,
+                  EvaluationComparison.load(
+                    socket.assigns.resolver,
+                    access,
+                    report,
+                    socket.assigns.params
+                  )
+                )
+
+              other ->
+                other
+            end
+
+          # A baseline callback may revoke native access after the selected read.
+          case Loom.attempt(
+                 access.instance,
+                 access.context,
+                 run.workflow_id,
+                 step.id,
+                 evidence.attempt_id
+               ) do
+            {:ok, _} ->
+              socket
+              |> assign(
+                inspection: inspection,
+                evidence: evidence,
+                evidence_error: nil,
+                artifacts: artifacts,
+                actions: Actions.available(socket.assigns.resolver, access, run, step, evidence)
+              )
+              |> load_activity(access, run, step, evidence)
+
+            {:error, error} ->
+              clear(socket, error)
+          end
 
         {:error, %{code: :not_found}} ->
           assign(socket,
@@ -895,6 +958,13 @@ defmodule Loom.Dashboard.Live do
   catch
     :exit, _ -> assign(socket, subscription: nil)
   end
+
+  defp decode_baseline(""), do: {:ok, ["", ""]}
+
+  defp decode_baseline(value) when is_binary(value) and byte_size(value) <= 4096,
+    do: Jason.decode(value)
+
+  defp decode_baseline(_), do: :error
 
   defp clear(socket, error) do
     socket

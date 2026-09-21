@@ -1,5 +1,58 @@
 # Validation history
 
+## 2026-09-21 — D6 recorded evaluation comparison
+
+Implemented [evaluation comparison](design/evaluation-comparison.md) on base
+`a79567c`. The dashboard compares exact attempts within one run, including different
+repair steps. Baseline selection pins both attempts in the URL; reload and live
+updates preserve the choice. Check panels match by ID and rows by unique exact label.
+Matching recorded evaluator/version and candidate type allow failed → passed and
+passed → failed comparisons. Changed/unknown evaluator identity, missing checks,
+ambiguous labels and unknown outcomes remain explicit. Carried evidence is identified
+as the same recorded evaluation; contradictory copies receive no trend claim.
+Both original outcomes/details are escaped. Collapsed identity disclosures keep the
+comparison readable on mobile. No native schema or product policy changes were made.
+
+Baseline extraction checks current native and host product access, binds the report
+to the exact target, and rechecks selected native access after the callback. Missing,
+cross-workflow or denied baselines clear prior comparison content. Selecting a new
+step or workspace clears the baseline. Reads never execute checks or modify runs.
+The picker uses the snapshot's recent attempt window; older retained targets remain
+available through exact bookmarks. Cross-run comparison and a complete attempt
+history picker are outside this slice.
+
+Focused tests cover outcome direction, evaluator changes, candidate type/fingerprint,
+legacy unknowns, duplicate/missing checks, conflicting source identities, escaping,
+bookmarks, passive reads and permission revocation during extraction. Both local CLI
+fixtures execute a real two-round Git whitespace repair in the independent Code
+consumer: failed validation → successful candidate is Improved, while the successful
+validation → candidate is the same carried evaluation. No paid API or live LLM was used.
+
+Browser qualification caught automatic form recovery rewriting an approval bookmark.
+The corrected handler leaves unchanged selections alone and preserves unrelated
+bookmark fields on deliberate changes. A regression test and the complete browser
+scenario now pass, including approval reconnect and comparison reload/mobile layout.
+The final frozen candidate passed **all 28 stages and 532 suite tests**, plus two
+independent consumer tests: native **247**, SDK **39**, Code **44**, dashboard **57**,
+remote host **11**, dashboard host **132**, separate retention **2**. Recovery,
+restore, retry, repair, scheduling, packaging and Code production release checks
+passed. Chromium **151.0.7922.34** passed in **90.86 s**. Architecture remains
+**62 engine / 13 product modules**, public SDK only. Final report:
+`/tmp/loom-d6-comparison-verified/report.json`, source SHA-256
+`a722d64358fbd0d50c8b22b0fe7d8da041ca4a5543d75325b194989905229158`.
+
+The existing preview at `http://localhost:4115/loom` was refreshed using its unchanged
+Mnesia database and inspected read-only at desktop/mobile sizes, including reload
+and reconnect. Release notes correctly shows Unknown provenance for older records;
+both recurring schedules remain paused and no preview runs were seeded. Manual test:
+select **review → Compare evaluations → draft · Attempt 1**. Newly created local
+samples show Same recorded evaluation for inherited draft checks plus the added
+review panel. Expand Evaluation identities for original sources, reload the bookmark,
+and choose Choose an attempt to clear it.
+
+D6 remains open for richer environment/model attribution, remaining provider coverage,
+late/corrected measurements, artifact retrieval/lifecycle and supported-scope closure.
+
 ## 2026-09-21 — D6 recorded evaluation provenance
 
 Implemented [evaluation provenance](design/evaluation-provenance.md) on base

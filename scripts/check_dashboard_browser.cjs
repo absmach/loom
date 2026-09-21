@@ -180,6 +180,31 @@ const fs = require("node:fs");
     await page.locator("#attempt-inspection").screenshot({path: output + "-product-evidence-mobile.png"});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "product evidence overflows mobile");
     await page.setViewportSize({width: 1440, height: 1080});
+    const comparison = page.locator(".loom-evaluation-comparison");
+    await comparison.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    const reviewBaseline = await page.locator("#evaluation-baseline option").evaluateAll(options => options.find(o => o.textContent.trim().startsWith("review ·")).value);
+    await page.locator("#evaluation-baseline").selectOption(reviewBaseline);
+    await page.waitForFunction(() => new URL(location.href).searchParams.has("compare_attempt"));
+    await page.waitForSelector("#evaluation-comparison-results");
+    assert((await comparison.innerText()).includes("Same recorded evaluation"));
+    assert((await comparison.innerText()).includes("Panel absent from selected attempt"));
+    await page.waitForTimeout(1200);
+    assert(await comparison.evaluate(el => el.open), "comparison collapsed on refresh");
+    assert.equal(await page.locator("#evaluation-baseline").inputValue(), reviewBaseline);
+    await comparison.screenshot({path: output + "-evaluation-comparison.png"});
+    await page.setViewportSize({width: 390, height: 844});
+    await comparison.screenshot({path: output + "-evaluation-comparison-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "comparison overflows mobile");
+    await page.reload();
+    await page.waitForSelector("#evaluation-comparison-results");
+    assert(await comparison.evaluate(el => el.open), "bookmarked comparison did not open");
+    assert.equal(await page.locator("#evaluation-baseline").inputValue(), reviewBaseline);
+    await page.locator("#evaluation-baseline").selectOption("");
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has("compare_attempt"));
+    assert.equal(await page.locator("#evaluation-comparison-results").count(), 0);
+    await comparison.locator("summary").click();
+    await page.setViewportSize({width: 1440, height: 1080});
     const artifact = page.locator("#attempt-artifacts a");
     assert.equal(await artifact.locator("span").first().innerText(), "Execution report · JSON");
     await artifact.focus();
@@ -997,6 +1022,7 @@ const fs = require("node:fs");
         "disclosures preserve open and closed state across live refreshes",
         "host-scoped workspace and instance navigation, history, reconnect, mobile and stale action clearing",
         "keyboard artifact download with matching workflow/step/attempt",
+        "exact-attempt evaluation comparison across steps, carried evidence, keyboard selection, bookmark reload, disclosure persistence and mobile layout",
         "bookmarked attempt evidence and log search",
         "mobile attempt evidence",
         "real process activity with pre-storage redaction",

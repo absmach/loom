@@ -19,12 +19,22 @@ defmodule InspectionQualification.Agent do
   def execute(:plan, request, options), do: Loom.Code.CLIAgent.execute(:plan, request, options)
 
   def execute(:code, request, _) do
-    File.write!(Path.join(request.worktree, "value.txt"), "reviewed\n<script>fixture</script>\n")
+    text =
+      if Map.has_key?(request.state, "feedback"),
+        do: "reviewed\n<script>fixture</script>\n",
+        else: "reviewed \n<script>fixture</script>\n"
+
+    File.write!(Path.join(request.worktree, "value.txt"), text)
     {:ok, %{}}
   end
 
-  def execute(:review, _, _),
-    do: {:ok, %{"approved" => true, "feedback" => "Reviewed <b>source</b>"}}
+  def execute(:review, request, _),
+    do:
+      {:ok,
+       %{
+         "approved" => request.state["validation"]["passed"],
+         "feedback" => "Reviewed <b>source</b>"
+       }}
 end
 
 defmodule InspectionQualification.Redactor do
@@ -147,7 +157,7 @@ defmodule InspectionQualification do
       )
 
     {:ok, %{workflow_id: id}} =
-      Loom.Code.submit(code, context, "code", "repo", "Update the fixture", max_rounds: 1)
+      Loom.Code.submit(code, context, "code", "repo", "Update the fixture", max_rounds: 2)
 
     {:ok, waiting} = Loom.Testing.await_status(code, context, id, :waiting_for_approval)
     plan = Enum.find(waiting.steps, &(&1.id == "plan"))
@@ -176,7 +186,7 @@ defmodule InspectionQualification do
       true = String.contains?(html, ">13</td>")
     end
 
-    {:ok, %{metrics: [%{reported_value: 123, total_value: :null, unknown_count: 2}]}} =
+    {:ok, %{metrics: [%{reported_value: 123, total_value: :null, unknown_count: 4}]}} =
       Loom.measurements(code, context, id, [%{name: "input_tokens", unit: "tokens"}])
 
     html =
@@ -204,11 +214,51 @@ defmodule InspectionQualification do
 
     report = Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
     false = report.error
-    validation = Enum.find(waiting.steps, &(&1.id == "validate-1"))
+    validation = Enum.find(waiting.steps, &(&1.id == "validate-2"))
     provenance = Enum.find(report.report.panels, &(&1.id == "code-checks")).provenance
     true = provenance.source_attempt_id == hd(validation.attempts).attempt_id
     true = provenance.subject_digest == candidate.output["tree"]
     true = provenance.source_attempt_id != target.attempt_id
+
+    failed = Enum.find(waiting.steps, &(&1.id == "validate-1"))
+
+    comparison =
+      Loom.Dashboard.EvaluationComparison.load(
+        InspectionQualification.Host,
+        access,
+        report.report,
+        %{"compare_step" => failed.id, "compare_attempt" => hd(failed.attempts).attempt_id}
+      )
+
+    false = comparison.error
+
+    [%{relation: "Different candidate · same evaluator", rows: [%{change: "Improved"}]}] =
+      comparison.panels
+
+    html =
+      Phoenix.LiveViewTest.render_component(&Loom.Dashboard.EvaluationComparison.panel/1,
+        report: report.report,
+        run: waiting,
+        comparison: comparison
+      )
+
+    true = String.contains?(html, "Improved")
+    true = String.contains?(html, "Failed")
+    true = String.contains?(html, "Passed")
+    true = String.contains?(html, failed.id)
+
+    carried =
+      Loom.Dashboard.EvaluationComparison.load(
+        InspectionQualification.Host,
+        access,
+        report.report,
+        %{
+          "compare_step" => validation.id,
+          "compare_attempt" => hd(validation.attempts).attempt_id
+        }
+      )
+
+    [%{relation: "Same recorded evaluation"}] = carried.panels
 
     true =
       Enum.any?(

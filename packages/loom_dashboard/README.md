@@ -742,6 +742,16 @@ not replace it with current configuration or the time of inspection. The host ow
 the record's meaning and subject binding; displaying a passed check does not approve
 the workflow.
 
+**Compare evaluations** selects a baseline attempt from this run and compares
+recorded check panels across retries or repair steps. The URL pins both attempts;
+reload and live updates preserve the selection. Panels match by ID and checks by
+unique exact label: keep those identities stable within an evaluator version.
+Improvement/regression requires matching recorded evaluator/version and candidate
+type. Unknown provenance, ambiguous labels, missing checks and changed evaluators
+remain explicit. See [comparison semantics and bounds](../../docs/internal/design/evaluation-comparison.md).
+Comparison makes one additional authorized host inspection per refresh while a
+baseline is selected. It never reruns an evaluator or grants approval.
+
 Return promptly on each refresh, using immutable cached artifacts for expensive
 extraction. Recheck product access on every callback; native attempt permission is
 checked both before and after it. Errors, malformed reports or mismatched target

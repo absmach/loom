@@ -1264,3 +1264,18 @@
   .loom-dashboard .loom-inspection-facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .loom-dashboard .loom-inspection-checks li > div { flex-wrap: wrap; gap: 6px; }
 }
+
+.loom-dashboard .loom-comparison-body { padding: 0 18px 18px; overflow-wrap: anywhere; }
+.loom-dashboard .loom-comparison-body form { display: grid; gap: 8px; }
+.loom-dashboard .loom-comparison-body select { width: 100%; min-width: 0; padding: 10px 12px; color: var(--loom-text); background: var(--loom-bg); border: 1px solid var(--loom-border); border-radius: 6px; }
+.loom-dashboard .loom-comparison-body .loom-inspection-facts { padding: 0; font-size: 12px; }
+.loom-dashboard .loom-comparison-group { border-top: 1px solid var(--loom-border); margin-top: 18px; padding-top: 8px; }
+.loom-dashboard .loom-comparison-rows { list-style: none; margin: 12px 0; padding: 0; }
+.loom-dashboard .loom-comparison-rows li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; padding: 14px 0; border-top: 1px solid var(--loom-border); }
+.loom-dashboard .loom-comparison-change { text-align: right; font-size: 12px; }
+.loom-dashboard .loom-comparison-rows li > div > span { display: block; }
+.loom-dashboard .loom-comparison-rows p { margin: 6px 0; font-size: 12px; }
+@media (max-width: 600px) {
+  .loom-dashboard .loom-comparison-rows li { grid-template-columns: minmax(0, 1fr); }
+  .loom-dashboard .loom-comparison-change { text-align: left; }
+}

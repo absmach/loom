@@ -92,7 +92,8 @@ full backup/restore and abrupt reopen. The independent Code consumer checks both
 Codex and Claude fixtures through the same renderer. Browser checks cover keyboard
 disclosure persistence, attempt selection and mobile layout. No live models are used.
 
-D6 remains open for evaluation comparison, richer evaluator/environment provenance,
+[Recorded evaluation comparison](evaluation-comparison.md) now builds on this contract.
+D6 remains open for richer evaluator/environment provenance,
 remaining provider coverage, late/corrected measurement reporting, model attribution
 and artifact retrieval/lifecycle. This is a provenance display, not a comparison
 engine, evaluator runner, policy change or claim that D6 is complete.

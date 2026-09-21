@@ -21,6 +21,19 @@ defmodule DashboardHost.InspectionTest do
 
         :crash ->
           raise "secret catalog path"
+
+        :deny_baseline ->
+          if target.step_id == "draft",
+            do: {:error, :forbidden},
+            else: DashboardHost.Inspection.fetch(access, target)
+
+        :revoke_baseline ->
+          {:ok, report} = DashboardHost.Inspection.fetch(access, target)
+
+          if target.step_id == "draft",
+            do: Application.put_env(:dashboard_host, :allow_reads, false)
+
+          {:ok, report}
       end
     end
   end
@@ -58,6 +71,108 @@ defmodule DashboardHost.InspectionTest do
         send(view.pid, :refresh)
         render(view)
       )
+
+  test "comparison selects an exact baseline, survives refresh and bookmarks, and stays passive",
+       %{view: view, target: target, id: id} do
+    {:ok, before} = Loom.get(DashboardHost.Loom, DashboardHost.Demo.context(), id)
+    render_patch(view, "/loom/runs/#{id}?step=review")
+    assert_patch(view)
+
+    view
+    |> element("#evaluation-comparison-form")
+    |> render_change(%{"baseline" => Jason.encode!(["draft", target.attempt_id])})
+
+    bookmark = assert_patch(view)
+    assert bookmark =~ "compare_attempt=#{target.attempt_id}"
+    assert has_element?(view, "#evaluation-comparison-results", "Same recorded evaluation")
+    assert has_element?(view, "#evaluation-comparison-results", "Panel added")
+    assert has_element?(view, "#evaluation-comparison-results", "Unknown outcome")
+    refresh(view)
+    assert has_element?(view, "#evaluation-comparison-results", target.attempt_id)
+    {:ok, reopened, _} = live(build_conn(), bookmark)
+    assert has_element?(reopened, "#evaluation-comparison-results", "Same recorded evaluation")
+    {:ok, after_read} = Loom.get(DashboardHost.Loom, DashboardHost.Demo.context(), id)
+
+    assert Map.take(before, [:revision, :status, :steps]) ==
+             Map.take(after_read, [:revision, :status, :steps])
+
+    view |> element("#evaluation-comparison-form") |> render_change(%{"baseline" => ""})
+    assert_patch(view)
+    refute has_element?(view, "#evaluation-comparison-results")
+  end
+
+  test "unchanged comparison form recovery does not rewrite unrelated bookmarks", %{
+    view: view,
+    target: target,
+    id: id
+  } do
+    render_patch(view, "/loom/runs/#{id}?step=review&approval_after=1")
+    assert_patch(view)
+    view |> element("#evaluation-comparison-form") |> render_change(%{"baseline" => ""})
+    refute_patched(view)
+    value = Jason.encode!(["draft", target.attempt_id])
+    view |> element("#evaluation-comparison-form") |> render_change(%{"baseline" => value})
+    bookmark = assert_patch(view)
+    assert bookmark =~ "approval_after=1"
+    view |> element("#evaluation-comparison-form") |> render_change(%{"baseline" => value})
+    refute_patched(view)
+    assert has_element?(view, "#evaluation-comparison-results")
+  end
+
+  test "missing, cross-workflow and revoked baselines never leave stale comparison", %{
+    view: view,
+    target: target,
+    id: id
+  } do
+    bookmark =
+      "/loom/runs/#{id}?step=review&compare_step=draft&compare_attempt=#{target.attempt_id}"
+
+    render_patch(view, bookmark)
+    assert has_element?(view, "#evaluation-comparison-results")
+    render_patch(view, bookmark <> "-missing")
+    refute has_element?(view, "#evaluation-comparison-results")
+    assert render(view) =~ "Comparison evidence is currently unavailable"
+    {:ok, %{workflow_id: other_id}} = DashboardHost.Demo.submit("Other baseline", "wait", 0)
+
+    {:ok, other} =
+      Loom.Testing.await_status(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        other_id,
+        :waiting_for_approval
+      )
+
+    other_attempt =
+      other.steps
+      |> Enum.find(&(&1.id == "draft"))
+      |> Map.fetch!(:attempts)
+      |> hd()
+      |> Map.fetch!(:attempt_id)
+
+    render_patch(
+      view,
+      "/loom/runs/#{id}?step=review&compare_step=draft&compare_attempt=#{other_attempt}"
+    )
+
+    refute has_element?(view, "#evaluation-comparison-results")
+    render_patch(view, bookmark)
+    Application.put_env(:dashboard_host, :allow_inspection, false)
+    refresh(view)
+    refute has_element?(view, "#evaluation-comparison-results")
+    Application.delete_env(:dashboard_host, :allow_inspection)
+    refresh(view)
+    assert has_element?(view, "#evaluation-comparison-results")
+    :sys.replace_state(view.pid, fn s -> put_in(s.socket.assigns.resolver, OverrideHost) end)
+    Application.put_env(:dashboard_host, :inspection_override, :deny_baseline)
+    refresh(view)
+    assert has_element?(view, "#attempt-inspection", "Recorded review")
+    refute has_element?(view, "#evaluation-comparison-results")
+    assert render(view) =~ "Comparison evidence is currently unavailable"
+    Application.put_env(:dashboard_host, :inspection_override, :revoke_baseline)
+    refresh(view)
+    refute has_element?(view, "#attempt-inspection")
+    refute has_element?(view, "#evaluation-comparison-results")
+  end
 
   test "non-coding evidence renders recorded content and unknown evaluation with bound identity",
        %{view: view, target: target, id: id} do

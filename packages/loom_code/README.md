@@ -235,6 +235,12 @@ and timestamp. Candidate handoff preserves it, repairs record new executions, an
 inspection never reruns checks. Legacy results show unknown provenance. The fingerprint
 does not establish installed tool or dependency versions.
 
+The shared dashboard's **Compare evaluations** can compare a selected candidate or
+`validate-2` against `validate-1`. Matching configured checks with a failed → passed
+outcome show Improved and the different tree fingerprints. Comparing a candidate
+with the validation it carries shows Same recorded evaluation. Unknown provenance
+or changed evaluator versions do not produce improvement/regression claims.
+
 `Loom.Code.Inspection.fetch(instance, context, target, repositories)` projects an
 exact authorized version-2 attempt into the dashboard's bounded facts/checks/text/diff
 contract. `target` contains `workflow_id`, `step_id`, `attempt_id`; `repositories` is

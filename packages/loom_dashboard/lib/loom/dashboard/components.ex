@@ -1368,6 +1368,12 @@ defmodule Loom.Dashboard.Components do
         <h3>Output</h3>
         <.evidence_value evidence={@evidence} field={:output} />
         <Loom.Dashboard.Inspection.panel :if={@inspection} inspection={@inspection} />
+        <Loom.Dashboard.EvaluationComparison.panel
+          :if={@inspection && @inspection.report}
+          report={@inspection.report}
+          run={@run}
+          comparison={Map.get(@inspection, :comparison)}
+        />
         <.artifact_links :if={@artifacts} artifacts={@artifacts} />
         <div
           :if={is_nil(@activity) || @activity.entries == [] || @evidence.log_captured_bytes > 0}

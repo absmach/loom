@@ -310,8 +310,10 @@ with explicit unknown/conflicting coverage. The [Claude CLI reporting slice](cla
 adds bounded per-model result totals, normalized cache-inclusive input and explicit
 cache-write dimensions through the same contracts. The [evaluation provenance slice](evaluation-provenance.md)
 adds recorded evaluator/version, subject fingerprint, original attempt and timestamp
-to shared check panels, preserving unknown legacy provenance. Next: evaluation
-comparison and richer environment provenance, remaining provider coverage,
+to shared check panels, preserving unknown legacy provenance. The [evaluation comparison slice](evaluation-comparison.md)
+adds exact-attempt baselines across retries and repair steps, explicit evaluator/candidate
+compatibility, and side-by-side recorded outcomes without rerunning checks. Next:
+richer environment provenance, remaining provider coverage,
 late/corrected reporting and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 

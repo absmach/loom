@@ -279,6 +279,13 @@ keeps those values unchanged. Select `review`: the inherited draft check keeps i
 original attempt, while **Recorded review → Evaluation details** identifies the
 separate `Demo reviewer`. Older runs show Unknown; no historical metadata is invented.
 
+To compare, select `review`, open **Compare evaluations** below Product evidence,
+then choose **draft · Attempt 1**. New samples show Same recorded evaluation for
+carried draft checks and an added review panel. Old runs show Unknown provenance.
+Reload to check the exact baseline bookmark; open Evaluation identities for both
+recorded sources. Choose an attempt clears the comparison. This is read-only and
+requires no recurring schedule or model call.
+
 For retained accounting, manually start one sample run, select `draft` and inspect
 **Retained token report**. Expand **Workflow token usage** below Approval history.
 After draft/review finish, input/output totals are 123/11, cached input is 0,
