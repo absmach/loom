@@ -959,6 +959,7 @@ defmodule Loom.Dashboard.Components do
   attr(:activity, :any, default: nil)
   attr(:artifacts, :any, default: nil)
   attr(:inspection, :any, default: nil)
+  attr(:approvals, :any, default: nil)
 
   def detail(assigns) do
     ~H"""
@@ -1036,6 +1037,13 @@ defmodule Loom.Dashboard.Components do
         <span class="loom-graph-hint">Drag to pan · use + / − to zoom</span>
       </div>
     </section>
+    <Loom.Dashboard.Approvals.panel
+      :if={@approvals}
+      state={@approvals}
+      run={@run}
+      base={@base}
+      params={@params}
+    />
     <div class="loom-detail-grid">
       <section class="loom-panel" id="step-inspector">
         <div class="loom-panel-title">
@@ -1086,6 +1094,29 @@ defmodule Loom.Dashboard.Components do
             </details>
           </section>
           <div :if={Map.has_key?(@selected, :gate)} class="loom-gate-evidence">
+            <nav
+              class="loom-candidate-links"
+              aria-label="Candidate evidence"
+              id="candidate-evidence-links"
+            >
+              <h3>Candidate evidence</h3>
+              <.link
+                :for={target <- Loom.Dashboard.Approvals.evidence_links(@run, @selected)}
+                class="loom-button"
+                patch={
+                  Live.run_path(
+                    @base,
+                    @run.workflow_id,
+                    Map.merge(Map.take(@params, ["workspace"]), %{
+                      "step" => target.step,
+                      "attempt" => target.attempt
+                    })
+                  ) <> "#attempt-evidence"
+                }
+              >
+                Inspect {target.step} · recorded attempt
+              </.link>
+            </nav>
             <h3>Host approval</h3><dl>
               <dt>Policy</dt><dd>{@selected.gate.policy}</dd><dt>Candidate digest</dt><dd class="loom-digest">
                 {@selected.gate.candidate_digest}
@@ -1128,6 +1159,13 @@ defmodule Loom.Dashboard.Components do
           <li :for={event <- @events} id={"event-#{event.sequence}"}>
             <span class="loom-timeline-dot"></span><div>
               <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p>
+              <.link
+                :if={event.type == "workflow_gate_decided"}
+                phx-click={JS.set_attribute({"open", ""}, to: "#approval-history > details")}
+                patch={Loom.Dashboard.Approvals.decision_path(@base, @run, @params, event.sequence)}
+              >
+                View approval record
+              </.link>
               <details
                 :if={event.data["command_id"]}
                 id={"decision-details-#{@run.workflow_id}-#{event.sequence}"}

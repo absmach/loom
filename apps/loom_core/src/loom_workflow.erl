@@ -161,7 +161,11 @@ snapshot(Project, Options) ->
         Base = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
             dependencies => maps:get(dependencies, S), status => Status,
             attempt_count => length(Attempts), attempts => [attempt(E, OutputBudget) || E <- Latest]},
-        Projected = maps:merge(maps:merge(Base, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
+        Identified = case maps:get(kind, S) of
+            gate -> Base#{gate_id => gate_id(Project, Id)};
+            _ -> Base
+        end,
+        Projected = maps:merge(maps:merge(Identified, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
         case Status of
             waiting_gate ->
                 G = gate(Project, Id, Options),
@@ -193,6 +197,8 @@ summary(Project) ->
             _ -> null
         end}.
 
+gate_id(Project, TaskId) -> <<"gate-", (hash([Project#project.id, TaskId]))/binary>>.
+
 gate(Project, TaskId, Options) ->
     W = metadata(Project), S = step(Project, TaskId), Definition = maps:get(definition, W),
     Store = loom_services:store(Options), Ids = maps:get(task_ids, W),
@@ -202,7 +208,7 @@ gate(Project, TaskId, Options) ->
         <<"definition_version">> => maps:get(definition_version, Definition), <<"policy">> => maps:get(policy, S)},
     case loom_protocol:digest(payload, #{schema_version => 1, value => Candidate}) of
         {ok, CandidateDigest} ->
-            #{gate_id => <<"gate-", (hash([Project#project.id, TaskId]))/binary>>,
+            #{gate_id => gate_id(Project, TaskId),
                 policy => maps:get(policy, S), policy_version => maps:get(policy_version, Definition),
                 candidate_digest => CandidateDigest, evidence_digest => hash(Evidence), candidate => Candidate, evidence => Evidence};
         Error -> Error

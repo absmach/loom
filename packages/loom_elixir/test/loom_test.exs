@@ -564,6 +564,44 @@ defmodule LoomSDKTest do
     assert {:error, %{code: :invalid_input}} = Loom.events(__MODULE__.Instance, c, id, limit: 0)
   end
 
+  test "filtered approval history retains exact gate identity and reads passively", %{
+    instance: i,
+    context: c,
+    policy: policy
+  } do
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        i,
+        c,
+        Loom.Workflow.submission(Loom.Testing.fixture(), "history", "history", %{})
+      )
+
+    {:ok, run} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+    gate_id = List.last(run.steps).gate_id
+    {:ok, command} = Loom.Workflow.decision(run, "accept", "decide", :approve, "receipt")
+    {:ok, _} = Loom.decide_gate(i, c, command)
+    {:ok, done} = Loom.Testing.await_status(i, c, id, :completed)
+    assert List.last(done.steps).gate_id == gate_id
+
+    assert {:ok, %{events: [event], has_more: false}} =
+             Loom.events(i, c, id, types: ["workflow_gate_decided"], limit: 1)
+
+    assert event.data["gate_id"] == gate_id
+    assert event.data["candidate_digest"] == command.candidate_digest
+
+    assert {:ok, %{events: [^event]}} =
+             Loom.events(i, c, id,
+               types: ["workflow_gate_decided"],
+               after_sequence: event.sequence - 1,
+               limit: 1
+             )
+
+    assert {:ok, ^done} = Loom.get(i, c, id)
+    assert {:error, %{code: :invalid_input}} = Loom.events(i, c, id, types: [])
+    :ets.insert(policy, {:read, :deny})
+    assert {:error, %{code: :forbidden}} = Loom.events(i, c, id, types: ["workflow_gate_decided"])
+  end
+
   test "cancellation reaches the native worker", %{instance: i, context: c} do
     command =
       Loom.Workflow.submission(Loom.Testing.fixture(), "cancel", "host", %{"mode" => "delayed"})

@@ -356,6 +356,32 @@ event_retention_test_() -> {timeout, 30, fun() -> each_history_store(3, fun(I, P
     ?assertEqual(3, length(history_events(Store, Second)))
 end) end}.
 
+filtered_events_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, Policy) ->
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"filtered-history">>, #{})),
+    S = await_status(I, Id, waiting_for_approval), Gate = lists:last(maps:get(steps, S)),
+    GateId = maps:get(gate_id, Gate),
+    ?assertEqual(GateId, maps:get(gate_id, maps:get(gate, Gate))),
+    {ok, _} = loom_control:decide_gate(I, context(), decision(S, Gate, approve)),
+    Final = await_status(I, Id, completed),
+    ?assertEqual(GateId, maps:get(gate_id, lists:last(maps:get(steps, Final)))),
+    Q = #{schema_version => 1, workflow_id => Id, after_sequence => 0, limit => 1,
+        types => [<<"workflow_submitted">>, <<"workflow_gate_decided">>]},
+    {ok, #{events := [First], next_cursor := Cursor, has_more := true}} = loom_query:events(I, context(), Q),
+    ?assertEqual(<<"workflow_submitted">>, maps:get(type, First)),
+    {ok, #{events := [Last], next_cursor := End, has_more := false}} = loom_query:events(I, context(), Q#{after_sequence => Cursor}),
+    ?assertEqual(<<"workflow_gate_decided">>, maps:get(type, Last)),
+    ?assertEqual(GateId, maps:get(<<"gate_id">>, maps:get(data, Last))),
+    ?assert(End > Cursor + 1),
+    ?assertMatch({ok, #{events := [], has_more := false}}, loom_query:events(I, context(), Q#{after_sequence => End})),
+    ?assertMatch({ok, #{events := []}}, loom_query:events(I, context(), Q#{types => [<<"unknown_future_event">>]})),
+    ?assertEqual(Final, snapshot(I, Id)),
+    ets:insert(Policy, {read, deny}),
+    ?assertMatch({error, #{code := forbidden}}, loom_query:events(I, context(), Q)),
+    ets:delete(Policy, read),
+    Foreign = (context())#{scope => #{application => <<"other">>, tenant => <<"other">>, resource => <<"other">>}},
+    ?assertMatch({error, #{code := not_found}}, loom_query:events(I, Foreign, Q))
+end) end}.
+
 event_receipt_retention_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, _) ->
     Submit = submission(<<"retained-decision">>, #{}),
     {ok, Submitted = #{workflow_id := Id}} = loom_control:submit(I, context(), Submit),

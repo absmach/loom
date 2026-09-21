@@ -55,6 +55,14 @@ after pruning, return `cursor_expired`; cursors above the revision return
 Unauthorized or wrong-scope reads do not disclose these bounds. Queries never
 silently skip missing events or fabricate a complete history.
 
+Event pages may include `types`, a nonempty list of at most 16 event type strings.
+Matching occurs before pagination; cursors retain their workflow-sequence meaning.
+Unmatched types return an empty page, not a complete-history assertion. Retention
+validation still runs before filtering, including when no retained event matches.
+The dashboard's [approval history](approval-history.md) uses this filter and clearly
+distinguishes expired records from current gate status. Selected decision bookmarks
+must match an exact returned sequence; they never fall forward to another decision.
+
 SDK subscriptions retain one unacknowledged page. Retention can advance while the
 subscriber processes that page. After acknowledgment, an expired cursor produces
 the normal `loom_subscription_error` message and the subscription stops. An invalid

@@ -91,6 +91,8 @@ workflow revision/steps and branches remain unchanged. The ordinary browser suit
 checks the non-coding panels, keyboard disclosure persistence and mobile layout.
 The combined release runner includes this additional stage (28 total).
 
-D6 remains in progress: richer model/tool activity and usage breakdowns, evaluation
-and human-decision navigation, broader product renderers and richer artifact
+D6's [approval navigation slice](approval-history.md) now connects waiting gates to
+exact candidate attempts and displays retained host decision history separately from
+current evaluation. D6 remains in progress: richer model/tool activity and usage
+breakdowns, evaluation provenance/comparison, broader product renderers and richer artifact
 retrieval/lifecycle need separate slices. Missing usage/evaluation must stay unknown.

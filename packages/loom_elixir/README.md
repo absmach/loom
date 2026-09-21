@@ -315,6 +315,13 @@ ID with identical content returns the same workflow; different content conflicts
 | `Loom.decide_gate(instance, context, command)` | `Loom.list(instance, context, after_id: "", limit: 50)` |
 | `Loom.cancel(instance, context, command)` | `Loom.events(instance, context, workflow_id, after_sequence: 0, limit: 100)` |
 
+`Loom.events/4` accepts optional `types: ["workflow_gate_decided"]` (1–16 event type
+strings). Filtering precedes pagination; cursors remain workflow sequences and the
+same retention/read-authority rules apply. Omission returns all types. Gate steps
+in `Loom.get/3` expose a stable `gate_id` in every status, allowing exact correlation
+with retained approval decisions without deriving identity from step names or status.
+An expired decision event cannot be reconstructed from the current gate snapshot.
+
 `Loom.attempt(instance, context, workflow_id, step_id, attempt_id)` reads the exact
 attempt's persisted input, output, timing and captured log tail with fresh read
 authorization. Attempt IDs come from the snapshot step's `attempts`; snapshots show

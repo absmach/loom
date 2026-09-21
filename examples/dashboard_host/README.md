@@ -272,6 +272,16 @@ read-only hosting and authorization requirements.
 
 ## Inspect product evidence
 
+For approval history, open the existing **Release notes · September** run, expand
+**Approval history** below the graph and choose **Approved · accept**. The bookmark
+shows the recorded actor and reviewed fingerprints; reload it, then try **View current
+gate** and **View event context**. These links never issue a decision. If an approval
+event has expired, the record stays unavailable even when the current gate is readable.
+To inspect candidate navigation, manually start one sample run, select its waiting
+approval and choose **Inspect review · recorded attempt**. The demo review identifies
+itself as a fixture and leaves editorial quality Unknown. Keep recurring schedules
+paused; none are needed for these checks.
+
 Open the existing **Product brief** run and select **draft**. There is no need to
 create or enable a recurring schedule to inspect evidence. Below its output, **Product
 evidence** shows the recorded draft version, a content-presence check, explicit

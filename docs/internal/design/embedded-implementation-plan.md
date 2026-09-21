@@ -517,8 +517,10 @@ Continue **D6 — agent operations and product extensions**. The first
 facts/checks/text/diff panels bound to exact workflow/step/attempt identities. Loom
 Code's recorded candidate/validation/Git evidence and a non-coding workflow share
 the same renderer, with current native/product access and no engine schema or package
-dependency change. Next are evaluation/human-decision navigation, richer model/tool
-activity and usage breakdowns, and broader artifact retrieval/lifecycle. D6 remains
+dependency change. The [approval navigation slice](approval-history.md) adds paged
+retained decisions, exact bookmarks and candidate-attempt links. Next are richer
+model/tool activity and usage breakdowns, evaluation provenance/comparison and broader
+artifact retrieval/lifecycle. D6 remains
 in progress; existing artifact links and generic attempt evidence are foundations.
 
 **D5 is closed** under its [scope and evidence record](../d5-qualification.md). The

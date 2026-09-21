@@ -83,7 +83,7 @@ All rows include `schema_version`.
 | `workflow_get` | `workflow_id` |
 | `workflow_list` | `after_id` (empty binary for first page), `limit` (1–100), optional `search` (UTF-8, ≤256 bytes) and `status` |
 | `payload` | `value` (bounded JSON, for binding inputs/outputs to digests) |
-| `query` | Event-page request: `workflow_id`, `after_sequence`, `limit` (1–500) |
+| `query` | Event-page request: `workflow_id`, `after_sequence`, `limit` (1–500), optional `types` (1–16 event type strings, filtered before pagination) |
 | `operation` | `instance_id`, `scope`, `workflow_id`, `task_id`, `attempt_id`, `operation_id`, `operation`, `operation_version`, `generation`, `input_digest`, `deadline_unix_ms`, `input`, `effect`, `max_output_bytes` |
 | `result` | `instance_id`, `scope`, `workflow_id`, `task_id`, `attempt_id`, `operation_id`, `generation`, `input_digest`, `outcome`, `output`, optional `receipt_ref` |
 | `event` | `instance_id`, `scope`, `workflow_id`, `sequence`, `workflow_revision`, `type`, `at_unix_ms`, `data` |
@@ -531,7 +531,10 @@ subscription sends one unacknowledged page, then resumes authorized polling from
 the acknowledged cursor. A new dashboard view reconstructs its bounded retained
 window, preserving URL filters/pause mode rather than a durable browser snapshot.
 
-A waiting gate also supplies `gate_id`, policy, policy version, candidate, evidence
+Every gate step supplies its stable `gate_id`, including after a decision, so readers
+can correlate retained audit events without deriving identity from current status.
+This additive projection requires no stored-state migration. A waiting gate also
+supplies `gate_id`, policy, policy version, candidate, evidence
 and both digests. Candidate binds direct dependency outputs; evidence binds workflow,
 logical step, definition version and policy. Decisions must echo the gate ID,
 digests, policy version and current workflow revision, plus an authentic host

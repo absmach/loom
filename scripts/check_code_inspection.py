@@ -36,6 +36,7 @@ end
         "recorded candidate, validation and immutable Git diff render escaped",
         "worktree changes do not retarget evidence; Git diff helpers are disabled",
         "current native and product permissions gate every report",
+        "coding candidate navigation and explicit rejection history use the shared approval renderer",
         "inspection does not approve, publish or start another attempt"]}))
 
 

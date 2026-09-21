@@ -300,8 +300,10 @@ an occurrence beyond documented delivery guarantees.
 adds bounded host-owned facts/checks/text/diff panels for an exact attempt. Loom Code
 projects recorded candidate/validation/Git evidence, and a non-coding fixture uses
 the same renderer. Native schemas and package dependency boundaries are unchanged.
-Next: evaluation and human-decision navigation, richer model/tool activity and usage
-breakdowns, and broader product artifact retrieval/lifecycle. The full D6 acceptance
+The next [approval navigation slice](approval-history.md) adds retained, paged host
+decision history with exact bookmarks and links to current gates and candidate
+attempts. Next: richer model/tool activity and usage breakdowns, broader evaluation
+provenance/comparison and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 
 Agent/model/tool activity, token/usage/cost accounting, budget reservations,

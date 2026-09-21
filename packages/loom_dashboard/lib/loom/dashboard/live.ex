@@ -5,6 +5,7 @@ defmodule Loom.Dashboard.Live do
   alias Loom.Dashboard.{
     Access,
     Actions,
+    Approvals,
     Artifacts,
     Budget,
     Bulk,
@@ -55,6 +56,7 @@ defmodule Loom.Dashboard.Live do
        activity: nil,
        artifacts: nil,
        inspection: nil,
+       approvals: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -129,6 +131,8 @@ defmodule Loom.Dashboard.Live do
       "after" => text(params["after"], 256),
       "cursor" => text(params["cursor"], 1024),
       "event_after" => cursor(params["event_after"]),
+      "approval_after" => cursor(params["approval_after"]),
+      "decision" => decision_param(params["decision"]),
       "step" => text(params["step"], 256),
       "attempt" => text(params["attempt"], 256),
       "log_q" => text(params["log_q"], 128),
@@ -187,31 +191,46 @@ defmodule Loom.Dashboard.Live do
 
   def handle_event("filter_logs", %{"logs" => filters}, socket)
       when is_map(filters) and not is_nil(socket.assigns.run) do
+    query = text(filters["q"], 128)
+
     params =
       socket.assigns.params
       |> Map.drop(["id", "q", "status", "after", "cursor", "from", "to"])
-      |> Map.put("log_q", text(filters["q"], 128))
+      |> Map.put("log_q", query)
 
-    {:noreply,
-     push_patch(socket,
-       to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
-     )}
+    if query == socket.assigns.params["log_q"] do
+      {:noreply, socket}
+    else
+      {:noreply,
+       push_patch(socket,
+         to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
+       )}
+    end
   end
 
   def handle_event("filter_activity", %{"activity" => filters}, socket)
       when is_map(filters) and not is_nil(socket.assigns.evidence) do
+    query = text(filters["q"], 128)
+    level = activity_level(filters["level"])
+
     params =
       socket.assigns.params
       |> Map.drop(["id", "q", "status", "after", "cursor", "from", "to"])
-      |> Map.put("activity_q", text(filters["q"], 128))
-      |> Map.put("activity_level", activity_level(filters["level"]))
+      |> Map.put("activity_q", query)
+      |> Map.put("activity_level", level)
       |> Map.put("step", socket.assigns.selected.id)
       |> Map.put("attempt", socket.assigns.evidence.attempt_id)
 
-    {:noreply,
-     push_patch(socket,
-       to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
-     )}
+    # LiveView recovers forms on reconnect; unchanged filters must not rewrite a bookmark.
+    if query == socket.assigns.params["activity_q"] and
+         level == socket.assigns.params["activity_level"] do
+      {:noreply, socket}
+    else
+      {:noreply,
+       push_patch(socket,
+         to: run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params)
+       )}
+    end
   end
 
   def handle_event("toggle_activity", _, %{assigns: %{activity: activity}} = socket)
@@ -673,7 +692,8 @@ defmodule Loom.Dashboard.Live do
     p = socket.assigns.params
 
     with {:ok, run} <- Loom.get(access.instance, access.context, p["id"]),
-         {:ok, page} <- event_page(access, p["id"], p["event_after"]) do
+         {:ok, page} <- event_page(access, p["id"], p["event_after"]),
+         {:ok, approvals} <- Approvals.load(access, run, p) do
       step =
         Enum.find(run.steps, &(&1.id == p["step"])) ||
           Enum.find(run.steps, &(&1.status in [:waiting_gate, :failed, :uncertain, :running])) ||
@@ -682,6 +702,7 @@ defmodule Loom.Dashboard.Live do
       assign(socket,
         error: nil,
         run: run,
+        approvals: approvals,
         actions: Actions.available(socket.assigns.resolver, access, run, step),
         selected: step,
         graph: Graph.layout(run.steps),
@@ -894,6 +915,7 @@ defmodule Loom.Dashboard.Live do
       artifacts: nil,
       inspection: nil,
       graph: nil,
+      approvals: nil,
       events: [],
       has_more: false,
       event_more: false,
@@ -917,6 +939,11 @@ defmodule Loom.Dashboard.Live do
   defp activity_level(_), do: ""
   defp text(value, size) when is_binary(value), do: String.slice(value, 0, size)
   defp text(_, _), do: ""
+
+  # A truncated bookmark could identify a different, valid decision.
+  defp decision_param(value) when value in [nil, ""], do: ""
+  defp decision_param(value) when is_binary(value) and byte_size(value) <= 64, do: value
+  defp decision_param(_), do: "invalid"
 
   defp cursor(value) do
     case Integer.parse(text(value, 16)) do
@@ -1096,6 +1123,7 @@ defmodule Loom.Dashboard.Live do
             evidence_error={@evidence_error}
             activity={@activity}
             inspection={@inspection}
+            approvals={@approvals}
             artifacts={@artifacts}
           />
         </section>

@@ -1,4 +1,11 @@
 defmodule InspectionQualification.Policy do
+  def authorize(:gate_decision, _, %{command: %{decision: :reject}}, %{policy: table}),
+    do:
+      if(:ets.lookup(table, :allow_rejection) == [{:allow_rejection, true}],
+        do: :allow,
+        else: :deny
+      )
+
   def authorize(:gate_decision, _, _, _), do: :deny
 
   def authorize(:read, _, _, %{policy: table}) do
@@ -174,6 +181,43 @@ defmodule InspectionQualification do
       Loom.Dashboard.Inspection.load(InspectionQualification.Host, access, target)
 
     :ets.delete(policy, :deny_read)
+
+    approval = Enum.find(waiting.steps, &(&1.id == "approval"))
+
+    [%{step: "candidate", attempt: candidate_attempt}] =
+      Loom.Dashboard.Approvals.evidence_links(waiting, approval)
+
+    true = candidate_attempt == target.attempt_id
+    params = %{"approval_after" => 0, "decision" => ""}
+    {:ok, %{page: %{events: []}}} = Loom.Dashboard.Approvals.load(access, waiting, params)
+    # An explicit fixture rejection creates history without publishing a branch.
+    :ets.insert(policy, {:allow_rejection, true})
+
+    {:ok, rejection} =
+      Loom.Workflow.decision(waiting, "approval", "fixture-rejection", :reject, "fixture")
+
+    {:ok, _} = Loom.decide_gate(code, context, rejection)
+    {:ok, rejected} = Loom.Testing.await_status(code, context, id, :rejected)
+
+    {:ok, %{events: [decision]}} =
+      Loom.events(code, context, id, types: ["workflow_gate_decided"])
+
+    params = %{params | "decision" => to_string(decision.sequence)}
+    {:ok, history} = Loom.Dashboard.Approvals.load(access, rejected, params)
+
+    html =
+      Phoenix.LiveViewTest.render_component(&Loom.Dashboard.Approvals.panel/1,
+        state: history,
+        run: rejected,
+        params: params,
+        base: "/loom"
+      )
+
+    true = String.contains?(html, "Rejected · approval")
+    true = String.contains?(html, rejection.candidate_digest)
+    true = String.contains?(html, "Historical record")
+    {:ok, ^rejected} = Loom.get(code, context, id)
+    "" = git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads/loom-code/"])
 
     {:ok, noncoding} =
       Loom.start_link(

@@ -369,6 +369,12 @@ defmodule Loom do
   end
 
   @spec events(instance(), context(), binary(), keyword()) :: result()
+  @doc """
+  Page retained workflow events by sequence. Optional `types: [\"workflow_gate_decided\"]`
+  filters before pagination (1–16 event type strings); omission includes all types.
+  Cursors remain workflow sequences and normal retention/read authority still apply.
+  An empty filtered page does not establish that no earlier, expired events existed.
+  """
   def events(instance, context, workflow_id, options \\ []) do
     query = Map.merge(%{schema_version: 1, after_sequence: 0, limit: 100}, Map.new(options))
 

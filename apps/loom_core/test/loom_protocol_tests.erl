@@ -114,7 +114,10 @@ query_bounds_test() ->
     ?assertEqual({ok, <<"9f0a42ee34715a8e5f6b97c7254dc98eefbbb1db67a875fe9767c15bdc4750ea">>},
         loom_protocol:digest(query, Q)),
     ?assertMatch({error, _}, loom_protocol:validate(query, Q#{limit => 501})),
-    ?assertMatch({error, _}, loom_protocol:validate(query, Q#{after_sequence => -1})).
+    ?assertMatch({error, _}, loom_protocol:validate(query, Q#{after_sequence => -1})),
+    ?assertMatch({ok, _}, loom_protocol:validate(query, Q#{types => [<<"workflow_gate_decided">>]})),
+    [?assertMatch({error, _}, loom_protocol:validate(query, Q#{types => Types})) ||
+        Types <- [[], [workflow_gate_decided], [<<>>], lists:duplicate(17, <<"event">>) ]].
 
 aggregate_bounds_test() ->
     Q = #{schema_version => 1, created_from_unix_ms => 0, created_before_unix_ms => 1000},

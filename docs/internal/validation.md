@@ -1,5 +1,48 @@
 # Validation history
 
+## 2026-09-21 — D6 approval history and candidate navigation
+
+Implemented the [approval navigation slice](design/approval-history.md) on base
+`d3f0013`. Gate steps now expose their stable identity in every status, and the native
+event query accepts an optional bounded type filter before pagination. Existing
+queries/digests and stored-state schemas are unchanged. The dashboard pages retained
+host decisions separately, binds bookmarks to exact sequences and shows recorded
+actor, outcome, policy/revision and candidate/evidence fingerprints. Waiting approvals
+link to exact candidate dependency attempts; the non-coding review exposes its
+recorded demo evaluation without claiming an independent editorial assessment.
+
+Invalid/oversized and expired bookmarks never select another record. Gate links
+require exact known identities. Current state remains separate from historical
+evidence; read revocation and workspace changes clear it. Native ETS/Mnesia and SDK
+tests cover filtering, identity and authorization. Host tests cover real approvals,
+rejections, nine-gate pagination, expired decisions and passive bookmark reads.
+The isolated Code consumer explicitly rejects its candidate, renders the same
+history and proves inspection leaves the rejected workflow and branches unchanged.
+
+The final unchanged candidate passed **all 28 qualification stages and 492 suite
+tests**, plus two independent package-consumer tests: native **242**, SDK **37**,
+Code **32**, dashboard **40**, remote host **11**, dashboard host **128**, separate
+retention **2**. Crash/restart, backup/restore, continuation, recurring scheduling,
+packaging and Code production release passed. Chromium **151.0.7922.34** passed in
+**85.83 s**, including keyboard candidate links, approval/rejection history,
+bookmark reload/reconnect, section navigation and desktop/mobile fit. Architecture
+remains **61 engine / 13 product modules**, using the public SDK boundary.
+
+The first combined run exposed unchanged log/activity form recovery rewriting a
+saved approval URL. Recovery is now a no-op for unchanged filters; regression tests
+and the full browser rerun passed. The final report is
+`/tmp/loom-d6-approvals-final/report.json`, with source SHA-256
+`f20c3fcd6a4120dca97bcec1943c54bd4a4038ca246f71229d7f7b9cba6a2a72`.
+
+Refreshed the existing preview and checked its completed Release notes approval
+read-only, including reload/reconnect and mobile layout. No new preview runs or
+model/provider calls were made; both recurring demo schedules remain paused.
+Manual check: **Release notes · September → Approval history → Approved · accept**,
+then **View current gate** or **View event context**. D6 remains in progress; richer
+model/tool activity and usage, evaluation provenance/comparison and broader artifact
+retrieval/lifecycle remain separate work. This retained-event history is not a full
+durable audit archive or reconstruction from native idempotency receipts.
+
 ## 2026-09-21 — Preview recurring-demo cleanup
 
 The user reported the run list filled with one-minute recurring demo occurrences.

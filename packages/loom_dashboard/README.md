@@ -685,6 +685,15 @@ Catalog and occurrence history pages contain up to 20 entries; latest history fo
 new occurrences until an older page is selected. This profile does not provide cron,
 local-calendar/DST rules, editing immutable templates, deletion or receipt expiry.
 
+## Approval history
+
+Runs with gates also have **Approval history** below the graph. It pages retained
+host decisions separately from general events and provides exact `decision` bookmarks,
+recorded actor/outcome/fingerprints, current-gate links and surrounding event context.
+History is read-only and may be incomplete after event expiry; unavailable bookmarks
+never substitute a later decision. Waiting approvals link to the exact latest
+completed candidate dependency attempts. See [approval navigation](../../docs/internal/design/approval-history.md).
+
 ## Inline product evidence
 
 Opt into `attempt_inspection/2` to show structured product evidence below the selected

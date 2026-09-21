@@ -305,6 +305,12 @@ const fs = require("node:fs");
     await page.goto(base + "/loom");
     await page.goto(runURL);
     await page.waitForSelector('#workflow-graph [data-step="accept"]');
+    await page.locator("#candidate-evidence-links a").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('#attempt-inspection details[id$="-review-outcome"]');
+    assert((await page.locator("#attempt-inspection").textContent()).includes("not an independent editorial evaluation"));
+    await page.goto(runURL);
+    await page.waitForSelector("#action-approve");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(
       () =>
@@ -327,11 +333,38 @@ const fs = require("node:fs");
     await page.getByRole("button", { name: "Confirm approval", exact: true }).click();
     await page.waitForSelector(".loom-heading .status-completed");
     assert((await page.locator("#action-notice").innerText()).includes("Approval accepted"));
+    await page.locator("#approval-history > details > summary").focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".loom-approval-list a").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#approval-record");
+    assert((await page.locator("#approval-record").textContent()).includes("Approved"));
+    const approvalURL = page.url();
+    await page.waitForTimeout(1200);
+    assert(await page.locator("#approval-history > details").getAttribute("open") !== null);
+    await page.locator("#approval-history").screenshot({path: output + "-approval-mobile.png"});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "approval history overflows mobile");
+    await page.reload();
+    await page.waitForSelector(".phx-connected #approval-record");
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector(".phx-connected #approval-record");
+    assert.equal(page.url(), approvalURL);
+    assert.equal(await page.locator(".loom-approval-list li").count(), 1);
+    assert.equal(await page.locator("#action-confirmation").count(), 0);
     await page.setViewportSize({ width: 1440, height: 1080 });
+    await page.locator("#approval-history").screenshot({path: output + "-approval.png"});
+    await page.getByRole("link", {name: "View current gate", exact: true}).click();
+    await page.waitForSelector('#workflow-graph [data-step="accept"][aria-current="step"]');
+    await page.getByRole("link", {name: "View event context", exact: true}).click();
+    await page.getByRole("link", {name: "View approval record", exact: true}).click();
+    await page.waitForSelector("#approval-record");
     await page.goto(awaitingURL);
     await page.locator("#action-reject").click();
     await page.getByRole("button", { name: "Confirm rejection", exact: true }).click();
     await page.waitForSelector(".loom-heading .status-rejected");
+    await page.locator("#approval-history > details > summary").click();
+    assert((await page.locator(".loom-approval-list").innerText()).includes("Rejected"));
     await page.getByRole("button", { name: /Start a sample run/ }).click();
     await page.locator("#action-cancel").click();
     await page.getByLabel("Cancellation reason").fill("Browser operator fixture");
@@ -913,6 +946,7 @@ const fs = require("node:fs");
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "approval-only pagination, exact decision bookmarks, current gate and candidate evidence links, passive reload/reconnect, keyboard disclosure and mobile layout",
         "bound product evidence, explicit unknown evaluation, keyboard disclosure preserved across refresh, escaped text and mobile layout",
         "recurring schedule paused creation, preserved forms, hidden irrelevant grace, reviewed manual and automatic runs, pause/resume, workspace isolation, mobile/keyboard and passive historical receipts",
         "independent instance budget editor, finite/zero/disabled previews, hidden disabled amount, frozen drafts, keyboard/mobile confirmation and passive historical receipts",

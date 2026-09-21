@@ -181,6 +181,7 @@ defmodule Loom.Dashboard.Schedules do
         evidence: nil,
         artifacts: nil,
         inspection: nil,
+        approvals: nil,
         graph: nil,
         page_title: "Loom · Schedules"
       )

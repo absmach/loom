@@ -596,3 +596,20 @@ Chromium checks non-coding panel rendering, keyboard disclosure persistence and 
 fit. The combined release runner now includes the shared-consumer stage: 28 stages.
 See the [product inspection contract](design/product-inspection.md) for bounds and
 current limitations. D6 is not closed by this first slice.
+
+## D6 approval navigation
+
+`Loom.events/4` now supports a bounded type filter before pagination; native
+`filtered_events_test_` exercises sparse filtered pages, unchanged gate identity and
+revoked/scoped reads on ETS and Mnesia. SDK `loom_test.exs` covers the public contract.
+Dashboard `approvals_test.exs` covers escaped history and exact candidate attempts.
+Host `approvals_test.exs` executes real approval/rejection and nine-gate workflows,
+then checks bookmarks, pagination, current-state links, passive reloads and revoked
+access. `LOOM_EVENT_HISTORY_LIMIT=2 mix test --only retention` in the host also drives
+work after an approval to expire that specific decision and verifies no substitution.
+
+The shared Code inspection consumer explicitly rejects its disposable candidate and
+inspects the resulting history without publishing. Chromium tests candidate evidence
+links, keyboard history selection, saved disclosure, reload/reconnect, section links
+and desktop/mobile layout. The 28-stage release runner includes these checks; all
+fixtures stay isolated from the user's preview. See [approval history](design/approval-history.md).

@@ -228,7 +228,8 @@ schema(correct_usage) ->
 schema(reconcile) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, step_id => id, attempt_id => id});
 schema(query) -> object(#{schema_version => version,
-    workflow_id => id, after_sequence => revision, limit => {integer, 1, 500}});
+    workflow_id => id, after_sequence => revision, limit => {integer, 1, 500},
+    types => {optional, {list, id, 1, 16}}});
 schema(operation) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,
     operation_id => id, operation => id, operation_version => id,

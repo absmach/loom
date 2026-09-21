@@ -80,8 +80,8 @@ defmodule DashboardHost.InspectionTest do
     refresh(view)
     assert has_element?(view, "#attempt-inspection")
     render_patch(view, "/loom/runs/#{id}?step=review")
-    assert has_element?(view, "#attempt-inspection", "No product evidence")
-    refute render(view) =~ "Draft evaluation"
+    assert has_element?(view, "#attempt-inspection", "Recorded review")
+    assert has_element?(view, "#attempt-inspection", "Fixture review outcome")
     render_patch(view, "/loom/runs/#{id}?step=accept")
     refute has_element?(view, "#attempt-inspection")
     render_patch(view, "/loom/runs/#{id}?step=review&attempt=#{target.attempt_id}")

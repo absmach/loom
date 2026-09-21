@@ -54,5 +54,31 @@ defmodule DashboardHost.Inspection do
     ]
   end
 
+  defp project(%{"candidate" => candidate, "approved" => approved}) do
+    status =
+      case approved do
+        true -> :passed
+        false -> :failed
+        _ -> :unknown
+      end
+
+    project(candidate) ++
+      [
+        %{
+          id: "review-outcome",
+          title: "Recorded review",
+          kind: :checks,
+          items: [
+            %{
+              label: "Fixture review outcome",
+              status: status,
+              detail:
+                "Recorded by the deterministic demo reviewer. This is not an independent editorial evaluation."
+            }
+          ]
+        }
+      ]
+  end
+
   defp project(_), do: []
 end
