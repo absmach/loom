@@ -13,6 +13,11 @@ defmodule Loom.Activity do
   optional JSON `metadata`. The whole record is limited to 4096 encoded bytes.
   Provider/model/tool names are host metadata, not engine enums.
 
+  The dashboard optionally interprets JSON metadata `execution` version 1 for
+  agent/model/tool event summaries and individual reported token counts. See
+  `docs/internal/design/model-activity.md` for that host-owned convention. Reports
+  are unverified, retained only with activity, and never settle budget usage.
+
   Only the current worker may use the injected callback, during `execute/2`.
   Native `:activity_append` authorization runs on every append. Calls are
   synchronous: producers must wait for the result; there is no unbounded queue.

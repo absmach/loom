@@ -37,6 +37,7 @@ end
         "worktree changes do not retarget evidence; Git diff helpers are disabled",
         "current native and product permissions gate every report",
         "coding candidate navigation and explicit rejection history use the shared approval renderer",
+        "local CLI token reports pass through native activity, redaction and the shared model activity panel",
         "inspection does not approve, publish or start another attempt"]}))
 
 

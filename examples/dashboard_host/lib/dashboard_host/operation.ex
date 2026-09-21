@@ -167,7 +167,8 @@ defmodule DashboardHost.Operation do
           schema_version: 1,
           kind: :log,
           level: if(String.starts_with?(line, "progress 06"), do: :warning, else: :info),
-          text: line
+          text: line,
+          metadata: stream_metadata(line)
         })
       end)
 
@@ -179,6 +180,49 @@ defmodule DashboardHost.Operation do
       rescue
         ArgumentError -> :ok
       end
+    end
+  end
+
+  defp stream_metadata(line) do
+    detail =
+      cond do
+        String.starts_with?(line, "progress 00") ->
+          %{"category" => "agent", "status" => "started"}
+
+        String.starts_with?(line, "progress 02") ->
+          %{"category" => "tool", "status" => "started"}
+
+        String.starts_with?(line, "progress 06") ->
+          %{"category" => "tool", "status" => "failed"}
+
+        String.starts_with?(line, "progress 10") ->
+          %{
+            "category" => "model",
+            "status" => "completed",
+            "usage" => %{
+              "scope" => "turn",
+              "input_tokens" => 123,
+              "cached_input_tokens" => 0,
+              "output_tokens" => 11
+            }
+          }
+
+        String.starts_with?(line, "progress 11") ->
+          %{"category" => "agent", "status" => "completed"}
+
+        true ->
+          nil
+      end
+
+    if detail do
+      %{
+        "provider" => "Local fixture",
+        "model" => "Synthetic counts · no LLM",
+        "stage" => "draft",
+        "execution" => Map.put(detail, "schema_version", 1)
+      }
+    else
+      %{}
     end
   end
 

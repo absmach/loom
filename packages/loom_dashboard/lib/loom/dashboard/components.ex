@@ -1297,6 +1297,7 @@ defmodule Loom.Dashboard.Components do
             This attempt retries <span class="loom-digest">{Map.get(@evidence.retry, :previous_attempt_id)}</span>.
           </p>
         </section>
+        <Loom.Dashboard.ModelActivity.panel :if={@activity} activity={@activity} />
         <.live_activity :if={@activity} activity={@activity} params={@params} />
         <.operation_budget
           :if={Map.get(Map.get(@evidence, :budget, %{}), :status, :not_configured) != :not_configured}

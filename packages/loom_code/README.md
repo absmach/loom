@@ -21,6 +21,15 @@ stderr. Provider JSON uses separately bounded framing (up to 64 KiB) before safe
 field selection; plain validation logs remain limited to 2048 bytes per line.
 The process output cap remains 64 KiB total, and native activity limits are unchanged.
 
+Classified events also carry the dashboard's optional
+[structured activity metadata](../../docs/internal/design/model-activity.md).
+Codex CLI completion reports allowlist bounded input, cached-input, output and
+reasoning-output token counts; other providers currently leave usage unknown.
+Reports remain visible even if the CLI subsequently fails. These are individual,
+unverified activity records, not durable totals, cost estimates or budget receipts.
+Only host-verified budget evidence settles a charge. The model label is the
+configured value; it does not assert which model the provider actually used.
+
 ```mermaid
 flowchart LR
     Host[Host application] --> SDK[Loom Elixir SDK]

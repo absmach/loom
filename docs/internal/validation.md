@@ -1,5 +1,50 @@
 # Validation history
 
+## 2026-09-21 — D6 model/tool activity and reported token usage
+
+Implemented the [model activity slice](design/model-activity.md) on base `ae5980a`.
+An optional host-owned metadata convention gives the dashboard retained
+agent/model/tool event summaries and individual scoped token reports. Loom Code
+adds stage/category/status metadata to allowlisted CLI events, recognizes failed
+tool outcomes and accepts only bounded Codex CLI token counters. Raw commands,
+reasoning text, tool payloads, provider IDs and errors stay excluded. Model labels
+describe configuration, not verified provider attribution. Native schemas and
+budget settlement are unchanged.
+
+Missing usage stays Unknown, explicit zero stays zero, and reports are neither
+summed nor priced. Failed CLI exits preserve earlier reported usage; the attempt's
+outcome and verified budget evidence remain separate. The panel follows the exact
+selected attempt, freezes on pause, survives reconnect without duplicate reports,
+ignores raw-list filters and clears on step changes/read revocation. Retention gaps
+and capture limits are explicit. Legacy or malformed metadata is not interpreted.
+
+Focused component/parser and live-host checks passed. A disposable executable
+ran through CLIAgent, native authorization/redaction/storage and the shared
+dashboard renderer in the independent Code consumer. A non-coding process fixture
+uses the same convention, explicitly labelled **Synthetic counts · no LLM**.
+The first combined browser run found an assertion reading before pause was
+acknowledged; the test now waits for the paused state. The standalone Chromium
+rerun passed in **85.43 s**, including desktop/mobile fit and unchanged summaries
+when raw activity is filtered. No paid provider calls were made.
+
+The final unchanged candidate passed **all 28 qualification stages and 498 suite
+tests**, plus two independent package-consumer tests: native **242**, SDK **37**,
+Code **34**, dashboard **44**, remote host **11**, dashboard host **128**, separate
+retention **2**. Recovery/restore/retry/repair/scheduling, packaging and the Code
+production release passed. Chromium **151.0.7922.34** passed in **87.23 s**.
+Architecture remains **61 engine / 13 product modules**, public SDK only. The
+final report is `/tmp/loom-d6-model-activity-qualified/report.json`, with source
+SHA-256 `9af0212b64b18719ddc791d94e7c01b9de93f07b0bd446f105ea1ea009aa3cab`.
+
+The existing preview at `http://localhost:4115/loom` was refreshed against its same
+Mnesia directory and inspected read-only. Both recurring demo schedules remained
+paused, no runs were seeded, and older Release notes evidence displays unknown
+tokens rather than invented values. To inspect populated data manually, use
+**Start a sample run → draft → Model and tool activity**; no schedule is needed.
+D6 remains open for durable provider usage receipts/totals across retries/repairs,
+other-provider usage parsing, broader evaluation provenance/comparison and product
+artifact lifecycle/retrieval.
+
 ## 2026-09-21 — D6 approval history and candidate navigation
 
 Implemented the [approval navigation slice](design/approval-history.md) on base

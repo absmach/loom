@@ -988,11 +988,17 @@ defmodule DashboardHostTest do
     view |> element("#toggle-activity") |> render_click()
     assert has_element?(view, "#toggle-activity", "Resume following")
     frozen = view |> element(".loom-activity-entries") |> render()
+    frozen_summary = view |> element("#model-activity") |> render()
     {:ok, _} = ready(id)
     send(view.pid, :refresh)
     assert view |> element(".loom-activity-entries") |> render() == frozen
+    assert view |> element("#model-activity") |> render() == frozen_summary
     view |> element("#toggle-activity") |> render_click()
     assert has_element?(view, "#activity-12", "progress 11 [REDACTED]")
+    assert has_element?(view, "#model-activity", "Synthetic counts · no LLM")
+    assert has_element?(view, "#model-activity", "Tool · Failed")
+    assert has_element?(view, "#token-usage-reports", "123")
+    summary = view |> element("#model-activity") |> render()
     refute render(view) =~ "fixture-secret"
 
     view
@@ -1001,10 +1007,17 @@ defmodule DashboardHostTest do
 
     assert has_element?(view, "#activity-7", "progress 06")
     refute has_element?(view, "#activity-1")
+    assert view |> element("#model-activity") |> render() == summary
     GenServer.stop(view.pid, :normal)
     {:ok, reconnected, _} = live(build_conn(), path(id) <> "?step=draft")
     for sequence <- 1..12, do: assert(has_element?(reconnected, "#activity-#{sequence}"))
+    assert reconnected |> element("#model-activity") |> render() == summary
     assert length(Regex.scan(~r/id="activity-\d+"/, render(reconnected))) == 12
+    render_patch(reconnected, path(id) <> "?step=review")
+    assert has_element?(reconnected, "#token-usage-unknown")
+    refute has_element?(reconnected, "#model-activity", "Synthetic counts")
+    render_patch(reconnected, path(id) <> "?step=draft")
+    assert reconnected |> element("#model-activity") |> render() == summary
     {:ok, paused, _} = live(build_conn(), path(id) <> "?activity_paused=1&step=draft")
     assert has_element?(paused, "#toggle-activity", "Resume following")
     assert has_element?(paused, "#activity-12")
@@ -1015,6 +1028,7 @@ defmodule DashboardHostTest do
     send(reconnected.pid, :refresh)
     refute render(reconnected) =~ "progress 00"
     refute has_element?(reconnected, "#live-activity")
+    refute has_element?(reconnected, "#model-activity")
   end
 
   test "forged activity filters on a gate do not crash the view" do
@@ -1030,6 +1044,7 @@ defmodule DashboardHostTest do
     {:ok, _} = ready(id)
     {:ok, view, _} = live(build_conn(), path(id) <> "?step=draft")
     assert has_element?(view, "#live-activity", "no longer retained")
+    assert has_element?(view, "#model-activity", "window is incomplete")
     assert has_element?(view, "#activity-17", "burst 17")
     assert has_element?(view, "#activity-80", "burst 80")
     refute has_element?(view, "#activity-1")

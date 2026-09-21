@@ -10,6 +10,7 @@ defmodule Loom.Code.CLIAgent do
 
   @impl true
   def execute(stage, request, options) do
+    options = Map.put(options, :activity_stage, to_string(stage))
     {command, args, env} = invocation(stage, request, options)
 
     runtime = %{
@@ -44,14 +45,23 @@ defmodule Loom.Code.CLIAgent do
   # Publish only explicitly recognized public lifecycle labels. Never forward raw
   # provider JSON/text: it may contain private reasoning, prompts or tool secrets.
   defp activity(line, options) do
-    case ProviderStream.event(options.provider, json(line)) do
-      {type, level} -> emit(type, level, options)
+    document = json(line)
+
+    case ProviderStream.event(options.provider, document) do
+      {type, level} -> emit(type, level, options, %{}, document)
       nil -> :ok
     end
   end
 
-  defp emit(type, level, options, extra \\ %{}) do
+  defp emit(type, level, options, extra, document \\ nil) do
     metadata = Map.merge(extra, %{"provider" => to_string(options.provider), "event" => type})
+    metadata = Map.put(metadata, "stage", options.activity_stage)
+
+    metadata =
+      case ProviderStream.details(type, options.provider, document) do
+        nil -> metadata
+        details -> Map.put(metadata, "execution", details)
+      end
 
     metadata =
       if model = Map.get(options, :model), do: Map.put(metadata, "model", model), else: metadata

@@ -246,6 +246,75 @@ defmodule Loom.Code.ProviderStreamTest do
              )
   end
 
+  test "Codex terminal reports allow only bounded numeric tokens, including on a failed CLI exit",
+       fixture do
+    owner = self()
+
+    report = %{
+      "type" => "turn.completed",
+      "usage" => %{
+        "input_tokens" => 123,
+        "cached_input_tokens" => 0,
+        "output_tokens" => 11,
+        "reasoning_output_tokens" => 2,
+        "secret" => "PRIVATE"
+      }
+    }
+
+    options = %{
+      provider: :codex,
+      command: fixture.command,
+      env: %{"LOOM_FIXTURE_STREAM" => Base.encode64(stream([report])), "LOOM_FIXTURE_EXIT" => "2"},
+      loom_activity: fn record ->
+        send(owner, {:record, record})
+        :ok
+      end
+    }
+
+    assert {:error, %{exit_status: 2}} = CLIAgent.execute(:review, fixture.request, options)
+    assert_receive {:record, %{text: "agent.started"}}
+    assert_receive {:record, %{text: "turn.completed", metadata: metadata}}
+    assert metadata["stage"] == "review"
+
+    assert metadata["execution"]["usage"] == %{
+             "scope" => "turn",
+             "input_tokens" => 123,
+             "cached_input_tokens" => 0,
+             "output_tokens" => 11,
+             "reasoning_output_tokens" => 2
+           }
+
+    refute inspect(metadata) =~ "PRIVATE"
+    assert_receive {:record, %{text: "agent.failed"}}
+
+    for bad <- [-1, 1.5, "123", nil, 9_007_199_254_740_992] do
+      doc = %{"type" => "turn.completed", "usage" => %{"input_tokens" => bad}}
+      refute Map.has_key?(ProviderStream.details("turn.completed", :codex, doc), "usage")
+    end
+
+    for provider <- [:command, :claude, :opencode, :mistral, :antigravity] do
+      refute Map.has_key?(ProviderStream.details("turn.completed", provider, report), "usage")
+    end
+  end
+
+  test "Codex tool errors are classified without retaining commands or error text" do
+    for item <- [
+          %{"type" => "command_execution", "exit_code" => 2, "command" => "SECRET"},
+          %{"type" => "mcp_tool_call", "status" => "failed", "error" => "SECRET"}
+        ] do
+      assert {label, :warning} =
+               ProviderStream.event(:codex, %{"type" => "item.completed", "item" => item})
+
+      assert ProviderStream.details(label, :codex) == %{
+               "schema_version" => 1,
+               "category" => "tool",
+               "status" => "failed"
+             }
+
+      refute label =~ "SECRET"
+    end
+  end
+
   test "provider parser does not accept JSON echoed in prompts, reasoning or tool results" do
     fake = %{"plan" => "untrusted"}
 

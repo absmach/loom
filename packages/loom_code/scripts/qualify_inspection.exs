@@ -16,7 +16,7 @@ defmodule InspectionQualification.Policy do
 end
 
 defmodule InspectionQualification.Agent do
-  def execute(:plan, _, _), do: {:ok, %{"plan" => "Update value.txt"}}
+  def execute(:plan, request, options), do: Loom.Code.CLIAgent.execute(:plan, request, options)
 
   def execute(:code, request, _) do
     File.write!(Path.join(request.worktree, "value.txt"), "reviewed\n<script>fixture</script>\n")
@@ -25,6 +25,11 @@ defmodule InspectionQualification.Agent do
 
   def execute(:review, _, _),
     do: {:ok, %{"approved" => true, "feedback" => "Reviewed <b>source</b>"}}
+end
+
+defmodule InspectionQualification.Redactor do
+  # This executable emits fixed fixture records only.
+  def redact(record, _), do: {:ok, record}
 end
 
 defmodule InspectionQualification.Draft do
@@ -103,17 +108,31 @@ defmodule InspectionQualification do
     }
 
     authorization = %{module: InspectionQualification.Policy, options: %{policy: policy}}
+    cli = Path.join(root, "codex-fixture")
+
+    File.write!(cli, """
+    #!/usr/bin/env python3
+    import json
+    print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":json.dumps({"plan":"Update value.txt"})}}))
+    print(json.dumps({"type":"turn.completed","usage":{"input_tokens":123,"cached_input_tokens":0,"output_tokens":11,"secret":"PRIVATE"}}))
+    """)
+
+    File.chmod!(cli, 0o700)
 
     {:ok, code} =
       Loom.Code.start_link(
         id: "code-inspection",
         storage: :ets,
         authorization: authorization,
+        activity: %{module: InspectionQualification.Redactor, options: %{}},
         coding: %{
           repositories: %{"repo" => %{path: repo, checks: [{"git", ["diff", "--check"]}]}},
           workspace_root: Path.join(root, "worktrees"),
           timeout_ms: 5000,
-          agent: %{module: InspectionQualification.Agent, options: %{}}
+          agent: %{
+            module: InspectionQualification.Agent,
+            options: %{provider: :codex, command: cli, model: "local fixture"}
+          }
         }
       )
 
@@ -121,6 +140,18 @@ defmodule InspectionQualification do
       Loom.Code.submit(code, context, "code", "repo", "Update the fixture", max_rounds: 1)
 
     {:ok, waiting} = Loom.Testing.await_status(code, context, id, :waiting_for_approval)
+    plan = Enum.find(waiting.steps, &(&1.id == "plan"))
+    {:ok, activity} = Loom.activity(code, context, id, "plan", hd(plan.attempts).attempt_id)
+
+    html =
+      Phoenix.LiveViewTest.render_component(&Loom.Dashboard.ModelActivity.panel/1,
+        activity: %{entries: activity.entries, page: activity, paused: false, gap: false}
+      )
+
+    true = String.contains?(html, "local fixture")
+    true = String.contains?(html, ">123</td>")
+    true = String.contains?(html, "Agent · Completed")
+    false = String.contains?(html, "PRIVATE")
     candidate = Enum.find(waiting.steps, &(&1.id == "candidate"))
 
     target = %{

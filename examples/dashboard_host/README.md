@@ -272,6 +272,13 @@ read-only hosting and authorization requirements.
 
 ## Inspect product evidence
 
+To inspect **Model and tool activity**, manually start one sample run and select
+`draft`. The local fixture shows **Synthetic counts · no LLM**, a failed tool event,
+and a report with 123 input, 0 cached input and 11 output tokens. Pause/resume,
+filter the raw activity and reload: the report should not duplicate. Select
+`review`: usage is Unknown. Older runs are not backfilled. These are sample counts,
+not real model usage or charges; no recurring schedule is needed.
+
 For approval history, open the existing **Release notes · September** run, expand
 **Approval history** below the graph and choose **Approved · accept**. The bookmark
 shows the recorded actor and reviewed fingerprints; reload it, then try **View current

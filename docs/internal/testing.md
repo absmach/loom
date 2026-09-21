@@ -292,7 +292,12 @@ It checks approval, rejection and cancellation with a reason, confirmation keybo
 focus, mobile overflow, filters, graph interaction, reconnect and remount. It also
 exercises keyboard attempt selection, evidence/search bookmarks, actual process
 activity, redaction, pause/resume, loss/duplicate-free reconnect within retention,
-level filters, keyboard artifact downloads and mobile evidence layout. The host must have Python 3, its default
+level filters, structured model/tool summaries, individual token reports without
+duplicates, keyboard artifact downloads and mobile evidence layout. The token
+fixture is explicitly synthetic and uses no LLM. Component/parser tests cover
+unknown/zero/malformed usage, failed CLI exits and withheld metadata; the independent
+Code consumer routes a local CLI report through native activity and the same renderer.
+The host must have Python 3, its default
 deterministic fixtures and action callbacks
 enabled.
 

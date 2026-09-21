@@ -302,7 +302,9 @@ projects recorded candidate/validation/Git evidence, and a non-coding fixture us
 the same renderer. Native schemas and package dependency boundaries are unchanged.
 The next [approval navigation slice](approval-history.md) adds retained, paged host
 decision history with exact bookmarks and links to current gates and candidate
-attempts. Next: richer model/tool activity and usage breakdowns, broader evaluation
+attempts. The [model activity slice](model-activity.md) adds retained agent/model/tool
+event summaries and individual Codex CLI token reports, separate from verified
+charges. Next: durable provider token usage and token totals across retries/repairs, broader evaluation
 provenance/comparison and product artifact retrieval/lifecycle. The full D6 acceptance
 gate below remains open.
 

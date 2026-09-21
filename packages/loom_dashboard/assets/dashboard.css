@@ -1116,6 +1116,13 @@
 .loom-dashboard .loom-log-line > span { color: #71809c; text-align: right; user-select: none; }
 .loom-dashboard .loom-log-line code { white-space: pre-wrap; overflow-wrap: anywhere; color: #a6c4c3; }
 .loom-dashboard .loom-activity { margin-bottom: 24px; }
+.loom-dashboard .loom-model-activity { margin: 0 0 24px; padding: 20px; border: 1px solid var(--loom-border); border-radius: 12px; min-width: 0; }
+.loom-dashboard .loom-model-activity h3 { margin-top: 0; }
+.loom-dashboard .loom-model-activity h4 { margin: 20px 0 8px; }
+.loom-dashboard .loom-model-activity p { font-size: 12px; line-height: 1.7; }
+.loom-dashboard .loom-model-activity .loom-table-scroll { max-width: 100%; overflow-x: auto; }
+.loom-dashboard .loom-model-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.loom-dashboard .loom-model-table th, .loom-dashboard .loom-model-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--loom-border); overflow-wrap: anywhere; min-width: 80px; max-width: 220px; }
 .loom-dashboard .loom-activity-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .loom-dashboard .loom-activity-heading h3 { margin: 0; }
 .loom-dashboard .loom-activity > p { font-size: 11px; line-height: 1.7; }

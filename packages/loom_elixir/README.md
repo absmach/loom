@@ -494,6 +494,11 @@ and `:capture_limit_reached`. Retention is by record count, not wall-clock age;
 completed-attempt cleanup remains host lifecycle work. Total storage across an
 unbounded number of workflows is not bounded by these per-attempt limits.
 
+Hosts may use the dashboard's optional [execution metadata convention](../../docs/internal/design/model-activity.md)
+for agent/model/tool events and individual reported token counts. These stay
+host-owned JSON and pass through the same redactor. Activity retention is not a
+durable usage ledger; missing usage stays unknown and reports never settle charges.
+
 ```elixir
 {:ok, page} = Loom.activity(instance, context, workflow_id, step_id, attempt_id,
   after_sequence: 0, limit: 64)

@@ -2,7 +2,65 @@ defmodule Loom.Code.ProviderStream do
   @moduledoc false
 
   # Only fixed public labels cross into activity. Text, arguments, paths, IDs,
-  # reasoning, usage and provider errors are deliberately not copied.
+  # reasoning and provider errors are deliberately not copied. Numeric usage is
+  # separately allowlisted below; it is reported evidence, never a charge.
+  def details(type, provider, doc \\ nil) do
+    category =
+      cond do
+        String.starts_with?(type, "agent.") ->
+          "agent"
+
+        String.starts_with?(type, "tool.") or type == "step.completed:tool" ->
+          "tool"
+
+        String.contains?(type, [
+          ":command_execution",
+          ":mcp_tool_call",
+          ":file_change",
+          ":web_search"
+        ]) ->
+          "tool"
+
+        String.starts_with?(type, ["turn.", "message.", "step."]) or
+            String.contains?(type, ":agent_message") ->
+          "model"
+
+        true ->
+          nil
+      end
+
+    status =
+      cond do
+        String.contains?(type, ".failed") -> "failed"
+        String.contains?(type, ".cancelled") -> "cancelled"
+        String.contains?(type, ".completed") -> "completed"
+        String.contains?(type, ".started") -> "started"
+        true -> nil
+      end
+
+    if category && status do
+      detail = %{"schema_version" => 1, "category" => category, "status" => status}
+
+      case usage(provider, doc) do
+        nil -> detail
+        usage -> Map.put(detail, "usage", usage)
+      end
+    end
+  end
+
+  defp usage(:codex, %{"type" => "turn.completed", "usage" => usage}) when is_map(usage) do
+    counts =
+      for key <- ~w(input_tokens cached_input_tokens output_tokens reasoning_output_tokens),
+          value = usage[key],
+          is_integer(value) and value >= 0 and value <= 9_007_199_254_740_991,
+          into: %{},
+          do: {key, value}
+
+    if map_size(counts) > 0, do: Map.put(counts, "scope", "turn")
+  end
+
+  defp usage(_, _), do: nil
+
   def event(provider, %{"type" => type})
       when provider in [:codex, :command] and
              type in ["thread.started", "turn.started", "turn.completed"],
@@ -10,6 +68,21 @@ defmodule Loom.Code.ProviderStream do
 
   def event(provider, %{"type" => type})
       when provider in [:codex, :command] and type in ["turn.failed", "error"], do: {type, :error}
+
+  def event(provider, %{
+        "type" => "item.completed",
+        "item" => %{"type" => item, "status" => "failed"}
+      })
+      when provider in [:codex, :command] and
+             item in ["command_execution", "mcp_tool_call", "file_change", "web_search"],
+      do: {"item.failed:" <> item, :warning}
+
+  def event(provider, %{
+        "type" => "item.completed",
+        "item" => %{"type" => "command_execution", "exit_code" => code}
+      })
+      when provider in [:codex, :command] and is_integer(code) and code != 0,
+      do: {"item.failed:command_execution", :warning}
 
   def event(provider, %{"type" => type, "item" => %{"type" => item}})
       when provider in [:codex, :command] and type in ["item.started", "item.completed"] and
