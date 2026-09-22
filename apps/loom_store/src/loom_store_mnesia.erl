@@ -22,7 +22,7 @@
 -export([capabilities/0, transaction/2, read_transaction/2, sync/0, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 
 capabilities() -> #{conditional_commit => true, durable => true,
-    acknowledgement => local_sync_log, schema_version => 8}.
+    acknowledgement => local_sync_log, schema_version => 9}.
 
 transaction(_, Fun) ->
     case mnesia:is_transaction() of
@@ -125,11 +125,11 @@ ensure_scoped_tables() ->
 %% Opening a newer schema fails closed; it never resets an existing database.
 ensure_version(Instance) ->
     case read(?SCOPED_SCHEMAS, Instance) of
-        [{loom_scoped_schema, Instance, Version}] when Version =:= 4; Version =:= 5; Version =:= 6; Version =:= 7; Version =:= 8 ->
+        [{loom_scoped_schema, Instance, Version}] when Version =:= 4; Version =:= 5; Version =:= 6; Version =:= 7; Version =:= 8; Version =:= 9 ->
             case check_existing_indexes(Instance) of
                 ok -> case read(?FINISH_INDEX, {Instance, ready}) of
-                    [{loom_finish_index, _, 4}] when Version =:= 8 -> ok;
-                    [{loom_finish_index, _, 4}] -> migrate_capacity_controls(Instance, Version, 8);
+                    [{loom_finish_index, _, 4}] when Version =:= 9 -> ok;
+                    [{loom_finish_index, _, 4}] -> migrate_capacity_controls(Instance, Version, 9);
                     _ -> {error, incomplete_finish_index}
                 end;
                 Error -> Error
@@ -291,7 +291,7 @@ migrate_finish_index(Instance) ->
     end.
 
 
-%% Older binaries must not bypass persisted limits or omit recurring schedule recovery.
+%% Older binaries must not bypass limits, omit schedules, or ignore corrected reports.
 %% Quiesce the instance before upgrade; retain a backup before changing its marker.
 migrate_capacity_controls(Instance, From, To) ->
     Rows = transaction(default, fun() ->

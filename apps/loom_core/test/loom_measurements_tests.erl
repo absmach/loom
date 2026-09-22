@@ -86,12 +86,19 @@ restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
     with_instance(mnesia, false, fun(I, _, Options) ->
         {Id, W, _, Attempt} = submit(I),
         ?assertMatch({ok, _}, send_report(W, report(123))),
+        Command = (attempt_query(Id, Attempt))#{command_id => <<"retained">>, expected_revision => 0,
+            reason => <<"Final report before restart">>, measurements => report(125), attribution => attribution()},
+        {ok, Receipt} = loom_control:report_attempt(I, context(), Command),
+        {ok, Before} = loom_query:attempt(I, context(), attempt_query(Id, Attempt)),
         stop(I), application:stop(mnesia),
         {ok, Restarted} = loom_instance:start_link(Options), unlink(Restarted),
         try
             await(Restarted, Id, suspended),
-            ?assertMatch(#{status := reported, counters := [#{value := 123}]}, measurement(Restarted, Id, Attempt)),
-            ?assertMatch({ok, #{metrics := [#{reported_value := 123, total_value := null, pending_count := 1}]}}, totals(Restarted, Id))
+            ?assertMatch(#{status := reported, counters := [#{value := 125}]}, measurement(Restarted, Id, Attempt)),
+            ?assertMatch({ok, #{metrics := [#{reported_value := 125, total_value := null, pending_count := 1}]}}, totals(Restarted, Id)),
+            {ok, After} = loom_query:attempt(Restarted, context(), attempt_query(Id, Attempt)),
+            ?assertEqual(maps:get(attempt_report, Before), maps:get(attempt_report, After)),
+            ?assertEqual({ok, Receipt#{duplicate => true}}, loom_control:report_attempt(Restarted, context(), Command))
         after stop(Restarted) end
     end)
 end) end}.
@@ -106,6 +113,79 @@ redactor_report_test_() -> {timeout, 30, fun() -> each_store(fun(Storage) ->
         ?assertMatch({ok, #{metrics := [#{total_value := 12}]}}, totals(I, Id))
     end)
 end) end}.
+
+
+host_reports_test_() -> {timeout, 40, fun() -> each_store(fun(Storage) ->
+    with_instance(Storage, true, fun(I, Policy, _) ->
+        {Id, W, _, A} = submit(I),
+        ?assertMatch({ok, _}, send_report(W, report(12))),
+        Base = (attempt_query(Id, A))#{command_id => <<"model">>, expected_revision => 0,
+            reason => <<"Host model identity">>, attribution => attribution()},
+        ?assertMatch({ok, #{revision := 1}}, loom_control:report_attempt(I, context(), Base)),
+        %% Attribution is independent of both rolling capture and legacy counters.
+        W ! {burst, self()}, receive burst_done -> ok after 10000 -> error(burst_timeout) end,
+        ?assertMatch({ok, #{duplicate := true}}, send_report(W, report(12))),
+        W ! {finish, failed}, await(I, Id, failed),
+        Late = (maps:remove(attribution, Base))#{command_id => <<"late">>, expected_revision => 1,
+            reason => <<"Final host usage">>, measurements => report(20)},
+        ?assertMatch({ok, #{revision := 2, duplicate := false}}, loom_control:report_attempt(I, context(), Late)),
+        Correct = Late#{command_id => <<"correct">>, expected_revision => 2, reason => <<"Corrected duplicate tokens">>, measurements => report(15)},
+        {ok, Receipt} = loom_control:report_attempt(I, context(), Correct),
+        ?assertEqual({ok, Receipt#{duplicate => true}}, loom_control:report_attempt(I, context(), Correct)),
+        ?assertMatch({ok, #{revision := 2, duplicate := true}}, loom_control:report_attempt(I, context(), Late)),
+        ?assertMatch({error, #{code := command_conflict}}, loom_control:report_attempt(I, context(), Correct#{measurements => report(16)})),
+        ?assertMatch({error, #{code := stale_revision}}, loom_control:report_attempt(I, context(), Correct#{command_id => <<"stale">>})),
+        ?assertMatch({ok, #{metrics := [#{total_value := 15, reported_count := 1}]}}, totals(I, Id)),
+        {ok, Evidence} = loom_query:attempt(I, context(), attempt_query(Id, A)),
+        ?assertEqual(failed, maps:get(status, Evidence)),
+        #{revision := 3, attribution := Attribution, history := [_, H2, H3]} = maps:get(attempt_report, Evidence),
+        ?assertEqual(attribution(), Attribution),
+        ?assertMatch(#{previous_measurements := #{counters := [#{value := 12}]}, actor_id := <<"operator">>}, H2),
+        ?assertMatch(#{previous_measurements := #{counters := [#{value := 20}]}}, H3),
+        ets:insert(Policy, {report_attempt, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_control:report_attempt(I, context(), Correct)),
+        ets:delete(Policy, report_attempt),
+        Foreign = (context())#{scope => #{application => <<"test">>, tenant => <<"other">>, resource => <<"r">>}},
+        ?assertMatch({error, #{code := not_found}}, loom_control:report_attempt(I, Foreign, Correct)),
+        ?assertMatch({error, #{code := not_found}}, loom_control:report_attempt(I, context(), Correct#{step_id => <<"review">>})),
+        ?assertMatch({error, #{code := not_found}}, loom_control:report_attempt(I, context(), Correct#{attempt_id => <<"missing">>})),
+        ets:insert(Policy, {read, deny}),
+        ?assertMatch({error, #{code := forbidden}}, loom_query:attempt(I, context(), attempt_query(Id, A))),
+        ets:delete(Policy, read),
+        %% Exact-attempt deletion expires the audit and its command receipts.
+        Store = loom_services:store(loom_instance:options(I)),
+        ok = loom_store:delete(Store, activity, A), ok = loom_store:delete(Store, executions, A),
+        ?assertMatch({error, #{code := not_found}}, loom_control:report_attempt(I, context(), Correct))
+    end)
+end) end}.
+
+host_report_races_and_bounds_test_() -> {timeout, 40, fun() -> each_store(fun(Storage) ->
+    with_instance(Storage, false, fun(I, _, _) ->
+        {Id, W, _, A} = submit(I), Parent = self(),
+        Base = (attempt_query(Id, A))#{command_id => <<"first">>, expected_revision => 0,
+            reason => <<"Host usage">>, measurements => report(7)},
+        lists:foreach(fun(N) -> spawn(fun() -> Parent ! {race, loom_control:report_attempt(I, context(),
+            Base#{command_id => integer_to_binary(N)})} end) end, lists:seq(1, 8)),
+        Results = [receive {race, R} -> R after 10000 -> error(race_timeout) end || _ <- lists:seq(1, 8)],
+        ?assertEqual(1, length([ok || {ok, _} <- Results])),
+        ?assertEqual(7, length([ok || {error, #{code := stale_revision}} <- Results])),
+        ?assertMatch({error, #{code := report_revision_required}}, send_report(W, report(100))),
+        ?assertMatch(#{counters := [#{value := 7}]}, measurement(I, Id, A)),
+        Invalid = [Base#{reason => <<" ">>}, maps:remove(measurements, Base),
+            Base#{measurements => report(-1)}, Base#{measurements => (report(1))#{counters => [counter(1),counter(1)]}},
+            Base#{attribution => #{status => reported, identities => []}},
+            Base#{attribution => #{status => unknown, identities => maps:get(identities, attribution())}},
+            Base#{attribution => #{status => reported, identities => [#{kind => <<"model">>, name => <<" ">>}]}}],
+        lists:foreach(fun(C) -> ?assertMatch({error, #{code := invalid_input}}, loom_control:report_attempt(I, context(), C)) end, Invalid),
+        lists:foreach(fun(N) -> ?assertMatch({ok, _}, loom_control:report_attempt(I, context(), Base#{
+            command_id => <<"revision-", (integer_to_binary(N))/binary>>, expected_revision => N-1})) end, lists:seq(2, 32)),
+        ?assertMatch({error, #{code := report_limit_exceeded}}, loom_control:report_attempt(I, context(), Base#{expected_revision => 32})),
+        W ! {finish, completed}, await(I, Id, waiting_for_approval),
+        ?assertMatch({ok, #{metrics := [#{total_value := 7}]}}, totals(I, Id))
+    end)
+end) end}.
+
+attribution() -> #{status => reported, identities => [#{kind => <<"model">>, name => <<"arbitrary-model">>, source => <<"host-agent">>}]}.
 
 execute(Envelope, Options) ->
     Report = maps:get(loom_measurements, Options),

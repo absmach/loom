@@ -1307,6 +1307,11 @@ defmodule Loom.Dashboard.Components do
           :if={Map.has_key?(@evidence, :measurements)}
           report={@evidence.measurements}
         />
+        <Loom.Dashboard.AttemptReport.panel
+          :if={Map.has_key?(@evidence, :attempt_report)}
+          report={@evidence.attempt_report}
+          attempt_id={@evidence.attempt_id}
+        />
         <Loom.Dashboard.ModelActivity.panel :if={@activity} activity={@activity} />
         <.live_activity :if={@activity} activity={@activity} params={@params} />
         <.operation_budget

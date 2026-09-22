@@ -5,7 +5,7 @@ implementation includes [native contracts, isolated instances and read-only work
 The Elixir SDK, Loom Code and embeddable dashboard are implemented. Dashboard
 D3–D5 are qualified for their documented recovery, workload and bounded-control
 profiles; see [D5 qualification](../d5-qualification.md). D6 is complete for the
-[generic evidence profile](../d6-qualification.md); latest changes await commit/push.
+[generic evidence profile](../d6-qualification.md); the agreed three-item follow-up is also implemented and qualified.
 Broader product integrations remain planned. The agentic
 AI infrastructure direction is agreed; market differentiation and future extensions
 require validation.
@@ -654,3 +654,8 @@ coding repository can follow once it consumes only a pinned public engine API.
 The immediate architectural deliverable is an engine that both coding and a
 non-coding product consume through the same public contracts, with independently
 replaceable entry clients, workers and observers.
+
+The explicitly authorized D6 follow-up adds [retained host attempt reports](attempt-reports.md)
+for durable identities and auditable late/corrected counters, plus settled
+[artifact lifecycle responsibilities](artifact-availability.md). It does not add
+agent-specific dashboard integrations or change the future Airlock boundary.

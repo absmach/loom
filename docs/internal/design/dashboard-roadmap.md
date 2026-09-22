@@ -10,7 +10,7 @@ with a live Codex CLI workflow plus offline contracts for the other profiles.
 **D4 fleet and historical observability: complete for the measured supported profile.**
 **D5 bulk operations and scheduling: complete for the bounded single-owner profile.**
 **D6 agent operations and product extensions: complete for the generic evidence profile;
-latest changes await commit/push.** See the [D6 closure record](../d6-qualification.md),
+the agreed three-item follow-up is also implemented and qualified.** See the [D6 closure record](../d6-qualification.md),
 [D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md),
 [D5 closure record](../d5-qualification.md) and [validation record](../validation.md).
 
@@ -301,7 +301,7 @@ an occurrence beyond documented delivery guarantees.
 ### D6 — Agent operations and product extensions
 
 **Status: complete for the [generic evidence profile](../d6-qualification.md),
-2026-09-22; latest changes await commit/push.** Loom supplies a
+2026-09-22; the agreed three-item follow-up is also implemented and qualified.** Loom supplies a
 provider-independent evidence contract and dashboard. The deployer talks to agents
 and services, normalizes their output and supplies the data Loom can display.
 Adding a provider must not require dashboard changes. Provider-specific integration
@@ -313,13 +313,16 @@ coverage is not a D6 requirement.
   with unknown/partial coverage, redaction and current read authority.
 - [Measurements](attempt-measurements.md): retained absolute attempt counters,
   conflicts and workflow totals across retained retries and repairs.
+- [Host attempt reports](attempt-reports.md): durable model/source attribution,
+  late/corrected absolute measurements, current authority, revision checks and audit history.
 - [Model attribution](model-attribution.md): bounded host-supplied reported identities
-  distinct from configured labels, currently retained in rolling activity.
+  distinct from configured labels; hosts can explicitly retain them beyond rolling activity.
 - [Product inspection](product-inspection.md), [evaluation provenance](evaluation-provenance.md),
   [comparison](evaluation-comparison.md) and [environment inventories](evaluation-environment.md):
   generic evidence supplied by the host, with explicit unknowns and compatibility checks.
 - [Artifact catalogs](artifact-availability.md): authorized host-owned links,
-  availability states, sizes and checksums.
+  availability states, sizes and checksums; JSON/patch export and host archival
+  responsibilities are settled and expiry/restore boundaries are tested.
 - [Approval history](approval-history.md): retained decisions, exact bookmarks and
   navigation to candidate evidence.
 
@@ -334,15 +337,15 @@ become independently verified billing evidence.
 **Closure:** the original acceptance gate is satisfied by the qualified coding and
 non-coding workflows using the same public contracts and dashboard, without product
 fields or policies in the engine. See the [acceptance map and evidence](../d6-qualification.md).
-No further D6 feature implementation is required; commit/push is the remaining
-delivery action for the latest working-tree changes.
+No further D6 feature implementation is required by the agreed scope.
 
-**Separate future work, not D6 blockers:** late/corrected numeric measurements,
-attribution retained beyond the activity window and additional artifact/archive
-facilities may be considered under a separately agreed scope. Provider integration
-coverage is deployer-owned. Airlock and shared-service work remain future tracks.
-The current measurement and retention limits are explicit in the closure record;
-removing an optional extension from the backlog does not claim it is implemented.
+**Explicit follow-up scope accepted and implemented, 2026-09-22:** the user asked
+for durable attribution, late/corrected measurements and artifact lifecycle closure
+together, after committing/pushing `4d0f5b4`. These are delivered by the generic
+attempt-report contract and lifecycle guarantees above; they add no provider-specific
+dashboard code. Airlock, shared-service deployment, additional exporters and archive
+services remain separate future tracks. See the qualification record for the exact
+bounds and test evidence; no further D6 feature is implied by those future tracks.
 
 ## Product evolution — shared Loom service (planned)
 

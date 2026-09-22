@@ -127,10 +127,10 @@ schedule deletion, calendar/cron scheduling and a wider scaling profile are sepa
 Logical namespaces `workflow_schedules`, `schedule_commands` and
 `schedule_occurrences` use the existing instance-scoped physical Mnesia records and
 sync-log acknowledgements. Schema **8** prevents older binaries from reopening a
-store while ignoring its schedules. Nonempty schema-4/5/6/7 namespaces retain a
-`loom-before-schema-8-*.backup` before advancing the marker; settings, receipts,
+store while ignoring its schedules. Nonempty schema-4/5/6/7/8 namespaces retain a
+`loom-before-schema-9-*.backup` before advancing the marker; settings, receipts,
 accounting and index readiness versions 2/3/4 remain unchanged. Import accepts
-schema-8 targets under existing identity, empty-target and readiness constraints.
+schema-9 targets under existing identity, empty-target and readiness constraints.
 Unsupported schedule record versions fail startup rather than silently resetting.
 
 Full backup includes schedule templates, cursors, pending intents, occurrences,
@@ -174,3 +174,7 @@ require normal workflow read permission. Creation defaults to paused, skip grace
 hidden when irrelevant, and all timing labels use UTC. Catalog/history pagination is
 bounded to 20 rows, with latest history following until the user selects an older
 page. These UI additions do not expand the native delivery or lifecycle guarantees.
+
+Current store schema 9 additionally fences older readers/writers that ignore
+[host attempt-report revisions](attempt-reports.md). Existing logical records and
+index versions are preserved; stop older writers before upgrading.

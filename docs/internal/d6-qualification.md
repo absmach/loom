@@ -1,8 +1,9 @@
 # D6 qualification
 
-**Status: complete for the generic evidence profile**, 2026-09-22.
-Implementation and qualification are complete in the current working tree; the
-latest activity/reporting changes and this closure record are not yet committed.
+**Status: complete, including the explicitly authorized three-item follow-up**,
+2026-09-22.
+The pre-existing work was committed and pushed to `main` as `4d0f5b4` before this work.
+The follow-up implementation and closure documentation are delivered together.
 
 ## Fixed acceptance scope
 
@@ -14,71 +15,78 @@ Its completion gate was:
 > A coding workflow and a non-coding product workflow use the same contracts and
 > dashboard; neither adds product fields or policies to the engine.
 
-The user clarified that deployers integrate agents and submit normalized data.
-The audit found that this gate is already implemented and qualified. Subsequent
-plans had incorrectly promoted optional provider coverage, late/corrected numeric
-reports, attribution beyond activity retention and additional archival work into
-D6 blockers. Those additions are not part of this milestone's acceptance scope.
-This closure does not implement or claim those capabilities.
+That generic gate was already qualified at `4d0f5b4`. The user subsequently explicitly
+requested three additions together: durable model/source attribution, late/corrected
+usage, and artifact lifecycle closure. The current delivery implements that bounded
+scope through generic host contracts. Provider-specific parsers, Airlock integration,
+SaaS deployment and an archive service are not included. These future tracks do not
+reopen D6 implicitly.
 
 ## Acceptance map
 
 | Original requirement | Delivered behavior and evidence |
 | --- | --- |
 | Shared coding/non-coding contracts and dashboard | `check_code_inspection.py` runs actual coding and non-coding workflows through public SDK contracts and the same inspection renderer. Independent package consumers and the architecture check enforce dependency boundaries. |
-| Generic agent/model/tool activity | Host-redacted activity metadata supplies category, status, provider/model labels and scoped counters. The dashboard reads these fields without a provider registry or parser. Component tests use arbitrary labels, malformed metadata, withheld records and escaping; native/host/browser checks cover scope, reconnect, pause and revocation. |
-| Usage across retries, repairs and unsuccessful work | Generic retained absolute attempt counters and coherent workflow sums include every retained attempt, including failed, superseded and uncertain attempts. Native measurement tests cover more than five attempts, conflicts, unknown coverage, bounded scans, overflow and persistence. Unknown totals remain unknown. |
+| Generic agent/model/tool activity | Host-redacted activity metadata supplies category, status, provider/model labels and scoped counters. The dashboard reads these fields without a provider registry or parser. Component tests use arbitrary labels, malformed metadata, withheld records and escaping; native/host/browser checks cover scope, reconnect, pause and revocation. Explicit host identities now survive rolling pruning, with a bounded revision audit. |
+| Usage across retries, repairs and unsuccessful work | Generic retained absolute attempt counters and coherent workflow sums include every retained attempt, including failed, superseded and uncertain attempts. Native measurement tests cover more than five attempts, conflicts, unknown coverage, bounded scans, overflow and persistence. Host revisions replace effective absolute counters without adding a second report to totals. Unknown totals remain unknown. |
 | Cost and budget reservations | Existing qualified native budget accounting retains reservations and host-verified settlement independently of unverified token counts. Recovery, remote execution, budget administration and browser checks remain passing. Token prices are not inferred by the dashboard. |
-| Artifacts and evaluations | Generic host callbacks provide facts/checks/text/diffs, evaluation provenance, comparisons and environment records. Artifact catalogs provide scoped links, availability, sizes and checksums. Host/native revocation, malformed identities, omission, restore and byte verification are covered. Hosts own artifact bytes. |
+| Artifacts and evaluations | Generic host callbacks provide facts/checks/text/diffs, evaluation provenance, comparisons and environment records. Artifact catalogs provide scoped links, availability, sizes and checksums. Host/native revocation, malformed identities, omission, restore and byte verification are covered. Hosts own artifact bytes. Supported JSON/patch formats and archival duties are settled; expiry rejects saved links and missing Git objects require host restoration. |
 | Human decision history | Approval history, exact decision bookmarks, candidate links and current-gate navigation are implemented and tested, including passive reload/reconnect, keyboard and mobile behavior. |
-| Coding-specific evidence outside the engine | Loom Code supplies Git diff/check/candidate/branch evidence through generic panels. Optional patch exports reproduce the recorded tree. Architecture checks pass with 62 engine / 15 product modules; the dashboard and SDK do not depend on Loom Code. |
+| Coding-specific evidence outside the engine | Loom Code supplies Git diff/check/candidate/branch evidence through generic panels. Optional patch exports reproduce the recorded tree. Architecture checks pass with 63 engine / 15 product modules; the dashboard and SDK do not depend on Loom Code. |
 
 Canonical contracts: [activity](design/model-activity.md),
-[measurements](design/attempt-measurements.md), [attribution](design/model-attribution.md),
+[measurements](design/attempt-measurements.md), [host attempt reports](design/attempt-reports.md), [attribution](design/model-attribution.md),
 [inspection](design/product-inspection.md), [evaluation comparison](design/evaluation-comparison.md),
 [artifact catalogs](design/artifact-availability.md), [approval history](design/approval-history.md)
 and [budget accounting](design/runtime-budget.md).
 
-## Qualified candidate and evidence
+## Candidate and evidence
 
-Base commit: `a16e894`. Final non-Markdown source fingerprint:
+Base commit: `4d0f5b4`. Combined qualification report:
+`/tmp/loom-d6-reports-lifecycle/report.json`: **all 28 stages passed** against
+one unchanged non-Markdown source fingerprint:
 
 ```text
-645b8294c77ea94b1b68f321ab9ce30b9229c2755b375122ef2419a14a4f1af0
+406b1f24b528d4b174f337ca58214afdeaa2c8cac7fb8aca11dad103f4f29c7d
 ```
 
-All **559 suite tests** passed: native 247, SDK 39, Code 64, dashboard 63,
-remote host 11, dashboard host 133 and separate retention profile 2. Two independent
-consumer tests also passed. Architecture, formatting, xref, crash/restart,
-backup/restore, remote recovery, packaging and production release passed.
+**565 suite tests passed:** native 250, SDK 39, Code 65, dashboard 63, remote host 11,
+dashboard host 135, and separate retention profile 2. Two independent package-consumer
+tests also passed. Chromium 151.0.7922.34 passed the complete browser run in 100.03
+seconds, including retained attribution, corrected usage and report history staying
+open through refresh. The mobile report panel was also visually inspected.
 
-Evidence has two explicitly linked reports:
+The full run includes native/SDK/product/dashboard/host suites, ETS/Mnesia
+concurrent revision checks, schema upgrade and pre-upgrade backup, multi-VM
+backup/restore and abrupt reopen with exact report history and idempotent replay,
+artifact expiry/download authority, external object loss/restoration, package
+consumers, release construction and real Chromium keyboard/mobile checks.
+All agent execution fixtures are local and deterministic; no paid model calls.
 
-- `/tmp/loom-d6-opencode-usage/report.json`: 27 non-browser stages passed; the
-  original browser run failed a schedule-form timing assertion. Its source hash is
-  `801720b89de87238305c1f4cb50a8da0f4549d5bb26473eaf10e34f38d555c5c`.
-- `/tmp/loom-d6-opencode-browser/report.json`: final diff check and complete browser
-  rerun passed after the assertion waited for LiveView's hidden state. Chromium
-  151.0.7922.34 completed in 92.91 seconds. This records the final hash above.
+The previous closed baseline had 559 suite tests plus two independent consumer
+tests. Its evidence remains in `/tmp/loom-d6-opencode-usage/report.json` and the
+explicitly linked final browser rerun `/tmp/loom-d6-opencode-browser/report.json`.
+That earlier failed browser timing assertion was not rewritten as a green full run.
+Current qualification tests the expanded profile against one source fingerprint.
 
-The sole intervening non-Markdown change was that browser wait assertion. The
-closure audit verified both reports, all stage outcomes, current source equality
-and the original fingerprint reconstructed with that assertion reverted in memory.
-The first report remains marked failed; it is not presented as an uninterrupted
-green full run. No application change was made after the passing suites.
-
-Closure changes are documentation-only. Previously passed checks were not repeated
-without a source change. No paid model calls or preview runs were added. The live
-preview was already refreshed with its existing database and both schedules paused.
+The owned live preview at `http://localhost:4115/loom` was refreshed with its existing
+database. A schema-9 pre-upgrade backup was retained. A read-only browser check
+verified the existing 316-byte JSON artifact, its unchanged SHA-256, reconnect/mobile
+layout and both recurring schedules still paused. No preview runs were created.
 
 ## Supported behavior and explicit limits
 
-- Activity is bounded and rolling: 64 retained records and 1024 captured per attempt.
-  Reported model identities currently share that lifecycle; they are not a durable
-  per-model accounting ledger.
-- Retained numeric measurements use the current local-executor contract: one
-  immutable absolute report per attempt, idempotent repeats and sticky conflicts.
-  Post-completion submission and numeric corrections are not implemented.
+- Activity remains bounded and rolling: 64 retained records and 1024 captured per
+  attempt. Explicit host attribution survives those bounds; legacy activity identities
+  are not silently backfilled or turned into a per-model accounting ledger.
+- Host attempt reports allow at most 32 revisions, 8192 encoded bytes per command,
+  8 identities and 16 counters. Further new revisions fail closed. Original worker
+  reports remain immutable; the authorized host command can supersede their effective
+  values while retaining an audit. Authority is checked again on duplicate replay.
+- Reports and receipts survive Mnesia restart/full backup at the captured recovery
+  point; ETS is ephemeral. Schema 9 fences older binaries with a pre-upgrade backup
+  for nonempty data. Deleting whole attempt/activity records loses their evidence;
+  no unbounded audit/archive or new retention worker is promised.
 - Producers own coverage. Per-step observations do not become whole-attempt totals.
   A new agent can send the existing generic contract without dashboard changes;
   native authorization and schema bounds still apply.
@@ -111,13 +119,14 @@ CHROMIUM_PATH=/path/to/chrome \
 python3 scripts/check_d3_release.py --output /tmp/loom-d6-full-check
 ```
 
-The release runner retains its historical D3 filename. In the existing preview,
-inspect a completed attempt's artifact details, evaluation panels and approval
-history; old missing data remains Unknown. The saved activity report at
-`/tmp/loom-d6-opencode-usage/code-inspection-artifacts/opencode/model-activity.html`
-demonstrates step-scoped evidence without creating a preview run.
+The release runner retains its historical D3 filename. For a manual check, open the dashboard and click **Start a sample run** once. Select
+**draft**, inspect **Retained attribution**, then expand **Report history**. The host
+reports two synthetic identities and corrects input tokens from 123 to 125 after
+completion. Current attempt/workflow totals show 125; historical activity still
+shows its original 123. No recurring schedule needs enabling. See the
+[step-by-step guide](design/attempt-reports.md#dashboard-and-how-to-test).
 
-## Remaining delivery action
+## Delivery status
 
-Commit and push the reviewed working-tree changes when requested. No additional
-D6 feature implementation is required by the original acceptance gate.
+Implementation and qualification are complete for the agreed scope. No additional
+D6 feature is required. Airlock and shared-service deployment remain separate future tracks.

@@ -50,6 +50,12 @@ history(Store, Id) ->
 
 save(Store, Id, Report) ->
     History = history(Store, Id), {ok, Digest} = loom_protocol:digest(measurement_report, Report),
+    case maps:is_key(measurements, maps:get(attempt_report, History, #{})) of
+        true -> loom_workflow:error_result(report_revision_required);
+        false -> save_legacy(Store, Id, Report, History, Digest)
+    end.
+
+save_legacy(Store, Id, Report, History, Digest) ->
     case maps:get(measurement, History, undefined) of
         #{status := conflict} -> loom_workflow:error_result(measurement_conflict);
         #{digest := Digest} -> {ok, #{schema_version => 1, digest => Digest, duplicate => true}};
@@ -64,7 +70,9 @@ save(Store, Id, Report) ->
     end.
 
 projection(Store, Id) ->
-    case maps:get(measurement, history(Store, Id), undefined) of
+    Data = history(Store, Id),
+    Effective = maps:get(measurements, maps:get(attempt_report, Data, #{}), maps:get(measurement, Data, undefined)),
+    case Effective of
         undefined -> #{schema_version => 1, status => missing, counters => []};
         #{status := conflict} = M -> M#{counters => []};
         M -> M

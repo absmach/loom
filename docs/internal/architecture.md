@@ -70,6 +70,17 @@ Hosts can perform a bounded offline [standalone import](design/standalone-import
 of supported generic records through the SDK. It preserves original identity and
 recovery evidence; historical coding-product conversion is a separate host concern.
 
+## Retained host evidence
+
+The generic [attempt-report ledger](design/attempt-reports.md) retains host-supplied
+identities and absolute measurement revisions outside rolling activity. Commands
+require dedicated authority, exact target binding, revision checks and reasons;
+workflow totals read one effective report per retained attempt. Mnesia schema 9
+fences older writers, with a backup before upgrading nonempty namespaces. Reports
+are unverified observations and do not change billing or execution outcomes.
+[Artifact lifecycle](design/artifact-availability.md) keeps bytes, expiry and archival
+with the host; native restore alone cannot recover external objects.
+
 ## Observability
 
 The implemented [API telemetry](design/api-telemetry.md) uses bounded ephemeral ETS

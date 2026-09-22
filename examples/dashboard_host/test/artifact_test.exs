@@ -131,6 +131,39 @@ defmodule DashboardHost.ArtifactTest do
            |> response(404) == "Artifact unavailable"
   end
 
+  test "host expiry removes links and metadata; saved downloads and revoked catalogs fail closed" do
+    {target, _} = fixture()
+    path = DashboardHost.Artifacts.path(target)
+    {:ok, view, _} = live(build_conn(), "/loom/runs/#{target.workflow_id}?step=draft")
+    assert has_element?(view, "#attempt-artifacts a")
+
+    Application.put_env(:dashboard_host, :artifact_expirations, %{
+      target.attempt_id => System.system_time(:millisecond) - 1
+    })
+
+    on_exit(fn ->
+      Application.delete_env(:dashboard_host, :artifact_expirations)
+      Application.delete_env(:dashboard_host, :allow_reads)
+    end)
+
+    send(view.pid, :refresh)
+    assert has_element?(view, "#attempt-artifacts", "Expired")
+    refute has_element?(view, "#attempt-artifacts a")
+    refute has_element?(view, "#attempt-artifacts .loom-artifact-metadata")
+    conn = get(build_conn(), path)
+    assert response(conn, 404) == "Artifact unavailable"
+    assert get_resp_header(conn, "x-content-sha256") == []
+    Application.put_env(:dashboard_host, :allow_reads, false)
+    send(view.pid, :refresh)
+    refute has_element?(view, "#attempt-artifacts", "Expired")
+    Application.delete_env(:dashboard_host, :allow_reads)
+    # Restoring native data does not remove the independent host expiry policy.
+    GenServer.stop(view.pid, :normal)
+    {:ok, restored, _} = live(build_conn(), "/loom/runs/#{target.workflow_id}?step=draft")
+    assert has_element?(restored, "#attempt-artifacts", "Expired")
+    assert get(build_conn(), path) |> response(404) == "Artifact unavailable"
+  end
+
   test "saved links recheck artifact and native read permission after revocation" do
     {target, _} = fixture()
     report_path = DashboardHost.Artifacts.path(target) <> "?workspace=studio"

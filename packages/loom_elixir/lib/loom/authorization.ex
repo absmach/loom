@@ -9,6 +9,11 @@ defmodule Loom.Authorization do
   `resource.envelope`, `resource.original_usage_microunits` and
   `resource.original_receipt_ref`, as well as the current actor and scope. This
   authority is separate from `:settle_usage` and is checked again on command replay.
+  `:report_attempt` accepts late/corrected unverified measurements and durable
+  identities. Its resource contains `command` and the exact public `attempt`
+  evidence. Authorize the host producer, scope and target on every call, including
+  duplicate replay. This does not grant reads, financial correction or settlement.
+  The report ledger is read with ordinary workflow `:read` authority.
   `:observe_capacity` grants visibility of shared local worker and outstanding-operation limits, with
   `%{instance_id: id}` as its resource. It does not grant access to other runs;
   execution cohort counts still require `:list` and per-workflow `:read`.

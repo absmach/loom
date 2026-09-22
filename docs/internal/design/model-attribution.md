@@ -4,7 +4,9 @@ This D6 slice separates the configured model from the models named in retained
 provider reports. It does not infer model identity from an alias, a token count,
 the current configuration or an earlier event.
 
-The host supplies the attribution object through the generic activity contract.
+The host can retain identities beyond activity through the generic
+[attempt-report command](attempt-reports.md). The activity convention below remains
+an independent rolling observation.
 The dashboard does not contact providers or require a parser for each model or
 agent. The Claude CLI producer below is one optional Loom Code integration;
 durable attribution work concerns generic host-supplied evidence, not additional
@@ -62,12 +64,12 @@ and cost estimates remain excluded. No additional provider call is made.
 
 ## Retention and testing
 
-Attribution uses the existing authorized rolling activity window, not the durable
-numeric measurement ledger. It can expire while token totals survive. Pause,
+Attribution in the activity convention uses the authorized rolling activity window.
+Explicit host attempt reports separately retain identities with a revision audit. It can expire while token totals survive. Pause,
 reconnect, search, attempt selection and read revocation use the existing activity
 behavior. Truncated windows remain explicitly incomplete; historical activity is
-never backfilled. Cross-attempt model aggregation and durable per-model accounting
-remain future work.
+never backfilled. Cross-attempt model aggregation and per-model counter allocation remain outside
+this contract.
 
 Manually start a sample on the dashboard and select **draft → Model and tool
 activity**. Configured model says **Synthetic counts · no LLM**; its model report

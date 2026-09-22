@@ -63,6 +63,40 @@ defmodule Loom.MeasurementsTest do
     assert {:error, %{code: :invalid_input}} =
              Loom.measurements(instance, context, id, metrics, attempt_scan_limit: 0)
 
+    command = %{
+      schema_version: 1,
+      workflow_id: id,
+      step_id: "draft",
+      attempt_id: hd(hd(run.steps).attempts).attempt_id,
+      command_id: "late",
+      expected_revision: 0,
+      reason: "Final usage after completion",
+      measurements: %{
+        schema_version: 1,
+        status: :reported,
+        counters: [%{name: "input_tokens", unit: "tokens", value: 5}]
+      },
+      attribution: %{status: :reported, identities: [%{kind: "model", name: "any-model"}]}
+    }
+
+    assert {:ok, %{revision: 1, duplicate: false}} =
+             Loom.report_attempt(instance, context, command)
+
+    assert {:ok, %{revision: 1, duplicate: true}} =
+             Loom.report_attempt(instance, context, command)
+
+    assert {:ok, %{metrics: [%{total_value: 5}, _]}} =
+             Loom.measurements(instance, context, id, metrics)
+
+    assert {:ok,
+            %{
+              attempt_report: %{revision: 1, history: [%{reason: "Final usage after completion"}]}
+            }} =
+             Loom.attempt(instance, context, id, "draft", command.attempt_id)
+
+    :ets.insert(table, {:report_attempt})
+    assert {:error, %{code: :forbidden}} = Loom.report_attempt(instance, context, command)
+
     :ets.insert(table, {:read})
     assert {:error, %{code: :forbidden}} = Loom.measurements(instance, context, id, metrics)
   end

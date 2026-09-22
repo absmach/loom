@@ -59,6 +59,7 @@ defmodule DashboardHost.Policy do
         :cancel_effect_complete,
         :submit_operation,
         :submit_complete,
+        :report_attempt,
         :settle_usage
       ] and
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->

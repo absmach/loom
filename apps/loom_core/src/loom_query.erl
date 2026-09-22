@@ -42,7 +42,8 @@ get(Instance, Context, Query) ->
 attempt(Instance, Context, Query) ->
     with_attempt(attempt_get, Instance, Context, Query, fun(E, Options) ->
         bounded((loom_workflow:attempt_evidence(E))#{measurements =>
-            loom_measurements:projection(loom_services:store(Options), E#execution.id)})
+            loom_measurements:projection(loom_services:store(Options), E#execution.id),
+            attempt_report => loom_attempt_reports:projection(loom_services:store(Options), E#execution.id)})
     end).
 measurements(Instance, Context, Query) ->
     with_workflow(measurement_query, Instance, Context, Query, fun(P, Options) ->

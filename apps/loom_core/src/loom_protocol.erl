@@ -32,6 +32,24 @@ validate(Type, Value) ->
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             S when S =:= set_schedule; S =:= trigger_schedule ->
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            attempt_report ->
+                require(maps:is_key(measurements, Value) orelse maps:is_key(attribution, Value), [], empty_report),
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required),
+                require(iolist_size(json:encode(Value)) =< 8192, [], payload_limit_exceeded),
+                case maps:find(measurements, Value) of
+                    {ok, M} -> require(element(1, validate(measurement_report, M)) =:= ok, [measurements], invalid_measurements);
+                    error -> ok
+                end,
+                case maps:find(attribution, Value) of
+                    {ok, A} ->
+                        Identities = maps:get(identities, A),
+                        require((maps:get(status, A) =:= reported) =:= (Identities =/= []), [attribution], invalid_identities),
+                        require(length(Identities) =:= length(lists:usort(Identities)), [attribution], duplicate_identity),
+                        lists:foreach(fun(I) ->
+                            require(byte_size(string:trim(maps:get(name, I))) > 0, [attribution], required)
+                        end, Identities);
+                    error -> ok
+                end;
             measurement_report ->
                 Counters = maps:get(counters, Value),
                 unique_metric_names(Counters),
@@ -157,6 +175,12 @@ schema(payload) -> object(#{schema_version => version, value => json});
 schema(workflow_get) -> object(#{schema_version => version, workflow_id => id});
 schema(attempt_get) -> object(#{schema_version => version, workflow_id => id,
     step_id => id, attempt_id => id});
+schema(attempt_report) -> object(#{schema_version => version, workflow_id => id,
+    step_id => id, attempt_id => id, command_id => id, expected_revision => revision,
+    reason => {text, 512}, measurements => {optional, schema(measurement_report)},
+    attribution => {optional, object(#{status => {enum, [reported, unknown, not_applicable]},
+        identities => {list, object(#{kind => metric_name, name => {text, 160},
+            source => {optional, {text, 160}}}), 0, 8}})}});
 schema(measurement_report) -> object(#{schema_version => version,
     status => {enum, [reported, not_applicable, unknown]},
     counters => {list, object(#{name => metric_name, unit => metric_name, value => {integer, 0, ?MAX_INTEGER}}), 0, 16}});

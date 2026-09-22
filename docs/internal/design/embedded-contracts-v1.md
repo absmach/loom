@@ -699,7 +699,7 @@ See [delayed retry](delayed-retry.md) for timing, cancellation and recovery sema
 
 [Runtime capacity](runtime-capacity.md) defines instance-wide `manage_capacity`
 authority, exact revision/reason commands, persistent pause/drain/resume, immutable
-receipts and downgrade fencing (current store schema 8). `observe_capacity` reads current limits
+receipts and downgrade fencing (current store schema 9). `observe_capacity` reads current limits
 and creator-bound receipts. Workflow admission, durable outstanding reservations,
 remote executor limits and budgets remain separate. Boot worker limits seed only
 the initial persisted setting; subsequent changes require commands. Dashboard edit
@@ -764,3 +764,7 @@ engine reason and do not invent a user actor. Trusted context supplies actor ID;
 authority references are not projected. Replaying an accepted command does not
 append a second action event. Audit events commit with the corresponding state and
 command receipt under the documented transactional durability profile.
+
+Current store schema 9 additionally fences older readers/writers that ignore
+[host attempt-report revisions](attempt-reports.md). Existing logical records and
+index versions are preserved; stop older writers before upgrading.

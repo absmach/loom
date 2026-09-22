@@ -1,6 +1,6 @@
 # Retained attempt measurements and workflow token totals
 
-This D6 slice retains one absolute, unverified measurement report per attempt,
+This contract retains effective absolute, unverified measurements per attempt,
 independently of the rolling activity window. The native engine knows only generic
 counter names, units and nonnegative integer values. CLI token parsing and the
 dashboard's token labels remain outside the engine. Financial settlement is unchanged.
@@ -32,7 +32,7 @@ counter can be zero; a missing counter stays unknown even when other counters in
 the same report are known. The host must grant `:report_measurements` separately
 and can examine the proposed report in `resource.measurements` before storage.
 
-The first valid report is immutable. A repeated identical report returns the same
+In the worker callback, the first valid report is immutable. A repeated identical report returns the same
 digest with `duplicate: true`, regardless of counter ordering. A different valid
 report marks the attempt as conflicting, preserving the first report and the first
 conflicting digest. A conflict is sticky and contributes unknown usage, never the
@@ -43,15 +43,16 @@ Only the current execution worker may report, and only during its invocation.
 Native scope/intent/running-state checks run inside the write transaction, after
 current host authorization outside the transaction. Writes acknowledge after sync.
 Activity capture can be disabled, rejected or exhausted independently. Remote
-submission, post-completion reporting, corrections and late provider receipts are
-outside this initial local-executor contract.
+submission, post-completion reporting and corrections use the separate
+[host attempt-report command](attempt-reports.md), rather than this worker callback.
 
 ## Storage and lifecycle
 
 The existing attempt `activity` record has an optional `measurement` field outside
 its rolling `entries` list. The 64-record retention window and 1024-record activity
 capture limit never prune this field. It requires no new table, record-layout
-change or store-version migration; the supported store remains schema 8. Legacy
+change. The current schema-9 store also retains host report revisions and fences
+older writers that ignore corrected measurements. Legacy
 rows simply have no measurement report. Existing activity updates preserve the
 optional field, and queries never backfill reports from old activity.
 
@@ -63,10 +64,12 @@ contract. No report is automatically imported from legacy financial data.
 
 ## Queries and coverage
 
-`Loom.attempt/5` now includes `measurements`, whose status is `:missing`,
+`Loom.attempt/5` includes effective `measurements` (the latest host override when
+present, otherwise the worker report), whose status is `:missing`,
 `:reported`, `:unknown`, `:not_applicable` or `:conflict`. Conflicting counter values
-are withheld from the public projection. The first report timestamp/digest and
-conflicting digest remain available.
+are withheld from the public projection. For worker reports, the first report timestamp/digest and
+conflicting digest remain available. Host corrections expose their digest, timestamp
+and earlier effective values in `attempt_report.history`.
 
 ```elixir
 Loom.measurements(instance, context, workflow_id,
@@ -117,8 +120,8 @@ single terminal report. The [Claude CLI extension](claude-token-reporting.md) no
 reports bounded per-model invocation totals through this same contract.
 [OpenCode step counters](opencode-token-reporting.md) are available in rolling
 activity only: the CLI excludes child-session activity, so complete retained
-attempt measurements remain unknown. Unsupported providers and custom agents also
-stay unknown.
+attempt measurements remain unknown. Other producers stay unknown unless the host supplies the generic measurement
+or attempt-report contract.
 
 Loom Code declares its non-agent Git/validation stages and carried-forward approved
 work not applicable to **its configured agent token contract**. This does not audit
@@ -151,3 +154,7 @@ early reporting before a failed CLI exit and ambiguous terminal reports. The sha
 Code consumer proves unknown custom-agent coverage; five-VM host qualification
 preserves exact reports through full backup/restore and abrupt reopen. LiveView and
 browser checks cover selection, reconnect, keyboard disclosure and mobile layout.
+
+The manual **Start a sample run** action also demonstrates post-completion host
+attribution and correction from 123 to 125 input tokens. See [retained host
+attempt reports](attempt-reports.md) for exact semantics, audit bounds and testing.

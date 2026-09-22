@@ -351,6 +351,20 @@ defmodule Loom do
   end
 
   @doc """
+  Submit retained, host-reported attempt evidence, including late usage or corrections.
+  Requires `:report_attempt` authority, an exact target, `command_id`, `expected_revision`
+  (initially 0), and a nonblank `reason`. Optional `measurements` replace absolute
+  counters; optional `attribution` replaces host-supplied identities. Omitted fields
+  retain their effective value. `attempt/5` returns the revision and audit history.
+  Identical command replay is idempotent; at most 32 revisions are retained per attempt.
+  These reports do not settle charges or alter execution outcomes.
+  """
+  @spec report_attempt(instance(), context(), map()) :: result()
+  def report_attempt(instance, context, command) do
+    call(fn -> :loom_control.report_attempt(instance, context, command) end)
+  end
+
+  @doc """
   Reads bounded evidence for an exact attempt of a workflow step. Inputs and
   outputs are limited to 16 KiB each (omitted values retain their digest); logs
   contain at most the last 16 KiB. Every call rechecks current read authority.

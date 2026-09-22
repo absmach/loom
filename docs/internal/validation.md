@@ -1,5 +1,46 @@
 # Validation history
 
+## 2026-09-22 — Durable host reports and artifact lifecycle closure
+
+Committed and pushed the previous working tree to main as `4d0f5b4`, then completed
+the user's explicitly authorized three-item follow-up together:
+
+- Generic native/SDK `report_attempt` commands retain model/source identities beyond
+  rolling activity and accept late/corrected absolute measurements. Dedicated current
+  authority, exact attempt ownership, expected revisions, normalized idempotency,
+  reasons and a bounded 32-revision audit prevent silent overwrites/double-counting.
+  Existing worker reports remain retained; effective workflow totals use the override.
+- Dashboard shows retained attribution and expandable report history, clears revoked
+  evidence, and preserves the disclosure through refresh. The manually started host
+  sample demonstrates post-completion identities and correction from 123 to 125 input
+  tokens. It makes no model calls and creates no automatic recurring sample.
+- JSON/patch formats and native-versus-host archival responsibilities are explicit.
+  Host expiry removes links/metadata and rejects saved downloads. Native restored
+  evidence reproduces the qualified generated JSON; missing Git objects remain
+  unavailable until the host restores their bytes. No archive service is added.
+
+Store schema 9 fences older binaries that ignore effective corrections. Nonempty
+supported namespaces retain a pre-upgrade backup; older writers must be quiescent.
+Tests preserve legacy rows, settings and indices, as well as current reports, audit
+history and duplicate receipts across full backup/restore and abrupt reopen.
+
+All 28 stages passed in `/tmp/loom-d6-reports-lifecycle/report.json`: 565 suite tests
+(native 250, SDK 39, Code 65, dashboard 63, remote 11, host 135, retention 2), two
+independent package-consumer tests, architecture, formats, fresh xref, crash/recovery,
+full restore, packaging, production release and Chromium 151.0.7922.34 (100.03 seconds).
+The entire run used one source fingerprint:
+`406b1f24b528d4b174f337ca58214afdeaa2c8cac7fb8aca11dad103f4f29c7d`.
+The mobile report screenshot was visually inspected. All agent fixtures were local;
+no paid API or live LLM calls were made. The implementation and qualification record are delivered together.
+
+How to check: open the preview, click **Start a sample run** once, wait for the
+approval gate, select **draft**, then open **Retained attribution → Report history**.
+The current retained usage is 125 input tokens; historical activity keeps 123.
+See [contract and limits](design/attempt-reports.md), [artifact lifecycle](design/artifact-availability.md)
+and the updated [D6 closure record](d6-qualification.md). Airlock and SaaS remain
+separate future work; no additional D6 slice is implied.
+
+
 ## 2026-09-22 — D6 closure against the original acceptance gate
 
 Audited the original D6 roadmap at `4ae079f` after the user objected to continuously

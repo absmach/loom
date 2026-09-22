@@ -1301,3 +1301,8 @@
 .loom-dashboard .loom-evaluation-environment small { display: block; color: var(--loom-muted); font-size: 11px; }
 .loom-dashboard .loom-evaluation-environment p { margin: 8px 0 0; font-size: 12px; line-height: 1.7; }
 .loom-dashboard .loom-comparison-body .loom-evaluation-environment { padding: 0; }
+
+.loom-dashboard .loom-report-history { padding-left: 24px; overflow-wrap: anywhere; }
+.loom-dashboard .loom-report-history li { padding: 12px 0; border-bottom: 1px solid var(--loom-border); font-size: 12px; }
+.loom-dashboard .loom-report-history time { display: block; margin-top: 6px; color: var(--loom-muted); }
+.loom-dashboard #attempt-host-report details { margin-top: 16px; }

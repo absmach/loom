@@ -60,6 +60,8 @@ defmodule DashboardHost.Demo do
     {:ok, %{workflow_id: id}} = submit(title, mode, delay)
 
     Task.Supervisor.start_child(DashboardHost.Fixtures, fn ->
+      if mode == "stream", do: report_sample(id)
+
       if mode in ["complete", "reject"] do
         {:ok, snapshot} =
           Loom.Testing.await_status(DashboardHost.Loom, context(), id, :waiting_for_approval,
@@ -81,6 +83,55 @@ defmodule DashboardHost.Demo do
     end)
 
     id
+  end
+
+  # Manual sample only. Demonstrates deployer reporting after execution has ended;
+  # no provider calls or automatic schedule are involved.
+  defp report_sample(id) do
+    {:ok, %{steps: [draft | _]}} =
+      Loom.Testing.await_status(DashboardHost.Loom, context(), id, :waiting_for_approval,
+        timeout: 90_000
+      )
+
+    attempt = hd(draft.attempts).attempt_id
+    {:ok, evidence} = Loom.attempt(DashboardHost.Loom, context(), id, "draft", attempt)
+
+    command = %{
+      schema_version: 1,
+      workflow_id: id,
+      step_id: "draft",
+      attempt_id: attempt,
+      command_id: "sample-attribution",
+      expected_revision: 0,
+      reason: "Host attribution after completion",
+      attribution: %{
+        status: :reported,
+        identities: [
+          %{kind: "model", name: "Synthetic drafter · no LLM", source: "Sample deployer"},
+          %{kind: "model", name: "Synthetic helper · no LLM", source: "Sample deployer"}
+        ]
+      }
+    }
+
+    {:ok, _} = Loom.report_attempt(DashboardHost.Loom, context(), command)
+
+    counters =
+      Enum.map(evidence.measurements.counters, fn
+        %{name: "input_tokens"} = counter -> %{counter | value: 125}
+        counter -> counter
+      end)
+
+    correction =
+      command
+      |> Map.delete(:attribution)
+      |> Map.merge(%{
+        command_id: "sample-correction",
+        expected_revision: 1,
+        reason: "Fixture correction: two delayed input tokens",
+        measurements: %{schema_version: 1, status: :reported, counters: counters}
+      })
+
+    {:ok, _} = Loom.report_attempt(DashboardHost.Loom, context(), correction)
   end
 
   def seed_navigation do

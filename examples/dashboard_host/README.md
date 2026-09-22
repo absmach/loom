@@ -13,6 +13,12 @@ PHX_SERVER=true mix run --no-halt
 Open **http://localhost:4105/loom**. Compiled CSS and JavaScript are included; this
 requires neither Node nor a Tailwind build. Click **Start a sample run** to watch
 steps progress into the approval gate. That action belongs to this demo host.
+After completion, select **draft → Retained attribution → Report history**. The
+sample deployer retains two synthetic model identities and corrects input tokens
+from 123 to 125. The retained attempt/workflow totals show 125; rolling activity
+keeps its original 123. The history records who changed it and why, and stays open
+through live refresh. Existing runs are not backfilled. See the generic
+[host reporting contract](../../docs/internal/design/attempt-reports.md).
 
 Optional `LOOM_EVENT_HISTORY_LIMIT=1000` enables a pinned event window for new runs.
 Older runs keep their original policy. The dashboard marks expired history and

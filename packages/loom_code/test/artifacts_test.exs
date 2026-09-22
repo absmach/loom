@@ -104,6 +104,30 @@ defmodule Loom.Code.ArtifactsTest do
     assert git(destination, ["write-tree"]) == f.tree
   end
 
+  test "native evidence survives external object loss; restoring host bytes restores the same export",
+       f do
+    target = record(f)
+    {:ok, original} = fetch(f, target)
+    objects = Path.join(f.root, ".git/objects")
+    backup = Path.join(f.root, "saved-objects")
+    File.rename!(objects, backup)
+    File.mkdir_p!(objects)
+    assert {:error, :unavailable} = fetch(f, target)
+
+    assert {:ok, %{output_available: true}} =
+             Loom.attempt(
+               f.instance,
+               f.context,
+               target.workflow_id,
+               target.step_id,
+               target.attempt_id
+             )
+
+    File.rm_rf!(objects)
+    File.rename!(backup, objects)
+    assert {:ok, ^original} = fetch(f, target)
+  end
+
   test "exports published and empty candidates without inventing changes", f do
     target = record(f, %{"base" => f.base, "tree" => f.base}, {"code.publish", "2"})
     assert {:ok, %{bytes: "", byte_size: 0}} = fetch(f, target)

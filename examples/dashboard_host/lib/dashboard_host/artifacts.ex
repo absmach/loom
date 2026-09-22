@@ -30,8 +30,8 @@ defmodule DashboardHost.Artifacts do
            }
          ]}
 
-      {:error, :omitted} ->
-        {:ok, [%{label: label, status: :omitted}]}
+      {:error, state} when state in [:omitted, :expired] ->
+        {:ok, [%{label: label, status: state}]}
 
       {:error, :not_found} ->
         {:ok, []}
@@ -64,7 +64,18 @@ defmodule DashboardHost.Artifacts do
              target.step_id,
              target.attempt_id
            ) do
+      # This fixture models a host-owned expiry policy. Native backups do not
+      # contain this policy; production hosts must retain it alongside their bytes.
+      expiry =
+        Map.get(
+          Application.get_env(:dashboard_host, :artifact_expirations, %{}),
+          target.attempt_id
+        )
+
       cond do
+        is_integer(expiry) and expiry <= System.system_time(:millisecond) ->
+          {:error, :expired}
+
         Map.get(evidence, :output_omitted, false) ->
           {:error, :omitted}
 

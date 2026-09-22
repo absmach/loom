@@ -112,6 +112,40 @@ defmodule RestoreQualification do
       )
 
     _ = status(tokens, :waiting_for_approval)
+    token_evidence = evidence(tokens)
+
+    report_command = %{
+      schema_version: 1,
+      workflow_id: tokens,
+      step_id: "draft",
+      attempt_id: token_evidence.attempt_id,
+      command_id: "restore-attribution",
+      expected_revision: 0,
+      reason: "Host attribution after completion",
+      attribution: %{
+        status: :reported,
+        identities: [%{kind: "model", name: "restore-model", source: "fixture-host"}]
+      }
+    }
+
+    {:ok, %{revision: 1}} = Loom.report_attempt(DashboardHost.Loom, context, report_command)
+
+    report_command =
+      report_command
+      |> Map.delete(:attribution)
+      |> Map.merge(%{
+        command_id: "restore-correction",
+        expected_revision: 1,
+        reason: "Corrected final usage",
+        measurements: %{
+          schema_version: 1,
+          status: :reported,
+          counters: [%{name: "input_tokens", unit: "tokens", value: 125}]
+        }
+      })
+
+    {:ok, %{revision: 2}} = Loom.report_attempt(DashboardHost.Loom, context, report_command)
+    attempt_report = evidence(tokens).attempt_report
     token_report = evidence(tokens).measurements
     :reported = token_report.status
     evaluation = evidence(tokens).output["evaluation"]
@@ -203,6 +237,8 @@ defmodule RestoreQualification do
     data = %{
       tokens: tokens,
       token_report: token_report,
+      attempt_report: attempt_report,
+      report_command: report_command,
       evaluation: evaluation,
       artifact: artifact(tokens),
       completed: completed_snapshot,
@@ -251,10 +287,15 @@ defmodule RestoreQualification do
     restore_fixture_authority()
     context = Demo.context()
     true = evidence(saved.tokens).measurements == saved.token_report
+    true = evidence(saved.tokens).attempt_report == saved.attempt_report
+
+    {:ok, %{revision: 2, duplicate: true}} =
+      Loom.report_attempt(DashboardHost.Loom, Demo.context(), saved.report_command)
+
     true = evidence(saved.tokens).output["evaluation"] == saved.evaluation
     true = artifact(saved.tokens) == saved.artifact
 
-    {:ok, %{metrics: [%{total_value: 123}]}} =
+    {:ok, %{metrics: [%{total_value: 125}]}} =
       Loom.measurements(DashboardHost.Loom, context, saved.tokens, [
         %{name: "input_tokens", unit: "tokens"}
       ])
@@ -371,6 +412,11 @@ defmodule RestoreQualification do
     fresh_telemetry!()
     restore_fixture_authority()
     true = evidence(saved.tokens).measurements == saved.token_report
+    true = evidence(saved.tokens).attempt_report == saved.attempt_report
+
+    {:ok, %{revision: 2, duplicate: true}} =
+      Loom.report_attempt(DashboardHost.Loom, Demo.context(), saved.report_command)
+
     true = evidence(saved.tokens).output["evaluation"] == saved.evaluation
     true = artifact(saved.tokens) == saved.artifact
 

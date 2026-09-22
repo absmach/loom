@@ -95,11 +95,11 @@ existing scoped store table with synchronous Mnesia transaction/log acknowledgem
 No receipt expiration, deletion or catalog is implemented. Missing/unsupported
 settings during admission fail closed, never falling back to a startup allowance.
 
-Store schema **8** fences older writers that would ignore budget changes or recurring schedules.
-Quiesce the namespace for upgrade. Opening nonempty schema-4/5/6/7 data retains a
-`loom-before-schema-8-*.backup` before advancing the marker. Existing settings,
+Store schema **9** fences older writers that would ignore budget changes or recurring schedules.
+Quiesce the namespace for upgrade. Opening nonempty schema-4/5/6/7/8 data retains a
+`loom-before-schema-9-*.backup` before advancing the marker. Existing settings,
 receipts, attempts, corrections and index readiness versions 2/3/4 survive. Earlier
-supported schemas follow their migration chain. Import accepts schema-8 targets
+supported schemas follow their migration chain. Import accepts schema-9 targets
 with existing empty-target/identity/readiness checks; this adds no accounting import.
 
 Capacity-owner restart retains the setting and receipts. Full ETS instance loss is
@@ -171,3 +171,7 @@ still scans instance attempts; this checkpoint does not qualify fleet-scale thro
 [Recurring schedules](recurring-schedules.md) are implemented and included in
 [D5 qualification](../d5-qualification.md). Broader archival/legacy accounting
 remains separate work.
+
+Current store schema 9 additionally fences older readers/writers that ignore
+[host attempt-report revisions](attempt-reports.md). Existing logical records and
+index versions are preserved; stop older writers before upgrading.

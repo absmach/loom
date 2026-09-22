@@ -1,8 +1,11 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([report_attempt/3]).
 -export([create_schedule/3, set_schedule/3, trigger_schedule/3, submit_scheduled/4]).
 -export([set_budget/3, set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
+
+report_attempt(Instance, Context, Command) -> loom_attempt_reports:submit(Instance, Context, Command).
 
 create_schedule(Instance, Context, Command) -> loom_schedule:call(create_schedule, Instance, Context, Command).
 set_schedule(Instance, Context, Command) -> loom_schedule:call(set_schedule, Instance, Context, Command).

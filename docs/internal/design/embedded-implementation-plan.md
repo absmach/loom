@@ -7,7 +7,7 @@ D4 fleet and historical observability is complete for the
 [measured supported profile](../d4-qualification.md). D5 bulk operations and
 scheduling is complete for the [bounded single-owner profile](../d5-qualification.md).
 D6 is complete for the [generic evidence profile](../d6-qualification.md);
-latest working-tree changes await commit/push.
+the agreed three-item follow-up is also implemented and qualified.
 
 **Product evolution (2026-09-21):** [ADR 0009](../decisions/0009-shared-loom-service.md)
 accepts a shared Loom service alongside embedded deployment. Its network contracts,
@@ -522,10 +522,12 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 **D6 is complete for the [generic evidence profile](../d6-qualification.md).**
 The original shared coding/non-coding contract gate is satisfied. No additional
-D6 feature work is required; the latest working-tree changes await commit/push.
-Late/corrected numeric reports, longer-lived attribution and extra archival
-facilities were optional extensions incorrectly promoted into blockers. They need
-separately agreed future scope. Existing supported limits remain documented.
+D6 feature work is required; the the agreed three-item follow-up is also implemented and qualified.
+The separately authorized three-item follow-up now implements durable host identities,
+late/corrected numeric reports and explicit artifact lifecycle boundaries. See
+[attempt reports](attempt-reports.md) and [artifact lifecycle](artifact-availability.md).
+Airlock, shared-service deployment and additional archive services remain separate
+future tracks; no provider integration is required to close this delivery.
 
 The planned [Airlock integration](../decisions/0010-airlock-agent-execution.md) and
 shared-service evolution remain future tracks. Do not start them or invent another

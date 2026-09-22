@@ -89,13 +89,13 @@ did not persist that ceiling. Subsequent startup changes do not overwrite it. St
 shutdown remains ephemeral. The supported profile is one active local owner per
 instance, not distributed ownership or active-active scheduling.
 
-Mnesia schema **8** fences older writers: schema-5 binaries ignore this setting,
+Mnesia schema **9** fences older writers: schema-5 binaries ignore this setting,
 and schema-6 binaries ignore persisted budget administration; schema-7 binaries do not recover recurring schedules. Quiesce writers for upgrade.
-Opening a nonempty schema-4/5/6/7 namespace retains a `loom-before-schema-8-*.backup`
+Opening a nonempty schema-4/5/6/7/8 namespace retains a `loom-before-schema-9-*.backup`
 before advancing its marker. Existing workflows, worker settings/receipts and
 index readiness versions 2/3/4 are preserved. Older backups follow the existing
 migration chain. Unknown schemas/setting versions fail closed. Offline import
-accepts schema-8 targets and retains empty-target, identity and readiness checks.
+accepts schema-9 targets and retains empty-target, identity and readiness checks.
 
 A full backup contains settings, receipts and outstanding attempts together.
 Restore reinstates that recovery point, not later acknowledged changes; the
@@ -163,3 +163,7 @@ isolated instances, concurrent worker drafts, passive receipts, single-flight di
 interrupted callers and real workflow denial without automatic retry. Chromium covers
 keyboard confirmation, refresh-preserved fields, desktop/mobile layout and historical
 receipt reload/reconnect after reopening admission.
+
+Current store schema 9 additionally fences older readers/writers that ignore
+[host attempt-report revisions](attempt-reports.md). Existing logical records and
+index versions are preserved; stop older writers before upgrading.

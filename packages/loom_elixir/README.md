@@ -837,7 +837,7 @@ budgets remain independent. The dashboard reservation panel observes the effecti
 limit; hosts can separately opt into its dashboard editor with finite/zero/unlimited
 previews, required reasons and passive receipt links. See the
 [admission contract](../../docs/internal/design/runtime-outstanding-capacity.md)
-for transaction ordering, schema-8 upgrade/restore and recovery boundaries.
+for transaction ordering, schema-9 upgrade/restore and recovery boundaries.
 
 
 ## Runtime instance budget administration
@@ -908,8 +908,25 @@ Hosts map separate `:manage_schedules`, `:trigger_schedule`, `:run_schedule`,
 context. Trigger history hides workflow links without normal `:read` permission.
 At most 128 schedules per instance are retained in this local profile; history and
 receipts have no expiry. See the [recurring schedule contract](../../docs/internal/design/recurring-schedules.md)
-for delivery, schema-8 upgrade and restore boundaries.
+for delivery, schema-9 upgrade and restore boundaries.
 
 Test from the repository root with `python3 scripts/check_host_recurring_schedule.py`.
 It runs deterministic workflows across four disposable VMs and checks both submission
 crash windows and full restore without using providers or existing preview stores.
+
+
+### Late attempt reports and durable identities
+
+Use `Loom.report_attempt(instance, trusted_context, command)` for host/deployer
+reporting during or after execution. Supply exact workflow/step/attempt IDs,
+`schema_version: 1`, a stable `command_id`, `expected_revision` (initially 0), a
+nonblank `reason`, and `measurements` and/or `attribution`. Current `:report_attempt`
+authority is required even on replay. Supplied counters replace the absolute
+snapshot; they are never added again. `Loom.attempt/5` returns current measurements
+and `attempt_report` revision/history. These reports do not settle financial usage.
+
+The contract retains up to 32 audited revisions per attempt, independently of rolling
+activity. Attribution accepts generic kind/name/source identities from any deployer.
+See the [complete command example, lifecycle and testing guide](../../docs/internal/design/attempt-reports.md).
+Current Mnesia schema 9 requires quiescent upgrade and preserves a pre-upgrade backup
+for nonempty namespaces. Older binaries cannot reopen schema 9.
