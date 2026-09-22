@@ -176,7 +176,7 @@ receipt(I, C, Id) -> loom_query:schedule_result(I, C, #{schema_version => 1, com
 store(I) -> loom_services:store(loom_instance:options(I)).
 with_instance(Storage, Fun) ->
     T = ets:new(schedule_policy, [public, set]),
-    {ok, I} = loom_instance:start_link(#{id => <<"schedule-fixture">>, storage => Storage,
+    {ok, I} = loom_pg_test_instance:start_link(#{id => <<"schedule-fixture">>, storage => Storage,
         authorization => #{module => ?MODULE, options => #{table => T}},
         operations => #{{<<"fixture">>, <<"1">>} => #{module => ?MODULE, options => #{}, effect => read_only}}}), unlink(I),
     try Fun(I, T) after gen_server:stop(I, shutdown, 10000), ets:delete(T) end.

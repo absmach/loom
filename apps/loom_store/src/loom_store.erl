@@ -1,6 +1,7 @@
 %% Legacy calls use the configured backend. New instance-scoped calls use an
 %% explicit store handle; opening one never changes the standalone backend.
 -module(loom_store).
+-include("loom_store.hrl").
 
 -export([
     init/0,
@@ -19,6 +20,31 @@
 -export_type([handle/0]).
 -export([sync/1, capabilities/1, transaction/2, read_transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 -export([check_owner/1]).
+-export([workflow_records/3, recovery_page/3, bounded_list/3]).
+
+bounded_list({loom_store_pg, _} = H, Table, Limit) -> loom_store_pg:bounded_list(H, Table, Limit);
+bounded_list(H, Table, Limit) when is_integer(Limit), Limit >= 0, Limit =< 100000 ->
+    Rows = list(H, Table),
+    case length(Rows) > Limit of true -> {error, query_limit_exceeded}; false -> {ok, Rows} end.
+
+%% Native workflows have bounded graphs/attempts. PostgreSQL must never fall
+%% back to loading an entire instance when a legacy workflow exceeds the bound.
+workflow_records({loom_store_pg, _} = H, Table, Id) when Table =:= tasks; Table =:= executions ->
+    case loom_store_pg:workflow_records(H, Table, Id, 10000) of
+        {ok, Rows} -> Rows;
+        {error, query_limit_exceeded} -> error({loom_store, query_limit_exceeded})
+    end;
+workflow_records(H, tasks, Id) -> list_by(H, tasks, fun(T) -> T#task.project_id =:= Id end);
+workflow_records(H, executions, Id) -> list_by(H, executions, fun(E) -> E#execution.project_id =:= Id end).
+
+%% Internal keyset cursor, never a customer authorization token. Each page is
+%% read before recovery starts children, outside any retryable transaction.
+recovery_page({loom_store_pg, _} = H, After, Limit) -> loom_store_pg:recovery_page(H, After, Limit);
+recovery_page(H, After, Limit) when is_integer(Limit), Limit > 0, Limit =< 1000 ->
+    Rows = lists:keysort(#project.id, [P || P = #project{id = Id, status = S} <- list(H, projects),
+        (S =:= active orelse S =:= cancelling), (After =:= first orelse Id > After)]),
+    Page = lists:sublist(Rows, Limit),
+    {Page, case length(Rows) > Limit of true -> (lists:last(Page))#project.id; false -> done end}.
 
 %% Check again after host authorization and immediately before external dispatch.
 %% This cannot fence a request already sent; receiver-side fencing is host-owned.

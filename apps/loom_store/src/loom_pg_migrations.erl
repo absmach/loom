@@ -7,12 +7,12 @@ manifest() ->
         Path = filename:join([code:priv_dir(loom_store),"postgres",Name]),
         {ok,Sql} = file:read_file(Path),
         #{version => Version, checksum => binary:encode_hex(crypto:hash(sha256,Sql),lowercase), sql => Sql}
-    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"}]].
+    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"},{4,"0004_recovery_index.sql"}]].
 
 migrate(Config) -> migrate(Config,length(manifest())).
 
 %% Administrative forward-only target; older targets cannot downgrade a database.
-migrate(Config,Target) when is_integer(Target),Target>0,Target=<3 ->
+migrate(Config,Target) when is_integer(Target),Target>0,Target=<4 ->
     connected(Config, fun(P) ->
         try
             ok = command(P,"BEGIN"),
@@ -28,7 +28,8 @@ migrate(Config,Target) when is_integer(Target),Target>0,Target=<3 ->
                 case lists:keymember(V,1,Rows) of
                     true -> ok;
                     false ->
-                        Results = epgsql:squery(P,Sql),
+                        Raw = epgsql:squery(P,Sql),
+                        Results = case is_list(Raw) of true -> Raw; false -> [Raw] end,
                         true = lists:all(fun(R) -> case R of {ok,_,_} -> true; _ -> false end end,Results),
                         {ok,1} = loom_pg_connection:query(P,"INSERT INTO loom.schema_migrations(version,checksum,catalog_checksum) VALUES ($1,$2,$3)",[V,Hash,catalog_hash(P)])
                 end

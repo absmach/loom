@@ -59,10 +59,13 @@ init([]) ->
 %% replay nothing" logic a same-node restart already goes through.
 reconcile_from_store(ProjectOptions) -> reconcile_from_store(?MODULE, ProjectOptions).
 reconcile_from_store(Server, ProjectOptions) ->
-    Projects = [P || P <- loom_store:list(loom_services:store(ProjectOptions), projects),
-                      loom_project_coordinator:needs_restart_reconciliation(P)],
+    reconcile_pages(Server, ProjectOptions, first).
+
+reconcile_pages(Server, ProjectOptions, After) ->
+    {Rows, Next} = loom_store:recovery_page(loom_services:store(ProjectOptions), After, 128),
+    Projects = [P || P <- Rows, loom_project_coordinator:needs_restart_reconciliation(P)],
     lists:foreach(fun(Project) -> reconcile_project(Server, Project, ProjectOptions) end, Projects),
-    ok.
+    case Next of done -> ok; _ -> reconcile_pages(Server, ProjectOptions, Next) end.
 
 reconcile_project(Server, Project, ProjectOptions) ->
     case start_project(Server, Project, [], ProjectOptions) of

@@ -42,11 +42,11 @@ end) end}.
 shrink_pause_and_owner_death_test_() -> {timeout, 30, fun() -> each(fun(I, _) ->
     M = loom_instance:service(I, loom_capacity_manager),
     Owner = spawn(fun() -> receive stop -> ok end end),
-    {granted, A} = request(M, <<"a">>, self()),
-    {granted, _} = request(M, <<"b">>, Owner),
-    {granted, C} = request(M, <<"c">>, self()),
-    {queued, D} = request(M, <<"d">>, self()),
-    {queued, E} = request(M, <<"e">>, self()),
+    {granted, A} = request(I, <<"a">>, self()),
+    {granted, _} = request(I, <<"b">>, Owner),
+    {granted, C} = request(I, <<"c">>, self()),
+    {queued, D} = request(I, <<"d">>, self()),
+    {queued, E} = request(I, <<"e">>, self()),
     {ok, _} = loom_control:set_capacity(I, context(), command(<<"shrink">>, 0, 1)),
     ok = loom_capacity_manager:release(M, A, 5000),
     ?assertMatch(#{queued := 2}, loom_capacity_manager:status(M)),
@@ -173,7 +173,11 @@ vm() ->
         erlang:halt(0, [{flush, false}])
     end).
 
-request(M, Id, Owner) -> loom_capacity_manager:request(M, Id, Id, self(), normal, Owner).
+request(I, Id, Owner) ->
+    Store = loom_services:store(loom_instance:options(I)),
+    ok = loom_store:put(Store, projects, #project{id = Id, status = completed}),
+    ok = loom_store:put(Store, tasks, #task{id = Id, project_id = Id}),
+    loom_capacity_manager:request(loom_instance:service(I, loom_capacity_manager), Id, Id, <<"fixture-requester">>, normal, Owner).
 query(I) -> loom_query:capacity(I, context(), #{schema_version => 1}).
 result(I, C, Id) -> loom_query:capacity_result(I, C, #{schema_version => 1, command_id => Id}).
 store(I) -> loom_services:store(loom_instance:options(I)).
@@ -191,7 +195,7 @@ authorize(Action, _, Resource, #{table := T}) ->
 with_instance(Storage, Fun) -> with_instance(Storage, 3, Fun).
 with_instance(Storage, BootLimit, Fun) ->
     Table = ets:new(capacity_policy, [public, set]),
-    {ok, I} = loom_instance:start_link(#{id => <<"capacity-fixture">>, storage => Storage,
+    {ok, I} = loom_pg_test_instance:start_link(#{id => <<"capacity-fixture">>, storage => Storage,
         capacity => #{max_workers => BootLimit}, authorization => #{module => ?MODULE, options => #{table => Table}}}),
     unlink(I),
     try Fun(I, Table) after

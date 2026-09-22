@@ -6,6 +6,13 @@
 -export([call/4, query/4, initialize/1, command/5, run_due/2]).
 -define(MAX, 9007199254740991).
 
+%% The existing instance-wide 128-schedule contract also bounds SQL reads.
+schedules(Options) ->
+    case loom_store:bounded_list(store(Options), workflow_schedules, 128) of
+        {ok, Rows} -> Rows;
+        {error, query_limit_exceeded} -> error({loom_store, query_limit_exceeded})
+    end.
+
 call(Action, Instance, Context, Command) ->
     case loom_workflow:boundary(Action, Context, Command) of
         ok -> gen_server:call(loom_instance:service(Instance, loom_instance_recovery),
@@ -14,7 +21,7 @@ call(Action, Instance, Context, Command) ->
     end.
 
 initialize(Options) ->
-    Schedules = loom_store:list(store(Options), workflow_schedules),
+    Schedules = schedules(Options),
     true = length(Schedules) =< 128,
     lists:foreach(fun(#workflow_schedule{id = {Scope, Id}, data = S}) ->
         1 = maps:get(version, S), #{scope := Scope} = maps:get(context, S),
@@ -65,7 +72,7 @@ command(Action, Registry, Options, Context, Command) ->
 
 apply_command(create_schedule, {error, not_found}, Options, Context, C) ->
     case loom_protocol:validate_definition(maps:get(definition, C), maps:keys(maps:get(operations, Options))) of
-        {ok, _} -> case length(loom_store:list(store(Options), workflow_schedules)) < 128 of
+        {ok, _} -> case length(schedules(Options)) < 128 of
             true -> {ok, #{version => 1, template => C, context => Context, revision => 1,
                 enabled => maps:get(enabled, C), next_due => maps:get(start_at_unix_ms, C),
                 last_sequence => 0, pending => null, created_at_unix_ms => utc_ms()}, #{}};
@@ -109,7 +116,7 @@ read(schedule_list, Options, Context, Q) ->
     Scope = maps:get(scope, Context),
     case authorize(Options, list_schedules, Context, #{instance_id => maps:get(instance_id, Options), scope => Scope}) of
         ok ->
-            Rows = loom_store:list(store(Options), workflow_schedules),
+            Rows = schedules(Options),
             Visible = lists:sort([{Id, S} || #workflow_schedule{id = {Sc, Id}, data = #{version := 1} = S} <- Rows,
                 Sc =:= Scope, Id > maps:get(after_id, Q),
                 authorize(Options, read_schedule, Context, resource(Options, {Sc, Id})) =:= ok]),
@@ -175,7 +182,7 @@ projection(Options, S) ->
 
 run_due(Registry, Options) ->
     Now = utc_ms(),
-    Rows = loom_store:list(store(Options), workflow_schedules),
+    Rows = schedules(Options),
     Due = lists:sort([Key || #workflow_schedule{id = Key, data = #{version := 1} = S} <- Rows,
         maps:get(pending, S) =/= null orelse (maps:get(enabled, S) andalso
             is_integer(maps:get(next_due, S)) andalso maps:get(next_due, S) =< Now)]),

@@ -48,7 +48,7 @@ admission_serialization_test_() -> {timeout, 30, fun() -> each(fun(I, _) ->
     Admitter = spawn(fun() -> loom_store:transaction(Store, fun() ->
         A = loom_operation_capacity:admit(Store, loom_outstanding_control:limit(Options)),
         Parent ! {reservation_ready, self()}, receive commit -> ok after 3000 -> error(timeout) end,
-        ok = loom_store:put(Store, executions, execution(<<"before-close">>, queued, A))
+        ok = loom_pg_test_instance:put_execution(Store, execution(<<"before-close">>, queued, A))
     end), Parent ! admission_committed end),
     receive {reservation_ready, Admitter} -> ok after 3000 -> error(timeout) end,
     spawn(fun() -> Parent ! {closed, loom_control:set_outstanding_capacity(I, context(), command(<<"close">>, 0, 0))} end),
@@ -60,13 +60,13 @@ admission_serialization_test_() -> {timeout, 30, fun() -> each(fun(I, _) ->
     {ok, Existing} = loom_store:get(Store, executions, <<"before-close">>),
     ?assertMatch(#{status := held, limit_at_admission := 2}, loom_operation_capacity:projection(Existing)),
     %% Lowering below held usage preserves reservations, including legacy uncertainty.
-    ok = loom_store:put(Store, executions, #execution{id = <<"legacy">>, project_id = <<"legacy">>, status = uncertain}),
+    ok = loom_pg_test_instance:put_execution(Store, #execution{id = <<"legacy">>, project_id = <<"legacy">>, status = uncertain}),
     {ok, _} = loom_control:set_outstanding_capacity(I, context(), command(<<"one">>, 1, 1)),
     ?assertMatch(#{reserved := false, limit := 1}, reserve(I, <<"over-limit">>)),
-    ok = loom_store:put(Store, executions, Existing#execution{status = completed}),
+    ok = loom_pg_test_instance:put_execution(Store, Existing#execution{status = completed}),
     ?assertMatch(#{reserved := false}, reserve(I, <<"legacy-still-held">>)),
     {ok, Legacy} = loom_store:get(Store, executions, <<"legacy">>),
-    ok = loom_store:put(Store, executions, Legacy#execution{status = completed}),
+    ok = loom_pg_test_instance:put_execution(Store, Legacy#execution{status = completed}),
     [spawn(fun() -> Parent ! {admitted, reserve(I, integer_to_binary(N))} end) || N <- lists:seq(1, 8)],
     Replies = [receive {admitted, A} -> A after 3000 -> error(timeout) end || _ <- lists:seq(1, 8)],
     ?assertEqual(1, length([A || A = #{reserved := true} <- Replies]))
@@ -199,9 +199,9 @@ reserve(I, Id) ->
     Store = store(I), Options = loom_instance:options(I),
     loom_store:transaction(Store, fun() ->
         A = loom_operation_capacity:admit(Store, loom_outstanding_control:limit(Options)),
-        ok = loom_store:put(Store, executions, execution(Id, queued, A)), A
+        ok = loom_pg_test_instance:put_execution(Store, execution(Id, queued, A)), A
     end).
-execution(Id, Status, A) -> #execution{id = Id, project_id = Id, task_id = <<"task">>, status = Status, result = #{capacity => A}}.
+execution(Id, Status, A) -> #execution{id = Id, project_id = Id, task_id = <<Id/binary, "-task">>, status = Status, result = #{capacity => A}}.
 query(I) -> loom_query:outstanding_capacity(I, context(), #{schema_version => 1}).
 result(I, C, Id) -> loom_query:outstanding_capacity_result(I, C, #{schema_version => 1, command_id => Id}).
 store(I) -> loom_services:store(loom_instance:options(I)).
@@ -219,7 +219,7 @@ authorize(Action, _, Resource, #{table := T}) ->
 with_instance(Storage, Fun) -> with_instance(Storage, 2, Fun).
 with_instance(Storage, BootLimit, Fun) ->
     Table = ets:new(outstanding_policy, [public, set]),
-    {ok, I} = loom_instance:start_link(#{id => <<"outstanding-fixture">>, storage => Storage,
+    {ok, I} = loom_pg_test_instance:start_link(#{id => <<"outstanding-fixture">>, storage => Storage,
         capacity => #{max_workers => 3, max_outstanding => BootLimit},
         authorization => #{module => ?MODULE, options => #{table => Table}}}), unlink(I),
     try Fun(I, Table) after

@@ -24,7 +24,8 @@ postgres()->
     {ok,Upgrade}=loom_pg_connection:open(Admin),{ok,Payload}=loom_pg_codec:encode(#{retained=>true}),
     {ok,1}=q(Upgrade,"INSERT INTO loom.instances(instance_id,activation,payload) VALUES ($1,'importing',$2)",[<<"upgrade-sentinel">>,Payload]),
     {ok,#{schema_version:=2}}=loom_pg_migrations:migrate(Admin,2),
-    {ok,#{schema_version:=3}}=loom_pg_migrations:migrate(Admin),
+    {ok,#{schema_version:=3}}=loom_pg_migrations:migrate(Admin,3),
+    {ok,#{schema_version:=4}}=loom_pg_migrations:migrate(Admin),
     {ok,_,[{Payload}]}=q(Upgrade,"SELECT payload FROM loom.instances WHERE instance_id=$1",[<<"upgrade-sentinel">>]),
     ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin,1)),
     epgsql:close(Upgrade),
@@ -33,7 +34,7 @@ postgres()->
     {ok,H}=loom_store_pg:open(<<"shared">>,Pool),
     try
         shared(H),
-        record_families(H),
+        record_families(H), scoped_reads(Pool),
         {ok,Other}=loom_store_pg:open(<<"isolated">>,Pool),
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
@@ -43,6 +44,47 @@ postgres()->
         lost_commit(C),
         ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
     after loom_store_pg:close(H),loom_pg_pool:stop(Pool) end.
+
+scoped_reads(Pool)->
+    {ok,H}=loom_store_pg:open(<<"scoped-reads">>,Pool),
+    {loom_store_pg,#{instance:=I}}=H,
+    Ps=[#project{id=Id,status=Status} || {Id,Status}<-[{<<0>>,active},{<<1>>,completed},
+        {<<2>>,cancelling},{<<3>>,suspended},{<<4>>,active},{<<5>>,failed},{<<6>>,rejected},{<<7>>,cancelled}]],
+    [ok=loom_store:put(H,projects,P)||P<-Ps],
+    T=#task{id= <<"task">>,project_id= <<0>>},U=T#task{id= <<"other">>,project_id= <<1>>},
+    ok=loom_store:put(H,tasks,T),ok=loom_store:put(H,tasks,U),
+    E=#execution{id= <<"attempt">>,task_id=T#task.id,project_id= <<0>>,status=completed},
+    Other=E#execution{id= <<"foreign">>,task_id=U#task.id,project_id= <<1>>},
+    ok=loom_store:put(H,executions,E),ok=loom_store:put(H,executions,Other),
+    try
+        %% An unrelated poisoned payload proves scoped reads do not deserialize
+        %% all instance records before filtering in the engine.
+        ok=loom_store:transaction(H,fun()->
+            {ok,1}=loom_pg_tx:query(H,"UPDATE loom.attempts SET payload=$2 WHERE instance_id=$1 AND workflow_id=$3",[I,<<"invalid">>,<<1>>]),
+            {ok,1}=loom_pg_tx:query(H,"UPDATE loom.tasks SET payload=$2 WHERE instance_id=$1 AND workflow_id=$3",[I,<<"invalid">>,<<1>>]),ok
+        end),
+        ?assertEqual({error,query_limit_exceeded},loom_store:bounded_list(H,projects,7)),
+        ?assertMatch({ok,[_,_,_,_,_,_,_,_]},loom_store:bounded_list(H,projects,8)),
+        ?assertEqual([T],loom_store:workflow_records(H,tasks,<<0>>)),
+        ?assertEqual([E],loom_store:workflow_records(H,executions,<<0>>)),
+        ?assertEqual({error,query_limit_exceeded},loom_store_pg:workflow_records(H,executions,<<0>>,0)),
+        ?assertEqual({ok,[]},loom_store_pg:workflow_records(H,tasks,<<"absent">>,1)),
+        {[First,Second],Cursor}=loom_store:recovery_page(H,first,2),
+        ?assertEqual([<<0>>,<<2>>],[First#project.id,Second#project.id]),
+        ok=loom_store:put(H,projects,First#project{status=suspended}),
+        ok=loom_store:put(H,projects,Second#project{status=suspended}),
+        {[Last],done}=loom_store:recovery_page(H,Cursor,2),?assertEqual(<<4>>,Last#project.id),
+        ?assertEqual({[],done},loom_store:recovery_page(H,<<4>>,2)),
+        %% Native workflows are smaller, but an oversized legacy cohort must
+        %% explicitly fail instead of invoking the old instance-wide fallback.
+        Extra=[E#execution{id= <<"extra-",(integer_to_binary(N))/binary>>}||N<-lists:seq(1,10000)],
+        ok=loom_store:transaction(H,fun()->
+            {ok,10000}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,task_id,attempt_id,attempt_number,status,payload) "
+                "SELECT $1,$2,$3,id,1,'completed',data FROM unnest($4::bytea[],$5::bytea[]) AS r(id,data)",
+                [I,<<0>>,T#task.id,[X#execution.id||X<-Extra],[loom_pg_records:encode(X)||X<-Extra]]),ok
+        end),
+        ?assertError({loom_store,query_limit_exceeded},loom_store:workflow_records(H,executions,<<0>>))
+    after loom_store_pg:close(H) end.
 
 writer_admission(H)->
     Parent=self(),
@@ -190,7 +232,9 @@ index_plans(H)->
         loom_pg_tx:query(H,"SET LOCAL enable_seqscan=off",[]),
         Checks=[{"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.workflows WHERE instance_id=$1 AND scope=$2 "
             "AND created_at_ms>=0 AND created_at_ms<100 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT 5",[I,Scope],<<"workflows_created">>},
-            {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.attempts WHERE instance_id=$1 AND workflow_id=$2 ORDER BY attempt_id LIMIT 5",[I,<<"a">>],[<<"attempts_workflow">>,<<"attempts_instance_id_workflow_id_attempt_id_key">>]}],
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.attempts WHERE instance_id=$1 AND workflow_id=$2 ORDER BY attempt_id LIMIT 5",[I,<<"a">>],[<<"attempts_workflow">>,<<"attempts_instance_id_workflow_id_attempt_id_key">>]},
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.tasks WHERE instance_id=$1 AND workflow_id=$2 ORDER BY task_id LIMIT 5",[I,<<"a">>],<<"tasks_instance_id_workflow_id_task_id_key">>},
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling') AND workflow_id>$2 ORDER BY workflow_id LIMIT 5",[I,<<>>],<<"workflows_recovery">>}],
         lists:foreach(fun({SQL,Args,Index})->
             {ok,_,Rows}=loom_pg_tx:query(H,SQL,Args),
             Plan=iolist_to_binary([B||{B}<-Rows]),

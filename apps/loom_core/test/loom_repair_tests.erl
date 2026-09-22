@@ -63,7 +63,7 @@ repair_restart_test_() -> {timeout, 30, fun() -> with_store(mnesia, fun() -> wit
     {Id, _} = submit(I, D),
     receive {invoked, Id, <<"assess-2">>, _, _} -> ok after 5000 -> error(no_second_assessment) end,
     O = loom_instance:options(I), stop(I), application:stop(mnesia),
-    {ok, I2} = loom_instance:start_link((maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia}), unlink(I2),
+    {ok, I2} = loom_pg_test_instance:start_link((maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia}), unlink(I2),
     try
         %% Recovery stores suspended before the coordinator's queued bootstrap
         %% finishes synchronizing metadata. Read the command revision afterwards.
@@ -205,7 +205,7 @@ stop(I) -> case is_process_alive(I) of true -> gen_server:stop(I,shutdown,10000)
 with_instance(Storage,F) -> with_instance(Storage,#{},F).
 with_instance(Storage,Overrides,F) ->
     Table=ets:new(repair_policy,[set,public]), Entry=#{module => ?MODULE, options => #{owner => self()},effect => read_only,reserve_microunits => 10},
-    {ok,I}=loom_instance:start_link(maps:merge(#{id => <<"repair-",(integer_to_binary(erlang:unique_integer([positive,monotonic])))/binary>>,storage => Storage,
+    {ok,I}=loom_pg_test_instance:start_link(maps:merge(#{id => <<"repair-",(integer_to_binary(erlang:unique_integer([positive,monotonic])))/binary>>,storage => Storage,
         authorization => #{module => ?MODULE,options => #{policy => Table}},operations => #{{<<"fixture.assess">>,<<"1">>} => Entry,{<<"fixture.repair">>,<<"1">>} => Entry}},Overrides)),unlink(I),
     try F(I,Table) after stop(I),ets:delete(Table) end.
 with_store(ets,F) -> F();

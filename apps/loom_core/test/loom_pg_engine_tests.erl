@@ -17,6 +17,8 @@ execute(Envelope, #{test_pid := Test}) ->
         operation_id, generation, input_digest], Envelope))#{outcome => completed, output => #{<<"text">> => <<"draft">>}}.
 
 boundary_test() ->
+    ?assertMatch({error, #{code := query_limit_exceeded}},
+        loom_api:call(fun() -> error({loom_store, query_limit_exceeded}) end)),
     ?assertMatch({error, #{code := unavailable, durability := unknown}},
         loom_api:call(fun() -> error({postgres, commit_unknown}) end)),
     lists:foreach(fun(R) -> ?assertMatch({error, #{code := unavailable}},

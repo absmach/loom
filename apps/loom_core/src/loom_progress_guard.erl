@@ -57,15 +57,14 @@ decide(T, #{policy := Policy, candidate_digest := Candidate, progress_digest := 
 
 history(P, Policy, Store) ->
     Group = maps:get(group_id, Policy),
-    Entries = [{E#execution.task_id, R} || E <- loom_store:list_by(Store, executions,
-        fun(E) -> E#execution.project_id =:= P#project.id end),
+    Entries = [{E#execution.task_id, R} || E <- loom_store:workflow_records(Store, executions, P#project.id),
         #{repair := R = #{policy := #{group_id := G}, status := admitted}} <- [E#execution.result], G =:= Group],
     lists:sort(fun({_, A}, {_, B}) -> maps:get(repairs_used, A) < maps:get(repairs_used, B) end, Entries).
 
 source(P, Policy, Store) ->
     W = loom_workflow:metadata(P), TaskId = maps:get(maps:get(evidence_step, Policy), maps:get(task_ids, W)),
-    Attempts = lists:keysort(#execution.attempt, loom_store:list_by(Store, executions,
-        fun(E) -> E#execution.project_id =:= P#project.id andalso E#execution.task_id =:= TaskId end)),
+    Attempts = lists:keysort(#execution.attempt, [E || E <- loom_store:workflow_records(Store, executions, P#project.id),
+        E#execution.task_id =:= TaskId]),
     case {loom_store:get(Store, tasks, TaskId), lists:reverse(Attempts)} of
         {{ok, #task{status = completed}}, [#execution{id = Id, status = completed,
                 result = #{intent := Envelope, operation_result := R = #{outcome := completed, receipt_ref := _, progress := Progress}}} | _]} ->

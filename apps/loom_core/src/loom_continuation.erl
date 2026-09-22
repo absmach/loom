@@ -214,8 +214,8 @@ safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#t
 compatible(W, Options) ->
     Current = Options#{budget_microunits => loom_budget_control:limit(Options)},
     maps:get(resume_contract, W, missing) =:= contract(maps:get(definition, W), Current).
-tasks(P, Store) -> loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= P#project.id end).
-attempts(P, Store) -> loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= P#project.id end).
+tasks(P, Store) -> loom_store:workflow_records(Store, tasks, P#project.id).
+attempts(P, Store) -> loom_store:workflow_records(Store, executions, P#project.id).
 count(T, Attempts) -> length([E || E <- Attempts, E#execution.task_id =:= T#task.id]).
 
 %% Counts every persisted admission, including denied and undispatched attempts.

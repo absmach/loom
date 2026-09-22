@@ -250,14 +250,15 @@ reserve(I, Id) -> reserve(I, Id, 1, 100).
 reserve(I, Id, Amount, WorkflowLimit) ->
     Store = store(I),
     loom_store:transaction(Store, fun() ->
+        TaskId = <<Id/binary, "-task">>,
         Step = #{id => <<"step">>, operation => <<"fixture.draft">>, operation_version => <<"1">>},
         Definition = #{steps => [Step], limits => #{max_cost_microunits => WorkflowLimit}},
         P = #project{id = Id, planning_context = #{workflow => #{definition => Definition,
-            task_ids => #{<<"step">> => <<"task">>}}}},
-        T = #task{id = <<"task">>, project_id = Id},
+            task_ids => #{<<"step">> => TaskId}}}},
+        T = #task{id = TaskId, project_id = Id},
         Options = (loom_instance:options(I))#{operations => #{{<<"fixture.draft">>, <<"1">>} => #{reserve_microunits => Amount}}},
         {Granted, Budget} = loom_budget:admit(Store, P, T, Options),
-        ok = loom_store:put(Store, executions, #execution{id = Id, project_id = Id, task_id = <<"task">>,
+        ok = loom_pg_test_instance:put_execution(Store, #execution{id = Id, project_id = Id, task_id = TaskId,
             status = queued, result = Budget#{capacity => #{reserved => Granted}}}),
         maps:get(budget, Budget, #{reason => not_configured})
     end).
@@ -278,7 +279,7 @@ authorize(Action, _, Resource, #{table := T}) ->
 with_instance(Storage, Fun) -> with_instance(Storage, 2, Fun).
 with_instance(Storage, BootLimit, Fun) ->
     Table = ets:new(budget_policy, [public, set]),
-    {ok, I} = loom_instance:start_link(#{id => <<"budget-control-fixture">>, storage => Storage,
+    {ok, I} = loom_pg_test_instance:start_link(#{id => <<"budget-control-fixture">>, storage => Storage,
         capacity => #{max_workers => 3, max_outstanding => 2}, budget_microunits => BootLimit,
         authorization => #{module => ?MODULE, options => #{table => Table}}}), unlink(I),
     try Fun(I, Table) after

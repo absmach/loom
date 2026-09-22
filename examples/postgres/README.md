@@ -49,9 +49,10 @@ python3 scripts/check_postgres_store.py --output /tmp/loom-pg2-check
 This includes the foundation checks and adds a separate disposable database for
 shared CRUD/index conformance, transactional races/snapshots/retries, ownership
 across BEAM VMs, abrupt owner loss and a proxy-injected lost commit reply. See
-[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **3**. The immutable foundation/store migrations are followed
-by `0003_engine_events.sql`, which removes a uniqueness assumption that conflated
-operational event IDs with workflow revisions. No retained payloads change.
+[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **4**. `0003_engine_events.sql` removes a uniqueness
+assumption that conflated operational event IDs with workflow revisions.
+`0004_recovery_index.sql` adds an index for active/cancelling workflow recovery.
+The earlier migration files and all retained payloads remain unchanged.
 
 ## PG-3 engine integration
 
@@ -60,8 +61,9 @@ python3 scripts/check_postgres_engine.py --output /tmp/loom-pg3-check
 ```
 
 This includes the PG-1/PG-2 scenarios, creates a third disposable database, runs
-engine ownership/shutdown/restart checks and runs the SDK suite with PostgreSQL
-for its shared workflow fixture. It also requires Elixir/Mix. Explicit ETS lifecycle
+engine ownership/shutdown/restart checks, and runs seven native workflow/control
+test modules with PostgreSQL replacing their explicit ETS instance fixtures. The SDK
+suite also uses PostgreSQL for its shared workflow fixture. It also requires Elixir/Mix. Explicit ETS lifecycle
 and Mnesia helper fixtures keep their original backends; this is not the full
 PostgreSQL parity or migration qualification. See [the integration record](../../docs/internal/pg3-integration.md).
 

@@ -113,7 +113,7 @@ build_notification(Store, Type, Project, TaskId) ->
 report(Store, Project, _At) ->
     #{workflow => loom_workflow:summary(Project),
       tasks => [#{id => T#task.id, title => T#task.title, status => T#task.status}
-        || T <- loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Project#project.id end)]}.
+        || T <- loom_store:workflow_records(Store, tasks, Project#project.id)]}.
 
 notification_package(Notification) ->
     #{

@@ -1,8 +1,10 @@
 # PG-3: initial engine and SDK integration
 
 **Status:** initial integration implemented and database-qualified; **PG-3 is not
-complete**. The remaining work is the full native parity matrix, operational query
-bounds, and the remaining failure/recovery audit in the
+complete**. Scoped attempt/task reads and paged startup recovery now extend the
+initial integration; see the [operational query audit](pg3-query-audit.md).
+The remaining work includes accounting/due-work scans, complete native parity
+and the remaining failure/recovery audit in the
 [accepted transition plan](design/postgresql-transition.md). D1–D6 stay closed.
 
 ## Implemented
@@ -79,6 +81,11 @@ Native engine scenarios then prove:
    COMMIT ambiguity have their documented boundary behavior; programmer exceptions
    are not hidden.
 
+The [native parity harness](pg3-query-audit.md#native-parity-harness) also runs
+seven existing workflow/control modules with explicit ETS instance fixtures
+redirected to PostgreSQL. Its qualification and remaining query work are recorded
+in the [query audit](pg3-query-audit.md#database-qualification).
+
 The SDK suite uses PostgreSQL for its shared workflow fixture and unique instance
 IDs per test. Its explicit ETS lifecycle fixtures and Mnesia-specific helper tests
 retain their original backends. **Passing all 39 tests is initial SDK evidence,
@@ -88,7 +95,7 @@ wait; this is not a performance target. Existing assertion semantics remain inta
 
 ## Evidence
 
-The final database integration run passed:
+The initial engine/SDK integration run (before scoped-read work) passed:
 
 - `/tmp/loom-pg3-final/report.json` — foundation, transactional store, engine and
   SDK stages; four foundation tests, three store tests, two engine tests containing
@@ -112,12 +119,13 @@ dashboard or live-data cutover.
 
 ## Remaining PG-3 scope
 
-- Run the complete native workflow/budget/capacity/retry/repair/schedule/report
-  matrix on PostgreSQL, including stale/revoked command races and retained payload
-  limits. The focused engine tests and shared SDK suite do not replace this gate.
-- Audit operational `list`/`list_by` use; introduce bounded/indexed recovery,
-  schedule, receipt and aggregate reads where necessary, preserving authorization,
-  cursor membership/order, exact totals and explicit overflow behavior.
+- Complete the remaining native parity/failure matrix, including retained payload
+  maxima and PostgreSQL-specific fresh-VM paths. The seven-module parity harness
+  now covers ordinary workflow/budget/capacity/retry/repair/schedule/report cases;
+  its explicit Mnesia crash/import fixtures do not count as PostgreSQL evidence.
+- Finish the [operational query audit](pg3-query-audit.md): instance accounting,
+  usage-receipt uniqueness, delayed retries and interrupted reconciliations still
+  need bounded/indexed reads. Preserve exact totals, authorization and cursor semantics.
 - Audit all store transactions and error paths, including callbacks outside
   retryable transactions, process-level COMMIT uncertainty, unavailable-primary
   behavior and fresh-VM recovery with the existing-atom codec vocabulary.

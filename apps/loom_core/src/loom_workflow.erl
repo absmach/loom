@@ -138,6 +138,7 @@ snapshot(Project, Options) ->
         fun(E) -> E#execution.project_id =:= Project#project.id end) end,
     Executions = case Store of
         default -> LegacyExecutions();
+        {loom_store_pg, _} -> loom_store:workflow_records(Store, executions, Project#project.id);
         _ -> case loom_store:workflow_executions(Store, [Project#project.id], 10000) of
             {ok, Records} -> Records;
             %% Preserve legacy oversized histories; normal admitted workflows
@@ -271,9 +272,9 @@ recover_transaction(Project, Options) ->
     case lists:member(Project#project.status, [completed, failed, cancelled, rejected, suspended]) of
         true -> {Project, [], none};
         false ->
-            Executions = loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Project#project.id
-                andalso lists:member(E#execution.status, [queued, running]) end),
-            Stored = loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Project#project.id end),
+            Executions = [E || E <- loom_store:workflow_records(Store, executions, Project#project.id),
+                lists:member(E#execution.status, [queued, running])],
+            Stored = loom_store:workflow_records(Store, tasks, Project#project.id),
             Resumed = [case terminal(T#task.status) of true -> T; false -> T#task{status = uncertain} end || T <- Stored],
             Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Resumed]),
             Interrupted = case maps:find(continuation, W) of

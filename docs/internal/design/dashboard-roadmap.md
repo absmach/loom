@@ -356,7 +356,9 @@ PG-1 is [implemented and qualified](../pg1-qualification.md): dependency/configu
 pinning, a disposable database harness, SQL/schema/codec contracts and explicit
 migrations. [PG-2 is complete](../pg2-qualification.md): transactional storage and
 instance ownership. [PG-3 is in progress](../pg3-integration.md): engine/SDK wiring
-and initial ownership/restart tests exist; full native/query parity remains. Later
+and initial ownership/restart tests exist. Scoped workflow reads, paged startup
+recovery and seven-module native parity are [qualified](../pg3-query-audit.md);
+accounting/due-work scans and the remaining failure audit stay open. Later
 gates cover effects/outbox, offline data migration, full qualification, controlled cutover
 and Mnesia removal. This is separate from the completed dashboard milestones.
 Airlock and the shared Loom service follow as distinct integration/product work.

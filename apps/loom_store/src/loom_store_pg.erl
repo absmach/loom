@@ -6,6 +6,7 @@
     workflow_range/5,workflow_executions/3,workflow_finishes/6]).
 %% The legacy unscoped interface must never silently select a database/instance.
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
+-export([workflow_records/4,recovery_page/3,bounded_list/3]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     case loom_pg_tx:active() of true->error({postgres,incompatible_transaction});false->ok end,
@@ -15,7 +16,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>3}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>4}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -65,6 +66,29 @@ raise_floor(H,N)->
     {ok,_}=loom_pg_tx:query(H,"INSERT INTO loom.counters(instance_id,counter_key,value) VALUES ($1,$2,$3) "
         "ON CONFLICT (instance_id,counter_key) DO UPDATE SET value=greatest(loom.counters.value,EXCLUDED.value)",
         [instance(H),<<"sequence">>,N]),ok.
+
+bounded_list(H,Table,Limit)->read_transaction(H,fun()->
+    {Name,Keys}=loom_pg_records:table(Table),
+    bounded(H,["SELECT payload FROM loom.",Name," WHERE instance_id=$1 ORDER BY ",join(Keys)," LIMIT $2"],
+        [instance(H),Limit+1],Limit)
+end).
+
+workflow_records(H,Table,Id,Limit) when Table=:=tasks;Table=:=executions -> read_transaction(H,fun()->
+    {Name,[Key]}=loom_pg_records:table(Table),
+    bounded(H,["SELECT payload FROM loom.",Name," WHERE instance_id=$1 AND workflow_id=$2 ORDER BY ",Key," LIMIT $3"],
+        [instance(H),Id,Limit+1],Limit)
+end).
+
+recovery_page(H,After,Limit) when is_integer(Limit),Limit>0,Limit=<1000 -> read_transaction(H,fun()->
+    {Clause,Args}=case After of
+        first->{"",[instance(H),Limit+1]};
+        Id when is_binary(Id)->{" AND workflow_id > $3",[instance(H),Limit+1,Id]}
+    end,
+    Rows=rows(H,["SELECT payload FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling')",
+        Clause," ORDER BY workflow_id LIMIT $2"],Args),
+    Page=lists:sublist(Rows,Limit),
+    {Page,case length(Rows)>Limit of true->element(2,lists:last(Page));false->done end}
+end).
 
 workflow_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
     bounded(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND created_at_ms >= $3 "

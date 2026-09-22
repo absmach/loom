@@ -72,7 +72,7 @@ PostgreSQL is available explicitly during the staged storage transition:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 3}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 4}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.

@@ -1,5 +1,40 @@
 # Validation history
 
+## 2026-09-22 — PG-3 scoped queries and native PostgreSQL parity
+
+Workflow inspection, continuation, repair history, recovery and notification reads
+now select only the relevant workflow's tasks/attempts on PostgreSQL, with explicit
+overflow instead of an unbounded fallback. Startup walks active/cancelling
+workflows in keyset pages of 128. Schedule reads enforce the existing cap in SQL.
+Additive schema 4 supplies the partial recovery index and retains prior migration
+checksums. Migration execution accepts the pinned driver's single-statement result
+shape as well as multi-statement results.
+
+`/tmp/loom-pg3-reads-4/report.json` passed on source fingerprint
+`8980292b6525a40ef557ea0ec92477f4aa8d0f70205b89735fde067e6c6d22c7`.
+Foundation/store/engine qualification includes scoped corrupt-neighbor isolation,
+a 10,001-attempt overflow boundary, recovery page/status transitions and index
+eligibility. Seven existing native modules passed **174 tests**, with **166 actual
+PostgreSQL instance starts** recorded by the harness. All **39 SDK tests** passed.
+Explicit Mnesia and direct ETS fixtures retain their original storage; the mixed
+suite is not proof of PostgreSQL fresh-VM recovery. One deliberately lost COMMIT
+reply was observed. Fixture foreign-key parents, stable requester identities,
+startup readiness and PG-only burst waits were corrected without relaxing SQL
+constraints, codec rules, burst assertions or production deadlines.
+
+The unchanged source passed all **29 release stages** in
+`/tmp/loom-pg3-scoped-release/report.json`: **571 suite tests** (native 256, SDK 39,
+Code 65, dashboard 63, remote 11, host 135, retention 2), two fresh consumers,
+recovery/restore, packaging/releases and browser validation (87.17 seconds).
+`/tmp/loom-pg3-scoped-results.json` joins the successful reports. Python syntax,
+changed document links and diff checks pass.
+
+**PG-3 remains open:** exact accounting/receipt and due-work queries plus the
+remaining transaction/failure/fresh-VM audit are recorded in the
+[query audit](pg3-query-audit.md), along with failed development evidence and
+reproduction commands. The live dashboard/data are unchanged; no paid provider
+calls or repository commits were made in this slice.
+
 ## 2026-09-22 — PG-3 initial engine/SDK integration
 
 Implemented explicit PostgreSQL instance configuration and the `Loom.Postgres`

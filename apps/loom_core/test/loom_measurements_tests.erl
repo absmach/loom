@@ -3,7 +3,7 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([execute/2, authorize/4, redact/2]).
 
-report_lifecycle_test_() -> {timeout, 40, fun() -> each_store(fun(Storage) ->
+report_lifecycle_test_() -> {timeout, loom_pg_test_instance:timeout(40), fun() -> each_store(fun(Storage) ->
     with_instance(Storage, true, fun(I, Policy, _) ->
         {Id, W, Callback, Attempt} = submit(I),
         Report = report(12),
@@ -12,7 +12,7 @@ report_lifecycle_test_() -> {timeout, 40, fun() -> each_store(fun(Storage) ->
         ?assertMatch({ok, #{duplicate := true}}, send_report(W, Report)),
         {ok, Before} = totals(I, Id),
         ?assertMatch([#{reported_value := 12, total_value := null, pending_count := 1}], maps:get(metrics, Before)),
-        W ! {burst, self()}, receive burst_done -> ok after 10000 -> error(burst_timeout) end,
+        W ! {burst, self()}, receive burst_done -> ok after loom_pg_test_instance:timeout(10000) -> error(burst_timeout) end,
         {ok, Activity} = loom_query:activity(I, context(), (attempt_query(Id, Attempt))#{after_sequence => 0, limit => 64}),
         ?assertEqual(1024, maps:get(next_cursor, Activity)),
         ?assertEqual(64, length(maps:get(entries, Activity))),
@@ -91,7 +91,7 @@ restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
         {ok, Receipt} = loom_control:report_attempt(I, context(), Command),
         {ok, Before} = loom_query:attempt(I, context(), attempt_query(Id, Attempt)),
         stop(I), application:stop(mnesia),
-        {ok, Restarted} = loom_instance:start_link(Options), unlink(Restarted),
+        {ok, Restarted} = loom_pg_test_instance:start_link(Options), unlink(Restarted),
         try
             await(Restarted, Id, suspended),
             ?assertMatch(#{status := reported, counters := [#{value := 125}]}, measurement(Restarted, Id, Attempt)),
@@ -115,7 +115,7 @@ redactor_report_test_() -> {timeout, 30, fun() -> each_store(fun(Storage) ->
 end) end}.
 
 
-host_reports_test_() -> {timeout, 40, fun() -> each_store(fun(Storage) ->
+host_reports_test_() -> {timeout, loom_pg_test_instance:timeout(40), fun() -> each_store(fun(Storage) ->
     with_instance(Storage, true, fun(I, Policy, _) ->
         {Id, W, _, A} = submit(I),
         ?assertMatch({ok, _}, send_report(W, report(12))),
@@ -123,7 +123,7 @@ host_reports_test_() -> {timeout, 40, fun() -> each_store(fun(Storage) ->
             reason => <<"Host model identity">>, attribution => attribution()},
         ?assertMatch({ok, #{revision := 1}}, loom_control:report_attempt(I, context(), Base)),
         %% Attribution is independent of both rolling capture and legacy counters.
-        W ! {burst, self()}, receive burst_done -> ok after 10000 -> error(burst_timeout) end,
+        W ! {burst, self()}, receive burst_done -> ok after loom_pg_test_instance:timeout(10000) -> error(burst_timeout) end,
         ?assertMatch({ok, #{duplicate := true}}, send_report(W, report(12))),
         W ! {finish, failed}, await(I, Id, failed),
         Late = (maps:remove(attribution, Base))#{command_id => <<"late">>, expected_revision => 1,
@@ -220,7 +220,7 @@ measurement(I, Id, A) -> {ok, E} = loom_query:attempt(I, context(), attempt_quer
 send_report(W, R) -> W ! {report, self(), R}, receive {reported, Result} -> Result after 5000 -> error(report_timeout) end.
 submit(I) ->
     {ok, [D]} = file:consult("test/fixtures/embedded_workflow.term"),
-    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), #{schema_version => 1, command_id => <<"test">>, host_run_id => <<"test">>, definition => D, input => #{}}),
+    {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), loom_pg_test_instance:burst_command(#{schema_version => 1, command_id => <<"test">>, host_run_id => <<"test">>, definition => D, input => #{}})),
     receive {started, Id, W, Callback, A} -> {Id, W, Callback, A} after 5000 -> error(start_timeout) end.
 await(I, Id, Status) -> await(I, Id, Status, 500).
 await(_, _, _, 0) -> error(await_timeout);
@@ -233,7 +233,7 @@ with_instance(Storage, Capture, Fun) ->
         authorization => #{module => ?MODULE, options => #{policy => Policy}},
         operations => #{{<<"fixture.draft">>, <<"1">>} => Entry, {<<"fixture.review">>, <<"1">>} => Entry}},
     Options = case Capture of true -> Base#{activity => #{module => ?MODULE, options => #{}}}; false -> Base end,
-    {ok, I} = loom_instance:start_link(Options), unlink(I),
+    {ok, I} = loom_pg_test_instance:start_link(Options), unlink(I),
     try Fun(I, Policy, Options) after stop(I), ets:delete(Policy) end.
 stop(I) -> case is_process_alive(I) of true -> gen_server:stop(I, shutdown, 10000); false -> ok end.
 each_store(Fun) -> Fun(ets), with_mnesia(fun() -> Fun(mnesia) end).
