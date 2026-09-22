@@ -1,5 +1,42 @@
 # Validation history
 
+## 2026-09-22 — PG-3 indexed retries and paged reconciliation recovery
+
+Schema 6 projects pending retry times into the existing workflow due index and
+adds an indexed pending-reconciliation flag to attempts. Retry polling selects
+the earliest 16 candidates in SQL; interrupted inspection/cancellation recovery
+walks keyset pages of 128 and finishes each read before recording interruptions.
+Writes maintain projections atomically, and existing authorization/command checks
+remain in the activation paths. No inspect/cancel callback is replayed at startup.
+
+`/tmp/loom-pg3-pending-1/report.json` passed on source fingerprint
+`996a566e07f20ffb7b294e78a1f90fbb465556fdb37c11081c46c32a32321d86`.
+Foundation/store/engine coverage includes a multi-page schema-5 upgrade, rollback
+on a malformed late row, byte-preserved payloads with unknown host atoms, due-time
+ties/boundaries, cancelled schedules, 260 pending attempts with changing prior-page
+membership, atomic rollback, instance isolation, unrelated corrupt payloads and
+index eligibility. The native suite passed **176 tests**, with **170 PostgreSQL
+instance starts** recorded by the harness. Added PostgreSQL instance restarts
+cover pending delayed retry, inspection and cancellation. All **39 SDK tests**
+passed. Explicit Mnesia/direct ETS fixtures retain their original storage, and the
+new restart cases are same-VM tests, not fresh-VM qualification. One deliberately
+lost COMMIT reply was observed.
+
+The unchanged source passed all **29** release stages in
+`/tmp/loom-pg3-pending-release/report.json`: **577 suite tests** (native 262, SDK 39,
+Code 65, dashboard 63, remote 11, host 135, retention 2), two fresh consumers,
+restore/recovery, packaging/releases and browser validation (93.81 seconds).
+`/tmp/loom-pg3-pending-results.json` joins the reports. Python syntax, changed
+Markdown links and diff checks pass. Release regression uses the existing
+Mnesia/ETS profile, not a PostgreSQL dashboard cutover.
+
+**PG-3 remains open:** the identified whole-instance core payload scans are now
+replaced, but transaction callback/error paths, unavailable-primary behavior,
+process-level COMMIT uncertainty, fresh-VM recovery and accepted payload maxima
+still need their remaining qualification. See [pending-work details](pg3-pending-work.md)
+and the [query audit](pg3-query-audit.md). Fixed PG-6 performance gates remain
+unchanged. No live-data migration, model calls or repository commits were made.
+
 ## 2026-09-22 — PG-3 accounting projections and correction receipt indexes
 
 Schema 5 stores exact attempt charges and held-reservation flags with each attempt

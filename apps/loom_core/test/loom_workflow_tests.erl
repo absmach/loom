@@ -1455,6 +1455,47 @@ schedule_deadline_test_() -> {timeout, 20, fun() -> with_instance(fun(I, _) ->
     ?assertMatch(#{reason := deadline_exceeded}, schedule_view(await_schedule(I, Id, blocked)))
 end) end}.
 
+%% Explicit PostgreSQL restart coverage, in addition to the retained Mnesia
+%% fixtures. These run only under the database-owned native parity harness.
+postgres_pending_restart_test_() -> case os:getenv("LOOM_PG_NATIVE_TEST") of
+    "1" -> {timeout, 60, fun() ->
+        lists:foreach(fun(Kind) -> with_instance(fun(I, _) ->
+            O = loom_instance:options(I), Store = loom_services:store(O),
+            {loom_store_pg, #{pool := Pool}} = Store,
+            {Id, C} = case Kind of
+                schedule -> schedule_fixture(I, <<"pg-restart-schedule">>, 3000);
+                _ -> suspended_attempt(I, atom_to_binary(Kind), #{<<"inspect_mode">> => <<"blocked">>})
+            end,
+            Action = case Kind of schedule -> schedule_retry; _ -> Kind end,
+            {ok, Receipt} = apply(loom_control, Action, [I, context(), C]),
+            case Kind of schedule -> ok; _ ->
+                _ = inspection_worker(Id),
+                case Kind of cancel_effect -> receive {cancellation_started, Id, _} -> ok after 5000 -> error(missing_cancel) end; _ -> ok end
+            end,
+            stop(I),
+            Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => {postgres, Pool}},
+            {ok, I2} = loom_instance:start_link(Restart), unlink(I2),
+            try
+                ?assertEqual({ok, Receipt}, apply(loom_control, Action, [I2, context(), C])),
+                case Kind of
+                    schedule ->
+                        _ = await_status(I2, Id, waiting_for_approval),
+                        receive {retry_started, Id, _} -> ok after 5000 -> error(retry_not_recovered) end,
+                        receive {retry_started, Id, _} -> error(retry_replayed) after 1100 -> ok end,
+                        ?assertEqual([], loom_store:due_retries(loom_services:store(loom_instance:options(I2)), erlang:system_time(millisecond), 16));
+                    _ ->
+                        E = await_inspection(I2, Id, C, interrupted),
+                        ?assertEqual(uncertain, maps:get(status, E)),
+                        ?assertEqual({[], done}, loom_store:reconciliation_page(loom_services:store(loom_instance:options(I2)), first, 128)),
+                        receive {inspection_started, Id, _, _} -> error(inspection_replayed);
+                            {cancellation_started, Id, _} -> error(cancel_replayed) after 200 -> ok end
+                end
+            after stop(I2) end
+        end) end, [schedule, reconcile, cancel_effect])
+    end};
+    _ -> []
+end.
+
 schedule_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
     with_instance(#{storage => mnesia}, fun(I, _) ->
         {Id, C} = schedule_fixture(I, <<"schedule-restart">>, 1200),

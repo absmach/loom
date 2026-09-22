@@ -8,15 +8,18 @@
 
 start_link(Registry, Options) -> gen_server:start_link(?MODULE, {Registry, Options}, []).
 init({Registry, Options}) ->
-    Store = loom_services:store(Options),
-    lists:foreach(fun(E) ->
-        case maps:get(reconciliation, E#execution.result, #{}) of
-            #{status := checking, command_id := Id} ->
-                record(Options, E#execution.id, Id, {error, interrupted});
-            _ -> ok
-        end
-    end, loom_store:list(Store, executions)),
+    recover_pending(Options, first),
     {ok, #{registry => Registry, options => Options, jobs => #{}}}.
+
+recover_pending(Options, After) ->
+    {Rows, Next} = loom_store:reconciliation_page(loom_services:store(Options), After, 128),
+    %% The page's read transaction has ended. Each record rechecks the command
+    %% identity under its own write transaction; no external callback is replayed.
+    lists:foreach(fun(E) ->
+        #{reconciliation := #{command_id := Id}} = E#execution.result,
+        record(Options, E#execution.id, Id, {error, interrupted})
+    end, Rows),
+    case Next of done -> ok; _ -> recover_pending(Options, Next) end.
 
 handle_call({Action, Context, Command}, _, S = #{options := Options, jobs := Jobs})
         when Action =:= reconcile; Action =:= cancel_effect ->

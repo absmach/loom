@@ -8,6 +8,7 @@
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
+-export([due_retries/3,reconciliation_page/3]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     case loom_pg_tx:active() of true->error({postgres,incompatible_transaction});false->ok end,
@@ -17,7 +18,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>5}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>6}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -104,6 +105,19 @@ fold_cost_pages(H,F,A,After)->
         Clause," ORDER BY entry_id LIMIT 128"],Args),
     Next=lists:foldl(fun({_,B},Acc)->F(loom_pg_records:decode(B),Acc) end,A,Rows),
     case Rows of []->Next; _->fold_cost_pages(H,F,Next,element(1,lists:last(Rows))) end.
+
+due_retries(H,Now,Limit) when is_integer(Now),is_integer(Limit),Limit>0,Limit=<1000 -> read_transaction(H,fun()->
+    rows(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms <= $2 "
+        "ORDER BY next_due_at_ms,workflow_id LIMIT $3",[instance(H),Now,Limit])
+end).
+reconciliation_page(H,After,Limit) when is_integer(Limit),Limit>0,Limit=<1000 -> read_transaction(H,fun()->
+    {Clause,Args}=case After of first->{"",[instance(H),Limit+1]};
+        Id when is_binary(Id)->{" AND attempt_id>$3",[instance(H),Limit+1,Id]} end,
+    Rows=rows(H,["SELECT payload FROM loom.attempts WHERE instance_id=$1 AND reconciliation_pending",
+        Clause," ORDER BY attempt_id LIMIT $2"],Args),
+    Page=lists:sublist(Rows,Limit),
+    {Page,case length(Rows)>Limit of true->element(2,lists:last(Page));false->done end}
+end).
 
 bounded_list(H,Table,Limit)->read_transaction(H,fun()->
     {Name,Keys}=loom_pg_records:table(Table),

@@ -23,19 +23,19 @@ key(schedule_commands,{Scope,Id})->[encode(Scope),Id];
 key(schedule_occurrences,{{Scope,Id},N})->[encode(Scope),Id,N];
 key(_,Id)->[Id].
 
-row(_,projects,#project{id=Id,status=S,planning_context=C}) ->
+row(_,projects,P = #project{id=Id,status=S,planning_context=C}) ->
     W=maps:get(workflow,C,#{}), Context=maps:get(context,W,#{}),
     Scope=case maps:find(scope,Context) of {ok,V}->encode(V);error->null end,
     Name=maps:get(name,maps:get(definition,W,#{}),null),
-    {["workflow_id","scope","status","revision","created_at_ms","finished_at_ms","name"],
+    {["workflow_id","scope","status","revision","created_at_ms","finished_at_ms","name","next_due_at_ms"],
         [Id,Scope,status(S),maps:get(revision,W,0),time(maps:get(created_at,W,null)),
-            time(maps:get(finished_at,W,null)),nullable(Name)]};
+            time(maps:get(finished_at,W,null)),nullable(Name),loom_store_pending:retry_at(P)]};
 row(_,tasks,#task{id=Id,project_id=W,status=S}) ->
     {["task_id","workflow_id","status"],[Id,W,status(S)]};
 row(_,executions,E = #execution{id=Id,project_id=W,task_id=T,attempt=N,status=S,queued_at=Q,started_at=B,finished_at=F}) ->
-    {["attempt_id","workflow_id","task_id","attempt_number","status","queued_at_ms","started_at_ms","finished_at_ms","charge_microunits","capacity_held"],
+    {["attempt_id","workflow_id","task_id","attempt_number","status","queued_at_ms","started_at_ms","finished_at_ms","charge_microunits","capacity_held","reconciliation_pending"],
         [Id,W,nullable(T),N,status(S),time(Q),time(B),time(F),
-            case loom_store_accounting:charge(E) of unknown -> null; Charge -> Charge end, loom_store_accounting:held(E)]};
+            case loom_store_accounting:charge(E) of unknown -> null; Charge -> Charge end, loom_store_accounting:held(E),loom_store_pending:reconciliation(E)]};
 row(_,events,#event{id=Id,project_id=W,type=T,payload=D,at=At}) ->
     {["event_id","workflow_id","sequence","event_type","at_ms"],
         [Id,W,maps:get(workflow_revision,D,Id),status(T),time(At)]};

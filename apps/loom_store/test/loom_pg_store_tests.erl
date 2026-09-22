@@ -28,8 +28,9 @@ postgres()->
     {ok,#{schema_version:=4}}=loom_pg_migrations:migrate(Admin,4),
     upgrade_accounting(Upgrade),
     upgrade_accounting_rollback(Admin,Upgrade),
-    {ok,#{schema_version:=5}}=loom_pg_migrations:migrate(Admin),
+    {ok,#{schema_version:=5}}=loom_pg_migrations:migrate(Admin,5),
     check_upgrade_accounting(Upgrade),
+    loom_pg_pending_tests:upgrade(Admin,Upgrade),
     {ok,_,[{Payload}]}=q(Upgrade,"SELECT payload FROM loom.instances WHERE instance_id=$1",[<<"upgrade-sentinel">>]),
     ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin,1)),
     epgsql:close(Upgrade),
@@ -38,7 +39,7 @@ postgres()->
     {ok,H}=loom_store_pg:open(<<"shared">>,Pool),
     try
         shared(H),
-        record_families(H), scoped_reads(Pool), accounting_sql(Pool),
+        record_families(H), scoped_reads(Pool), accounting_sql(Pool), loom_pg_pending_tests:postgres(Pool),
         {ok,Other}=loom_store_pg:open(<<"isolated">>,Pool),
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
@@ -135,8 +136,8 @@ accounting_sql(Pool)->
         ?assertNot(loom_store:correction_receipt_used(H,<<"absent">>)),
         Max=9007199254740991,
         ok=loom_store:transaction(H,fun()->
-            {ok,1025}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,attempt_id,attempt_number,status,charge_microunits,capacity_held,payload) "
-                "SELECT $1,$2,id,1,'completed',$3,false,$4 FROM unnest($5::bytea[]) AS r(id)",
+            {ok,1025}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,attempt_id,attempt_number,status,charge_microunits,capacity_held,reconciliation_pending,payload) "
+                "SELECT $1,$2,id,1,'completed',$3,false,false,$4 FROM unnest($5::bytea[]) AS r(id)",
                 [I,<<"w">>,Max,<<"fixture projection">>,[<<"max-",(integer_to_binary(N))/binary>>||N<-lists:seq(1,1025)]]),ok
         end),
         ?assertEqual(maps:get(global,Before)+1025*Max,maps:get(global,loom_store:budget_totals(H,<<"w">>)))
@@ -176,8 +177,8 @@ scoped_reads(Pool)->
         %% explicitly fail instead of invoking the old instance-wide fallback.
         Extra=[E#execution{id= <<"extra-",(integer_to_binary(N))/binary>>}||N<-lists:seq(1,10000)],
         ok=loom_store:transaction(H,fun()->
-            {ok,10000}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,task_id,attempt_id,attempt_number,status,capacity_held,payload) "
-                "SELECT $1,$2,$3,id,1,'completed',false,data FROM unnest($4::bytea[],$5::bytea[]) AS r(id,data)",
+            {ok,10000}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,task_id,attempt_id,attempt_number,status,capacity_held,reconciliation_pending,payload) "
+                "SELECT $1,$2,$3,id,1,'completed',false,false,data FROM unnest($4::bytea[],$5::bytea[]) AS r(id,data)",
                 [I,<<0>>,T#task.id,[X#execution.id||X<-Extra],[loom_pg_records:encode(X)||X<-Extra]]),ok
         end),
         ?assertError({loom_store,query_limit_exceeded},loom_store:workflow_records(H,executions,<<0>>))

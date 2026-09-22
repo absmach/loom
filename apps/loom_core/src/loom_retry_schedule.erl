@@ -77,23 +77,17 @@ commit(Action, P, Options, Context, Command, Digest) ->
 
 %% Polling only discovers persisted pending requests. A bounded batch is ordered
 %% by due time and workflow ID; the serialized recovery owner also handles cancel.
-%% This is a local-instance scan, not a fleet scheduling/indexing claim.
+%% PostgreSQL uses its instance-scoped due index; candidates grant no authority.
 run_due(Registry, Options) ->
     Store = loom_services:store(Options), Now = erlang:system_time(millisecond),
-    Due = loom_store:list_by(Store, projects, fun(P) ->
-        case loom_workflow:metadata(P) of
-            #{retry_schedule := #{status := scheduled, not_before_unix_ms := At}} -> At =< Now;
-            _ -> false
-        end
-    end),
-    Ordered = lists:sort([{maps:get(not_before_unix_ms, maps:get(retry_schedule, loom_workflow:metadata(P))), P#project.id, P} || P <- Due]),
-    lists:foreach(fun({_, _, P}) ->
+    Due = loom_store:due_retries(Store, Now, 16),
+    lists:foreach(fun(P) ->
         #{command := C, context := Context} = maps:get(retry_schedule, loom_workflow:metadata(P)),
         case loom_continuation:fire_schedule(Registry, Options, Context, C) of
             {ok, _} -> ok;
             {error, #{code := Code}} -> blocked(P#project.id, C, Code, Options)
         end
-    end, lists:sublist(Ordered, 16)).
+    end, Due).
 
 blocked(Id, Command, Reason, Options) ->
     Store = loom_services:store(Options),

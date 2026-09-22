@@ -359,7 +359,8 @@ instance ownership. [PG-3 is in progress](../pg3-integration.md): engine/SDK wir
 and initial ownership/restart tests exist. Scoped workflow reads, paged startup
 recovery and seven-module native parity are [qualified](../pg3-query-audit.md);
 the [accounting slice](../pg3-accounting.md) adds SQL totals and receipt indexes.
-Due-work scans and the remaining failure audit stay open. Later
+The [pending-work slice](../pg3-pending-work.md) closes due-work discovery scans.
+The remaining transaction/failure/fresh-VM audit stays open. Later
 gates cover effects/outbox, offline data migration, full qualification, controlled cutover
 and Mnesia removal. This is separate from the completed dashboard milestones.
 Airlock and the shared Loom service follow as distinct integration/product work.

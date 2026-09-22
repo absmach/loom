@@ -2,7 +2,8 @@
 
 This slice replaces whole-attempt payload reads for budget admission, outstanding
 reservation admission and correction-receipt reuse checks. It also pages legacy
-cost-ledger reconstruction. PG-3 stays open for retry/reconciliation discovery and
+cost-ledger reconstruction. The later [pending-work slice](pg3-pending-work.md)
+covers retry/reconciliation discovery. PG-3 stays open for
 the remaining transaction/failure/fresh-VM audit; this is not a dashboard cutover.
 
 ## Implementation

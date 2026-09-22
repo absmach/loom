@@ -35,15 +35,14 @@ The [accounting slice](pg3-accounting.md) adds schema-5 typed charges/held flags
 indexed correction receipts and paged cost reconstruction. Exact admission totals
 are returned by SQL without loading all attempt payloads.
 
-## Remaining instance-wide reads
+## Pending-work follow-up and remaining audit
 
-The source audit still finds these PostgreSQL scans; none is silently declared
-bounded or removed from the phase:
-
-| Module | Reason and remaining work |
-| --- | --- |
-| `loom_retry_schedule` | Finds pending delayed retries before choosing the earliest 16. Needs indexed due discovery and preserved due-time/ID ordering. |
-| `loom_reconciler` | Finds interrupted inspection/cancellation requests during startup. Needs indexed or paged discovery without replaying external callbacks. |
+The [pending-work slice](pg3-pending-work.md) closes the remaining two identified
+whole-instance payload reads: delayed retry discovery now uses the due index and
+interrupted reconciliation discovery uses a partial index with keyset pages.
+The current core `list`/`list_by` inventory contains only the non-PostgreSQL fallback
+below. This closes that inventory; it does not declare all query/failure/payload
+qualification complete or establish the later PG-6 performance targets.
 
 `loom_workflow` retains an old list fallback only for Mnesia/ETS/default storage;
 the PostgreSQL branch uses the bounded workflow query. The existing creation,

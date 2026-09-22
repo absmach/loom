@@ -24,6 +24,22 @@
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
+-export([due_retries/3, reconciliation_page/3]).
+
+%% Discovery only. Finish the read before command authorization/dispatch or
+%% recovery mutations; candidates are revalidated by the normal command paths.
+due_retries({loom_store_pg, _} = H, Now, Limit) -> loom_store_pg:due_retries(H, Now, Limit);
+due_retries(H, Now, Limit) when is_integer(Now), is_integer(Limit), Limit > 0, Limit =< 1000 ->
+    Ordered = lists:sort([{At, P#project.id, P} || P <- list(H, projects),
+        At <- [loom_store_pending:retry_at(P)], is_integer(At), At =< Now]),
+    [P || {_, _, P} <- lists:sublist(Ordered, Limit)].
+reconciliation_page({loom_store_pg, _} = H, After, Limit) -> loom_store_pg:reconciliation_page(H, After, Limit);
+reconciliation_page(H, After, Limit) when is_integer(Limit), Limit > 0, Limit =< 1000 ->
+    Rows = lists:keysort(#execution.id, [E || E <- list(H, executions),
+        loom_store_pending:reconciliation(E), (After =:= first orelse E#execution.id > After)]),
+    Page = lists:sublist(Rows, Limit),
+    {Page, case length(Rows) > Limit of true -> (lists:last(Page))#execution.id; false -> done end}.
+
 budget_totals({loom_store_pg, _} = H, Id) -> loom_store_pg:budget_totals(H, Id);
 budget_totals(H, Id) ->
     lists:foldl(fun(E, A) -> case loom_store_accounting:charge(E) of

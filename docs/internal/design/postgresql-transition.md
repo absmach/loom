@@ -4,8 +4,9 @@
 and database-qualified. PG-3 is in progress: explicit engine/SDK configuration,
 ownership-loss shutdown, scoped workflow reads, paged startup recovery and initial
 PostgreSQL SDK coverage are implemented. The [query audit](../pg3-query-audit.md)
-tracks the remaining due-work scans. The [accounting slice](../pg3-accounting.md)
-adds exact SQL admission totals, receipt indexes and paged cost reconstruction.
+records the scoped reads and [accounting projections](../pg3-accounting.md).
+The [pending-work slice](../pg3-pending-work.md) closes the identified retry and
+reconciliation payload scans. Transaction/failure/fresh-VM qualification remains.
 The full native parity/query audit, legacy exporter and data cutover remain.
 See [PG-3 integration progress](../pg3-integration.md).
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -367,7 +368,8 @@ The transition closes only after all of these are true:
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
 Next action: **finish PG-3**—expand native workflow/control/query parity on PostgreSQL,
-audit and bound operational scans, and qualify remaining failure/restart cases. Initial
+complete the transaction/query/payload audit and remaining failure/restart cases.
+The identified operational payload scans now use scoped/indexed/paged reads. Initial
 configuration, ownership-loss handling and public error normalization are implemented;
 see the [integration record](../pg3-integration.md). Continue using disposable databases;
 do not migrate the live preview or delete Mnesia before their scheduled phases.

@@ -535,7 +535,8 @@ ownership/fencing. [PG-3 integration](../pg3-integration.md) now wires engine/SD
 configuration, ownership-loss shutdown and SDK coverage. The [query audit](../pg3-query-audit.md)
 adds scoped workflow reads, paged startup recovery and seven-module native parity.
 The [accounting slice](../pg3-accounting.md) adds exact SQL totals and receipt indexes.
-Next finish due-work reads and the remaining transaction/failure audit.
+The [pending-work slice](../pg3-pending-work.md) closes retry/reconciliation scans.
+Next finish the remaining transaction/failure/fresh-VM and payload audit.
 Live data migration and new dashboard features are outside this phase.
 Airlock/shared-service work follows later.
 
