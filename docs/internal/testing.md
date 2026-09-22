@@ -636,6 +636,21 @@ invalid identities, replacement objects, disabled helpers and mid-read revocatio
 See [candidate patch export](design/candidate-patch-export.md) for host wiring and
 retention limits. This helper adds no HTTP route to the non-coding preview.
 
+## D6 OpenCode step usage
+
+Run `python3 scripts/check_code_inspection.py --artifacts-dir /tmp/loom-opencode-check`
+with a new destination, then open `opencode/model-activity.html` there. The styled
+static report shows 123 input, 16 cache-read, 7 cache-write, 11 output and 2 reasoning
+tokens with scope **step**. Qualification also asserts that the retained attempt
+report and workflow total remain Unknown. Codex and Claude reports and all three
+candidate patches are saved alongside it. The scripts use local deterministic
+executables, never an installed model CLI, and do not add preview runs.
+
+See [OpenCode token reporting](design/opencode-token-reporting.md) for the pinned
+source profile and unknown-coverage boundary. Unit checks additionally exercise
+zero/missing/invalid counters, overflow, unsupported shapes, repeated reports,
+failed process exits, redaction and safe dashboard rendering.
+
 ## D6 approval navigation
 
 `Loom.events/4` now supports a bounded type filter before pagination; native

@@ -1,5 +1,128 @@
 # Validation history
 
+## 2026-09-22 — D6 closure against the original acceptance gate
+
+Audited the original D6 roadmap at `4ae079f` after the user objected to continuously
+expanding scope. Its coding/non-coding shared-contract acceptance gate is already
+implemented and qualified. Late/corrected measurements, longer-lived attribution,
+additional provider coverage and extra archive facilities had been incorrectly
+promoted into completion blockers. They remain unimplemented optional extensions,
+not hidden requirements of the closed milestone.
+
+[D6 qualification](d6-qualification.md) now fixes the completed scope, acceptance
+map, existing measurement/retention limits and exact test evidence. The roadmap,
+architecture and implementation checkpoint agree: D6 implementation and
+qualification are complete for that profile; the current working-tree changes
+await commit/push. Airlock and shared-service work remain future tracks.
+
+This closure is documentation-only. The audit checked the 27 passing non-browser
+stages (559 suite tests plus independent consumers), the passing complete browser
+rerun and its documented wait-assertion correction. Current non-Markdown sources
+match final SHA-256
+`645b8294c77ea94b1b68f321ab9ce30b9229c2755b375122ef2419a14a4f1af0`.
+No new feature, provider call or preview run was introduced. Earlier entries below
+retain their historical scope statements; this closure supersedes those blockers.
+
+## 2026-09-22 — Planned Airlock execution integration
+
+Recorded the user's future integration direction in
+[ADR 0010](decisions/0010-airlock-agent-execution.md): Airlock will deploy agents in
+sandboxes and collect execution information; a host adapter maps it into Loom's
+generic contracts. Loom retains workflow state, authority and dashboard ownership.
+
+Read-only inspection of the clean local Airlock checkout at
+`eecee08411ecdade9065014a11bd83c4aeee2a64` checked its README/architecture, Runner,
+AttemptAuthorizer and ModelGateway.Host contracts. These expose relevant integration
+points but do not establish durable report delivery or qualified Loom recovery.
+The decision records those as future adapter responsibilities. No Airlock files,
+dependencies or runtime behavior were changed, and no sandbox or model call was
+started. This is a documentation change; implementation and conformance tests are
+future work and do not block D6's generic evidence gate.
+
+## 2026-09-22 — D6 scope correction: deployer-owned agent integrations
+
+The user clarified that Loom must provide a generic dashboard; deployers communicate
+with individual agents and submit normalized evidence. The canonical architecture,
+dashboard roadmap and next implementation checkpoint now make this boundary
+explicit. Additional provider parsers, product export formats and archive services
+are not dashboard completion requirements. Earlier entries below record the work
+and scope assumptions at the time; the revised D6 gate supersedes their provider
+coverage follow-ups.
+
+Existing activity, measurements, attribution, evaluations and artifact contracts
+already separate the generic dashboard from Loom Code's producer adapters. Those
+optional adapters remain product integrations. Remaining D6 work is generic
+late/corrected measurement ingestion, retained host-supplied attribution, artifact
+lifecycle boundaries and final contract qualification, including an unknown agent
+label without dashboard code changes. No new provider integration work is planned
+as part of that gate.
+
+This correction changes documentation and scope only; existing runtime changes and
+their qualification evidence remain unchanged. To check the boundary, follow the
+public activity and inspection contracts from a host producer into the dashboard;
+neither a provider registration nor a provider-specific UI module is required.
+
+## 2026-09-22 — D6 OpenCode step token reports
+
+Implemented [OpenCode step reporting](design/opencode-token-reporting.md) on base
+`a16e894`, using the pinned v1.2.27 CLI, schema and normalization sources. The
+allowlisted step-finish parser adds cache reads/writes to normalized input and
+preserves output/reasoning dimensions separately. Invalid/missing/overflowing
+dimensions stay unknown independently. Cost, aggregate total, session/part IDs and
+private provider content are excluded. The shared dashboard accepts scope `step`
+and explains its incomplete coverage. No native schema or financial accounting
+behavior changed; retained OpenCode attempt usage remains Unknown.
+
+All **559 suite tests** passed: native **247**, SDK **39**, Code **64**, dashboard
+**63**, remote host **11**, dashboard host **133**, separate retention **2**. The
+independent embedded/dashboard package consumers passed their tests, and recovery,
+full restore, abrupt reopen, cancellation/retry/repair/schedules, architecture and
+production packaging passed. Architecture remains **62 engine / 15 product modules**,
+public SDK only. The expanded Code/dashboard consumer runs Codex, Claude and
+OpenCode fixture executables through real workflows. OpenCode activity shows
+123 input (16 cache-read, 7 cache-write), 11 output and 2 reasoning tokens while its
+retained attempt report and workflow total remain Unknown. All three candidate
+patches still reproduce their recorded trees.
+
+The first integrated browser run failed an existing schedule-form visibility
+assertion immediately after `selectOption("coalesce")`. The test was reading the
+DOM before the server-handled LiveView change completed. It now waits for the
+hidden state with the normal bounded Playwright timeout. No application code
+changed after the suite passed. The complete browser flow then passed in **92.91 s**.
+This preserves the original failed evidence rather than rewriting its result:
+
+- `/tmp/loom-d6-opencode-usage/report.json`: 27 non-browser stages passed; original
+  browser race failed. Source SHA-256:
+  `801720b89de87238305c1f4cb50a8da0f4549d5bb26473eaf10e34f38d555c5c`.
+- `/tmp/loom-d6-opencode-browser/report.json`: final diff and complete browser rerun
+  passed; records the prior report and correction. Final source SHA-256:
+  `645b8294c77ea94b1b68f321ab9ce30b9229c2755b375122ef2419a14a4f1af0`.
+
+Reconstructing the original digest with only that assertion reverted in memory
+confirmed it was the sole source change between reports. Separate Chromium checks
+verified the saved OpenCode activity HTML's exact token cells, loaded dashboard
+styles, mobile fit and keyboard horizontal scrolling. Desktop/mobile screenshots
+were visually reviewed; evidence is in
+`/tmp/loom-d6-opencode-usage/opencode-visual.json` and neighboring PNGs.
+
+The live preview at `http://localhost:4115/loom` was refreshed with the existing
+database. Read-only verification preserved the existing 316-byte report checksum,
+disclosure/reconnect/mobile behavior and both paused recurring schedules. No runs
+were added and no live models or paid APIs were called.
+
+To inspect the new evidence without populating the preview, open
+`/tmp/loom-d6-opencode-usage/code-inspection-artifacts/opencode/model-activity.html`.
+To repeat, run `python3 scripts/check_code_inspection.py --artifacts-dir
+/tmp/loom-opencode-check` with a fresh directory. The static report, all three
+candidate patches and checksum manifests are saved there. Actual coding hosts show
+the same rows under **Model and tool activity → Reported token usage**. The current
+non-coding preview retains its synthetic sample; old runs are not backfilled.
+
+D6 remains open for remaining provider/whole-attempt coverage, broader retained
+attribution, late/corrected measurements, remaining artifact/archival scope and
+final supported-scope qualification. Source inspection and local fixtures do not
+establish live OpenCode/provider qualification.
+
 ## 2026-09-22 — D6 complete candidate patch export
 
 Implemented [candidate patch export](design/candidate-patch-export.md) on local base

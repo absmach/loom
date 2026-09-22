@@ -102,6 +102,7 @@ The combined release runner includes this additional stage (28 total).
 
 D6's [approval navigation slice](approval-history.md) now connects waiting gates to
 exact candidate attempts and displays retained host decision history separately from
-current evaluation. D6 remains in progress: richer model/tool activity and usage
-breakdowns, evaluation provenance/comparison, broader product renderers and richer artifact
-retrieval/lifecycle need separate slices. Missing usage/evaluation must stay unknown.
+current evaluation. Activity, usage and evaluation provenance/comparison have since
+been implemented. Deployers supply product/agent evidence through these shared
+contracts. See the [current D6 scope](dashboard-roadmap.md#d6--agent-operations-and-product-extensions)
+for the closed profile and separately scoped future extensions.

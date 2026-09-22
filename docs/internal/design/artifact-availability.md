@@ -92,6 +92,7 @@ real native output omission, saved-link permission revocation, scope/attempt for
 restore and browser byte verification. No LLM or paid API is needed.
 
 [Candidate patch export](candidate-patch-export.md) supplies the first product-owned
-complete export within a 256 KiB bound. Remaining formats and archival remain D6
-scope decisions, alongside remaining provider coverage, broader retained attribution
-and late/corrected usage.
+complete export within a 256 KiB bound. Product file formats, byte storage and
+archival belong to deployers. D6 qualifies the generic lifecycle and authorization
+boundary; implementing additional exporters or archive services is not its gate.
+See the [current D6 scope](dashboard-roadmap.md#d6--agent-operations-and-product-extensions).

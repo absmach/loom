@@ -348,6 +348,150 @@ defmodule Loom.Code.ProviderStreamTest do
     end
   end
 
+  defp opencode_report do
+    %{
+      "type" => "step_finish",
+      "sessionID" => "PRIVATE-session",
+      "part" => %{
+        "type" => "step-finish",
+        "id" => "PRIVATE-part",
+        "reason" => "stop",
+        "cost" => 12345,
+        "tokens" => %{
+          "input" => 100,
+          "output" => 11,
+          "reasoning" => 2,
+          "cache" => %{"read" => 16, "write" => 7},
+          "total" => 999_999,
+          "secret" => "PRIVATE"
+        }
+      }
+    }
+  end
+
+  defp opencode_usage(doc), do: ProviderStream.details("step.completed", :opencode, doc)["usage"]
+
+  test "OpenCode step tokens normalize cache-inclusive input without copying totals or cost" do
+    assert opencode_usage(opencode_report()) == %{
+             "scope" => "step",
+             "input_tokens" => 123,
+             "cached_input_tokens" => 16,
+             "cache_creation_input_tokens" => 7,
+             "output_tokens" => 11,
+             "reasoning_output_tokens" => 2
+           }
+
+    for reason <- ["stop", "tool-calls", "length"] do
+      assert opencode_usage(put_in(opencode_report(), ["part", "reason"], reason))["input_tokens"] ==
+               123
+    end
+
+    zero = %{
+      "input" => 0,
+      "output" => 0,
+      "reasoning" => 0,
+      "cache" => %{"read" => 0, "write" => 0}
+    }
+
+    assert opencode_usage(put_in(opencode_report(), ["part", "tokens"], zero))["input_tokens"] ==
+             0
+  end
+
+  test "OpenCode missing, invalid and overflowing dimensions remain unknown independently" do
+    for bad <- [nil, -1, 1.5, "16", 9_007_199_254_740_992] do
+      doc = put_in(opencode_report(), ["part", "tokens", "cache", "read"], bad)
+      usage = opencode_usage(doc)
+      refute Map.has_key?(usage, "input_tokens")
+      refute Map.has_key?(usage, "cached_input_tokens")
+      assert usage["cache_creation_input_tokens"] == 7
+      assert usage["output_tokens"] == 11
+      assert usage["reasoning_output_tokens"] == 2
+    end
+
+    overflow = put_in(opencode_report(), ["part", "tokens", "input"], 9_007_199_254_740_991)
+    refute Map.has_key?(opencode_usage(overflow), "input_tokens")
+
+    for cache <- [nil, [], "bad", %{}] do
+      usage = opencode_usage(put_in(opencode_report(), ["part", "tokens", "cache"], cache))
+      assert usage == %{"scope" => "step", "output_tokens" => 11, "reasoning_output_tokens" => 2}
+    end
+
+    doc = put_in(opencode_report(), ["part", "tokens"], %{"total" => 100})
+    refute opencode_usage(doc)
+    doc = put_in(opencode_report(), ["part", "tokens"], %{"output" => 0})
+    assert opencode_usage(doc) == %{"scope" => "step", "output_tokens" => 0}
+  end
+
+  test "OpenCode tokens require a step-finish part and never establish model attribution" do
+    for doc <- [
+          %{"type" => "step_finish", "tokens" => %{"output" => 1}},
+          put_in(opencode_report(), ["part", "type"], "tool"),
+          put_in(opencode_report(), ["part", "tokens"], []),
+          Map.put(opencode_report(), "type", "text")
+        ] do
+      refute opencode_usage(doc)
+    end
+
+    for provider <- [:codex, :claude, :command, :mistral, :antigravity] do
+      refute ProviderStream.details("step.completed", provider, opencode_report())["usage"]
+    end
+
+    refute ProviderStream.attribution(:opencode, opencode_report())
+  end
+
+  test "OpenCode repeated step reports survive a failed exit but never become absolute usage",
+       fixture do
+    owner = self()
+    report = opencode_report()
+
+    for exit <- ["0", "2"] do
+      options = %{
+        provider: :opencode,
+        command: fixture.command,
+        model: "configured-alias",
+        env: %{
+          "LOOM_FIXTURE_STREAM" =>
+            Base.encode64(
+              stream([
+                %{"type" => "text", "part" => %{"text" => "{\"plan\":\"inspect\"}"}},
+                report,
+                report
+              ])
+            ),
+          "LOOM_FIXTURE_EXIT" => exit
+        },
+        loom_activity: fn record ->
+          send(owner, {:record, record})
+          :ok
+        end,
+        loom_measurements: fn value ->
+          send(owner, {:measurements, value})
+          {:ok, %{}}
+        end
+      }
+
+      result = CLIAgent.execute(:plan, fixture.request, options)
+
+      if exit == "0",
+        do: assert(result == {:ok, %{"plan" => "inspect"}}),
+        else: assert(match?({:error, %{exit_status: 2}}, result))
+
+      for _ <- 1..2 do
+        assert_receive {:record, %{text: "step.completed", metadata: metadata}}
+        assert metadata["execution"]["usage"]["input_tokens"] == 123
+        assert metadata["execution"]["usage"]["scope"] == "step"
+        assert metadata["model"] == "configured-alias"
+        refute Map.has_key?(metadata, "model_attribution")
+        refute inspect(metadata) =~ "PRIVATE"
+        refute inspect(metadata) =~ "999999"
+        refute inspect(metadata) =~ "12345"
+      end
+
+      assert_receive {:measurements, %{status: :unknown, counters: []}}
+      refute_receive {:measurements, _}
+    end
+  end
+
   test "Codex tool errors are classified without retaining commands or error text" do
     for item <- [
           %{"type" => "command_execution", "exit_code" => 2, "command" => "SECRET"},

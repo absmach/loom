@@ -86,7 +86,41 @@ defmodule Loom.Code.ProviderStream do
     end
   end
 
+  # OpenCode normalizes input to exclude cache reads/writes. Its CLI emits the
+  # active session's step parts, not a complete invocation/subagent usage report.
+  defp usage(:opencode, %{
+         "type" => "step_finish",
+         "part" => %{"type" => "step-finish", "tokens" => tokens}
+       })
+       when is_map(tokens) do
+    cache = if is_map(tokens["cache"]), do: tokens["cache"], else: %{}
+
+    counts =
+      for {name, value} <- [
+            {"input_tokens", token_sum([tokens["input"], cache["read"], cache["write"]])},
+            {"cached_input_tokens", cache["read"]},
+            {"cache_creation_input_tokens", cache["write"]},
+            {"output_tokens", tokens["output"]},
+            {"reasoning_output_tokens", tokens["reasoning"]}
+          ],
+          token?(value),
+          into: %{},
+          do: {name, value}
+
+    if map_size(counts) > 0, do: Map.put(counts, "scope", "step")
+  end
+
   defp usage(_, _), do: nil
+
+  defp token?(value),
+    do: is_integer(value) and value >= 0 and value <= 9_007_199_254_740_991
+
+  defp token_sum(values) do
+    if Enum.all?(values, &token?/1) do
+      sum = Enum.sum(values)
+      if token?(sum), do: sum
+    end
+  end
 
   defp model_sum(models, keys) do
     values = for model <- Map.values(models), key <- keys, do: model[key]

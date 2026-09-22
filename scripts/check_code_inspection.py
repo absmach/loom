@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts-dir", type=Path,
-                        help="New directory to retain the two fixture patches and checksum manifests")
+                        help="New directory to retain fixture patches, checksum manifests and activity HTML")
     args = parser.parse_args()
     if args.artifacts_dir:
         args.artifacts_dir.mkdir(parents=True, exist_ok=False)
@@ -40,11 +40,23 @@ end
         subprocess.run(["mix", "run", str(ROOT / "packages/loom_code/scripts/qualify_inspection.exs"), str(scratch)],
                        cwd=scratch, env=env, check=True, timeout=120)
         if args.artifacts_dir:
-            for provider in ("codex", "claude"):
+            shutil.copy2(ROOT / "packages/loom_dashboard/priv/static/v1/dashboard.css",
+                         args.artifacts_dir / "dashboard.css")
+            for provider in ("codex", "claude", "opencode"):
                 destination = args.artifacts_dir / provider
                 destination.mkdir()
-                for filename in ("candidate.patch", "candidate-patch.json"):
+                for filename in ("candidate.patch", "candidate-patch.json", "model-activity.html"):
                     shutil.copy2(scratch / provider / filename, destination / filename)
+                page = destination / "model-activity.html"
+                fragment = page.read_text()
+                page.write_text(
+                    '<!doctype html><html lang="en"><meta charset="utf-8">'
+                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                    f'<title>{provider} fixture activity</title>'
+                    '<link rel="stylesheet" href="../dashboard.css">'
+                    '<body style="margin:0"><main class="loom-dashboard">'
+                    '<div class="loom-content" style="width:100%;min-width:0">'
+                    + fragment + '</div></main></body></html>')
     print(json.dumps({"result": "passed", "checks": [
         "real coding and non-coding workflows share the bounded dashboard contract",
         "recorded candidate, validation and immutable Git diff render escaped",
@@ -55,8 +67,9 @@ end
         "Claude reported invocation model identities stay separate from configured aliases; Codex attribution stays unknown",
         "retained absolute CLI reports and workflow sums keep missing custom-agent usage unknown",
         "Codex and Claude CLI fixtures share native measurements; Claude includes per-model cache writes and ignores main-loop-only usage",
+        "OpenCode step input includes cache reads/writes; individual step reports render without claiming whole-attempt totals or model attribution",
         "recorded validation provenance keeps its original attempt and Git tree through candidate inspection; legacy evaluator identity stays unknown",
-        "recorded failed-to-passed repair evaluations compare through the shared renderer for both CLI fixtures, distinguishing carried evidence",
+        "recorded failed-to-passed repair evaluations compare through the shared renderer for all three CLI fixtures, distinguishing carried evidence",
         "execution-time runtime, Git and package versions survive candidate handoff and render through the shared environment inventory",
         "candidate lockfile blob identity and declared image digest use the shared environment inventory without reading dependency contents",
         "complete candidate patch reproduces the recorded tree and shares the generic artifact catalog, size and checksum renderer",

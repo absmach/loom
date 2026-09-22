@@ -114,8 +114,11 @@ framing, output-limit failure or timeout makes usage unknown; if a report was al
 retained, contradictory evidence marks it conflicting. Ambiguous multiple turns are
 not summed or deduplicated by token values. A nonzero exit alone preserves an earlier
 single terminal report. The [Claude CLI extension](claude-token-reporting.md) now
-reports bounded per-model invocation totals through this same contract. Other
-unsupported providers and custom agents stay unknown.
+reports bounded per-model invocation totals through this same contract.
+[OpenCode step counters](opencode-token-reporting.md) are available in rolling
+activity only: the CLI excludes child-session activity, so complete retained
+attempt measurements remain unknown. Unsupported providers and custom agents also
+stay unknown.
 
 Loom Code declares its non-agent Git/validation stages and carried-forward approved
 work not applicable to **its configured agent token contract**. This does not audit

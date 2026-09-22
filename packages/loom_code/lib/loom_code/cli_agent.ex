@@ -111,6 +111,8 @@ defmodule Loom.Code.CLIAgent do
             do: terminal_measurements(state, :claude, document),
             else: state
 
+        # OpenCode step reports exclude other calls/subagents. Keep them in
+        # activity only; neither one step nor their sum proves attempt coverage.
         _ ->
           state
       end

@@ -9,7 +9,8 @@ with a live Codex CLI workflow plus offline contracts for the other profiles.
 **D3 atomic transitions and recovery: complete for the qualified supported profile.**
 **D4 fleet and historical observability: complete for the measured supported profile.**
 **D5 bulk operations and scheduling: complete for the bounded single-owner profile.**
-**Current milestone: D6 agent operations and product extensions, in progress.** See the
+**D6 agent operations and product extensions: complete for the generic evidence profile;
+latest changes await commit/push.** See the [D6 closure record](../d6-qualification.md),
 [D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md),
 [D5 closure record](../d5-qualification.md) and [validation record](../validation.md).
 
@@ -21,7 +22,9 @@ with a live Codex CLI workflow plus offline contracts for the other profiles.
 - The dashboard uses the Control API and Events and Query API. The engine owns
   correctness, state, scheduling and durable history. UI permissions never replace
   native authorization. Products own identity, approval receipts and business policy.
-- Keep Loom generic. Agents, compilers, browsers and services share execution
+- Keep Loom generic. Deployers integrate individual agents and normalize their
+  evidence into the public contracts; the dashboard contains no provider-specific
+  parsing or integration requirements. Agents, compilers, browsers and services share execution
   contracts. Coding diffs and repository details belong in Loom Code extensions;
   other products supply their own artifact views through the same extension model.
 - Mnesia remains the durable store under [ADR 0007](../decisions/0007-mnesia-storage-and-growth-boundaries.md),
@@ -297,50 +300,59 @@ an occurrence beyond documented delivery guarantees.
 
 ### D6 — Agent operations and product extensions
 
-**Status: in progress.** The first [product inspection slice](product-inspection.md)
-adds bounded host-owned facts/checks/text/diff panels for an exact attempt. Loom Code
-projects recorded candidate/validation/Git evidence, and a non-coding fixture uses
-the same renderer. Native schemas and package dependency boundaries are unchanged.
-The next [approval navigation slice](approval-history.md) adds retained, paged host
-decision history with exact bookmarks and links to current gates and candidate
-attempts. The [model activity slice](model-activity.md) adds retained agent/model/tool
-event summaries and individual Codex CLI token reports, separate from verified
-charges. The [retained measurement slice](attempt-measurements.md) adds immutable
-absolute attempt reports and workflow token totals across retained retries/repairs,
-with explicit unknown/conflicting coverage. The [Claude CLI reporting slice](claude-token-reporting.md)
-adds bounded per-model result totals, normalized cache-inclusive input and explicit
-cache-write dimensions through the same contracts. The [evaluation provenance slice](evaluation-provenance.md)
-adds recorded evaluator/version, subject fingerprint, original attempt and timestamp
-to shared check panels, preserving unknown legacy provenance. The [evaluation comparison slice](evaluation-comparison.md)
-adds exact-attempt baselines across retries and repair steps, explicit evaluator/candidate
-compatibility, and side-by-side recorded outcomes without rerunning checks. The
-[evaluation environment slice](evaluation-environment.md) adds bounded observed or
-declared runtime/tool/dependency/image inventories, execution-time capture in both
-products, and explicit environment differences in comparison. Inventories remain
-partial; legacy records stay unknown. The [model attribution slice](model-attribution.md)
-adds bounded provider-reported invocation model identities, separate from configuration,
-with a Claude CLI producer and explicit unknown coverage. The [dependency/image slice](evaluation-dependencies.md)
-adds opt-in immutable candidate lockfile identities and declared execution-image digests,
-using the same partial inventory and comparison contract. The [artifact availability slice](artifact-availability.md)
-adds explicit omitted/expired/unavailable catalog states and bounded download
-size/checksum details, including authorization and restore qualification for generated
-host reports. The [candidate patch slice](candidate-patch-export.md) adds bounded
-complete Git patch export for coding hosts, verified by applying exports to the
-recorded base and checking the candidate tree. Next: attribution beyond retained
-Claude reports, remaining provider coverage, late/corrected reporting and remaining
-artifact formats/archival scope. The full D6 acceptance
-gate below remains open.
+**Status: complete for the [generic evidence profile](../d6-qualification.md),
+2026-09-22; latest changes await commit/push.** Loom supplies a
+provider-independent evidence contract and dashboard. The deployer talks to agents
+and services, normalizes their output and supplies the data Loom can display.
+Adding a provider must not require dashboard changes. Provider-specific integration
+coverage is not a D6 requirement.
 
-Agent/model/tool activity, token/usage/cost accounting, budget reservations,
-artifact/evaluation views and human decision history. Unknown provider usage stays
-unknown. Aggregate repairs/retries and failed/uncertain calls rather than showing
-only successful-call costs. Mount product-owned artifact renderers with scoped
-access; Loom Code adds diffs, checks and candidate/branch evidence.
+**Implemented generic capabilities:**
 
-**Done when:** a coding workflow and a non-coding product workflow use the same
-contracts and dashboard; neither adds product fields or policies to the engine.
+- [Activity](model-activity.md): agent/model/tool events and scoped token reports,
+  with unknown/partial coverage, redaction and current read authority.
+- [Measurements](attempt-measurements.md): retained absolute attempt counters,
+  conflicts and workflow totals across retained retries and repairs.
+- [Model attribution](model-attribution.md): bounded host-supplied reported identities
+  distinct from configured labels, currently retained in rolling activity.
+- [Product inspection](product-inspection.md), [evaluation provenance](evaluation-provenance.md),
+  [comparison](evaluation-comparison.md) and [environment inventories](evaluation-environment.md):
+  generic evidence supplied by the host, with explicit unknowns and compatibility checks.
+- [Artifact catalogs](artifact-availability.md): authorized host-owned links,
+  availability states, sizes and checksums.
+- [Approval history](approval-history.md): retained decisions, exact bookmarks and
+  navigation to candidate evidence.
+
+Loom Code is one consumer of these contracts. Its CLI parsers, Git evidence,
+[candidate patch exporter](candidate-patch-export.md) and provider fixture checks
+are optional product integrations. They do not define the dashboard's supported
+agent list or its completion gate. Provider changes, credentials, SDK/CLI calls,
+model selection and normalization belong to the deployer. Loom validates the
+submitted schema, scope, authority and lifecycle; a normalized report does not
+become independently verified billing evidence.
+
+**Closure:** the original acceptance gate is satisfied by the qualified coding and
+non-coding workflows using the same public contracts and dashboard, without product
+fields or policies in the engine. See the [acceptance map and evidence](../d6-qualification.md).
+No further D6 feature implementation is required; commit/push is the remaining
+delivery action for the latest working-tree changes.
+
+**Separate future work, not D6 blockers:** late/corrected numeric measurements,
+attribution retained beyond the activity window and additional artifact/archive
+facilities may be considered under a separately agreed scope. Provider integration
+coverage is deployer-owned. Airlock and shared-service work remain future tracks.
+The current measurement and retention limits are explicit in the closure record;
+removing an optional extension from the backlog does not claim it is implemented.
 
 ## Product evolution — shared Loom service (planned)
+
+**Airlock integration accepted, 2026-09-22:** use Airlock (`~/ideas/airlock`) later
+to deploy agents in sandboxes and collect their execution information. A host
+adapter maps sessions to Loom attempts and submits normalized generic evidence;
+the dashboard does not integrate each agent. See
+[ADR 0010](../decisions/0010-airlock-agent-execution.md) for ownership, reporting and
+recovery boundaries. This can serve embedded or future shared-service deployments;
+Airlock implementation is a separate integration track, not a prerequisite for D6.
 
 **Direction accepted, 2026-09-21:** offer a standalone Loom service alongside
 embedded Loom, using the same engine and public contracts. Multiple independent

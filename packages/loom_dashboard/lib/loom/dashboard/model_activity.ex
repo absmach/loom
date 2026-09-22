@@ -38,7 +38,7 @@ defmodule Loom.Dashboard.ModelActivity do
       Enum.all?(Map.keys(detail), &(&1 in @keys))
   end
 
-  defp usage(%{"scope" => scope} = usage) when scope in ["turn", "invocation"] do
+  defp usage(%{"scope" => scope} = usage) when scope in ["step", "turn", "invocation"] do
     if Enum.all?(Map.keys(usage), &(&1 in ["scope" | @counts])) and
          Enum.all?(Map.drop(usage, ["scope"]), fn {_, value} ->
            is_integer(value) and value >= 0 and value <= 9_007_199_254_740_991
@@ -134,6 +134,10 @@ defmodule Loom.Dashboard.ModelActivity do
       <p :if={@groups != []} class="loom-muted">
         Reported models come from provider evidence for that invocation, including subagents.
         Configuration alone does not establish which models ran; missing reports stay unknown.
+      </p>
+      <p :if={Enum.any?(@reports, &(&1.usage["scope"] == "step"))} class="loom-muted">
+        Step token reports cover individual model steps. They may omit other calls and subagents;
+        whole-attempt usage remains separate.
       </p>
       <h4>Reported token usage</h4>
       <p :if={@reports == []} id="token-usage-unknown" class="loom-muted">

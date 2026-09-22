@@ -26,8 +26,11 @@ Classified events also carry the dashboard's optional
 Codex CLI completion reports allowlist bounded input, cached-input, output and
 reasoning-output token counts. [Claude CLI reports](../../docs/internal/design/claude-token-reporting.md)
 use bounded final `modelUsage` totals including subagents, with cache-inclusive
-input and separate cache-read/write counts. Missing dimensions and crash totals
-stay unknown; remaining providers currently leave usage unknown.
+input and separate cache-read/write counts. [OpenCode CLI reports](../../docs/internal/design/opencode-token-reporting.md)
+provide individual step counters, including cache-inclusive input and separate
+reasoning output. They cannot establish whole-attempt/subagent coverage, so retained
+absolute usage stays unknown. Missing dimensions and crash totals stay unknown;
+Mistral, Antigravity and custom commands currently leave usage unknown.
 Reports remain visible even if the CLI subsequently fails. These are individual,
 unverified activity records, not durable totals, cost estimates or budget receipts.
 Only host-verified budget evidence settles a charge. The model label is the

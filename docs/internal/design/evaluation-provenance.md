@@ -97,7 +97,7 @@ Codex and Claude fixtures through the same renderer. Browser checks cover keyboa
 disclosure persistence, attempt selection and mobile layout. No live models are used.
 
 [Recorded evaluation comparison](evaluation-comparison.md) now builds on this contract.
-D6 remains open for broader dependency/image provenance,
-remaining provider coverage, late/corrected measurement reporting, model attribution
-and artifact retrieval/lifecycle. This is a provenance display, not a comparison
-engine, evaluator runner, policy change or claim that D6 is complete.
+Deployers supply evaluator and environment evidence through these generic contracts.
+Provider integrations are outside the dashboard's completion gate; see the
+[current D6 scope](dashboard-roadmap.md#d6--agent-operations-and-product-extensions)
+for the closed profile and separately scoped future extensions.

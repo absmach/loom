@@ -81,7 +81,6 @@ unknown outcomes, missing/cross-workflow baselines, product revocation and nativ
 revocation during extraction. Browser checks cover keyboard disclosure, selector
 persistence, reload, clearing and narrow-screen layout on a disposable host.
 
-D6 remains open for richer environment/model attribution, remaining provider
-coverage and measurement corrections, artifact retrieval/lifecycle, and final
-supported-scope closure. Comparison neither adds an evaluator runner nor establishes
-general product parity.
+The deployer supplies evaluation evidence; comparison requires no provider-specific
+integration. See the [current D6 scope](dashboard-roadmap.md#d6--agent-operations-and-product-extensions)
+for the closed profile and separately scoped future extensions.

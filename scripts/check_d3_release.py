@@ -157,7 +157,10 @@ class Qualification:
                  env={"LOOM_EVENT_HISTORY_LIMIT": "2"})
         for check in ("host_effect_recovery", "host_restore", "host_retry", "host_scheduled_retry",
                       "host_repair", "host_recurring_schedule", "remote_host", "code_inspection", "embedded_package", "dashboard_package"):
-            self.run(check, ["python3", f"scripts/check_{check}.py"], timeout=900)
+            args = ["python3", f"scripts/check_{check}.py"]
+            if check == "code_inspection":
+                args += ["--artifacts-dir", str(self.output / "code-inspection-artifacts")]
+            self.run(check, args, timeout=900)
         self.run("code-release", ["mix", "release", "--overwrite"], cwd=ROOT / "packages/loom_code",
                  env={"MIX_ENV": "prod"}, timeout=300)
         self.browser()

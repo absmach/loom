@@ -156,7 +156,18 @@ defmodule InspectionQualification do
     print(json.dumps({"type":"result","subtype":"success","result":json.dumps({"plan":"Update value.txt"}),"usage":{"input_tokens":999999},"modelUsage":{"fixture-main":{"inputTokens":100,"cacheReadInputTokens":0,"cacheCreationInputTokens":10,"outputTokens":8},"fixture-helper":{"inputTokens":10,"cacheReadInputTokens":0,"cacheCreationInputTokens":3,"outputTokens":3}}}))
     """
 
-    File.write!(cli, if(provider == :codex, do: codex_script, else: claude_script))
+    opencode_script = """
+    #!/usr/bin/env python3
+    import json
+    print(json.dumps({"type":"step_start","sessionID":"PRIVATE"}))
+    print(json.dumps({"type":"text","part":{"text":json.dumps({"plan":"Update value.txt"})}}))
+    print(json.dumps({"type":"step_finish","sessionID":"PRIVATE","part":{"type":"step-finish","reason":"stop","cost":999999,"tokens":{"input":100,"output":11,"reasoning":2,"cache":{"read":16,"write":7}}}}))
+    """
+
+    File.write!(
+      cli,
+      %{codex: codex_script, claude: claude_script, opencode: opencode_script}[provider]
+    )
 
     File.chmod!(cli, 0o700)
 
@@ -201,7 +212,20 @@ defmodule InspectionQualification do
     true = String.contains?(html, "Agent · Completed")
     false = String.contains?(html, "PRIVATE")
     {:ok, evidence} = Loom.attempt(code, context, id, "plan", hd(plan.attempts).attempt_id)
-    :reported = evidence.measurements.status
+
+    if provider == :opencode do
+      :unknown = evidence.measurements.status
+      true = String.contains?(html, "· step")
+      true = String.contains?(html, "may omit other calls and subagents")
+      true = String.contains?(html, ">16</td>")
+      true = String.contains?(html, ">7</td>")
+      true = String.contains?(html, ">2</td>")
+      false = String.contains?(html, "999999")
+    else
+      :reported = evidence.measurements.status
+    end
+
+    File.write!(Path.join(root, "model-activity.html"), html)
 
     if provider == :claude do
       true = String.contains?(html, "fixture-helper, fixture-main · invocation")
@@ -217,15 +241,26 @@ defmodule InspectionQualification do
       true = String.contains?(html, ">13</td>")
     end
 
-    {:ok, %{metrics: [%{reported_value: 123, total_value: :null, unknown_count: 4}]}} =
+    {:ok, %{metrics: [metric]}} =
       Loom.measurements(code, context, id, [%{name: "input_tokens", unit: "tokens"}])
+
+    if provider == :opencode do
+      %{reported_value: :null, total_value: :null, unknown_count: 5} = metric
+    else
+      %{reported_value: 123, total_value: :null, unknown_count: 4} = metric
+    end
 
     html =
       Phoenix.LiveViewTest.render_component(&Loom.Dashboard.TokenUsage.attempt/1,
         report: evidence.measurements
       )
 
-    true = String.contains?(html, "123")
+    if provider == :opencode do
+      true = String.contains?(html, "Unknown — no usable absolute token report")
+    else
+      true = String.contains?(html, "123")
+    end
+
     true = String.contains?(html, "survives activity pruning")
     candidate = Enum.find(waiting.steps, &(&1.id == "candidate"))
 
@@ -500,5 +535,5 @@ end
 
 [root] = System.argv()
 
-for provider <- [:codex, :claude],
+for provider <- [:codex, :claude, :opencode],
     do: InspectionQualification.run(Path.join(root, to_string(provider)), provider)

@@ -16,7 +16,9 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [Validation history](validation.md) | Consolidated results, confirmed fixes, and evidence limits |
 | [Product inspection](design/product-inspection.md) | D6 bounded artifact/evaluation panels and shared coding/non-coding evidence |
 | [Candidate patch export](design/candidate-patch-export.md) | Complete bounded Git patches, host download integration and deterministic checks |
+| [OpenCode step usage](design/opencode-token-reporting.md) | CLI step counters, cache normalization and limits on attempt coverage |
 | [Approval history](design/approval-history.md) | Retained host decisions, exact bookmarks and candidate-attempt navigation |
+| [D6 qualification](d6-qualification.md) | Closed generic evidence scope, original acceptance map, passing evidence and explicit limits |
 | [D5 qualification](d5-qualification.md) | Bulk, runtime controls and recurring schedule acceptance, recovery and operating limits |
 | [D4 qualification](d4-qualification.md) | Observability acceptance, concurrent workload and measured operating limits |
 | [Coding product requirements](design/product-requirements.md) | Standalone coding behavior preserved during extraction |

@@ -88,7 +88,7 @@ sha256sum /tmp/loom-patch-check/codex/candidate.patch
 wc -c /tmp/loom-patch-check/codex/candidate.patch
 ```
 
-Choose a new output directory each time. Both Codex and Claude fixtures are local
+Choose a new output directory each time. Codex, Claude and OpenCode fixtures are local
 deterministic programs, not live models. The check creates isolated workflows and
 repositories, applies each export to a fresh base checkout and verifies the resulting
 tree ID. It also renders the existing artifact card/File details and checks current

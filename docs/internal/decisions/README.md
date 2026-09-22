@@ -14,6 +14,7 @@ guides.
 - [ADR 0007: Keep Mnesia with explicit storage and growth boundaries](0007-mnesia-storage-and-growth-boundaries.md)
 - [ADR 0008: Add optional OpenTelemetry tracing alongside existing metrics](0008-optional-opentelemetry-tracing.md) (implementation pending)
 - [ADR 0009: Offer a shared Loom service alongside embedded Loom](0009-shared-loom-service.md) (product evolution accepted; implementation pending)
+- [ADR 0010: Integrate Airlock for sandboxed agent execution](0010-airlock-agent-execution.md) (direction accepted; integration pending)
 
 ADR 0002 was withdrawn with the external-service migration. Its proposal remains in Git history;
 ADR 0003 records the replacement decision.

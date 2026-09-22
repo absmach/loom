@@ -6,7 +6,8 @@ Advanced/deferred profiles and product integration slices 11–13 remain separat
 D4 fleet and historical observability is complete for the
 [measured supported profile](../d4-qualification.md). D5 bulk operations and
 scheduling is complete for the [bounded single-owner profile](../d5-qualification.md).
-D6 agent operations and product extensions are in progress.
+D6 is complete for the [generic evidence profile](../d6-qualification.md);
+latest working-tree changes await commit/push.
 
 **Product evolution (2026-09-21):** [ADR 0009](../decisions/0009-shared-loom-service.md)
 accepts a shared Loom service alongside embedded deployment. Its network contracts,
@@ -519,16 +520,16 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
-Continue **D6 — agent operations and product extensions**. The first
-[product inspection slice](product-inspection.md) implements bounded host-owned
-facts/checks/text/diff panels bound to exact workflow/step/attempt identities. Loom
-Code's recorded candidate/validation/Git evidence and a non-coding workflow share
-the same renderer, with current native/product access and no engine schema or package
-dependency change. The [approval navigation slice](approval-history.md) adds paged
-retained decisions, exact bookmarks and candidate-attempt links. Next are richer
-model/tool activity and usage breakdowns, evaluation provenance/comparison and broader
-artifact retrieval/lifecycle. D6 remains
-in progress; existing artifact links and generic attempt evidence are foundations.
+**D6 is complete for the [generic evidence profile](../d6-qualification.md).**
+The original shared coding/non-coding contract gate is satisfied. No additional
+D6 feature work is required; the latest working-tree changes await commit/push.
+Late/corrected numeric reports, longer-lived attribution and extra archival
+facilities were optional extensions incorrectly promoted into blockers. They need
+separately agreed future scope. Existing supported limits remain documented.
+
+The planned [Airlock integration](../decisions/0010-airlock-agent-execution.md) and
+shared-service evolution remain future tracks. Do not start them or invent another
+D6 slice as part of milestone closure.
 
 **D5 is closed** under its [scope and evidence record](../d5-qualification.md). The
 implemented baseline includes the

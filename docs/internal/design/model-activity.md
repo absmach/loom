@@ -5,6 +5,11 @@ agent/model/tool events and individual token reports. It uses the existing
 authorized, host-redacted activity stream. No engine schema, storage migration,
 new endpoint or product dependency is needed.
 
+Deployers supply this convention through the public activity API. A new agent name
+requires no dashboard parser or registration: the host normalizes its evidence and
+owns authentication, provider calls and redaction. Loom Code's CLI adapters below
+are optional producer examples, not dashboard dependencies or coverage requirements.
+
 ## Optional metadata convention
 
 An activity record may contain this JSON metadata:
@@ -37,7 +42,7 @@ which model the provider actually used. Optional [model attribution](model-attri
 records bounded invocation model identities separately in `model_attribution`. These
 fields remain host-owned JSON, not native engine enums. Old unstructured activity stays readable as before.
 
-Usage has `scope` (`turn` or `invocation`) and one or more of `input_tokens`,
+Usage has `scope` (`step`, `turn` or `invocation`) and one or more of `input_tokens`,
 `cached_input_tokens`, `cache_creation_input_tokens`, `output_tokens`, `reasoning_output_tokens`. Each is an
 integer from zero through 9007199254740991. Unknown fields or invalid values make
 the dashboard's usage report unavailable; they do not change operation outcomes.
@@ -62,8 +67,10 @@ documented in [official OpenAI documentation](https://learn.chatgpt.com/docs/non
 (checked 2026-09-21). It copies bounded input, cached-input, output and reasoning-output counters and
 labels their scope `turn`. The [Claude CLI extension](claude-token-reporting.md)
 uses final per-model totals with scope `invocation`, normalizes cache-inclusive
-input and preserves cache writes separately. Other providers and custom commands retain
-unknown usage until a separately validated parser is implemented. Reports are captured
+input and preserves cache writes separately. The [OpenCode CLI extension](opencode-token-reporting.md)
+normalizes individual step counters with scope `step`, leaving complete attempt
+usage unknown. Mistral, Antigravity and custom commands retain unknown usage until a
+separately validated parser is implemented. Reports are captured
 as they arrive, including if the CLI later exits unsuccessfully. No model calls,
 account credentials or API billing are required by the qualification fixtures.
 
@@ -86,8 +93,10 @@ budget ledger and existing Operation budget/cohort Usage views. A successful
 provider turn does not establish operation success; a failed attempt can still
 have usage. The next [retained measurement slice](attempt-measurements.md) supplies
 separate absolute attempt reports and workflow token totals across retries/repairs;
-this rolling view remains unsummed. Other-provider token parsing, late/corrected
-reporting and attribution beyond retained Claude reports remain D6 follow-up work.
+this rolling view remains unsummed. Generic late/corrected reporting and longer-lived
+attribution are separate future extensions, not requirements of the
+[closed D6 profile](../d6-qualification.md).
+Additional provider parsers belong to deploying applications.
 
 ## Checking the view
 

@@ -956,7 +956,8 @@ const crypto = require("node:crypto");
     await page.locator("#schedule-misfire").selectOption("skip");
     await page.locator("#schedule-grace").fill("15");
     await page.locator("#schedule-misfire").selectOption("coalesce");
-    assert.equal(await page.locator("#schedule-grace").isVisible(), false);
+    // The form change is handled by LiveView; selectOption only dispatches it.
+    await page.locator("#schedule-grace").waitFor({state: "hidden"});
     // One missed automatic slot on resume; the next is several minutes away.
     await page.locator("#schedule-interval").fill("600");
     await page.locator("#schedule-start").fill(new Date(Date.now() - 900000).toISOString().slice(0,19));

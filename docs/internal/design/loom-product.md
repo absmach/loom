@@ -4,14 +4,19 @@
 implementation includes [native contracts, isolated instances and read-only workflow facades](embedded-contracts-v1.md).
 The Elixir SDK, Loom Code and embeddable dashboard are implemented. Dashboard
 D3–D5 are qualified for their documented recovery, workload and bounded-control
-profiles; see [D5 qualification](../d5-qualification.md). D6 product evidence
-extensions are in progress; broader product integrations remain planned. The agentic
+profiles; see [D5 qualification](../d5-qualification.md). D6 is complete for the
+[generic evidence profile](../d6-qualification.md); latest changes await commit/push.
+Broader product integrations remain planned. The agentic
 AI infrastructure direction is agreed; market differentiation and future extensions
 require validation.
 **Date:** 2026-09-16
 **Product evolution (2026-09-21):** [ADR 0009](../decisions/0009-shared-loom-service.md)
 accepts a shared Loom service alongside embedded deployment; implementation and
 service qualification are pending.
+**Execution integration (2026-09-22):** [ADR 0010](../decisions/0010-airlock-agent-execution.md)
+selects Airlock for later sandboxed agent execution and evidence collection through
+a host adapter. Loom retains generic workflow and dashboard contracts; implementation
+and integration qualification are pending.
 
 This is the canonical overview of the agreed architecture, SDK, dashboard and
 product integration direction. [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
@@ -130,6 +135,14 @@ not require shipping every language SDK or deployment model at once.
 5. **Keep product rules at the edge.** Domain validation, artifacts, authorization
    providers and acceptance policy belong in host integrations. Bring a capability
    into the engine only when it is a general orchestration requirement.
+   **Evidence boundary clarified, 2026-09-22:** the deployer communicates with agents
+   and normalizes events, measurements, model/source identities, evaluations and
+   artifacts into Loom's public contracts. The dashboard validates and presents
+   authorized evidence without provider-specific code. Loom Code adapters are one
+   optional consumer, not a list of agents the dashboard must implement. Provider
+   credentials, API/CLI formats, usage normalization and artifact storage belong to
+   the deploying application. Additional agent integrations are outside D6's gate;
+   see the [current D6 scope](dashboard-roadmap.md#d6--agent-operations-and-product-extensions).
 6. **Bound work and make costs explicit.** Limit concurrency, waiting state, dynamic
    graph growth, output, repairs and spending. Preserve accounting through failure
    and distinguish missing usage from zero. Waiting must not consume worker slots.
@@ -349,6 +362,13 @@ workers supply a process boundary, with authentication and explicit operation
 permissions; transport alone is not an execution sandbox.
 
 ## Coding can be a separate repository
+
+The planned [Airlock integration](../decisions/0010-airlock-agent-execution.md)
+places agent deployment, sandbox sessions and evidence collection behind a host
+adapter. The adapter maps Loom attempt identity/authority to Airlock and normalizes
+execution information for the shared evidence APIs. Airlock's configured runner
+supplies the execution environment; Loom remains the workflow authority. This is
+separate from completing D6 and requires no agent-specific dashboard code.
 
 The target dependency direction is:
 

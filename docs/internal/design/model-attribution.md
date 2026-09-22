@@ -4,6 +4,12 @@ This D6 slice separates the configured model from the models named in retained
 provider reports. It does not infer model identity from an alias, a token count,
 the current configuration or an earlier event.
 
+The host supplies the attribution object through the generic activity contract.
+The dashboard does not contact providers or require a parser for each model or
+agent. The Claude CLI producer below is one optional Loom Code integration;
+durable attribution work concerns generic host-supplied evidence, not additional
+provider-specific integrations.
+
 ## Optional activity convention
 
 Structured activity metadata may include:

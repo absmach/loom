@@ -83,6 +83,34 @@ defmodule Loom.Dashboard.ModelActivityTest do
     refute html =~ ">71</td>"
   end
 
+  test "step reports explain partial coverage and remain individual records" do
+    usage = %{
+      "scope" => "step",
+      "input_tokens" => 123,
+      "cached_input_tokens" => 16,
+      "cache_creation_input_tokens" => 7,
+      "output_tokens" => 11,
+      "reasoning_output_tokens" => 0
+    }
+
+    html =
+      render_component(&ModelActivity.panel/1,
+        activity: activity([entry(1, usage), entry(2, usage)])
+      )
+
+    assert html =~ "#1 · step"
+    assert html =~ "#2 · step"
+    assert html =~ "may omit other calls and subagents"
+    assert html =~ ">123</td>"
+    assert html =~ ">0</td>"
+    refute html =~ ">246</td>"
+
+    withheld = %{entry(1, usage) | redaction: :withheld}
+    html = render_component(&ModelActivity.panel/1, activity: activity([withheld]))
+    refute html =~ "#1 · step"
+    refute html =~ "may omit other calls and subagents"
+  end
+
   test "withheld, legacy and malformed metadata are not structured evidence" do
     base = entry(1)
 

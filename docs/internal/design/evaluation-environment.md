@@ -106,5 +106,6 @@ reopen. Browser checks exercise populated disclosures and comparison on mobile.
 No live LLM provider or paid API is needed.
 
 Selected lockfile/image evidence and initial retained model attribution are delivered
-in subsequent slices. Remaining provider coverage, attribution beyond retained Claude
-reports, late/corrected measurements and artifact lifecycle remain D6 work.
+in subsequent slices. Deployers own provider integrations and environment capture.
+The [D6 closure record](../d6-qualification.md) separates implemented contracts
+from optional future extensions.
