@@ -1,8 +1,8 @@
-# PostgreSQL foundation (PG-1)
+# PostgreSQL development fixtures (PG-1/PG-2)
 
 This is an isolated development/CI fixture. It does **not** enable a PostgreSQL
 workflow backend or migrate the dashboard. The current engine continues to use
-its existing storage configuration until PG-2/PG-3 implement the runtime path.
+its existing storage configuration until PG-3 wires the qualified PG-2 store into the runtime path.
 
 ## Run the qualification
 
@@ -38,6 +38,19 @@ browser executable. This is not needed for the PostgreSQL-only command.
 `rebar3 eunit --module=loom_pg_foundation_tests` alone runs only the three pure
 codec/configuration tests. The disposable runner enables the fourth, real-database
 scenario; an ordinary EUnit pass does not establish PostgreSQL integration coverage.
+
+## PG-2 store qualification
+
+```sh
+python3 scripts/check_postgres_store.py --output /tmp/loom-pg2-check
+```
+
+This includes the foundation checks and adds a separate disposable database for
+shared CRUD/index conformance, transactional races/snapshots/retries, ownership
+across BEAM VMs, abrupt owner loss and a proxy-injected lost commit reply. See
+[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **2**;
+the immutable schema-1 foundation migration is followed by `0002_store.sql`.
+The normal SDK/engine storage option is still unchanged until PG-3.
 
 ## Pinned profile
 
@@ -76,10 +89,10 @@ These native functions are implementation scaffolding, not new SDK storage optio
   TLS/authentication failures. Query errors expose allowlisted classes rather than
   server messages. SQLSTATE 57014 covers both statement timeout and explicit cancel.
 
-Pool callbacks are trusted, short database-only operations. PG-1 does not provide
-transaction retries, ownership epochs, nested store contexts, coherent public
-queries, workflow activation or resolution of an unknown commit outcome. Those
-belong to PG-2. A lease deadline closes its connection; it cannot interrupt arbitrary
+Pool callbacks are trusted, short database-only operations. The separate PG-2 store now adds
+transaction retries, ownership epochs, nested store contexts, coherent store
+snapshots and an explicit unknown-commit error. Public workflow/SDK activation and
+error integration are PG-3. A lease deadline closes its connection; it cannot interrupt arbitrary
 non-database work inside a callback. Do not use these helpers to dispatch effects.
 
 Configuration is a strict map. Required fields are `host`, `database`, `username`
@@ -124,7 +137,7 @@ reading. This intentionally is not an arbitrary cross-language JSON API.
 The codec bounds encoded size (4 MiB), aggregate input, nodes (100,000) and depth
 (48); it rejects executable terms, PIDs, references, improper lists, unknown atoms,
 noncanonical encodings and integers outside the existing safe-integer envelope.
-PG-2/PG-3 must map each actual record and query to this schema, test compatibility
+PG-2 maps the native records and indexed reads; PG-3 must test compatibility
 with maximum accepted workflow payloads, and add additive migrations if projections
 need adjustment. No live records are converted in PG-1.
 

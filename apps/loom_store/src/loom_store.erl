@@ -49,11 +49,12 @@ commit(Handle, Conditions, Writes, Events) ->
 
 %% A write-ahead barrier before dispatching external effects and acknowledging
 %% commands. ETS is explicitly ephemeral; Mnesia owns the disk log.
+sync({loom_store_pg, _} = H) -> loom_store_pg:sync(H);
 sync({loom_store_mnesia, _}) -> loom_store_mnesia:sync();
 sync({loom_store_ets, _}) -> ok;
 sync(default) -> case backend() of loom_store_mnesia -> loom_store_mnesia:sync(); _ -> ok end.
 
--opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | default.
+-opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | {loom_store_pg, map()} | default.
 
 -spec open(binary()) -> {ok, handle()} | {error, term()}.
 open(InstanceId) -> open(InstanceId, mnesia).
@@ -67,11 +68,11 @@ open(_, ets) -> {error, invalid_instance_id};
 open(_, _) -> {error, invalid_storage_mode}.
 
 put(default, Table, Record) -> ?MODULE:put(Table, Record);
-put({Module, _} = Handle, Table, Record) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:put(Handle, Table, Record).
+put({Module, _} = Handle, Table, Record) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:put(Handle, Table, Record).
 get(default, Table, Key) -> get(Table, Key);
-get({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:get(Handle, Table, Key).
+get({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:get(Handle, Table, Key).
 list(default, Table) -> list(Table);
-list({Module, _} = Handle, Table) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:list(Handle, Table).
+list({Module, _} = Handle, Table) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:list(Handle, Table).
 %% Read at most Limit workflow records plus one index-key lookahead. An
 %% oversized creation cohort fails explicitly; totals are never truncated.
 workflow_range({Module, _} = Handle, Scope, From, Before, Limit) ->
@@ -84,15 +85,15 @@ workflow_finishes({Module, _} = Handle, Scope, Statuses, From, Before, Limit) ->
     Module:workflow_finishes(Handle, Scope, lists:usort(Statuses), From, Before, Limit).
 list_by(Handle, Table, FilterFun) -> lists:filter(FilterFun, list(Handle, Table)).
 delete(default, Table, Key) -> delete(Table, Key);
-delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:delete(Handle, Table, Key).
+delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:delete(Handle, Table, Key).
 append_event(default, Event) -> append_event(Event);
-append_event({Module, _} = Handle, Event) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:append_event(Handle, Event).
+append_event({Module, _} = Handle, Event) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:append_event(Handle, Event).
 list_events(default, ProjectId) -> list_events(ProjectId);
-list_events({Module, _} = Handle, ProjectId) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:list_events(Handle, ProjectId).
+list_events({Module, _} = Handle, ProjectId) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:list_events(Handle, ProjectId).
 next_id(default, Prefix) -> next_id(Prefix);
-next_id({Module, _} = Handle, Prefix) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:next_id(Handle, Prefix).
+next_id({Module, _} = Handle, Prefix) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:next_id(Handle, Prefix).
 next_event_id(default) -> next_event_id();
-next_event_id({Module, _} = Handle) when Module =:= loom_store_mnesia; Module =:= loom_store_ets -> Module:next_event_id(Handle).
+next_event_id({Module, _} = Handle) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:next_event_id(Handle).
 
 -spec backend() -> module().
 backend() ->

@@ -1,5 +1,37 @@
 # Validation history
 
+## 2026-09-22 — PG-2 transactional PostgreSQL store and ownership
+
+Implemented the scoped native SQL store, typed record projections and bounded
+creation/finish/attempt queries. Added pinned process-local transactions, coherent
+read-only snapshots, conditional commits, transactional counter floors, bounded
+serialization/deadlock retry, and an explicit `commit_unknown` error that never
+replays a callback. Pool cleanup now preserves an already acknowledged commit.
+The additive schema-2 migration leaves schema 1 unchanged and qualifies forward
+upgrade while refusing downgrade.
+
+A separate session owns each instance through a collision-free persisted lock
+identity and epoch. Mutating transactions lock the instance row and validate epoch,
+backend/session lock and ready state before work and commit. Ownership loss is
+fail-stop and notifies the parent; explicit replacement advances the epoch. Tests
+cover suspended stale owners, in-flight writes, independent BEAM VMs and SIGKILL.
+
+`/tmp/loom-pg2-final/report.json` passed on source fingerprint
+`88a8aaf22526e3a2b11ac4e738232540f9cfdc78c23af7f6faee2e7c5877a223`.
+The runner includes the foundation suite and shared ETS/Mnesia/PostgreSQL conformance,
+actual serialization/deadlock races, snapshot isolation, counter commit ordering,
+killed-borrower cleanup and indexed query-plan eligibility. Its local protocol proxy
+observed and dropped exactly one committed reply; the caller received uncertainty,
+ran once, and subsequently found its durable receipt. The unchanged candidate
+also passed all 29 existing release stages: 570 suite tests, two fresh consumers,
+recovery/restore, packages/releases and browser validation. Results are recorded
+in [PG-2 qualification](pg2-qualification.md).
+
+**PG-3 is next:** engine/SDK storage configuration, owner-loss handling, durable error
+propagation and full workflow/query parity. The native store is not yet a selectable
+engine storage option. The live preview remains on its existing data, with schedules
+unchanged. No paid provider calls or repository commits were made in this slice.
+
 ## 2026-09-22 — PG-1 PostgreSQL foundation
 
 Implemented the first phase of the accepted single-durable-backend transition:

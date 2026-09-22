@@ -1,0 +1,82 @@
+%% Process-local pinned transactions. Only database-only callbacks may be retried.
+-module(loom_pg_tx).
+-export([run/3, query/3, writable/1, active/0]).
+-define(KEY,loom_pg_transaction).
+-define(LOCK_NAMESPACE,2147483101).
+
+active() -> erlang:get(?KEY) =/= undefined.
+run(H,Mode,Fun) ->
+    case erlang:get(?KEY) of
+        undefined -> outer(H,Mode,Fun);
+        #{handle:=H,mode:=Outer} ->
+            case {Outer,Mode} of {read,write}->fail(read_only_transaction); _->Fun() end;
+        _ -> fail(incompatible_transaction)
+    end.
+outer(H={loom_store_pg,#{pool:=Pool}},Mode,Fun) ->
+    Deadline=erlang:monotonic_time(millisecond)+maps:get(transaction_timeout_ms,maps:get(config,Pool)),
+    case loom_pg_pool:with_connection(Pool,fun(P)->attempt(H,P,Mode,Fun,3,Deadline) end) of
+        {value,Value}->Value;
+        {error,R}->fail(R)
+    end.
+
+attempt(H,P,Mode,Fun,N,Deadline) ->
+    within(Deadline),
+    Begin=case Mode of write->"BEGIN ISOLATION LEVEL SERIALIZABLE";
+        read->"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" end,
+    erlang:put(?KEY,#{handle=>H,connection=>P,mode=>Mode,deadline=>Deadline,phase=>body}),
+    Result=try
+        query(H,Begin,[]),
+        guard(H,Mode),
+        Value=Fun(),
+        guard(H,Mode),
+        %% The only COMMIT is here, never inside a store callback.
+        erlang:put(?KEY,(erlang:get(?KEY))#{phase=>commit}),
+        case loom_pg_connection:query(P,"COMMIT",[]) of
+            {ok,_,_}->{value,Value};
+            {error,R} when R=:=serialization_failure;R=:=deadlock -> fail(R);
+            _ -> exit(P,kill),fail(commit_unknown)
+        end
+    catch
+        error:{postgres,R0}:Stack ->
+            Rolled=loom_pg_connection:query(P,"ROLLBACK",[]),
+            case {R0,Rolled} of
+                {Retry,{ok,_,_}} when Retry=:=serialization_failure;Retry=:=deadlock -> {retry,Retry};
+                _ -> erlang:raise(error,{postgres,R0},Stack)
+            end;
+        Class:Reason:Stack ->
+            _=loom_pg_connection:query(P,"ROLLBACK",[]),erlang:raise(Class,Reason,Stack)
+    after erlang:erase(?KEY) end,
+    case Result of
+        {retry,_} when N>1 -> attempt(H,P,Mode,Fun,N-1,Deadline);
+        {retry,R1} -> fail({retry_exhausted,R1});
+        _ -> Result
+    end.
+
+query(H,Sql,Params) ->
+    case erlang:get(?KEY) of
+        #{handle:=H,connection:=P,deadline:=D} ->
+            within(D),
+            case loom_pg_connection:query(P,Sql,Params) of
+                {error,R}->fail(R); Result->Result end;
+        _ -> fail(transaction_required)
+    end.
+writable(H) ->
+    case erlang:get(?KEY) of
+        #{handle:=H,mode:=write}->ok;
+        _->fail(read_only_transaction)
+    end.
+guard(H={loom_store_pg,#{instance:=Id,epoch:=Epoch,session:=Session,lock_id:=Lock,owner:=Owner}},Mode) ->
+    case is_process_alive(Owner) of true->ok;false->fail(owner_lost) end,
+    LockSQL=case Mode of write->" FOR UPDATE"; read->"" end,
+    case query(H,["SELECT owner_epoch,owner_backend_pid,activation FROM loom.instances WHERE instance_id=$1",LockSQL],[Id]) of
+        {ok,_,[{Epoch,Session,<<"ready">>}]} -> ok;
+        _ -> fail(stale_owner)
+    end,
+    case query(H,"SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=$1 "
+        "AND classid=$2::oid AND objid=$3::oid AND objsubid=2 AND granted "
+        "AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))",[Session,?LOCK_NAMESPACE,Lock]) of
+        {ok,_,[{true}]} -> ok;
+        _ -> fail(owner_lost)
+    end.
+within(D) -> case erlang:monotonic_time(millisecond)<D of true->ok; false->fail(transaction_timeout) end.
+fail(R) -> error({postgres,R}).

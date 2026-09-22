@@ -1,6 +1,6 @@
 # ADR 0011 — PostgreSQL as Loom's single durable store
 
-**Status:** Accepted target architecture; PG-1 foundations implemented, runtime migration pending
+**Status:** Accepted target architecture; PG-1/PG-2 implemented, engine wiring and runtime migration pending
 **Date:** 2026-09-22
 **Supersedes:** [ADR 0007](0007-mnesia-storage-and-growth-boundaries.md) as the future storage direction
 **Implementation plan:** [PostgreSQL transition](../design/postgresql-transition.md)

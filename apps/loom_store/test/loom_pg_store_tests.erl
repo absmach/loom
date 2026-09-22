@@ -1,0 +1,340 @@
+-module(loom_pg_store_tests).
+-include_lib("eunit/include/eunit.hrl").
+-include("loom_store.hrl").
+
+shared_memory_test() -> {ok,H}=loom_store:open(<<"shared">>,ets),shared(H).
+shared_mnesia_test_()->{timeout,30,fun()->
+    _=application:stop(mnesia),Previous=application:get_env(mnesia,dir),
+    Dir="/tmp/loom-pg2-shared-"++integer_to_list(erlang:system_time(nanosecond)),
+    application:set_env(mnesia,dir,Dir),
+    try {ok,H}=loom_store:open(<<"shared">>,mnesia),shared(H)
+    after application:stop(mnesia),
+        case Previous of {ok,V}->application:set_env(mnesia,dir,V);undefined->application:unset_env(mnesia,dir) end,
+        file:del_dir_r(Dir)
+    end
+end}.
+postgres_test_()->case os:getenv("LOOM_PG_TEST_PORT") of false->[];_-> {timeout,180,fun postgres/0} end.
+
+postgres()->
+    {ok,_}=application:ensure_all_started(loom_store),
+    Admin=config("LOOM_PG_TEST_MIGRATOR_PASSWORD",<<"loom_migrator">>),
+    C=config("LOOM_PG_TEST_RUNTIME_PASSWORD",<<"loom_runtime">>),
+    {ok,#{schema_version:=1}}=loom_pg_migrations:migrate(Admin,1),
+    ?assertEqual({error,incompatible_schema},loom_pg_migrations:check(Admin)),
+    {ok,Upgrade}=loom_pg_connection:open(Admin),{ok,Payload}=loom_pg_codec:encode(#{retained=>true}),
+    {ok,1}=q(Upgrade,"INSERT INTO loom.instances(instance_id,activation,payload) VALUES ($1,'importing',$2)",[<<"upgrade-sentinel">>,Payload]),
+    {ok,#{schema_version:=2}}=loom_pg_migrations:migrate(Admin),
+    {ok,_,[{Payload}]}=q(Upgrade,"SELECT payload FROM loom.instances WHERE instance_id=$1",[<<"upgrade-sentinel">>]),
+    ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin,1)),
+    epgsql:close(Upgrade),
+    ok=loom_pg_migrations:grant_runtime(Admin,<<"loom_runtime">>),
+    {ok,Pool}=loom_pg_pool:start(loom_pg2_test_pool,C),
+    {ok,H}=loom_store_pg:open(<<"shared">>,Pool),
+    try
+        shared(H),
+        record_families(H),
+        {ok,Other}=loom_store_pg:open(<<"isolated">>,Pool),
+        ?assertEqual([],loom_store:list(Other,projects)),
+        ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
+        loom_store_pg:close(Other),
+        races(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), serialization(H,Admin), deadlock(H,Admin),
+        owner_checks(H,Pool,Admin), frozen_owner(Pool,Admin), inflight_fence(Pool,Admin), importing(Pool,Admin), cross_vm(Pool,C,Admin),
+        lost_commit(C),
+        ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
+    after loom_store_pg:close(H),loom_pg_pool:stop(Pool) end.
+
+shared(H)->
+    Scope=#{tenant=><<0,255>>,application=><<"app">>,resource=><<"runs">>},
+    A=project(<<"a">>,Scope,10,completed,20), B=project(<<"b">>,Scope,11,failed,null),
+    C=project(<<"c">>,Scope,11,completed,21),
+    lists:foreach(fun(P)->ok=loom_store:put(H,projects,P) end,[A,B,C]),
+    ?assertEqual({ok,A},loom_store:get(H,projects,<<"a">>)),
+    ?assertEqual({ok,[C,B,A]},loom_store:workflow_range(H,Scope,10,12,3)),
+    ?assertEqual({error,query_limit_exceeded},loom_store:workflow_range(H,Scope,10,12,2)),
+    ?assertEqual({ok,[]},loom_store:workflow_range(H,#{},0,100,5)),
+    ?assertEqual({ok,[A,C,B]},loom_store:workflow_finishes(H,Scope,[completed,failed],20,22,3)),
+    ?assertEqual({ok,[B]},loom_store:workflow_finishes(H,Scope,[failed],90,100,3)),
+    ?assertEqual({error,query_limit_exceeded},loom_store:workflow_finishes(H,Scope,[completed,failed],0,100,2)),
+    T=#task{id= <<"task-a">>,project_id= <<"a">>},ok=loom_store:put(H,tasks,T),
+    E=#execution{id= <<"execution-100">>,project_id= <<"a">>,task_id=T#task.id},ok=loom_store:put(H,executions,E),
+    ?assertEqual({ok,[E]},loom_store:workflow_executions(H,[<<"a">>,<<"a">>],1)),
+    ?assertEqual({error,query_limit_exceeded},loom_store:workflow_executions(H,[<<"a">>],0)),
+    ok=loom_store:transaction(H,fun()->
+        N=loom_store:next_event_id(H),
+        ok=loom_store:append_event(H,#event{id=N,project_id= <<"a">>,type=created,payload=#{workflow_revision=>1}}),
+        ?assertEqual(1,length(loom_store:list_events(H,<<"a">>)))
+    end),
+    ?assertException(error,_,loom_store:transaction(H,fun()->
+        ok=loom_store:put(H,projects,A#project{status=cancelled}),
+        _=loom_store:next_event_id(H),error(rollback_fixture)
+    end)),
+    ?assertEqual({ok,A},loom_store:get(H,projects,<<"a">>)),
+    ok=loom_store:transaction(H,fun()->
+        ?assertEqual({ok,A},loom_store:read_transaction(H,fun()->loom_store:get(H,projects,<<"a">>) end)),ok
+    end),
+    ok=loom_store:delete(H,projects,<<"c">>),
+    ?assertEqual({error,not_found},loom_store:get(H,projects,<<"c">>)),
+    ?assertEqual({ok,[B,A]},loom_store:workflow_range(H,Scope,0,100,5)).
+
+record_families(H)->
+    Scope=#{tenant=><<"t">>},
+    Rows=[{notifications,#notification{id= <<"note">>,project_id= <<"a">>}},
+        {cost_ledger,#cost_ledger_entry{id= <<"cost">>,data=#{project_id=><<"a">>,amount=>7}}},
+        {activity,#activity{id= <<"execution-100">>,data=#{next_sequence=>12,attempt_report=>#{revision=>2}}}},
+        {bulk_commands,#bulk_command{id= <<"bulk">>,data=#{scope=>Scope,actor_id=><<"actor">>,digest=><<0,255>>}}},
+        {capacity_controls,#capacity_control{id={command,Scope,<<"cmd">>},data=#{value=>null}}},
+        {workflow_schedules,#workflow_schedule{id={Scope,<<"schedule">>},data=#{revision=>1,next_due=>null}}},
+        {schedule_commands,#schedule_command{id={Scope,<<"cmd">>}}},
+        {schedule_occurrences,#schedule_occurrence{id={{Scope,<<"schedule">>},1},data=#{workflow_id=>null}}}],
+    lists:foreach(fun({Table,R})->ok=loom_store:put(H,Table,R),
+        ?assertEqual({ok,R},loom_store:get(H,Table,element(2,R))),?assert(lists:member(R,loom_store:list(H,Table))) end,Rows),
+    lists:foreach(fun({Table,R})->ok=loom_store:delete(H,Table,element(2,R)),
+        ?assertEqual({error,not_found},loom_store:get(H,Table,element(2,R))) end,lists:reverse(Rows)),
+    ?assertError({postgres,read_only_transaction},loom_store:read_transaction(H,fun()->loom_store:next_event_id(H) end)),
+    ?assertError({postgres,sync_inside_transaction},loom_store:transaction(H,fun()->loom_store:sync(H) end)),
+    N=loom_store:next_event_id(H),?assert(N>100),
+    ?assertError(rollback_counter,loom_store:transaction(H,fun()->loom_store:next_event_id(H),error(rollback_counter) end)),
+    ?assertEqual(N+1,loom_store:next_event_id(H)),
+    Parent=self(),
+    ok=loom_store:transaction(H,fun()->
+        spawn(fun()->R=try loom_pg_tx:query(H,"SELECT 1",[]) catch error:{postgres,Why}->{error,Why} end,
+            Parent!{escaped,R} end),
+        receive {escaped,{error,transaction_required}}->ok after 2000->error(escaped_transaction) end
+    end).
+
+races(H)->
+    P=#project{id= <<"race">>},
+    Parent=self(),
+    Workers=[spawn_monitor(fun()->receive go->ok end,
+        R=loom_store:commit(H,[{projects,P#project.id,{error,not_found}}],
+            [{projects,P#project{status=S}}],[]),Parent!{race,R}
+    end)||S<-[completed,cancelled]],
+    [Pid!go||{Pid,_}<-Workers],
+    Results=[receive {race,R}->R after 10000->error(race_timeout) end||_<-Workers],
+    ?assertEqual([ok,{error,conflict}],lists:sort(Results)),downs(Workers),
+    {ok,Original}=loom_store:get(H,projects,P#project.id),
+    ?assertEqual({error,conflict},loom_store:commit(H,[{projects,P#project.id,{ok,P}}],[{projects,P}],[])),
+    ?assertEqual({ok,Original},loom_store:get(H,projects,P#project.id)).
+
+snapshots(H)->
+    P=#project{id= <<"snapshot">>},ok=loom_store:put(H,projects,P),Parent=self(),
+    {Reader,M}=spawn_monitor(fun()->loom_store:read_transaction(H,fun()->
+        {ok,P}=loom_store:get(H,projects,P#project.id),Parent!reading,
+        receive continue->ok end,
+        ?assertEqual({ok,P},loom_store:get(H,projects,P#project.id))
+    end) end),
+    receive reading->ok after 2000->error(reader_timeout) end,
+    ok=loom_store:put(H,projects,P#project{status=completed}),Reader!continue,downs([{Reader,M}]),
+    ?assertEqual({ok,P#project{status=completed}},loom_store:get(H,projects,P#project.id)).
+
+counter_order(H)->
+    Parent=self(),
+    {First,M1}=spawn_monitor(fun()->
+        ok=loom_store:transaction(H,fun()->
+            N=loom_store:next_event_id(H),
+            loom_store:append_event(H,#event{id=N,project_id= <<"a">>,type=ordered,payload=#{workflow_revision=>2}}),
+            Parent!{allocated,self(),N},receive release->ok end
+        end),Parent!first_committed
+    end),
+    N1=receive {allocated,First,Allocated}->Allocated after 3000->error(allocation_timeout) end,
+    {Second,M2}=spawn_monitor(fun()->
+        ok=loom_store:transaction(H,fun()->
+            N=loom_store:next_event_id(H),
+            loom_store:append_event(H,#event{id=N,project_id= <<"a">>,type=ordered,payload=#{workflow_revision=>3}}),
+            Parent!{later,N},ok
+        end)
+    end),
+    receive {later,_}->error(counter_passed_uncommitted_cursor) after 100->ok end,
+    ?assert(lists:all(fun(E)->E#event.id<N1 end,loom_store:list_events(H,<<"a">>))),
+    First!release,
+    receive first_committed->ok after 5000->error(commit_timeout) end,
+    receive {later,N2}->?assert(N2>N1) after 5000->error(counter_timeout) end,
+    downs([{First,M1},{Second,M2}]).
+
+killed_transaction(H)->
+    Parent=self(),
+    {P,M}=spawn_monitor(fun()->loom_store:transaction(H,fun()->
+        loom_store:put(H,projects,#project{id= <<"killed-write">>}),Parent!staged,
+        receive never->ok end
+    end) end),
+    receive staged->ok after 3000->error(staged_timeout) end,
+    exit(P,kill),receive {'DOWN',M,process,P,killed}->ok after 3000->error(kill_timeout) end,
+    ?assertEqual({error,not_found},loom_store:get(H,projects,<<"killed-write">>)),
+    ok=loom_store:put(H,projects,#project{id= <<"after-kill">>}).
+
+acknowledged_cleanup(Pool)->
+    ?assertEqual(committed,loom_pg_pool:with_connection(Pool,fun(P)->
+        {ok,[],[]}=q(P,"BEGIN",[]),
+        {ok,[],[]}=q(P,"COMMIT",[]),
+        %% Simulate connection loss strictly after the server acknowledgement.
+        M=monitor(process,P),exit(P,kill),receive {'DOWN',M,process,P,_}->ok end,
+        committed
+    end)).
+
+index_plans(H)->
+    Scope=loom_pg_records:encode(#{tenant=><<0,255>>,application=><<"app">>,resource=><<"runs">>}),
+    {loom_store_pg,#{instance:=I}}=H,
+    loom_store:read_transaction(H,fun()->
+        loom_pg_tx:query(H,"SET LOCAL enable_seqscan=off",[]),
+        Checks=[{"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.workflows WHERE instance_id=$1 AND scope=$2 "
+            "AND created_at_ms>=0 AND created_at_ms<100 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT 5",[I,Scope],<<"workflows_created">>},
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.attempts WHERE instance_id=$1 AND workflow_id=$2 ORDER BY attempt_id LIMIT 5",[I,<<"a">>],[<<"attempts_workflow">>,<<"attempts_instance_id_workflow_id_attempt_id_key">>]}],
+        lists:foreach(fun({SQL,Args,Index})->
+            {ok,_,Rows}=loom_pg_tx:query(H,SQL,Args),
+            Plan=iolist_to_binary([B||{B}<-Rows]),
+            Choices=case is_list(Index) of true->Index;false->[Index] end,
+            ?assert(lists:any(fun(Name)->binary:match(Plan,Name)=/=nomatch end,Choices))
+        end,Checks)
+    end).
+
+serialization(H,Admin)->
+    {ok,A}=loom_pg_connection:open(Admin),
+    {loom_store_pg,#{instance:=I}}=H,Parent=self(),
+    {W,M}=spawn_monitor(fun()->
+        erlang:put(invocations,0),
+        ok=loom_store:transaction(H,fun()->
+            N=erlang:get(invocations)+1,erlang:put(invocations,N),
+            _=loom_pg_tx:query(H,"SELECT value FROM loom.counters WHERE instance_id=$1",[I]),
+            case N of 1->Parent!{snapshot,self()},receive continue->ok end;_->ok end,
+            _=loom_store:next_event_id(H),ok
+        end),Parent!{retried,erlang:get(invocations)}
+    end),
+    receive {snapshot,W}->ok after 2000->error(snapshot_timeout) end,
+    {ok,1}=q(A,"UPDATE loom.counters SET value=value+1 WHERE instance_id=$1",[I]),
+    W!continue,receive {retried,N}->?assertEqual(2,N) after 10000->error(retry_timeout) end,
+    downs([{W,M}]),
+    ?assertError({postgres,{retry_exhausted,serialization_failure}},loom_store:transaction(H,fun()->
+        loom_pg_tx:query(H,"DO $$ BEGIN RAISE EXCEPTION 'fixture' USING ERRCODE='40001'; END $$",[])
+    end)),
+    epgsql:close(A).
+
+deadlock(H,Admin)->
+    %% Force a real cycle. PostgreSQL may choose either participant as victim.
+    {ok,A}=loom_pg_connection:open(Admin),
+    {ok,[],[]}=q(A,"CREATE TABLE public.pg2_deadlock(id integer PRIMARY KEY,value integer)",[]),
+    {ok,2}=q(A,"INSERT INTO public.pg2_deadlock VALUES (1,0),(2,0)",[]),
+    {ok,[],[]}=q(A,"GRANT SELECT,UPDATE ON public.pg2_deadlock TO loom_runtime",[]),
+    q(A,"BEGIN",[]),q(A,"UPDATE public.pg2_deadlock SET value=value+1 WHERE id=2",[]),
+    Parent=self(),
+    {Worker,Monitor}=spawn_monitor(fun()->
+        erlang:put(calls,0),
+        ok=loom_store:transaction(H,fun()->
+            N=erlang:get(calls)+1,erlang:put(calls,N),
+            loom_pg_tx:query(H,"UPDATE public.pg2_deadlock SET value=value+1 WHERE id=1",[]),
+            case N of 1->Parent!locked;_->ok end,
+            loom_pg_tx:query(H,"UPDATE public.pg2_deadlock SET value=value+1 WHERE id=2",[]),ok
+        end),Parent!{deadlock_done,erlang:get(calls)}
+    end),
+    receive locked->ok after 3000->error(lock_timeout) end,
+    AdminResult=q(A,"UPDATE public.pg2_deadlock SET value=value+1 WHERE id=1",[]),
+    q(A,"COMMIT",[]),
+    receive {deadlock_done,Calls}->?assert(AdminResult=:={error,deadlock} orelse Calls>1)
+    after 10000->error(deadlock_timeout) end,
+    downs([{Worker,Monitor}]),
+    %% Also deterministically qualify the retry classification if admin was victim.
+    erlang:put(deadlock_calls,0),
+    ok=loom_store:transaction(H,fun()->
+        N=erlang:get(deadlock_calls)+1,erlang:put(deadlock_calls,N),
+        case N of 1->loom_pg_tx:query(H,"DO $$ BEGIN RAISE EXCEPTION 'fixture' USING ERRCODE='40P01'; END $$",[]);_->ok end
+    end),?assertEqual(2,erlang:get(deadlock_calls)),
+    epgsql:close(A).
+
+owner_checks(H,Pool,Admin)->
+    ?assertEqual({error,instance_owned},loom_store_pg:open(<<"shared">>,Pool)),
+    {ok,A}=loom_pg_connection:open(Admin),
+    {ok,Fresh}=loom_store_pg:open(<<"owner-loss">>,Pool),
+    {loom_store_pg,#{session:=Session,epoch:=Epoch,owner:=Owner}}=Fresh,
+    M=monitor(process,Owner),
+    {ok,_,[{true}]}=q(A,"SELECT pg_terminate_backend($1)",[Session]),
+    receive {'DOWN',M,process,Owner,_}->ok after 6000->error(owner_loss_timeout) end,
+    {ok,Replacement}=loom_store_pg:open(<<"owner-loss">>,Pool),
+    {loom_store_pg,#{epoch:=NewEpoch}}=Replacement,?assert(NewEpoch>Epoch),
+    ?assertError({postgres,owner_lost},loom_store:put(Fresh,projects,#project{id= <<"stale">>})),
+    ?assertEqual([],loom_store:list(Replacement,projects)),
+    ?assertEqual(ok,loom_store:sync(H)),loom_store_pg:close(Replacement),epgsql:close(A).
+
+frozen_owner(Pool,Admin)->
+    {ok,H={loom_store_pg,#{owner:=Owner,session:=Session,epoch:=Epoch}}}=loom_store_pg:open(<<"frozen-owner">>,Pool),
+    ok=sys:suspend(Owner),
+    try
+        {ok,A}=loom_pg_connection:open(Admin),
+        {ok,_,[{true}]}=q(A,"SELECT pg_terminate_backend($1)",[Session]),epgsql:close(A),
+        {ok,Next={loom_store_pg,#{epoch:=New}}}=loom_store_pg:open(<<"frozen-owner">>,Pool),
+        ?assert(New>Epoch),
+        %% Old local process still looks alive; PostgreSQL's epoch must fence it.
+        ?assertError({postgres,stale_owner},loom_store:put(H,projects,#project{id= <<"stale">>})),
+        ?assertEqual([],loom_store:list(Next,projects)),loom_store_pg:close(Next)
+    after sys:resume(Owner) end.
+
+inflight_fence(Pool,Admin)->
+    {ok,H={loom_store_pg,#{session:=Session}}}=loom_store_pg:open(<<"inflight">>,Pool),Parent=self(),
+    {W,M}=spawn_monitor(fun()->
+        R=try loom_store:transaction(H,fun()->
+            loom_store:put(H,projects,#project{id= <<"uncommitted">>}),Parent!{holding,self()},
+            receive continue->ok end
+        end) catch error:{postgres,Why}->{error,Why} end,Parent!{fenced,R}
+    end),
+    receive {holding,W}->ok after 3000->error(holding_timeout) end,
+    {ok,A}=loom_pg_connection:open(Admin),
+    {ok,_,[{true}]}=q(A,"SELECT pg_terminate_backend($1)",[Session]),epgsql:close(A),
+    %% Advancing the epoch cannot jump ahead of an in-flight old transaction.
+    ?assertEqual({error,lock_timeout},loom_store_pg:open(<<"inflight">>,Pool)),
+    W!continue,receive {fenced,{error,_}}->ok after 5000->error(fencing_timeout) end,downs([{W,M}]),
+    {ok,Next}=loom_store_pg:open(<<"inflight">>,Pool),
+    ?assertEqual([],loom_store:list(Next,projects)),loom_store_pg:close(Next).
+
+importing(Pool,Admin)->
+    {ok,A}=loom_pg_connection:open(Admin),{ok,B}=loom_pg_codec:encode(#{}),
+    {ok,1}=q(A,"INSERT INTO loom.instances(instance_id,activation,payload) VALUES ($1,'importing',$2)",[<<"staging">>,B]),
+    ?assertEqual({error,instance_not_ready},loom_store_pg:open(<<"staging">>,Pool)),epgsql:close(A).
+
+cross_vm(Pool,C,Admin)->
+    %% Host vocabulary must be loaded before existing-atom decoding after restart.
+    {module,loom_pg_owner_fixture}=code:ensure_loaded(loom_pg_owner_fixture),
+    Paths=[filename:dirname(code:which(M))||M<-[loom_pg_owner_fixture,loom_store,epgsql,pooler]],
+    {ok,Peer,_}=peer:start_link(#{connection=>standard_io,args=>["+S","2:2","-pa"|lists:usort(Paths)]}),unlink(Peer),
+    try
+        {ok,_}=peer:call(Peer,loom_pg_owner_fixture,start,[<<"cross-vm">>,C]),
+        #{session:=Session,epoch:=Epoch}=peer:call(Peer,loom_pg_owner_fixture,info,[]),
+        ?assertEqual({error,instance_owned},loom_store_pg:open(<<"cross-vm">>,Pool)),
+        ok=peer:call(Peer,loom_pg_owner_fixture,write,[]),
+        {ok,A}=loom_pg_connection:open(Admin),
+        {ok,_,[{true}]}=q(A,"SELECT pg_terminate_backend($1)",[Session]),epgsql:close(A),
+        {ok,Next}=loom_store_pg:open(<<"cross-vm">>,Pool),
+        {loom_store_pg,#{epoch:=E2}}=Next,?assert(E2>Epoch),
+        ?assertMatch({error,_},peer:call(Peer,loom_pg_owner_fixture,write,[])),
+        ?assertMatch({ok,#capacity_control{}},loom_store:get(Next,capacity_controls,remote)),
+        loom_store_pg:close(Next)
+    after peer:stop(Peer) end,
+    {ok,Peer2,_}=peer:start_link(#{connection=>standard_io,args=>["+S","2:2","-pa"|lists:usort(Paths)]}),unlink(Peer2),
+    {ok,_}=peer:call(Peer2,loom_pg_owner_fixture,start,[<<"dead-vm">>,C]),
+    #{epoch:=Old}=peer:call(Peer2,loom_pg_owner_fixture,info,[]),
+    OsPid=peer:call(Peer2,os,getpid,[]),
+    _=os:cmd("kill -KILL "++integer_to_list(list_to_integer(OsPid))),
+    {ok,Recovered}=wait_owner(<<"dead-vm">>,Pool,100),
+    {loom_store_pg,#{epoch:=New}}=Recovered,?assert(New>Old),loom_store_pg:close(Recovered),
+    try peer:stop(Peer2) catch _:_ ->ok end.
+
+lost_commit(C)->
+    Proxy=C#{port=>list_to_integer(os:getenv("LOOM_PG_COMMIT_PROXY_PORT"))},
+    {ok,Pool}=loom_pg_pool:start(loom_pg2_proxy_pool,Proxy),
+    {ok,H}=loom_store_pg:open(<<"lost-commit">>,Pool),erlang:put(commit_calls,0),
+    Receipt=#capacity_control{id=receipt,data=#{outcome=>committed}},
+    try
+        ?assertError({postgres,commit_unknown},loom_store:transaction(H,fun()->
+            erlang:put(commit_calls,erlang:get(commit_calls)+1),
+            loom_pg_tx:query(H,"SELECT 'loom_pg2_drop_commit_reply'",[]),
+            loom_store:put(H,capacity_controls,Receipt)
+        end)),
+        ?assertEqual(1,erlang:get(commit_calls)),
+        ?assertEqual({ok,Receipt},loom_store:get(H,capacity_controls,receipt))
+    after loom_store_pg:close(H),loom_pg_pool:stop(Pool) end.
+
+wait_owner(_,_,0)->error(owner_recovery_timeout);
+wait_owner(Id,Pool,N)->case loom_store_pg:open(Id,Pool) of {ok,_}=R->R;_->timer:sleep(25),wait_owner(Id,Pool,N-1) end.
+downs(Pairs)->[receive {'DOWN',M,process,P,normal}->ok after 10000->error(worker_failed) end||{P,M}<-Pairs],ok.
+project(Id,Scope,At,S,Finish)->#project{id=Id,status=S,planning_context=#{workflow=>#{context=>#{scope=>Scope},created_at=>At,finished_at=>Finish}}}.
+q(P,S,A)->loom_pg_connection:query(P,S,A).
+config(Var,User)->#{host=><<"127.0.0.1">>,port=>list_to_integer(os:getenv("LOOM_PG_TEST_PORT")),database=><<"loom_pg2">>,
+    username=>User,password=>list_to_binary(os:getenv(Var)),tls=>local,pool_size=>4,
+    statement_timeout_ms=>3000,lock_timeout_ms=>2000,transaction_timeout_ms=>15000}.

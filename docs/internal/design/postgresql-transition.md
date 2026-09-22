@@ -1,8 +1,10 @@
 # PostgreSQL transition plan
 
-**Status:** PG-1 foundations implemented and database-qualified; PG-2 is next.
-The PostgreSQL workflow backend, legacy exporter and data cutover are not yet implemented.
-See [PG-1 evidence and fixed performance gates](../pg1-qualification.md).
+**Status:** PG-1/PG-2 foundations, transactional store and ownership are implemented
+and database-qualified; PG-3 engine/SDK parity is next.
+The engine/SDK PostgreSQL configuration, legacy exporter and data cutover are not yet implemented.
+See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
+[PG-2 store/ownership evidence](../pg2-qualification.md).
 **Date:** 2026-09-22
 **Baseline:** `f77fa9e` — D1–D6 complete; 28 qualification stages passed, 565 suite
 tests and two independent consumer tests, plus full browser qualification.
@@ -31,7 +33,7 @@ majors, PgBouncer, read replicas or multi-region operation.
 
 | Current area | Required transition |
 | --- | --- |
-| `apps/loom_store/src/loom_store.erl`, `loom_store_backend.erl`, `loom_store_mnesia.erl`, store supervision and app metadata | Complete the instance-scoped storage contract, add PostgreSQL lifecycle/transactions/queries, then remove Mnesia dispatch/dependency. PG-1 added the scoped data/query callbacks; lifecycle/handle wiring remains PG-2. |
+| `apps/loom_store/src/loom_store.erl`, `loom_store_backend.erl`, `loom_store_mnesia.erl`, store supervision and app metadata | Complete the instance-scoped storage contract, add PostgreSQL lifecycle/transactions/queries, then remove Mnesia dispatch/dependency. PG-2 implements the scoped SQL store and native ownership lifecycle; engine option wiring remains PG-3. |
 | `apps/loom_store/include/loom_store.hrl`, workflow/execution/finish index modules | Map every generic record and indexed query to a versioned schema. SQL indexes replace Mnesia readiness/index tables without changing query membership/order. |
 | `apps/loom_core/src/loom_instance.erl`, recovery, scheduler, workflow/capacity/schedule/report command paths | PostgreSQL configuration, cross-process single ownership, transaction/error propagation, startup recovery and unavailable-store behavior. |
 | `apps/loom_core/src/loom_effects_mnesia.erl`, `loom_outbox_mnesia.erl`; SDK `Loom.Effects`, `Loom.Outbox` | Replace direct Mnesia receipts, cancellation fences, bounded counts and dispatch claims. Give host effect callbacks the exact SQL transaction context. |
@@ -163,7 +165,7 @@ Mnesia compatibility ends at PG-8, not at an unspecified future date.
 | Phase | Deliverable | Exit gate |
 | --- | --- | --- |
 | **PG-1 — SQL foundation and contracts (complete)** | Pin PostgreSQL/driver/pool versions; local disposable DB/CI setup; complete scoped store behavior; SQL migrations, codecs, schema/index specification and secure configuration. | Empty database migrates and reopens; repeat/concurrent migration is safe; incompatible schema fails; core stays Erlang-only; codec and connection lifecycle probes pass. |
-| **PG-2 — Transactional store and ownership** | Implement typed CRUD/indexed reads, snapshots, conditional commit, counters, bounded retries, durable error handling, pools and cross-VM owner fencing. | Shared store conformance passes on real PostgreSQL; absent-row races, rollback, serialization, same-instance startup, dead owner, lost commit acknowledgement and connection reuse pass. No effect is dispatched before commit. |
+| **PG-2 — Transactional store and ownership (complete)** | Implement typed CRUD/indexed reads, snapshots, conditional commit, counters, bounded retries, durable error handling, pools and cross-VM owner fencing. | Shared store conformance passes on real PostgreSQL; absent-row races, rollback, serialization, same-instance startup, dead owner, lost commit acknowledgement and connection reuse pass. No effect is dispatched before commit. |
 | **PG-3 — Full engine/SDK parity** | Wire configuration and all workflow, budget, capacity, retry, schedule, usage/report and query paths to PostgreSQL. Replace unbounded operational scans with explicit bounded/indexed paths where necessary. | Existing native and SDK behavior passes on PostgreSQL; IDs/digests/cursors/totals match fixtures; failed/revoked/stale commands cannot partially write; real restart suspends uncertain work. |
 | **PG-4 — Host effects, outbox and examples** | PostgreSQL receipts/fences/claim storage; explicit transaction handle for host SQL mutation; migrate dashboard and remote fixture business state; update helpers and embedded examples. | Effect and receipt commit/rollback together; cancellation wins correctly; duplicate dispatch/lost replies/crashed claim owners preserve bounds; separate receiver DB and stale-owner tests pass. |
 | **PG-5 — Offline migration and rehearsal** | Pinned schema-9 Mnesia exporter, manifests/checksums, bounded resumable PostgreSQL importer, inactive staging state, verification and activation procedure; explicit host-state migration hooks. | Full fixture/preview clone migrates without loss; interrupted import resumes; altered/unsupported/orphan/conflicting sources fail; activation is atomic; rollback rehearsal works before new execution. |
@@ -172,8 +174,8 @@ Mnesia compatibility ends at PG-8, not at an unspecified future date.
 | **PG-8 — Remove Mnesia and close transition** | Delete production Mnesia modules/defaults/dependencies and legacy live import API; retain immutable legacy migration tooling outside shipped runtime; final docs/release qualification. | Fresh release runs without Mnesia or an Mnesia directory; only PostgreSQL is documented as durable; final full suite/package/browser/recovery tests pass after removal; transition closed. |
 
 PG-1 selected `epgsql` 4.8.0 and `pooler` 1.7.0 after checking connection ownership,
-cancellation, reconnect, TLS verification and Erlang/OTP 29 support. Database instance
-ownership/fencing is still PG-2, not a connection-pool guarantee.
+cancellation, reconnect, TLS verification and Erlang/OTP 29 support. PG-2 adds database instance
+ownership/fencing separately from the connection pool.
 Do not build a bespoke general-purpose pool if an existing option meets the contract.
 Provide SQL migration files with checksums and a migration lock; startup validates the
 schema instead of silently upgrading a shared production database. Use separate
@@ -312,13 +314,13 @@ Performance gates:
   record the limit and finish the necessary bounded fix before claiming that tier.
   Do not silently turn this transition into automatic HA or a retention product.
 
-Developer interfaces (PG-1 exists; subsequent commands remain planned):
+Developer interfaces (PG-1/PG-2 exist; subsequent commands remain planned):
 
 ```sh
 # PG-1: starts only a disposable, pinned development database.
 python3 scripts/check_postgres_foundation.py --output /tmp/loom-pg1-check
 
-# PG-2 onward: focused storage/transaction/ownership conformance.
+# PG-2: implemented storage/transaction/ownership conformance.
 python3 scripts/check_postgres_store.py --output /tmp/loom-pg-store-check
 
 # PG-5: rehearsal against an isolated copy of a stopped legacy deployment.
@@ -356,8 +358,8 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-2 only**—implement the transactional store and cross-VM instance
-ownership/fencing against the qualified foundation. Continue using disposable databases;
+Next action: **PG-3 only**—wire engine/SDK PostgreSQL configuration, owner-loss
+handling and durable error propagation; qualify full workflow/query parity. Continue using disposable databases;
 do not migrate the live preview or delete Mnesia before their scheduled phases.
 
 ## References checked 2026-09-22

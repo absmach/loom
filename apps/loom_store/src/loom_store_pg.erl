@@ -1,0 +1,96 @@
+%% Instance-scoped SQL store. Engine/SDK configuration is deliberately PG-3.
+-module(loom_store_pg).
+-behaviour(loom_store_backend).
+-export([open/2,close/1,sync/1,capabilities/0,transaction/2,read_transaction/2,
+    put/3,get/3,list/2,delete/3,append_event/2,list_events/2,next_id/2,next_event_id/1,
+    workflow_range/5,workflow_executions/3,workflow_finishes/6]).
+%% The legacy unscoped interface must never silently select a database/instance.
+-export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
+
+open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
+    case loom_pg_tx:active() of true->error({postgres,incompatible_transaction});false->ok end,
+    case loom_pg_owner:start(Id,Pool) of
+        {ok,P}->{ok,loom_pg_owner:handle(P)};
+        Error->Error
+    end;
+open(_,_) -> {error,invalid_instance_id}.
+close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>2}.
+transaction(H,F)->loom_pg_tx:run(H,write,F).
+read_transaction(H,F)->loom_pg_tx:run(H,read,F).
+sync(H)->case loom_pg_tx:active() of
+    true->error({postgres,sync_inside_transaction});
+    false->read_transaction(H,fun()->ok end)
+end.
+
+put(H,Table,Record) -> transaction(H,fun()->
+    ok=loom_pg_tx:writable(H),
+    {Name,Keys}=loom_pg_records:table(Table),
+    {Cols,Values}=loom_pg_records:row(H,Table,Record),
+    Columns=["instance_id"|Cols]++["payload"],
+    Params=[instance(H)|Values]++[loom_pg_records:encode(Record)],
+    Updates=[[C,"=EXCLUDED.",C] || C<-Columns,not lists:member(C,["instance_id"|Keys])],
+    Sql=["INSERT INTO loom.",Name," (",join(Columns),") VALUES (",slots(length(Params)),") ON CONFLICT (",
+        join(["instance_id"|Keys]),") DO UPDATE SET ",join(Updates)],
+    {ok,1}=loom_pg_tx:query(H,Sql,Params),
+    raise_floor(H,loom_pg_records:floor(Table,Record)),ok
+end).
+get(H,T,Id) -> read_transaction(H,fun()->
+    {Name,Keys}=loom_pg_records:table(T),
+    {ok,_,Rows}=loom_pg_tx:query(H,["SELECT payload FROM loom.",Name," WHERE instance_id=$1 AND ",where(Keys,2)],
+        [instance(H)|loom_pg_records:key(T,Id)]),
+    case Rows of []->{error,not_found};[{B}]->{ok,loom_pg_records:decode(B)} end
+end).
+list(H,T) -> read_transaction(H,fun()->
+    {Name,Keys}=loom_pg_records:table(T),
+    rows(H,["SELECT payload FROM loom.",Name," WHERE instance_id=$1 ORDER BY ",join(Keys)],[instance(H)])
+end).
+delete(H,T,Id) -> transaction(H,fun()->
+    ok=loom_pg_tx:writable(H),{Name,Keys}=loom_pg_records:table(T),
+    {ok,_}=loom_pg_tx:query(H,["DELETE FROM loom.",Name," WHERE instance_id=$1 AND ",where(Keys,2)],
+        [instance(H)|loom_pg_records:key(T,Id)]),ok
+end).
+append_event(H,E)->put(H,events,E).
+list_events(H,Workflow)->read_transaction(H,fun()->
+    rows(H,"SELECT payload FROM loom.events WHERE instance_id=$1 AND workflow_id=$2 ORDER BY event_id",[instance(H),Workflow])
+end).
+next_id(H,Prefix)->iolist_to_binary(io_lib:format("~s-~b",[Prefix,next_event_id(H)])).
+next_event_id(H)->transaction(H,fun()->
+    ok=loom_pg_tx:writable(H),
+    {ok,1,_,[{N}]}=loom_pg_tx:query(H,"INSERT INTO loom.counters(instance_id,counter_key,value) VALUES ($1,$2,1) "
+        "ON CONFLICT (instance_id,counter_key) DO UPDATE SET value=loom.counters.value+1 RETURNING value",[instance(H),<<"sequence">>]),N
+end).
+raise_floor(_,0)->ok;
+raise_floor(H,N)->
+    {ok,_}=loom_pg_tx:query(H,"INSERT INTO loom.counters(instance_id,counter_key,value) VALUES ($1,$2,$3) "
+        "ON CONFLICT (instance_id,counter_key) DO UPDATE SET value=greatest(loom.counters.value,EXCLUDED.value)",
+        [instance(H),<<"sequence">>,N]),ok.
+
+workflow_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
+    bounded(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND created_at_ms >= $3 "
+        "AND created_at_ms < $4 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT $5",
+        [instance(H),loom_pg_records:encode(Scope),From,Before,Limit+1],Limit)
+end).
+workflow_executions(H,Ids,Limit)->read_transaction(H,fun()->
+    bounded(H,"SELECT payload FROM loom.attempts WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[]) "
+        "ORDER BY workflow_id,attempt_id LIMIT $3",[instance(H),lists:usort(Ids),Limit+1],Limit)
+end).
+workflow_finishes(H,Scope,Statuses,From,Before,Limit)->read_transaction(H,fun()->
+    %% Unknown finish times participate in the cohort, just as the native index.
+    bounded(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND status=ANY($3::text[]) "
+        "AND ((finished_at_ms >= $4 AND finished_at_ms < $5) OR finished_at_ms IS NULL) "
+        "ORDER BY status COLLATE \"C\",finished_at_ms ASC NULLS LAST,workflow_id LIMIT $6",
+        [instance(H),loom_pg_records:encode(Scope),[atom_to_binary(S)||S<-lists:usort(Statuses)],From,Before,Limit+1],Limit)
+end).
+bounded(H,Sql,Args,Limit) when is_integer(Limit),Limit>=0,Limit=<100000 ->
+    R=rows(H,Sql,Args),case length(R)>Limit of true->{error,query_limit_exceeded};false->{ok,R} end.
+rows(H,Sql,Args)->{ok,_,Rows}=loom_pg_tx:query(H,Sql,Args),[loom_pg_records:decode(B)||{B}<-Rows].
+instance({?MODULE,#{instance:=I}})->I.
+join(Items)->lists:join(",",Items).
+slots(N)->join([["$",integer_to_list(I)]||I<-lists:seq(1,N)]).
+where(Keys,N)->lists:join(" AND ",[[K,"=$",integer_to_list(I)]||{K,I}<-lists:zip(Keys,lists:seq(N,N+length(Keys)-1))]).
+
+init()->legacy(). put(_,_)->legacy(). get(_,_)->legacy(). list(_)->legacy().
+delete(_,_)->legacy(). append_event(_)->legacy(). list_events(_)->legacy().
+next_id(_)->legacy(). next_event_id()->legacy().
+legacy()->error({postgres,explicit_instance_required}).

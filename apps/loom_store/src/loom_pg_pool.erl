@@ -42,11 +42,11 @@ with_connection(#{name := Name,config := C},Fun) when is_function(Fun,1) ->
             of
                 Value ->
                     case loom_pg_connection:reset(P,C) of
-                        ok -> Guard ! {done,Token}, pooler:return_member(Name,P,ok), Value;
-                        _ -> Guard ! {done,Token}, pooler:return_member(Name,P,fail), {error,postgres_unavailable}
+                        ok -> Guard ! {done,Token}, release(Name,P,ok), Value;
+                        _ -> Guard ! {done,Token}, release(Name,P,fail), Value
                     end
             catch Class:Reason:Stack ->
-                Guard ! {done,Token}, pooler:return_member(Name,P,fail),
+                Guard ! {done,Token}, release(Name,P,fail),
                 erlang:raise(Class,Reason,Stack)
             end
     catch exit:_ -> {error,pool_unavailable} end.
@@ -58,3 +58,8 @@ guard(Owner,P,Token,Timeout) ->
         {'DOWN',M,process,Owner,_} -> exit(P,kill)
     after Timeout -> exit(P,kill)
     end.
+
+%% Cleanup failure cannot retract a COMMIT acknowledgement already received.
+release(Name,P,Status) ->
+    try pooler:return_member(Name,P,Status)
+    catch _:_ -> exit(P,kill), ok end.

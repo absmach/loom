@@ -1,13 +1,18 @@
 %% Explicit administration only. Runtime check/1 never creates or alters objects.
 -module(loom_pg_migrations).
--export([migrate/1, check/1, grant_runtime/2, manifest/0]).
+-export([migrate/1, migrate/2, check/1, grant_runtime/2, manifest/0]).
 
 manifest() ->
-    Path = filename:join([code:priv_dir(loom_store),"postgres","0001_foundation.sql"]),
-    {ok,Sql} = file:read_file(Path),
-    [#{version => 1, checksum => binary:encode_hex(crypto:hash(sha256,Sql),lowercase), sql => Sql}].
+    [begin
+        Path = filename:join([code:priv_dir(loom_store),"postgres",Name]),
+        {ok,Sql} = file:read_file(Path),
+        #{version => Version, checksum => binary:encode_hex(crypto:hash(sha256,Sql),lowercase), sql => Sql}
+    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"}]].
 
-migrate(Config) ->
+migrate(Config) -> migrate(Config,length(manifest())).
+
+%% Administrative forward-only target; older targets cannot downgrade a database.
+migrate(Config,Target) when is_integer(Target),Target>0,Target=<2 ->
     connected(Config, fun(P) ->
         try
             ok = command(P,"BEGIN"),
@@ -15,7 +20,7 @@ migrate(Config) ->
             ok = command(P,"CREATE SCHEMA IF NOT EXISTS loom"),
             ok = command(P,"CREATE TABLE IF NOT EXISTS loom.schema_migrations "
                 "(version integer PRIMARY KEY, checksum text NOT NULL, catalog_checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())"),
-            Files = manifest(),
+            Files = lists:sublist(manifest(),Target),
             {ok,_,Rows} = loom_pg_connection:query(P,"SELECT version,checksum FROM loom.schema_migrations ORDER BY version",[]),
             true = compatible(Rows,Files),
             true = (Rows =:= [] orelse catalog_matches(P)),
@@ -30,12 +35,14 @@ migrate(Config) ->
             end,Files),
             ok = command(P,"COMMIT"), {ok,#{schema_version => length(Files)}}
         catch _:_ -> rollback(P), {error,migration_failed} end
-    end).
+    end);
+migrate(_,_) -> {error,invalid_migration_target}.
 
 check(Config) -> connected(Config, fun(P) ->
     try
         ok = command(P,"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"),
         check_connection(P)
+    catch _:_ -> {error,schema_unavailable}
     after rollback(P) end
 end).
 
@@ -58,6 +65,7 @@ grant_runtime(Config,Role) when is_binary(Role) ->
             try
                 ok = command(P,"BEGIN"),
                 ok = command(P,["GRANT USAGE ON SCHEMA loom TO ",Quoted]),
+                ok = command(P,["GRANT USAGE ON ALL SEQUENCES IN SCHEMA loom TO ",Quoted]),
                 ok = command(P,["GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA loom TO ",Quoted]),
                 ok = command(P,["REVOKE INSERT,UPDATE,DELETE ON loom.schema_migrations FROM ",Quoted]),
                 ok = command(P,"COMMIT"), ok

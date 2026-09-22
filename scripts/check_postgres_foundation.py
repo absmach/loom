@@ -17,13 +17,13 @@ COMPOSE = ROOT / 'examples/postgres/compose.yaml'
 IMAGE = 'postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae'
 
 
-def main():
+def main(store=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='New evidence directory')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     output = args.output.resolve()
-    project = 'loom-pg1-' + secrets.token_hex(6)
+    project = ('loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -36,7 +36,7 @@ def main():
                LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_PORT=str(port),
                LOOM_PG_TEST_MIGRATOR_PASSWORD=admin, LOOM_PG_TEST_RUNTIME_PASSWORD=runtime)
     compose = ['docker', 'compose', '-p', project, '-f', str(COMPOSE)]
-    report = {'phase': 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
+    report = {'phase': 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}
     from check_d3_release import source_digest
     report['source_sha256'] = source_digest()
@@ -84,6 +84,19 @@ def main():
             '-c', 'SELECT pg_reload_conf()'])
         env['LOOM_PG_TEST_CA'] = str(certs/'ca.crt')
         run('foundation', ['rebar3', 'eunit', '--module=loom_pg_foundation_tests'], 180)
+        if store:
+            run('store-database', compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
+                '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE loom_pg2'])
+            from postgres_commit_proxy import CommitProxy
+            with CommitProxy(port) as proxy:
+                env['LOOM_PG_COMMIT_PROXY_PORT'] = str(proxy.server_address[1])
+                try:
+                    run('store', ['rebar3', 'eunit', '--module=loom_pg_store_tests'], 240)
+                    report['lost_commit_replies'] = proxy.lost_commit_replies
+                    if proxy.lost_commit_replies != 1:
+                        raise RuntimeError('Lost COMMIT acknowledgement was not observed exactly once')
+                finally:
+                    proxy.shutdown()
         if source_digest() != report['source_sha256']:
             raise RuntimeError('Candidate source changed during qualification')
         report['result'] = 'passed'
@@ -99,7 +112,7 @@ def main():
         finally:
             tls.cleanup()
             write()
-    print('PG-1 qualification passed:', output / 'report.json')
+    print(report['phase'] + ' qualification passed:', output / 'report.json')
 
 
 if __name__ == '__main__':

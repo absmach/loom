@@ -354,8 +354,9 @@ The [eight-phase transition plan](postgresql-transition.md) implements the accep
 single-backend decision in [ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
 PG-1 is [implemented and qualified](../pg1-qualification.md): dependency/configuration
 pinning, a disposable database harness, SQL/schema/codec contracts and explicit
-migrations. PG-2 is next: transactional storage and instance ownership. Later gates cover transactional
-parity, effects/outbox, offline data migration, full qualification, controlled cutover
+migrations. [PG-2 is complete](../pg2-qualification.md): transactional storage and
+instance ownership. PG-3 is next: engine/SDK wiring and full PostgreSQL parity. Later
+gates cover effects/outbox, offline data migration, full qualification, controlled cutover
 and Mnesia removal. This is separate from the completed dashboard milestones.
 Airlock and the shared Loom service follow as distinct integration/product work.
 
