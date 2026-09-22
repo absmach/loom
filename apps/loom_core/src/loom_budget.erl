@@ -16,14 +16,11 @@ admit_enabled(Store, P, T, Options, Limit) ->
     Step = loom_workflow:step(P, T#task.id),
     Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, Options)),
     Reserve = maps:get(reserve_microunits, Entry, undefined),
-    Attempts = loom_store:list(Store, executions),
-    Unknown = lists:any(fun(E) -> charge(E) =:= unknown end, Attempts),
+    #{unknown := Unknown, global := Global, workflow := Local} = loom_store:budget_totals(Store, P#project.id),
     Reason = case {Reserve, Unknown} of
         {undefined, _} -> reservation_not_configured;
         {_, true} -> budget_history_unknown;
         _ ->
-            Global = lists:sum([charge(E) || E <- Attempts]),
-            Local = lists:sum([charge(E) || E <- Attempts, E#execution.project_id =:= P#project.id]),
             case {Global + Reserve =< Limit, Local + Reserve =< WorkflowLimit} of
                 {false, _} -> instance_budget_exhausted;
                 {_, false} -> workflow_budget_exhausted;
@@ -33,12 +30,6 @@ admit_enabled(Store, P, T, Options, Limit) ->
     {Reason =:= admitted, #{budget => #{reason => Reason, reserved_microunits => Reserve,
         limit_microunits => Limit, workflow_limit_microunits => WorkflowLimit}}}.
 
-charge(#execution{result = #{budget := #{reason := Reason}}}) when Reason =/= admitted -> 0;
-charge(#execution{result = #{capacity := #{reserved := false}}}) -> 0;
-charge(#execution{result = #{budget_usage := _} = R}) -> effective_usage(R);
-charge(E = #execution{result = #{budget := #{reserved_microunits := Reserved}}}) ->
-    case undispatched(E) of true -> 0; false -> Reserved end;
-charge(E) -> case undispatched(E) of true -> 0; false -> unknown end.
 
 undispatched(#execution{status = Status, result = R}) ->
     not lists:member(Status, [queued, running]) andalso
@@ -63,11 +54,7 @@ verified(_, _, _, _) -> #{}.
 first_usage(#{budget_usage := _}, _) -> #{};
 first_usage(_, Usage) -> Usage.
 
-effective_usage(R) ->
-    case maps:get(budget_corrections, R, []) of
-        [] -> maps:get(budget_usage, R, null);
-        Corrections -> maps:get(usage_microunits, lists:last(Corrections))
-    end.
+effective_usage(R) -> loom_store_accounting:effective_usage(R).
 
 pending(E = #execution{status = Status, result = R}) ->
     lists:member(Status, [completed, failed, cancelled, superseded]) andalso

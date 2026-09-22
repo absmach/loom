@@ -4,7 +4,8 @@
 and database-qualified. PG-3 is in progress: explicit engine/SDK configuration,
 ownership-loss shutdown, scoped workflow reads, paged startup recovery and initial
 PostgreSQL SDK coverage are implemented. The [query audit](../pg3-query-audit.md)
-tracks the remaining instance-wide accounting and due-work scans.
+tracks the remaining due-work scans. The [accounting slice](../pg3-accounting.md)
+adds exact SQL admission totals, receipt indexes and paged cost reconstruction.
 The full native parity/query audit, legacy exporter and data cutover remain.
 See [PG-3 integration progress](../pg3-integration.md).
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and

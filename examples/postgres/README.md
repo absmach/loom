@@ -49,9 +49,11 @@ python3 scripts/check_postgres_store.py --output /tmp/loom-pg2-check
 This includes the foundation checks and adds a separate disposable database for
 shared CRUD/index conformance, transactional races/snapshots/retries, ownership
 across BEAM VMs, abrupt owner loss and a proxy-injected lost commit reply. See
-[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **4**. `0003_engine_events.sql` removes a uniqueness
+[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **5**. `0003_engine_events.sql` removes a uniqueness
 assumption that conflated operational event IDs with workflow revisions.
 `0004_recovery_index.sql` adds an index for active/cancelling workflow recovery.
+`0005_accounting.sql` and its transactional backfill add exact accounting
+projections and correction receipt indexes; see the [accounting record](../../docs/internal/pg3-accounting.md).
 The earlier migration files and all retained payloads remain unchanged.
 
 ## PG-3 engine integration

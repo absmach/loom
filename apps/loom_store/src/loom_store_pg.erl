@@ -7,6 +7,7 @@
 %% The legacy unscoped interface must never silently select a database/instance.
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
+-export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     case loom_pg_tx:active() of true->error({postgres,incompatible_transaction});false->ok end,
@@ -16,7 +17,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>4}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>5}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -34,6 +35,7 @@ put(H,Table,Record) -> transaction(H,fun()->
     Sql=["INSERT INTO loom.",Name," (",join(Columns),") VALUES (",slots(length(Params)),") ON CONFLICT (",
         join(["instance_id"|Keys]),") DO UPDATE SET ",join(Updates)],
     {ok,1}=loom_pg_tx:query(H,Sql,Params),
+    case Table of executions -> sync_correction_refs(H,Record); _ -> ok end,
     raise_floor(H,loom_pg_records:floor(Table,Record)),ok
 end).
 get(H,T,Id) -> read_transaction(H,fun()->
@@ -66,6 +68,42 @@ raise_floor(H,N)->
     {ok,_}=loom_pg_tx:query(H,"INSERT INTO loom.counters(instance_id,counter_key,value) VALUES ($1,$2,$3) "
         "ON CONFLICT (instance_id,counter_key) DO UPDATE SET value=greatest(loom.counters.value,EXCLUDED.value)",
         [instance(H),<<"sequence">>,N]),ok.
+
+%% These statements return exact scalar totals, not truncated attempt cohorts.
+%% Numeric SUM is returned as decimal text to avoid bigint overflow/float rounding.
+budget_totals(H,Id)->read_transaction(H,fun()->
+    {ok,_,[{Unknown,Global,Local}]}=loom_pg_tx:query(H,
+        "SELECT coalesce(bool_or(charge_microunits IS NULL),false),"
+        "coalesce(sum(charge_microunits),0)::text,"
+        "coalesce(sum(charge_microunits) FILTER (WHERE workflow_id=$2),0)::text "
+        "FROM loom.attempts WHERE instance_id=$1",[instance(H),Id]),
+    #{unknown=>Unknown,global=>binary_to_integer(Global),workflow=>binary_to_integer(Local)}
+end).
+held_count(H)->read_transaction(H,fun()->
+    {ok,_,[{N}]}=loom_pg_tx:query(H,
+        "SELECT count(*) FROM loom.attempts WHERE instance_id=$1 AND capacity_held",[instance(H)]),N
+end).
+correction_receipt_used(H,Ref)->read_transaction(H,fun()->
+    {ok,_,[{Used}]}=loom_pg_tx:query(H,
+        "SELECT EXISTS(SELECT 1 FROM loom.usage_correction_refs WHERE instance_id=$1 AND receipt_ref=$2)",
+        [instance(H),Ref]),Used
+end).
+sync_correction_refs(H,E)->
+    Id=element(2,E),Refs=loom_store_accounting:correction_refs(E),
+    {ok,_}=loom_pg_tx:query(H,
+        "DELETE FROM loom.usage_correction_refs WHERE instance_id=$1 AND attempt_id=$2 AND NOT (receipt_ref=ANY($3::bytea[]))",
+        [instance(H),Id,Refs]),
+    {ok,_}=loom_pg_tx:query(H,
+        "INSERT INTO loom.usage_correction_refs(instance_id,attempt_id,receipt_ref) "
+        "SELECT $1,$2,unnest($3::bytea[]) ON CONFLICT DO NOTHING",[instance(H),Id,Refs]),ok.
+fold_costs(H,F,A)->read_transaction(H,fun()->fold_cost_pages(H,F,A,first) end).
+fold_cost_pages(H,F,A,After)->
+    {Clause,Args}=case After of first->{"",[instance(H)]};
+        Id->{" AND entry_id>$2",[instance(H),Id]} end,
+    {ok,_,Rows}=loom_pg_tx:query(H,["SELECT entry_id,payload FROM loom.cost_ledger WHERE instance_id=$1",
+        Clause," ORDER BY entry_id LIMIT 128"],Args),
+    Next=lists:foldl(fun({_,B},Acc)->F(loom_pg_records:decode(B),Acc) end,A,Rows),
+    case Rows of []->Next; _->fold_cost_pages(H,F,Next,element(1,lists:last(Rows))) end.
 
 bounded_list(H,Table,Limit)->read_transaction(H,fun()->
     {Name,Keys}=loom_pg_records:table(Table),

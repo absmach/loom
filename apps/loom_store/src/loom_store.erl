@@ -22,6 +22,25 @@
 -export([check_owner/1]).
 -export([workflow_records/3, recovery_page/3, bounded_list/3]).
 
+-export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
+
+budget_totals({loom_store_pg, _} = H, Id) -> loom_store_pg:budget_totals(H, Id);
+budget_totals(H, Id) ->
+    lists:foldl(fun(E, A) -> case loom_store_accounting:charge(E) of
+        unknown -> A#{unknown => true};
+        N -> A#{global => maps:get(global, A) + N,
+            workflow => maps:get(workflow, A) + case E#execution.project_id =:= Id of true -> N; false -> 0 end}
+    end end, #{unknown => false, global => 0, workflow => 0}, list(H, executions)).
+held_count({loom_store_pg, _} = H) -> loom_store_pg:held_count(H);
+held_count(H) -> length([E || E <- list(H, executions), loom_store_accounting:held(E)]).
+correction_receipt_used({loom_store_pg, _} = H, Ref) -> loom_store_pg:correction_receipt_used(H, Ref);
+correction_receipt_used(H, Ref) ->
+    lists:any(fun(E) -> lists:member(Ref, loom_store_accounting:correction_refs(E)) end, list(H, executions)).
+%% Database-only fold: SQL keeps all pages in one coherent snapshot. The caller
+%% retains only the necessary per-workflow totals, never the entire cost ledger.
+fold_costs({loom_store_pg, _} = H, F, A) -> loom_store_pg:fold_costs(H, F, A);
+fold_costs(H, F, A) -> lists:foldl(F, A, list(H, cost_ledger)).
+
 bounded_list({loom_store_pg, _} = H, Table, Limit) -> loom_store_pg:bounded_list(H, Table, Limit);
 bounded_list(H, Table, Limit) when is_integer(Limit), Limit >= 0, Limit =< 100000 ->
     Rows = list(H, Table),

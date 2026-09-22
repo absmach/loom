@@ -25,7 +25,11 @@ postgres()->
     {ok,1}=q(Upgrade,"INSERT INTO loom.instances(instance_id,activation,payload) VALUES ($1,'importing',$2)",[<<"upgrade-sentinel">>,Payload]),
     {ok,#{schema_version:=2}}=loom_pg_migrations:migrate(Admin,2),
     {ok,#{schema_version:=3}}=loom_pg_migrations:migrate(Admin,3),
-    {ok,#{schema_version:=4}}=loom_pg_migrations:migrate(Admin),
+    {ok,#{schema_version:=4}}=loom_pg_migrations:migrate(Admin,4),
+    upgrade_accounting(Upgrade),
+    upgrade_accounting_rollback(Admin,Upgrade),
+    {ok,#{schema_version:=5}}=loom_pg_migrations:migrate(Admin),
+    check_upgrade_accounting(Upgrade),
     {ok,_,[{Payload}]}=q(Upgrade,"SELECT payload FROM loom.instances WHERE instance_id=$1",[<<"upgrade-sentinel">>]),
     ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin,1)),
     epgsql:close(Upgrade),
@@ -34,7 +38,7 @@ postgres()->
     {ok,H}=loom_store_pg:open(<<"shared">>,Pool),
     try
         shared(H),
-        record_families(H), scoped_reads(Pool),
+        record_families(H), scoped_reads(Pool), accounting_sql(Pool),
         {ok,Other}=loom_store_pg:open(<<"isolated">>,Pool),
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
@@ -44,6 +48,99 @@ postgres()->
         lost_commit(C),
         ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
     after loom_store_pg:close(H),loom_pg_pool:stop(Pool) end.
+
+memory_accounting_test()->
+    {ok,H}=loom_store:open(<<"memory-accounting">>,ets),
+    accounting(H).
+
+upgrade_accounting(P)->
+    I= <<"upgrade-sentinel">>,
+    {ok,1}=q(P,"INSERT INTO loom.workflows(instance_id,workflow_id,status,revision,payload) VALUES ($1,$2,'completed',0,$3)",
+        [I,<<"w">>,loom_pg_records:encode(#project{id= <<"w">>})]),
+    %% More than one backfill page, including opaque host atoms absent in the VM.
+    [{Base,_,_}|_]=loom_store_accounting_tests:cases(),
+    Entries=[Base#execution{id=integer_to_binary(N),result=#{budget_usage=>N,
+        budget_corrections=>[#{usage_microunits=>N+1,receipt_ref=>integer_to_binary(N)}],host_extension=>fixture_atom}}
+        ||N<-lists:seq(1,130)],
+    lists:foreach(fun(E)->
+        B=binary:replace(loom_pg_records:encode(E),<<"fixture_atom">>,<<"unloaded_host_atom_loom_accounting_upgrade_1849">>),
+        {ok,1}=q(P,"INSERT INTO loom.attempts(instance_id,workflow_id,attempt_id,attempt_number,status,payload) "
+            "VALUES ($1,$2,$3,1,'running',$4)",[I,<<"w">>,E#execution.id,B])
+    end,Entries),ok.
+upgrade_accounting_rollback(Admin,P)->
+    {ok,1}=q(P,"INSERT INTO loom.attempts(instance_id,workflow_id,attempt_id,attempt_number,status,payload) "
+        "VALUES ($1,$2,$3,1,'running',$4)",[<<"upgrade-sentinel">>,<<"w">>,<<"zz-broken">>,<<"malformed">>]),
+    ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin)),
+    ?assertEqual({ok,#{schema_version=>4}},loom_pg_migrations:migrate(Admin,4)),
+    {ok,_,[{null}]}=q(P,"SELECT to_regclass('loom.usage_correction_refs')",[]),
+    {ok,1}=q(P,"DELETE FROM loom.attempts WHERE instance_id=$1 AND attempt_id=$2",[<<"upgrade-sentinel">>,<<"zz-broken">>]),ok.
+
+check_upgrade_accounting(P)->
+    {ok,_,[{130,<<"8645">>,130}]}=q(P,"SELECT count(*),sum(charge_microunits)::text,count(*) FILTER (WHERE capacity_held) "
+        "FROM loom.attempts WHERE instance_id=$1",[<<"upgrade-sentinel">>]),
+    {ok,_,[{130}]}=q(P,"SELECT count(*) FROM loom.usage_correction_refs WHERE instance_id=$1",[<<"upgrade-sentinel">>]),
+    {ok,_,[{B}]}=q(P,"SELECT payload FROM loom.attempts WHERE instance_id=$1 AND attempt_id=$2",[<<"upgrade-sentinel">>,<<"1">>]),
+    ?assertNotEqual(nomatch,binary:match(B,<<"unloaded_host_atom_loom_accounting_upgrade_1849">>)),
+    ?assertError(badarg,binary_to_existing_atom(<<"unloaded_host_atom_loom_accounting_upgrade_1849">>,utf8)).
+
+accounting(H)->
+    ok=loom_store:put(H,projects,#project{id= <<"w">>}),
+    Cases=loom_store_accounting_tests:cases(),
+    [ok=loom_store:put(H,executions,E)||{E,_,_}<-Cases],
+    Expected=lists:sum([N||{_,N,_}<-Cases,is_integer(N)]),
+    ?assertEqual(#{unknown=>true,global=>Expected,workflow=>Expected},loom_store:budget_totals(H,<<"w">>)),
+    ?assertEqual(#{unknown=>true,global=>Expected,workflow=>0},loom_store:budget_totals(H,<<"other">>)),
+    ?assertEqual(length([Hld||{_,_,Hld}<-Cases,Hld]),loom_store:held_count(H)),
+    ?assert(loom_store:correction_receipt_used(H,<<0,255>>)),
+    ?assertNot(loom_store:correction_receipt_used(H,<<"absent">>)),
+    [ok=loom_store:delete(H,executions,E#execution.id)||{E,unknown,_}<-Cases],
+    ?assertEqual(false,maps:get(unknown,loom_store:budget_totals(H,<<"w">>))),
+    {Corrected,_,_}=lists:nth(15,Cases),
+    ?assertError(accounting_rollback,loom_store:transaction(H,fun()->
+        ok=loom_store:put(H,executions,Corrected#execution{result=#{budget_usage=>900,
+            budget_corrections=>[#{usage_microunits=>999,receipt_ref=><<"rolled-back">>}]}}),
+        error(accounting_rollback)
+    end)),
+    %% ETS has no rollback contract; SQL assertion lives in accounting_sql/1.
+    case H of {loom_store_pg,_}->
+        ?assertNot(loom_store:correction_receipt_used(H,<<"rolled-back">>)),
+        ?assertEqual(Expected,maps:get(global,loom_store:budget_totals(H,<<"w">>)));
+        _->ok
+    end,
+    ok=loom_store:put(H,executions,Corrected#execution{result=#{budget_usage=>1}}),
+    ?assertNot(loom_store:correction_receipt_used(H,<<0,255>>)),
+    ok=loom_store:put(H,executions,Corrected),
+    ok=loom_store:delete(H,executions,Corrected#execution.id),
+    ?assertNot(loom_store:correction_receipt_used(H,<<0,255>>)),
+    Costs=[#cost_ledger_entry{id=integer_to_binary(N),data=#{project_id=><<"w">>,amount=>N}}||N<-lists:seq(1,257)],
+    [ok=loom_store:put(H,cost_ledger,C)||C<-Costs],
+    ?assertEqual(33153,loom_store:fold_costs(H,fun(#cost_ledger_entry{data=#{amount:=N}},A)->N+A end,0)).
+
+accounting_sql(Pool)->
+    {ok,H={loom_store_pg,#{instance:=I}}}=loom_store_pg:open(<<"accounting">>,Pool),
+    try
+        accounting(H),
+        {ok,Other}=loom_store_pg:open(<<"accounting-isolated">>,Pool),
+        try
+            ?assertEqual(#{unknown=>false,global=>0,workflow=>0},loom_store:budget_totals(Other,<<"w">>)),
+            ?assertEqual(0,loom_store:held_count(Other)),
+            ?assertNot(loom_store:correction_receipt_used(Other,<<"earlier">>))
+        after loom_store_pg:close(Other) end,
+        Before=loom_store:budget_totals(H,<<"w">>),
+        ok=loom_store:transaction(H,fun()->
+            {ok,_}=loom_pg_tx:query(H,"UPDATE loom.attempts SET payload=$2 WHERE instance_id=$1",[I,<<"poison">>]),ok
+        end),
+        %% Aggregation uses typed projections; no unrelated payload decoding.
+        ?assertEqual(Before,loom_store:budget_totals(H,<<"w">>)),
+        ?assertNot(loom_store:correction_receipt_used(H,<<"absent">>)),
+        Max=9007199254740991,
+        ok=loom_store:transaction(H,fun()->
+            {ok,1025}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,attempt_id,attempt_number,status,charge_microunits,capacity_held,payload) "
+                "SELECT $1,$2,id,1,'completed',$3,false,$4 FROM unnest($5::bytea[]) AS r(id)",
+                [I,<<"w">>,Max,<<"fixture projection">>,[<<"max-",(integer_to_binary(N))/binary>>||N<-lists:seq(1,1025)]]),ok
+        end),
+        ?assertEqual(maps:get(global,Before)+1025*Max,maps:get(global,loom_store:budget_totals(H,<<"w">>)))
+    after loom_store_pg:close(H) end.
 
 scoped_reads(Pool)->
     {ok,H}=loom_store_pg:open(<<"scoped-reads">>,Pool),
@@ -79,8 +176,8 @@ scoped_reads(Pool)->
         %% explicitly fail instead of invoking the old instance-wide fallback.
         Extra=[E#execution{id= <<"extra-",(integer_to_binary(N))/binary>>}||N<-lists:seq(1,10000)],
         ok=loom_store:transaction(H,fun()->
-            {ok,10000}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,task_id,attempt_id,attempt_number,status,payload) "
-                "SELECT $1,$2,$3,id,1,'completed',data FROM unnest($4::bytea[],$5::bytea[]) AS r(id,data)",
+            {ok,10000}=loom_pg_tx:query(H,"INSERT INTO loom.attempts(instance_id,workflow_id,task_id,attempt_id,attempt_number,status,capacity_held,payload) "
+                "SELECT $1,$2,$3,id,1,'completed',false,data FROM unnest($4::bytea[],$5::bytea[]) AS r(id,data)",
                 [I,<<0>>,T#task.id,[X#execution.id||X<-Extra],[loom_pg_records:encode(X)||X<-Extra]]),ok
         end),
         ?assertError({loom_store,query_limit_exceeded},loom_store:workflow_records(H,executions,<<0>>))
@@ -234,7 +331,10 @@ index_plans(H)->
             "AND created_at_ms>=0 AND created_at_ms<100 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT 5",[I,Scope],<<"workflows_created">>},
             {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.attempts WHERE instance_id=$1 AND workflow_id=$2 ORDER BY attempt_id LIMIT 5",[I,<<"a">>],[<<"attempts_workflow">>,<<"attempts_instance_id_workflow_id_attempt_id_key">>]},
             {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.tasks WHERE instance_id=$1 AND workflow_id=$2 ORDER BY task_id LIMIT 5",[I,<<"a">>],<<"tasks_instance_id_workflow_id_task_id_key">>},
-            {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling') AND workflow_id>$2 ORDER BY workflow_id LIMIT 5",[I,<<>>],<<"workflows_recovery">>}],
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling') AND workflow_id>$2 ORDER BY workflow_id LIMIT 5",[I,<<>>],<<"workflows_recovery">>},
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT count(*) FROM loom.attempts WHERE instance_id=$1 AND capacity_held",[I],<<"attempts_held">>},
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT sum(charge_microunits) FROM loom.attempts WHERE instance_id=$1",[I],<<"attempts_accounting">>},
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT EXISTS(SELECT 1 FROM loom.usage_correction_refs WHERE instance_id=$1 AND receipt_ref=$2)",[I,<<"ref">>],<<"usage_correction_refs_pkey">>}],
         lists:foreach(fun({SQL,Args,Index})->
             {ok,_,Rows}=loom_pg_tx:query(H,SQL,Args),
             Plan=iolist_to_binary([B||{B}<-Rows]),

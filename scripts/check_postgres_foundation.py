@@ -91,7 +91,7 @@ def main(store=False, engine=False):
             with CommitProxy(port) as proxy:
                 env['LOOM_PG_COMMIT_PROXY_PORT'] = str(proxy.server_address[1])
                 try:
-                    run('store', ['rebar3', 'eunit', '--module=loom_pg_store_tests'], 240)
+                    run('store', ['rebar3', 'eunit', '--module=loom_store_accounting_tests,loom_pg_store_tests'], 240)
                     report['lost_commit_replies'] = proxy.lost_commit_replies
                     if proxy.lost_commit_replies != 1:
                         raise RuntimeError('Lost COMMIT acknowledgement was not observed exactly once')

@@ -1,0 +1,33 @@
+%% Exact internal accounting semantics shared by store projections and engine.
+%% Unknown history is never treated as zero when deciding admission.
+-module(loom_store_accounting).
+-include("loom_store.hrl").
+-export([charge/1, held/1, effective_usage/1, correction_refs/1]).
+
+charge(#execution{result = #{budget := #{reason := Reason}}}) when Reason =/= admitted -> 0;
+charge(#execution{result = #{capacity := #{reserved := false}}}) -> 0;
+charge(#execution{result = #{budget_usage := _} = R}) -> effective_usage(R);
+charge(E = #execution{result = #{budget := #{reserved_microunits := Reserved}}}) ->
+    case undispatched(E) of true -> 0; false -> Reserved end;
+charge(E) -> case undispatched(E) of true -> 0; false -> unknown end.
+
+undispatched(#execution{status = Status, result = R}) ->
+    not lists:member(Status, [queued, running]) andalso
+        maps:is_key(capacity, R) andalso not maps:is_key(intent, R).
+
+held(#execution{result = #{capacity := #{reserved := false}}}) -> false;
+held(#execution{status = Status}) when Status =:= queued; Status =:= running -> true;
+held(#execution{status = uncertain, result = #{intent := _}}) -> true;
+held(#execution{status = uncertain, result = #{capacity := #{reserved := true}}}) -> false;
+%% A legacy uncertain record without dispatch evidence cannot prove no work ran.
+held(#execution{status = uncertain}) -> true;
+held(_) -> false.
+
+effective_usage(R) ->
+    case maps:get(budget_corrections, R, []) of
+        [] -> maps:get(budget_usage, R, null);
+        Corrections -> maps:get(usage_microunits, lists:last(Corrections))
+    end.
+
+correction_refs(#execution{result = R}) ->
+    lists:usort([maps:get(receipt_ref, C) || C <- maps:get(budget_corrections, R, [])]).

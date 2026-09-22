@@ -610,6 +610,24 @@ usage_correction_race_test_() -> {timeout, 30, fun() -> each_budget_store(fun(I,
     ?assertMatch(#{usage_microunits := 0, correction_count := 1}, maps:get(budget, evidence(I, Id, C)))
 end) end}.
 
+usage_correction_shared_receipt_test_() -> {timeout, 30, fun() -> each_budget_store(fun(I, Policy) ->
+    {_, A} = budget_attempt(I, <<"receipt-race-a">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 0}),
+    {_, B} = budget_attempt(I, <<"receipt-race-b">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 0}),
+    First = correction(I, Policy, A, <<"receipt-first">>, 0, 1),
+    Second = (correction(I, Policy, B, <<"receipt-second">>, 0, 1))#{receipt_ref => maps:get(receipt_ref, First)},
+    %% Explicitly authorize both calls before either transaction. The engine
+    %% must still reject reuse across different workflow revisions/attempts.
+    ets:insert(Policy, {correct_usage, {pause, self()}}), Parent = self(),
+    [spawn(fun() -> Parent ! {receipt_race, loom_control:correct_usage(I, context(), C)} end) || C <- [First, Second]],
+    Callers = [receive {authorization_waiting, Pid} -> Pid after 5000 -> error(no_receipt_authorization) end || _ <- [1,2]],
+    [Pid ! continue_authorization || Pid <- Callers],
+    Results = [receive {receipt_race, R} -> R after 5000 -> error(receipt_race_timeout) end || _ <- [1,2]],
+    ?assertEqual(1, length([ok || {ok, _} <- Results])),
+    ?assertEqual(1, length([conflict || {error, #{code := usage_receipt_conflict}} <- Results])),
+    Store = loom_services:store(loom_instance:options(I)),
+    ?assertEqual(1, maps:get(global, loom_store:budget_totals(Store, maps:get(workflow_id, A))))
+end) end}.
+
 usage_correction_bound_test_() -> {timeout, 20, fun() -> with_budget(#{}, fun(I, Policy) ->
     {Id, C} = budget_attempt(I, <<"correction-bound">>, #{<<"remote_mode">> => <<"completed">>, <<"usage">> => 0}),
     lists:foreach(fun(N) ->
@@ -2385,7 +2403,7 @@ usage_cohort_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Poli
     B = #{reason => admitted, reserved_microunits => 10, limit_microunits => 100, workflow_limit_microunits => 100},
     R = #{budget => B, capacity => #{reserved => true}, intent => #{}, budget_receipt => <<"private-receipt">>},
     Cases = [{completed, R#{budget_usage => 0}},
-        {failed, R#{budget_usage => 20, budget_corrections => [#{usage_microunits => 5}]}},
+        {failed, R#{budget_usage => 20, budget_corrections => [#{usage_microunits => 5, receipt_ref => <<"fixture-correction">>}]}},
         {superseded, R#{budget_usage => 15}}, {cancelled, R},
         {queued, maps:remove(intent, R)}, {cancelled, maps:remove(intent, R)},
         {failed, R#{budget => B#{reason => instance_budget_exhausted}}}, {completed, #{}}],

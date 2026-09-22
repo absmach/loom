@@ -3,7 +3,8 @@
 **Status:** initial integration implemented and database-qualified; **PG-3 is not
 complete**. Scoped attempt/task reads and paged startup recovery now extend the
 initial integration; see the [operational query audit](pg3-query-audit.md).
-The remaining work includes accounting/due-work scans, complete native parity
+The [accounting slice](pg3-accounting.md) adds exact SQL totals, receipt indexes
+and paged ledger reads. Remaining work includes due-work scans, complete native parity
 and the remaining failure/recovery audit in the
 [accepted transition plan](design/postgresql-transition.md). D1–D6 stay closed.
 
@@ -123,9 +124,9 @@ dashboard or live-data cutover.
   maxima and PostgreSQL-specific fresh-VM paths. The seven-module parity harness
   now covers ordinary workflow/budget/capacity/retry/repair/schedule/report cases;
   its explicit Mnesia crash/import fixtures do not count as PostgreSQL evidence.
-- Finish the [operational query audit](pg3-query-audit.md): instance accounting,
-  usage-receipt uniqueness, delayed retries and interrupted reconciliations still
-  need bounded/indexed reads. Preserve exact totals, authorization and cursor semantics.
+- Finish the [operational query audit](pg3-query-audit.md): delayed retries and interrupted reconciliations still
+  need bounded/indexed reads. Accounting and receipt reads are covered by
+  the [schema-5 slice](pg3-accounting.md). Preserve exact totals, authorization and cursor semantics.
 - Audit all store transactions and error paths, including callbacks outside
   retryable transactions, process-level COMMIT uncertainty, unavailable-primary
   behavior and fresh-VM recovery with the existing-atom codec vocabulary.

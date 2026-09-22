@@ -135,9 +135,9 @@ init(Options) ->
     }}.
 
 reconcile_costs(Store) ->
-    lists:foldl(fun(#cost_ledger_entry{data = #{project_id := ProjectId, amount := Amount}}, Acc) ->
+    loom_store:fold_costs(Store, fun(#cost_ledger_entry{data = #{project_id := ProjectId, amount := Amount}}, Acc) ->
         maps:update_with(ProjectId, fun(Existing) -> Existing + Amount end, Amount, Acc)
-    end, #{}, loom_store:list(Store, cost_ledger)).
+    end, #{}).
 
 handle_call({Type, Context, Value}, _From, State = #state{control = Control, control_options = Options})
         when Control =/= undefined, (Type =:= set_capacity orelse Type =:= capacity_query orelse Type =:= capacity_result) ->

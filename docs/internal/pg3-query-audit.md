@@ -29,6 +29,12 @@ No payloads, IDs, counters or prior migration checksums change. The migration
 runner now accepts both the single-statement and multi-statement result shapes
 from the pinned driver, while preserving rollback and catalog verification.
 
+## Accounting follow-up
+
+The [accounting slice](pg3-accounting.md) adds schema-5 typed charges/held flags,
+indexed correction receipts and paged cost reconstruction. Exact admission totals
+are returned by SQL without loading all attempt payloads.
+
 ## Remaining instance-wide reads
 
 The source audit still finds these PostgreSQL scans; none is silently declared
@@ -36,10 +42,6 @@ bounded or removed from the phase:
 
 | Module | Reason and remaining work |
 | --- | --- |
-| `loom_budget` | Exact instance/workflow charges, reservations and unknown-history coverage for admission. Needs transactional accounting projections or bounded coherent aggregation without dropping unknowns. |
-| `loom_operation_capacity` | Complete held reservations, including old unresolved attempts. Needs exact transactional counting; a page cap must never grant capacity from a partial count. |
-| `loom_usage_correction` | Instance-wide correction receipt reuse detection. Needs indexed receipt identity with the existing correction/replay semantics. |
-| `loom_capacity_manager` | Legacy cost-ledger reconstruction on startup. Needs bounded reconstruction; preserves prior recorded costs rather than resetting them. |
 | `loom_retry_schedule` | Finds pending delayed retries before choosing the earliest 16. Needs indexed due discovery and preserved due-time/ID ordering. |
 | `loom_reconciler` | Finds interrupted inspection/cancellation requests during startup. Needs indexed or paged discovery without replaying external callbacks. |
 

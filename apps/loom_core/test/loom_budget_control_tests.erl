@@ -111,7 +111,7 @@ zero_disable_and_history_test_() -> {timeout, 30, fun() -> each(fun(I, _) ->
     %% Effective corrections, including overruns, remain charged after changing limits.
     ok = loom_store:put(store(I), executions, H#execution{status = completed,
         result = (H#execution.result)#{budget_usage => 5, budget_receipt => <<"original">>,
-            budget_corrections => [#{usage_microunits => 15}]}}),
+            budget_corrections => [#{usage_microunits => 15, receipt_ref => <<"fixture-correction">>}]}}),
     {ok, _} = loom_control:set_budget(I, context(), command(<<"corrected-limit">>, 5, 15)),
     ?assertMatch(#{reason := instance_budget_exhausted}, reserve(I, <<"overrun">>)),
     ?assertMatch(#{reason := admitted}, reserve(I, <<"zero-after-charges">>, 0, 100))

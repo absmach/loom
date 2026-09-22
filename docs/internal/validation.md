@@ -1,5 +1,40 @@
 # Validation history
 
+## 2026-09-22 — PG-3 accounting projections and correction receipt indexes
+
+Schema 5 stores exact attempt charges and held-reservation flags with each attempt
+write. Admission reads scalar SQL totals and preserves unknown-history denial;
+correction receipt reuse uses an indexed lookup under the same transaction as the
+correction. Cost-ledger startup reconstruction now uses coherent keyset pages.
+The explicit migration backfills old attempts in pages without rewriting payloads
+or interning host atoms, and rolls back the whole upgrade on a malformed row.
+
+`/tmp/loom-pg3-accounting-2/report.json` passed on source fingerprint
+`c5fbf2f78a29e692180a8da72275f933fcdbdf0fe62166b568a708f83c1e6bfd`.
+Foundation/store/engine checks include upgrade rollback, multi-page backfill,
+unknown costs, binary receipts, isolated instances, totals beyond bigint,
+overwrite/delete/rollback projection maintenance and index eligibility. The native
+suite passed **175 tests** with **167 PostgreSQL instance starts**, including a
+cross-workflow correction receipt race. All **39 SDK tests** passed; explicit
+Mnesia/direct ETS fixtures retain their original storage. One deliberately lost
+COMMIT reply was observed. Earlier failed fixture-cleanup evidence is retained in
+`/tmp/loom-pg3-accounting-1`.
+
+The identical source passed all **29** existing release stages in
+`/tmp/loom-pg3-accounting-release/report.json`: **575 suite tests** (native 260,
+SDK 39, Code 65, dashboard 63, remote 11, host 135, retention 2), two fresh consumer
+tests, recovery/restore, packages/releases and browser validation (89.30 seconds).
+`/tmp/loom-pg3-accounting-results.json` joins the reports. Python syntax, changed
+Markdown links and diff checks pass. This release regression uses the existing
+Mnesia/ETS profile, not a PostgreSQL dashboard cutover.
+
+**PG-3 remains open:** due retries and interrupted reconciliation discovery, plus
+the remaining transaction/failure/fresh-VM and payload-limit audit. See the
+[accounting record](pg3-accounting.md) for implementation, limits and reproduction.
+Exact SQL aggregates still visit relevant index entries; fixed PG-6 performance
+gates are unchanged. No live data migration, model calls or repository commits
+were made in this slice.
+
 ## 2026-09-22 — PG-3 scoped queries and native PostgreSQL parity
 
 Workflow inspection, continuation, repair history, recovery and notification reads

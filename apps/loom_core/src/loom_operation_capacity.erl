@@ -11,17 +11,11 @@
 admit(Store, Limit) ->
     Granted = case Limit of
         infinity -> true;
-        _ -> length([E || E <- loom_store:list(Store, executions), held(E)]) < Limit
+        _ -> loom_store:held_count(Store) < Limit
     end,
     #{reserved => Granted, limit => Limit}.
 
-held(#execution{result = #{capacity := #{reserved := false}}}) -> false;
-held(#execution{status = Status}) when Status =:= queued; Status =:= running -> true;
-held(#execution{status = uncertain, result = #{intent := _}}) -> true;
-held(#execution{status = uncertain, result = #{capacity := #{reserved := true}}}) -> false;
-%% A legacy uncertain record without dispatch evidence cannot prove no work ran.
-held(#execution{status = uncertain}) -> true;
-held(_) -> false.
+held(E) -> loom_store_accounting:held(E).
 
 projection(E = #execution{result = Result}) ->
     Admission = maps:get(capacity, Result, #{}),

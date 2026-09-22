@@ -51,9 +51,7 @@ apply_command(Store, P, E, Options, Context, Command) ->
 check_and_commit(Store, P, E, Options, Context, Command, Digest) ->
     R = E#execution.result, History = maps:get(budget_corrections, R, []),
     Ref = maps:get(receipt_ref, Command),
-    UsedReceipt = lists:any(fun(#execution{result = Other}) ->
-        lists:any(fun(C) -> maps:get(receipt_ref, C) =:= Ref end, maps:get(budget_corrections, Other, []))
-    end, loom_store:list(Store, executions)),
+    UsedReceipt = loom_store:correction_receipt_used(Store, Ref),
     case {loom_budget:effective_usage(R) =:= maps:get(expected_usage_microunits, Command),
             length(History) < 32, UsedReceipt orelse Ref =:= maps:get(budget_receipt, R)} of
         {false, _, _} -> err(stale_usage);

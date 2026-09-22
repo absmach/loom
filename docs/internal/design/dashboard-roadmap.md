@@ -358,7 +358,8 @@ migrations. [PG-2 is complete](../pg2-qualification.md): transactional storage a
 instance ownership. [PG-3 is in progress](../pg3-integration.md): engine/SDK wiring
 and initial ownership/restart tests exist. Scoped workflow reads, paged startup
 recovery and seven-module native parity are [qualified](../pg3-query-audit.md);
-accounting/due-work scans and the remaining failure audit stay open. Later
+the [accounting slice](../pg3-accounting.md) adds SQL totals and receipt indexes.
+Due-work scans and the remaining failure audit stay open. Later
 gates cover effects/outbox, offline data migration, full qualification, controlled cutover
 and Mnesia removal. This is separate from the completed dashboard milestones.
 Airlock and the shared Loom service follow as distinct integration/product work.
