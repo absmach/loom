@@ -44,7 +44,7 @@ postgres()->
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
         loom_store_pg:close(Other),
-        races(H), writer_admission(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), serialization(H,Admin), deadlock(H,Admin),
+        races(H), writer_admission(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), serialization(H,Admin), authorized_commands(H), deadlock(H,Admin),
         owner_checks(H,Pool,Admin), frozen_owner(Pool,Admin), inflight_fence(Pool,Admin), importing(Pool,Admin), cross_vm(Pool,C,Admin),
         lost_commit(C),
         ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
@@ -348,13 +348,16 @@ serialization(H,Admin)->
     {ok,A}=loom_pg_connection:open(Admin),
     {loom_store_pg,#{instance:=I}}=H,Parent=self(),
     {W,M}=spawn_monitor(fun()->
-        erlang:put(invocations,0),
-        ok=loom_store:transaction(H,fun()->
+        erlang:put(invocations,0),erlang:put(policy_calls,0),
+        ok=loom_store:authorized_transaction(H,fun()->ready end,fun(ready)->
+            ?assertNot(loom_pg_tx:active()),
+            erlang:put(policy_calls,erlang:get(policy_calls)+1),ok
+        end,fun(ready)->
             N=erlang:get(invocations)+1,erlang:put(invocations,N),
             _=loom_pg_tx:query(H,"SELECT value FROM loom.counters WHERE instance_id=$1",[I]),
             case N of 1->Parent!{snapshot,self()},receive continue->ok end;_->ok end,
             _=loom_store:next_event_id(H),ok
-        end),Parent!{retried,erlang:get(invocations)}
+        end),?assertEqual(1,erlang:get(policy_calls)),Parent!{retried,erlang:get(invocations)}
     end),
     receive {snapshot,W}->ok after 2000->error(snapshot_timeout) end,
     {ok,1}=q(A,"UPDATE loom.counters SET value=value+1 WHERE instance_id=$1",[I]),
@@ -364,6 +367,35 @@ serialization(H,Admin)->
         loom_pg_tx:query(H,"DO $$ BEGIN RAISE EXCEPTION 'fixture' USING ERRCODE='40001'; END $$",[])
     end)),
     epgsql:close(A).
+
+authorized_commands(H)->
+    Read=fun()->loom_store:get(H,capacity_controls,policy_fixture) end,
+    Write=fun(_)->error(unauthorized_write) end,
+    Deny=fun(_)->?assertNot(loom_pg_tx:active()),{error,forbidden} end,
+    ?assertEqual({error,forbidden},loom_store:authorized_transaction(H,Read,Deny,Write)),
+    ?assertError(policy_failure,loom_store:authorized_transaction(H,Read,fun(_)->error(policy_failure) end,Write)),
+    ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->
+        loom_store:authorized_transaction(H,Read,Deny,Write)
+    end)),
+    erlang:put(snapshot_calls,0),erlang:put(write_calls,0),erlang:put(policy_calls,0),
+    RetryRead=fun()->
+        N=erlang:get(snapshot_calls)+1,erlang:put(snapshot_calls,N),
+        case N of 1->loom_pg_tx:query(H,"DO $$ BEGIN RAISE EXCEPTION 'fixture' USING ERRCODE='40001'; END $$",[]);
+            _->Read() end
+    end,
+    Policy=fun({error,not_found})->
+        ?assertNot(loom_pg_tx:active()),erlang:put(policy_calls,erlang:get(policy_calls)+1),
+        ?assertError({postgres,authorization_reentry},Read()),
+        ?assertError({postgres,authorization_reentry},loom_store:authorized_transaction(H,Read,Deny,Write)),ok
+    end,
+    RetryWrite=fun({error,not_found})->
+        N=erlang:get(write_calls)+1,erlang:put(write_calls,N),
+        case N of 1->loom_pg_tx:query(H,"DO $$ BEGIN RAISE EXCEPTION 'fixture' USING ERRCODE='40P01'; END $$",[]);
+            _->loom_store:put(H,capacity_controls,#capacity_control{id=policy_fixture,data=#{allowed=>true}}) end
+    end,
+    ?assertEqual(ok,loom_store:authorized_transaction(H,RetryRead,Policy,RetryWrite)),
+    ?assertEqual({2,1,2},{erlang:get(snapshot_calls),erlang:get(policy_calls),erlang:get(write_calls)}),
+    ?assertMatch({ok,#capacity_control{data=#{allowed:=true}}},Read()).
 
 deadlock(H,Admin)->
     %% Force a real cycle. PostgreSQL may choose either participant as victim.
@@ -475,15 +507,18 @@ cross_vm(Pool,C,Admin)->
 lost_commit(C)->
     Proxy=C#{port=>list_to_integer(os:getenv("LOOM_PG_COMMIT_PROXY_PORT"))},
     {ok,Pool}=loom_pg_pool:start(loom_pg2_proxy_pool,Proxy),
-    {ok,H}=loom_store_pg:open(<<"lost-commit">>,Pool),erlang:put(commit_calls,0),
+    {ok,H}=loom_store_pg:open(<<"lost-commit">>,Pool),erlang:put(commit_calls,0),erlang:put(commit_policy_calls,0),
     Receipt=#capacity_control{id=receipt,data=#{outcome=>committed}},
     try
-        ?assertError({postgres,commit_unknown},loom_store:transaction(H,fun()->
+        ?assertError({postgres,commit_unknown},loom_store:authorized_transaction(H,fun()->ready end,
+        fun(ready)->?assertNot(loom_pg_tx:active()),erlang:put(commit_policy_calls,erlang:get(commit_policy_calls)+1),ok end,
+        fun(ready)->
             erlang:put(commit_calls,erlang:get(commit_calls)+1),
             loom_pg_tx:query(H,"SELECT 'loom_pg2_drop_commit_reply'",[]),
             loom_store:put(H,capacity_controls,Receipt)
         end)),
         ?assertEqual(1,erlang:get(commit_calls)),
+        ?assertEqual(1,erlang:get(commit_policy_calls)),
         ?assertEqual({ok,Receipt},loom_store:get(H,capacity_controls,receipt))
     after loom_store_pg:close(H),loom_pg_pool:stop(Pool) end.
 

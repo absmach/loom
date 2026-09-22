@@ -1,17 +1,27 @@
 %% Process-local pinned transactions. Only database-only callbacks may be retried.
 -module(loom_pg_tx).
--export([run/3, query/3, writable/1, active/0]).
+-export([run/3, authorized/4, query/3, writable/1, active/0]).
+-define(AUTHORIZING,loom_pg_authorizing).
 -define(KEY,loom_pg_transaction).
 -define(LOCK_NAMESPACE,2147483101).
 
 active() -> erlang:get(?KEY) =/= undefined.
 run(H,Mode,Fun) ->
     case erlang:get(?KEY) of
-        undefined -> outer(H,Mode,Fun);
+        undefined -> outside_authorization(), outer(H,Mode,Fun);
         #{handle:=H,mode:=Outer} ->
             case {Outer,Mode} of {read,write}->fail(read_only_transaction); _->Fun() end;
         _ -> fail(incompatible_transaction)
     end.
+%% The instance writer lock spans snapshot, policy and commit. Only database
+%% callbacks run inside retryable transactions; policy runs once after waiting.
+authorized(H,Read,Authorize,Write) ->
+    case active() of true->fail(incompatible_transaction);false->ok end,
+    outside_authorization(),
+    outer(H,write,{authorized,Read,Authorize,Write}).
+outside_authorization() ->
+    case erlang:get(?AUTHORIZING) of true->fail(authorization_reentry);_->ok end.
+
 outer(H={loom_store_pg,#{pool:=Pool}},Mode,Fun) ->
     Deadline=erlang:monotonic_time(millisecond)+maps:get(transaction_timeout_ms,maps:get(config,Pool)),
     case loom_pg_pool:with_connection(Pool,fun(P)->admit(H,P,Mode,Fun,Deadline) end) of
@@ -27,11 +37,21 @@ outer(H={loom_store_pg,#{pool:=Pool}},Mode,Fun) ->
 admit(H={loom_store_pg,#{lock_id:=Lock}},P,write,Fun,Deadline) ->
     case loom_pg_connection:query(P,"SELECT pg_advisory_lock(2147483100,$1::integer)",[Lock]) of
         {ok,_,_} ->
-            try attempt(H,P,write,Fun,3,Deadline)
+            try execute(H,P,write,Fun,Deadline)
             after loom_pg_connection:query(P,"SELECT pg_advisory_unlock(2147483100,$1::integer)",[Lock]) end;
         {error,R} -> fail(R)
     end;
-admit(H,P,read,Fun,Deadline) -> attempt(H,P,read,Fun,3,Deadline).
+admit(H,P,read,Fun,Deadline) -> execute(H,P,read,Fun,Deadline).
+
+execute(H,P,write,{authorized,Read,Authorize,Write},Deadline) ->
+    {value,Snapshot}=attempt(H,P,read,Read,3,Deadline),
+    erlang:put(?AUTHORIZING,true),
+    Decision=try Authorize(Snapshot) after erlang:erase(?AUTHORIZING) end,
+    case Decision of
+        ok -> attempt(H,P,write,fun()->Write(Snapshot) end,3,Deadline);
+        Error -> {value,Error}
+    end;
+execute(H,P,Mode,Fun,Deadline) -> attempt(H,P,Mode,Fun,3,Deadline).
 
 attempt(H,P,Mode,Fun,N,Deadline) ->
     within(Deadline),

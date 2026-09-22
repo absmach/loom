@@ -1,5 +1,38 @@
 # Validation history
 
+## 2026-09-22 — PG-3 authorization outside PostgreSQL retries
+
+Budget, outstanding-capacity and schedule commands retain writer admission across
+snapshot, final host authorization and commit. Policy runs outside SQL; confirmed
+rollback retries repeat only database work. Permissions revoked during store waits
+still deny commands, including receipt replay. A runtime guard rejects indirect
+policy calls from active PostgreSQL transactions. Temporary legacy backends keep
+their prior transaction behavior; this is not the backend cutover.
+
+`/tmp/loom-pg3-auth-1/report.json` passed on source fingerprint
+`e990d1df34f16c02cd94670a7e1df784bc093736069ec16d7b1167fb74afc188`.
+Coverage includes a real serialization conflict, injected snapshot serialization
+and write deadlock, policy call counts, denial, exception cleanup, nesting/reentry
+rejection and one deliberately lost COMMIT reply with a retained receipt and no
+policy replay. Native parity passed **176 tests** with **170 PostgreSQL instance
+starts**; all **39 SDK tests** passed. Explicit Mnesia/direct ETS fixtures retain
+their original backend. The engine guard assertion and existing revocation-while-
+waiting, stale-revision and receipt replay cases passed.
+
+The unchanged candidate passed all **29** release stages in
+`/tmp/loom-pg3-auth-release/report.json`: **577 suite tests** (native 262, SDK 39,
+Code 65, dashboard 63, remote 11, host 135, retention 2), fresh package consumers,
+restore/recovery, packaging/releases and browser validation (90.13 seconds).
+`/tmp/loom-pg3-auth-results.json` joins both reports with the verified current source
+fingerprint. Changed Markdown links and diff checks pass. The release regression
+uses the existing Mnesia/ETS profile, not a PostgreSQL dashboard deployment.
+
+**PG-3 remains open:** remaining callback/error interleavings, unavailable-primary
+behavior, process-level COMMIT uncertainty, fresh-VM workflow recovery and
+accepted payload maxima still need qualification. See the
+[authorization audit](pg3-authorization.md) for scope, limits and reproduction.
+No live-data migration, model calls or repository commits were made.
+
 ## 2026-09-22 — PG-3 indexed retries and paged reconciliation recovery
 
 Schema 6 projects pending retry times into the existing workflow due index and

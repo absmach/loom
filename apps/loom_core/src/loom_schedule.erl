@@ -34,12 +34,12 @@ command(Action, Registry, Options, Context, Command) ->
     Store = store(Options), Key = key(Context, maps:get(schedule_id, Command)),
     ReceiptKey = key(Context, maps:get(command_id, Command)),
     {ok, Digest} = loom_protocol:digest(Action, Command), Actor = actor(Context),
-    Result = loom_store:transaction(Store, fun() ->
-        Current = loom_store:get(Store, workflow_schedules, Key),
-        %% Policy must be prompt, retry-safe and non-reentrant. Check after the
-        %% schedule lock, including receipt replay, never only in the caller.
-        case authorize(Options, action(Action), Context, (resource(Options, Key))#{command => Command, action => Action}) of
-            ok -> case loom_store:get(Store, schedule_commands, ReceiptKey) of
+    Result = loom_store:authorized_transaction(Store,
+        fun() -> loom_store:get(Store, workflow_schedules, Key) end,
+        fun(_) -> authorize(Options, action(Action), Context,
+            (resource(Options, Key))#{command => Command, action => Action}) end,
+        fun(Current) ->
+            case loom_store:get(Store, schedule_commands, ReceiptKey) of
                 {ok, #schedule_command{data = #{version := 1, actor_id := Actor,
                         digest := Digest, receipt := Receipt}}} -> {ok, Receipt};
                 {ok, #schedule_command{data = #{version := 1, actor_id := Other}}} when Other =/= Actor -> err(forbidden);
@@ -59,10 +59,8 @@ command(Action, Registry, Options, Context, Command) ->
                             {new, Receipt};
                         Error -> Error
                     end
-            end;
-            Error -> Error
-        end
-    end),
+            end
+        end),
     case Result of
         {new, Saved} ->
             case Action of trigger_schedule -> finish_pending(Registry, Options, Key); _ -> ok end,

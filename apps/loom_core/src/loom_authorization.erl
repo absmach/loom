@@ -4,6 +4,12 @@
 -callback authorize(atom(), map(), map(), map()) -> allow | deny.
 
 check(Options, Action, Context, Resource) ->
+    %% A policy may log, meter or call a host service. Never replay it on a
+    %% confirmed SQL rollback, including indirect calls from command helpers.
+    case loom_pg_tx:active() of
+        true -> error({postgres, authorization_inside_transaction});
+        false -> ok
+    end,
     case maps:get(authorization, Options, undefined) of
         #{module := Module, options := PolicyOptions} ->
             try Module:authorize(Action, Context, Resource, PolicyOptions) of

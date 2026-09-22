@@ -51,6 +51,10 @@ workflow(Pool) ->
     {ok, I} = loom_instance:start_link(Options), unlink(I),
     Command = submission(<<"normal">>, #{}),
     try
+        Store = loom_services:store(loom_instance:options(I)),
+        ?assertError({postgres, authorization_inside_transaction}, loom_store:transaction(Store, fun() ->
+            loom_authorization:check(loom_instance:options(I), submit, context(), #{})
+        end)),
         {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Command),
         S = await_status(I, Id, waiting_for_approval),
         ?assertMatch({ok, #{workflow_id := Id}}, loom_control:submit(I, context(), Command)),

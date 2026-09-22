@@ -58,26 +58,23 @@ change(Options, Context, Command) ->
         ok ->
             Store = loom_services:store(Options), Key = key(Context, maps:get(command_id, Command)),
             {ok, Digest} = loom_protocol:digest(set_budget, Command), Actor = actor(Context),
-            loom_store:transaction(Store, fun() ->
-                %% Lock the setting before the final policy check: a command may
-                %% have waited behind an admission transaction after its first check.
-                case setting(Store) of
-                    {ok, _} -> case authorize(Options, manage_budget, Context,
-                            (resource(Options))#{command => Command}) of
-                        ok -> case loom_store:get(Store, capacity_controls, Key) of
-                            {ok, #capacity_control{data = #{version := 1, actor_id := Actor,
-                                    digest := Digest, receipt := Receipt}}} -> {ok, Receipt};
-                            {ok, #capacity_control{data = #{version := 1, actor_id := Other}}} when Other =/= Actor ->
-                                loom_workflow:error_result(forbidden);
-                            {ok, #capacity_control{data = #{version := 1}}} -> loom_workflow:error_result(idempotency_conflict);
-                            {ok, _} -> loom_workflow:error_result(unsupported_budget_version);
-                            {error, not_found} -> commit(Store, Options, Context, Command, Key, Digest)
-                        end;
-                        Error -> Error
-                    end;
-                    Error -> Error
-                end
-            end);
+            loom_store:authorized_transaction(Store, fun() -> setting(Store) end,
+                fun
+                    ({ok, _}) -> authorize(Options, manage_budget, Context,
+                        (resource(Options))#{command => Command});
+                    (Error) -> Error
+                end,
+                fun(_) ->
+                    case loom_store:get(Store, capacity_controls, Key) of
+                        {ok, #capacity_control{data = #{version := 1, actor_id := Actor,
+                                digest := Digest, receipt := Receipt}}} -> {ok, Receipt};
+                        {ok, #capacity_control{data = #{version := 1, actor_id := Other}}} when Other =/= Actor ->
+                            loom_workflow:error_result(forbidden);
+                        {ok, #capacity_control{data = #{version := 1}}} -> loom_workflow:error_result(idempotency_conflict);
+                        {ok, _} -> loom_workflow:error_result(unsupported_budget_version);
+                        {error, not_found} -> commit(Store, Options, Context, Command, Key, Digest)
+                    end
+                end);
         Error -> Error
     end.
 

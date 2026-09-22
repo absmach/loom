@@ -5,7 +5,8 @@ complete**. Scoped attempt/task reads and paged startup recovery now extend the
 initial integration; see the [operational query audit](pg3-query-audit.md).
 The [accounting slice](pg3-accounting.md) adds exact SQL totals, receipt indexes
 and paged ledger reads. The [pending-work slice](pg3-pending-work.md) adds indexed
-retry discovery and paged interrupted checks. Remaining work includes complete native parity
+retry discovery and paged interrupted checks. The [authorization slice](pg3-authorization.md)
+moves final command policy checks outside PostgreSQL retry loops. Remaining work includes complete native parity
 and the remaining failure/recovery audit in the
 [accepted transition plan](design/postgresql-transition.md). D1–D6 stay closed.
 

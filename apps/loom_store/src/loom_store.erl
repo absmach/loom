@@ -19,7 +19,7 @@
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
 -export([sync/1, capabilities/1, transaction/2, read_transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
--export([check_owner/1]).
+-export([check_owner/1, authorized_transaction/4]).
 -export([workflow_records/3, recovery_page/3, bounded_list/3]).
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
@@ -90,6 +90,18 @@ check_owner(_) -> ok.
 %% them. Dispatch, authorization callbacks and messages belong after commit.
 transaction(default, Fun) -> (backend()):transaction(default, Fun);
 transaction({Module, _} = Handle, Fun) -> Module:transaction(Handle, Fun).
+
+%% Internal command primitive. PostgreSQL holds writer admission across a
+%% database-only snapshot, one host policy decision outside SQL, and a retryable
+%% database-only commit. Policy must be prompt and non-reentrant. The temporary
+%% legacy backends retain their existing lock-and-authorize transaction behavior.
+authorized_transaction({loom_store_pg, _} = H, Read, Authorize, Write) ->
+    loom_pg_tx:authorized(H, Read, Authorize, Write);
+authorized_transaction(H, Read, Authorize, Write) ->
+    transaction(H, fun() ->
+        Snapshot = Read(),
+        case Authorize(Snapshot) of ok -> Write(Snapshot); Error -> Error end
+    end).
 
 %% Coherent query snapshots may share locks with other readers. Callbacks must
 %% contain reads only. Nested snapshots preserve their enclosing write context.
