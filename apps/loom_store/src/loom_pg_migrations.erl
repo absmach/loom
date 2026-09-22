@@ -1,0 +1,103 @@
+%% Explicit administration only. Runtime check/1 never creates or alters objects.
+-module(loom_pg_migrations).
+-export([migrate/1, check/1, grant_runtime/2, manifest/0]).
+
+manifest() ->
+    Path = filename:join([code:priv_dir(loom_store),"postgres","0001_foundation.sql"]),
+    {ok,Sql} = file:read_file(Path),
+    [#{version => 1, checksum => binary:encode_hex(crypto:hash(sha256,Sql),lowercase), sql => Sql}].
+
+migrate(Config) ->
+    connected(Config, fun(P) ->
+        try
+            ok = command(P,"BEGIN"),
+            {ok,_,_} = loom_pg_connection:query(P,"SELECT pg_advisory_xact_lock(74219931001)",[]),
+            ok = command(P,"CREATE SCHEMA IF NOT EXISTS loom"),
+            ok = command(P,"CREATE TABLE IF NOT EXISTS loom.schema_migrations "
+                "(version integer PRIMARY KEY, checksum text NOT NULL, catalog_checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())"),
+            Files = manifest(),
+            {ok,_,Rows} = loom_pg_connection:query(P,"SELECT version,checksum FROM loom.schema_migrations ORDER BY version",[]),
+            true = compatible(Rows,Files),
+            true = (Rows =:= [] orelse catalog_matches(P)),
+            lists:foreach(fun(#{version := V,checksum := Hash,sql := Sql}) ->
+                case lists:keymember(V,1,Rows) of
+                    true -> ok;
+                    false ->
+                        Results = epgsql:squery(P,Sql),
+                        true = lists:all(fun(R) -> case R of {ok,_,_} -> true; _ -> false end end,Results),
+                        {ok,1} = loom_pg_connection:query(P,"INSERT INTO loom.schema_migrations(version,checksum,catalog_checksum) VALUES ($1,$2,$3)",[V,Hash,catalog_hash(P)])
+                end
+            end,Files),
+            ok = command(P,"COMMIT"), {ok,#{schema_version => length(Files)}}
+        catch _:_ -> rollback(P), {error,migration_failed} end
+    end).
+
+check(Config) -> connected(Config, fun(P) ->
+    try
+        ok = command(P,"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"),
+        check_connection(P)
+    after rollback(P) end
+end).
+
+check_connection(P) ->
+    case loom_pg_connection:query(P,"SELECT version,checksum FROM loom.schema_migrations ORDER BY version",[]) of
+        {ok,_,Rows} ->
+            Files = manifest(),
+            case compatible(Rows,Files) andalso length(Rows) =:= length(Files) andalso catalog_matches(P) of
+                true -> {ok,#{schema_version => length(Files)}};
+                false -> {error,incompatible_schema}
+            end;
+        _ -> {error,schema_unavailable}
+    end.
+
+%% Role is trusted host configuration; fixed identifier grammar prevents SQL injection.
+grant_runtime(Config,Role) when is_binary(Role) ->
+    case re:run(Role,<<"^[a-z][a-z0-9_]{0,62}$">>,[{capture,none}]) of
+        match -> connected(Config,fun(P) ->
+            Quoted = ["\"",Role,"\""],
+            try
+                ok = command(P,"BEGIN"),
+                ok = command(P,["GRANT USAGE ON SCHEMA loom TO ",Quoted]),
+                ok = command(P,["GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA loom TO ",Quoted]),
+                ok = command(P,["REVOKE INSERT,UPDATE,DELETE ON loom.schema_migrations FROM ",Quoted]),
+                ok = command(P,"COMMIT"), ok
+            catch _:_ -> rollback(P), {error,grant_failed} end
+        end);
+        nomatch -> {error,invalid_role}
+    end;
+grant_runtime(_,_) -> {error,invalid_role}.
+
+compatible(Rows,Files) ->
+    Expected = [{maps:get(version,F),maps:get(checksum,F)} || F <- Files],
+    Rows =:= lists:sublist(Expected,length(Rows)).
+command(P,Sql) -> case loom_pg_connection:query(P,Sql,[]) of {ok,_,_} -> ok; _ -> error(command_failed) end.
+connected(C,Fun) ->
+    case loom_pg_connection:open(C) of
+        {ok,P} -> try Fun(P) after epgsql:close(P) end;
+        Error -> Error
+    end.
+
+rollback(P) -> _ = loom_pg_connection:query(P,"ROLLBACK",[]), ok.
+
+%% Fingerprint structural definitions, excluding OIDs, owners, grants and data.
+%% This catches missing/altered columns, defaults, keys, constraints and indexes.
+catalog_matches(P) ->
+    try
+        {ok,_,[{Expected}]} = loom_pg_connection:query(P,
+            "SELECT catalog_checksum FROM loom.schema_migrations ORDER BY version DESC LIMIT 1",[]),
+        Expected =:= catalog_hash(P)
+    catch _:_ -> false end.
+catalog_hash(P) ->
+    Queries = [
+        "SELECT c.relname,c.relkind::text,c.relpersistence::text,c.relrowsecurity,c.relforcerowsecurity "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='loom'",
+        "SELECT c.relname,a.attname,a.attnum,format_type(a.atttypid,a.atttypmod),a.attnotnull,"
+        "pg_get_expr(d.adbin,d.adrelid) FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid "
+        "JOIN pg_namespace n ON n.oid=c.relnamespace LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum "
+        "WHERE n.nspname='loom' AND a.attnum>0 AND NOT a.attisdropped",
+        "SELECT c.relname,k.conname,pg_get_constraintdef(k.oid),k.convalidated FROM pg_constraint k "
+        "JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='loom'",
+        "SELECT c.relname,pg_get_indexdef(i.indexrelid),i.indisvalid,i.indisready FROM pg_index i "
+        "JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='loom'"],
+    Data = [begin {ok,_,Rows}=loom_pg_connection:query(P,Q,[]),lists:sort(Rows) end || Q <- Queries],
+    binary:encode_hex(crypto:hash(sha256,term_to_binary(Data)),lowercase).

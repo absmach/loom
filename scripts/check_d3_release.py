@@ -56,7 +56,7 @@ class Qualification:
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("LOOM_", "RELEASE_")) and k not in {
                         "MIX_ENV", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "ERL_LIBS",
-                        "ERL_FLAGS", "ELIXIR_ERL_OPTIONS", "PHX_SERVER", "PORT"}}
+                        "ERL_FLAGS", "ELIXIR_ERL_OPTIONS", "PHX_SERVER", "PORT", "DEBUG"}}
         self.report = {"result": "running", "base_revision": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
             "source_sha256": source_digest(), "steps": []}
@@ -101,11 +101,15 @@ class Qualification:
         with tempfile.TemporaryDirectory(prefix="loom-d3-xref-") as directory:
             scratch = Path(directory)
             shutil.copy2(ROOT / "rebar.config", scratch / "rebar.config")
+            shutil.copy2(ROOT / "rebar.lock", scratch / "rebar.lock")
             for app in ("loom_core", "loom_store"):
-                for folder in ("src", "include"):
+                for folder in ("src", "include", "priv"):
                     source = ROOT / "apps" / app / folder
                     if source.exists():
                         shutil.copytree(source, scratch / "apps" / app / folder)
+            # Keep dependency compilation diagnostics separate from Xref's
+            # undefined-call/unused-export gate (OTP 29 warns on epgsql's catch).
+            self.run("native-build", ["rebar3", "compile"], cwd=scratch)
             self.run("native-xref", ["rebar3", "xref"], cwd=scratch, xref=True)
 
     def browser(self):

@@ -39,6 +39,11 @@ The engine binds operations to instance, scope, workflow, task, attempt, input
 digest and deadline; dependencies carry bounded JSON outputs. Approval binds a
 specific candidate and evidence to the current workflow revision.
 
+The accepted target is PostgreSQL as the sole durable store under
+[ADR 0011](decisions/0011-postgresql-single-durable-store.md); the
+[transition plan](design/postgresql-transition.md) is pending implementation.
+The current runtime described below has not yet changed.
+
 Mnesia is the durable store; [ADR 0007](decisions/0007-mnesia-storage-and-growth-boundaries.md)
 records the choice, PostgreSQL tradeoffs and conditions for reconsideration. The
 current `disc_copies` tables reside in RAM and on disk. Retained history/runtime

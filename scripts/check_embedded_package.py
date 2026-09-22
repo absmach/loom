@@ -3,7 +3,8 @@
 
 Creates an isolated local Git snapshot of the current engine/SDK sources, builds
 fresh consumers, executes the shared fixture, and boots a Mnesia-backed release.
-No network, Hex packages, user-repository commits, or paid services are required.
+Pinned native dependencies use Hex cache/network. No user-repository commits or
+paid services are required.
 """
 import json
 import os
@@ -80,7 +81,7 @@ def main():
                 run(["mix", "release"], consumer, production)
                 release = consumer / "_build" / "prod" / "rel" / "embedded_host"
                 libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
-                assert {"loom_store", "loom_core", "loom_elixir", "mnesia"} <= libraries
+                assert {"loom_store", "loom_core", "loom_elixir", "mnesia", "epgsql", "pooler"} <= libraries
                 assert not ({"loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
                 # Boot twice against the same disk schema. This checks release
                 # inclusion/start order, durable namespace recovery and queries.
@@ -107,7 +108,9 @@ def main():
                   :ok = :mnesia.sync_log()
                   :ok = Application.stop(:embedded_host)
                   :stopped = :mnesia.stop()
-                  IO.puts("Mnesia release fixture passed")
+                  [%{version: 1, sql: sql, checksum: checksum}] = :loom_pg_migrations.manifest()
+                  true = byte_size(sql) > 0 and byte_size(checksum) == 64
+                  IO.puts("Mnesia release fixture and packaged PostgreSQL migration passed")
                 '''
                 boot = dict(production, RELEASE_DISTRIBUTION="none")
                 for count in range(1, 3):

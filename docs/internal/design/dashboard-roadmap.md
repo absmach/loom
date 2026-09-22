@@ -27,10 +27,11 @@ the agreed three-item follow-up is also implemented and qualified.** See the [D6
   parsing or integration requirements. Agents, compilers, browsers and services share execution
   contracts. Coding diffs and repository details belong in Loom Code extensions;
   other products supply their own artifact views through the same extension model.
-- Mnesia remains the durable store under [ADR 0007](../decisions/0007-mnesia-storage-and-growth-boundaries.md),
-  with explicit growth limits and reconsideration triggers. No current PostgreSQL
-  compatibility project. FluxMQ
-  and Propeller remain deferred until concrete requirements justify integration.
+- [ADR 0011](../decisions/0011-postgresql-single-durable-store.md) selects PostgreSQL
+  as the only future durable backend. The [transition plan](postgresql-transition.md)
+  is the next implementation track, with migration and removal gates; Mnesia remains
+  the current runtime until cutover. D1–D6 stay closed. FluxMQ and Propeller remain
+  deferred until concrete requirements justify integration.
 - Compete on measurable operator outcomes: find a failure, understand its cause,
   inspect evidence, make a safe decision, recover work and account for cost.
   UI screenshots and feature counts alone do not demonstrate superiority.
@@ -346,6 +347,17 @@ attempt-report contract and lifecycle guarantees above; they add no provider-spe
 dashboard code. Airlock, shared-service deployment, additional exporters and archive
 services remain separate future tracks. See the qualification record for the exact
 bounds and test evidence; no further D6 feature is implied by those future tracks.
+
+## Next implementation track — PostgreSQL transition
+
+The [eight-phase transition plan](postgresql-transition.md) implements the accepted
+single-backend decision in [ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
+PG-1 is [implemented and qualified](../pg1-qualification.md): dependency/configuration
+pinning, a disposable database harness, SQL/schema/codec contracts and explicit
+migrations. PG-2 is next: transactional storage and instance ownership. Later gates cover transactional
+parity, effects/outbox, offline data migration, full qualification, controlled cutover
+and Mnesia removal. This is separate from the completed dashboard milestones.
+Airlock and the shared Loom service follow as distinct integration/product work.
 
 ## Product evolution — shared Loom service (planned)
 

@@ -1,6 +1,7 @@
 # ADR 0007 — Keep Mnesia with explicit storage and growth boundaries
 
-**Status:** Accepted for the current embedded architecture
+**Status:** Superseded as the target architecture by [ADR 0011](0011-postgresql-single-durable-store.md).
+Mnesia remains the implemented, qualified store until that transition passes its cutover gates.
 **Date:** 2026-09-19
 **Related:** [ADR 0004](0004-embedded-engine-and-public-interfaces.md),
 [D3 recovery qualification](../d3-qualification.md),

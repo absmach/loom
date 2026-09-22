@@ -1,5 +1,59 @@
 # Validation history
 
+## 2026-09-22 — PG-1 PostgreSQL foundation
+
+Implemented the first phase of the accepted single-durable-backend transition:
+PostgreSQL 18.6 pinned by image digest, native `epgsql` 4.8.0 / `pooler` 1.7.0,
+strict TLS/role/timeouts configuration, explicit locked/checksummed SQL migrations,
+read-only schema checks, 20 relational application tables with scoped keys/indexes,
+a bounded versioned native-term codec and a disposable database qualification runner.
+The store behavior now includes the instance-scoped data/query callbacks. Pool
+startup checks schema compatibility; checkout/return reset transaction/session state,
+and borrower death discards the connection. Mix/rebar dependencies and consumer
+lockfiles are pinned; fresh releases check that migration assets are packaged.
+
+The real PostgreSQL runner passed at `/tmp/loom-pg1-final-qualified/report.json`:
+three pure tests plus a database scenario covering concurrent/replayed/rolled-back
+migrations, schema drift/version checks, runtime permissions, verified/rejected TLS,
+query timeout/cancellation, connection replacement and pool cleanup/backpressure.
+Expected failure-injection diagnostics are retained. A driver startup isolation fix
+prevents rejected TLS handshakes from killing the caller. The release runner now
+separates dependency compilation from the strict Xref gate and copies its lockfile
+and migration assets into the isolated build. The pinned driver emits an upstream
+OTP 29 deprecated-catch compiler warning; no vendor patch or warning suppression
+was introduced.
+
+Existing regression coverage passed: 568 suite tests, two fresh-consumer tests,
+all 28 non-browser release stages and browser validation. The browser-only retry
+used an installed Chromium binary after the default executable was missing; all
+evidence shares the same source fingerprint. Results are recorded in the
+[PG-1 qualification](pg1-qualification.md), with the fixture guide and numeric future
+load/recovery gates. PostgreSQL transaction/instance ownership implementation is
+**PG-2, next**. This is not workflow-backend parity, data migration, durable-media
+qualification or SaaS implementation. The live preview and paused schedules remain
+unchanged; no model provider was called. Changes remain uncommitted.
+
+## 2026-09-22 — PostgreSQL transition decision and detailed plan
+
+Recorded [ADR 0011](decisions/0011-postgresql-single-durable-store.md) after the user
+selected a single durable backend. The [transition plan](design/postgresql-transition.md)
+fixes eight phases from PostgreSQL foundations through Mnesia removal. It inventories
+the main store plus directly coupled effects, outbox, SDK helpers, imports, host
+business tables, receiver identity, release tooling and multi-VM qualification.
+
+The plan defines transaction/snapshot/counter semantics, lost commit acknowledgement,
+cross-process ownership/fencing, lossless codec requirements, offline schema-9 export,
+staged resumable import, host-data coordination and the pre/post-cutover rollback
+boundary. It fixes the final single-backend gate and the first implementation step,
+PG-1. SaaS, Airlock and new dashboard work are excluded; D6 remains complete.
+
+Inspected the current repository and official PostgreSQL/epgsql documentation.
+Documentation-only change: local links and `git diff --check` verified. Runtime tests
+were not repeated; no database, dependency, live preview or runtime code was changed.
+The proposed commands are explicitly marked unimplemented. Implementation, migration
+and PostgreSQL qualification remain pending; this entry is not evidence they passed.
+
+
 ## 2026-09-22 — Durable host reports and artifact lifecycle closure
 
 Committed and pushed the previous working tree to main as `4d0f5b4`, then completed

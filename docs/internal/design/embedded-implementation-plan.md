@@ -499,6 +499,11 @@ execution guarantee.
 
 ## Storage and operational follow-up
 
+The accepted [PostgreSQL transition](postgresql-transition.md) supersedes storage
+selection work in the historical ADR 0007 follow-ups below. Their retention,
+external-effect and workload constraints still apply; changing the database does
+not by itself qualify a shared service or automatic failover.
+
 Track the [ADR 0007 follow-ups](../decisions/0007-mnesia-storage-and-growth-boundaries.md#follow-up-work-and-reconsideration-triggers)
 as separate work: full-run/payload archival and terminal-process lifecycle,
 larger-history/long-duration measurements, and qualified ownership/failover.
@@ -520,9 +525,18 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
+**PG-1 foundations are complete; PG-2 is next:** follow the [PostgreSQL transition plan](postgresql-transition.md)
+and [ADR 0011](../decisions/0011-postgresql-single-durable-store.md). PostgreSQL becomes
+the sole durable backend after parity, migration and final qualification; Mnesia
+removal is a mandatory closure gate. The [PG-1 qualification](../pg1-qualification.md)
+records the pinned database, schema/codec, configuration and migration foundation.
+Next implement transactional storage and cross-VM ownership/fencing using disposable
+databases. Live data migration and new dashboard features are outside this phase.
+Airlock/shared-service work follows later.
+
 **D6 is complete for the [generic evidence profile](../d6-qualification.md).**
 The original shared coding/non-coding contract gate is satisfied. No additional
-D6 feature work is required; the the agreed three-item follow-up is also implemented and qualified.
+D6 feature work is required; the agreed three-item follow-up is also implemented and qualified.
 The separately authorized three-item follow-up now implements durable host identities,
 late/corrected numeric reports and explicit artifact lifecycle boundaries. See
 [attempt reports](attempt-reports.md) and [artifact lifecycle](artifact-availability.md).

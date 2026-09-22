@@ -9,6 +9,10 @@ profiles; see [D5 qualification](../d5-qualification.md). D6 is complete for the
 Broader product integrations remain planned. The agentic
 AI infrastructure direction is agreed; market differentiation and future extensions
 require validation.
+**Storage direction (2026-09-22):** [ADR 0011](../decisions/0011-postgresql-single-durable-store.md)
+selects PostgreSQL as the sole future durable backend, including embedded use.
+The [transition plan](postgresql-transition.md) is the next implementation track;
+current runtime storage remains Mnesia until migration and qualification complete.
 **Date:** 2026-09-16
 **Product evolution (2026-09-21):** [ADR 0009](../decisions/0009-shared-loom-service.md)
 accepts a shared Loom service alongside embedded deployment; implementation and

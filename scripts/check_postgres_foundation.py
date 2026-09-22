@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""PG-1 real database qualification. Creates/removes only its unique Compose project.
+Never connects to the live dashboard, migrates Mnesia, or calls a model provider.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import time
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPOSE = ROOT / 'examples/postgres/compose.yaml'
+IMAGE = 'postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, required=True, help='New evidence directory')
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
+    output = args.output.resolve()
+    project = 'loom-pg1-' + secrets.token_hex(6)
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+    admin, runtime = secrets.token_hex(24), secrets.token_hex(24)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith('LOOM_PG_') and k not in {'DEBUG', 'REBAR_PROFILE', 'ERL_LIBS'}}
+    tls = tempfile.TemporaryDirectory(prefix='loom-pg1-tls-')
+    certs = Path(tls.name)
+    env.update(LOOM_PG_PORT=str(port), LOOM_PG_MIGRATOR_PASSWORD=admin,
+               LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_PORT=str(port),
+               LOOM_PG_TEST_MIGRATOR_PASSWORD=admin, LOOM_PG_TEST_RUNTIME_PASSWORD=runtime)
+    compose = ['docker', 'compose', '-p', project, '-f', str(COMPOSE)]
+    report = {'phase': 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
+              'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}
+    from check_d3_release import source_digest
+    report['source_sha256'] = source_digest()
+
+    def write():
+        (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
+
+    def run(name, command, timeout=180):
+        print('START', name, flush=True)
+        started = time.monotonic()
+        result = subprocess.run(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=timeout, text=True)
+        safe = result.stdout.replace(admin, '[REDACTED]').replace(runtime, '[REDACTED]')
+        (output / (name + '.log')).write_text(safe)
+        report['steps'].append({'name': name, 'result': 'passed' if result.returncode == 0 else 'failed',
+                                'seconds': round(time.monotonic()-started, 2), 'log': name+'.log'})
+        write()
+        if result.returncode:
+            raise RuntimeError(name + ' failed; see ' + str(output / (name+'.log')))
+        print('PASS ', name, flush=True)
+
+    write()
+    try:
+        run('database', compose + ['up', '-d', '--wait'], 180)
+        run('version', compose + ['exec', '-T', 'postgres', 'postgres', '--version'])
+        run('tls-ca', ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                       '-keyout', str(certs/'ca.key'), '-out', str(certs/'ca.crt'),
+                       '-subj', '/CN=Loom PG1 CA', '-days', '1'])
+        run('tls-request', ['openssl', 'req', '-newkey', 'rsa:2048', '-nodes',
+                            '-keyout', str(certs/'server.key'), '-out', str(certs/'server.csr'),
+                            '-subj', '/CN=localhost'])
+        (certs/'extensions').write_text('subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n')
+        run('tls-sign', ['openssl', 'x509', '-req', '-in', str(certs/'server.csr'),
+                         '-CA', str(certs/'ca.crt'), '-CAkey', str(certs/'ca.key'), '-CAcreateserial',
+                         '-out', str(certs/'server.crt'), '-days', '1', '-extfile', str(certs/'extensions')])
+        for suffix in ('key', 'crt'):
+            run('tls-copy-'+suffix, compose + ['cp', str(certs/('server.'+suffix)),
+                                               'postgres:/tmp/loom-pg1-server.'+suffix])
+        run('tls-install', compose + ['exec', '-T', '-u', 'root', 'postgres', 'sh', '-c',
+            'install -o postgres -g postgres -m 600 /tmp/loom-pg1-server.key "$PGDATA/server.key" && '
+            'install -o postgres -g postgres -m 644 /tmp/loom-pg1-server.crt "$PGDATA/server.crt" && '
+            'rm /tmp/loom-pg1-server.key /tmp/loom-pg1-server.crt'])
+        run('tls-enable', compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
+            '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', "ALTER SYSTEM SET ssl='on'",
+            '-c', 'SELECT pg_reload_conf()'])
+        env['LOOM_PG_TEST_CA'] = str(certs/'ca.crt')
+        run('foundation', ['rebar3', 'eunit', '--module=loom_pg_foundation_tests'], 180)
+        if source_digest() != report['source_sha256']:
+            raise RuntimeError('Candidate source changed during qualification')
+        report['result'] = 'passed'
+    except Exception as exc:
+        report.update(result='failed', error=str(exc).replace(admin,'[REDACTED]').replace(runtime,'[REDACTED]'))
+        raise
+    finally:
+        try:
+            run('cleanup', compose + ['down', '--volumes', '--remove-orphans'], 60)
+        except Exception:
+            report['result'] = 'failed'
+            raise
+        finally:
+            tls.cleanup()
+            write()
+    print('PG-1 qualification passed:', output / 'report.json')
+
+
+if __name__ == '__main__':
+    main()

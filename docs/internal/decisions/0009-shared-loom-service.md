@@ -9,6 +9,12 @@ the embedded engine and public-interface boundaries remain in force.
 [storage boundaries](0007-mnesia-storage-and-growth-boundaries.md),
 [optional tracing](0008-optional-opentelemetry-tracing.md)
 
+**Storage update, 2026-09-22:** [ADR 0011](0011-postgresql-single-durable-store.md)
+selects PostgreSQL as the only future durable backend for both deployment modes.
+Its [transition plan](../design/postgresql-transition.md) precedes the shared-service
+implementation. The Mnesia choice recorded below describes the original decision;
+Mnesia remains the working runtime only until the new transition is qualified.
+
 ## Context
 
 An owner may operate several agentic applications and want them all to use one

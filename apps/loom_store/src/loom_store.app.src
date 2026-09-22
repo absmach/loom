@@ -5,7 +5,7 @@
     {mod, {loom_store_app, []}},
     {applications, [
         kernel,
-        stdlib
+        stdlib, crypto, ssl, epgsql, pooler
     ]},
     %% Load/package Mnesia without starting it before the disk schema is ready.
     {included_applications, [mnesia]},
