@@ -7,7 +7,12 @@
 
 child_spec(Options) ->
     #{id => {?MODULE, maps:get(id, Options)}, start => {?MODULE, start_link, [Options]},
-      type => supervisor, restart => permanent, shutdown => infinity}.
+      type => supervisor, restart => restart(Options), shutdown => infinity}.
+
+%% An ownership-loss shutdown requires deliberate host restart, not reacquisition
+%% by a permanent child. Other backends retain their existing lifecycle.
+restart(#{storage := {postgres, _}}) -> temporary;
+restart(_) -> permanent.
 
 start_link(Options) ->
     case validate(Options) of
@@ -55,7 +60,14 @@ init(Options) ->
             ],
             %% Losing capabilities/capacity restarts every dependent workflow.
             %% Recovery preserves evidence and prevents blind operation replay.
-            {ok, {#{strategy => one_for_all, intensity => 5, period => 10}, Children}};
+            Flags = #{strategy => one_for_all, intensity => 5, period => 10},
+            case Store of
+                {loom_store_pg, _} ->
+                    Guard = #{id => loom_instance_owner, start => {loom_instance_owner, start_link, [Store]},
+                        type => worker, restart => transient, significant => true, shutdown => 5000},
+                    {ok, {Flags#{auto_shutdown => any_significant}, [Guard | Children]}};
+                _ -> {ok, {Flags, Children}}
+            end;
         {error, Reason} -> {stop, Reason}
     end.
 
@@ -96,7 +108,7 @@ validate(Options) when is_map(Options) ->
     Capacity = maps:get(capacity, Options, #{}),
     Notification = maps:get(notification, Options, #{}),
     Valid = ValidId andalso lists:all(fun(K) -> lists:member(K, Allowed) end, maps:keys(Options))
-        andalso lists:member(maps:get(storage, Options, mnesia), [mnesia, ets])
+        andalso valid_storage(maps:get(storage, Options, mnesia))
         andalso (not maps:is_key(budget_microunits, Options) orelse valid_units(maps:get(budget_microunits, Options)))
         andalso (not maps:is_key(event_history_limit, Options) orelse valid_history_limit(maps:get(event_history_limit, Options)))
         andalso is_boolean(maps:get(telemetry, Options, false))
@@ -109,6 +121,11 @@ validate(Options) when is_map(Options) ->
         andalso valid_authorization(maps:get(authorization, Options, undefined)),
     case Valid of true -> ok; false -> {error, invalid_instance_options} end;
 validate(_) -> {error, invalid_instance_options}.
+
+valid_storage({postgres, #{name := Name, config := Config} = Pool}) ->
+    is_atom(Name) andalso map_size(Pool) =:= 2 andalso
+        case loom_pg_config:validate(Config) of {ok, _} -> true; _ -> false end;
+valid_storage(Storage) -> lists:member(Storage, [mnesia, ets]).
 
 valid_capacity(C) when is_map(C) ->
     Max = maps:get(max_workers, C, 4), Budgets = maps:get(project_budgets, C, #{}),

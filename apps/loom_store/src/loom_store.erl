@@ -18,6 +18,12 @@
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
 -export([sync/1, capabilities/1, transaction/2, read_transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
+-export([check_owner/1]).
+
+%% Check again after host authorization and immediately before external dispatch.
+%% This cannot fence a request already sent; receiver-side fencing is host-owned.
+check_owner({loom_store_pg, _} = Handle) -> loom_store_pg:sync(Handle);
+check_owner(_) -> ok.
 
 %% Transaction callbacks must contain store operations only: Mnesia may retry
 %% them. Dispatch, authorization callbacks and messages belong after commit.
@@ -59,6 +65,8 @@ sync(default) -> case backend() of loom_store_mnesia -> loom_store_mnesia:sync()
 -spec open(binary()) -> {ok, handle()} | {error, term()}.
 open(InstanceId) -> open(InstanceId, mnesia).
 open(InstanceId, mnesia) -> loom_store_mnesia:open(InstanceId);
+open(InstanceId, {postgres, #{name := Name, config := Config} = Pool})
+        when is_atom(Name), is_map(Config) -> loom_store_pg:open(InstanceId, Pool);
 open(InstanceId, ets) when is_binary(InstanceId), byte_size(InstanceId) > 0, byte_size(InstanceId) =< 256 ->
     case unicode:characters_to_binary(InstanceId, utf8, utf8) =:= InstanceId of
         true -> loom_store_ets:open();

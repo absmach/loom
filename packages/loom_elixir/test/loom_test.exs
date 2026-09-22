@@ -508,9 +508,9 @@ defmodule LoomSDKTest do
       start_supervised!(
         {Loom,
          [
-           id: "sdk-test",
+           id: Loom.PostgresTestStorage.id(),
            name: __MODULE__.Instance,
-           storage: :ets,
+           storage: Loom.PostgresTestStorage.storage(),
            authorization: %{module: Policy, options: %{policy: table}},
            activity: %{module: Redactor, options: %{}},
            executor_inventory: %{module: Inventory, options: %{}},
@@ -713,7 +713,7 @@ defmodule LoomSDKTest do
     {:ok, subscription} = Loom.subscribe(i, c, id, limit: 1)
     assert_receive {:loom_events, ^subscription, _, cursor}
     monitor = Process.monitor(subscription)
-    stop_supervised!({Loom.Instance, "sdk-test"})
+    stop_supervised!({Loom.Instance, :loom_instance.options(i).instance_id})
     assert :ok = Loom.Subscription.ack(subscription, cursor)
     assert_receive {:loom_subscription_error, ^subscription, %{code: :unavailable}}
     assert_receive {:DOWN, ^monitor, :process, ^subscription, :normal}

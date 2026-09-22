@@ -5,11 +5,11 @@
 -export([create_schedule/3, set_schedule/3, trigger_schedule/3, submit_scheduled/4]).
 -export([set_budget/3, set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
 
-report_attempt(Instance, Context, Command) -> loom_attempt_reports:submit(Instance, Context, Command).
+report_attempt_call(Instance, Context, Command) -> loom_attempt_reports:submit(Instance, Context, Command).
 
-create_schedule(Instance, Context, Command) -> loom_schedule:call(create_schedule, Instance, Context, Command).
-set_schedule(Instance, Context, Command) -> loom_schedule:call(set_schedule, Instance, Context, Command).
-trigger_schedule(Instance, Context, Command) -> loom_schedule:call(trigger_schedule, Instance, Context, Command).
+create_schedule_call(Instance, Context, Command) -> loom_schedule:call(create_schedule, Instance, Context, Command).
+set_schedule_call(Instance, Context, Command) -> loom_schedule:call(set_schedule, Instance, Context, Command).
+trigger_schedule_call(Instance, Context, Command) -> loom_schedule:call(trigger_schedule, Instance, Context, Command).
 
 %% Internal serialized recovery-owner path: never calls its parent or itself.
 %% Occurrence identity is durable before this runs; normal workflow admission,
@@ -29,17 +29,17 @@ submit_scheduled(Registry, Options, Context, Command) ->
         Error -> Error
     end.
 
-set_budget(Instance, Context, Command) -> loom_capacity_control:call(set_budget, Instance, Context, Command).
+set_budget_call(Instance, Context, Command) -> loom_capacity_control:call(set_budget, Instance, Context, Command).
 
-set_outstanding_capacity(Instance, Context, Command) -> loom_capacity_control:call(set_outstanding_capacity, Instance, Context, Command).
+set_outstanding_capacity_call(Instance, Context, Command) -> loom_capacity_control:call(set_outstanding_capacity, Instance, Context, Command).
 
-set_capacity(Instance, Context, Command) -> loom_capacity_control:call(set_capacity, Instance, Context, Command).
+set_capacity_call(Instance, Context, Command) -> loom_capacity_control:call(set_capacity, Instance, Context, Command).
 
-bulk_retry(Instance, Context, Command) -> loom_bulk:retry(Instance, Context, Command).
+bulk_retry_call(Instance, Context, Command) -> loom_bulk:retry(Instance, Context, Command).
 
-bulk_cancel(Instance, Context, Command) -> loom_bulk:cancel(Instance, Context, Command).
+bulk_cancel_call(Instance, Context, Command) -> loom_bulk:cancel(Instance, Context, Command).
 
-correct_usage(Instance, Context, Command) ->
+correct_usage_call(Instance, Context, Command) ->
     case loom_workflow:boundary(correct_usage, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
@@ -47,10 +47,10 @@ correct_usage(Instance, Context, Command) ->
         Error -> Error
     end.
 
-retry(Instance, Context, Command) -> continuation(retry, Instance, Context, Command).
-resume(Instance, Context, Command) -> continuation(resume, Instance, Context, Command).
-schedule_retry(Instance, Context, Command) -> continuation(schedule_retry, Instance, Context, Command).
-cancel_retry(Instance, Context, Command) -> continuation(cancel_retry, Instance, Context, Command).
+retry_call(Instance, Context, Command) -> continuation(retry, Instance, Context, Command).
+resume_call(Instance, Context, Command) -> continuation(resume, Instance, Context, Command).
+schedule_retry_call(Instance, Context, Command) -> continuation(schedule_retry, Instance, Context, Command).
+cancel_retry_call(Instance, Context, Command) -> continuation(cancel_retry, Instance, Context, Command).
 continuation(Action, Instance, Context, Command) ->
     case loom_workflow:boundary(Action, Context, Command) of
         ok -> loom_telemetry:span(loom_instance:options(Instance), Action, fun() ->
@@ -58,8 +58,8 @@ continuation(Action, Instance, Context, Command) ->
         Error -> Error
     end.
 
-reconcile(Instance, Context, Command) -> recover(reconcile, Instance, Context, Command).
-cancel_effect(Instance, Context, Command) -> recover(cancel_effect, Instance, Context, Command).
+reconcile_call(Instance, Context, Command) -> recover(reconcile, Instance, Context, Command).
+cancel_effect_call(Instance, Context, Command) -> recover(cancel_effect, Instance, Context, Command).
 
 recover(Action, Instance, Context, Command) ->
     case loom_workflow:boundary(Action, Context, Command) of
@@ -68,7 +68,7 @@ recover(Action, Instance, Context, Command) ->
         Error -> Error
     end.
 
-submit(Instance, Context, Command) ->
+submit_call(Instance, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
@@ -119,8 +119,8 @@ submitted(Existing, Project) ->
         _ -> loom_workflow:error_result(idempotency_conflict)
     end.
 
-decide_gate(Instance, Context, Command) -> command(gate_decision, Instance, Context, Command).
-cancel(Instance, Context, Command) -> command(cancel, Instance, Context, Command).
+decide_gate_call(Instance, Context, Command) -> command(gate_decision, Instance, Context, Command).
+cancel_call(Instance, Context, Command) -> command(cancel, Instance, Context, Command).
 command(Type, Instance, Context, Command) ->
     case loom_workflow:boundary(Type, Context, Command) of
         ok ->
@@ -148,3 +148,61 @@ command(Type, Instance, Context, Command) ->
             end);
         Error -> Error
     end.
+
+%% Public lifecycle/durability boundary; internal callbacks retain exceptions.
+report_attempt(Instance, Context, Value) ->
+    loom_api:call(fun() -> report_attempt_call(Instance, Context, Value) end).
+
+create_schedule(Instance, Context, Value) ->
+    loom_api:call(fun() -> create_schedule_call(Instance, Context, Value) end).
+
+set_schedule(Instance, Context, Value) ->
+    loom_api:call(fun() -> set_schedule_call(Instance, Context, Value) end).
+
+trigger_schedule(Instance, Context, Value) ->
+    loom_api:call(fun() -> trigger_schedule_call(Instance, Context, Value) end).
+
+set_budget(Instance, Context, Value) ->
+    loom_api:call(fun() -> set_budget_call(Instance, Context, Value) end).
+
+set_outstanding_capacity(Instance, Context, Value) ->
+    loom_api:call(fun() -> set_outstanding_capacity_call(Instance, Context, Value) end).
+
+set_capacity(Instance, Context, Value) ->
+    loom_api:call(fun() -> set_capacity_call(Instance, Context, Value) end).
+
+bulk_retry(Instance, Context, Value) ->
+    loom_api:call(fun() -> bulk_retry_call(Instance, Context, Value) end).
+
+bulk_cancel(Instance, Context, Value) ->
+    loom_api:call(fun() -> bulk_cancel_call(Instance, Context, Value) end).
+
+submit(Instance, Context, Value) ->
+    loom_api:call(fun() -> submit_call(Instance, Context, Value) end).
+
+decide_gate(Instance, Context, Value) ->
+    loom_api:call(fun() -> decide_gate_call(Instance, Context, Value) end).
+
+cancel(Instance, Context, Value) ->
+    loom_api:call(fun() -> cancel_call(Instance, Context, Value) end).
+
+reconcile(Instance, Context, Value) ->
+    loom_api:call(fun() -> reconcile_call(Instance, Context, Value) end).
+
+cancel_effect(Instance, Context, Value) ->
+    loom_api:call(fun() -> cancel_effect_call(Instance, Context, Value) end).
+
+resume(Instance, Context, Value) ->
+    loom_api:call(fun() -> resume_call(Instance, Context, Value) end).
+
+retry(Instance, Context, Value) ->
+    loom_api:call(fun() -> retry_call(Instance, Context, Value) end).
+
+schedule_retry(Instance, Context, Value) ->
+    loom_api:call(fun() -> schedule_retry_call(Instance, Context, Value) end).
+
+cancel_retry(Instance, Context, Value) ->
+    loom_api:call(fun() -> cancel_retry_call(Instance, Context, Value) end).
+
+correct_usage(Instance, Context, Value) ->
+    loom_api:call(fun() -> correct_usage_call(Instance, Context, Value) end).

@@ -355,7 +355,8 @@ single-backend decision in [ADR 0011](../decisions/0011-postgresql-single-durabl
 PG-1 is [implemented and qualified](../pg1-qualification.md): dependency/configuration
 pinning, a disposable database harness, SQL/schema/codec contracts and explicit
 migrations. [PG-2 is complete](../pg2-qualification.md): transactional storage and
-instance ownership. PG-3 is next: engine/SDK wiring and full PostgreSQL parity. Later
+instance ownership. [PG-3 is in progress](../pg3-integration.md): engine/SDK wiring
+and initial ownership/restart tests exist; full native/query parity remains. Later
 gates cover effects/outbox, offline data migration, full qualification, controlled cutover
 and Mnesia removal. This is separate from the completed dashboard milestones.
 Airlock and the shared Loom service follow as distinct integration/product work.

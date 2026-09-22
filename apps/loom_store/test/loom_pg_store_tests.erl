@@ -23,7 +23,8 @@ postgres()->
     ?assertEqual({error,incompatible_schema},loom_pg_migrations:check(Admin)),
     {ok,Upgrade}=loom_pg_connection:open(Admin),{ok,Payload}=loom_pg_codec:encode(#{retained=>true}),
     {ok,1}=q(Upgrade,"INSERT INTO loom.instances(instance_id,activation,payload) VALUES ($1,'importing',$2)",[<<"upgrade-sentinel">>,Payload]),
-    {ok,#{schema_version:=2}}=loom_pg_migrations:migrate(Admin),
+    {ok,#{schema_version:=2}}=loom_pg_migrations:migrate(Admin,2),
+    {ok,#{schema_version:=3}}=loom_pg_migrations:migrate(Admin),
     {ok,_,[{Payload}]}=q(Upgrade,"SELECT payload FROM loom.instances WHERE instance_id=$1",[<<"upgrade-sentinel">>]),
     ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin,1)),
     epgsql:close(Upgrade),
@@ -37,11 +38,22 @@ postgres()->
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
         loom_store_pg:close(Other),
-        races(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), serialization(H,Admin), deadlock(H,Admin),
+        races(H), writer_admission(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), serialization(H,Admin), deadlock(H,Admin),
         owner_checks(H,Pool,Admin), frozen_owner(Pool,Admin), inflight_fence(Pool,Admin), importing(Pool,Admin), cross_vm(Pool,C,Admin),
         lost_commit(C),
         ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
     after loom_store_pg:close(H),loom_pg_pool:stop(Pool) end.
+
+writer_admission(H)->
+    Parent=self(),
+    Workers=[spawn_monitor(fun()->
+        put(calls,0),
+        ok=loom_store:transaction(H,fun()->
+            put(calls,get(calls)+1),timer:sleep(10),loom_store:next_event_id(H),ok
+        end),Parent!{writer_calls,get(calls)}
+    end)||_<-lists:seq(1,12)],
+    [receive {writer_calls,N}->?assertEqual(1,N) after 10000->error(writer_admission_timeout) end||_<-Workers],
+    downs(Workers).
 
 shared(H)->
     Scope=#{tenant=><<0,255>>,application=><<"app">>,resource=><<"runs">>},

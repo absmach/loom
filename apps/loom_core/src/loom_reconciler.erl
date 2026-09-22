@@ -28,7 +28,9 @@ handle_call({Action, Context, Command}, _, S = #{options := Options, jobs := Job
             case loom_job_sup:start_job(Sup, fun() ->
                 Result = case loom_authorization:check(Options, Action, Context,
                         #{workflow_id => maps:get(workflow_id, Command), command => Command}) of
-                    ok -> invoke(Action, Envelope, Command, Entry);
+                    ok ->
+                        ok = loom_store:check_owner(loom_services:store(Options)),
+                        invoke(Action, Envelope, Command, Entry);
                     _ -> {error, forbidden}
                 end,
                 Owner ! {inspected, self(), Result}

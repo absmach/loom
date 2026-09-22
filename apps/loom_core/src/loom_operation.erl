@@ -29,6 +29,7 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
     Dispatch = maps:get(dispatch, Registration, execute),
     case execution_authority(Project, Options, Context, Envelope) of
         ok ->
+            ok = loom_store:check_owner(Store),
             Result = try invoke(Dispatch, Module, Envelope, OperationOptions, Options, Context)
                 catch
                     exit:shutdown -> exit(shutdown);
@@ -71,7 +72,9 @@ invoke(submit, Module, Envelope, OperationOptions, Options, Context) ->
             {ok, Current} = loom_store:get(loom_services:store(Options), projects, maps:get(workflow_id, Envelope)),
             case {execution_authority(Current, Options, Context, Envelope),
                   loom_authorization:check(Options, submit_operation, Context, Envelope)} of
-                {ok, ok} -> {submitted, loom_activity:invoke(submit, Module, Envelope, OperationOptions, Options, Context)};
+                {ok, ok} ->
+                    ok = loom_store:check_owner(loom_services:store(Options)),
+                    {submitted, loom_activity:invoke(submit, Module, Envelope, OperationOptions, Options, Context)};
                 _ -> {submission_error, <<"forbidden">>}
             end
         catch _:_ -> {submission_error, <<"submission_failed">>} end,

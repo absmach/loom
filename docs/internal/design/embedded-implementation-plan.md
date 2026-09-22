@@ -525,14 +525,15 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
-**PG-1/PG-2 are complete; PG-3 is next:** follow the [PostgreSQL transition plan](postgresql-transition.md)
+**PG-1/PG-2 are complete; PG-3 is in progress:** follow the [PostgreSQL transition plan](postgresql-transition.md)
 and [ADR 0011](../decisions/0011-postgresql-single-durable-store.md). PostgreSQL becomes
 the sole durable backend after parity, migration and final qualification; Mnesia
 removal is a mandatory closure gate. The [PG-1 qualification](../pg1-qualification.md)
 records the pinned database, schema/codec, configuration and migration foundation.
 [PG-2](../pg2-qualification.md) now implements transactional storage and cross-VM
-ownership/fencing. Next wire engine/SDK configuration and complete PostgreSQL parity
-using disposable databases. Live data migration and new dashboard features are outside this phase.
+ownership/fencing. [PG-3 integration](../pg3-integration.md) now wires engine/SDK
+configuration, ownership-loss shutdown and initial SDK coverage. Next complete the
+native parity and bounded-query audit using disposable databases. Live data migration and new dashboard features are outside this phase.
 Airlock/shared-service work follows later.
 
 **D6 is complete for the [generic evidence profile](../d6-qualification.md).**

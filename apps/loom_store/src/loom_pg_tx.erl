@@ -14,10 +14,24 @@ run(H,Mode,Fun) ->
     end.
 outer(H={loom_store_pg,#{pool:=Pool}},Mode,Fun) ->
     Deadline=erlang:monotonic_time(millisecond)+maps:get(transaction_timeout_ms,maps:get(config,Pool)),
-    case loom_pg_pool:with_connection(Pool,fun(P)->attempt(H,P,Mode,Fun,3,Deadline) end) of
+    case loom_pg_pool:with_connection(Pool,fun(P)->admit(H,P,Mode,Fun,Deadline) end) of
         {value,Value}->Value;
         {error,R}->fail(R)
     end.
+
+%% Queue this instance's writers BEFORE taking a SERIALIZABLE snapshot. Waiting
+%% on FOR UPDATE after BEGIN otherwise starts each queued writer with a stale
+%% snapshot, exhausting bounded retries during ordinary engine concurrency.
+%% This is separate from the dedicated ownership lock; it grants no authority.
+%% Borrower death/pool discard releases the session lock, including failed unlock.
+admit(H={loom_store_pg,#{lock_id:=Lock}},P,write,Fun,Deadline) ->
+    case loom_pg_connection:query(P,"SELECT pg_advisory_lock(2147483100,$1::integer)",[Lock]) of
+        {ok,_,_} ->
+            try attempt(H,P,write,Fun,3,Deadline)
+            after loom_pg_connection:query(P,"SELECT pg_advisory_unlock(2147483100,$1::integer)",[Lock]) end;
+        {error,R} -> fail(R)
+    end;
+admit(H,P,read,Fun,Deadline) -> attempt(H,P,read,Fun,3,Deadline).
 
 attempt(H,P,Mode,Fun,N,Deadline) ->
     within(Deadline),

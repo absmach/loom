@@ -1,5 +1,43 @@
 # Validation history
 
+## 2026-09-22 — PG-3 initial engine/SDK integration
+
+Implemented explicit PostgreSQL instance configuration and the `Loom.Postgres`
+setup facade. Ownership loss now stops the entire instance and local workers;
+the temporary host child requires explicit restart. Interrupted workflows suspend
+without blind replay. Dispatch rechecks ownership after authorization. Native
+Control/Query boundaries normalize operational failures and preserve directly
+observed COMMIT uncertainty without replaying callbacks.
+
+Real workflow execution exposed an invalid event sequence uniqueness assumption:
+additive schema 3 preserves the original migration checksums and native payloads
+while indexing retained events by workflow/event ID. Concurrent SDK workflows also
+exposed ordinary writer snapshot contention; admission now serializes writers
+before their SERIALIZABLE snapshot, retaining bounded retries and epoch fencing.
+
+`/tmp/loom-pg3-final/report.json` passed on source fingerprint
+`618572f67357c0942e520408eb7a53541678cbb5f5d1b120871e4d04165b6d95`.
+It includes foundation/store failure injection, twelve contending writers with one
+callback each, normal workflow/gate/restart, owner connection/process death,
+ownership loss during authorization, and service-restart guard coverage. All 39
+SDK tests pass with PostgreSQL in the shared workflow fixture; explicit ETS/Mnesia
+fixtures retain their original backends. Exactly one lost COMMIT reply was observed.
+
+The identical source passed all **29** existing release stages in
+`/tmp/loom-pg3-release/report.json`: **571 suite tests** (native 256, SDK 39, Code 65,
+dashboard 63, remote 11, host 135, retention 2), two fresh consumer tests,
+recovery/restore, packages/releases and browser validation (99.99 seconds).
+`/tmp/loom-pg3-results.json` joins the two successful reports. The release regression
+uses its existing Mnesia/ETS profile; it does not qualify a PostgreSQL dashboard
+cutover. Python syntax, SDK formatting, changed document links and diff checks pass.
+
+**PG-3 remains in progress.** Full native workflow/control parity, operational scan
+bounds and the remaining transaction/failure/fresh-VM recovery audit must pass
+before moving to PG-4. See [the integration record](pg3-integration.md) for exact
+coverage, retained failed-run evidence and the reproduction command. Existing live
+data and preview schedules remain untouched; no paid provider calls or repository
+commits were made in this implementation slice.
+
 ## 2026-09-22 — PG-2 transactional PostgreSQL store and ownership
 
 Implemented the scoped native SQL store, typed record projections and bounded

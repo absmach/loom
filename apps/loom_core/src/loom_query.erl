@@ -5,29 +5,29 @@
 -export([measurements/3]).
 -export([budget/3, budget_result/3, outstanding_capacity/3, outstanding_capacity_result/3, capacity/3, capacity_result/3, bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
 
-schedule(Instance, Context, Query) -> loom_schedule:query(schedule_get, Instance, Context, Query).
-schedules(Instance, Context, Query) -> loom_schedule:query(schedule_list, Instance, Context, Query).
-schedule_history(Instance, Context, Query) -> loom_schedule:query(schedule_history, Instance, Context, Query).
-schedule_result(Instance, Context, Query) -> loom_schedule:query(schedule_result, Instance, Context, Query).
+schedule_call(Instance, Context, Query) -> loom_schedule:query(schedule_get, Instance, Context, Query).
+schedules_call(Instance, Context, Query) -> loom_schedule:query(schedule_list, Instance, Context, Query).
+schedule_history_call(Instance, Context, Query) -> loom_schedule:query(schedule_history, Instance, Context, Query).
+schedule_result_call(Instance, Context, Query) -> loom_schedule:query(schedule_result, Instance, Context, Query).
 
-budget(Instance, Context, Query) -> loom_capacity_control:call(budget_query, Instance, Context, Query).
-budget_result(Instance, Context, Query) -> loom_capacity_control:call(budget_result, Instance, Context, Query).
+budget_call(Instance, Context, Query) -> loom_capacity_control:call(budget_query, Instance, Context, Query).
+budget_result_call(Instance, Context, Query) -> loom_capacity_control:call(budget_result, Instance, Context, Query).
 
-outstanding_capacity(Instance, Context, Query) -> loom_capacity_control:call(outstanding_capacity_query, Instance, Context, Query).
-outstanding_capacity_result(Instance, Context, Query) -> loom_capacity_control:call(outstanding_capacity_result, Instance, Context, Query).
+outstanding_capacity_call(Instance, Context, Query) -> loom_capacity_control:call(outstanding_capacity_query, Instance, Context, Query).
+outstanding_capacity_result_call(Instance, Context, Query) -> loom_capacity_control:call(outstanding_capacity_result, Instance, Context, Query).
 
-capacity(Instance, Context, Query) -> loom_capacity_control:call(capacity_query, Instance, Context, Query).
-capacity_result(Instance, Context, Query) -> loom_capacity_control:call(capacity_result, Instance, Context, Query).
+capacity_call(Instance, Context, Query) -> loom_capacity_control:call(capacity_query, Instance, Context, Query).
+capacity_result_call(Instance, Context, Query) -> loom_capacity_control:call(capacity_result, Instance, Context, Query).
 
-bulk_result(Instance, Context, Query) -> loom_bulk:result(Instance, Context, Query).
+bulk_result_call(Instance, Context, Query) -> loom_bulk:result(Instance, Context, Query).
 
-telemetry(Instance, Context, Query) ->
+telemetry_call(Instance, Context, Query) ->
     case loom_workflow:boundary(telemetry_query, Context, Query) of
         ok -> loom_telemetry:query(loom_instance:options(Instance), Context);
         Error -> Error
     end.
 
-executors(Instance, Context, Query) ->
+executors_call(Instance, Context, Query) ->
     case loom_workflow:boundary(executor_list, Context, Query) of
         ok ->
             Options = loom_instance:options(Instance),
@@ -35,21 +35,21 @@ executors(Instance, Context, Query) ->
         Error -> Error
     end.
 
-get(Instance, Context, Query) ->
+get_call(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
         bounded(loom_workflow:snapshot(Project, Options))
     end).
-attempt(Instance, Context, Query) ->
+attempt_call(Instance, Context, Query) ->
     with_attempt(attempt_get, Instance, Context, Query, fun(E, Options) ->
         bounded((loom_workflow:attempt_evidence(E))#{measurements =>
             loom_measurements:projection(loom_services:store(Options), E#execution.id),
             attempt_report => loom_attempt_reports:projection(loom_services:store(Options), E#execution.id)})
     end).
-measurements(Instance, Context, Query) ->
+measurements_call(Instance, Context, Query) ->
     with_workflow(measurement_query, Instance, Context, Query, fun(P, Options) ->
         bounded(loom_measurements:workflow(P, Options, Context, Query))
     end).
-activity(Instance, Context, Query) ->
+activity_call(Instance, Context, Query) ->
     with_attempt(activity_query, Instance, Context, Query, fun(E, Options) ->
         bounded((loom_activity:page(loom_services:store(Options), E#execution.id, Query))#{
             workflow_id => E#execution.project_id, step_id => maps:get(step_id, Query),
@@ -65,7 +65,7 @@ with_attempt(Type, Instance, Context, Query, Fun) ->
             _ -> loom_workflow:error_result(not_found)
         end
     end).
-events(Instance, Context, Query) ->
+events_call(Instance, Context, Query) ->
     with_workflow(query, Instance, Context, Query, fun(Project, Options) ->
         W = loom_workflow:metadata(Project), After = maps:get(after_sequence, Query), Limit = maps:get(limit, Query),
         case loom_event_history:check_cursor(W, Project#project.id, After) of
@@ -87,7 +87,7 @@ event_page(Project, Options, W, After, Limit, Types) ->
         event_history => loom_event_history:projection(W)}).
 %% Lists and aggregates share one authorized snapshot, before pagination. Host
 %% policy callbacks run outside retryable storage transactions.
-list(Instance, Context, Query) ->
+list_call(Instance, Context, Query) ->
     collection(workflow_list, Instance, Context, Query, fun(Summaries, AsOf, Execution) ->
         case ordered_page(Summaries, Instance, Context, Query) of
             {error, _} = Error -> Error;
@@ -136,11 +136,11 @@ decode_cursor(Cursor, Binding) ->
         _ -> loom_workflow:error_result(invalid_cursor)
     catch _:_ -> loom_workflow:error_result(invalid_cursor) end.
 
-aggregate(Instance, Context, Query) ->
+aggregate_call(Instance, Context, Query) ->
     collection(workflow_aggregate, Instance, Context, Query,
         fun(Summaries, AsOf, Execution) -> aggregate_projection(Summaries, Query, AsOf, Execution) end).
 
-history(Instance, Context, Query) ->
+history_call(Instance, Context, Query) ->
     case loom_workflow:boundary(workflow_history, Context, Query) of
         ok ->
             Options = loom_instance:options(Instance),
@@ -287,3 +287,67 @@ matches_search(Summary, Search) ->
     Text = string:casefold(iolist_to_binary(lists:join(<<" ">>,
         [maps:get(name, Summary), maps:get(host_run_id, Summary), maps:get(workflow_id, Summary)]))),
     binary:match(Text, string:casefold(Search)) =/= nomatch.
+
+%% Public lifecycle/durability boundary; internal callbacks retain exceptions.
+schedule(Instance, Context, Value) ->
+    loom_api:call(fun() -> schedule_call(Instance, Context, Value) end).
+
+schedules(Instance, Context, Value) ->
+    loom_api:call(fun() -> schedules_call(Instance, Context, Value) end).
+
+schedule_history(Instance, Context, Value) ->
+    loom_api:call(fun() -> schedule_history_call(Instance, Context, Value) end).
+
+schedule_result(Instance, Context, Value) ->
+    loom_api:call(fun() -> schedule_result_call(Instance, Context, Value) end).
+
+measurements(Instance, Context, Value) ->
+    loom_api:call(fun() -> measurements_call(Instance, Context, Value) end).
+
+budget(Instance, Context, Value) ->
+    loom_api:call(fun() -> budget_call(Instance, Context, Value) end).
+
+budget_result(Instance, Context, Value) ->
+    loom_api:call(fun() -> budget_result_call(Instance, Context, Value) end).
+
+outstanding_capacity(Instance, Context, Value) ->
+    loom_api:call(fun() -> outstanding_capacity_call(Instance, Context, Value) end).
+
+outstanding_capacity_result(Instance, Context, Value) ->
+    loom_api:call(fun() -> outstanding_capacity_result_call(Instance, Context, Value) end).
+
+capacity(Instance, Context, Value) ->
+    loom_api:call(fun() -> capacity_call(Instance, Context, Value) end).
+
+capacity_result(Instance, Context, Value) ->
+    loom_api:call(fun() -> capacity_result_call(Instance, Context, Value) end).
+
+bulk_result(Instance, Context, Value) ->
+    loom_api:call(fun() -> bulk_result_call(Instance, Context, Value) end).
+
+get(Instance, Context, Value) ->
+    loom_api:call(fun() -> get_call(Instance, Context, Value) end).
+
+attempt(Instance, Context, Value) ->
+    loom_api:call(fun() -> attempt_call(Instance, Context, Value) end).
+
+activity(Instance, Context, Value) ->
+    loom_api:call(fun() -> activity_call(Instance, Context, Value) end).
+
+events(Instance, Context, Value) ->
+    loom_api:call(fun() -> events_call(Instance, Context, Value) end).
+
+list(Instance, Context, Value) ->
+    loom_api:call(fun() -> list_call(Instance, Context, Value) end).
+
+aggregate(Instance, Context, Value) ->
+    loom_api:call(fun() -> aggregate_call(Instance, Context, Value) end).
+
+history(Instance, Context, Value) ->
+    loom_api:call(fun() -> history_call(Instance, Context, Value) end).
+
+executors(Instance, Context, Value) ->
+    loom_api:call(fun() -> executors_call(Instance, Context, Value) end).
+
+telemetry(Instance, Context, Value) ->
+    loom_api:call(fun() -> telemetry_call(Instance, Context, Value) end).

@@ -1,8 +1,9 @@
-# PostgreSQL development fixtures (PG-1/PG-2)
+# PostgreSQL development fixtures
 
-This is an isolated development/CI fixture. It does **not** enable a PostgreSQL
-workflow backend or migrate the dashboard. The current engine continues to use
-its existing storage configuration until PG-3 wires the qualified PG-2 store into the runtime path.
+This is an isolated development/CI fixture. PG-3 now provides an explicit
+PostgreSQL engine/SDK configuration, with initial workflow and ownership-loss
+coverage. Full PG-3 parity is still in progress. Existing instances and the live
+dashboard retain their current configuration and data.
 
 ## Run the qualification
 
@@ -48,9 +49,21 @@ python3 scripts/check_postgres_store.py --output /tmp/loom-pg2-check
 This includes the foundation checks and adds a separate disposable database for
 shared CRUD/index conformance, transactional races/snapshots/retries, ownership
 across BEAM VMs, abrupt owner loss and a proxy-injected lost commit reply. See
-[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **2**;
-the immutable schema-1 foundation migration is followed by `0002_store.sql`.
-The normal SDK/engine storage option is still unchanged until PG-3.
+[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **3**. The immutable foundation/store migrations are followed
+by `0003_engine_events.sql`, which removes a uniqueness assumption that conflated
+operational event IDs with workflow revisions. No retained payloads change.
+
+## PG-3 engine integration
+
+```sh
+python3 scripts/check_postgres_engine.py --output /tmp/loom-pg3-check
+```
+
+This includes the PG-1/PG-2 scenarios, creates a third disposable database, runs
+engine ownership/shutdown/restart checks and runs the SDK suite with PostgreSQL
+for its shared workflow fixture. It also requires Elixir/Mix. Explicit ETS lifecycle
+and Mnesia helper fixtures keep their original backends; this is not the full
+PostgreSQL parity or migration qualification. See [the integration record](../../docs/internal/pg3-integration.md).
 
 ## Pinned profile
 
@@ -68,7 +81,8 @@ The normal SDK/engine storage option is still unchanged until PG-3.
 
 ## Internal interfaces
 
-These native functions are implementation scaffolding, not new SDK storage options:
+These native functions support the explicit `storage => {postgres, Pool}` instance
+option. Elixir hosts may use `Loom.Postgres` and `storage: {:postgres, pool}`:
 
 - `loom_pg_migrations:migrate(Config)` explicitly applies checksummed SQL migrations
   under a transaction-scoped advisory lock. Concurrent/repeated calls are safe.
@@ -91,8 +105,8 @@ These native functions are implementation scaffolding, not new SDK storage optio
 
 Pool callbacks are trusted, short database-only operations. The separate PG-2 store now adds
 transaction retries, ownership epochs, nested store contexts, coherent store
-snapshots and an explicit unknown-commit error. Public workflow/SDK activation and
-error integration are PG-3. A lease deadline closes its connection; it cannot interrupt arbitrary
+snapshots and an explicit unknown-commit error. Initial public workflow/SDK
+activation and error normalization are implemented in PG-3. A lease deadline closes its connection; it cannot interrupt arbitrary
 non-database work inside a callback. Do not use these helpers to dispatch effects.
 
 Configuration is a strict map. Required fields are `host`, `database`, `username`
