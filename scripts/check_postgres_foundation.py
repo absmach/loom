@@ -17,13 +17,13 @@ COMPOSE = ROOT / 'examples/postgres/compose.yaml'
 IMAGE = 'postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae'
 
 
-def main(store=False, engine=False):
+def main(store=False, engine=False, effects=False, outbox=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='New evidence directory')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     output = args.output.resolve()
-    project = ('loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
+    project = ('loom-pg4-' if effects else 'loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -36,7 +36,7 @@ def main(store=False, engine=False):
                LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_PORT=str(port),
                LOOM_PG_TEST_MIGRATOR_PASSWORD=admin, LOOM_PG_TEST_RUNTIME_PASSWORD=runtime)
     compose = ['docker', 'compose', '-p', project, '-f', str(COMPOSE)]
-    report = {'phase': 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
+    report = {'phase': 'PG-4 outbox' if outbox else 'PG-4 effects' if effects else 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}
     from check_d3_release import source_digest
     report['source_sha256'] = source_digest()
@@ -119,6 +119,40 @@ def main(store=False, engine=False):
             run('native-postgres', ['rebar3', 'eunit', '--module=loom_pg_native_tests'], 900)
             report['native_coverage'] = json.loads((output / 'native-coverage.json').read_text())
             run('sdk-postgres', ['mix', 'test'], 300, cwd=ROOT / 'packages/loom_elixir')
+        if effects:
+            run('effects-database', compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
+                '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE loom_pg4_effects'])
+            env['LOOM_PG_EFFECTS_TEST'] = '1'
+            from postgres_commit_proxy import CommitProxy
+            with CommitProxy(port) as proxy:
+                env['LOOM_PG_COMMIT_PROXY_PORT'] = str(proxy.server_address[1])
+                try:
+                    run('effects', ['rebar3', 'eunit', '--module=loom_effects_pg_tests'], 180)
+                    report['lost_effect_commit_replies'] = proxy.lost_commit_replies
+                    if proxy.lost_commit_replies != 1:
+                        raise RuntimeError('Effect COMMIT acknowledgement was not dropped exactly once')
+                finally:
+                    proxy.shutdown()
+            run('sdk-effects', ['mix', 'test'],
+                180, cwd=ROOT / 'packages/loom_elixir')
+        if outbox:
+            for database in ('loom_pg4_sender', 'loom_pg4_receiver'):
+                run(database, compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
+                    '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + database])
+            env['LOOM_PG_OUTBOX_TEST'] = '1'
+            from postgres_commit_proxy import EngineProxy
+            with EngineProxy(port) as proxy:
+                env['LOOM_PG_OUTBOX_PROXY_PORT'] = str(proxy.server_address[1])
+                env['LOOM_PG_OUTBOX_CONTROL_PORT'] = str(proxy.control.server_address[1])
+                try:
+                    run('outbox', ['rebar3', 'eunit', '--module=loom_outbox_pg_tests'], 180)
+                    report['held_outbox_commit_replies'] = proxy.held_commit_replies
+                    if proxy.held_commit_replies != 4:
+                        raise RuntimeError('Expected four confirmed outbox COMMIT replies to be withheld')
+                finally:
+                    proxy.shutdown()
+            run('sdk-outbox', ['mix', 'test', 'test/outbox_postgres_test.exs'],
+                180, cwd=ROOT / 'packages/loom_elixir')
         if source_digest() != report['source_sha256']:
             raise RuntimeError('Candidate source changed during qualification')
         report['result'] = 'passed'

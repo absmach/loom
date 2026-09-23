@@ -28,7 +28,9 @@ dependency/generated-guard setup failures. Its continuation references already
 passed stages on the same source; failed reports remain intact. No assertion or
 timeout was weakened to pass those setup failures.
 
-**PG-3 is closed. PG-4 host effects/outbox helpers are next.** Live preview data and
+**PG-3 is closed. PG-4 is in progress:** [effect receipts](pg4-effects.md) and
+[outbox claims/recovery](pg4-outbox.md) are qualified as helper slices; receiver
+identity and example integration remain. Live preview data and
 paused schedules were not migrated or seeded; no model provider was called.
 
 ## 2026-09-24 — PG-3 public payload compatibility

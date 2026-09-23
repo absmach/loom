@@ -968,3 +968,18 @@ activity. Attribution accepts generic kind/name/source identities from any deplo
 See the [complete command example, lifecycle and testing guide](../../docs/internal/design/attempt-reports.md).
 Current Mnesia schema 9 requires quiescent upgrade and preserves a pre-upgrade backup
 for nonempty namespaces. Older binaries cannot reopen schema 9.
+
+### PostgreSQL host effect receipts (PG-4)
+
+`Loom.Effects.open({:postgres, pool, namespace}, limit)` enables PostgreSQL receipts
+and cancellation fences. Its `complete/3` callback takes a transaction context:
+use `Loom.Effects.query(tx, sql, params)` for host SQL so business writes and the
+receipt commit together. Callbacks do not retry automatically. Inspect the original
+operation after `{:error, :durability_unknown}`; do not assume the write rolled back.
+
+See the [callback migration example and disposable database test](../../docs/internal/pg4-effects.md).
+The Mnesia helper remains during migration. `Loom.Outbox.open({:postgres, pool,
+namespace}, options)` now persists sender claims and attempt bounds in PostgreSQL;
+see the [outbox callback contract and recovery tests](../../docs/internal/pg4-outbox.md).
+Receiver identity and example-host migration remain pending; the live preview has
+not been switched.

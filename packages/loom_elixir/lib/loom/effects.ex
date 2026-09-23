@@ -1,6 +1,25 @@
 defmodule Loom.Effects do
   @moduledoc """
-  Opt-in durable receipts and cancellation fences for host-owned Mnesia mutations.
+  Opt-in durable receipts and cancellation fences for host-owned mutations.
+
+  PostgreSQL: use `open({:postgres, pool, namespace}, limit)` with a migrated
+  `Loom.Postgres` pool and a stable binary namespace (1–256 bytes). The database
+  may be separate from the workflow database. No workflow owner is required.
+  `complete/3` takes a ONE-arity callback: `fn tx -> ... end`. Execute host SQL
+  with `query(tx, sql, params)` so the business write and receipt commit together.
+  The context works only in that callback process and expires on return. Only
+  SELECT/INSERT/UPDATE/DELETE/WITH statements are accepted; never manage the
+  transaction or session yourself. SQL and called functions must be trusted.
+  Schema/role setup is explicit; this API never creates host business tables.
+
+  PostgreSQL callbacks run once per completion call, without automatic retry.
+  Query errors poison the transaction even if rescued. `:durability_unknown`
+  means inspect the receipt before deciding what to do; it does not prove rollback.
+  Namespace locking serializes admission and settlement, including cancellation.
+  Nested host/workflow SQL transactions are rejected. This API does not provide
+  atomic enqueue with an arbitrary application transaction.
+
+  The following Mnesia API remains during the planned migration:
 
   The host starts Mnesia and chooses a dedicated local `disc_copies` table. `open/2`
   creates or verifies it without changing the schema directory or starting Mnesia.
@@ -36,26 +55,49 @@ defmodule Loom.Effects do
   can reappear; deleting them or restoring an old backup can allow duplicate effects.
   Cluster failover, power-loss guarantees and storage-loss repair are not qualified.
   """
-  @type handle :: {:loom_effects_mnesia, atom()}
+  @type handle :: {:loom_effects_mnesia, atom()} | {:loom_effects_pg, map(), binary()}
+  @opaque transaction :: {:loom_pg_host_tx, reference()}
   @type result :: {:ok, map()} | {:error, atom()}
 
-  @spec open(atom(), pos_integer()) :: {:ok, handle()} | {:error, atom()}
-  def open(table, limit \\ 4096), do: :loom_effects_mnesia.open(table, limit)
+  @spec open(atom() | {:postgres, map(), binary()}, pos_integer()) ::
+          {:ok, handle()} | {:error, atom()}
+  def open(storage, limit \\ 4096)
+  def open({:postgres, pool, namespace}, limit), do: :loom_effects_pg.open(pool, namespace, limit)
+  def open(table, limit), do: :loom_effects_mnesia.open(table, limit)
 
   @spec accept(handle(), map()) :: result()
+  def accept({:loom_effects_pg, _, _} = handle, envelope),
+    do: :loom_effects_pg.accept(handle, envelope)
+
   def accept(handle, envelope), do: :loom_effects_mnesia.accept(handle, envelope)
 
-  @spec complete(handle(), map(), (-> term())) :: result()
+  @spec complete(handle(), map(), (-> term()) | (transaction() -> term())) :: result()
+  def complete({:loom_effects_pg, _, _} = handle, envelope, transaction),
+    do: :loom_effects_pg.complete(handle, envelope, transaction)
+
   def complete(handle, envelope, transaction),
     do: :loom_effects_mnesia.complete(handle, envelope, transaction)
 
   @spec cancel(handle(), map()) :: result()
+  def cancel({:loom_effects_pg, _, _} = handle, envelope),
+    do: :loom_effects_pg.cancel(handle, envelope)
+
   def cancel(handle, envelope), do: :loom_effects_mnesia.cancel(handle, envelope)
 
   @doc "Persist a cancellation fence even before acceptance; completed work keeps its receipt."
   @spec fence(handle(), map()) :: result()
+  def fence({:loom_effects_pg, _, _} = handle, envelope),
+    do: :loom_effects_pg.fence(handle, envelope)
+
   def fence(handle, envelope), do: :loom_effects_mnesia.fence(handle, envelope)
 
   @spec inspect(handle(), map()) :: result()
+  def inspect({:loom_effects_pg, _, _} = handle, envelope),
+    do: :loom_effects_pg.inspect(handle, envelope)
+
   def inspect(handle, envelope), do: :loom_effects_mnesia.inspect(handle, envelope)
+
+  @doc "Execute parameterized host SQL on the completion callback's PostgreSQL connection. Errors abort completion."
+  @spec query(transaction(), iodata(), list()) :: tuple()
+  def query(transaction, sql, params \\ []), do: :loom_effects_pg.query(transaction, sql, params)
 end

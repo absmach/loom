@@ -9,6 +9,8 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 
 | Document | Purpose |
 | --- | --- |
+| [PG-4 durable outbox](pg4-outbox.md) | PostgreSQL claims, attempt bounds, separate receiver databases and restart recovery |
+| [PG-4 host effect receipts](pg4-effects.md) | Atomic host SQL/receipt transactions, cancellation fences and remaining PG-4 scope |
 | [PG-3 qualification](pg3-qualification.md) | Closed engine/SDK acceptance, storage bounds, transaction/error audit and final evidence |
 | [PG-3 query audit](pg3-query-audit.md) | Scoped reads, paged recovery and native parity |
 | [PG-3 accounting and receipt queries](pg3-accounting.md) | SQL totals, correction receipt indexes and paged ledger reads |
@@ -20,7 +22,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [PG-3 integration](pg3-integration.md) | Engine/SDK configuration, fail-stop ownership and closed phase boundary |
 | [PG-2 qualification](pg2-qualification.md) | Transactional SQL store, ownership/fencing, failure evidence and reproduction |
 | [PG-1 qualification](pg1-qualification.md) | Foundation evidence, reproduction, limits and fixed later workload gates |
-| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1 through PG-3 complete; PG-4 next; single durable backend, migration and qualification gates |
+| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1 through PG-3 complete; PG-4 in progress; single durable backend, migration and qualification gates |
 | [Development](development.md) | Build conventions and where changes belong |
 | [Current architecture](architecture.md) | Implemented OTP applications, supervision, ownership, and storage |
 | [Adapters](adapters.md) | Extension contracts, launch options, and result normalization |

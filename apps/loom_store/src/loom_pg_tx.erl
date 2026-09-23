@@ -5,7 +5,7 @@
 -define(KEY,loom_pg_transaction).
 -define(LOCK_NAMESPACE,2147483101).
 
-active() -> erlang:get(?KEY) =/= undefined.
+active() -> erlang:get(?KEY) =/= undefined orelse loom_pg_host_tx:active().
 run(H,Mode,Fun) ->
     case erlang:get(?KEY) of
         undefined -> outside_authorization(), outer(H,Mode,Fun);
@@ -20,6 +20,7 @@ authorized(H,Read,Authorize,Write) ->
     outside_authorization(),
     outer(H,write,{authorized,Read,Authorize,Write}).
 outside_authorization() ->
+    case loom_pg_host_tx:active() of true->fail(incompatible_transaction);false->ok end,
     case erlang:get(?AUTHORIZING) of true->fail(authorization_reentry);_->ok end.
 
 outer(H={loom_store_pg,#{pool:=Pool}},Mode,Fun) ->
