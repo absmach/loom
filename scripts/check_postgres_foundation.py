@@ -101,7 +101,17 @@ def main(store=False, engine=False):
             run('engine-database', compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
                 '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE loom_pg3'])
             env['LOOM_PG_ENGINE_TEST'] = '1'
-            run('engine', ['rebar3', 'eunit', '--module=loom_pg_engine_tests'], 180)
+            from postgres_commit_proxy import EngineProxy
+            with EngineProxy(port) as proxy:
+                env['LOOM_PG_ENGINE_PROXY_PORT'] = str(proxy.server_address[1])
+                env['LOOM_PG_ENGINE_CONTROL_PORT'] = str(proxy.control.server_address[1])
+                try:
+                    run('engine', ['rebar3', 'eunit', '--module=loom_pg_engine_tests'], 180)
+                    report['held_engine_commit_replies'] = proxy.held_commit_replies
+                    if proxy.held_commit_replies != 3:
+                        raise RuntimeError('Expected three confirmed engine COMMIT replies to be held')
+                finally:
+                    proxy.shutdown()
             run('fresh-vm', ['rebar3', 'eunit', '--module=loom_pg_fresh_tests'], 180)
             env['LOOM_PG_NATIVE_TEST'] = '1'
             env['LOOM_PG_NATIVE_REPORT'] = str(output / 'native-coverage.json')

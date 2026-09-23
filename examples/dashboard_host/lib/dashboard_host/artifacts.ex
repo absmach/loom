@@ -43,7 +43,7 @@ defmodule DashboardHost.Artifacts do
 
   def download(access, target) do
     with {:ok, report} <- fetch(access, target) do
-      bytes = report |> :json.encode() |> IO.iodata_to_binary()
+      bytes = report |> :json.encode(&encode/2) |> IO.iodata_to_binary()
 
       {:ok,
        %{
@@ -53,6 +53,17 @@ defmodule DashboardHost.Artifacts do
        }}
     end
   end
+
+  # Atom-keyed map traversal can differ between VMs as atoms are loaded in a
+  # different order. Export bytes and their digest must survive that change.
+  defp encode(value, encoder) when is_map(value) do
+    value
+    |> Enum.map(fn {key, item} -> {to_string(key), item} end)
+    |> Enum.sort_by(&elem(&1, 0))
+    |> :json.encode_key_value_list(encoder)
+  end
+
+  defp encode(value, encoder), do: :json.encode_value(value, encoder)
 
   def fetch(access, target) do
     with true <- Application.get_env(:dashboard_host, :allow_artifacts, true),

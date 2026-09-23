@@ -1,5 +1,52 @@
 # Validation history
 
+## 2026-09-23 — PG-3 connection outages and uncertain command replies
+
+Public Control API process exits/timeouts now return `unavailable` with
+`durability: unknown`; reads retain ordinary `unavailable`. A new loopback fault
+proxy holds responses only after confirmed COMMIT. Real engine cases kill the
+command service, kill its caller, or wait for the actual API timeout. Recovery
+retains the receipt; replay after a newer setting returns the old receipt without
+reapplying the old setting. A connectivity outage stops the instance and local
+worker, refuses startup, and requires explicit recovery with an advanced epoch
+and suspended interrupted work. See the [scope and reproduction](pg3-outages.md).
+
+`/tmp/loom-pg3-outage-2/report.json` passed on source fingerprint
+`e5542ef11e365d023c83616c2580f4746c6a1feb0c6e07ef7526e67059cace4b`:
+foundation/store checks, **three confirmed engine COMMIT replies held**, engine
+faults (17.03 seconds), fresh-VM recovery (3.73 seconds), **176 native tests** and
+**170 PostgreSQL instance starts** (335.38 seconds), plus **39 SDK tests** (11.06
+seconds). One store COMMIT reply was deliberately dropped. The initial `outage-1`
+engine stage exceeded its existing deadline because of artificial TCP buffering
+in the new proxy; TCP_NODELAY fixed the fixture without increasing any limits.
+
+The release regression found a sample-host artifact export instability. The
+retained decoded JSON was identical after restore, but VM-dependent atom-map key
+order changed bytes and SHA-256. The exporter now sorts rendered JSON keys
+recursively. The existing five-VM backup/restore/reopen/corrupt/partial drill passes
+its exact-byte assertions; diagnostics remain in
+`/tmp/loom-outage-restore-diagnostic.log`, and passing evidence in
+`/tmp/loom-outage-restore-fixed.log`.
+
+The final source fingerprint is
+`57f5a45b63993f50073c125d57b60b8996ec1ccac0019db296595520990d964d`.
+Only `examples/dashboard_host/lib/dashboard_host/artifacts.ex` changed after the
+PostgreSQL qualification; core/store/SDK and PostgreSQL test sources did not.
+The affected host suite passed again, and outstanding release stages completed
+in `/tmp/loom-pg3-outage-release-remaining/report.json`, including browser checks
+in **94.43 seconds**. `/tmp/loom-pg3-outage-results.json` joins those results with
+unchanged-component passes from `/tmp/loom-pg3-outage-release/report.json`: **29
+qualified release stages**, **577 suite tests**, and two fresh consumer tests.
+The initial failed report is preserved. This is explicitly component-scoped
+combined evidence across the two fingerprints, not a single-candidate PG-3 exit
+gate. Python syntax, changed Markdown links and diff checks pass.
+
+The test runtime pins CPUs 1–4; PostgreSQL uses `ERL_FLAGS='+S 4:4 +sbt db'`.
+The release profile remains Mnesia/ETS. The live preview was not changed. PG-3
+still requires accepted payload maxima, the remaining transaction/error audit
+and final combined phase qualification. Server crash, disk/restore and failover
+operating qualification retain their later planned gates.
+
 ## 2026-09-23 — PG-3 cold workflow recovery and native vocabulary
 
 A real fresh-VM regression reproduced `invalid_store_encoding` while reading

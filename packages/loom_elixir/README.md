@@ -94,7 +94,9 @@ undo external work already dispatched. PostgreSQL and Mnesia helper transactions
 are not interchangeable; effects/outbox migration belongs to the next phase.
 
 Public calls return `code: :unavailable` on operational store/lifecycle failures.
-A directly observed lost COMMIT reply additionally returns `durability: :unknown`.
+A directly observed lost COMMIT reply or a Control API process exit/timeout also
+returns `durability: :unknown`. This conservative marker does not assert that a
+write happened; Query API process exits return ordinary `:unavailable`.
 An unavailable/timeout response can have committed: retain the exact command ID
 and payload and inspect/replay its existing receipt after recovery. Never create
 a fresh command identity merely because an acknowledgement was lost.

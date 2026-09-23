@@ -8,7 +8,8 @@ and paged ledger reads. The [pending-work slice](pg3-pending-work.md) adds index
 retry discovery and paged interrupted checks. The [authorization slice](pg3-authorization.md)
 moves final command policy checks outside PostgreSQL retry loops.
 [Cold workflow recovery](pg3-fresh-vm.md) now qualifies the existing-atom vocabulary
-and same-version restart in a new VM. Remaining work includes complete native parity
+and same-version restart in a new VM. [Outage and uncertain-reply checks](pg3-outages.md)
+cover lost database connections and committed commands whose process reply is lost. Remaining work includes complete native parity
 and the remaining failure/recovery audit in the
 [accepted transition plan](design/postgresql-transition.md). D1–D6 stay closed.
 
@@ -30,8 +31,8 @@ and the remaining failure/recovery audit in the
   checks inside their transaction. An external effect already sent remains
   uncertain; this does not replace receiver-side fencing or stop remote work.
 - Native public Control and Query boundaries convert operational database and
-  stopped-instance failures into `unavailable`. Direct COMMIT ambiguity additionally
-  reports `durability: unknown`. Database-only misuse and programmer errors still
+  stopped-instance failures into `unavailable`. Direct COMMIT ambiguity and Control API process exits/timeouts additionally
+  report `durability: unknown`. Database-only misuse and programmer errors still
   raise; no boundary automatically replays a command. A process exit/timeout can
   also hide a committed write, so hosts must preserve the exact command identity
   and inspect/replay its existing receipt after recovery.
@@ -125,7 +126,8 @@ dashboard or live-data cutover.
 ## Remaining PG-3 scope
 
 - Complete the remaining native parity/failure matrix, including retained payload
-  maxima and the remaining operational outage/COMMIT paths. Cold workflow recovery
+  maxima and remaining operational error paths. Connection outage and process-level
+  COMMIT recovery are covered by the [fault checks](pg3-outages.md). Cold workflow recovery
   is separately qualified in the [fresh-VM stage](pg3-fresh-vm.md). The seven-module parity harness
   now covers ordinary workflow/budget/capacity/retry/repair/schedule/report cases;
   its explicit Mnesia crash/import fixtures do not count as PostgreSQL evidence.
@@ -134,9 +136,9 @@ dashboard or live-data cutover.
   payload scans are replaced by scoped reads, SQL aggregates and indexed/paged
   discovery; this is not yet the retained-history performance qualification.
 - Audit all store transactions and error paths, including callbacks outside
-  retryable transactions, process-level COMMIT uncertainty, unavailable-primary
-  behavior. Authorization retry safety and the cold-start native atom vocabulary
-  now have dedicated regression coverage.
+  retryable transactions. Authorization retry safety, the cold-start native atom
+  vocabulary, connection outages and process-level COMMIT uncertainty now have
+  dedicated regression coverage.
 - Finish parity and failure evidence on one unchanged candidate before closing
   PG-3 or advancing to PG-4 host effects/outbox migration.
 

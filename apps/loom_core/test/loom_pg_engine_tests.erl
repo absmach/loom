@@ -25,6 +25,12 @@ boundary_test() ->
         loom_api:call(fun() -> error({postgres, R}) end)) end,
         [owner_lost, stale_owner, pool_timeout, postgres_unavailable, {retry_exhausted, deadlock}]),
     ?assertError({postgres, read_only_transaction}, loom_api:call(fun() -> error({postgres, read_only_transaction}) end)),
+    lists:foreach(fun(Reason) ->
+        ?assertEqual({error, #{schema_version => 1, code => unavailable, durability => unknown}},
+            loom_api:command(fun() -> exit(Reason) end)),
+        ?assertEqual({error, #{schema_version => 1, code => unavailable}},
+            loom_api:call(fun() -> exit(Reason) end))
+    end, [killed, {timeout, {gen_server, call, []}}, noproc]),
     ?assertError(broken_callback, loom_api:call(fun() -> error(broken_callback) end)),
     ?assertMatch({error, invalid_instance_options}, loom_instance:start_link(#{id => <<"bad">>, storage => {postgres, #{}}})),
     ?assertMatch({error, #{code := unavailable}}, loom_query:get(dead_instance, context(), query(<<"x">>))).
@@ -43,7 +49,8 @@ postgres() ->
         owner_loss(Pool, Admin, connection),
         owner_loss(Pool, Admin, process),
         owner_loss(Pool, Admin, authorization),
-        service_restart(Pool, Admin)
+        service_restart(Pool, Admin),
+        fault_paths()
     after loom_pg_pool:stop(Pool) end.
 
 workflow(Pool) ->
@@ -159,3 +166,108 @@ await(_, 0) -> error(await_timeout);
 await(Fun, N) -> case Fun() of {ok, V} -> V; false -> timer:sleep(10), await(Fun, N-1) end.
 config(Password, User) -> #{host => <<"127.0.0.1">>, port => list_to_integer(os:getenv("LOOM_PG_TEST_PORT")),
     database => <<"loom_pg3">>, username => User, password => list_to_binary(os:getenv(Password)), tls => local}.
+
+%% Faults pass through the actual native API and engine services. The local proxy
+%% confirms PostgreSQL COMMIT before withholding its reply; no production hooks.
+fault_paths() ->
+    C = (config("LOOM_PG_TEST_RUNTIME_PASSWORD", <<"loom_runtime">>))#{
+        port => list_to_integer(os:getenv("LOOM_PG_ENGINE_PROXY_PORT"))},
+    {ok, Pool} = loom_pg_pool:start(loom_pg_fault_pool, C),
+    try
+        [uncertain_command(Pool, Mode) || Mode <- [service, caller, timeout]],
+        primary_outage(Pool, C)
+    after fault(release), fault(up), loom_pg_pool:stop(Pool) end.
+
+uncertain_command(Pool, Mode) ->
+    Options = options(<<"uncertain-", (atom_to_binary(Mode))/binary>>, Pool),
+    {ok, I} = loom_instance:start_link(Options), unlink(I),
+    try
+        Manager = loom_instance:service(I, loom_capacity_manager),
+        Command = #{schema_version => 1, command_id => <<"loom_pg3_hold_commit_reply">>,
+            expected_revision => 0, max_workers => 0, reason => <<"Commit uncertainty fixture">>},
+        Before = fault(arm), Parent = self(),
+        {Caller, Ref} = spawn_monitor(fun() ->
+            Parent ! {command_reply, loom_control:set_capacity(I, context(), Command)}
+        end),
+        await(fun() -> case fault(status) of N when N =:= Before + 1 -> {ok, N}; _ -> false end end),
+        %% PostgreSQL has committed the setting and receipt; no reply has reached
+        %% the engine. Kill the service, lose the caller, or let the real API's
+        %% ten-second gen_server timeout expire.
+        case Mode of
+            service -> exit(Manager, kill), unknown_reply();
+            caller -> exit(Caller, kill);
+            timeout -> unknown_reply(), exit(Manager, kill)
+        end,
+        receive {'DOWN', Ref, process, Caller, _} -> ok after 2000 -> error(caller_survived) end,
+        _ = fault(release),
+        %% Caller loss does not cancel a command. Releasing its lost reply fails
+        %% the service's COMMIT call, and normal service supervision reloads it.
+        await(fun() -> case catch loom_instance:service(I, loom_capacity_manager) of
+            New when is_pid(New), New =/= Manager -> {ok, New}; _ -> false end end),
+        ?assertMatch({ok, #{revision := 1, max_workers := 0}},
+            loom_query:capacity(I, context(), #{schema_version => 1})),
+        {ok, Receipt} = loom_query:capacity_result(I, context(),
+            maps:with([schema_version, command_id], Command)),
+        %% A newer setting must survive replay of the uncertain older command.
+        ?assertMatch({ok, #{revision := 2}}, loom_control:set_capacity(I, context(),
+            Command#{command_id => <<"later">>, expected_revision => 1, max_workers => 2})),
+        ?assertEqual({ok, Receipt}, loom_control:set_capacity(I, context(), Command)),
+        ?assertMatch({ok, #{revision := 2, max_workers := 2}},
+            loom_query:capacity(I, context(), #{schema_version => 1})),
+        receive {command_reply, _} -> error(unexpected_reply) after 0 -> ok end
+    after fault(release), stop(I) end.
+
+unknown_reply() ->
+    receive {command_reply, Reply} ->
+        ?assertEqual({error, #{schema_version => 1, code => unavailable, durability => unknown}}, Reply)
+    after 12000 -> error(command_reply_timeout) end.
+
+primary_outage(Pool, C) ->
+    Options = options(<<"primary-outage">>, Pool),
+    {ok, Host} = supervisor:start_link(?MODULE, []), unlink(Host),
+    Spec = loom_instance:child_spec(Options),
+    {ok, I} = supervisor:start_child(Host, Spec),
+    try
+        Command = submission(<<"before-outage">>, #{<<"mode">> => <<"wait">>}),
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Command),
+        Worker = receive {worker, P, _} -> P after 10000 -> error(worker_timeout) end,
+        WRef = monitor(process, Worker), IRef = monitor(process, I),
+        Store = loom_services:store(loom_instance:options(I)),
+        {loom_store_pg, #{epoch := Epoch}} = Store,
+        _ = fault(down),
+        receive {'DOWN', IRef, process, I, shutdown} -> ok after 10000 -> error(instance_survived_outage) end,
+        receive {'DOWN', WRef, process, Worker, _} -> ok after 10000 -> error(worker_survived_outage) end,
+        ?assertEqual([], supervisor:which_children(Host)),
+        ?assertMatch({error, #{code := unavailable}}, loom_query:get(I, context(), query(Id))),
+        ?assertMatch({error, #{code := unavailable, durability := unknown}},
+            loom_control:submit(I, context(), submission(<<"during-outage">>, #{}))),
+        ?assertMatch({error, #{code := unavailable}},
+            loom_api:call(fun() -> loom_store:next_event_id(Store) end)),
+        %% Startup cannot silently switch backend when the primary is unreachable.
+        ?assertMatch({error, _}, loom_pg_pool:start(loom_pg_unavailable_pool, C)),
+        _ = fault(up),
+        ?assertEqual([], supervisor:which_children(Host)),
+        %% Explicitly recreate the host-owned pool and instance after connectivity
+        %% is restored. The same instance ID advances its epoch.
+        ok = loom_pg_pool:stop(Pool),
+        {ok, NewPool} = loom_pg_pool:start(loom_pg_fault_pool, C),
+        {ok, I2} = supervisor:start_child(Host,
+            loom_instance:child_spec(Options#{storage => {postgres, NewPool}})),
+        {loom_store_pg, #{epoch := NewEpoch}} = loom_services:store(loom_instance:options(I2)),
+        ?assert(NewEpoch > Epoch),
+        _ = await_status(I2, Id, suspended),
+        ?assertMatch({ok, #{workflow_id := Id}}, loom_control:submit(I2, context(), Command)),
+        {ok, #{workflows := Workflows}} = loom_query:list(I2, context(),
+            #{schema_version => 1, after_id => <<>>, limit => 10}),
+        ?assertEqual([Id], [maps:get(workflow_id, W) || W <- Workflows]),
+        receive {worker, _, _} -> error(blind_outage_replay) after 200 -> ok end
+    after fault(up), gen_server:stop(Host, shutdown, 10000) end.
+
+fault(Action) ->
+    Port = list_to_integer(os:getenv("LOOM_PG_ENGINE_CONTROL_PORT")),
+    {ok, Socket} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}, {packet, line}], 2000),
+    try
+        ok = gen_tcp:send(Socket, [atom_to_binary(Action), <<"\n">>]),
+        {ok, Reply} = gen_tcp:recv(Socket, 0, 2000),
+        binary_to_integer(string:trim(Reply))
+    after gen_tcp:close(Socket) end.

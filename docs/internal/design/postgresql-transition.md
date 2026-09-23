@@ -9,7 +9,9 @@ The [pending-work slice](../pg3-pending-work.md) closes the identified retry and
 reconciliation payload scans. Final command policy checks now run outside SQL
 retry loops; see the [authorization audit](../pg3-authorization.md).
 [Cold workflow recovery](../pg3-fresh-vm.md) now verifies same-version startup,
-retained vocabulary and interrupted runs in a new VM. The remaining transaction,
+retained vocabulary and interrupted runs in a new VM. [Outage and uncertain-reply
+checks](../pg3-outages.md) cover lost connectivity and command response loss after
+COMMIT. The remaining transaction,
 failure and accepted-payload qualification stays open.
 The full native parity/query audit, legacy exporter and data cutover remain.
 See [PG-3 integration progress](../pg3-integration.md).

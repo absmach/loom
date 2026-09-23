@@ -151,58 +151,58 @@ command(Type, Instance, Context, Command) ->
 
 %% Public lifecycle/durability boundary; internal callbacks retain exceptions.
 report_attempt(Instance, Context, Value) ->
-    loom_api:call(fun() -> report_attempt_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> report_attempt_call(Instance, Context, Value) end).
 
 create_schedule(Instance, Context, Value) ->
-    loom_api:call(fun() -> create_schedule_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> create_schedule_call(Instance, Context, Value) end).
 
 set_schedule(Instance, Context, Value) ->
-    loom_api:call(fun() -> set_schedule_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> set_schedule_call(Instance, Context, Value) end).
 
 trigger_schedule(Instance, Context, Value) ->
-    loom_api:call(fun() -> trigger_schedule_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> trigger_schedule_call(Instance, Context, Value) end).
 
 set_budget(Instance, Context, Value) ->
-    loom_api:call(fun() -> set_budget_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> set_budget_call(Instance, Context, Value) end).
 
 set_outstanding_capacity(Instance, Context, Value) ->
-    loom_api:call(fun() -> set_outstanding_capacity_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> set_outstanding_capacity_call(Instance, Context, Value) end).
 
 set_capacity(Instance, Context, Value) ->
-    loom_api:call(fun() -> set_capacity_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> set_capacity_call(Instance, Context, Value) end).
 
 bulk_retry(Instance, Context, Value) ->
-    loom_api:call(fun() -> bulk_retry_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> bulk_retry_call(Instance, Context, Value) end).
 
 bulk_cancel(Instance, Context, Value) ->
-    loom_api:call(fun() -> bulk_cancel_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> bulk_cancel_call(Instance, Context, Value) end).
 
 submit(Instance, Context, Value) ->
-    loom_api:call(fun() -> submit_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> submit_call(Instance, Context, Value) end).
 
 decide_gate(Instance, Context, Value) ->
-    loom_api:call(fun() -> decide_gate_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> decide_gate_call(Instance, Context, Value) end).
 
 cancel(Instance, Context, Value) ->
-    loom_api:call(fun() -> cancel_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> cancel_call(Instance, Context, Value) end).
 
 reconcile(Instance, Context, Value) ->
-    loom_api:call(fun() -> reconcile_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> reconcile_call(Instance, Context, Value) end).
 
 cancel_effect(Instance, Context, Value) ->
-    loom_api:call(fun() -> cancel_effect_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> cancel_effect_call(Instance, Context, Value) end).
 
 resume(Instance, Context, Value) ->
-    loom_api:call(fun() -> resume_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> resume_call(Instance, Context, Value) end).
 
 retry(Instance, Context, Value) ->
-    loom_api:call(fun() -> retry_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> retry_call(Instance, Context, Value) end).
 
 schedule_retry(Instance, Context, Value) ->
-    loom_api:call(fun() -> schedule_retry_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> schedule_retry_call(Instance, Context, Value) end).
 
 cancel_retry(Instance, Context, Value) ->
-    loom_api:call(fun() -> cancel_retry_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> cancel_retry_call(Instance, Context, Value) end).
 
 correct_usage(Instance, Context, Value) ->
-    loom_api:call(fun() -> correct_usage_call(Instance, Context, Value) end).
+    loom_api:command(fun() -> correct_usage_call(Instance, Context, Value) end).

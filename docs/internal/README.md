@@ -14,6 +14,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [PG-3 indexed retry and reconciliation discovery](pg3-pending-work.md) | Bounded discovery and pending-work projections |
 | [PG-3 authorization and transaction retries](pg3-authorization.md) | Host policy outside SQL retry loops |
 | [PG-3 cold workflow recovery](pg3-fresh-vm.md) | Trusted native vocabulary and interrupted workflow recovery in a fresh VM |
+| [PG-3 outages and uncertain replies](pg3-outages.md) | Connection loss, process-level COMMIT uncertainty and receipt recovery |
 | [PG-3 integration](pg3-integration.md) | Engine/SDK configuration, fail-stop ownership, initial parity evidence and remaining phase gates |
 | [PG-2 qualification](pg2-qualification.md) | Transactional SQL store, ownership/fencing, failure evidence and reproduction |
 | [PG-1 qualification](pg1-qualification.md) | Foundation evidence, reproduction, limits and fixed later workload gates |

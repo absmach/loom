@@ -49,9 +49,11 @@ the PostgreSQL branch uses the bounded workflow query. The existing creation,
 finish-history and attempt cohort queries already have explicit SQL bounds, but
 their complete parity/failure matrix is still part of PG-3.
 
-The separate audit of callbacks inside retryable transactions, unavailable-primary
-handling, process-level COMMIT uncertainty, accepted payload maxima and fresh-VM
-codec vocabulary remains open. These are existing PG-3 requirements, not new phases.
+Dedicated follow-ups now cover [authorization outside retries](pg3-authorization.md),
+[fresh-VM codec vocabulary](pg3-fresh-vm.md), and [connection outages plus process-level
+COMMIT uncertainty](pg3-outages.md). The remaining transaction/error audit, accepted
+payload maxima and final combined phase qualification remain open. These are
+existing PG-3 requirements, not new phases.
 
 ## Native parity harness
 
