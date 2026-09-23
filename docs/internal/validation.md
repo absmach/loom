@@ -1,5 +1,57 @@
 # Validation history
 
+## 2026-09-24 — PG-3 public payload compatibility
+
+Two real codec mismatches were reproduced: accepted deeply nested workflow input
+failed once wrapped in a private workflow record, and a valid dense 64-entry
+activity window exceeded the private node budget. The tagged codec now allows
+64 levels and 200,000 nodes while keeping its 4 MiB byte cap, parser guard,
+canonical checks and existing-atom decoding. Public protocol limits are unchanged.
+Older binaries cannot read newly written records that use the expanded limits;
+see the [payload scope and remaining gap](pg3-payloads.md).
+
+`/tmp/loom-pg3-payload-before-2.log` retains the pre-fix failures. The final
+`/tmp/loom-pg3-payload-4/report.json` passed on source SHA-256
+`2821e5e2d8d47bc2b054f10c8a543a55f49b32eb7e4a8c5e31904acd2a1909fa`:
+
+- **Four payload tests** (8.19 seconds): last accepted and first rejected public
+  byte/node/depth cases, persisted maximum submissions and replay after restart,
+  real maximum operation results retained in tasks/attempts across restart,
+  full activity-window storage, and atomic rollback of an oversized row plus
+  a preceding valid write and counter allocation.
+- Foundation/store/engine/fresh-VM checks, including the existing commit-loss
+  fault cases; **176 native tests** with **170 PostgreSQL instance starts**
+  (343.01 seconds), and **39 SDK tests** (11.99 seconds).
+
+Initial database runs `payload-1` through `payload-3` retain fixture setup/matching
+failures; the fixed fixture uses the actual store close function, pauses through
+the Control API and matches the bounded query's result envelope. No production
+or test timeout was increased.
+
+On the same source, `/tmp/loom-pg3-payload-release/report.json` passed native/SDK
+checks, then encountered three Code-suite timing failures (a streaming mailbox
+wait, child startup and an ETS workflow wait). Repeating that suite with the
+**same seed 587940** and unchanged limits passed all 65 tests in 11.65 seconds.
+Remaining release stages then passed in
+`/tmp/loom-pg3-payload-release-remaining/report.json`, including restore, packages
+and browser validation (**94.63 seconds**). The failed report remains intact.
+
+`/tmp/loom-pg3-payload-results.json` joins **29 qualified release stages**, **580
+suite tests** (native 265, SDK 39, Code 65, dashboard 63, remote 11, host 135,
+retention 2), and two fresh consumer tests. All report fingerprints match the
+unchanged candidate. The release profile remains Mnesia/ETS. Both profiles pin
+CPUs 1–4; PostgreSQL additionally uses `ERL_FLAGS='+S 4:4 +sbt db'`.
+Python syntax, changed Markdown links and diff checks pass.
+
+**PG-3 stays open.** Four individually valid failed results with distinct attempt
+identities and 1,048,000 output bytes each exceed the codec byte bound when copied
+into one task's `execution_history`; the diagnostic is retained at
+`/tmp/loom-pg3-payload-history-gap.log`. Resolve accumulated history with bounded
+storage while preserving all attempt evidence, finish the other retained-row and
+transaction/error checks, then run the final combined phase qualification. This
+slice establishes single-message and activity-window compatibility, not complete
+retained-history parity or the later performance/migration gates.
+
 ## 2026-09-23 — PG-3 connection outages and uncertain command replies
 
 Public Control API process exits/timeouts now return `unavailable` with

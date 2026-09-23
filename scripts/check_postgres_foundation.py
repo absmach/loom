@@ -113,6 +113,7 @@ def main(store=False, engine=False):
                 finally:
                     proxy.shutdown()
             run('fresh-vm', ['rebar3', 'eunit', '--module=loom_pg_fresh_tests'], 180)
+            run('payloads', ['rebar3', 'eunit', '--module=loom_pg_payload_tests'], 180)
             env['LOOM_PG_NATIVE_TEST'] = '1'
             env['LOOM_PG_NATIVE_REPORT'] = str(output / 'native-coverage.json')
             run('native-postgres', ['rebar3', 'eunit', '--module=loom_pg_native_tests'], 900)

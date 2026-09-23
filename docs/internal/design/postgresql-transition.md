@@ -12,7 +12,9 @@ retry loops; see the [authorization audit](../pg3-authorization.md).
 retained vocabulary and interrupted runs in a new VM. [Outage and uncertain-reply
 checks](../pg3-outages.md) cover lost connectivity and command response loss after
 COMMIT. The remaining transaction,
-failure and accepted-payload qualification stays open.
+failure and accepted-payload qualification stays open. [Payload checks](../pg3-payloads.md)
+cover single submissions/results and full activity windows; accumulated task history
+remains a confirmed row-size gap to resolve before PG-3 closes.
 The full native parity/query audit, legacy exporter and data cutover remain.
 See [PG-3 integration progress](../pg3-integration.md).
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and

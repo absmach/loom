@@ -161,12 +161,14 @@ use the versioned `loom-term-v1` tagged JSON envelope: atom/binary keys remain d
 existing atoms only; the runtime must load the relevant code/enum vocabulary before
 reading. This intentionally is not an arbitrary cross-language JSON API.
 
-The codec bounds encoded size (4 MiB), aggregate input, nodes (100,000) and depth
-(48); it rejects executable terms, PIDs, references, improper lists, unknown atoms,
+The codec bounds encoded size (4 MiB), aggregate input, nodes (200,000) and depth
+(64); it rejects executable terms, PIDs, references, improper lists, unknown atoms,
 noncanonical encodings and integers outside the existing safe-integer envelope.
-PG-2 maps the native records and indexed reads; PG-3 must test compatibility
-with maximum accepted workflow payloads, and add additive migrations if projections
-need adjustment. No live records are converted in PG-1.
+PG-2 maps the native records and indexed reads. [PG-3 payload checks](../../docs/internal/pg3-payloads.md)
+cover maximum single submissions/results and full activity windows. Accumulated
+task histories and the remaining record audit are still open. Earlier binaries
+cannot read records that use the expanded depth/node range. No live records are
+converted by these checks.
 
 See the [transition plan](../../docs/internal/design/postgresql-transition.md) for
 remaining phases and the [PG-1 qualification](../../docs/internal/pg1-qualification.md)

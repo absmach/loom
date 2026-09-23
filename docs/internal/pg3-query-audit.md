@@ -52,7 +52,9 @@ their complete parity/failure matrix is still part of PG-3.
 Dedicated follow-ups now cover [authorization outside retries](pg3-authorization.md),
 [fresh-VM codec vocabulary](pg3-fresh-vm.md), and [connection outages plus process-level
 COMMIT uncertainty](pg3-outages.md). The remaining transaction/error audit, accepted
-payload maxima and final combined phase qualification remain open. These are
+aggregate payload maxima and final combined phase qualification remain open.
+[Single-message payload checks](pg3-payloads.md) cover accepted submissions/results
+and retained activity windows, and record the confirmed task-history size gap. These are
 existing PG-3 requirements, not new phases.
 
 ## Native parity harness
