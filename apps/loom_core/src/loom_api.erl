@@ -17,6 +17,11 @@ boundary(Fun, Mode) ->
             {error, #{schema_version => 1, code => unavailable, durability => unknown}};
         error:{postgres, Reason}:Stack ->
             case operational(Reason) of
+                true when Mode =:= command ->
+                    %% A command can have several commits (or a post-commit
+                    %% sync/read). An operational error cannot prove rollback
+                    %% of the whole command even when this transaction aborted.
+                    {error, #{schema_version => 1, code => unavailable, durability => unknown}};
                 true -> loom_workflow:error_result(unavailable);
                 false -> erlang:raise(error, {postgres, Reason}, Stack)
             end;

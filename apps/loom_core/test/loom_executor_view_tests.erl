@@ -68,7 +68,7 @@ revocation_during_callback_test_() -> {timeout, 5, fun() -> with_instance(fun(I,
 end) end}.
 
 instance_boundaries_test() ->
-    {ok, I} = loom_instance:start_link(#{id => <<"inventory-off">>, storage => ets,
+    {ok, I} = loom_pg_test_instance:start_link(#{id => <<"inventory-off">>, storage => ets,
         authorization => #{module => ?MODULE, options => #{}}}), unlink(I),
     try
         ?assertMatch({ok, #{status := not_configured}}, query(I)),
@@ -85,7 +85,7 @@ row(Id, At) -> #{executor_id => Id, name => Id, scope => maps:get(scope, context
 set(Table, At, Rows) -> ets:insert(Table, {reply, {ok, #{schema_version => 1, observed_at_unix_ms => At, executors => Rows}}}).
 with_instance(Fun) ->
     Table = ets:new(inventory_fixture, [public, set]), set(Table, erlang:system_time(millisecond), []),
-    {ok, I} = loom_instance:start_link(#{id => <<"inventory-fixture">>, storage => ets,
+    {ok, I} = loom_pg_test_instance:start_link(#{id => <<"inventory-fixture">>, storage => ets,
         executor_inventory => #{module => ?MODULE, options => #{table => Table, owner => self(), secret => <<"private-provider-secret">>}},
         authorization => #{module => ?MODULE, options => #{table => Table}}}), unlink(I),
     try Fun(I, Table) after gen_server:stop(I), ets:delete(Table) end.

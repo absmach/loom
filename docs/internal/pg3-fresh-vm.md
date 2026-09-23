@@ -1,5 +1,9 @@
 # PG-3 cold workflow recovery
 
+**Historical slice record.** The later [PG-3 qualification](pg3-qualification.md)
+consolidates the final acceptance, schema 7, transaction/error audit and evidence.
+Remaining-gate statements below describe this slice's original checkpoint.
+
 A separate-VM regression exposed a startup failure hidden by same-VM tests:
 PostgreSQL retained valid workflow records, but recovery raised
 `invalid_store_encoding` before their defining native modules had loaded.

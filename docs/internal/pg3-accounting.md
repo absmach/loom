@@ -1,5 +1,9 @@
 # PG-3 accounting and correction receipt queries
 
+**Historical slice record.** The later [PG-3 qualification](pg3-qualification.md)
+consolidates the final acceptance, schema 7, transaction/error audit and evidence.
+Remaining-gate statements below describe this slice's original checkpoint.
+
 This slice replaces whole-attempt payload reads for budget admission, outstanding
 reservation admission and correction-receipt reuse checks. It also pages legacy
 cost-ledger reconstruction. The later [pending-work slice](pg3-pending-work.md)

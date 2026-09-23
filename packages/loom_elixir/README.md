@@ -72,7 +72,7 @@ PostgreSQL is available explicitly during the staged storage transition:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 6}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 7}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -94,15 +94,17 @@ undo external work already dispatched. PostgreSQL and Mnesia helper transactions
 are not interchangeable; effects/outbox migration belongs to the next phase.
 
 Public calls return `code: :unavailable` on operational store/lifecycle failures.
-A directly observed lost COMMIT reply or a Control API process exit/timeout also
-returns `durability: :unknown`. This conservative marker does not assert that a
-write happened; Query API process exits return ordinary `:unavailable`.
+Control API operational errors and process exits/timeouts also return
+`durability: :unknown`, since a command may already have committed before a later
+sync/read fails. This conservative marker does not assert that a write happened.
+Query failures return ordinary `:unavailable`; a directly observed lost COMMIT
+reply always carries the unknown marker.
 An unavailable/timeout response can have committed: retain the exact command ID
 and payload and inspect/replay its existing receipt after recovery. Never create
 a fresh command identity merely because an acknowledgement was lost.
 
-[PG-3 integration](../../docs/internal/pg3-integration.md) records the current coverage
-and remaining full-parity work. This does not migrate existing Mnesia data.
+[PG-3 qualification](../../docs/internal/pg3-qualification.md) records engine/SDK
+coverage and the remaining transition phases. This does not migrate existing Mnesia data.
 
 Mnesia is the default. The host owns its node identity and storage directory:
 

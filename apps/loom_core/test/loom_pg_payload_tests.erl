@@ -76,7 +76,8 @@ postgres() ->
         rollback_oversize(Pool),
         persist_submissions(Pool),
         [complete_output(Pool, Mode) || Mode <- [deep, bytes, nodes]],
-        retained_activity(Pool)
+        retained_activity(Pool),
+        loom_pg_collections_tests:postgres(Pool)
     after loom_pg_pool:stop(Pool) end.
 
 rollback_oversize(Pool) ->

@@ -1,5 +1,9 @@
 # PG-3: unavailable primary and uncertain command replies
 
+**Historical slice record.** The later [PG-3 qualification](pg3-qualification.md)
+consolidates the final acceptance, schema 7, transaction/error audit and evidence.
+Remaining-gate statements below describe this slice's original checkpoint.
+
 This slice covers engine behavior when database connections disappear and when a
 command loses its response after PostgreSQL has committed. PG-3 remains open for
 the remaining transaction/error audit, accepted payload maxima and combined phase

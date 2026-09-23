@@ -9,17 +9,18 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 
 | Document | Purpose |
 | --- | --- |
-| [PG-3 query audit](pg3-query-audit.md) | Scoped reads, paged recovery, expanded native parity and remaining operational scans |
+| [PG-3 qualification](pg3-qualification.md) | Closed engine/SDK acceptance, storage bounds, transaction/error audit and final evidence |
+| [PG-3 query audit](pg3-query-audit.md) | Scoped reads, paged recovery and native parity |
 | [PG-3 accounting and receipt queries](pg3-accounting.md) | SQL totals, correction receipt indexes and paged ledger reads |
 | [PG-3 indexed retry and reconciliation discovery](pg3-pending-work.md) | Bounded discovery and pending-work projections |
 | [PG-3 authorization and transaction retries](pg3-authorization.md) | Host policy outside SQL retry loops |
 | [PG-3 cold workflow recovery](pg3-fresh-vm.md) | Trusted native vocabulary and interrupted workflow recovery in a fresh VM |
 | [PG-3 outages and uncertain replies](pg3-outages.md) | Connection loss, process-level COMMIT uncertainty and receipt recovery |
-| [PG-3 payload compatibility](pg3-payloads.md) | Public payload boundaries, private codec limits and remaining aggregate-history gap |
-| [PG-3 integration](pg3-integration.md) | Engine/SDK configuration, fail-stop ownership, initial parity evidence and remaining phase gates |
+| [PG-3 payload compatibility](pg3-payloads.md) | Public payload boundaries, private codec limits and resolved aggregate-history gap |
+| [PG-3 integration](pg3-integration.md) | Engine/SDK configuration, fail-stop ownership and closed phase boundary |
 | [PG-2 qualification](pg2-qualification.md) | Transactional SQL store, ownership/fencing, failure evidence and reproduction |
 | [PG-1 qualification](pg1-qualification.md) | Foundation evidence, reproduction, limits and fixed later workload gates |
-| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1/PG-2 complete, PG-3 in progress; single durable backend, migration and qualification gates |
+| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1 through PG-3 complete; PG-4 next; single durable backend, migration and qualification gates |
 | [Development](development.md) | Build conventions and where changes belong |
 | [Current architecture](architecture.md) | Implemented OTP applications, supervision, ownership, and storage |
 | [Adapters](adapters.md) | Extension contracts, launch options, and result normalization |

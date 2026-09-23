@@ -21,10 +21,20 @@ boundary_test() ->
         loom_api:call(fun() -> error({loom_store, query_limit_exceeded}) end)),
     ?assertMatch({error, #{code := unavailable, durability := unknown}},
         loom_api:call(fun() -> error({postgres, commit_unknown}) end)),
-    lists:foreach(fun(R) -> ?assertMatch({error, #{code := unavailable}},
-        loom_api:call(fun() -> error({postgres, R}) end)) end,
-        [owner_lost, stale_owner, pool_timeout, postgres_unavailable, {retry_exhausted, deadlock}]),
-    ?assertError({postgres, read_only_transaction}, loom_api:call(fun() -> error({postgres, read_only_transaction}) end)),
+    lists:foreach(fun(R) ->
+        ?assertEqual({error, #{schema_version => 1, code => unavailable}},
+            loom_api:call(fun() -> error({postgres, R}) end)),
+        ?assertEqual({error, #{schema_version => 1, code => unavailable, durability => unknown}},
+            loom_api:command(fun() -> error({postgres, R}) end))
+    end,
+        [owner_lost, stale_owner, pool_timeout, pool_unavailable, postgres_unavailable,
+            statement_timeout, lock_timeout, transaction_timeout, serialization_failure, deadlock,
+            postgres_error, forbidden, {retry_exhausted, deadlock}, {retry_exhausted, serialization_failure}]),
+    lists:foreach(fun(R) ->
+        ?assertError({postgres, R}, loom_api:call(fun() -> error({postgres, R}) end)),
+        ?assertError({postgres, R}, loom_api:command(fun() -> error({postgres, R}) end))
+    end, [read_only_transaction, invalid_store_value, invalid_store_encoding, incompatible_transaction,
+        transaction_required, authorization_reentry, {retry_exhausted, unexpected}]),
     lists:foreach(fun(Reason) ->
         ?assertEqual({error, #{schema_version => 1, code => unavailable, durability => unknown}},
             loom_api:command(fun() -> exit(Reason) end)),

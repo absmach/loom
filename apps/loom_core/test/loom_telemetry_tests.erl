@@ -121,7 +121,7 @@ context() -> #{schema_version => 1, scope => #{application => <<"private-app">>,
     actor => #{id => <<"private-actor">>, authority_ref => <<"private-authority">>}}.
 with_instance(Enabled, Fun) ->
     T = ets:new(telemetry_policy, [public, set]),
-    {ok, I} = loom_instance:start_link(#{id => <<"telemetry-fixture">>, storage => ets, telemetry => Enabled,
+    {ok, I} = loom_pg_test_instance:start_link(#{id => <<"telemetry-fixture">>, storage => ets, telemetry => Enabled,
         authorization => #{module => ?MODULE, options => #{table => T}}}), unlink(I),
     try Fun(I, T) after gen_server:stop(I), ets:delete(T) end.
 authorize(_, _, _, Options) when map_size(Options) =:= 0 -> allow;

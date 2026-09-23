@@ -1,8 +1,9 @@
 # PostgreSQL development fixtures
 
 This is an isolated development/CI fixture. PG-3 now provides an explicit
-PostgreSQL engine/SDK configuration, with initial workflow and ownership-loss
-coverage. Full PG-3 parity is still in progress. Existing instances and the live
+PostgreSQL engine/SDK configuration, native parity and ownership-loss coverage.
+The consolidated [PG-3 qualification](../../docs/internal/pg3-qualification.md)
+records phase coverage and operating limits. Existing instances and the live
 dashboard retain their current configuration and data.
 
 ## Run the qualification
@@ -49,7 +50,7 @@ python3 scripts/check_postgres_store.py --output /tmp/loom-pg2-check
 This includes the foundation checks and adds a separate disposable database for
 shared CRUD/index conformance, transactional races/snapshots/retries, ownership
 across BEAM VMs, abrupt owner loss and a proxy-injected lost commit reply. See
-[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **6**. `0003_engine_events.sql` removes a uniqueness
+[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **7**. `0003_engine_events.sql` removes a uniqueness
 assumption that conflated operational event IDs with workflow revisions.
 `0004_recovery_index.sql` adds an index for active/cancelling workflow recovery.
 `0005_accounting.sql` and its transactional backfill add exact accounting
@@ -58,6 +59,11 @@ projections and correction receipt indexes; see the [accounting record](../../do
 paged interrupted-check recovery; see [pending-work qualification](../../docs/internal/pg3-pending-work.md).
 The earlier migration files and all retained payloads remain unchanged.
 
+Schema 7 separates accumulated task histories, workflow command receipts and
+oversized attempt result fields. Existing inline rows stay readable and normalize
+on a later write. Reapply runtime grants after explicit administrative migration.
+Older binaries reject the new schema.
+
 ## PG-3 engine integration
 
 ```sh
@@ -65,11 +71,12 @@ python3 scripts/check_postgres_engine.py --output /tmp/loom-pg3-check
 ```
 
 This includes the PG-1/PG-2 scenarios, creates a third disposable database, runs
-engine ownership/shutdown/restart checks, and runs seven native workflow/control
+engine ownership/shutdown/restart checks, and runs nine native workflow/control
 test modules with PostgreSQL replacing their explicit ETS instance fixtures. The SDK
 suite also uses PostgreSQL for its shared workflow fixture. It also requires Elixir/Mix. Explicit ETS lifecycle
-and Mnesia helper fixtures keep their original backends; this is not the full
-PostgreSQL parity or migration qualification. See [the integration record](../../docs/internal/pg3-integration.md).
+and Mnesia helper fixtures keep their original backends. The
+[PG-3 acceptance record](../../docs/internal/pg3-qualification.md) distinguishes SQL
+parity from the later host-helper, offline-migration and full SQL release gates.
 
 The runner also kills a producer VM and starts a clean recovery VM against its
 retained workflows. It checks cold-start decoding, suspended interrupted work,
@@ -165,8 +172,10 @@ The codec bounds encoded size (4 MiB), aggregate input, nodes (200,000) and dept
 (64); it rejects executable terms, PIDs, references, improper lists, unknown atoms,
 noncanonical encodings and integers outside the existing safe-integer envelope.
 PG-2 maps the native records and indexed reads. [PG-3 payload checks](../../docs/internal/pg3-payloads.md)
-cover maximum single submissions/results and full activity windows. Accumulated
-task histories and the remaining record audit are still open. Earlier binaries
+cover maximum single submissions/results and full activity windows.
+[Schema 7 collection storage](../../docs/internal/pg3-qualification.md) preserves
+accumulated task histories, workflow command receipts and combined attempt evidence
+without raising individual row limits. Earlier binaries
 cannot read records that use the expanded depth/node range. No live records are
 converted by these checks.
 

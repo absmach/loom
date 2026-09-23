@@ -1,5 +1,9 @@
 # PG-3 authorization and transaction retries
 
+**Historical slice record.** The later [PG-3 qualification](pg3-qualification.md)
+consolidates the final acceptance, schema 7, transaction/error audit and evidence.
+Remaining-gate statements below describe this slice's original checkpoint.
+
 This slice moves the remaining budget, outstanding-capacity and schedule command
 policy checks out of PostgreSQL transactions. **PG-3 remains in progress.** The
 full failure audit, fresh-VM workflow recovery and accepted-payload qualification

@@ -1,8 +1,9 @@
 # PG-3: public payloads and private record limits
 
 Single-message payload boundaries and a full retained activity window now fit
-PostgreSQL's private record codec. **This does not finish the payload audit or
-PG-3:** accumulated task histories remain a confirmed gap, described below.
+PostgreSQL's private record codec. The later [PG-3 qualification](pg3-qualification.md)
+resolves the accumulated-history gap below with schema 7, and covers command
+receipts and combined attempt evidence.
 
 ## Compatibility fixes
 
@@ -52,25 +53,19 @@ The disposable database stage additionally verifies:
   allocation in the same transaction. Neither record nor the counter increment
   survives. The 4 MiB bound is not bypassed.
 
-## Confirmed remaining aggregate-history gap
+## Aggregate-history gap resolved in schema 7
 
-A task retains full result maps in `execution_history`. Multiple accepted results
-therefore accumulate in one row even though the attempt records also retain them.
-Four valid failed results with distinct attempt identities and 1,048,000 output
-bytes each already exceed the private row
-limit. The diagnostic in `/tmp/loom-pg3-payload-history-gap.log` confirms
-`invalid_store_value` for that task record.
+The original diagnostic in `/tmp/loom-pg3-payload-history-gap.log` confirms
+`invalid_store_value` for a task containing four individually valid failed results
+with 1,048,000 output bytes each. Schema 7 now stores ordered history entries
+separately, preserving every result and the exact native task record.
 
-PG-3 must resolve this representation before claiming full retained-payload
-parity: use bounded records for accumulated history while preserving every result,
-latest dependency output, retry evidence and restart behavior. Simply increasing
-the row limit does not establish an acceptable retained-history design. Other
-accumulating rows, including workflow command receipts, still require their audit.
-This is the existing accepted-payload requirement, not an added product feature.
-
-The remaining transaction/error audit and final combined candidate qualification
-also stay open. The later retained-history performance and migration gates are
-unchanged.
+The same final audit separates workflow command receipts and oversized attempt
+result fields (input, current result, frozen retry certificate and accounting).
+The [consolidated qualification](pg3-qualification.md) records representation,
+upgrade behavior, transaction/error audit and final evidence. Earlier evidence
+below is retained as history of this first codec slice. PG-6 retained-history
+performance and PG-5 offline migration remain separate gates.
 
 ## Test
 

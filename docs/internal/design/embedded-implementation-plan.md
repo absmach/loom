@@ -525,20 +525,18 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
-**PG-1/PG-2 are complete; PG-3 is in progress:** follow the [PostgreSQL transition plan](postgresql-transition.md)
-and [ADR 0011](../decisions/0011-postgresql-single-durable-store.md). PostgreSQL becomes
-the sole durable backend after parity, migration and final qualification; Mnesia
-removal is a mandatory closure gate. The [PG-1 qualification](../pg1-qualification.md)
-records the pinned database, schema/codec, configuration and migration foundation.
-[PG-2](../pg2-qualification.md) now implements transactional storage and cross-VM
-ownership/fencing. [PG-3 integration](../pg3-integration.md) now wires engine/SDK
-configuration, ownership-loss shutdown and SDK coverage. The [query audit](../pg3-query-audit.md)
-adds scoped workflow reads, paged startup recovery and seven-module native parity.
-The [accounting slice](../pg3-accounting.md) adds exact SQL totals and receipt indexes.
-The [pending-work slice](../pg3-pending-work.md) closes retry/reconciliation scans.
-Next finish the remaining transaction/failure/fresh-VM and payload audit.
-Live data migration and new dashboard features are outside this phase.
-Airlock/shared-service work follows later.
+**PG-1 through PG-3 are complete; PG-4 is next:** follow the
+[PostgreSQL transition plan](postgresql-transition.md) and
+[ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
+[PG-3 qualification](../pg3-qualification.md) closes engine/SDK parity, the complete
+transaction/error audit, bounded physical storage for accumulated evidence, and
+restart/failure checks. All 29 release stages passed on the same source digest as
+the PostgreSQL gate.
+
+Next migrate host effects/outbox helpers and their exact SQL transaction context.
+Offline migration, full SQL host/restore/performance qualification, controlled live
+cutover and Mnesia removal remain later phases. D6 stays closed; Airlock and the
+shared service remain separate product work.
 
 **D6 is complete for the [generic evidence profile](../d6-qualification.md).**
 The original shared coding/non-coding contract gate is satisfied. No additional

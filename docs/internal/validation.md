@@ -1,5 +1,36 @@
 # Validation history
 
+## 2026-09-24 — PG-3 complete: engine/SDK PostgreSQL parity
+
+Schema 7 separates accumulated task histories and workflow command receipts, and
+splits oversized attempt result fields without dropping input, results or frozen
+retry certificates. All native records hydrate in a coherent snapshot; old inline
+rows remain readable. Atomic rollback, cross-instance isolation, unchanged-child
+writes, reopen, corruption and cascade cleanup are covered. Control operational
+failures conservatively retain unknown durability after possible earlier commits.
+The final audit inventories all **36** native transaction sites.
+
+Source SHA-256 **`37476540adc81a5ef39ff151d87ef99ad714b91aebfb6fb89bd9b77746d072f4`** passed:
+
+- `/tmp/loom-pg3-final-4/report.json`: foundation/store/engine/fresh-VM checks,
+  **5 payload/collection tests**, **188 native tests** with **184 PostgreSQL
+  instance starts**, and **39 SDK tests**. One dropped store COMMIT reply and
+  three withheld engine COMMIT replies were observed; cleanup passed.
+- `/tmp/loom-pg3-final-release-4/report.json`: **29 qualified release stages**,
+  **581 suite tests**, two fresh consumer tests, packaging/releases, restore and
+  browser qualification (**93.52 seconds**). This regression retains the
+  Mnesia/ETS host profile; full SQL host qualification belongs to PG-6.
+
+`/tmp/loom-pg3-final-results.json` joins these source-matched reports. The
+[consolidated acceptance record](pg3-qualification.md) preserves earlier fixture,
+marker-review and packaging-assertion findings, plus the isolated release copy's
+dependency/generated-guard setup failures. Its continuation references already
+passed stages on the same source; failed reports remain intact. No assertion or
+timeout was weakened to pass those setup failures.
+
+**PG-3 is closed. PG-4 host effects/outbox helpers are next.** Live preview data and
+paused schedules were not migrated or seeded; no model provider was called.
+
 ## 2026-09-24 — PG-3 public payload compatibility
 
 Two real codec mismatches were reproduced: accepted deeply nested workflow input

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""PG-3 engine integration: ownership shutdown/restart and PostgreSQL SDK tests.
-Uses only a disposable database. This is not the final PG-3 full-parity gate.
+"""PG-3 qualification: native engine/SDK parity, storage bounds and recovery.
+Uses only a disposable database. Includes the complete PG-3 gate; PG-4 host helpers and PG-6 operations are separate.
 """
 from check_postgres_foundation import main
 

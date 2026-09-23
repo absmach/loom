@@ -18,7 +18,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>6}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>7}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -31,11 +31,13 @@ put(H,Table,Record) -> transaction(H,fun()->
     {Name,Keys}=loom_pg_records:table(Table),
     {Cols,Values}=loom_pg_records:row(H,Table,Record),
     Columns=["instance_id"|Cols]++["payload"],
-    Params=[instance(H)|Values]++[loom_pg_records:encode(Record)],
+    {Parent,Collection}=loom_pg_collections:split(Record),
+    Params=[instance(H)|Values]++[loom_pg_records:encode(Parent)],
     Updates=[[C,"=EXCLUDED.",C] || C<-Columns,not lists:member(C,["instance_id"|Keys])],
     Sql=["INSERT INTO loom.",Name," (",join(Columns),") VALUES (",slots(length(Params)),") ON CONFLICT (",
         join(["instance_id"|Keys]),") DO UPDATE SET ",join(Updates)],
     {ok,1}=loom_pg_tx:query(H,Sql,Params),
+    ok=loom_pg_collections:save(H,instance(H),Collection),
     case Table of executions -> sync_correction_refs(H,Record); _ -> ok end,
     raise_floor(H,loom_pg_records:floor(Table,Record)),ok
 end).
@@ -43,7 +45,7 @@ get(H,T,Id) -> read_transaction(H,fun()->
     {Name,Keys}=loom_pg_records:table(T),
     {ok,_,Rows}=loom_pg_tx:query(H,["SELECT payload FROM loom.",Name," WHERE instance_id=$1 AND ",where(Keys,2)],
         [instance(H)|loom_pg_records:key(T,Id)]),
-    case Rows of []->{error,not_found};[{B}]->{ok,loom_pg_records:decode(B)} end
+    case Rows of []->{error,not_found};[{B}]->{ok,decode(H,B)} end
 end).
 list(H,T) -> read_transaction(H,fun()->
     {Name,Keys}=loom_pg_records:table(T),
@@ -160,7 +162,8 @@ workflow_finishes(H,Scope,Statuses,From,Before,Limit)->read_transaction(H,fun()-
 end).
 bounded(H,Sql,Args,Limit) when is_integer(Limit),Limit>=0,Limit=<100000 ->
     R=rows(H,Sql,Args),case length(R)>Limit of true->{error,query_limit_exceeded};false->{ok,R} end.
-rows(H,Sql,Args)->{ok,_,Rows}=loom_pg_tx:query(H,Sql,Args),[loom_pg_records:decode(B)||{B}<-Rows].
+rows(H,Sql,Args)->{ok,_,Rows}=loom_pg_tx:query(H,Sql,Args),[decode(H,B)||{B}<-Rows].
+decode(H,B)->loom_pg_collections:hydrate(H,loom_pg_records:decode(B)).
 instance({?MODULE,#{instance:=I}})->I.
 join(Items)->lists:join(",",Items).
 slots(N)->join([["$",integer_to_list(I)]||I<-lists:seq(1,N)]).

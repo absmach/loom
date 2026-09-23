@@ -355,15 +355,15 @@ single-backend decision in [ADR 0011](../decisions/0011-postgresql-single-durabl
 PG-1 is [implemented and qualified](../pg1-qualification.md): dependency/configuration
 pinning, a disposable database harness, SQL/schema/codec contracts and explicit
 migrations. [PG-2 is complete](../pg2-qualification.md): transactional storage and
-instance ownership. [PG-3 is in progress](../pg3-integration.md): engine/SDK wiring
-and initial ownership/restart tests exist. Scoped workflow reads, paged startup
-recovery and seven-module native parity are [qualified](../pg3-query-audit.md);
-the [accounting slice](../pg3-accounting.md) adds SQL totals and receipt indexes.
-The [pending-work slice](../pg3-pending-work.md) closes due-work discovery scans.
-The remaining transaction/failure/fresh-VM audit stays open. Later
-gates cover effects/outbox, offline data migration, full qualification, controlled cutover
-and Mnesia removal. This is separate from the completed dashboard milestones.
-Airlock and the shared Loom service follow as distinct integration/product work.
+instance ownership. [PG-3 is complete](../pg3-qualification.md): engine/SDK parity,
+query/accounting/discovery paths, accumulated evidence storage, the transaction/error
+audit and restart/failure checks passed. The PostgreSQL and 29-stage release gates
+use the same candidate source digest.
+
+**PG-4 is next:** host effects/outbox helpers and example business-state integration.
+Offline migration, full SQL host/restore/performance qualification, controlled cutover
+and Mnesia removal remain later phases. This is separate from the completed dashboard
+milestones. Airlock and the shared Loom service follow as distinct product work.
 
 ## Product evolution — shared Loom service (planned)
 

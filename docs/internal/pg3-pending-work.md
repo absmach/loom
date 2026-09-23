@@ -1,5 +1,9 @@
 # PG-3 indexed retry and reconciliation discovery
 
+**Historical slice record.** The later [PG-3 qualification](pg3-qualification.md)
+consolidates the final acceptance, schema 7, transaction/error audit and evidence.
+Remaining-gate statements below describe this slice's original checkpoint.
+
 This slice closes the two remaining whole-instance payload scans identified in the
 [operational query audit](pg3-query-audit.md). PG-3 remains open for its transaction,
 failure, fresh-VM and accepted-payload audit. It does not introduce retry policy,

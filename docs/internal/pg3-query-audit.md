@@ -1,9 +1,10 @@
 # PG-3 operational query audit
 
-PG-3 remains in progress. This slice replaces per-workflow instance-wide scans,
+This slice replaces per-workflow instance-wide scans,
 pages startup workflow recovery, enforces the existing schedule read bound in SQL,
 and adds a native PostgreSQL parity harness. It does not change dashboard features,
-move live data, close PG-3, or start PG-4.
+move live data, or start PG-4. The later [phase qualification](pg3-qualification.md)
+consolidates the completed audit and final acceptance evidence.
 
 ## Implemented reads
 
@@ -51,11 +52,10 @@ their complete parity/failure matrix is still part of PG-3.
 
 Dedicated follow-ups now cover [authorization outside retries](pg3-authorization.md),
 [fresh-VM codec vocabulary](pg3-fresh-vm.md), and [connection outages plus process-level
-COMMIT uncertainty](pg3-outages.md). The remaining transaction/error audit, accepted
-aggregate payload maxima and final combined phase qualification remain open.
-[Single-message payload checks](pg3-payloads.md) cover accepted submissions/results
-and retained activity windows, and record the confirmed task-history size gap. These are
-existing PG-3 requirements, not new phases.
+COMMIT uncertainty](pg3-outages.md). [Single-message payload checks](pg3-payloads.md)
+cover accepted submissions/results and rolling activity. The
+[final qualification](pg3-qualification.md) resolves accumulated task/receipt/attempt
+storage and records the full transaction/error inventory and combined phase evidence.
 
 ## Native parity harness
 
@@ -68,6 +68,8 @@ The PostgreSQL engine runner now includes the existing native modules:
 - `loom_schedule_tests`
 - `loom_repair_tests`
 - `loom_measurements_tests`
+- `loom_executor_view_tests`
+- `loom_telemetry_tests`
 
 `loom_pg_test_instance` replaces explicit ETS instance fixtures only while the
 PostgreSQL parity suite installs its test-owned pool. It assigns unique instance
