@@ -102,6 +102,7 @@ def main(store=False, engine=False):
                 '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE loom_pg3'])
             env['LOOM_PG_ENGINE_TEST'] = '1'
             run('engine', ['rebar3', 'eunit', '--module=loom_pg_engine_tests'], 180)
+            run('fresh-vm', ['rebar3', 'eunit', '--module=loom_pg_fresh_tests'], 180)
             env['LOOM_PG_NATIVE_TEST'] = '1'
             env['LOOM_PG_NATIVE_REPORT'] = str(output / 'native-coverage.json')
             run('native-postgres', ['rebar3', 'eunit', '--module=loom_pg_native_tests'], 900)

@@ -10,9 +10,10 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | Document | Purpose |
 | --- | --- |
 | [PG-3 query audit](pg3-query-audit.md) | Scoped reads, paged recovery, expanded native parity and remaining operational scans |
-- [PG-3 accounting and receipt queries](pg3-accounting.md).
-- [PG-3 indexed retry and reconciliation discovery](pg3-pending-work.md).
-- [PG-3 authorization and transaction retries](pg3-authorization.md).
+| [PG-3 accounting and receipt queries](pg3-accounting.md) | SQL totals, correction receipt indexes and paged ledger reads |
+| [PG-3 indexed retry and reconciliation discovery](pg3-pending-work.md) | Bounded discovery and pending-work projections |
+| [PG-3 authorization and transaction retries](pg3-authorization.md) | Host policy outside SQL retry loops |
+| [PG-3 cold workflow recovery](pg3-fresh-vm.md) | Trusted native vocabulary and interrupted workflow recovery in a fresh VM |
 | [PG-3 integration](pg3-integration.md) | Engine/SDK configuration, fail-stop ownership, initial parity evidence and remaining phase gates |
 | [PG-2 qualification](pg2-qualification.md) | Transactional SQL store, ownership/fencing, failure evidence and reproduction |
 | [PG-1 qualification](pg1-qualification.md) | Foundation evidence, reproduction, limits and fixed later workload gates |

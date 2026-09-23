@@ -71,6 +71,13 @@ suite also uses PostgreSQL for its shared workflow fixture. It also requires Eli
 and Mnesia helper fixtures keep their original backends; this is not the full
 PostgreSQL parity or migration qualification. See [the integration record](../../docs/internal/pg3-integration.md).
 
+The runner also kills a producer VM and starts a clean recovery VM against its
+retained workflows. It checks cold-start decoding, suspended interrupted work,
+retained reports and receipts, and no operation replay. PostgreSQL instance startup
+loads only Loom's installed native module catalogue before reading retained state;
+unknown database-supplied atoms are still rejected. See the
+[cold recovery record](../../docs/internal/pg3-fresh-vm.md).
+
 ## Pinned profile
 
 - PostgreSQL **18.6**; Compose pins the multi-platform image digest.

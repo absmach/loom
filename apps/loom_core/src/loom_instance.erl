@@ -29,6 +29,16 @@ start_link(Name, Options) ->
     end.
 
 init(Options) ->
+    Prepared = case maps:get(storage, Options, mnesia) of
+        {postgres, _} -> loom_pg_vocabulary:prepare();
+        _ -> ok
+    end,
+    case Prepared of
+        ok -> init_store(Options);
+        {error, Reason} -> {stop, Reason}
+    end.
+
+init_store(Options) ->
     case loom_store:open(maps:get(id, Options), maps:get(storage, Options, mnesia)) of
         {ok, Store} ->
             Registry = ets:new(loom_instance_services, [protected, set, {read_concurrency, true}]),

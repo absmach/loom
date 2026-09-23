@@ -6,7 +6,9 @@ initial integration; see the [operational query audit](pg3-query-audit.md).
 The [accounting slice](pg3-accounting.md) adds exact SQL totals, receipt indexes
 and paged ledger reads. The [pending-work slice](pg3-pending-work.md) adds indexed
 retry discovery and paged interrupted checks. The [authorization slice](pg3-authorization.md)
-moves final command policy checks outside PostgreSQL retry loops. Remaining work includes complete native parity
+moves final command policy checks outside PostgreSQL retry loops.
+[Cold workflow recovery](pg3-fresh-vm.md) now qualifies the existing-atom vocabulary
+and same-version restart in a new VM. Remaining work includes complete native parity
 and the remaining failure/recovery audit in the
 [accepted transition plan](design/postgresql-transition.md). D1–D6 stay closed.
 
@@ -123,7 +125,8 @@ dashboard or live-data cutover.
 ## Remaining PG-3 scope
 
 - Complete the remaining native parity/failure matrix, including retained payload
-  maxima and PostgreSQL-specific fresh-VM paths. The seven-module parity harness
+  maxima and the remaining operational outage/COMMIT paths. Cold workflow recovery
+  is separately qualified in the [fresh-VM stage](pg3-fresh-vm.md). The seven-module parity harness
   now covers ordinary workflow/budget/capacity/retry/repair/schedule/report cases;
   its explicit Mnesia crash/import fixtures do not count as PostgreSQL evidence.
 - Finish the remaining query/payload and failure matrix from the
@@ -132,7 +135,8 @@ dashboard or live-data cutover.
   discovery; this is not yet the retained-history performance qualification.
 - Audit all store transactions and error paths, including callbacks outside
   retryable transactions, process-level COMMIT uncertainty, unavailable-primary
-  behavior and fresh-VM recovery with the existing-atom codec vocabulary.
+  behavior. Authorization retry safety and the cold-start native atom vocabulary
+  now have dedicated regression coverage.
 - Finish parity and failure evidence on one unchanged candidate before closing
   PG-3 or advancing to PG-4 host effects/outbox migration.
 

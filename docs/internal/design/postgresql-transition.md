@@ -7,8 +7,10 @@ PostgreSQL SDK coverage are implemented. The [query audit](../pg3-query-audit.md
 records the scoped reads and [accounting projections](../pg3-accounting.md).
 The [pending-work slice](../pg3-pending-work.md) closes the identified retry and
 reconciliation payload scans. Final command policy checks now run outside SQL
-retry loops; see the [authorization audit](../pg3-authorization.md). The remaining
-transaction/failure/fresh-VM qualification stays open.
+retry loops; see the [authorization audit](../pg3-authorization.md).
+[Cold workflow recovery](../pg3-fresh-vm.md) now verifies same-version startup,
+retained vocabulary and interrupted runs in a new VM. The remaining transaction,
+failure and accepted-payload qualification stays open.
 The full native parity/query audit, legacy exporter and data cutover remain.
 See [PG-3 integration progress](../pg3-integration.md).
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and

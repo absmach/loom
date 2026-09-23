@@ -1,5 +1,55 @@
 # Validation history
 
+## 2026-09-23 — PG-3 cold workflow recovery and native vocabulary
+
+A real fresh-VM regression reproduced `invalid_store_encoding` while reading
+valid retained workflows. PostgreSQL instance startup now loads Loom's installed
+core/store module catalogue before opening the store or acquiring ownership.
+The codec still rejects unknown atoms; no database-controlled atom creation,
+host callback discovery, payload rewrite or SQL migration was introduced.
+
+The new `fresh-vm` stage kills a producer VM with SIGKILL and starts an independent
+recovery VM without its producer module or workflow/assertion terms. It verifies
+advanced ownership, preserved completed snapshots/events, suspended interrupted
+workflows, retained attribution/corrected measurements and idempotent receipts,
+with no operation replay. A corpus covering all atoms in the shipped native
+modules decodes before query terms are sent; a producer-only host atom remains
+absent and its record fails closed.
+
+`/tmp/loom-pg3-fresh-7/report.json` passed on source fingerprint
+`50662bdab97420a446c0790bda96ed0c69c1ab5d48a60dabb2d5ade1acc6810e`.
+Fresh-VM recovery passed in 3.50 seconds, native parity passed **176 tests** with
+**170 PostgreSQL instance starts** in 337.48 seconds, and all **39 SDK tests**
+passed. Foundation/store/engine fault checks passed, including one deliberately
+lost COMMIT reply. Explicit Mnesia/direct ETS fixtures keep their original backend.
+The qualified Linux test command pins CPUs 1–4 and sets
+`ERL_FLAGS='+S 4:4 +sbt db'`; production configuration and test limits are unchanged.
+
+Earlier evidence is retained: `fresh-3` reproduced the pre-fix decoding failure;
+`fresh-4` crossed overnight host suspension and was stopped; `fresh-5` and
+`fresh-6` encountered native timing failures. An isolated comparison of the
+unchanged activity test passed against both the committed and current startup
+code (81.752 and 79.479 seconds overall), close to its 80-second burst wait.
+See the [cold-recovery record](pg3-fresh-vm.md) for exact paths and limits.
+
+The same source passed **28** release stages in
+`/tmp/loom-pg3-fresh-release/report.json`, including **577 suite tests** (native
+262, SDK 39, Code 65, dashboard 63, remote 11, host 135, retention 2), fresh package
+consumers, restore/recovery and packaging. Its browser stage timed out waiting
+for a new sample approval gate. Only that stage was repeated on a fresh disposable
+host with the pinned test runtime; it passed in **100.27 seconds** in
+`/tmp/loom-pg3-fresh-browser/report.json`. The initial failed report is unchanged.
+`/tmp/loom-pg3-fresh-results.json` joins the source-matched PostgreSQL evidence,
+28 passed release stages and passing browser retry into **29 qualified stages**.
+This release regression still uses Mnesia/ETS, not a PostgreSQL dashboard cutover.
+Python syntax, changed Markdown links and diff checks pass.
+
+**PG-3 remains open:** remaining operational errors, unavailable-primary behavior,
+process-level COMMIT uncertainty, accepted payload maxima and the final combined
+phase qualification. Cold-start vocabulary and same-version workflow recovery
+now have direct coverage; cross-version migration remains in its scheduled phase.
+No live-data migration, model calls or repository commits were made.
+
 ## 2026-09-22 — PG-3 authorization outside PostgreSQL retries
 
 Budget, outstanding-capacity and schedule commands retain writer admission across
