@@ -17,8 +17,9 @@ adds durable claims, bounded attempts and separate-database recovery.
 [embedded host/package consumers](../pg4-embedded-host.md) have qualified PostgreSQL
 profiles. **PG-5 offline migration and rehearsal is in progress.** The
 [pinned exporter and bundle verifier](../pg5-offline-export.md) and
-[resumable archive staging](../pg5-archive-staging.md) are implemented. Native SQL
-projections, semantic/host verification and activation remain. Offline migration,
+[resumable archive staging](../pg5-archive-staging.md) are implemented, with
+[qualified native SQL projection](../pg5-native-projection.md).
+Semantic/host verification and activation remain. Offline migration,
 full PostgreSQL host/performance/restore qualification, controlled live cutover and
 Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -350,6 +351,9 @@ python3 scripts/check_legacy_export.py --output /tmp/loom-pg5-export-check
 # PG-5 second checkpoint: implemented inactive-target archive staging.
 python3 scripts/check_postgres_staging.py --output /tmp/loom-pg5-staging-check
 
+# PG-5 third checkpoint: native projection and exact record preservation.
+python3 scripts/check_postgres_projection.py --output /tmp/loom-pg5-projection-check
+
 # PG-5 later gate (planned): full isolated SQL migration rehearsal.
 python3 scripts/check_postgres_migration.py --output /tmp/loom-pg-migration-check
 
@@ -385,11 +389,12 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-5**—project the [staged archive](../pg5-archive-staging.md) into
-native SQL records under an admin-only import transaction boundary. The
+Next action: **PG-5**—complete semantic verification of the
+[native SQL projection](../pg5-native-projection.md): full relationships, identity
+and signature bindings, original provenance and counter floors. The
 [pinned exporter](../pg5-offline-export.md), independent verifier and resumable
-inactive-target staging are implemented. Semantic validation, checked host-state
-migration, read-only comparison, atomic activation and rollback rehearsal remain.
+[archive staging](../pg5-archive-staging.md) are implemented. Checked host-state
+migration, read-only public-view comparison, atomic activation and rollback rehearsal remain.
 Qualify these on disposable clones before any live cutover.
 The two-instance embedded host and fresh package/release consumers are qualified
 ([evidence](../pg4-embedded-host.md)). The dashboard's SQL business state,

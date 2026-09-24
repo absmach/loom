@@ -1,6 +1,8 @@
 %% Admin-only archive staging. No activation, native term decoding or dispatch.
 -module(loom_pg_stage).
 -export([install/1, register/4, chunk/4, status/2]).
+%% Private offline transaction boundary shared only with the projection tool.
+-export([protect/1,tx/3,q/3,check/1,catalog/1,locked/2,guard/3,verify_chunk/5,hash/1,need/2,progress/2]).
 -define(MAX_CHUNK,67108864).
 
 install(Config) -> protect(fun()->

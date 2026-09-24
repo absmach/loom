@@ -8,8 +8,11 @@ main(Args)->
         Root=filename:dirname(filename:dirname(Tool)),
         Build=case os:getenv("LOOM_IMPORT_BUILD_PATH") of false->filename:join(Root,"_build/default/lib");P->P end,
         ok=code:add_paths(filelib:wildcard(filename:join(Build,"*/ebin"))),
-        {ok,loom_pg_stage,Binary}=compile:file(filename:join(Tool,"loom_pg_stage.erl"),[binary,return_errors,warnings_as_errors]),
-        {module,loom_pg_stage}=code:load_binary(loom_pg_stage,filename:join(Tool,"loom_pg_stage.erl"),Binary),
+        lists:foreach(fun(M)->
+            Path=filename:join(Tool,atom_to_list(M)++".erl"),
+            {ok,M,Binary}=compile:file(Path,[binary,return_errors,warnings_as_errors]),
+            {module,M}=code:load_binary(M,Path,Binary)
+        end,[loom_pg_stage,loom_pg_legacy_vocabulary,loom_pg_archive,loom_pg_project]),
         %% Driver crash reports may contain statement parameters. The tool emits
         %% only its own sanitized result; never forward native process reports.
         ok=logger:set_primary_config(level,emergency),
@@ -18,6 +21,11 @@ main(Args)->
         Config=config(),
         Result=case Args of
             ["install"]->loom_pg_stage:install(Config);
+            ["install-projection"]->loom_pg_project:install(Config);
+            ["projection-status",Id]->loom_pg_project:status(Config,list_to_binary(Id));
+            ["project",Id,Hash,Phase,N]->
+                [T]=[T||T<-loom_pg_project:phases(),atom_to_list(T)=:=Phase],
+                loom_pg_project:chunk(Config,list_to_binary(Id),list_to_binary(Hash),T,list_to_integer(N));
             ["register",Id,Path,Hash]->loom_pg_stage:register(Config,list_to_binary(Id),read(Path,8388608),list_to_binary(Hash));
             ["chunk",Id,N,Path]->loom_pg_stage:chunk(Config,list_to_binary(Id),list_to_integer(N),read(Path,67108864));
             ["status",Id]->loom_pg_stage:status(Config,list_to_binary(Id));

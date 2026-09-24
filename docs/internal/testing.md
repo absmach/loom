@@ -722,5 +722,20 @@ targets. It kills a VM after its first uncommitted row and drops a confirmed COM
 reply. Exact byte preservation, replay/conflict behavior, private grants, schema
 drift and inactive ownership are checked. Partial and complete transfers remain
 `importing`, with no workflow/control initialization or activation. Native SQL
-projections and semantic/host verification remain later PG-5 checkpoints. See the
+projection has its separate gate below; semantic/host verification remain later
+PG-5 checkpoints. See the
 [staging evidence](pg5-archive-staging.md); the main release runner includes this gate.
+
+## PG-5 native PostgreSQL projection
+
+```sh
+python3 scripts/check_postgres_projection.py --output /tmp/loom-pg5-projection-check
+```
+
+This extends the disposable staging fixture with all twelve logical record families,
+large accumulated collections, exact original-backup/native-SQL comparison, projection
+crash and lost-COMMIT recovery, concurrent replay, corruption detection and rejected
+orphan/unknown-atom/oversized sources. Source and target remain inactive throughout
+projection, with declared host migrations and semantic validation still pending.
+The main release runner includes this gate. See the
+[projection checkpoint](pg5-native-projection.md) for boundaries and evidence.

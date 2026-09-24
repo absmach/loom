@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage a verified legacy archive in a fresh PostgreSQL target; never activate it."""
+"""Stage and project a verified legacy archive into an inactive PostgreSQL target."""
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +14,10 @@ ERRORS = {'commit_unknown', 'import_conflict', 'chunk_mismatch', 'chunk_conflict
           'forbidden', 'incompatible_staging_schema', 'insecure_staging_schema',
           'invalid_manifest', 'unsupported_manifest', 'manifest_mismatch', 'invalid_chunk',
           'invalid_import_or_unavailable', 'postgres_unavailable', 'statement_timeout',
-          'lock_timeout', 'invalid_configuration_or_input', 'staging_failed', 'incomplete_staging'}
+          'lock_timeout', 'invalid_configuration_or_input', 'staging_failed', 'incomplete_staging',
+          'unsupported_archive_atom', 'unsupported_native_value', 'invalid_source_record',
+          'invalid_reference', 'invalid_counter', 'projection_conflict', 'corrupt_projection',
+          'invalid_projection_phase', 'incomplete_projection', 'incompatible_projection_schema'}
 
 
 def call(*args):
@@ -50,10 +53,35 @@ def stage(bundle, migration_id, expected_sha256, stop_after=None):
     return progress
 
 
+PHASES = ('projects', 'tasks', 'executions', 'events', 'notifications', 'cost_ledger', 'activity',
+          'bulk_commands', 'capacity_controls', 'workflow_schedules', 'schedule_commands',
+          'schedule_occurrences', 'counters')
+
+
+def project(bundle, migration_id, expected_sha256, stop_after=None):
+    verified = verify(Path(bundle), expected_sha256)
+    completed = 0
+    progress = call('projection-status', migration_id)
+    if stop_after == 0:
+        return progress
+    for phase in PHASES:
+        for number in range(verified['chunks']):
+            progress = call('project', migration_id, expected_sha256, phase, number)
+            completed += 1
+            if stop_after is not None and completed >= stop_after:
+                return progress
+    if not progress['projection_complete']:
+        raise RuntimeError('incomplete_projection')
+    return progress
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('install', help='Explicitly install the admin-only staging schema')
+    sub.add_parser('install-projection', help='Explicitly install the admin-only projection extension')
+    inspect = sub.add_parser('projection-status')
+    inspect.add_argument('--migration-id', required=True)
     status = sub.add_parser('status')
     status.add_argument('--migration-id', required=True)
     load = sub.add_parser('stage', help='Verify and stage, or resume the identical archive')
@@ -61,16 +89,22 @@ def main():
     load.add_argument('--migration-id', required=True)
     load.add_argument('--expected-sha256', required=True)
     load.add_argument('--stop-after', type=int, help='Stop after this many chunk boundaries (0 registers only)')
+    projection = sub.add_parser('project', help='Project staged records into inactive native SQL tables')
+    projection.add_argument('bundle', type=Path)
+    projection.add_argument('--migration-id', required=True)
+    projection.add_argument('--expected-sha256', required=True)
+    projection.add_argument('--stop-after', type=int, help='Stop after this many phase/chunk boundaries')
     args = parser.parse_args()
     try:
-        if args.command == 'install':
-            result = call('install')
-        elif args.command == 'status':
-            result = call('status', args.migration_id)
+        if args.command in ('install', 'install-projection'):
+            result = call(args.command)
+        elif args.command in ('status', 'projection-status'):
+            result = call(args.command, args.migration_id)
         else:
             if args.stop_after is not None and args.stop_after < 0:
                 parser.error('--stop-after must be nonnegative')
-            result = stage(args.bundle, args.migration_id, args.expected_sha256, args.stop_after)
+            operation = project if args.command == 'project' else stage
+            result = operation(args.bundle, args.migration_id, args.expected_sha256, args.stop_after)
         print(json.dumps(result, sort_keys=True))
     except RuntimeError as exc:
         code = str(exc) if str(exc) in ERRORS else 'staging_failed'

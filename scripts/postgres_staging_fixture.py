@@ -59,6 +59,10 @@ def main():
         run(['mix', 'run', '--no-start', 'scripts/qualify_restore.exs', 'backup'], source_env,
             cwd=ROOT / 'examples/dashboard_host')
         backup = fixture / 'host.backup'
+        if env.get('LOOM_PG_PROJECTION_TEST') == '1':
+            rich = fixture / 'projection.backup'
+            run(['escript', ROOT / 'scripts/fixtures/projection_backup.escript', backup, rich], env)
+            backup = rich
         source_hash = hashlib.sha256(backup.read_bytes()).hexdigest()
         hosts = scratch / 'hosts.json'
         hosts.write_text(json.dumps({name: 'dashboard-fixture-v1' for name in ('dashboard_host_drafts',
@@ -68,6 +72,7 @@ def main():
         seal = (bundle / 'manifest.sha256').read_text()
         verified = verify(bundle, seal)
         env['LOOM_PG_STAGE_BUNDLE'] = str(bundle)
+        env['LOOM_PG_PROJECT_BACKUP'] = str(backup)
         for db in ('loom_pg5_stage', 'loom_pg5_busy'):
             helper(dict(env, LOOM_IMPORT_DATABASE=db), 'setup')
         assert native(env, 'register', 'fixture', bundle / 'manifest.json', seal, expected=1)['error']
@@ -169,12 +174,17 @@ def main():
         helper(busy, 'alter-schema')
         assert native(busy, 'install', expected=1)['error'] == 'incompatible_staging_schema'
         checks.append('staging catalog drift rejected')
+        if env.get('LOOM_PG_PROJECTION_TEST') == '1':
+            from postgres_projection_fixture import qualify
+            checks.extend(qualify(env, bundle, seal, scratch))
         helper(env, 'corrupt-row')
         assert native(env, 'chunk', 'fixture', '0', bundle / 'chunk-000000.jsonl', expected=1)['error'] == 'corrupt_staging'
         checks.append('receipt replay detects altered staged rows instead of repairing silently')
         assert hashlib.sha256(backup.read_bytes()).hexdigest() == source_hash
     print(json.dumps({'result': 'passed', 'checks': checks, 'source_rows': verified['rows'],
-                      'source_instances': verified['instances'], 'lost_commit_replies': 1,
+                      'source_instances': verified['instances'],
+                      'lost_commit_replies': 2 if env.get('LOOM_PG_PROJECTION_TEST') == '1' else 1,
+                      'killed_importer_vms': 2 if env.get('LOOM_PG_PROJECTION_TEST') == '1' else 1,
                       'activation_ready': False}), flush=True)
 
 

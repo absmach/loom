@@ -66,9 +66,10 @@ tooling checkpoint; its runner now includes the export gate.
 
 The [admin-only PostgreSQL archive stager](pg5-archive-staging.md) now registers
 inactive targets, commits bounded archive rows and chunk receipts together, and
-qualifies interruption/replay and conflict rejection. Next build native SQL
-projections with complete relationship and public-view verification, checked host
-migrations and explicit atomic activation. Full migration and pre-execution
+qualifies interruption/replay and conflict rejection. The
+[native SQL projection checkpoint](pg5-native-projection.md) adds bounded native
+copying and exact preservation checks. Complete relationship and public-view verification, checked host
+migrations and explicit atomic activation remain. Full migration and pre-execution
 rollback rehearsal remain open.
 
 No live preview or existing deployment was read, exported, migrated or activated

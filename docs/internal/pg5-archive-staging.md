@@ -69,8 +69,9 @@ was not rerun for this standalone administration checkpoint.
 
 ## Next checkpoint
 
-Build native SQL projections from staged records under an admin-only import
-transaction boundary. Validate ownership relationships, canonical identities,
+The [native SQL projection checkpoint](pg5-native-projection.md) now implements
+bounded transactions, native collection preservation and exact replay checks.
+Complete semantic validation must still cover ownership relationships, canonical identities,
 receipts/signatures, counter floors and all retained accounting/control/schedule
 state. Add checked host-state migrations, read-only source/target comparison and
 explicit atomic activation only after complete verification. Full PG-5 migration

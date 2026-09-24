@@ -5,8 +5,9 @@ in a fresh PostgreSQL database. It registers all source instances as `importing`
 then commits bounded archive rows and their chunk receipts atomically. Repeating
 the same migration resumes safely; different content cannot overwrite it.
 
-This is the second PG-5 checkpoint. Archive bytes are preserved in admin-only
-staging tables. They are **not yet projected into native workflow/business tables**.
+Archive staging is the second PG-5 checkpoint. Archive bytes are preserved in
+admin-only staging tables. The separate `project` command below implements the
+third checkpoint: copying native workflow records into the inactive target.
 Semantic validation, host-state conversion, verification and explicit activation
 remain separate checkpoints. Every progress response says `activation_ready: false`.
 The tool offers no activate, reset, overwrite or source-delete command.
@@ -84,9 +85,9 @@ The archive's limits apply: at most 128 rows per chunk, at most 64 MiB per chunk
 archive representation, including original physical table names and host values;
 no archive atom is interned. The staging tool is outside shipped runtime packages.
 
-The private schema is a staging area. The next checkpoint must build native SQL
-projections, preserve original import provenance and helper/host identities,
-validate references and signatures, compare source/target public views, and require
+The private schema preserves the archive and projection receipts. Remaining
+checkpoints must validate original import provenance and helper/host identities,
+validate full relationships and signatures, compare source/target public views, and require
 all declared host migrations before explicit atomic activation. Raw archive transfer
 does not settle uncertain outbox claims or renew deadlines and attempt limits.
 The original backup/export remains authoritative until the later cutover procedure.
@@ -102,3 +103,30 @@ concurrent registration/replay, a killed VM inside a chunk transaction, a lost
 confirmed COMMIT reply, exact retained bytes, blocked execution ownership, private
 runtime grants, conflict/nonempty-target rejection, schema drift and corrupt staged
 rows. See the [checkpoint record](../../docs/internal/pg5-archive-staging.md).
+
+## Native projection checkpoint
+
+After complete staging, explicitly install the private projection extension:
+
+```sh
+python3 scripts/import_postgres_bundle.py install-projection
+python3 scripts/import_postgres_bundle.py project /protected/bundle \
+  --migration-id deployment-migration-1 --expected-sha256 <trusted-manifest-sha256>
+python3 scripts/import_postgres_bundle.py projection-status --migration-id deployment-migration-1
+```
+
+Projection copies the twelve logical record families, native collection children,
+derived accounting/recovery fields and sequence counters in bounded, resumable
+transactions. `project --stop-after N` stops at a phase/chunk boundary. Resume with
+the identical bundle and migration ID; existing native values and children are
+verified rather than overwritten. `corrupt_projection` requires investigation;
+there is no automatic repair or reset. A lost acknowledgement reports
+`commit_unknown`, with the same inspect-and-resume procedure as archive staging.
+
+The pinned dashboard module identities are included as fixed vocabulary data;
+custom host atoms within core records and individual values outside native codec
+bounds are explicitly rejected. Original import receipts, physical index records
+and host rows remain preserved in the archive. `projection_complete` indicates a
+completed copy only: semantic validation, host migration and activation remain
+pending. See the [projection checkpoint](../../docs/internal/pg5-native-projection.md)
+for preservation rules and qualification.

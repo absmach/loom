@@ -1,5 +1,33 @@
 # Validation history
 
+## 2026-09-24 — PG-5 inactive native SQL projection
+
+The offline importer now projects all twelve schema-9 logical record families and
+sequence counters into inactive native SQL storage. Bounded phase/chunk transactions
+commit parents, collection children, correction-reference indexes and receipts
+together; replay checks exact retained values without overwriting conflicts.
+Only trusted native and fixed pinned-dashboard vocabulary is loaded, with no host
+callbacks, Mnesia startup, execution ownership or activation.
+
+`/tmp/loom-pg5-projection-6/report.json` passed on source SHA-256
+`6221bbe96bf782ca16a7d5dda96c0a666499320af333f68c1c7b929e07b82542`.
+Foundation (4 tests), native build, codec checks and all **24 staging/projection
+scenarios** passed with **201 archive rows across 2 instances**. Exact native
+record comparison against the original backup covered all twelve logical families,
+2,100 retained history entries, split attempt fields, receipt bytes, counters,
+derived indexes, paused schedules and uncertain reservations. Two killed-writer
+transactions and two lost confirmed COMMIT replies recovered without duplication.
+Orphan/unknown-atom/oversized sources and changed native fields/extra children were
+rejected; execution ownership remained blocked. Source hashes and cleanup passed.
+
+Architecture, Erlang warnings-as-errors compilation, Python syntax and whitespace
+checks passed. Core SQL schema remains 8. No live deployment was accessed and no
+paid calls ran. The full combined release suite was not rerun. Complete semantic
+and signature/authority validation, host-state migration, read-only public-view
+comparison, explicit atomic activation and rollback rehearsal remain PG-5 work.
+
+See the [projection checkpoint](pg5-native-projection.md).
+
 ## 2026-09-24 — PG-5 resumable inactive-target archive staging
 
 The standalone PostgreSQL administration tool explicitly installs a private staging
