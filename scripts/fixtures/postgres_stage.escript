@@ -4,11 +4,67 @@
 main([Mode])->
     "1"=os:getenv("LOOM_PG_STAGING_TEST"),
     Root=filename:dirname(filename:dirname(filename:dirname(filename:absname(escript:script_name())))),
-    ok=code:add_paths(filelib:wildcard(filename:join(Root,"_build/default/lib/*/ebin"))),
+    ok=code:add_paths([filename:join([Root,"_build/default/lib",App,"ebin"])||App<-["epgsql","pooler","loom_store","loom_core"]]),
     {ok,_}=application:ensure_all_started(loom_core),
+    ok=loom_pg_vocabulary:prepare(),
     C=config(),
     {ok,P}=loom_pg_connection:open(C),
     try run(Mode,P,C) after epgsql:close(P) end.
+run("migration-runtime-denied",_,C)->
+    Runtime=C#{username=><<"loom_runtime">>,password=>env("LOOM_PG_TEST_RUNTIME_PASSWORD")},
+    {ok,R}=loom_pg_connection:open(Runtime),
+    try lists:foreach(fun(Sql)->
+        {error,forbidden}=loom_pg_connection:query(R,Sql,[])
+    end,["UPDATE loom.instances SET activation='ready'",
+         "DELETE FROM loom.instances",
+         "UPDATE loom.import_receipts SET state='activated'",
+         "DELETE FROM loom.import_chunks",
+         "SELECT * FROM loom_stage.completion"])
+    after epgsql:close(R) end;
+run("migration-break-key",P,_)->
+    {ok,B}=loom_pg_codec:encode(<<>>),
+    {ok,1}=q(P,"UPDATE public.dashboard_host_migration_settings SET payload=$1 WHERE setting_key='receipt_key'",[B]);
+run("migration-restore-key",P,_)->
+    {ok,Key}=file:read_file(os:getenv("LOOM_PG_MIGRATION_KEY")),32=byte_size(Key),
+    {ok,B}=loom_pg_codec:encode(Key),
+    {ok,1}=q(P,"UPDATE public.dashboard_host_migration_settings SET payload=$1 WHERE setting_key='receipt_key'",[B]);
+run("migration-reset",P,C)->
+    <<"loom_pg5_migration_bad">>=maps:get(database,C),
+    ok=simple(P,"DROP SCHEMA IF EXISTS loom_stage CASCADE; DROP SCHEMA IF EXISTS loom CASCADE; "
+        "DROP TABLE IF EXISTS public.dashboard_host_drafts,public.dashboard_host_submissions,public.dashboard_host_migration_settings;"),
+    run("setup",P,C);
+run("migration-schema-drift",P,_)->
+    ok=simple(P,"ALTER TABLE public.dashboard_host_drafts ADD COLUMN extra text;");
+run("migration-schema-restore",P,_)->
+    ok=simple(P,"ALTER TABLE public.dashboard_host_drafts DROP COLUMN extra;");
+run("migration-barrier-install",P,_)->
+    ok=simple(P,"CREATE FUNCTION loom_stage.test_activate_barrier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+        "PERFORM pg_advisory_xact_lock(74219931006); RETURN NEW; END $$;"
+        "CREATE TRIGGER activate_barrier BEFORE INSERT ON loom_stage.completion FOR EACH ROW EXECUTE FUNCTION loom_stage.test_activate_barrier();");
+run("migration-barrier-wait",P,_)->wait_activation(P,500);
+run("migration-barrier-remove",P,_)->
+    ok=simple(P,"DROP TRIGGER activate_barrier ON loom_stage.completion; DROP FUNCTION loom_stage.test_activate_barrier();");
+run("migration-corrupt-host",P,_)->
+    {ok,_}=q(P,"UPDATE loom.effects SET state='altered'",[]);
+run("migration-restore-host",P,_)->
+    {ok,_,Rows}=q(P,"SELECT namespace,operation_key,payload FROM loom.effects",[]),
+    lists:foreach(fun({N,K,B})->{ok,R}=loom_pg_codec:decode(B),
+        {ok,1}=q(P,"UPDATE loom.effects SET state=$1 WHERE namespace=$2 AND operation_key=$3",[atom_to_binary(maps:get(outcome,R)),N,K]) end,Rows);
+run("migration-corrupt-native",P,_)->
+    {ok,_}=q(P,"UPDATE loom.workflows SET revision=revision+1",[]);
+run("migration-restore-native",P,_)->
+    {ok,_}=q(P,"UPDATE loom.workflows SET revision=revision-1",[]);
+run("migration-fingerprint",P,_)->
+    {ok,_,Tables}=q(P,"SELECT schemaname,tablename FROM pg_tables WHERE schemaname IN ('loom','loom_stage','public') ORDER BY schemaname,tablename",[]),
+    H=lists:foldl(fun({S,T},Acc)->
+        {ok,_,Rows}=q(P,["SELECT row_to_json(t)::text FROM ",S,".",T," t ORDER BY row_to_json(t)::text"],[]),
+        crypto:hash_update(Acc,term_to_binary({S,T,Rows},[deterministic]))
+    end,crypto:hash_init(sha256),Tables),
+    io:format("~s~n",[binary:encode_hex(crypto:hash_final(H),lowercase)]);
+run("migration-activated",P,_)->
+    {ok,_,[{2}]}=q(P,"SELECT count(*) FROM loom.instances WHERE activation='ready' AND owner_epoch=0 AND owner_backend_pid IS NULL",[]),
+    {ok,_,[{2}]}=q(P,"SELECT count(*) FROM loom.import_receipts WHERE state='activated'",[]),
+    {ok,_,[{1}]}=q(P,"SELECT count(*) FROM loom_stage.completion",[]);
 run("semantic-reset",P,C)->
     <<"loom_pg5_semantic_bad">>=maps:get(database,C),
     ok=simple(P,"DROP SCHEMA IF EXISTS loom_stage CASCADE; DROP SCHEMA IF EXISTS loom CASCADE;"),
@@ -167,6 +223,10 @@ hydrate(P,I,R) when element(1,R)=:=execution->
         _->R
     end;
 hydrate(_,_,R)->R.
+wait_activation(_,0)->error(no_blocked_activation);
+wait_activation(P,N)->
+    {ok,_,[{Count}]}=q(P,"SELECT count(*) FROM pg_stat_activity WHERE wait_event='advisory' AND query LIKE 'INSERT INTO loom_stage.completion%'",[]),
+    case Count of 1->ok;_->timer:sleep(20),wait_activation(P,N-1) end.
 wait_blocked(_,0)->error(no_blocked_importer);
 wait_blocked(P,N)->
     {ok,_,[{Count}]}=q(P,"SELECT count(*) FROM pg_stat_activity WHERE wait_event='advisory' AND query LIKE 'INSERT INTO loom_stage.rows%'",[]),
@@ -175,7 +235,7 @@ simple(P,Sql)->R=epgsql:squery(P,Sql),Rs=case is_list(R) of true->R;false->[R] e
     true=lists:all(fun({ok,_,_})->true;({ok,_})->true;(_)->false end,Rs),ok.
 q(P,S,A)->case loom_pg_connection:query(P,S,A) of {error,R}->error(R);R->R end.
 config()->
-    Db=env("LOOM_IMPORT_DATABASE"),true=lists:member(Db,[<<"loom_pg5_semantic">>,<<"loom_pg5_semantic_bad">>,<<"loom_pg5_stage">>,<<"loom_pg5_busy">>,<<"loom_pg5_orphan">>,<<"loom_pg5_unknown">>,<<"loom_pg5_oversize">>]),
+    Db=env("LOOM_IMPORT_DATABASE"),true=lists:member(Db,[<<"loom_pg5_migration">>,<<"loom_pg5_migration_bad">>,<<"loom_pg5_semantic">>,<<"loom_pg5_semantic_bad">>,<<"loom_pg5_stage">>,<<"loom_pg5_busy">>,<<"loom_pg5_orphan">>,<<"loom_pg5_unknown">>,<<"loom_pg5_oversize">>]),
     #{host=><<"127.0.0.1">>,port=>list_to_integer(os:getenv("LOOM_PG_TEST_PORT")),database=>Db,
       username=><<"loom_migrator">>,password=>env("LOOM_PG_TEST_MIGRATOR_PASSWORD"),tls=>local,
       statement_timeout_ms=>30000,lock_timeout_ms=>2000,transaction_timeout_ms=>60000}.

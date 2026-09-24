@@ -7,8 +7,13 @@ main(Args)->
         Tool=filename:dirname(filename:absname(escript:script_name())),
         Root=filename:dirname(filename:dirname(Tool)),
         Build=case os:getenv("LOOM_IMPORT_BUILD_PATH") of false->filename:join(Root,"_build/default/lib");P->P end,
-        ok=code:add_paths(filelib:wildcard(filename:join(Build,"*/ebin"))),
+        %% Load only the current applications and pinned driver/pool, never stale
+        %% application directories left by older checkouts in the build tree.
+        ok=code:add_paths([filename:join([Build,App,"ebin"])||App<-["epgsql","pooler","loom_store","loom_core"]]),
+        Completion=[loom_pg_legacy_vocabulary,loom_pg_archive,loom_pg_project,loom_pg_read,
+            loom_pg_semantics,loom_pg_verify,loom_pg_snapshot,loom_pg_host,loom_pg_views,loom_pg_complete],
         Modules=case Args of
+            [Action|_] when Action=:="completion-status";Action=:="install-completion";Action=:="host";Action=:="verify-final";Action=:="activate";Action=:="abort"->Completion;
             ["verify"|_]->[loom_pg_legacy_vocabulary,loom_pg_archive,loom_pg_project,loom_pg_read,loom_pg_semantics,loom_pg_verify];
             [Action|_] when Action=:="project";Action=:="install-projection";Action=:="projection-status"->
                 [loom_pg_legacy_vocabulary,loom_pg_archive,loom_pg_project];
@@ -27,6 +32,11 @@ main(Args)->
         Config=config(),
         Result=case Args of
             ["install"]->loom_pg_stage:install(Config);
+            ["install-completion"]->loom_pg_complete:install(Config);
+            ["completion-status",Id,Hash]->loom_pg_complete:status(Config,list_to_binary(Id),list_to_binary(Hash));
+            [Verb,Id,Hash,Authority,Seal] when Verb=:="host";Verb=:="verify-final";Verb=:="activate";Verb=:="abort"->
+                Mode=case Verb of "host"->host;"verify-final"->verify_final;"activate"->activate;"abort"->abort end,
+                loom_pg_complete:run(Config,Mode,list_to_binary(Id),list_to_binary(Hash),Authority,list_to_binary(Seal));
             ["install-projection"]->loom_pg_project:install(Config);
             ["verify",Id,Hash,N]->loom_pg_verify:chunk(Config,list_to_binary(Id),list_to_binary(Hash),list_to_integer(N));
             ["projection-status",Id]->loom_pg_project:status(Config,list_to_binary(Id));

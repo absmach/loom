@@ -67,8 +67,10 @@ external artifacts and signing material still need checked host migration and
 verification. Audits, repair/continuation policy and all original provenance still
 need the final host-aware/public-view verification gate.
 
-PG-5 remains open for that host-aware validation, read-only source/target public-view
-comparison, explicit atomic activation and a complete migration/rollback rehearsal.
+The [completion gate](pg5-migration-rehearsal.md) implements host-aware validation,
+read-only source/target public-view comparison, atomic activation and migration/
+rollback rehearsal for the reviewed dashboard profile. The engine-only `verify`
+command retains its diagnostic boundary; use the separate final gate for activation.
 No live deployment is accessed by this checkpoint.
 
 ## Qualification

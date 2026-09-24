@@ -2,7 +2,7 @@
 -module(loom_pg_stage).
 -export([install/1, register/4, chunk/4, status/2]).
 %% Private offline transaction boundary shared only with the projection tool.
--export([protect/1,tx/3,q/3,check/1,catalog/1,locked/2,guard/3,verify_chunk/5,hash/1,need/2,progress/2]).
+-export([protect/1,tx/3,q/3,check/1,catalog/1,catalog/2,locked/2,guard/3,verify_chunk/5,hash/1,need/2,progress/2]).
 -define(MAX_CHUNK,67108864).
 
 install(Config) -> protect(fun()->
@@ -133,19 +133,20 @@ check(P)->
     {ok,Sql}=file:read_file(filename:join(filename:dirname(code:which(?MODULE)),"0001_staging.sql")),
     {ok,_,[{1,Hash,Catalog}]}=q(P,"SELECT version,checksum,catalog_checksum FROM loom_stage.version",[]),
     need(Hash=:=hash(Sql) andalso Catalog=:=catalog(P),incompatible_staging_schema).
-catalog(P)->
+catalog(P)->catalog(P,<<"loom_stage">>).
+catalog(P,Schema)->
     Queries=[
         "SELECT c.relname,c.relkind::text,c.relpersistence::text,c.relrowsecurity,c.relforcerowsecurity "
-        "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='loom_stage'",
+        "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1",
         "SELECT c.relname,a.attname,a.attnum,format_type(a.atttypid,a.atttypmod),a.attnotnull,"
         "pg_get_expr(d.adbin,d.adrelid) FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid "
         "JOIN pg_namespace n ON n.oid=c.relnamespace LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum "
-        "WHERE n.nspname='loom_stage' AND a.attnum>0 AND NOT a.attisdropped",
+        "WHERE n.nspname=$1 AND a.attnum>0 AND NOT a.attisdropped",
         "SELECT c.relname,k.conname,pg_get_constraintdef(k.oid),k.convalidated FROM pg_constraint k "
-        "JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='loom_stage'",
+        "JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1",
         "SELECT c.relname,pg_get_indexdef(i.indexrelid),i.indisvalid,i.indisready FROM pg_index i "
-        "JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='loom_stage'"],
-    hash(term_to_binary([begin {ok,_,Rs}=q(P,Q,[]),lists:sort(Rs) end||Q<-Queries])).
+        "JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1"],
+    hash(term_to_binary([begin {ok,_,Rs}=q(P,Q,[Schema]),lists:sort(Rs) end||Q<-Queries])).
 
 manifest(B,H) when is_binary(B),byte_size(B)>0,byte_size(B)=<8388608 ->
     need(hash(B)=:=H,manifest_mismatch),

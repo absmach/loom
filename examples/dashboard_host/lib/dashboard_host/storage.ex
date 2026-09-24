@@ -43,7 +43,8 @@ defmodule DashboardHost.Storage do
                  :dashboard_host_postgres,
                  config
                ) do
-          if DashboardHost.PostgresEffects.ready?(pool) do
+          if DashboardHost.PostgresEffects.ready?(pool) and
+               restore_migration_authority(pool) == :ok do
             monitor = Process.monitor(Process.whereis(:dashboard_host_postgres))
             {:ok, %{backend: {:postgres, pool}, monitor: monitor}}
           else
@@ -57,6 +58,39 @@ defmodule DashboardHost.Storage do
       :mnesia ->
         {:ok, %{backend: :mnesia}}
     end
+  end
+
+  # Imported approval receipts must keep their original authority across restarts.
+  # Fresh databases retain the demo's ephemeral key; imported databases fail closed.
+  defp restore_migration_authority(pool) do
+    :loom_pg_pool.with_connection(pool, fn connection ->
+      with {:ok, _, [{imported}]} <-
+             :loom_pg_connection.query(
+               connection,
+               "SELECT EXISTS(SELECT 1 FROM loom.import_receipts WHERE instance_id=$1 AND state='activated')",
+               ["dashboard-demo"]
+             ) do
+        if imported do
+          with {:ok, _, [{payload}]} <-
+                 :loom_pg_connection.query(
+                   connection,
+                   "SELECT payload FROM public.dashboard_host_migration_settings WHERE setting_key='receipt_key'",
+                   []
+                 ),
+               {:ok, key} when is_binary(key) and byte_size(key) == 32 <-
+                 :loom_pg_codec.decode(payload) do
+            Application.put_env(:dashboard_host, :receipt_key, key)
+            :ok
+          else
+            _ -> {:error, :migration_authority_unavailable}
+          end
+        else
+          :ok
+        end
+      else
+        _ -> {:error, :migration_authority_unavailable}
+      end
+    end)
   end
 
   @impl true

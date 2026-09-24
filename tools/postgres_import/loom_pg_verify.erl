@@ -1,14 +1,18 @@
 %% Read-only, bounded engine preflight. Never grants host authority or activation.
 -module(loom_pg_verify).
--export([chunk/4]).
+-export([chunk/4,within/5]).
 chunk(C,Id,Hash,N)->loom_pg_stage:protect(fun()->
     {ok,#{schema_version:=8}}=loom_pg_migrations:check(C),
     loom_pg_archive:load_atoms(),
     loom_pg_stage:tx(C,read,fun(P)->
+        within(P,Id,Hash,N,true)
+    end)
+end).
+within(P,Id,Hash,N,Guard)->
         loom_pg_project:check(P),
         {ok,_,[{Id,B,H}]}=loom_pg_stage:q(P,"SELECT migration_id,manifest,manifest_sha256 FROM loom_stage.bundle",[]),
         loom_pg_stage:need(H=:=Hash andalso loom_pg_stage:hash(B)=:=Hash,manifest_mismatch),
-        M=json:decode(B),loom_pg_stage:guard(P,Id,M),
+        M=json:decode(B),case Guard of true->loom_pg_stage:guard(P,Id,M);false->ok end,
         #{projection_complete:=Complete}=loom_pg_project:progress(P,M),
         loom_pg_stage:need(Complete,incomplete_projection),
         Chunks=maps:get(<<"chunks">>,M),
@@ -32,9 +36,7 @@ chunk(C,Id,Hash,N)->loom_pg_stage:protect(fun()->
         loom_pg_stage:need(Receipts=:=Expected,corrupt_projection),
         (maps:remove(logical,Counts))#{chunk=>N,manifest_sha256=>Hash,engine_preflight=><<"passed">>,state=><<"importing">>,
             activation_ready=>false,host_authority=><<"pending">>,public_view_comparison=><<"pending">>,
-            host_migrations_required=>map_size(maps:get(<<"host_migrations">>,M))}
-    end)
-end).
+            host_migrations_required=>map_size(maps:get(<<"host_migrations">>,M))}.
 verify(P,M,Raw,Acc)->
     case loom_pg_archive:envelope(Raw) of
         {<<"loom_scoped_records">>,[[<<"t">>,[Inst,[<<"a">>,Name],_]],_,Tagged]}->

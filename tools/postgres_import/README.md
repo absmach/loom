@@ -151,3 +151,18 @@ explicitly pending. Chunks use separate snapshots: quiesce all administrative
 writers and re-run after any target change. This diagnostic is not an activation
 token or a substitute for the later final atomic verification gate. See the
 [preflight checkpoint](../../docs/internal/pg5-engine-preflight.md) for exact limits.
+
+
+## Host migration, final verification and activation
+
+The reviewed `dashboard-v1` adapter adds `install-completion`, `host`,
+`verify-final`, `activate`, `completion-status`, and pre-execution `abort`.
+These require a separate trusted host authority snapshot and retain explicit
+host-state obligations. Final activation re-verifies the whole frozen target;
+passing the earlier per-chunk `verify` command never authorizes it.
+
+See the [complete procedure, authority format and supported limits](../../docs/internal/pg5-migration-rehearsal.md).
+The completion gate is bounded to 10,000 archive rows / 64 MiB, rejects unsupported
+host namespaces and external state, and requires paused schedules. No owner or
+worker is started by these administration commands. A custom host requires its
+own reviewed migration adapter; declaring a table in the exporter is insufficient.

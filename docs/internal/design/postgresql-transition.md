@@ -20,7 +20,10 @@ profiles. **PG-5 offline migration and rehearsal is in progress.** The
 [resumable archive staging](../pg5-archive-staging.md) are implemented, with
 [qualified native SQL projection](../pg5-native-projection.md).
 [Read-only engine preflight](../pg5-engine-preflight.md) is implemented and
-qualified for its inactive diagnostic boundary. Host-aware semantic/signature verification and activation remain. Offline migration,
+qualified for its inactive diagnostic boundary. The [completion gate](../pg5-migration-rehearsal.md)
+now implements reviewed dashboard host migration, authority/signature checks,
+public-view comparison, atomic activation and pre-execution abort. Its full fixture
+qualification has passed; the selected preview clone is still required. Offline migration,
 full PostgreSQL host/performance/restore qualification, controlled live cutover and
 Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -358,7 +361,7 @@ python3 scripts/check_postgres_projection.py --output /tmp/loom-pg5-projection-c
 # PG-5 fourth checkpoint: read-only engine identity and protocol preflight.
 python3 scripts/check_postgres_semantics.py --output /tmp/loom-pg5-semantics-check
 
-# PG-5 later gate (planned): full isolated SQL migration rehearsal.
+# PG-5 completion gate: full isolated SQL migration rehearsal.
 python3 scripts/check_postgres_migration.py --output /tmp/loom-pg-migration-check
 
 # PG-6/8: complete one-candidate release with PostgreSQL enabled explicitly.
@@ -393,14 +396,14 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-5**—add checked host-state migration and host-aware signature/authority
-verification after the [read-only engine preflight](../pg5-engine-preflight.md).
-The preflight checks native identities, protocol and graph relationships, retained
-receipt bindings and counter floors, while preserving explicit pending host gates. The
-[pinned exporter](../pg5-offline-export.md), independent verifier and resumable
-[archive staging](../pg5-archive-staging.md) are implemented. Checked host-state
-migration, read-only public-view comparison, atomic activation and rollback rehearsal remain.
-Qualify these on disposable clones before any live cutover.
+Next action: **PG-5**—rehearse the selected frozen preview clone using the
+[qualified migration procedure](../pg5-migration-rehearsal.md), with its actual
+host inventory and current authority.
+The implementation now covers host migration, signatures, public-view comparison,
+atomic activation and pre-execution abort for the reviewed dashboard profile.
+Unsupported host state blocks activation and needs its own reviewed adapter.
+The selected preview backup/deployment and authority/key references are required
+inputs; no live cutover is part of PG-5.
 The two-instance embedded host and fresh package/release consumers are qualified
 ([evidence](../pg4-embedded-host.md)). The dashboard's SQL business state,
 fail-stop supervision, host suite, recovery, release boot and browser flows are

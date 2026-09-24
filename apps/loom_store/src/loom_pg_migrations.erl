@@ -73,7 +73,10 @@ grant_runtime(Config,Role) when is_binary(Role) ->
                 ok = command(P,["GRANT USAGE ON SCHEMA loom TO ",Quoted]),
                 ok = command(P,["GRANT USAGE ON ALL SEQUENCES IN SCHEMA loom TO ",Quoted]),
                 ok = command(P,["GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA loom TO ",Quoted]),
-                ok = command(P,["REVOKE INSERT,UPDATE,DELETE ON loom.schema_migrations FROM ",Quoted]),
+                ok = command(P,["REVOKE INSERT,UPDATE,DELETE ON loom.schema_migrations,loom.import_receipts,loom.import_chunks FROM ",Quoted]),
+                %% Owners may advance their fence, but activation is admin-only.
+                ok = command(P,["REVOKE UPDATE,DELETE ON loom.instances FROM ",Quoted]),
+                ok = command(P,["GRANT UPDATE(owner_epoch,owner_backend_pid) ON loom.instances TO ",Quoted]),
                 ok = command(P,"COMMIT"), ok
             catch _:_ -> rollback(P), {error,grant_failed} end
         end);

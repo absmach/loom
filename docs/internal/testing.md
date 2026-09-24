@@ -753,3 +753,19 @@ with altered semantics. It includes paused schedules, control and bulk receipts,
 report digests, original import provenance and counter floors. Host authentication,
 public-view comparison and activation remain separate gates. The combined release
 runner includes this check. See the [preflight checkpoint](pg5-engine-preflight.md).
+
+
+## PG-5 full offline migration rehearsal
+
+```sh
+python3 scripts/check_postgres_migration.py --output /tmp/loom-pg5-migration-check
+```
+
+This gate migrates a complete disposable two-instance dashboard host, compares
+public views without ownership, checks current authority inputs and original
+signatures, injects activation crashes/lost COMMIT replies, rehearses pre-execution
+abort and source restore, and reopens the imported SQL host in two fresh VMs.
+Forged approvals and enabled schedules with valid export checksums must fail
+activation. The combined release runner includes the gate. See the
+[completion procedure and exact supported profile](pg5-migration-rehearsal.md).
+A selected preview-clone rehearsal remains a separate deployment-specific gate.

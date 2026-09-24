@@ -183,6 +183,8 @@ class Qualification:
                                        str(self.output / "postgres-semantics")], timeout=1200)
         self.run("legacy-export", ["python3", "scripts/check_legacy_export.py", "--output",
                                   str(self.output / "legacy-export")], timeout=300)
+        self.run("postgres-migration", ["python3", "scripts/check_postgres_migration.py", "--output",
+                                       str(self.output / "postgres-migration")], timeout=1200)
         self.run("code-release", ["mix", "release", "--overwrite"], cwd=ROOT / "packages/loom_code",
                  env={"MIX_ENV": "prod"}, timeout=300)
         self.browser()

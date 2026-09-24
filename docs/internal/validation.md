@@ -1,5 +1,41 @@
 # Validation history
 
+## 2026-09-24 — PG-5 final verification, activation and migration rehearsal
+
+The offline dashboard adapter now transfers host receipts/fences, drafts,
+submissions and original signing authority; verifies current authority and signed
+evidence; compares source/target public views; and activates every imported
+instance atomically. Interrupted activation, lost COMMIT replies and pre-execution
+abort have explicit recovery paths. Runtime grants protect activation metadata,
+and imported dashboard startup restores original authority before engine ownership.
+
+`/tmp/loom-pg5-migration-15/report.json` passed **23 scenarios** with **273 archive
+rows across two instances** and **30 public views**. This includes a killed
+activation VM, a lost confirmed COMMIT reply, concurrent first activation and
+replay, source restore after abort, two actual SQL host restarts, missing-key startup
+refusal, direct runtime SQL denial, and checksum-valid forged-signature/enabled-
+schedule sources rejected after successful projection. The frozen source remained
+unchanged and all disposable resources were cleaned up.
+
+`/tmp/loom-pg5-completion-store-1/report.json` passed all **8 store tests** under
+the restricted grants. Both reports bind source SHA-256
+`da3ab7230d9f69c3de02565227eb536289b04ab5eac3d1fa29cd4de69386d916`.
+Staging/projection regression also passed all **24 scenarios** in
+`/tmp/loom-pg5-completion-projection-3/report.json` on the same source, including
+two killed writers and two withheld confirmed COMMIT replies.
+Semantic regression passed all **19 scenarios** (including fourteen checksum-valid
+corruptions) in `/tmp/loom-pg5-completion-semantics-3/report.json`, also on the
+same unchanged source. All four gate reports include successful cleanup.
+The native suite passed **267 tests**; architecture, warnings-as-errors Erlang
+compilation, Python syntax and whitespace checks passed. Core SQL schema remains 8.
+No live deployment or paid calls ran; the combined release suite was not rerun.
+
+PG-5 remains open only for the selected preview-clone rehearsal and any host
+adapter work its actual inventory requires. The deployment/backup and independent
+current authority/key references have not been supplied. See the
+[migration runbook and supported limits](pg5-migration-rehearsal.md). PG-6 through
+PG-8 remain separate work.
+
 ## 2026-09-24 — PG-5 read-only engine semantic preflight
 
 The offline importer now verifies projected records and retained engine semantics

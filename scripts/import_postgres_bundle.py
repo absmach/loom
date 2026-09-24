@@ -21,7 +21,14 @@ ERRORS = {'commit_unknown', 'import_conflict', 'chunk_mismatch', 'chunk_conflict
           'unsupported_semantics', 'verification_limit', 'identity_mismatch', 'invalid_definition',
           'invalid_task_graph', 'inconsistent_status', 'receipt_binding_mismatch', 'invalid_history',
           'invalid_retry_certificate', 'invalid_revision', 'invalid_activity', 'invalid_result_binding',
-          'invalid_source_contract', 'semantic_digest_mismatch', 'invalid_digest'}
+          'invalid_source_contract', 'semantic_digest_mismatch', 'invalid_digest',
+          'unresolved_host_state', 'unsupported_host_migration', 'invalid_host_state',
+          'host_projection_conflict', 'host_authority_mismatch', 'host_policy_mismatch',
+          'host_authority_denied', 'invalid_host_signature', 'invalid_host_evidence',
+          'missing_host_evidence', 'unsupported_host_operation', 'schedules_not_paused',
+          'public_view_mismatch', 'public_view_unavailable', 'host_authority_expired',
+          'cutover_not_quiescent', 'rollback_boundary_crossed', 'incomplete_host_migration',
+          'incompatible_completion_schema'}
 
 
 def call(*args):
@@ -97,6 +104,17 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('install', help='Explicitly install the admin-only staging schema')
     sub.add_parser('install-projection', help='Explicitly install the admin-only projection extension')
+    sub.add_parser('install-completion', help='Install the reviewed dashboard migration extension')
+    for verb in ('host', 'verify-final', 'activate', 'abort'):
+        cmd = sub.add_parser(verb, help='Offline dashboard migration completion: ' + verb)
+        cmd.add_argument('bundle', type=Path)
+        cmd.add_argument('--migration-id', required=True)
+        cmd.add_argument('--expected-sha256', required=True)
+        cmd.add_argument('--authority', type=Path, required=True)
+        cmd.add_argument('--authority-sha256', required=True)
+    completed = sub.add_parser('completion-status', help='Resolve activation receipt without reusing expired authority')
+    completed.add_argument('--migration-id', required=True)
+    completed.add_argument('--expected-sha256', required=True)
     inspect = sub.add_parser('projection-status')
     inspect.add_argument('--migration-id', required=True)
     status = sub.add_parser('status')
@@ -117,10 +135,16 @@ def main():
     audit.add_argument('--expected-sha256', required=True)
     args = parser.parse_args()
     try:
-        if args.command in ('install', 'install-projection'):
+        if args.command in ('install', 'install-projection', 'install-completion'):
             result = call(args.command)
+        elif args.command == 'completion-status':
+            result = call(args.command, args.migration_id, args.expected_sha256)
         elif args.command in ('status', 'projection-status'):
             result = call(args.command, args.migration_id)
+        elif args.command in ('host', 'verify-final', 'activate', 'abort'):
+            verify(args.bundle, args.expected_sha256)
+            result = call(args.command, args.migration_id, args.expected_sha256,
+                          args.authority.resolve(), args.authority_sha256)
         elif args.command == 'verify':
             result = preflight(args.bundle, args.migration_id, args.expected_sha256)
         else:

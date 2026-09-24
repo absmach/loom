@@ -133,7 +133,7 @@ sync({loom_store_mnesia, _}) -> loom_store_mnesia:sync();
 sync({loom_store_ets, _}) -> ok;
 sync(default) -> case backend() of loom_store_mnesia -> loom_store_mnesia:sync(); _ -> ok end.
 
--opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | {loom_store_pg, map()} | default.
+-opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | {loom_store_pg, map()} | {loom_store_snapshot, map()} | default.
 
 -spec open(binary()) -> {ok, handle()} | {error, term()}.
 open(InstanceId) -> open(InstanceId, mnesia).
@@ -151,9 +151,9 @@ open(_, _) -> {error, invalid_storage_mode}.
 put(default, Table, Record) -> ?MODULE:put(Table, Record);
 put({Module, _} = Handle, Table, Record) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:put(Handle, Table, Record).
 get(default, Table, Key) -> get(Table, Key);
-get({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:get(Handle, Table, Key).
+get({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:get(Handle, Table, Key).
 list(default, Table) -> list(Table);
-list({Module, _} = Handle, Table) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:list(Handle, Table).
+list({Module, _} = Handle, Table) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:list(Handle, Table).
 %% Read at most Limit workflow records plus one index-key lookahead. An
 %% oversized creation cohort fails explicitly; totals are never truncated.
 workflow_range({Module, _} = Handle, Scope, From, Before, Limit) ->
@@ -170,7 +170,7 @@ delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Modu
 append_event(default, Event) -> append_event(Event);
 append_event({Module, _} = Handle, Event) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:append_event(Handle, Event).
 list_events(default, ProjectId) -> list_events(ProjectId);
-list_events({Module, _} = Handle, ProjectId) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:list_events(Handle, ProjectId).
+list_events({Module, _} = Handle, ProjectId) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:list_events(Handle, ProjectId).
 next_id(default, Prefix) -> next_id(Prefix);
 next_id({Module, _} = Handle, Prefix) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:next_id(Handle, Prefix).
 next_event_id(default) -> next_event_id();

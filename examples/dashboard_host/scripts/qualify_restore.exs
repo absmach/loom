@@ -219,6 +219,52 @@ defmodule RestoreQualification do
     remote_intent = intent(remote)
     await(fn -> match?(%{outcome: :completed}, EffectReceipts.lookup(remote_intent)) end)
 
+    if System.get_env("LOOM_PG_MIGRATION_TEST") == "1" do
+      {:ok, %{workflow_id: repair}} =
+        DashboardHost.Demo.submit("Migration repair evidence", "repair_stalled")
+
+      _ = status(repair, :failed)
+
+      {:ok, %{workflow_id: failed}} =
+        Loom.submit(
+          DashboardHost.Loom,
+          context,
+          submission("migration-failed", "Failed migration", "fail")
+        )
+
+      _ = status(failed, :failed)
+
+      {:ok, %{workflow_id: stopped}} =
+        Loom.submit(
+          DashboardHost.Loom,
+          context,
+          submission("migration-cancelled", "Cancelled migration", "success")
+        )
+
+      waiting = status(stopped, :waiting_for_approval)
+
+      {:ok, _} =
+        Loom.cancel(
+          DashboardHost.Loom,
+          context,
+          Loom.Workflow.cancellation(waiting, "migration-stop", "Quiesce disposable fixture")
+        )
+
+      _ = status(stopped, :cancelled)
+
+      schedule =
+        Loom.Schedule.create(Loom.Testing.fixture(), "migration-paused", "migration-create", %{},
+          interval_ms: 3_600_000,
+          start_at_unix_ms: System.system_time(:millisecond) + 3_600_000,
+          enabled: false,
+          misfire: :skip,
+          misfire_grace_ms: 1000,
+          reason: "Retain paused schedule through migration"
+        )
+
+      {:ok, _} = Loom.create_schedule(DashboardHost.Loom, context, schedule)
+    end
+
     # Same command in another instance and scope must remain isolated on restore.
     other = other_instance()
     other_context = other_context()

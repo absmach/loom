@@ -4,4 +4,4 @@
 %% binary_to_atom or module loading. Host migration/authority checks remain pending.
 -module(loom_pg_legacy_vocabulary).
 -export([atoms/0]).
-atoms()->['Elixir.DashboardHost.Operation','Elixir.DashboardHost.Policy','Elixir.DashboardHost.RemoteOperation'].
+atoms()->['Elixir.DashboardHost.Operation','Elixir.DashboardHost.Policy','Elixir.DashboardHost.RemoteOperation','Elixir.DashboardHost.RepairOperation'].
