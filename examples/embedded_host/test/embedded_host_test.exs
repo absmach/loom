@@ -4,6 +4,11 @@ defmodule EmbeddedHostTest do
   test "a real consumer runs two scoped instances and catches up through the SDK" do
     assert EmbeddedHost.run() == :ok
 
+    if EmbeddedHost.Storage.postgres?() do
+      assert {:postgres, _} = EmbeddedHost.Storage.backend()
+      refute :mnesia.system_info(:is_running) == :yes
+    end
+
     for application <- [:loom, :loom_runtime, :loom_adapters, :loom_tui, :loom_cli] do
       assert Application.spec(application) == nil
     end

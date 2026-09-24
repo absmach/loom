@@ -2,10 +2,12 @@
 """Qualify path + commit-pinned Git SDK consumption without coding applications.
 
 Creates an isolated local Git snapshot of the current engine/SDK sources, builds
-fresh consumers, executes the shared fixture, and boots a Mnesia-backed release.
+fresh consumers, executes the shared fixture, and boots a durable release.
+--postgres is called by check_postgres_embedded.py with disposable databases.
 Pinned native dependencies use Hex cache/network. No user-repository commits or
 paid services are required.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -26,6 +28,11 @@ def capture(args, cwd):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--postgres', action='store_true')
+    args = parser.parse_args()
+    if args.postgres:
+        assert os.environ.get('LOOM_PG_EMBEDDED_TEST') == '1', 'Use check_postgres_embedded.py'
     with tempfile.TemporaryDirectory(prefix="loom-package-") as temporary:
         scratch = Path(temporary)
         source = scratch / "source"
@@ -67,10 +74,15 @@ def main():
             )
             assert dependency in text, "example dependency format changed"
             project.write_text(text)
+            if args.postgres:
+                env.update(LOOM_STORAGE="postgres", LOOM_PG_DATABASE="loom_pg4_embedded_" + mode)
+            else:
+                env['LOOM_STORAGE'] = 'mnesia'
             dev = dict(env, MIX_ENV="dev")
             run(["mix", "deps.get"], consumer, dev)
             run(["mix", "compile", "--warnings-as-errors", "--no-optional-deps"], consumer, dev)
-            run(["mix", "test"], consumer, dict(env, MIX_ENV="test"))
+            run(["mix", "test"], consumer, dict(env, MIX_ENV="test",
+                LOOM_STORAGE="postgres" if args.postgres else "ets"))
             if mode == "git":
                 lock = (consumer / "mix.lock").read_text()
                 assert revision in lock, "consumer did not lock the exact SDK snapshot"
@@ -78,11 +90,25 @@ def main():
                 # working tree that was available during the path build.
                 shutil.rmtree(source)
                 production = dict(env, MIX_ENV="prod", LOOM_MNESIA_DIR=str(scratch / "mnesia"))
+                if args.postgres:
+                    production['LOOM_PG_DATABASE'] = 'loom_pg4_embedded_release'
                 run(["mix", "release"], consumer, production)
                 release = consumer / "_build" / "prod" / "rel" / "embedded_host"
                 libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
                 assert {"loom_store", "loom_core", "loom_elixir", "mnesia", "epgsql", "pooler"} <= libraries
                 assert not ({"loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
+                if args.postgres:
+                    evaluation = (consumer / "scripts/qualify_release.exs").read_text()
+                    boot = dict(production, RELEASE_DISTRIBUTION="none",
+                                LOOM_EMBEDDED_RELEASE_EVIDENCE=str(scratch / "release-evidence.term"))
+                    for phase in ['1', '2', 'crash', 'recover']:
+                        boot['LOOM_EMBEDDED_RELEASE_PHASE'] = phase
+                        command = [str(release / "bin/embedded_host"), "eval", evaluation]
+                        # Do not print the entire evaluation script into the log.
+                        print('PostgreSQL release phase ' + phase, flush=True)
+                        result = subprocess.run(command, cwd=consumer, env=boot, timeout=90)
+                        assert result.returncode == (73 if phase == 'crash' else 0), phase
+                    continue
                 # Boot twice against the same disk schema. This checks release
                 # inclusion/start order, durable namespace recovery and queries.
                 evaluation = '''
@@ -117,7 +143,7 @@ def main():
                     run([str(release / "bin" / "embedded_host"), "eval", evaluation.replace("EXPECTED_RUNS", str(count))], consumer, boot)
 
         print(json.dumps({"result": "passed", "sdk_snapshot": revision,
-                          "consumers": ["path", "git-pinned"], "release": "mnesia, two boots",
+                          "consumers": ["path", "git-pinned"], "release": "postgres, four boots, abrupt halt recovery" if args.postgres else "mnesia, two boots",
                           "coding_applications": []}), flush=True)
 
 

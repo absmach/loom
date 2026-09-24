@@ -1,20 +1,21 @@
 # PostgreSQL transition plan
 
-**Status:** PG-1, PG-2 and PG-3 are complete and qualified. The
+**Status:** PG-1 through PG-4 are complete and qualified for their phase profiles. The
 [consolidated PG-3 acceptance record](../pg3-qualification.md) covers engine/SDK
 parity, accumulated payload storage, the transaction/error audit and failure/restart
 checks. Schema 7 preserves full task histories, command receipts and combined
 attempt evidence in bounded physical rows. Schema 8 adds durable receiver identity.
 See [PG-3 integration](../pg3-integration.md).
 
-The active phase is **PG-4: host effects/outbox helpers**. The
+**PG-4: host effects/outbox helpers and examples is complete.** The
 [host effect receipt slice](../pg4-effects.md) adds PostgreSQL receipts, cancellation
 fences and an explicit SQL callback context. The [outbox slice](../pg4-outbox.md)
 adds durable claims, bounded attempts and separate-database recovery.
 [Receiver identity](../pg4-receiver-identity.md) and the
 [remote host migration](../pg4-remote-host.md) are implemented. The
-[dashboard host](../pg4-dashboard-host.md) now has a qualified PostgreSQL profile;
-embedded example integration remains. Offline migration,
+[dashboard host](../pg4-dashboard-host.md) and
+[embedded host/package consumers](../pg4-embedded-host.md) have qualified PostgreSQL
+profiles. **Next: PG-5 offline migration and rehearsal.** Offline migration,
 full PostgreSQL host/performance/restore qualification, controlled live cutover and
 Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -181,7 +182,7 @@ Mnesia compatibility ends at PG-8, not at an unspecified future date.
 | **PG-1 — SQL foundation and contracts (complete)** | Pin PostgreSQL/driver/pool versions; local disposable DB/CI setup; complete scoped store behavior; SQL migrations, codecs, schema/index specification and secure configuration. | Empty database migrates and reopens; repeat/concurrent migration is safe; incompatible schema fails; core stays Erlang-only; codec and connection lifecycle probes pass. |
 | **PG-2 — Transactional store and ownership (complete)** | Implement typed CRUD/indexed reads, snapshots, conditional commit, counters, bounded retries, durable error handling, pools and cross-VM owner fencing. | Shared store conformance passes on real PostgreSQL; absent-row races, rollback, serialization, same-instance startup, dead owner, lost commit acknowledgement and connection reuse pass. No effect is dispatched before commit. |
 | **PG-3 — Full engine/SDK parity (complete)** | Wire configuration and all workflow, budget, capacity, retry, schedule, usage/report and query paths to PostgreSQL. Replace unbounded operational scans with explicit bounded/indexed paths where necessary. | Existing native and SDK behavior passes on PostgreSQL; IDs/digests/cursors/totals match fixtures; failed/revoked/stale commands cannot partially write; real restart suspends uncertain work. |
-| **PG-4 — Host effects, outbox and examples** | PostgreSQL receipts/fences/claim storage; explicit transaction handle for host SQL mutation; migrate dashboard and remote fixture business state; update helpers and embedded examples. | Effect and receipt commit/rollback together; cancellation wins correctly; duplicate dispatch/lost replies/crashed claim owners preserve bounds; separate receiver DB and stale-owner tests pass. |
+| **PG-4 — Host effects, outbox and examples (complete)** | PostgreSQL receipts/fences/claim storage; explicit transaction handle for host SQL mutation; migrate dashboard and remote fixture business state; update helpers and embedded examples. | Effect and receipt commit/rollback together; cancellation wins correctly; duplicate dispatch/lost replies/crashed claim owners preserve bounds; separate receiver DB and stale-owner tests pass. |
 | **PG-5 — Offline migration and rehearsal** | Pinned schema-9 Mnesia exporter, manifests/checksums, bounded resumable PostgreSQL importer, inactive staging state, verification and activation procedure; explicit host-state migration hooks. | Full fixture/preview clone migrates without loss; interrupted import resumes; altered/unsupported/orphan/conflicting sources fail; activation is atomic; rollback rehearsal works before new execution. |
 | **PG-6 — Qualification and operating runbooks** | PostgreSQL-backed full release runner, fresh-package consumers, browser checks, restore drills, unavailable-primary cases and retained-history benchmarks. | All gates below pass on one unchanged candidate; documented restore timings/resource envelope, backup evidence and known limits; no hidden Mnesia runtime requirement. |
 | **PG-7 — Controlled cutover** | Verified backup/export of the actual selected deployment, migrations/import, read-only verification, explicit activation and controlled reopening of admission/schedules. | IDs, receipts, reports, artifacts, controls and authority match; preview schedules remain paused; smoke workflow and restart/replay checks pass; source is retired and preserved read-only. |
@@ -375,8 +376,11 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-4**—migrate the two-instance embedded example and qualify its
-fresh package/release consumers on PostgreSQL. The dashboard's SQL business state,
+Next action: **PG-5**—implement the pinned schema-9 Mnesia exporter, checksummed
+manifests and bounded resumable import into inactive PostgreSQL instances. Qualify
+verification/activation and rollback on disposable clones before any live cutover.
+The two-instance embedded host and fresh package/release consumers are qualified
+([evidence](../pg4-embedded-host.md)). The dashboard's SQL business state,
 fail-stop supervision, host suite, recovery, release boot and browser flows are
 qualified ([evidence](../pg4-dashboard-host.md)). The remote host's authenticated
 transport and seven-VM recovery also pass ([evidence](../pg4-remote-host.md)).

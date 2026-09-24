@@ -1,7 +1,7 @@
 # PG-4: durable PostgreSQL receiver identity
 
-**Status:** receiver identity helper and its qualification are complete. PG-4 remains
-open for the embedded example and its consumer checks. The
+**Status:** receiver identity helper and its qualification are complete.
+The [embedded host/consumer checkpoint](pg4-embedded-host.md) now completes PG-4. The
 [remote host migration](pg4-remote-host.md) and
 [dashboard PostgreSQL profile](pg4-dashboard-host.md) are now qualified.
 The live preview and existing Mnesia data are unchanged.

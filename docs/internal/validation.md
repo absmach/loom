@@ -1,5 +1,27 @@
 # Validation history
 
+## 2026-09-24 — PG-4 embedded host and consumer qualification
+
+The two-instance embedded host now defaults to PostgreSQL for durable execution.
+Both instances share a supervised finite pool; pool loss or loss of either owner
+stops the host and requires explicit restart. ETS tests and explicit legacy
+Mnesia configuration remain available during the staged transition.
+
+`/tmp/loom-pg4-embedded-2/report.json` passed on source SHA-256
+`ecdea5fda65ec63b561a9803cf1ecdbb47f53b7de883807c1af6ea16009b71aa`: four foundation tests,
+missing-schema/runtime-DDL and three loss/reopen scenarios, two fresh PostgreSQL
+package consumer tests, and four production release boots. The crash/recovery
+pair preserves submission receipts, completed attempts and approval evidence;
+recovered runs remain suspended until explicit continuation. The Git consumer's
+source snapshot was removed before release build. Mnesia stayed stopped and
+coding applications were absent. Source and container cleanup checks passed.
+
+Legacy package compatibility passed separately (two ETS consumer tests and two
+Mnesia release boots), as did the default host test, formatting, syntax and
+architecture checks. This completes the remaining PG-4 example integration;
+PG-5 offline migration is next. The full combined release suite and SQL restore/
+performance gates were not rerun here. See the [checkpoint record](pg4-embedded-host.md).
+
 ## 2026-09-24 — PG-3 complete: engine/SDK PostgreSQL parity
 
 Schema 7 separates accumulated task histories and workflow command receipts, and

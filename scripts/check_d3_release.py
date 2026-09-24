@@ -167,6 +167,8 @@ class Qualification:
                  env={"LOOM_EVENT_HISTORY_LIMIT": "2"})
         self.run("host-postgres", ["python3", "scripts/check_postgres_dashboard.py", "--output",
                                   str(self.output / "dashboard-postgres")], timeout=2400)
+        self.run("embedded-postgres", ["python3", "scripts/check_postgres_embedded.py", "--output",
+                                      str(self.output / "embedded-postgres")], timeout=1200)
         for check in ("host_effect_recovery", "host_restore", "host_retry", "host_scheduled_retry",
                       "host_repair", "host_recurring_schedule", "code_inspection", "embedded_package", "dashboard_package"):
             args = ["python3", f"scripts/check_{check}.py"]

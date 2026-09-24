@@ -6,15 +6,23 @@ defmodule EmbeddedHost.Application do
     entry = %{module: EmbeddedHost.Operation, options: %{}, effect: :read_only}
 
     common = [
-      storage: Application.fetch_env!(:embedded_host, :storage),
       authorization: %{module: EmbeddedHost.Policy, options: %{}},
       operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
     ]
 
     Supervisor.start_link(
       [
-        {Loom, Keyword.merge(common, id: "example-a", name: EmbeddedHost.A)},
-        {Loom, Keyword.merge(common, id: "example-b", name: EmbeddedHost.B)}
-      ], strategy: :one_for_one, name: EmbeddedHost.Supervisor)
+        EmbeddedHost.Storage,
+        EmbeddedHost.Storage.instance(
+          Keyword.merge(common, id: "example-a", name: EmbeddedHost.A)
+        ),
+        EmbeddedHost.Storage.instance(
+          Keyword.merge(common, id: "example-b", name: EmbeddedHost.B)
+        )
+      ],
+      strategy: :one_for_one,
+      auto_shutdown: if(EmbeddedHost.Storage.postgres?(), do: :any_significant, else: :never),
+      name: EmbeddedHost.Supervisor
+    )
   end
 end

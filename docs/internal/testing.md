@@ -276,6 +276,7 @@ Git snapshots; they never commit to the working repository:
 
 ```sh
 python3 scripts/check_embedded_package.py
+python3 scripts/check_postgres_embedded.py --output /tmp/loom-embedded-postgres-check
 python3 scripts/check_dashboard_package.py
 ```
 
@@ -682,3 +683,14 @@ and screenshots. The main host instance and business receipts use PostgreSQL;
 Sandbox and explicit ephemeral test instances remain ETS. See the
 [checkpoint and evidence](pg4-dashboard-host.md). Existing Mnesia restore checks
 remain separate until PostgreSQL restore qualification in PG-6.
+
+## PostgreSQL embedded host
+
+`python3 scripts/check_postgres_embedded.py --output /tmp/loom-embedded-postgres-check`
+qualifies the two-instance example, fresh path/pinned-Git consumers, and four
+packaged release boots against disposable PostgreSQL databases. It checks missing
+schema rejection, runtime DDL denial, whole-host shutdown after pool or either
+instance owner loss, and receipt/gate recovery after an abrupt VM halt. Mnesia
+stays stopped throughout PostgreSQL execution. The release runner includes this
+gate alongside the legacy consumer profile. See the
+[PG-4 embedded record](pg4-embedded-host.md) for evidence and limits.

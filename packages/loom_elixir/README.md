@@ -587,7 +587,8 @@ authorization and receipt handling.
 ```sh
 cd examples/embedded_host
 mix test
-LOOM_MNESIA_DIR=/tmp/loom-example mix run -e ':ok = EmbeddedHost.run()'
+# Configure and explicitly migrate PostgreSQL as described in the host README.
+mix run -e ':ok = EmbeddedHost.run()'
 MIX_ENV=prod mix release
 ```
 
@@ -595,11 +596,17 @@ MIX_ENV=prod mix release
 `Loom.Testing.await_status/5` provides bounded test polling. These helpers install
 no policy. For the SDK's own tests, run `mix test` in `packages/loom_elixir`.
 
-From the repository root, `python3 scripts/check_embedded_package.py` creates a
-local Git snapshot, tests fresh path and commit-pinned consumers, removes the
-original source checkout, builds the fetched consumer's release, and boots it twice
-against one Mnesia directory. It checks prior runs survive and coding applications
-are absent. This test needs local Mix/Git tooling and uses no network or Hex registry.
+From the repository root, `python3 scripts/check_postgres_embedded.py --output
+/tmp/loom-embedded-postgres-check` provisions disposable databases and tests fresh
+path and commit-pinned Git consumers. It removes the original source snapshot,
+builds the fetched consumer's release, and checks two normal boots plus abrupt
+halt/recovery at approval gates. Original submission receipts and both isolated
+namespaces survive; Mnesia stays stopped and coding applications are absent.
+The [host README](../../examples/embedded_host/README.md) documents runtime
+configuration and explicit migration. `python3 scripts/check_embedded_package.py`
+retains the legacy ETS/Mnesia consumer checks during the transition. These checks
+need local Mix/Git tooling and Hex cache/network; the PostgreSQL wrapper also
+requires the database fixture toolchain.
 
 ## Optional dashboard
 

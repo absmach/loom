@@ -1,6 +1,7 @@
 # PG-4: PostgreSQL host effect receipts
 
-**Status:** first PG-4 slice implemented; PG-4 remains open. This adds the
+**Status:** first PG-4 slice implemented; subsequent [embedded host qualification](pg4-embedded-host.md)
+completes PG-4. This slice adds the
 PostgreSQL receipt/fence helper and explicit host SQL context. It does not migrate
 the live preview or either example host. PostgreSQL outbox claims are implemented
 in the subsequent [outbox slice](pg4-outbox.md). D1–D6 remain closed.
@@ -102,7 +103,7 @@ the business row and completed receipt must be readable afterward.
 This slice does not close the PG-4 acceptance gate. The subsequent [outbox slice](pg4-outbox.md) covers PostgreSQL claims/epochs,
 attempt bounds and recovery with separate sender/receiver databases. Receiver identity is covered by the [schema-8 slice](pg4-receiver-identity.md). The subsequent [remote](pg4-remote-host.md) and
 [dashboard](pg4-dashboard-host.md) integrations qualify their SQL business tables
-and recovery. The embedded example and its consumers remain PG-4 work. Offline import
+and recovery. The [embedded example and its consumers](pg4-embedded-host.md) now complete PG-4. Offline import
 is PG-5; complete PostgreSQL release/restore/performance qualification is PG-6.
 
 ## Retained qualification evidence

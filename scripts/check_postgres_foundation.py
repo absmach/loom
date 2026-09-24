@@ -18,13 +18,13 @@ COMPOSE = ROOT / 'examples/postgres/compose.yaml'
 IMAGE = 'postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae'
 
 
-def main(store=False, engine=False, effects=False, outbox=False, remote=False, dashboard=False):
+def main(store=False, engine=False, effects=False, outbox=False, remote=False, dashboard=False, embedded=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='New evidence directory')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     output = args.output.resolve()
-    project = ('loom-pg4-' if effects or remote or dashboard else 'loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
+    project = ('loom-pg4-' if effects or remote or dashboard or embedded else 'loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -37,7 +37,7 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
                LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_PORT=str(port),
                LOOM_PG_TEST_MIGRATOR_PASSWORD=admin, LOOM_PG_TEST_RUNTIME_PASSWORD=runtime)
     compose = ['docker', 'compose', '-p', project, '-f', str(COMPOSE)]
-    report = {'phase': 'PG-4 dashboard host' if dashboard else 'PG-4 remote host' if remote else 'PG-4 outbox' if outbox else 'PG-4 effects' if effects else 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
+    report = {'phase': 'PG-4 embedded host' if embedded else 'PG-4 dashboard host' if dashboard else 'PG-4 remote host' if remote else 'PG-4 outbox' if outbox else 'PG-4 effects' if effects else 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}
     from check_d3_release import source_digest
     report['source_sha256'] = source_digest()
@@ -212,6 +212,25 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
             run('dashboard-retention', ['mix', 'test', '--only', 'retention'], 180, cwd=host, complete=r'Result: \d+ passed')
             env.pop('LOOM_EVENT_HISTORY_LIMIT')
             env['MIX_ENV'] = 'dev'
+        if embedded:
+            env.update(LOOM_PG_EMBEDDED_TEST='1', LOOM_STORAGE='postgres',
+                       LOOM_PG_HOST='127.0.0.1', LOOM_PG_USERNAME='loom_runtime',
+                       LOOM_PG_PASSWORD=runtime, LOOM_PG_TLS='local',
+                       LOOM_PG_DATABASE='loom_pg4_embedded_lifecycle', MIX_ENV='dev')
+            host = ROOT / 'examples/embedded_host'
+            for suffix in ('path', 'git', 'release', 'lifecycle'):
+                database = 'loom_pg4_embedded_' + suffix
+                run(database, compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
+                    '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + database])
+            run('embedded-dependencies', ['mix', 'deps.get'], 120, cwd=host)
+            run('embedded-compile', ['mix', 'compile', '--warnings-as-errors'], 120, cwd=host)
+            run('embedded-lifecycle', ['mix', 'run', '--no-start', 'scripts/qualify_postgres.exs'], 120, cwd=host,
+                complete='PostgreSQL embedded schema, pool and both instance ownership checks passed')
+            run('embedded-migrate', ['mix', 'run', '--no-start', '-r', 'scripts/database.exs', '-e',
+                'for db <- ~w(loom_pg4_embedded_path loom_pg4_embedded_git loom_pg4_embedded_release), '
+                'do: EmbeddedHost.TestDatabase.prepare(db)'], 120, cwd=host)
+            run('embedded-package', ['python3', 'scripts/check_embedded_package.py', '--postgres'], 900,
+                complete='"result": "passed"')
         if source_digest() != report['source_sha256']:
             raise RuntimeError('Candidate source changed during qualification')
         report['result'] = 'passed'

@@ -1,7 +1,8 @@
 # PG-4: PostgreSQL dashboard host integration
 
 **Status:** dashboard PostgreSQL integration implemented and qualified. The remote host is already
-qualified; the embedded example remains the next PG-4 integration. Existing Mnesia
+qualified; the [embedded host and consumers](pg4-embedded-host.md) now complete PG-4.
+Existing Mnesia
 configuration and live data remain unchanged pending offline migration and cutover.
 
 ## Host storage boundary

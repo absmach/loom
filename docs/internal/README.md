@@ -9,6 +9,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 
 | Document | Purpose |
 | --- | --- |
+| [PG-4 embedded host](pg4-embedded-host.md) | Two-instance SQL host, fresh package consumers, release recovery and PG-4 closure |
 | [PG-4 dashboard host](pg4-dashboard-host.md) | SQL business state, fail-stop host supervision, UI/release and crash recovery |
 | [PG-4 remote host](pg4-remote-host.md) | PostgreSQL sender/receiver integration, atomic document writes and seven-VM recovery |
 | [PG-4 receiver identity](pg4-receiver-identity.md) | Schema 8, pinned receiver ledgers, replacement protection and upgrade evidence |
@@ -25,7 +26,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [PG-3 integration](pg3-integration.md) | Engine/SDK configuration, fail-stop ownership and closed phase boundary |
 | [PG-2 qualification](pg2-qualification.md) | Transactional SQL store, ownership/fencing, failure evidence and reproduction |
 | [PG-1 qualification](pg1-qualification.md) | Foundation evidence, reproduction, limits and fixed later workload gates |
-| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1 through PG-3 complete; PG-4 in progress; single durable backend, migration and qualification gates |
+| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1 through PG-4 complete; PG-5 next; single durable backend, migration and qualification gates |
 | [Development](development.md) | Build conventions and where changes belong |
 | [Current architecture](architecture.md) | Implemented OTP applications, supervision, ownership, and storage |
 | [Adapters](adapters.md) | Extension contracts, launch options, and result normalization |

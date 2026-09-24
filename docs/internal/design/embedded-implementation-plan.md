@@ -525,12 +525,12 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 ## Next implementation checkpoint
 
-**PG-1 through PG-3 are complete; PG-4 is in progress:** PostgreSQL
+**PG-1 through PG-4 are complete:** PostgreSQL
 [effect receipts](../pg4-effects.md) and [outbox claims](../pg4-outbox.md) are
 implemented, including [receiver identity](../pg4-receiver-identity.md) and the
 [remote host integration](../pg4-remote-host.md). The
-[dashboard PostgreSQL profile](../pg4-dashboard-host.md) is qualified; embedded
-example integration remains. Follow the
+[dashboard PostgreSQL profile](../pg4-dashboard-host.md) and
+[embedded host/package consumers](../pg4-embedded-host.md) are qualified. Follow the
 [PostgreSQL transition plan](postgresql-transition.md) and
 [ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
 [PG-3 qualification](../pg3-qualification.md) closes engine/SDK parity, the complete
@@ -538,10 +538,11 @@ transaction/error audit, bounded physical storage for accumulated evidence, and
 restart/failure checks. All 29 release stages passed on the same source digest as
 the PostgreSQL gate.
 
-Next migrate the two-instance embedded example to PostgreSQL and qualify its
-fresh package/release consumers.
-Offline migration, full SQL host/restore/performance qualification, controlled live
-cutover and Mnesia removal remain later phases. D6 stays closed; Airlock and the
+Next implement **PG-5 offline migration and rehearsal**: pinned legacy export,
+checksummed manifests, bounded resumable import into inactive SQL instances, and
+explicit verification/activation with rollback on disposable clones.
+Full SQL host/restore/performance qualification, controlled live cutover and Mnesia
+removal remain PG-6 through PG-8. D6 stays closed; Airlock and the
 shared service remain separate product work.
 
 **D6 is complete for the [generic evidence profile](../d6-qualification.md).**
