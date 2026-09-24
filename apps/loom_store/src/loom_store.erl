@@ -26,6 +26,19 @@
 
 -export([due_retries/3, reconciliation_page/3]).
 
+%% Verify a previously authorized cohort in the same snapshot as its attempts.
+%% This checks current storage scope; it never replaces per-workflow host policy.
+-export([workflow_scope_matches/3]).
+workflow_scope_matches({loom_store_pg, _} = H, Scope, Ids) ->
+    loom_store_pg:workflow_scope_matches(H, Scope, Ids);
+workflow_scope_matches(H, Scope, Ids) ->
+    lists:all(fun(Id) ->
+        case get(H, projects, Id) of
+            {ok, #project{planning_context = #{workflow := #{context := #{scope := Scope}}}}} -> true;
+            _ -> false
+        end
+    end, Ids).
+
 %% Discovery only. Finish the read before command authorization/dispatch or
 %% recovery mutations; candidates are revalidated by the normal command paths.
 due_retries({loom_store_pg, _} = H, Now, Limit) -> loom_store_pg:due_retries(H, Now, Limit);

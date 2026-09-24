@@ -11,9 +11,7 @@ project(Projects, Options, Context, Query, CanSeeLimit) ->
             {ok, Attempts} ->
                 %% Recheck ownership with the attempts. Filter membership
                 %% belongs to the earlier workflow snapshot.
-                case lists:all(fun(Id) ->
-                    case loom_workflow:lookup(Options, Context, Id) of {ok, _} -> true; _ -> false end
-                end, Ids) of
+                case loom_store:workflow_scope_matches(Store, maps:get(scope, Context), Ids) of
                     true ->
                         Limit = case CanSeeLimit of true -> loom_outstanding_control:limit(Options); false -> infinity end,
                         {ok, Attempts, Limit, erlang:system_time(millisecond)};

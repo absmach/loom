@@ -1,5 +1,31 @@
 # Validation history
 
+## 2026-09-24 — PG-6 operating drills and initial load probes
+
+The persistent SSD-backed operating runner passed all nine scenarios and cleanup:
+logical/physical restore, backup corruption rejection, PITR, exact retained evidence
+and repeat reopen/replay, persistent transaction/engine uncertainty drills, pool and
+server connection exhaustion, lock timeout and primary SIGKILL recovery. Evidence:
+`/tmp/loom-pg6-operations-dev-5/report.json`; source fingerprint
+`8a066b1447daac4c0095e698bf8f77de43e86824f68d397f0599696cacb38a7f`.
+The operating suite also passed the new batched scope checks and batched session
+configuration. Architecture, whitespace, Python syntax and JavaScript syntax checks
+passed. [Operating runbook](postgres-operations.md).
+
+A 20-run, zero-viewer development load probe passed on that same fingerprint,
+including restart readiness, measured-cohort logical restore and owned cleanup:
+`/tmp/loom-pg6-load-dev-5/report.json`. Its `qualification: false` is intentional;
+this is not a fixed-tier or 60-minute acceptance run.
+
+The earlier 1,000-run probe failed list/history latency limits (4,108/2,093 ms p95),
+although all 80 offered workflows completed and scoped counts/cost reconciled.
+Automatic approval review blocked the proposed additive schema-9 compact query
+projections pending explicit authorization. The proposal is reviewable in
+[PG-6 query projection proposal](pg6-query-projection-proposal.md); no schema-9
+migration has been applied. Larger retained cohorts, full browser/load acceptance
+and the final unchanged-candidate matrix remain open. No preview/database default
+was switched, and no Mnesia test data was transferred.
+
 ## 2026-09-24 — PG-6.1 functional runner; final rerun deferred
 
 Implemented the consolidated seven-gate PostgreSQL release runner, SQL coding

@@ -8,6 +8,7 @@
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
+-export([workflow_scope_matches/3]).
 -export([due_retries/3,reconciliation_page/3]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
@@ -148,6 +149,13 @@ workflow_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
     bounded(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND created_at_ms >= $3 "
         "AND created_at_ms < $4 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT $5",
         [instance(H),loom_pg_records:encode(Scope),From,Before,Limit+1],Limit)
+end).
+workflow_scope_matches(H,Scope,Ids)->read_transaction(H,fun()->
+    Unique=lists:usort(Ids),
+    {ok,_,[{N}]}=loom_pg_tx:query(H,
+        "SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND workflow_id=ANY($3::bytea[])",
+        [instance(H),loom_pg_records:encode(Scope),Unique]),
+    N=:=length(Unique)
 end).
 workflow_executions(H,Ids,Limit)->read_transaction(H,fun()->
     bounded(H,"SELECT payload FROM loom.attempts WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[]) "

@@ -201,6 +201,10 @@ shared(H)->
     C=project(<<"c">>,Scope,11,completed,21),
     lists:foreach(fun(P)->ok=loom_store:put(H,projects,P) end,[A,B,C]),
     ?assertEqual({ok,A},loom_store:get(H,projects,<<"a">>)),
+    ?assert(loom_store:workflow_scope_matches(H,Scope,[])),
+    ?assert(loom_store:workflow_scope_matches(H,Scope,[<<"a">>,<<"a">>,<<"b">>])),
+    ?assertNot(loom_store:workflow_scope_matches(H,#{},[<<"a">>])),
+    ?assertNot(loom_store:workflow_scope_matches(H,Scope,[<<"a">>,<<"missing">>])),
     ?assertEqual({ok,[C,B,A]},loom_store:workflow_range(H,Scope,10,12,3)),
     ?assertEqual({error,query_limit_exceeded},loom_store:workflow_range(H,Scope,10,12,2)),
     ?assertEqual({ok,[]},loom_store:workflow_range(H,#{},0,100,5)),
@@ -221,6 +225,10 @@ shared(H)->
         _=loom_store:next_event_id(H),error(rollback_fixture)
     end)),
     ?assertEqual({ok,A},loom_store:get(H,projects,<<"a">>)),
+    ?assert(loom_store:workflow_scope_matches(H,Scope,[])),
+    ?assert(loom_store:workflow_scope_matches(H,Scope,[<<"a">>,<<"a">>,<<"b">>])),
+    ?assertNot(loom_store:workflow_scope_matches(H,#{},[<<"a">>])),
+    ?assertNot(loom_store:workflow_scope_matches(H,Scope,[<<"a">>,<<"missing">>])),
     ok=loom_store:transaction(H,fun()->
         ?assertEqual({ok,A},loom_store:read_transaction(H,fun()->loom_store:get(H,projects,<<"a">>) end)),ok
     end),

@@ -59,9 +59,14 @@ configure(P,C) ->
                 {"transaction_timeout",maps:get(transaction_timeout_ms,C)}],
             Values = [{K,integer_to_binary(N)} || {K,N} <- Settings] ++
                 [{"application_name",<<"loom">>},{"synchronous_commit",<<"on">>},{"search_path",<<"pg_catalog">>},{"timezone",<<"UTC">>}],
-            case lists:all(fun({K,V0}) ->
-                case query(P,"SELECT set_config($1, $2, false)",[K,V0]) of {ok,_,[_]} -> true; _ -> false end
-            end,Values) of true -> ok; false -> {error,postgres_unavailable} end;
+            %% Restore every session setting on each checkout/return, but send
+            %% the fixed configuration in one round trip instead of eight.
+            {Keys,Configured}=lists:unzip([{list_to_binary(K),SettingValue} || {K,SettingValue}<-Values]),
+            case query(P,"SELECT pg_catalog.set_config(k,v,false) FROM "
+                "ROWS FROM(pg_catalog.unnest($1::text[]),pg_catalog.unnest($2::text[])) AS settings(k,v)",[Keys,Configured]) of
+                {ok,_,Rows} when length(Rows)=:=length(Values) -> ok;
+                _ -> {error,postgres_unavailable}
+            end;
         {ok,_,_} -> {error,unsupported_postgres_profile};
         _ -> {error,postgres_unavailable}
     end.
