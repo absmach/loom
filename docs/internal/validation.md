@@ -1,5 +1,27 @@
 # Validation history
 
+## 2026-09-24 — PG-8 step 1: legacy tooling isolated
+
+Frozen synthetic legacy fixtures were generated in an isolated checkout of
+`75e30560f143f8fb9947a4a4ea5e4ba64604200f` using the unchanged schema-9 exporter.
+The corpus retains 23 variants, trusted manifest/file hashes, native source
+comparison snapshots and public test authority. No live preview data was read.
+
+The offline importer now starts driver dependencies without loading Mnesia.
+`check_frozen_legacy_import.py` passed in an isolated OTP view where the Mnesia
+module and application are unavailable: schema setup, stage/project/replay,
+semantic and host verification, activation/replay and pre-execution abort.
+The migration fixture covers 2 instances, 273 source rows and 30 public views.
+All 21 command steps and owned database cleanup passed on source fingerprint
+`dd8059872680c8c4e3588ba48fa4723ef530e86add8e3c2c3850e943f08dc3be`.
+Evidence: `/tmp/loom-pg8-step1-import-2/report.json`.
+Python syntax, architecture and whitespace checks passed. Preview PID 2843380
+and its manifest are unchanged, and port 4115 returns HTTP 200.
+
+[PG-8 step 2](pg8-mnesia-removal.md) converts the historical target-side harnesses
+and other legacy-backed tests. Runtime Mnesia modules/dependencies still exist;
+this is not full PG-8 completion. PG-6 long workload tiers remain deferred.
+
 ## 2026-09-24 — PG-7 complete; selected preview uses PostgreSQL
 
 Step 4 switched `http://localhost:4115/loom` to PostgreSQL, PID 2843380, on source

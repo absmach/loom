@@ -3,7 +3,16 @@
 -export([load_atoms/0, envelope/1, decode/1]).
 
 load_atoms()->
-    ok=loom_pg_vocabulary:prepare(),
+    %% Read the trusted shipped module catalogues without loading applications:
+    %% the transitional loom_store.app still includes Mnesia until PG-8 step 4.
+    %% No archive value chooses a module, and loading code invokes no callbacks.
+    false=loom_pg_tx:active(),
+    lists:foreach(fun(App)->
+        Path=code:where_is_file(atom_to_list(App)++".app"),
+        {ok,[{application,App,Properties}]}=file:consult(Path),
+        [_|_]=Modules=proplists:get_value(modules,Properties),
+        ok=code:ensure_modules_loaded(Modules)
+    end,[loom_store,loom_core]),
     _=loom_pg_legacy_vocabulary:atoms(),ok.
 
 envelope(B) when is_binary(B),byte_size(B)=<67108864 ->

@@ -27,8 +27,10 @@ main(Args)->
         %% Driver crash reports may contain statement parameters. The tool emits
         %% only its own sanitized result; never forward native process reports.
         ok=logger:set_primary_config(level,emergency),
-        {ok,_}=application:ensure_all_started(loom_store),
-        false=mnesia:system_info(is_running)=:=yes,
+        %% Offline SQL administration needs driver dependencies, not the store
+        %% application's legacy included_applications or any workflow supervisor.
+        [{ok,_}=application:ensure_all_started(A)||A<-[crypto,ssl,epgsql,pooler]],
+        false=lists:keymember(mnesia,1,application:which_applications()),
         Config=config(),
         Result=case Args of
             ["install"]->loom_pg_stage:install(Config);

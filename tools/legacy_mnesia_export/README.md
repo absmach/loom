@@ -111,3 +111,20 @@ exported value against the source with an independent test decoder, exercises
 lossless binary/atom/NUL/large values, and rejects malformed sources and bundles.
 It deletes private fixture backups and bundles, retaining only logs, counts and
 digests. See the [checkpoint evidence](../../docs/internal/pg5-offline-export.md).
+
+## PG-8 offline boundary
+
+The exporter remains standalone and byte-pinned by the
+[frozen synthetic corpus catalog](fixtures/catalog.json). Its OTP 29/Mnesia backup
+reader belongs with the old runtime, outside `apps/`, Mix dependencies and normal
+release output. Regeneration now has an explicit isolated old-checkout command:
+
+```sh
+python3 tools/legacy_mnesia_export/generate_fixtures.py --output /tmp/new-legacy-fixtures
+```
+
+The immutable runtime pin is `75e30560f143f8fb9947a4a4ea5e4ba64604200f`; the export
+layout pin above remains unchanged. See [the corpus instructions](fixtures/README.md)
+for provenance, public test-key handling and the Mnesia-free importer check.
+The historical exporter qualification command above still needs a legacy-capable
+runtime; it is not a dependency of the new frozen-input check.

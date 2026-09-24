@@ -166,3 +166,23 @@ The completion gate is bounded to 10,000 archive rows / 64 MiB, rejects unsuppor
 host namespaces and external state, and requires paused schedules. No owner or
 worker is started by these administration commands. A custom host requires its
 own reviewed migration adapter; declaring a table in the exporter is insufficient.
+
+## PG-8: no Mnesia dependency in offline import
+
+The SQL entry point now starts only its driver dependencies. Its archive decoder
+reads trusted native module catalogues without loading the store application's
+transitional Mnesia dependency. No module name comes from archive data, no host
+callback is invoked, and no runtime workflow owner starts.
+
+The [frozen synthetic corpus](../legacy_mnesia_export/fixtures/README.md) preserves
+legacy inputs independently of the current source runtime. Verify the entire
+offline import boundary with:
+
+```sh
+python3 scripts/check_frozen_legacy_import.py --output /tmp/loom-pg8-frozen-check
+```
+
+This proves the offline importer can run with the Mnesia module and application
+unavailable. It does not claim that Mnesia has already been removed from normal
+Loom releases or that all historical PG-5 harnesses have been converted; those
+are subsequent PG-8 steps.

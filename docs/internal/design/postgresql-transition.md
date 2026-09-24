@@ -407,8 +407,11 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-8 — remove Mnesia and qualify the final PostgreSQL-only release**.
-PG-7 is complete; the selected preview on 4115 uses PostgreSQL. At the user's request to
+Next action: **PG-8 step 2 — move remaining legacy-backed tests to PostgreSQL**.
+[PG-8 step 1](../pg8-mnesia-removal.md) is complete: pinned synthetic legacy inputs
+and the offline importer are qualified with Mnesia unavailable. Runtime backend
+and dependency removal remain later steps. PG-7 is complete; the selected preview
+on 4115 uses PostgreSQL. At the user's request to
 move on because of time pressure, keep PG-6 large-history/load qualification open;
 do not start the three one-hour soaks as a prerequisite for this development
 preview or claim those tiers passed. The complete functional and operating runners have now passed together on
