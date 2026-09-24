@@ -1,7 +1,8 @@
 # PG-4: PostgreSQL remote host integration
 
-**Status:** the remote host example migration is complete. PG-4 remains open for
-the dashboard host and embedded example. Existing Mnesia data and the live preview
+**Status:** the remote host example migration is complete. The
+[dashboard PostgreSQL profile](pg4-dashboard-host.md) is now qualified too; PG-4
+remains open for the embedded example and its consumer checks. Existing Mnesia data and the live preview
 are unchanged.
 
 ## Storage and execution

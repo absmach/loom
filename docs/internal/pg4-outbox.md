@@ -1,7 +1,9 @@
 # PG-4: PostgreSQL durable outbox
 
 **Status:** PostgreSQL outbox slice implemented and qualified. This
-extends the [effect receipt slice](pg4-effects.md); PG-4 remains open until both example hosts are migrated and their integration is qualified.
+extends the [effect receipt slice](pg4-effects.md). The
+[remote](pg4-remote-host.md) and [dashboard](pg4-dashboard-host.md) integrations are
+now qualified; PG-4 remains open for the embedded example and its consumers.
 The subsequent [receiver identity slice](pg4-receiver-identity.md) adds schema 8
 and extends this runner with identity and upgrade checks.
 The live preview remains on its existing store.
@@ -105,9 +107,8 @@ A protocol proxy withholds confirmed COMMIT replies for enqueue, claim, settleme
 and cancellation intent; evidence must remain inspectable and counters cannot reset.
 
 Durable receiver identity is implemented in the [schema-8 slice](pg4-receiver-identity.md).
-Remaining PG-4 scope: migration of dashboard and remote
-example business state, updated embedded examples and their full recovery/transport
-qualification. Offline migration remains PG-5; full PostgreSQL release, restore and
+The remote and dashboard business-state integrations are now qualified. Remaining
+PG-4 scope: the embedded example and its PostgreSQL package/release consumers. Offline migration remains PG-5; full PostgreSQL release, restore and
 performance qualification remains PG-6.
 
 ## Qualification record

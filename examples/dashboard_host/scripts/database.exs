@@ -1,0 +1,36 @@
+# Disposable qualification support. Never loaded by the running host.
+defmodule DashboardHost.TestDatabase do
+  @databases ~w(loom_pg4_dashboard_test loom_pg4_dashboard_retention loom_pg4_dashboard_recovery loom_pg4_dashboard_retry loom_pg4_dashboard_scheduled_retry loom_pg4_dashboard_repair loom_pg4_dashboard_browser loom_pg4_dashboard_lifecycle)
+
+  def config(database) when database in @databases do
+    "1" = System.fetch_env!("LOOM_PG_DASHBOARD_TEST")
+
+    %{
+      host: "127.0.0.1",
+      port: String.to_integer(System.fetch_env!("LOOM_PG_TEST_PORT")),
+      database: database,
+      username: "loom_migrator",
+      password: System.fetch_env!("LOOM_PG_TEST_MIGRATOR_PASSWORD"),
+      tls: :local
+    }
+  end
+
+  def prepare do
+    {:ok, _} = Application.ensure_all_started(:loom_elixir)
+
+    for database <- @databases do
+      admin = config(database)
+      {:ok, %{schema_version: 8}} = Loom.Postgres.migrate(admin)
+      :ok = Loom.Postgres.grant_runtime(admin, "loom_runtime")
+      {:ok, connection} = :loom_pg_connection.open(admin)
+
+      try do
+        sql = File.read!(Path.expand("../priv/postgres/0001_host_effects.sql", __DIR__))
+        results = :epgsql.squery(connection, sql)
+        true = Enum.all?(results, &match?({:ok, _, _}, &1))
+      after
+        :epgsql.close(connection)
+      end
+    end
+  end
+end

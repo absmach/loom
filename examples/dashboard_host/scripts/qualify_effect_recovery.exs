@@ -1,10 +1,14 @@
-# Run through scripts/check_host_effect_recovery.py in a disposable Mnesia directory.
+# Run through the host recovery runners with disposable storage.
 # Four VMs prove effect, budget and explicit continuation recovery across abrupt exits.
 [mode, evidence_path] = System.argv()
 Application.put_env(:dashboard_host, :seed, false)
 Application.put_env(:dashboard_host, :capacity, %{max_outstanding: 3})
 Application.put_env(:dashboard_host, :budget_microunits, 60)
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
+
+if Application.fetch_env!(:dashboard_host, :storage) == :postgres,
+  do: false = :mnesia.system_info(:is_running) == :yes
+
 context = DashboardHost.Demo.context()
 
 await = fn await, fun, remaining ->
@@ -148,7 +152,8 @@ case mode do
       evidence_path |> Kernel.<>(".resume") |> File.read!() |> :erlang.binary_to_term([:safe])
 
     id = command.workflow_id
-    {:ok, snapshot} = Loom.get(DashboardHost.Loom, context, id)
+    # Instance startup schedules recovery asynchronously; wait for its persisted result.
+    {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
     :suspended = snapshot.status
     :interrupted = snapshot.continuation.status
     1 = snapshot.continuation.count

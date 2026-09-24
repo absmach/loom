@@ -3,6 +3,10 @@
 Application.put_env(:dashboard_host, :seed, false)
 Application.put_env(:dashboard_host, :budget_microunits, 100)
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
+
+if Application.fetch_env!(:dashboard_host, :storage) == :postgres,
+  do: false = :mnesia.system_info(:is_running) == :yes
+
 context = DashboardHost.Demo.context()
 
 await = fn await, fun, left ->
@@ -53,7 +57,8 @@ case mode do
     saved = path |> File.read!() |> :erlang.binary_to_term()
     # Restore this fixture's trusted receipt signer before authorizing recovery.
     Application.put_env(:dashboard_host, :receipt_key, saved.key)
-    {:ok, run} = Loom.get(DashboardHost.Loom, context, saved.id)
+    expected = if next == "resume", do: :suspended, else: :failed
+    {:ok, run} = Loom.Testing.await_status(DashboardHost.Loom, context, saved.id, expected)
     true = run.deadline_unix_ms == saved.snapshot.deadline_unix_ms
     1 = step.(run, "repair-1").repair.repairs_used
     true = step.(run, "repair-1") == step.(saved.snapshot, "repair-1")
@@ -62,23 +67,55 @@ case mode do
       :suspended = run.status
       original = hd(step.(run, "assess-2").attempts)
 
-      command =
-        Loom.Workflow.reconciliation(run, "assess-2", original.attempt_id, "inspect-progress")
+      # Recovery can publish suspended before its final task notifications settle.
+      # A stale revision admits no command; refresh only that explicit refusal.
+      await.(
+        await,
+        fn ->
+          {:ok, current} = Loom.get(DashboardHost.Loom, context, saved.id)
 
-      {:ok, _} = Loom.reconcile(DashboardHost.Loom, context, command)
+          command =
+            Loom.Workflow.reconciliation(
+              current,
+              "assess-2",
+              original.attempt_id,
+              "inspect-progress"
+            )
 
-      recovered =
+          case Loom.reconcile(DashboardHost.Loom, context, command) do
+            {:error, %{code: :stale_revision}} -> nil
+            {:ok, _} = accepted -> accepted
+            error -> raise "unexpected reconciliation refusal: #{inspect(error)}"
+          end
+        end,
+        50
+      )
+
+      await.(
+        await,
+        fn ->
+          {:ok, current} = Loom.get(DashboardHost.Loom, context, saved.id)
+          if current.continuation.eligible, do: {:ok, current}
+        end,
+        500
+      )
+
+      {continuation, receipt} =
         await.(
           await,
           fn ->
             {:ok, current} = Loom.get(DashboardHost.Loom, context, saved.id)
-            if current.continuation.eligible, do: {:ok, current}
+            command = Loom.Workflow.resumption(current, "resume-repair")
+
+            case Loom.resume(DashboardHost.Loom, context, command) do
+              {:error, %{code: :stale_revision}} -> nil
+              {:ok, receipt} -> {:ok, {command, receipt}}
+              error -> raise "unexpected continuation refusal: #{inspect(error)}"
+            end
           end,
-          500
+          50
         )
 
-      continuation = Loom.Workflow.resumption(recovered, "resume-repair")
-      {:ok, receipt} = Loom.resume(DashboardHost.Loom, context, continuation)
       {:ok, final} = Loom.Testing.await_status(DashboardHost.Loom, context, saved.id, :failed)
       :repeated_candidate = step.(final, "repair-2").repair.reason
       0 = step.(final, "repair-2").attempt_count

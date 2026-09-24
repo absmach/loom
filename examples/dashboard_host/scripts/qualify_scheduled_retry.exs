@@ -4,6 +4,10 @@ Application.put_env(:dashboard_host, :seed, false)
 Application.put_env(:dashboard_host, :capacity, %{max_outstanding: 1})
 Application.put_env(:dashboard_host, :budget_microunits, 30)
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
+
+if Application.fetch_env!(:dashboard_host, :storage) == :postgres,
+  do: false = :mnesia.system_info(:is_running) == :yes
+
 context = DashboardHost.Demo.context()
 
 await = fn await, fun, left ->
@@ -40,7 +44,7 @@ if mode == "inspect" do
     )
 
   7 = hd(hd(verified.steps).attempts).budget.usage_microunits
-  {:ok, store} = :loom_store.open("dashboard-demo")
+  %{store: store} = :loom_instance.dependencies(DashboardHost.Loom)
   {:ok, execution} = :loom_store.get(store, :executions, attempt.attempt_id)
   original = elem(execution, tuple_size(execution) - 1).intent
 
@@ -74,7 +78,7 @@ else
   # This is the trusted artifact created by the previous fixture VM.
   saved = path |> File.read!() |> :erlang.binary_to_term()
   id = saved.id
-  {:ok, snapshot} = Loom.get(DashboardHost.Loom, context, id)
+  {:ok, snapshot} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :suspended)
   :suspended = snapshot.status
   true = snapshot.continuation.deadline_unix_ms == saved.snapshot.continuation.deadline_unix_ms
   :cancelled = DashboardHost.EffectReceipts.commit(saved.original, %{"late" => true}).outcome

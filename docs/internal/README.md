@@ -9,6 +9,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 
 | Document | Purpose |
 | --- | --- |
+| [PG-4 dashboard host](pg4-dashboard-host.md) | SQL business state, fail-stop host supervision, UI/release and crash recovery |
 | [PG-4 remote host](pg4-remote-host.md) | PostgreSQL sender/receiver integration, atomic document writes and seven-VM recovery |
 | [PG-4 receiver identity](pg4-receiver-identity.md) | Schema 8, pinned receiver ledgers, replacement protection and upgrade evidence |
 | [PG-4 durable outbox](pg4-outbox.md) | PostgreSQL claims, attempt bounds, separate receiver databases and restart recovery |

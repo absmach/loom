@@ -528,8 +528,9 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 **PG-1 through PG-3 are complete; PG-4 is in progress:** PostgreSQL
 [effect receipts](../pg4-effects.md) and [outbox claims](../pg4-outbox.md) are
 implemented, including [receiver identity](../pg4-receiver-identity.md) and the
-[remote host integration](../pg4-remote-host.md); dashboard and embedded example
-integration remains. Follow the
+[remote host integration](../pg4-remote-host.md). The
+[dashboard PostgreSQL profile](../pg4-dashboard-host.md) is qualified; embedded
+example integration remains. Follow the
 [PostgreSQL transition plan](postgresql-transition.md) and
 [ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
 [PG-3 qualification](../pg3-qualification.md) closes engine/SDK parity, the complete
@@ -537,8 +538,8 @@ transaction/error audit, bounded physical storage for accumulated evidence, and
 restart/failure checks. All 29 release stages passed on the same source digest as
 the PostgreSQL gate.
 
-Next migrate the dashboard host's business writes and the embedded example to
-PostgreSQL, using the explicit SQL transaction context for host effects.
+Next migrate the two-instance embedded example to PostgreSQL and qualify its
+fresh package/release consumers.
 Offline migration, full SQL host/restore/performance qualification, controlled live
 cutover and Mnesia removal remain later phases. D6 stays closed; Airlock and the
 shared service remain separate product work.

@@ -671,3 +671,14 @@ inspects the resulting history without publishing. Chromium tests candidate evid
 links, keyboard history selection, saved disclosure, reload/reconnect, section links
 and desktop/mobile layout. The 28-stage release runner includes these checks; all
 fixtures stay isolated from the user's preview. See [approval history](design/approval-history.md).
+
+## PostgreSQL dashboard host
+
+`python3 scripts/check_postgres_dashboard.py --output /tmp/loom-dashboard-postgres-check`
+provisions isolated databases for host integration, retention, lifecycle, effect
+recovery, retries, repairs and the existing browser checks. It requires the dashboard
+Node/Playwright dependencies as well as the PostgreSQL toolchain, and retains logs
+and screenshots. The main host instance and business receipts use PostgreSQL;
+Sandbox and explicit ephemeral test instances remain ETS. See the
+[checkpoint and evidence](pg4-dashboard-host.md). Existing Mnesia restore checks
+remain separate until PostgreSQL restore qualification in PG-6.

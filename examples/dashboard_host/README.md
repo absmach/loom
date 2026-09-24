@@ -1,7 +1,7 @@
 # Dashboard host
 
-A small Phoenix application embedding `loom_dashboard`, the SDK and one Mnesia
-Loom instance. Deterministic draft → review → host-approval workflows demonstrate
+A small Phoenix application embedding `loom_dashboard`, the SDK and one durable
+Loom instance, with explicit PostgreSQL configuration during the storage transition. Deterministic draft → review → host-approval workflows demonstrate
 running, completed, failed, rejected and waiting states. No paid agents are called.
 
 ```sh
@@ -66,17 +66,17 @@ host recorded its result. Select **Check outcome** to recover that evidence. The
 attempt settles while the run stays suspended; inspection does not resume or retry.
 Then **Resume workflow** explicitly continues the remaining steps with the recovered
 draft preserved and the original deadline, budget and attempt limits.
-The fixture now writes its draft and receipt atomically in host-owned Mnesia tables
+The fixture writes its draft and receipt atomically in the configured durable store
 using `Loom.Effects`. Evidence survives an abrupt host restart. The 4096-operation
 ledger refuses new admissions at capacity and never evicts cancellation fences.
 Missing older Agent evidence stays unknown; it cannot be recovered retroactively.
 
 The **External draft · Stop work** fixture simulates a running external operation.
-Choose **Stop external work** to request cancellation. Its host Mnesia ledger retains
+Choose **Stop external work** to request cancellation. Its host ledger retains
 whichever completion/cancellation result wins; late completion cannot overwrite a
 cancelled receipt. The UI records the request separately from the observed outcome,
 keeps the run suspended, and does not claim resource cleanup. No real remote process
-or paid provider is used. The fence protects only the host's transactional Mnesia
+or paid provider is used. The fence protects only the host's transactional
 draft write. It does not fence remote network calls or deliver an outbox. See the
 [host effect boundary](../../docs/internal/design/host-effect-boundary.md).
 
@@ -103,11 +103,52 @@ This loopback-only fixture automatically grants its demo operator session. Real
 products replace `DashboardHost.Access`, `Policy` and the demo session plug with
 their own authentication and authorization; see the [integration guide](../../packages/loom_dashboard/README.md).
 
-Data persists in `data/loom`. Use `LOOM_MNESIA_DIR=/absolute/path` to select a
+In the legacy Mnesia profile, data persists in `data/loom`. Use `LOOM_MNESIA_DIR=/absolute/path` to select a
 separate directory and `PORT=4106` to change the listening port. Seed data is added
 only to an empty instance. The current engine suspends unfinished runs after a
 restart; use a fresh directory for a fresh nine-run demonstration. Never share the
 same Mnesia directory between concurrently running hosts.
+
+## PostgreSQL profile
+
+Run the isolated PostgreSQL qualification from the repository root:
+
+```sh
+python3 scripts/check_postgres_dashboard.py --output /tmp/loom-dashboard-postgres-check
+```
+
+This requires Docker Compose, OpenSSL, Erlang/OTP 29, Elixir/Mix, Python 3, Node,
+Playwright and its browser (or `CHROMIUM_PATH`). It provisions a unique local
+PostgreSQL container and separate databases for the host suite, retention, lifecycle,
+four crash-recovery fixtures and browser checks. It retains sanitized logs and
+screenshots, then removes its container/databases. No model provider is used.
+
+To run against a separately provisioned database, set `LOOM_STORAGE=postgres` and
+supply `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME`, `LOOM_PG_PASSWORD` and
+optionally `LOOM_PG_PORT` (default 5432). `LOOM_PG_TLS=verify` is the default;
+`LOOM_PG_TLS=local` permits plaintext only on literal loopback addresses. Supply
+credentials through trusted runtime configuration, never workflow inputs.
+
+Before startup, use the migration role to call `Loom.Postgres.migrate/1` and
+`Loom.Postgres.grant_runtime/2`, then apply the host's
+[business schema](priv/postgres/0001_host_effects.sql) once. That fixture SQL grants
+DML to `loom_runtime`. Startup uses the runtime role, validates Loom's schema and
+checks both host tables; it never creates missing tables or switches backends on
+failure. The setup in `scripts/database.exs` is restricted to the disposable
+qualification databases.
+
+The primary workflow instance, effect ledger, drafts and original submission
+acknowledgements use the same PostgreSQL database. Draft mutation and completion
+receipt share the explicit `Loom.Effects` SQL transaction. Acknowledgement replay
+returns the original saved result, including after completion. Studio and Review
+share that durable instance; Sandbox remains explicitly ephemeral ETS.
+The host supervises its pool and stops dependent services before closing it.
+
+The default remains the existing Mnesia configuration until the scheduled cutover.
+`LOOM_MNESIA_DIR` applies only to that legacy profile. PostgreSQL startup does not
+import existing Mnesia data. Legacy backup/restore and recurring-restore scripts
+below still qualify Mnesia; PostgreSQL restore qualification is a later PG-6 gate.
+See the [dashboard PostgreSQL record](../../docs/internal/pg4-dashboard-host.md).
 
 ## Test or release
 
@@ -119,7 +160,8 @@ MIX_ENV=prod mix release
 PHX_SERVER=true _build/prod/rel/dashboard_host/bin/dashboard_host start
 ```
 
-Host tests use fresh temporary Mnesia directories and remove them after the suite.
+Default host tests use fresh temporary Mnesia directories and remove them after the suite.
+The PostgreSQL runner supplies disposable migrated databases instead.
 The release loads Mnesia without starting its schema before Loom configures it.
 It serves dashboard assets from the dependency's `priv` directory and its own
 prebuilt Phoenix/LiveView client. Browser and isolated Git consumer/release checks
@@ -208,7 +250,7 @@ See the [telemetry contract](../../docs/internal/design/api-telemetry.md).
 
 The dashboard now offers **Studio demo**, **Review workspace**, and **Sandbox ·
 separate instance**. Studio and Review use different native resource scopes in the
-same Mnesia instance. Sandbox uses its own ephemeral ETS instance and resets when
+same durable instance. Sandbox uses its own ephemeral ETS instance and resets when
 the host restarts. Each extra workspace has a deterministic review fixture; no
 model calls are made. The demo submission form and `/demo/metrics` still target
 Studio. Artifact report links include their workspace and recheck its current
@@ -243,7 +285,7 @@ limit zero to stop all newly ready operations.
 Disabling skips both instance and workflow budget checks for new operations while
 preserving older accounting. The preview explains continuation-mode and unknown
 history implications. Restore the reviewed finite value after testing. Existing
-Mnesia settings win over `LOOM_BUDGET_MICROUNITS` on restart; use the editor to change
+persisted settings win over `LOOM_BUDGET_MICROUNITS` on restart; use the editor to change
 an existing store. Raising a budget does not retry already-denied work.
 
 The saved `budget` link shows the accepted change and the current setting separately.

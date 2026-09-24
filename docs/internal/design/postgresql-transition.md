@@ -12,8 +12,9 @@ The active phase is **PG-4: host effects/outbox helpers**. The
 fences and an explicit SQL callback context. The [outbox slice](../pg4-outbox.md)
 adds durable claims, bounded attempts and separate-database recovery.
 [Receiver identity](../pg4-receiver-identity.md) and the
-[remote host migration](../pg4-remote-host.md) are implemented; dashboard and embedded
-example integration remains. Offline migration,
+[remote host migration](../pg4-remote-host.md) are implemented. The
+[dashboard host](../pg4-dashboard-host.md) now has a qualified PostgreSQL profile;
+embedded example integration remains. Offline migration,
 full PostgreSQL host/performance/restore qualification, controlled live cutover and
 Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -374,9 +375,11 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-4**—migrate the dashboard host and embedded example, and
-qualify their SQL integration. The remote host's authenticated transport and
-seven-VM recovery now pass on PostgreSQL ([evidence](../pg4-remote-host.md)).
+Next action: **PG-4**—migrate the two-instance embedded example and qualify its
+fresh package/release consumers on PostgreSQL. The dashboard's SQL business state,
+fail-stop supervision, host suite, recovery, release boot and browser flows are
+qualified ([evidence](../pg4-dashboard-host.md)). The remote host's authenticated
+transport and seven-VM recovery also pass ([evidence](../pg4-remote-host.md)).
 Durable receiver identity is implemented
 ([contract and evidence](../pg4-receiver-identity.md)). PostgreSQL host receipts/fences,
 the explicit SQL callback context and outbox claims/epochs are implemented

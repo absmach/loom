@@ -165,6 +165,8 @@ class Qualification:
             self.run(name + "-format", ["mix", "format", "--check-formatted", *files], cwd=ROOT / path)
         self.run("host-retention", ["mix", "test", "--only", "retention"], cwd=HOST,
                  env={"LOOM_EVENT_HISTORY_LIMIT": "2"})
+        self.run("host-postgres", ["python3", "scripts/check_postgres_dashboard.py", "--output",
+                                  str(self.output / "dashboard-postgres")], timeout=2400)
         for check in ("host_effect_recovery", "host_restore", "host_retry", "host_scheduled_retry",
                       "host_repair", "host_recurring_schedule", "code_inspection", "embedded_package", "dashboard_package"):
             args = ["python3", f"scripts/check_{check}.py"]

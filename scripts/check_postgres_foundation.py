@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import re
 import socket
 import subprocess
 import time
@@ -17,13 +18,13 @@ COMPOSE = ROOT / 'examples/postgres/compose.yaml'
 IMAGE = 'postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae'
 
 
-def main(store=False, engine=False, effects=False, outbox=False, remote=False):
+def main(store=False, engine=False, effects=False, outbox=False, remote=False, dashboard=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='New evidence directory')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     output = args.output.resolve()
-    project = ('loom-pg4-' if effects or remote else 'loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
+    project = ('loom-pg4-' if effects or remote or dashboard else 'loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -36,7 +37,7 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False):
                LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_PORT=str(port),
                LOOM_PG_TEST_MIGRATOR_PASSWORD=admin, LOOM_PG_TEST_RUNTIME_PASSWORD=runtime)
     compose = ['docker', 'compose', '-p', project, '-f', str(COMPOSE)]
-    report = {'phase': 'PG-4 remote host' if remote else 'PG-4 outbox' if outbox else 'PG-4 effects' if effects else 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
+    report = {'phase': 'PG-4 dashboard host' if dashboard else 'PG-4 remote host' if remote else 'PG-4 outbox' if outbox else 'PG-4 effects' if effects else 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}
     from check_d3_release import source_digest
     report['source_sha256'] = source_digest()
@@ -44,17 +45,18 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False):
     def write():
         (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
 
-    def run(name, command, timeout=180, cwd=ROOT):
+    def run(name, command, timeout=180, cwd=ROOT, complete=None):
         print('START', name, flush=True)
         started = time.monotonic()
         result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=timeout, text=True)
         safe = result.stdout.replace(admin, '[REDACTED]').replace(runtime, '[REDACTED]')
         (output / (name + '.log')).write_text(safe)
-        report['steps'].append({'name': name, 'result': 'passed' if result.returncode == 0 else 'failed',
+        passed = result.returncode == 0 and (complete is None or re.search(complete, safe) is not None)
+        report['steps'].append({'name': name, 'result': 'passed' if passed else 'failed',
                                 'seconds': round(time.monotonic()-started, 2), 'log': name+'.log'})
         write()
-        if result.returncode:
+        if not passed:
             raise RuntimeError(name + ' failed; see ' + str(output / (name+'.log')))
         print('PASS ', name, flush=True)
 
@@ -166,6 +168,50 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False):
                 'RemoteHost.TestDatabase.prepare()'], 120, cwd=host)
             run('remote-tests', ['mix', 'test'], 180, cwd=host)
             run('remote-recovery', ['python3', 'scripts/remote_host_recovery.py'], 240)
+        if dashboard:
+            env.setdefault('ERL_FLAGS', '+S 4:4')
+            env.update(LOOM_PG_DASHBOARD_TEST='1', LOOM_STORAGE='postgres',
+                       LOOM_PG_HOST='127.0.0.1', LOOM_PG_USERNAME='loom_runtime',
+                       LOOM_PG_PASSWORD=runtime, LOOM_PG_TLS='local',
+                       LOOM_PG_DATABASE='loom_pg4_dashboard_test',
+                       LOOM_BUDGET_MICROUNITS='1000000', PHX_SERVER='false', MIX_ENV='dev')
+            env.pop('LOOM_EVENT_HISTORY_LIMIT', None)
+            host = ROOT / 'examples/dashboard_host'
+            for suffix in ('test', 'retention', 'recovery', 'retry', 'scheduled_retry', 'repair', 'browser', 'lifecycle'):
+                database = 'loom_pg4_dashboard_' + suffix
+                run(database, compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
+                    '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + database])
+            run('dashboard-dependencies', ['mix', 'deps.get'], 120, cwd=host)
+            run('dashboard-compile', ['mix', 'compile', '--warnings-as-errors'], 120, cwd=host)
+            run('dashboard-migrate', ['mix', 'run', '--no-start', '-r', 'scripts/database.exs', '-e',
+                'DashboardHost.TestDatabase.prepare()'], 120, cwd=host)
+            env['LOOM_PG_DATABASE'] = 'loom_pg4_dashboard_lifecycle'
+            run('dashboard-lifecycle', ['mix', 'run', '--no-start', 'scripts/qualify_postgres.exs'], 120, cwd=host)
+            for suffix, script in (('recovery', 'effect_recovery'), ('retry', 'retry'),
+                                   ('scheduled_retry', 'scheduled_retry'), ('repair', 'repair')):
+                env['LOOM_PG_DATABASE'] = 'loom_pg4_dashboard_' + suffix
+                run('dashboard-' + suffix, ['python3', 'scripts/check_host_' + script + '.py'], 360)
+            env.update(MIX_ENV='prod', LOOM_PG_DATABASE='loom_pg4_dashboard_lifecycle')
+            run('dashboard-release', ['mix', 'release', '--overwrite'], 240, cwd=host)
+            run('dashboard-release-boot', ['_build/prod/rel/dashboard_host/bin/dashboard_host', 'eval',
+                'Application.put_env(:dashboard_host, :seed, false); '
+                '{:ok, _} = Application.ensure_all_started(:dashboard_host); '
+                '{:postgres, _} = DashboardHost.Storage.backend(); '
+                'false = :mnesia.system_info(:is_running) == :yes; '
+                ':ok = Application.stop(:dashboard_host); '
+                'nil = Process.whereis(:dashboard_host_postgres); '
+                'IO.puts("PostgreSQL dashboard release boot passed")'], 90, cwd=host,
+                complete='PostgreSQL dashboard release boot passed')
+            env['MIX_ENV'] = 'dev'
+            env['LOOM_PG_DATABASE'] = 'loom_pg4_dashboard_browser'
+            run('dashboard-browser', ['python3', 'scripts/dashboard_postgres_browser.py', str(output)], 420)
+            env['LOOM_PG_DATABASE'] = 'loom_pg4_dashboard_test'
+            env['MIX_ENV'] = 'test'
+            run('dashboard-tests', ['mix', 'test'], 1200, cwd=host, complete=r'Result: \d+ passed')
+            env.update(LOOM_PG_DATABASE='loom_pg4_dashboard_retention', LOOM_EVENT_HISTORY_LIMIT='2')
+            run('dashboard-retention', ['mix', 'test', '--only', 'retention'], 180, cwd=host, complete=r'Result: \d+ passed')
+            env.pop('LOOM_EVENT_HISTORY_LIMIT')
+            env['MIX_ENV'] = 'dev'
         if source_digest() != report['source_sha256']:
             raise RuntimeError('Candidate source changed during qualification')
         report['result'] = 'passed'

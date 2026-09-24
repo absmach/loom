@@ -156,4 +156,70 @@ defmodule DashboardHost.EffectReceiptsTest do
              %{}
            ) == :deny
   end
+
+  test "original acknowledgement survives concurrent replay and rejects changed binding" do
+    e = envelope()
+    result = Receipts.start(e) |> Map.put(:remote_ref, "original")
+
+    results =
+      1..8
+      |> Enum.map(fn _ -> Task.async(fn -> Receipts.remember_submission(e, result) end) end)
+      |> Task.await_many()
+
+    assert Enum.all?(results, &(&1 == result))
+    assert Receipts.remember_submission(e, %{result | remote_ref: "replacement"}) == result
+    assert Receipts.remember_submission(%{e | generation: 2}, result) == nil
+    assert Receipts.submission(%{e | generation: 2}) == nil
+    assert Receipts.submission(Map.put(e, :result, result)) == result
+  end
+
+  test "invalid output rolls back the business write with the completion receipt" do
+    e = envelope()
+    assert %{outcome: :running} = Receipts.start(e)
+
+    assert %{outcome: :uncertain} =
+             Receipts.commit(e, %{"too_large" => String.duplicate("x", 5000)})
+
+    assert Receipts.document(e) == nil
+    assert %{outcome: :running} = Receipts.lookup(e)
+    assert %{outcome: :completed} = Receipts.commit(e, %{"valid" => "value\u0000with NUL"})
+    assert Receipts.document(e) == %{"valid" => "value\u0000with NUL"}
+  end
+
+  @tag :postgres
+  test "rejected SQL draft write leaves only running evidence and can be retried" do
+    {:ok, connection} =
+      :loom_pg_connection.open(DashboardHost.TestDatabase.config("loom_pg4_dashboard_test"))
+
+    e = envelope()
+    assert %{outcome: :running} = Receipts.start(e)
+
+    key =
+      :erlang.term_to_binary(Map.take(e, [:instance_id, :scope, :operation_id]), [
+        :deterministic
+      ])
+
+    sql =
+      "ALTER TABLE public.dashboard_host_drafts ADD CONSTRAINT reject_fixture CHECK " <>
+        "(operation_key <> decode('" <> Base.encode16(key) <> "','hex'))"
+
+    try do
+      {:ok, _, _} = :loom_pg_connection.query(connection, sql, [])
+      assert %{outcome: :uncertain} = Receipts.commit(e, %{"rejected" => true})
+      assert Receipts.document(e) == nil
+      assert %{outcome: :running} = Receipts.lookup(e)
+    after
+      :loom_pg_connection.query(
+        connection,
+        "ALTER TABLE public.dashboard_host_drafts DROP CONSTRAINT IF EXISTS reject_fixture",
+        []
+      )
+
+      :epgsql.close(connection)
+    end
+
+    assert %{outcome: :completed} = saved = Receipts.commit(e, %{"accepted" => true})
+    assert Receipts.commit(e, %{"duplicate" => true}) == saved
+    assert Receipts.document(e) == %{"accepted" => true}
+  end
 end

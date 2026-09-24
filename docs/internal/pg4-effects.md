@@ -100,9 +100,9 @@ must observe exactly one lost reply; the callback count must remain one and both
 the business row and completed receipt must be readable afterward.
 
 This slice does not close the PG-4 acceptance gate. The subsequent [outbox slice](pg4-outbox.md) covers PostgreSQL claims/epochs,
-attempt bounds and recovery with separate sender/receiver databases. Receiver identity is covered by the [schema-8 slice](pg4-receiver-identity.md). Remaining:
-both example hosts and their business tables, and the complete
-example transport/recovery qualification. Offline import
+attempt bounds and recovery with separate sender/receiver databases. Receiver identity is covered by the [schema-8 slice](pg4-receiver-identity.md). The subsequent [remote](pg4-remote-host.md) and
+[dashboard](pg4-dashboard-host.md) integrations qualify their SQL business tables
+and recovery. The embedded example and its consumers remain PG-4 work. Offline import
 is PG-5; complete PostgreSQL release/restore/performance qualification is PG-6.
 
 ## Retained qualification evidence

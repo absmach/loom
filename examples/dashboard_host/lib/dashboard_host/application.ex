@@ -25,37 +25,38 @@ defmodule DashboardHost.Application do
       end
 
     children = [
+      DashboardHost.Storage,
       {Phoenix.PubSub, name: DashboardHost.PubSub},
       {Task.Supervisor, name: DashboardHost.Fixtures},
-      {Loom,
-       [
-         id: "dashboard-demo",
-         name: DashboardHost.Loom,
-         storage: Application.fetch_env!(:dashboard_host, :storage),
-         capacity: Application.get_env(:dashboard_host, :capacity, %{}),
-         authorization: %{module: DashboardHost.Policy, options: %{}},
-         activity: %{module: DashboardHost.Redactor, options: %{}},
-         telemetry: true,
-         executor_inventory: %{module: DashboardHost.ExecutorInventory, options: %{}},
-         operations: %{
-           {"fixture.repair_assess", "1"} => %{entry | module: DashboardHost.RepairOperation},
-           {"fixture.repair_apply", "1"} => %{entry | module: DashboardHost.RepairOperation},
-           {"fixture.draft", "1"} => entry,
-           {"fixture.review", "1"} => entry,
-           {"fixture.effect", "1"} => %{
-             entry
-             | effect: :idempotent_mutation,
-               reserve_microunits: 20
-           },
-           {"fixture.remote", "1"} => %{
-             module: DashboardHost.RemoteOperation,
-             options: %{},
-             effect: :idempotent_mutation,
-             dispatch: :submit,
-             reserve_microunits: 20
-           }
-         }
-       ] ++ budget ++ history},
+      DashboardHost.Storage.instance(
+        [
+          id: "dashboard-demo",
+          name: DashboardHost.Loom,
+          capacity: Application.get_env(:dashboard_host, :capacity, %{}),
+          authorization: %{module: DashboardHost.Policy, options: %{}},
+          activity: %{module: DashboardHost.Redactor, options: %{}},
+          telemetry: true,
+          executor_inventory: %{module: DashboardHost.ExecutorInventory, options: %{}},
+          operations: %{
+            {"fixture.repair_assess", "1"} => %{entry | module: DashboardHost.RepairOperation},
+            {"fixture.repair_apply", "1"} => %{entry | module: DashboardHost.RepairOperation},
+            {"fixture.draft", "1"} => entry,
+            {"fixture.review", "1"} => entry,
+            {"fixture.effect", "1"} => %{
+              entry
+              | effect: :idempotent_mutation,
+                reserve_microunits: 20
+            },
+            {"fixture.remote", "1"} => %{
+              module: DashboardHost.RemoteOperation,
+              options: %{},
+              effect: :idempotent_mutation,
+              dispatch: :submit,
+              reserve_microunits: 20
+            }
+          }
+        ] ++ budget ++ history
+      ),
       Supervisor.child_spec(
         {Loom,
          [
@@ -73,7 +74,12 @@ defmodule DashboardHost.Application do
     ]
 
     with {:ok, pid} <-
-           Supervisor.start_link(children, strategy: :one_for_one, name: DashboardHost.Supervisor) do
+           Supervisor.start_link(children,
+             strategy: :one_for_one,
+             auto_shutdown:
+               if(DashboardHost.Storage.postgres?(), do: :any_significant, else: :never),
+             name: DashboardHost.Supervisor
+           ) do
       if Application.get_env(:dashboard_host, :seed) do
         DashboardHost.Demo.seed()
         DashboardHost.Demo.seed_navigation()
