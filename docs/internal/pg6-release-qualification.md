@@ -1,25 +1,113 @@
 # PG-6 PostgreSQL release qualification
 
-**Status:** PG-6.1 functional release and PG-6.2/3 operating qualification pass on
-one unchanged schema-9 candidate. PG-6.4 workload qualification and the complete
-PG-6.5 matrix remain open. At the user's request to move on because of time pressure,
-the long workload runs are deferred, not passed. [PG-7](pg7-fresh-rollout.md) is
-complete and the selected preview runs on PostgreSQL. See
-[PG-8](pg8-mnesia-removal.md) for runtime removal and current qualification. PG-5
-remains closed under the fresh-database scope, with no Mnesia test-data transfer required.
+**Status: complete for the reduced migration scope — 2026-09-25.**
+On 2026-09-25 the user requested minimum practical validation after completing
+[PG-7](pg7-fresh-rollout.md) and [PG-8](pg8-mnesia-removal.md). Migration and runtime
+removal are implemented. The single closure smoke check passed in 54.82 seconds,
+including restart, logical restore and cleanup. PG-6 and the PostgreSQL migration
+are closed for this development scope.
 
-## Checkpoints
+This plan supersedes the original PG-6.4/5 exit requirements below. The earlier
+results and failures remain historical evidence. Large workload tiers and soaks
+are removed from migration closure, not relabeled as passed.
 
-| Checkpoint | Acceptance |
-| --- | --- |
-| PG-6.1 — Functional release | One source fingerprint across engine/SDK, effects, outbox, remote host, coding product, embedded consumers and dashboard; packaged SQL releases and browser flows; successful disposable database cleanup. |
-| PG-6.2 — Backup and restore | Logical and physical backup/restore plus point-in-time recovery on persistent storage; verify engine and host evidence, restart/replay behavior and measured recovery times. |
-| PG-6.3 — Operating failures | Persistent-media primary interruption, connection exhaustion, pool recovery, lock/deadlock and ambiguous-commit drills; verify ownership, bounded failure and receipt recovery. |
-| PG-6.4 — Workload tiers | Fixed 1k/10k/100k retained-run tiers and 60-minute load/soak gates against the existing budgets; report latency, resource use and storage growth. |
-| PG-6.5 — Final candidate | Rerun all gates on one unchanged candidate; publish operating/restore runbooks, measured resource envelope and known limits. |
+## Completed minimum closure plan
 
-PG-7 then switches the selected preview to a fresh PostgreSQL database. PG-8 removes
-Mnesia runtime modules and dependencies and repeats final release qualification.
+### 1. Reuse completed evidence — done
+
+Keep the passing schema-9 functional and operating reports:
+`/tmp/loom-pg6-schema9-release-2/report.json` and
+`/tmp/loom-pg6-schema9-operations-2/report.json`. They cover engine/SDK, effects,
+outbox, consumers, backup/PITR and failure recovery on their recorded candidate.
+PG-8 adds removal-specific checks, package/host development evidence and the
+successful retained-preview restart, browser and receipt replay. Its full rerun
+was interrupted and is not a pass; see the PG-8 record for exact evidence limits.
+
+Do not rerun those suites just to close PG-6. Confirm the intended Git revision
+and reuse the PG-8 preview refresh record; no further live-preview restart is needed.
+
+### 2. Run one small end-to-end smoke check — passed
+
+Use the existing probe on a disposable PostgreSQL database:
+
+```sh
+CHROMIUM_PATH=/path/to/chrome \
+python3 scripts/check_postgres_load.py --output /tmp/loom-pg6-closure-smoke \
+  --probe --runs 20 --viewers 1 --seconds 20
+```
+
+Use a new output directory and the already installed Chromium. This is 20 primary
+seed workflows, a 20-second producer exercise (80 additional workflows), one
+browser viewer, and the fixture's small scope/approval controls. The same run
+already includes a fresh host restart and one logical backup/restore; no separate
+recovery runner is needed.
+
+Pass when:
+
+- Submitted work completes and SDK totals, scope isolation and retained records
+  reconcile; the dashboard connects, updates and searches without errors.
+- The existing small-profile latency/resource checks pass without changing limits.
+- Restart and logical restore retain the expected workflows and exact durable
+  payload fingerprints.
+- The source fingerprint stays unchanged and owned database/container/disk cleanup
+  succeeds.
+
+Expect a few minutes including setup. Stop the run after **10 minutes**, allow
+its cleanup to finish and inspect the specific failure or stall. Do not extend
+the budget, add profiles or start a broader matrix automatically. If a defect is
+found, fix it and repeat only the affected check (or this small probe if needed).
+
+### 3. Record closure and stop — done
+
+Record the revision, report path and smoke outcome alongside the reused evidence.
+If it passes, close PG-6 and the PostgreSQL migration for the revised development
+scope. The probe's `qualification: false` remains correct: it does not certify
+large-scale capacity. Document the changed acceptance scope separately rather
+than changing historical reports or qualification flags.
+
+## Outside migration closure
+
+No exact D4 matrix, 1k/10k/100k tiers, one-hour soaks, full release/package/import
+rerun, repeated physical-backup/PITR/failure campaign, or cache/freshness feature
+work. These remain optional future performance or release-hardening work, triggered
+by an actual deployment requirement or observed defect. No supported 100k-run
+capacity or production recovery-time claim follows from this smoke check.
+
+## Closure result — 2026-09-25
+
+The one authorized smoke run passed:
+`/tmp/loom-pg6-closure-smoke/report.json`.
+Execution budget evidence is in the same directory's `execution-budget.json`.
+
+- Revision: `2a6324e1fe210304dff39bd0994fbbb95d3e38c0`.
+- Unchanged runtime source SHA-256:
+  `76a4edff08566433624db617c8e0f4415cf4b3196fcc5cae7415408356f16da0`.
+- Profile: 20 primary seeds, one browser viewer, 20 seconds of activity; all
+  80 newly produced workflows completed. SDK restart/restore totals were 102,
+  including the fixture's two watched workflows; excluded-scope fixtures were
+  checked separately.
+- All existing small-profile correctness, latency and resource checks passed.
+  List p95 was 59.066 ms, history p95 17.901 ms, completion p95 1,105 ms and
+  pool checkout p95 0.055 ms. The browser observed 31 live patches, completed
+  search interactions and recorded no errors.
+- Restart readiness was 595 ms. Logical restore plus verification took 4.814 s.
+  Durable payload fingerprints matched across all eight checked tables.
+- Total elapsed time including setup and cleanup was 54.82 s, below the
+  600-second cap. Owned containers and the scratch disk directory were removed.
+- The live preview was not restarted or modified by this run.
+
+No broader runner was launched. The probe retains `qualification: false` and its
+original workload-qualification metadata. PG-6 closure follows the explicitly
+revised acceptance scope, combining this small current-source result with the
+previously recorded functional/operating and PG-8 evidence. It does not imply a
+full post-removal matrix or any large-capacity/soak qualification.
+
+## Historical plan and evidence
+
+The sections below preserve the original broader plan and its development history.
+Statements about remaining full matrices, pending schema approval or future PG-7/8
+steps describe their dated checkpoints; the reduced closure plan above governs
+current work. The old full runners remain available for separately scoped use.
 
 ## Functional release runner
 
@@ -110,7 +198,7 @@ single-candidate matrix in PG-6.5. Next implementation checkpoint is PG-6.2
 backup/restore. No live preview or runtime defaults were changed.
 
 
-## Current remaining-work checkpoint — 2026-09-24
+## Historical remaining-work checkpoint — 2026-09-24
 
 The user authorized completing all remaining PG-6 checkpoints together. The new
 persistent-media operating runner is `scripts/check_postgres_operations.py`;

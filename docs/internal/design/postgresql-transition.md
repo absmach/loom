@@ -1,6 +1,7 @@
 # PostgreSQL transition plan
 
-**Status:** PG-1 through PG-5 are complete for their accepted phase profiles.
+**Status:** PostgreSQL migration complete for the revised development scope.
+PG-1 through PG-8 are closed for their recorded acceptance profiles.
 PG-5 closes under the user's 2026-09-24 decision to discard legacy test data and
 start with a fresh PostgreSQL database. The
 [consolidated PG-3 acceptance record](../pg3-qualification.md) covers engine/SDK
@@ -30,11 +31,15 @@ data; its failed historical checkpoint is excluded from the revised exit gate.
 **PG-7 fresh-database rollout is complete:** the selected preview on port 4115
 uses PostgreSQL, with smoke/browser and restart/replay evidence recorded in the
 [rollout checkpoint](../pg7-fresh-rollout.md). PG-6 functional/operating checks
-passed; its long workload tiers remain deferred. PG-8 Mnesia removal and final
-qualification remain. D1–D6 stay closed.
+passed. [PG-8](../pg8-mnesia-removal.md) is complete with targeted validation,
+and Mnesia runtime support is removed. At the user's 2026-09-25 request,
+[PG-6 closure](../pg6-release-qualification.md) used one small end-to-end smoke
+run, which passed with restart, logical restore and cleanup in 54.82 seconds.
+Large tiers and soaks are outside migration closure and remain unqualified.
+D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
 [PG-2 store/ownership evidence](../pg2-qualification.md).
-**Date:** 2026-09-24
+**Date:** 2026-09-25
 **Baseline:** `f77fa9e` — D1–D6 complete; 28 qualification stages passed, 565 suite
 tests and two independent consumer tests, plus full browser qualification.
 **Decision:** [ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
@@ -200,9 +205,9 @@ Mnesia compatibility ends at PG-8, not at an unspecified future date.
 | **PG-3 — Full engine/SDK parity (complete)** | Wire configuration and all workflow, budget, capacity, retry, schedule, usage/report and query paths to PostgreSQL. Replace unbounded operational scans with explicit bounded/indexed paths where necessary. | Existing native and SDK behavior passes on PostgreSQL; IDs/digests/cursors/totals match fixtures; failed/revoked/stale commands cannot partially write; real restart suspends uncertain work. |
 | **PG-4 — Host effects, outbox and examples (complete)** | PostgreSQL receipts/fences/claim storage; explicit transaction handle for host SQL mutation; migrate dashboard and remote fixture business state; update helpers and embedded examples. | Effect and receipt commit/rollback together; cancellation wins correctly; duplicate dispatch/lost replies/crashed claim owners preserve bounds; separate receiver DB and stale-owner tests pass. |
 | **PG-5 — Offline migration and rehearsal (complete, revised scope)** | Pinned schema-9 Mnesia exporter, manifests/checksums, bounded resumable PostgreSQL importer, inactive staging state, verification and activation procedure; explicit host-state migration hooks. | Full fixture migrates without loss; interrupted import resumes; altered/unsupported/orphan/conflicting sources fail; activation is atomic; rollback rehearsal works before new execution. Preview-data transfer waived by the user on 2026-09-24. |
-| **PG-6 — Qualification and operating runbooks** | PostgreSQL-backed full release runner, fresh-package consumers, browser checks, restore drills, unavailable-primary cases and retained-history benchmarks. | All gates below pass on one unchanged candidate; documented restore timings/resource envelope, backup evidence and known limits; no hidden Mnesia runtime requirement. |
+| **PG-6 — Minimal migration closure (complete, revised)** | Reuse completed functional/operating and PG-8 evidence; run one disposable 20-seed, one-viewer, 20-second probe with restart and logical restore. | Small probe and cleanup pass on unchanged source; record evidence and limits. Large workload tiers, soaks and full-matrix reruns are outside this closure scope. |
 | **PG-7 — Fresh PostgreSQL rollout (complete)** | Provision a fresh database and host schema, configure PostgreSQL runtime/defaults, restart the selected preview and verify normal operation. Existing Mnesia test data is not imported. | The running host uses PostgreSQL; smoke workflow, reports, receipts and restart/replay checks pass; no implicit Mnesia fallback. |
-| **PG-8 — Remove Mnesia and close transition** | Delete production Mnesia modules/defaults/dependencies and legacy live import API; retain immutable legacy migration tooling outside shipped runtime; final docs/release qualification. | Fresh release runs without Mnesia or an Mnesia directory; only PostgreSQL is documented as durable; final full suite/package/browser/recovery tests pass after removal; transition closed. |
+| **PG-8 — Remove Mnesia (complete, targeted scope)** | Delete production Mnesia modules/defaults/dependencies and legacy live import API; retain immutable legacy migration tooling outside shipped runtime; update docs and preview. | Removal checks and retained-preview replay passed; package/host evidence recorded. Full rerun stopped at user request, not claimed passed. |
 
 PG-1 selected `epgsql` 4.8.0 and `pooler` 1.7.0 after checking connection ownership,
 cancellation, reconnect, TLS verification and Erlang/OTP 29 support. PG-2 adds database instance
@@ -388,37 +393,31 @@ optimizing for the old count. Add reproducible CI setup if the project lacks it.
 
 ## Removal and final definition of done
 
-The transition closes only after all of these are true:
+The revised development migration is closed after the small PG-6 check below passed.
+Earlier comprehensive performance requirements remain historical targets, not
+prerequisites for this closure.
 
-- [ ] PostgreSQL is the default and only supported durable store in code, config and docs.
-- [ ] Store, host effects and outbox helpers use PostgreSQL with the qualified guarantees.
-- [ ] All public workflow/query/dashboard semantics pass; intentional storage/helper API
-      changes and the external database requirement are documented for embedded users.
-- [x] The selected deployment starts and restarts correctly on fresh PostgreSQL;
-      existing Mnesia test data is intentionally excluded under the user's scope decision.
-- [ ] Mnesia code/dependencies and live legacy import entry points are removed from normal
-      releases. The legacy exporter is pinned to its old runtime in a separate offline tool,
-      with a fixture bundle enabling final importer tests without Mnesia installed.
-- [ ] PostgreSQL backup/restore, ownership, commit-ambiguity, outage and bounded workload
-      evidence is recorded against the final source after backend removal.
-- [ ] Fresh packages and releases, both examples and the existing dashboard work against
-      PostgreSQL; there is no implicit ephemeral fallback.
-- [ ] The qualification document states measured limits and pending SaaS/HA work honestly.
-- [ ] The transition plan is closed; Airlock and shared-service implementation can be
-      scheduled separately without reopening D6 or maintaining a second durable backend.
+- [x] PostgreSQL is the default and only supported durable store in code, config
+      and docs; storage/helper API changes are documented.
+- [x] PostgreSQL engine/SDK, effects/outbox and consumer behavior have recorded
+      functional evidence. Backup, ownership and failure drills have passed on
+      their recorded schema-9 candidate.
+- [x] The selected preview runs on PostgreSQL; PG-8 refresh preserved its workflows,
+      reports, artifacts and receipt replay.
+- [x] Mnesia runtime code/dependencies and live import APIs are removed. Legacy
+      tooling and immutable fixtures remain isolated from normal releases.
+- [x] One final small disposable probe passes execution, dashboard reads, restart,
+      logical restore, retained-data comparison and cleanup on unchanged source.
+- [x] PG-6 and the transition are marked complete for the revised scope, with no
+      claim that the deferred large-scale capacity profiles passed.
 
-Next action: **PG-8 step 2 — move remaining legacy-backed tests to PostgreSQL**.
-[PG-8 step 1](../pg8-mnesia-removal.md) is complete: pinned synthetic legacy inputs
-and the offline importer are qualified with Mnesia unavailable. Runtime backend
-and dependency removal remain later steps. PG-7 is complete; the selected preview
-on 4115 uses PostgreSQL. At the user's request to
-move on because of time pressure, keep PG-6 large-history/load qualification open;
-do not start the three one-hour soaks as a prerequisite for this development
-preview or claim those tiers passed. The complete functional and operating runners have now passed together on
-one unchanged candidate. Schema 9 and explicitly approved larger-cohort limits are implemented.
-The separately proposed cache/freshness changes are deferred with the workload
-work. See the [PG-7 completed rollout](../pg7-fresh-rollout.md) and
-[PG-6 evidence and remaining gates](../pg6-release-qualification.md).
+The [reduced PG-6 check](../pg6-release-qualification.md) passed on revision
+`2a6324e`, with evidence at `/tmp/loom-pg6-closure-smoke/report.json`: 20 primary
+seeds, one viewer, 20 seconds of activity, restart and logical restore, and complete
+owned-resource cleanup. Total elapsed time was 54.82 seconds. No further migration
+validation is pending under this scope. Full matrices, large tiers, soaks and
+cache/freshness proposals remain separately scoped future work; none is claimed
+passed by this closure.
 
 PG-5 is closed by the [qualified fixture and scope decision](../pg5-migration-rehearsal.md).
 The user requires a fresh PostgreSQL deployment, so legacy test-data import and
@@ -433,7 +432,7 @@ Durable receiver identity is implemented
 ([contract and evidence](../pg4-receiver-identity.md)). PostgreSQL host receipts/fences,
 the explicit SQL callback context and outbox claims/epochs are implemented
 ([effects](../pg4-effects.md), [outbox](../pg4-outbox.md)). Keep using disposable databases for qualification; the selected preview now has
-its own persistent PostgreSQL database. Mnesia removal belongs to PG-8.
+its own persistent PostgreSQL database. Mnesia removal is complete in PG-8.
 
 ## References checked 2026-09-22
 
