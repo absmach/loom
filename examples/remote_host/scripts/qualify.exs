@@ -11,7 +11,7 @@ database =
 {:ok, pool} =
   RemoteHost.start_storage(:remote_qualification, RemoteHost.TestDatabase.config(database))
 
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 secret = File.read!(key_path)
 
 await = fn await, fun, n ->

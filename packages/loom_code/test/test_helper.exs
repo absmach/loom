@@ -16,9 +16,9 @@ if System.get_env("LOOM_PG_CODE_TEST") == "1" do
   :persistent_term.put({Loom.Code.TestStorage, :storage}, {:postgres, pool})
 
   ExUnit.after_suite(fn _ ->
-    false = :mnesia.system_info(:is_running) == :yes
+    false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     Loom.Postgres.stop_pool(pool)
   end)
 end
 
-ExUnit.start()
+ExUnit.start(exclude: if(System.get_env("LOOM_PG_CODE_TEST") == "1", do: [], else: [:postgres]))

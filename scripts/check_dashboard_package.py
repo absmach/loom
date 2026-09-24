@@ -27,7 +27,7 @@ def get(url):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--postgres', action='store_true')
+    parser.add_argument('--postgres', action='store_true', default=True)
     args = parser.parse_args()
     if args.postgres:
         assert os.environ.get('LOOM_PG_DASHBOARD_TEST') == '1', 'Use check_postgres_dashboard.py'
@@ -77,14 +77,14 @@ def main():
         run(["mix", "release"], consumer, env)
         release = consumer / "_build/prod/rel/dashboard_host"
         libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
-        assert {"loom_store", "loom_core", "loom_elixir", "loom_dashboard", "mnesia", "epgsql", "pooler"} <= libraries
-        assert not ({"loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
+        assert {"loom_store", "loom_core", "loom_elixir", "loom_dashboard", "epgsql", "pooler"} <= libraries
+        assert not ({"mnesia", "loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         boot = dict(env, RELEASE_DISTRIBUTION="none", PHX_SERVER="true", PORT=str(port),
                     LOOM_MNESIA_DIR=str(scratch / "mnesia"),
-                    LOOM_STORAGE="postgres" if args.postgres else "mnesia", LOOM_DEMO_SEED="true")
+                    LOOM_STORAGE="postgres", LOOM_DEMO_SEED="true")
         executable = str(release / "bin/dashboard_host")
         command = [executable, "start"]
         if args.postgres:
@@ -94,7 +94,8 @@ def main():
                 '{:ok, _} = Application.ensure_all_started(:dashboard_host); '
                 '{:postgres, _} = DashboardHost.Storage.backend(); '
                 '%{store: {:loom_store_pg, _}} = :loom_instance.dependencies(DashboardHost.Loom); '
-                'false = :mnesia.system_info(:is_running) == :yes; '
+                '{:error, :bad_name} = :code.lib_dir(:mnesia); :non_existing = :code.which(:mnesia); '
+                'for m <- [:loom_store_mnesia, :loom_import, :loom_effects_mnesia, :loom_outbox_mnesia], do: (:non_existing = :code.which(m)); '
                 'IO.puts("SQL_PACKAGE_READY"); Process.sleep(:infinity)')
             command = [executable, 'eval', boot_script]
         with (scratch / "release.log").open("w+") as log:
@@ -120,12 +121,13 @@ def main():
                     log.flush()
                     assert 'SQL_PACKAGE_READY' in (scratch / 'release.log').read_text()
                     assert not (scratch / 'mnesia').exists()
+                    assert not list(consumer.rglob('Mnesia*'))
                 assert "loom-dashboard" in html
                 assert ".loom-dashboard" in get(base + "/loom-assets/v1/dashboard.css")
                 assert "export const LoomGraph" in get(base + "/loom-assets/v1/hooks.js")
                 assert "LoomGraph" in get(base + "/assets/app.js")
                 print(json.dumps({"result": "passed", "snapshot": revision,
-                                  "consumer": "git-pinned", "release": ("PostgreSQL, Mnesia stopped" if args.postgres else "Mnesia") + " + packaged CSS/hooks/host JS",
+                                  "consumer": "git-pinned", "release": "PostgreSQL, Mnesia absent" + " + packaged CSS/hooks/host JS",
                                   "asset_sources": "removed before build", "coding_applications": []}), flush=True)
             finally:
                 if process.poll() is None:

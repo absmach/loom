@@ -3,9 +3,10 @@
 **Status:** PG-6.1 functional release and PG-6.2/3 operating qualification pass on
 one unchanged schema-9 candidate. PG-6.4 workload qualification and the complete
 PG-6.5 matrix remain open. At the user's request to move on because of time pressure,
-the long workload runs are deferred, not passed. [PG-7 preparation](pg7-fresh-rollout.md)
-is the next step; the preview has not yet been switched. PG-5 remains closed under
-the fresh-database scope, with no Mnesia test-data transfer required.
+the long workload runs are deferred, not passed. [PG-7](pg7-fresh-rollout.md) is
+complete and the selected preview runs on PostgreSQL. See
+[PG-8](pg8-mnesia-removal.md) for runtime removal and current qualification. PG-5
+remains closed under the fresh-database scope, with no Mnesia test-data transfer required.
 
 ## Checkpoints
 

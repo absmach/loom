@@ -107,11 +107,9 @@ This loopback-only fixture automatically grants its demo operator session. Real
 products replace `DashboardHost.Access`, `Policy` and the demo session plug with
 their own authentication and authorization; see the [integration guide](../../packages/loom_dashboard/README.md).
 
-In the legacy Mnesia profile, data persists in `data/loom`. Use `LOOM_MNESIA_DIR=/absolute/path` to select a
-separate directory and `PORT=4106` to change the listening port. Seed data is added
-only to an empty instance when explicitly enabled with `LOOM_DEMO_SEED=true`. The current engine suspends unfinished runs after a
-restart; use a fresh directory for a fresh nine-run demonstration. Never share the
-same Mnesia directory between concurrently running hosts.
+Use a separate PostgreSQL database for independent deployments and `PORT=4106`
+to change the listener. Seed data is added only when explicitly enabled with
+`LOOM_DEMO_SEED=true`. Restart suspends unfinished work for reconciliation.
 
 ## PostgreSQL profile
 
@@ -150,27 +148,20 @@ returns the original saved result, including after completion. Studio and Review
 share that durable instance; Sandbox remains explicitly ephemeral ETS.
 The host supervises its pool and stops dependent services before closing it.
 
-PostgreSQL is the default. Legacy fixtures must explicitly set `LOOM_STORAGE=mnesia`;
-`LOOM_MNESIA_DIR` applies only to that profile. PostgreSQL startup does not import
-existing Mnesia data. Legacy backup/restore and recurring-restore scripts below
-still qualify Mnesia; PG-6 separately records PostgreSQL restore qualification.
-See the [dashboard PostgreSQL record](../../docs/internal/pg4-dashboard-host.md).
+PostgreSQL is the only durable profile. Legacy selection is rejected. Existing
+Mnesia data requires the offline exporter/importer; runtime startup never imports it.
 
 ## Test or release
 
 ```sh
-# Explicit legacy fixture suite; PostgreSQL tests use the runner above.
-LOOM_STORAGE=mnesia mix test
-# From the repository root: two disposable host VMs, including abrupt exit.
-# python3 scripts/check_host_effect_recovery.py
+# From the repository root: disposable SQL host, recovery and browser suites.
+python3 scripts/check_postgres_dashboard.py --output /tmp/dashboard-check
 MIX_ENV=prod mix release
 # Supply the PostgreSQL and secret-file variables described above.
 PHX_SERVER=true _build/prod/rel/dashboard_host/bin/dashboard_host start
 ```
 
-Explicit legacy host tests use fresh temporary Mnesia directories and remove them after the suite.
-The PostgreSQL runner supplies disposable migrated databases instead.
-The release loads Mnesia without starting its schema before Loom configures it.
+The PostgreSQL runner supplies disposable migrated databases. Releases contain no Mnesia application.
 It serves dashboard assets from the dependency's `priv` directory and its own
 prebuilt Phoenix/LiveView client. Browser and isolated Git consumer/release checks
 are documented in the repository [testing guide](../../docs/internal/testing.md).
@@ -182,7 +173,7 @@ optional `:dashboard_host, :capacity` application setting. The abrupt recovery
 script uses a ceiling of three and verifies it remains full across VM exit, then
 admits fresh work after recovery. Normal browser seeds retain the unlimited default.
 
-For the opt-in budget fixture, start with a fresh `LOOM_MNESIA_DIR` and
+For the opt-in budget fixture, start with a fresh migrated PostgreSQL database and
 `LOOM_BUDGET_MICROUNITS=1000000`. Existing unaccounted history deliberately blocks
 budget admission. The extra **Usage report · Pending receipt** sample reaches its
 gate with unknown usage; **Check usage** records seven test microunits while preserving
@@ -196,12 +187,11 @@ now uses three VMs and two abrupt exits to retain both charges and unknown reser
 
 ## Backup and restore qualification
 
-From the repository root, run `python3 scripts/check_host_restore.py` to validate a
-quiescent full Mnesia backup across five disposable VMs. It checks both engine and
-host receipt/fence tables, two instances, command replay, preserved budgets and
-explicit continuation. No HTTP server or provider is used. The script is a test
-fixture, not a production restore command. The [host procedure and recovery limits](../../docs/internal/design/backup-restore.md)
-explain the qualified same-node, fresh-directory restore profile.
+Run `python3 scripts/check_postgres_operations.py --output /tmp/loom-operating-check`
+from the repository root. It validates logical, physical and point-in-time restores,
+receipt replay, ownership loss, outages and uncertain commits on disposable persistent
+PostgreSQL storage. Legacy source restore remains separately qualified by
+`check_pinned_legacy.py` at the old runtime pin.
 
 ## Verified retry fixture
 
@@ -318,7 +308,7 @@ Ctrl-C stops it. The launcher passes only runtime credential/key file paths and
 forces seeding off. It neither starts the database nor runs schema migrations.
 Missing credentials, key, schema, or database availability fail startup. Imported
 stores retain their recorded authority; any configured key must match it. Explicit
-legacy Mnesia fixtures can still use their ephemeral key until PG-8.
+fresh hosts require a private receipt key file.
 
 Before cutover, verify the prepared preview with `python3 scripts/check_preview_rollout.py`
 while no other host owns that PostgreSQL instance.

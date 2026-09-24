@@ -3,16 +3,6 @@
 -include("loom_store.hrl").
 
 shared_memory_test() -> {ok,H}=loom_store:open(<<"shared">>,ets),shared(H).
-shared_mnesia_test_()->{timeout,30,fun()->
-    _=application:stop(mnesia),Previous=application:get_env(mnesia,dir),
-    Dir="/tmp/loom-pg2-shared-"++integer_to_list(erlang:system_time(nanosecond)),
-    application:set_env(mnesia,dir,Dir),
-    try {ok,H}=loom_store:open(<<"shared">>,mnesia),shared(H)
-    after application:stop(mnesia),
-        case Previous of {ok,V}->application:set_env(mnesia,dir,V);undefined->application:unset_env(mnesia,dir) end,
-        file:del_dir_r(Dir)
-    end
-end}.
 postgres_test_()->case os:getenv("LOOM_PG_TEST_PORT") of false->[];_-> {timeout,180,fun postgres/0} end.
 
 postgres()->

@@ -106,8 +106,8 @@ recovery_page(H, After, Limit) when is_integer(Limit), Limit > 0, Limit =< 1000 
 check_owner({loom_store_pg, _} = Handle) -> loom_store_pg:sync(Handle);
 check_owner(_) -> ok.
 
-%% Transaction callbacks must contain store operations only: Mnesia may retry
-%% them. Dispatch, authorization callbacks and messages belong after commit.
+%% Transaction callbacks must contain store operations only.
+%% Dispatch, authorization callbacks and messages belong after commit.
 transaction(default, Fun) -> (backend()):transaction(default, Fun);
 transaction({Module, _} = Handle, Fun) -> Module:transaction(Handle, Fun).
 
@@ -147,17 +147,15 @@ commit(Handle, Conditions, Writes, Events) ->
     end).
 
 %% A write-ahead barrier before dispatching external effects and acknowledging
-%% commands. ETS is explicitly ephemeral; Mnesia owns the disk log.
+%% commands. ETS is explicitly ephemeral; PostgreSQL owns durable commits.
 sync({loom_store_pg, _} = H) -> loom_store_pg:sync(H);
-sync({loom_store_mnesia, _}) -> loom_store_mnesia:sync();
 sync({loom_store_ets, _}) -> ok;
-sync(default) -> case backend() of loom_store_mnesia -> loom_store_mnesia:sync(); _ -> ok end.
+sync(default) -> ok.
 
--opaque handle() :: {loom_store_mnesia, binary()} | {loom_store_ets, map()} | {loom_store_pg, map()} | {loom_store_snapshot, map()} | default.
+-opaque handle() :: {loom_store_ets, map()} | {loom_store_pg, map()} | {loom_store_snapshot, map()} | default.
 
 -spec open(binary()) -> {ok, handle()} | {error, term()}.
-open(InstanceId) -> open(InstanceId, mnesia).
-open(InstanceId, mnesia) -> loom_store_mnesia:open(InstanceId);
+open(_) -> {error, explicit_storage_required}.
 open(InstanceId, {postgres, #{name := Name, config := Config} = Pool})
         when is_atom(Name), is_map(Config) -> loom_store_pg:open(InstanceId, Pool);
 open(InstanceId, ets) when is_binary(InstanceId), byte_size(InstanceId) > 0, byte_size(InstanceId) =< 256 ->
@@ -169,11 +167,11 @@ open(_, ets) -> {error, invalid_instance_id};
 open(_, _) -> {error, invalid_storage_mode}.
 
 put(default, Table, Record) -> ?MODULE:put(Table, Record);
-put({Module, _} = Handle, Table, Record) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:put(Handle, Table, Record).
+put({Module, _} = Handle, Table, Record) when Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:put(Handle, Table, Record).
 get(default, Table, Key) -> get(Table, Key);
-get({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:get(Handle, Table, Key).
+get({Module, _} = Handle, Table, Key) when Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:get(Handle, Table, Key).
 list(default, Table) -> list(Table);
-list({Module, _} = Handle, Table) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:list(Handle, Table).
+list({Module, _} = Handle, Table) when Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:list(Handle, Table).
 %% Read at most Limit workflow records plus one index-key lookahead. An
 %% oversized creation cohort fails explicitly; totals are never truncated.
 workflow_range({Module, _} = Handle, Scope, From, Before, Limit) ->
@@ -186,19 +184,22 @@ workflow_finishes({Module, _} = Handle, Scope, Statuses, From, Before, Limit) ->
     Module:workflow_finishes(Handle, Scope, lists:usort(Statuses), From, Before, Limit).
 list_by(Handle, Table, FilterFun) -> lists:filter(FilterFun, list(Handle, Table)).
 delete(default, Table, Key) -> delete(Table, Key);
-delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:delete(Handle, Table, Key).
+delete({Module, _} = Handle, Table, Key) when Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:delete(Handle, Table, Key).
 append_event(default, Event) -> append_event(Event);
-append_event({Module, _} = Handle, Event) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:append_event(Handle, Event).
+append_event({Module, _} = Handle, Event) when Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:append_event(Handle, Event).
 list_events(default, ProjectId) -> list_events(ProjectId);
-list_events({Module, _} = Handle, ProjectId) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:list_events(Handle, ProjectId).
+list_events({Module, _} = Handle, ProjectId) when Module =:= loom_store_ets; Module =:= loom_store_pg; Module =:= loom_store_snapshot -> Module:list_events(Handle, ProjectId).
 next_id(default, Prefix) -> next_id(Prefix);
-next_id({Module, _} = Handle, Prefix) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:next_id(Handle, Prefix).
+next_id({Module, _} = Handle, Prefix) when Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:next_id(Handle, Prefix).
 next_event_id(default) -> next_event_id();
-next_event_id({Module, _} = Handle) when Module =:= loom_store_mnesia; Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:next_event_id(Handle).
+next_event_id({Module, _} = Handle) when Module =:= loom_store_ets; Module =:= loom_store_pg -> Module:next_event_id(Handle).
 
 -spec backend() -> module().
 backend() ->
-    application:get_env(loom_store, backend, loom_store_ets).
+    case application:get_env(loom_store, backend, loom_store_ets) of
+        loom_store_ets -> loom_store_ets;
+        _ -> error(invalid_storage_mode)
+    end.
 
 init() -> (backend()):init().
 

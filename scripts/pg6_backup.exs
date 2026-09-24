@@ -32,7 +32,7 @@ defmodule PG6.Backup do
         end
     end
 
-    false = :mnesia.system_info(:is_running) == :yes
+    false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     IO.puts("PG6_BACKUP_#{mode}_PASSED")
   end
 

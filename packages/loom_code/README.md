@@ -50,7 +50,7 @@ agents must report their own counters. No token price or verified charge is infe
 ```mermaid
 flowchart LR
     Host[Host application] --> SDK[Loom Elixir SDK]
-    SDK --> Engine[Loom engine · Erlang · Mnesia]
+    SDK --> Engine[Loom engine · Erlang · PostgreSQL]
     Engine --> Operations[Loom Code operations · Elixir]
     Operations --> Git[Git worktrees]
     Operations --> Agents[Pluggable coding agents]
@@ -68,6 +68,7 @@ children = [
   {Loom.Code,
    id: "my-coding-instance",
    name: MyApp.Coding,
+   storage: {:postgres, pool},
    authorization: %{module: MyApp.CodePolicy, options: %{}},
    coding: %{
      repositories: %{
@@ -88,12 +89,12 @@ children = [
 ]
 ```
 
-Add those children to the host supervisor. Alternatively, configure
+Start a migrated runtime pool with `Loom.Postgres.start_pool/2`, then add those children to the host supervisor. Alternatively, configure
 `:loom_code, :instances` with the same option lists and let `Loom.Code.Application`
 supervise them. Choose one supervision path for each persistent instance ID.
-Mnesia is the default; `storage: :ets` is explicitly ephemeral. Configure a stable
-Mnesia directory and node identity, and include `mnesia: :load` in host releases,
-as described in the [SDK guide](../loom_elixir/README.md).
+Choose `storage: {:postgres, pool}` explicitly for durable runs, or `storage: :ets`
+for ephemeral tests. The host migrates PostgreSQL and owns the runtime pool;
+Mnesia is no longer a runtime dependency.
 
 The host implements `Loom.Authorization` and constructs authenticated context.
 Its `scope.resource` must be the configured repository ID. The host must authorize
@@ -183,7 +184,7 @@ is Elixir. The guard is Linux process cleanup, not isolation from malicious code
 ## Effect and recovery semantics
 
 Every coding stage is registered as `:uncertain_mutation`, including agent calls
-that may bill or write. Loom flushes the exact attempt envelope to Mnesia before
+that may bill or write. Loom flushes the exact attempt envelope to PostgreSQL before
 invoking it. Completion verifies identity, output bounds, current host authority
 and the application receipt. An exception, invalid result, revoked completion
 permission, timeout or cancellation during an effect suspends the workflow.
@@ -195,7 +196,7 @@ commits, verified continuation and durable budget accounting are implemented. Lo
 Code does not yet supply a product-specific reconciler for uncertain coding stages;
 viewing Git evidence does not itself certify their outcome or authorize continuation.
 Multi-node fencing remains separate work. This is not an exactly-once execution claim.
-The SIGKILL test qualifies local Mnesia log recovery, not power-loss or node-loss
+The SIGKILL test qualifies PostgreSQL recovery, not power-loss or node-loss
 survival. ETS provides no crash durability.
 
 ## Migration from the compatibility runner
@@ -224,7 +225,7 @@ MIX_ENV=prod mix release
 
 Tests use real temporary Git repositories and deterministic agents, including a
 repair, approval rejection/tampering, branch publication, interrupted effects,
-process-tree cleanup and abrupt-VM Mnesia recovery. No paid agents are invoked.
+process-tree cleanup and abrupt-VM PostgreSQL recovery. No paid agents are invoked.
 The root Rebar project builds only the generic Erlang library.
 
 

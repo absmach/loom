@@ -3,7 +3,20 @@
 "loom_pg4_embedded_release" = System.fetch_env!("LOOM_PG_DATABASE")
 {:ok, _} = Application.ensure_all_started(:embedded_host)
 {:postgres, _} = EmbeddedHost.Storage.backend()
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
+{:error, :bad_name} = :code.lib_dir(:mnesia)
+:non_existing = :code.which(:mnesia)
+
+for module <- [
+      :loom_store_mnesia,
+      :loom_store_import,
+      :loom_store_legacy,
+      :loom_import,
+      :loom_effects_mnesia,
+      :loom_outbox_mnesia
+    ] do
+  :non_existing = :code.which(module)
+end
 
 for module <- [
       :loom_runtime_local,

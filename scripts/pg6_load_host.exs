@@ -51,7 +51,7 @@ defmodule PG6.LoadHost do
       )
 
     :persistent_term.put(:pg6_load_supervisor, supervisor)
-    false = :mnesia.system_info(:is_running) == :yes
+    false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     %{store: {:loom_store_pg, _}} = :loom_instance.dependencies(DashboardHost.Loom)
   end
 

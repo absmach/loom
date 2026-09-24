@@ -10,9 +10,7 @@ defmodule Loom.Outbox do
   `pending/2` uses an indexed, bounded due query. There is no automatic retry
   of uncertain commits: inspect first. The receiver may own a separate database.
 
-  During the staged migration, the legacy host starts Mnesia, chooses a dedicated
-  local disc table, authenticates the
-  receiver and supervises calls to `dispatch/3`. This helper starts no polling loop
+  The host authenticates the receiver and supervises calls to `dispatch/3`. This helper starts no polling loop
   and changes no workflow state. Only original `:idempotent_mutation` envelopes
   up to 64 KiB are supported. The receiver must deduplicate the exact identity and
   fence transactional effects, as `Loom.Effects` does; a label alone is insufficient.
@@ -51,53 +49,48 @@ defmodule Loom.Outbox do
   Snapshots expose `:claim_expires_unix_ms` (0 without a claim); claim tokens stay
   private. Attempt counts include denied, failed and interrupted dispatch claims.
 
-  On Mnesia, `pending/2` scans the bounded table and returns at most 100 due snapshots. Exhausted
-  entries stay inspectable; cancellation has its own bounded attempt allowance.
-  No receipts are pruned and restart never replenishes limits. Nested transactions
-  are rejected; enqueue is not atomic with a separate host mutation. Successful
-  writes synchronize the local Mnesia log. A durability error can follow a commit:
-  inspect before retrying. Storage loss, stale backup restore, production transport,
-  cluster failover and arbitrary external side effects are outside this contract.
+  Exhausted entries stay inspectable; cancellation has its own bounded attempt
+  allowance. No receipts are pruned and restart never replenishes limits. Enqueue
+  is not atomic with a separate host mutation. Inspect uncertain commits before
+  retrying. Stale backup restore requires reconciliation before execution resumes.
   """
-  @type handle :: {:loom_outbox_mnesia, atom()} | {:loom_outbox_pg, map(), binary()}
+  @type handle :: {:loom_outbox_pg, map(), binary()}
   @type result :: {:ok, map()} | {:error, atom()}
 
-  @spec open(atom() | {:postgres, map(), binary()}, map()) :: {:ok, handle()} | {:error, atom()}
+  @spec open({:postgres, map(), binary()}, map()) :: {:ok, handle()} | {:error, atom()}
   def open(storage, options \\ %{})
 
   def open({:postgres, pool, namespace}, options),
     do: :loom_outbox_pg.open(pool, namespace, options)
 
-  def open(table, options), do: :loom_outbox_mnesia.open(table, options)
+  def open(_, _), do: {:error, :invalid_options}
 
   @spec enqueue(handle(), map(), binary()) :: result()
   def enqueue({:loom_outbox_pg, _, _} = handle, envelope, destination),
     do: :loom_outbox_pg.enqueue(handle, envelope, destination)
 
-  def enqueue(handle, envelope, destination),
-    do: :loom_outbox_mnesia.enqueue(handle, envelope, destination)
+  def enqueue(_, _, _), do: {:error, :invalid_options}
 
   @spec request_cancel(handle(), map()) :: result()
   def request_cancel({:loom_outbox_pg, _, _} = handle, envelope),
     do: :loom_outbox_pg.request_cancel(handle, envelope)
 
-  def request_cancel(handle, envelope), do: :loom_outbox_mnesia.request_cancel(handle, envelope)
+  def request_cancel(_, _), do: {:error, :invalid_options}
 
   @spec inspect(handle(), map()) :: result()
   def inspect({:loom_outbox_pg, _, _} = handle, envelope),
     do: :loom_outbox_pg.inspect(handle, envelope)
 
-  def inspect(handle, envelope), do: :loom_outbox_mnesia.inspect(handle, envelope)
+  def inspect(_, _), do: {:error, :invalid_options}
 
   @spec pending(handle(), 1..100) :: {:ok, [map()]} | {:error, atom()}
   def pending(handle, limit \\ 100)
   def pending({:loom_outbox_pg, _, _} = handle, limit), do: :loom_outbox_pg.pending(handle, limit)
-  def pending(handle, limit), do: :loom_outbox_mnesia.pending(handle, limit)
+  def pending(_, _), do: {:error, :invalid_options}
 
   @spec dispatch(handle(), map(), map()) :: result()
   def dispatch({:loom_outbox_pg, _, _} = handle, envelope, callbacks),
     do: :loom_outbox_pg.dispatch(handle, envelope, callbacks)
 
-  def dispatch(handle, envelope, callbacks),
-    do: :loom_outbox_mnesia.dispatch(handle, envelope, callbacks)
+  def dispatch(_, _, _), do: {:error, :invalid_options}
 end

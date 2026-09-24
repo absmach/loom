@@ -1,9 +1,9 @@
-%% Temporary parity harness: existing explicit ETS fixtures can exercise the SQL
-%% engine. Mnesia-specific crash/import/helper fixtures retain their own storage.
+%% Explicit test adapter: ephemeral fixtures can also exercise SQL; durable
+%% restart and restore fixtures always require the disposable PostgreSQL runner.
 %% There is no test switch or implicit database selection in production code.
 -module(loom_pg_test_instance).
 -include_lib("loom_store/include/loom_store.hrl").
--export([start_link/1, put_execution/2, timeout/1, burst_command/1]).
+-export([start_link/1, put_execution/2, timeout/1, burst_command/1, with_postgres/1, vm_start/0, backup/1, restore/1, checkpoint/0]).
 
 %% Existing memory-only fixtures sometimes inserted orphan attempts. Seed their
 %% actual parent identities on every backend; SQL constraints stay unchanged.
@@ -38,4 +38,40 @@ start_link(#{storage := ets, id := Id} = Options) ->
             Unique = <<Id/binary, "-pg-", (integer_to_binary(erlang:unique_integer([positive, monotonic])))/binary>>,
             loom_instance:start_link(Options#{id => Unique, storage => {postgres, Pool}})
     end;
+start_link(#{storage := postgres_test} = Options) ->
+    #{pool := Pool} = persistent_term:get(?MODULE),
+    Id = maps:get(id, Options), Suffix = get(loom_pg_test_namespace),
+    Scoped = case binary:match(Id, Suffix) of
+        nomatch -> <<Id/binary, Suffix/binary>>;
+        _ -> Id
+    end,
+    loom_instance:start_link(Options#{id => Scoped, storage => {postgres, Pool}});
 start_link(Options) -> loom_instance:start_link(Options).
+
+with_postgres(Fun) ->
+    case persistent_term:get(?MODULE, undefined) of
+        #{pool := _} -> ok;
+        undefined -> error({postgres_fixture_required, "scripts/check_postgres_engine.py"})
+    end,
+    put(loom_pg_test_namespace, <<"-durable-", (integer_to_binary(erlang:unique_integer([positive, monotonic])))/binary>>),
+    try Fun() after erase(loom_pg_test_namespace) end.
+checkpoint() -> ok.
+vm_start() ->
+    [Dir, _] = init:get_plain_arguments(),
+    put(loom_pg_test_namespace, <<"-vm-", (integer_to_binary(erlang:phash2(Dir)))/binary>>),
+    {ok, _} = application:ensure_all_started(loom_core),
+    C = #{host => <<"127.0.0.1">>, port => list_to_integer(os:getenv("LOOM_PG_TEST_PORT")),
+        database => <<"loom_pg3">>, username => <<"loom_runtime">>,
+        password => list_to_binary(os:getenv("LOOM_PG_TEST_RUNTIME_PASSWORD")), tls => local},
+    {ok, Pool} = loom_pg_pool:start(loom_pg_vm_test_pool, C),
+    persistent_term:put(?MODULE, #{pool => Pool, count => counters:new(1, [atomics])}), ok.
+backup(Path) -> snapshot("backup", Path).
+restore(Path) -> snapshot("restore", Path).
+snapshot(Mode, Path) ->
+    Port = open_port({spawn_executable, os:find_executable("python3")},
+        [binary, exit_status, stderr_to_stdout,
+         {args, ["scripts/postgres_native_snapshot.py", Mode, Path]}]),
+    case loom_host_test_fixture:child_result(Port, <<>>) of
+        {0, _} -> ok;
+        Error -> error({snapshot_failed, Error})
+    end.

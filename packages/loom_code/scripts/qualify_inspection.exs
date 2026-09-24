@@ -555,7 +555,7 @@ for provider <- [:codex, :claude, :opencode],
     do: InspectionQualification.run(Path.join(root, to_string(provider)), provider)
 
 if pool do
-  false = :mnesia.system_info(:is_running) == :yes
+  false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
   :ok = Loom.Postgres.stop_pool(pool)
   IO.puts("PostgreSQL coding and non-coding inspection passed with Mnesia stopped")
 end

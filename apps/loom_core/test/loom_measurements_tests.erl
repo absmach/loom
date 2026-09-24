@@ -82,15 +82,15 @@ all_attempts_and_limits_test_() -> {timeout, 30, fun() -> each_store(fun(Storage
     end)
 end) end}.
 
-restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(mnesia, false, fun(I, _, Options) ->
+restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(postgres_test, false, fun(I, _, Options) ->
         {Id, W, _, Attempt} = submit(I),
         ?assertMatch({ok, _}, send_report(W, report(123))),
         Command = (attempt_query(Id, Attempt))#{command_id => <<"retained">>, expected_revision => 0,
             reason => <<"Final report before restart">>, measurements => report(125), attribution => attribution()},
         {ok, Receipt} = loom_control:report_attempt(I, context(), Command),
         {ok, Before} = loom_query:attempt(I, context(), attempt_query(Id, Attempt)),
-        stop(I), application:stop(mnesia),
+        stop(I), loom_pg_test_instance:checkpoint(),
         {ok, Restarted} = loom_pg_test_instance:start_link(Options), unlink(Restarted),
         try
             await(Restarted, Id, suspended),
@@ -236,16 +236,5 @@ with_instance(Storage, Capture, Fun) ->
     {ok, I} = loom_pg_test_instance:start_link(Options), unlink(I),
     try Fun(I, Policy, Options) after stop(I), ets:delete(Policy) end.
 stop(I) -> case is_process_alive(I) of true -> gen_server:stop(I, shutdown, 10000); false -> ok end.
-each_store(Fun) -> Fun(ets), with_mnesia(fun() -> Fun(mnesia) end).
-with_mnesia(Fun) ->
-    Old = application:get_env(mnesia, dir),
-    WasRunning = lists:keymember(mnesia, 1, application:which_applications()),
-    application:stop(mnesia),
-    Dir = "/tmp/loom-measurements-" ++ integer_to_list(erlang:system_time(nanosecond)),
-    filelib:ensure_dir(filename:join(Dir, ".keep")), application:set_env(mnesia, dir, Dir),
-    try Fun() after
-        application:stop(mnesia),
-        case Old of {ok, V} -> application:set_env(mnesia, dir, V); undefined -> application:unset_env(mnesia, dir) end,
-        case WasRunning of true -> application:ensure_all_started(mnesia); false -> ok end,
-        file:del_dir_r(Dir)
-    end.
+each_store(Fun) -> Fun(ets), with_postgres(fun() -> Fun(postgres_test) end).
+with_postgres(Fun) -> loom_pg_test_instance:with_postgres(Fun).

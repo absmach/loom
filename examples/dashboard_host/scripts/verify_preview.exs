@@ -219,7 +219,7 @@ defmodule DashboardHost.PreviewCheck do
     false = Application.fetch_env!(:dashboard_host, :seed)
     nil = System.get_env("LOOM_PG_PASSWORD")
     nil = System.get_env("LOOM_PG_ADMIN_PASSWORD")
-    false = :mnesia.system_info(:is_running) == :yes
+    false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     %{store: {:loom_store_pg, _}} = :loom_instance.dependencies(@instance)
 
     [{"loom_runtime", "loom_preview", 9}] =

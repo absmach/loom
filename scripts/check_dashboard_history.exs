@@ -1,3 +1,4 @@
+# Ephemeral ETS microbenchmark only. Durable workloads: scripts/check_postgres_load.py.
 # From packages/loom_dashboard: MIX_ENV=test mix run ../../scripts/check_dashboard_history.exs
 # Disposable synthetic metadata. No provider calls or existing preview stores.
 defmodule Loom.Dashboard.HistoryCheck do
@@ -17,13 +18,11 @@ defmodule Loom.Dashboard.HistoryCheck do
   def run do
     root = Path.join(System.tmp_dir!(), "loom-d4-history-#{System.system_time(:nanosecond)}")
     File.mkdir!(root)
-    Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(root, "mnesia")))
 
     try do
-      samples = for backend <- [:ets, :mnesia], sample <- measure(backend), do: sample
+      samples = for backend <- [:ets], sample <- measure(backend), do: sample
       IO.puts(Jason.encode!(%{result: "passed", iterations: 20, samples: samples}, pretty: true))
     after
-      Application.stop(:mnesia)
       File.rm_rf!(root)
     end
   end
@@ -155,11 +154,6 @@ defmodule Loom.Dashboard.HistoryCheck do
         n + :ets.info(table, :memory) * :erlang.system_info(:wordsize)
       end)
 
-  defp store_memory({:loom_store_mnesia, _}),
-    do:
-      Enum.reduce(:mnesia.system_info(:tables), 0, fn table, n ->
-        n + :mnesia.table_info(table, :memory) * :erlang.system_info(:wordsize)
-      end)
 end
 
 Loom.Dashboard.HistoryCheck.run()

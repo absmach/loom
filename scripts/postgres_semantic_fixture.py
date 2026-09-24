@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from legacy_fixture import materialize, assert_unchanged
 from postgres_staging_fixture import ROOT, CLI, NATIVE, helper, native, run
 
 
@@ -17,35 +18,18 @@ def main():
     checks = []
     with tempfile.TemporaryDirectory(prefix='loom-semantics-') as scratch:
         scratch = Path(scratch)
-        source = scratch / 'source'
-        source.mkdir()
-        (source / '.restore-fixture').write_text('disposable restore qualification\n')
-        source_env = dict({k: v for k, v in env.items() if not k.startswith('LOOM_')},
-                          MIX_ENV='dev', PHX_SERVER='false', LOOM_STORAGE='mnesia',
-                          LOOM_MNESIA_DIR=str(source / 'source'), LOOM_RESTORE_FIXTURE_ROOT=str(source))
-        run(['mix', 'run', '--no-start', 'scripts/qualify_restore.exs', 'backup'], source_env,
-            cwd=ROOT / 'examples/dashboard_host')
-        backup = source / 'host.backup'
-        enriched = source / 'enriched.backup'
-        run(['escript', ROOT / 'scripts/fixtures/semantic_backup.escript', 'extras', backup, enriched], env)
-        backup = enriched
-        original_hash = hashlib.sha256(backup.read_bytes()).hexdigest()
-        hosts = scratch / 'hosts.json'
-        hosts.write_text(json.dumps({name: 'dashboard-fixture-v1' for name in (
-            'dashboard_host_drafts', 'dashboard_host_effect_receipts',
-            'dashboard_host_remote_submissions', 'restore_fixture_host_settings')}))
+        frozen = scratch / 'frozen'
+        catalog = materialize(frozen)
 
-        def export(source, name):
-            bundle = scratch / name
-            run(['escript', ROOT / 'tools/legacy_mnesia_export/export.escript', source, bundle, hosts], env)
-            return bundle, (bundle / 'manifest.sha256').read_text()
+        def variant(name):
+            return frozen / name / 'bundle', catalog['variants'][name]['manifest_sha256']
 
         def command(target, verb, bundle, seal, expected=0):
             return run([sys.executable, CLI, verb, bundle, '--migration-id', 'fixture',
                         '--expected-sha256', seal], target, expected)
 
         helper(env, 'setup')
-        bundle, seal = export(backup, 'bundle')
+        bundle, seal = variant('semantic')
         native(env, 'install')
         command(env, 'stage', bundle, seal)
         native(env, 'install-projection')
@@ -77,9 +61,7 @@ def main():
                                ('schedule', 'invalid_reference'), ('counter', 'invalid_counter'),
                                ('provenance', 'receipt_binding_mismatch'), ('report', 'semantic_digest_mismatch'),
                                ('retry', 'invalid_retry_certificate'), ('setting', 'invalid_reference')]:
-            transformed = scratch / (mode + '.backup')
-            run(['escript', ROOT / 'scripts/fixtures/semantic_backup.escript', mode, backup, transformed], env)
-            invalid, bad_seal = export(transformed, mode)
+            invalid, bad_seal = variant('semantic-' + mode)
             helper(bad, 'semantic-reset')
             native(bad, 'install')
             command(bad, 'stage', invalid, bad_seal)
@@ -93,7 +75,7 @@ def main():
         helper(env, 'corrupt-row')
         assert 'corrupt_staging' in command(env, 'verify', bundle, seal, expected=1)
         checks.append('altered staged bytes rejected by read-only preflight')
-        assert hashlib.sha256(backup.read_bytes()).hexdigest() == original_hash
+        assert_unchanged(frozen, catalog)
     print(json.dumps(dict(result='passed', checks=checks, core_records=result['core_records'],
                           source_instances=2, host_migrations_required=4, activation_ready=False)), flush=True)
 

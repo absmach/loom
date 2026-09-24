@@ -361,34 +361,16 @@ this static configuration on every boot.
 
 ## Durable storage
 
-The default `loom_store_ets` backend is in-memory only: restarting the node loses
-all projects, tasks, and history. Set `{loom_store, [{backend, loom_store_mnesia}]}`
-to persist state to disk with Mnesia instead — built into Erlang/OTP, no separate
-service or third-party dependency required:
+Use an explicit scoped instance with `storage: {:postgres, pool}` for durable
+workflow state. The host owns the database, runtime pool and stable instance ID.
+Migrate the schema and grant the least-privilege runtime role before startup.
+See the [SDK storage guide](../packages/loom_elixir/README.md) and
+[PostgreSQL example](../examples/postgres/README.md) for configuration.
 
-```erlang
-{loom_store, [{backend, loom_store_mnesia}]},
-{mnesia, [{dir, "/absolute/path/to/loom-data"}]}
-```
-
-Set `mnesia`'s own `dir` to an absolute path outside the release's versioned
-`lib/` directory (upgrading the release must not orphan this data). Left unset,
-Mnesia defaults to a `Mnesia.<nodename>` directory under the current working
-directory, which is fine for development but not for a directory a release
-manager might change between runs.
-
-Paired with this backend, a full node restart now reconstructs a supervisor
-for every project that still needed one — any non-terminal project, or a
-`failed` project specifically left `interrupted` by an earlier restart — the
-same way `loom_store_ets` already does within a single running node. Each
-reconstructed project resumes its tasks individually, exactly as described
-under [Workflow stages](#workflow-stages) above: safe tasks resume, an
-uncertain one escalates, and only a reconciliation failure (not an individual
-unsafe task) falls back to the older `failed`/`interrupted` outcome. It still
-doesn't reconcile a live OS-level process — see
-[Supervision](architecture.md#supervision) and
-[Storage and state](architecture.md#storage-and-state) for the exact
-boundary of what reconstruction does and does not cover.
+`storage: :ets` is explicitly ephemeral. There is no implicit durable default,
+Mnesia backend, directory auto-import or automatic migration at startup. Ownership
+loss stops the PostgreSQL instance; restart is a deliberate host operation.
+Interrupted work remains subject to reconciliation and current authorization.
 
 ## Notifications and shared context
 

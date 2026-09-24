@@ -20,8 +20,7 @@ class PostgresRelease(Qualification):
         self.env['ERL_FLAGS'] = '+S 4:4'
         self.report.update(phase='PG-6.1', backend='postgres',
                            scope='functional release, consumers and host integration',
-                           pending=['PG-6.2 backup/restore', 'PG-6.3 operating failures',
-                                    'PG-6.4 workload tiers', 'PG-6.5 final qualification'],
+                           pending=['PG-6 long workload tiers and final full workload qualification'],
                            postgres_gates=[])
         self.write()
 
@@ -39,12 +38,13 @@ class PostgresRelease(Qualification):
         self.write()
 
     def check(self):
+        previous_gates = len(self.report['postgres_gates'])
         self.run('toolchain', ['elixir', '--version'])
         self.run('architecture', [sys.executable, 'scripts/check_architecture.py'])
         self.run('whitespace', ['git', 'diff', '--check'])
         self.fresh_xref()
         self.run('native-contracts', ['rebar3', 'eunit',
-            '--module=loom_protocol_tests,loom_job_sup_tests,loom_query_projection_tests'])
+            '--module=loom_protocol_tests,loom_job_sup_tests,loom_query_projection_tests,loom_store_generic_tests'])
         for name, path in [('sdk', 'packages/loom_elixir'), ('code', 'packages/loom_code'),
                            ('dashboard', 'packages/loom_dashboard'), ('remote', 'examples/remote_host'),
                            ('host', 'examples/dashboard_host'), ('embedded', 'examples/embedded_host')]:
@@ -67,7 +67,7 @@ class PostgresRelease(Qualification):
             self.postgres(name, script, timeout)
         if source_digest() != self.report['source_sha256']:
             raise RuntimeError('Candidate source changed during qualification')
-        if len(self.report['postgres_gates']) != 7:
+        if len(self.report['postgres_gates']) != previous_gates + 7:
             raise RuntimeError('Incomplete PostgreSQL qualification')
         self.report['result'] = 'passed'
         self.write()

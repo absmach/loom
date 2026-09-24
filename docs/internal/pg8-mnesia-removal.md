@@ -1,34 +1,37 @@
 # PG-8 Mnesia removal
 
-Status: **step 1 complete** on 2026-09-24. The selected PostgreSQL preview remains
-running unchanged at `http://localhost:4115/loom`, PID 2843380. Step 2 is next.
+Status: **complete with targeted validation** on 2026-09-25.
+The selected PostgreSQL preview at `http://localhost:4115/loom` has been refreshed.
+The user requested that the excessive full regression rerun be stopped; that
+interrupted matrix is not claimed as passed.
 PG-7 is closed; PG-6 long workload qualification remains deferred, not passed.
 
-## Sequential checkpoints
+## Completion checklist
 
 1. **Isolate legacy migration tooling — complete.** Keep the exporter pinned to
    its supported old runtime/layout, retain immutable synthetic source fixtures,
    and prove offline PostgreSQL import with no Mnesia library available.
-2. **Move remaining tests to PostgreSQL.** Convert legacy-backed host, recovery,
+2. **Move remaining tests to PostgreSQL — complete.** Convert legacy-backed host, recovery,
    migration and release harnesses without losing scenarios. Historical PG-5
    target tests consume the frozen corpus; exporter/source-restore qualification
    belongs to the pinned old runtime. Keep ETS for explicitly ephemeral tests.
-3. **Remove Mnesia runtime implementations.** Delete store/effect/outbox backends,
+3. **Remove Mnesia runtime implementations — complete.** Delete store/effect/outbox backends,
    legacy live-import entry points and selection branches. Reject unsupported
    configuration clearly. Preserve the reviewed legacy atom vocabulary as data in
    offline tools when its old defining modules disappear.
-4. **Remove dependencies and update interfaces.** Remove Mnesia application/release
+4. **Remove dependencies and update interfaces — complete.** Remove Mnesia application/release
    declarations from storage, Loom Code and the examples. Update commands, public
    storage/helper contracts, docs and CI for PostgreSQL as the only durable store.
-5. **Qualify the final candidate.** Functional and operating checks cover engine,
-   SDK, helpers, hosts, fresh packages/releases, browser, backup/restore, ownership,
-   outages and commit uncertainty. Check that packages contain no Mnesia application
-   and create no Mnesia directory. Record bounded workload evidence and leave the
-   previously deferred long tiers explicit.
-6. **Refresh the preview and record completion.** Restart 4115 against its existing
-   PostgreSQL database with the qualified code; verify retained workflow/report/
-   receipt replay and update the manifest. Record PG-8 completion without treating
-   the still-deferred PG-6 workload matrix as passed.
+5. **Validate the removal — complete within the narrowed scope.** Targeted storage
+   contracts, architecture and formatting pass on the final source. Earlier engine,
+   SDK, host, browser, package, recovery and isolated legacy checks passed their
+   scenarios. Final projection and semantic gates pass on the final fingerprint.
+   The full same-candidate matrix was stopped at the user's request; operating
+   checks and a bounded load probe were not repeated. No full-matrix pass is claimed.
+6. **Refresh the preview and record completion — complete.** Restart 4115 against
+   its existing PostgreSQL database; verify both retained workflows, original
+   report/artifact and receipt replay, then update the selected manifest. PG-6's
+   deferred workload matrix remains open.
 
 ## Step 1 evidence — frozen legacy inputs and independent offline import
 
@@ -87,16 +90,87 @@ Evidence: `/tmp/loom-pg8-step1-import-2/report.json` and its per-command logs.
 An initial run exposed the indirect Mnesia load in the vocabulary path; it failed
 projection and cleaned up its owned database. The corrected complete run passes.
 
-## Boundary for step 2
+## Runtime and harness conversion
 
-The historical `check_legacy_export.py`, `postgres_staging_fixture.py`,
-`postgres_semantic_fixture.py` and `postgres_migration_fixture.py` still generate
-Mnesia source fixtures. They are not yet a Mnesia-free final release matrix.
-Convert their target-side scenarios to `legacy_fixture.materialize` and its sealed
-variants; retain source restore/export tests explicitly with the old runtime.
-Use the independently retained native projection oracle and migration source
-manifest rather than replacing comparisons with the importer's own output.
+The current runtime no longer contains the Mnesia store, host-effects or outbox
+backend, native live importer, store converter, or `Loom.Import` SDK module.
+`loom_store`, Loom Code and both example releases no longer declare Mnesia.
+Instances require explicit storage; legacy and missing selections fail closed.
+ETS remains available for explicitly ephemeral use. Dashboard defaults remain
+PostgreSQL and its existing receipt-key authority contract is unchanged.
 
-Current normal releases still include Mnesia and the existing runtime modules.
-This checkpoint proves the offline tool boundary and preserves the test inputs;
-it does not claim completion of PG-8 or the deferred PG-6 workload qualification.
+The historical PG-5 target matrices now materialize the sealed corpus. Their
+staging, projection, semantic rejection, host conversion, activation, abort,
+concurrency, killed-VM and lost-COMMIT checks remain. Projection compares against
+native rows captured from the old backup, and migration compares the independently
+retained source manifest. No target fixture generates a new Mnesia database.
+
+Native restart/restore scenarios now use disposable PostgreSQL namespaces and
+real `pg_dump`/`pg_restore` recovery points. Child VMs receive driver code paths;
+restarted assertions use the new owner's handle. The recurring host fixture uses
+a SQL acknowledgement barrier and verifies both submission crash windows, receipt
+replay, paused schedules and restoration before later changes.
+
+Removed-backend and old schema/live-import tests remain executable through
+`check_pinned_legacy.py`: it archives the exact old runtime revision into a private
+checkout, compiles it independently and runs the old native tests, exporter and
+source-restore checks. This old runtime is never included in current releases.
+
+Development evidence (not a shared final fingerprint):
+
+- `/tmp/loom-pg8-engine-3`: all 188 native scenarios and 37 SDK tests passed;
+  the root run correctly rejects source changes made during this development pass.
+- `/tmp/loom-pg8-pinned-2/report.json`: 49 legacy native tests, exporter checks and
+  source restore passed in the isolated old checkout.
+- `/tmp/loom-pg8-removal-import-1/report.json`: offline import passed with the
+  Mnesia library unavailable after runtime-module deletion.
+
+`scripts/check_pg8_release.py` remains available for a future full same-candidate
+functional, migration, operating and bounded-load rerun. It requires matching
+fingerprints and successful cleanup. It was not completed during this closure.
+
+## Closure evidence
+
+Final runtime source SHA-256:
+`76a4edff08566433624db617c8e0f4415cf4b3196fcc5cae7415408356f16da0`.
+Validation ran from base revision `a61f3522c4e6b2c46af799a29e79def3917eb5a5`
+with the implementation present as working-tree changes before the PG-8 commit.
+
+- `/tmp/loom-pg8-targeted/report.json`: architecture boundaries, whitespace,
+  storage rejection contracts and formatting for all six Elixir consumers passed.
+- `/tmp/loom-pg8-final-1/projection/report.json`: passed on the final fingerprint,
+  including independent source comparisons, crash/commit uncertainty and invalid
+  archive rejection; owned database cleanup passed.
+- `/tmp/loom-pg8-final-1/semantics/report.json`: passed on the final fingerprint,
+  including all 14 checksum-valid corruption variants and read-only verification;
+  owned database cleanup passed.
+- `/tmp/loom-pg8-final-1/report.json`: **interrupted, not passed**, during migration
+  at the user's request to stop the excessive full rerun. The migration child
+  records successful owned-database cleanup. Earlier development reports that
+  reject source changes remain failures at the root; their individual passed
+  scenarios are supporting evidence, not a shared-candidate qualification.
+- `/tmp/loom-pg8-dashboard-1`: host lifecycle/recovery, recurring schedule crash
+  windows and restore, browser, fresh package/release absence checks, 138 host
+  tests (2 excluded), and retention passed individually before its source-change
+  rejection. These complement the engine and pinned legacy evidence above.
+
+Preview evidence: `/tmp/loom-pg8-preview-3el5xl9i/report.json`.
+The selected manifest `/tmp/loom-dashboard-current-preview.json` records PID
+`3294272`, the final source fingerprint, working-tree changes and targeted
+qualification scope. It points to the same PostgreSQL database and receipt-key
+files as before the refresh. Both retained workflows (one completed, one failed)
+were preserved. Hashes of rows in all eight checked engine/host tables match
+before and after restart and replay. The original SDK snapshot, attempt report,
+effect receipt, submission acknowledgement and approval receipt remain exact.
+Browser checks passed for desktop/mobile layout, reload, missing-route response,
+report history and downloaded artifact; no browser or HTTP errors occurred.
+Artifact SHA-256 remains
+`05e949054b205e31a1c52bcc14575da134b91d23af39a6a7ad2a1355cf2de379`.
+
+The refresh preflight detected the additional workflow before stopping the old
+host. Its retained verifier copies in the evidence directory therefore compare
+both current workflows across restart while replaying the original smoke identity.
+The old Mnesia preview directory remains preserved and was not restarted.
+
+PG-6's exact D4 matrix, 1k/10k/100k tiers and three one-hour soaks remain deferred.
+No new operating/backup suite or bounded workload probe is claimed by this closure.

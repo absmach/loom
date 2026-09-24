@@ -6,7 +6,7 @@ defmodule EmbeddedHostTest do
 
     if EmbeddedHost.Storage.postgres?() do
       assert {:postgres, _} = EmbeddedHost.Storage.backend()
-      refute :mnesia.system_info(:is_running) == :yes
+      refute :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     end
 
     for application <- [:loom, :loom_runtime, :loom_adapters, :loom_tui, :loom_cli] do

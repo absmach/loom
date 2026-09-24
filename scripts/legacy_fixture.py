@@ -69,3 +69,9 @@ def authority(root, variant, *, ttl_seconds=3600):
     with open(target, 'x', opener=lambda p, flags: os.open(p, flags, 0o600)) as output:
         output.write(json.dumps(declaration, sort_keys=True)+'\n')
     return target, sha256(target)
+
+
+def assert_unchanged(root, catalog):
+    """Prove qualification did not alter any frozen input, including its oracles."""
+    for name, entry in catalog['files'].items():
+        assert sha256(Path(root) / name) == entry['sha256'], name

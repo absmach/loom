@@ -180,15 +180,9 @@ with_instance(Storage, Fun) ->
         authorization => #{module => ?MODULE, options => #{table => T}},
         operations => #{{<<"fixture">>, <<"1">>} => #{module => ?MODULE, options => #{}, effect => read_only}}}), unlink(I),
     try Fun(I, T) after gen_server:stop(I, shutdown, 10000), ets:delete(T) end.
-each(Fun) -> with_instance(ets, Fun), with_mnesia(fun() -> with_instance(mnesia, Fun) end).
-with_mnesia(Fun) ->
-    Old = application:get_env(mnesia, dir), Running = lists:keymember(mnesia, 1, application:which_applications()),
-    application:stop(mnesia), Dir = filename:join("/tmp", "loom-schedules-" ++ integer_to_list(erlang:system_time(nanosecond))),
-    application:set_env(mnesia, dir, Dir),
-    try Fun() after application:stop(mnesia),
-        case Old of {ok, Value} -> application:set_env(mnesia, dir, Value); _ -> application:unset_env(mnesia, dir) end,
-        case Running of true -> application:ensure_all_started(mnesia); _ -> ok end, file:del_dir_r(Dir)
-    end.
+each(Fun) -> with_instance(ets, Fun), with_postgres(fun() -> with_instance(postgres_test, Fun) end).
+with_postgres(Fun) -> loom_pg_test_instance:with_postgres(Fun).
+
 await(Fun) -> await(Fun, 300).
 await(_, 0) -> error(timeout);
 await(Fun, N) -> case Fun() of true -> ok; false -> timer:sleep(10), await(Fun, N - 1) end.

@@ -1,3 +1,4 @@
+# Ephemeral ETS microbenchmark only. Durable workloads: scripts/check_postgres_load.py.
 # From packages/loom_dashboard: MIX_ENV=test mix run ../../scripts/check_dashboard_usage.exs
 # Synthetic metadata and attempts only. No dispatch, providers, or preview hosts.
 defmodule Loom.Dashboard.UsageCheck do
@@ -22,13 +23,11 @@ defmodule Loom.Dashboard.UsageCheck do
   def run do
     root = Path.join(System.tmp_dir!(), "loom-usage-#{System.system_time(:nanosecond)}")
     File.mkdir!(root)
-    Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(root, "mnesia")))
 
     try do
-      samples = for backend <- [:ets, :mnesia], sample <- measure(backend), do: sample
+      samples = for backend <- [:ets], sample <- measure(backend), do: sample
       IO.puts(Jason.encode!(%{result: "passed", iterations: 20, samples: samples}, pretty: true))
     after
-      Application.stop(:mnesia)
       File.rm_rf!(root)
     end
   end
@@ -190,11 +189,6 @@ defmodule Loom.Dashboard.UsageCheck do
     end)
   end
 
-  defp memory({:loom_store_mnesia, _}) do
-    Enum.reduce(:mnesia.system_info(:tables), 0, fn table, acc ->
-      acc + :mnesia.table_info(table, :memory) * :erlang.system_info(:wordsize)
-    end)
-  end
 end
 
 Loom.Dashboard.UsageCheck.run()

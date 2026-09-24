@@ -133,21 +133,19 @@ abrupt_restore_test_() -> {timeout, 45, fun() ->
     Dir = filename:join("/tmp", "loom-capacity-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
     try lists:foreach(fun(Mode) ->
         Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
-            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
-                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
-                "-s", atom_to_list(?MODULE), "vm", "-extra", Dir, Mode]}]),
-        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+            {args, ["+S", "2:2", "-noshell", "-pa"] ++ code:get_path() ++ ["-s", atom_to_list(?MODULE), "vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_host_test_fixture:child_result(Port, <<>>))
     end, ["commit", "reopen", "restore"])
     after file:del_dir_r(Dir) end
 end}.
 
 vm() ->
     [Dir, Mode] = init:get_plain_arguments(),
-    application:set_env(mnesia, dir, filename:join(Dir, case Mode of "restore" -> "restored"; _ -> "mnesia" end)),
+    ok = loom_pg_test_instance:vm_start(),
     ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
-    case Mode of "restore" -> ok = mnesia:install_fallback(filename:join(Dir, "capacity.backup"), [{scope, local}]); _ -> ok end,
+    case Mode of "restore" -> ok = loom_pg_test_instance:restore(filename:join(Dir, "capacity.backup")); _ -> ok end,
     BootLimit = case Mode of "commit" -> 3; _ -> 17 end,
-    with_instance(mnesia, BootLimit, fun(I, _) ->
+    with_instance(postgres_test, BootLimit, fun(I, _) ->
         C = command(<<"durable-pause">>, 0, 0),
         case Mode of
             "commit" ->
@@ -162,7 +160,7 @@ vm() ->
                 {ok, R} = loom_control:set_capacity(I, context(), C),
                 {ok, #{revision := 2, max_workers := 1}} = query(I),
                 gen_server:stop(I, shutdown, 10000),
-                ok = mnesia:backup(filename:join(Dir, "capacity.backup"));
+                ok = loom_pg_test_instance:backup(filename:join(Dir, "capacity.backup"));
             "restore" ->
                 {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")), R = binary_to_term(Bytes),
                 {ok, #{revision := 2, max_workers := 1}} = query(I),
@@ -202,16 +200,9 @@ with_instance(Storage, BootLimit, Fun) ->
         case is_process_alive(I) of true -> gen_server:stop(I, shutdown, 10000); false -> ok end,
         ets:delete(Table)
     end.
-each(Fun) -> with_instance(ets, Fun), with_mnesia(fun() -> with_instance(mnesia, Fun) end).
-with_mnesia(Fun) ->
-    Old = application:get_env(mnesia, dir), Running = lists:keymember(mnesia, 1, application:which_applications()),
-    application:stop(mnesia), Dir = filename:join("/tmp", "loom-capacity-" ++ integer_to_list(erlang:system_time(nanosecond))),
-    application:set_env(mnesia, dir, Dir),
-    try Fun() after application:stop(mnesia),
-        case Old of {ok, Value} -> application:set_env(mnesia, dir, Value); _ -> application:unset_env(mnesia, dir) end,
-        case Running of true -> application:ensure_all_started(mnesia); _ -> ok end,
-        file:del_dir_r(Dir)
-    end.
+each(Fun) -> with_instance(ets, Fun), with_postgres(fun() -> with_instance(postgres_test, Fun) end).
+with_postgres(Fun) -> loom_pg_test_instance:with_postgres(Fun).
+
 await(Fun) -> await(Fun, 200).
 await(_, 0) -> error(timeout);
 await(Fun, N) -> case Fun() of true -> ok; false -> timer:sleep(10), await(Fun, N - 1) end.

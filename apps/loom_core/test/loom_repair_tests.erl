@@ -25,7 +25,7 @@ repair_outcomes_test_() -> {timeout, 30, fun() ->
             {ok, Page} = loom_query:events(I, context(), #{schema_version => 1, workflow_id => Id, after_sequence => 0, limit => 500}),
             case Reason of completed -> ok; _ -> ?assert(lists:any(fun(E) -> maps:get(type, E) =:= <<"repair_blocked">> end, maps:get(events, Page))) end
         end, Cases)
-    end) end) end, [ets, mnesia])
+    end) end) end, [ets, postgres_test])
 end}.
 
 satisfied_without_invocation_test_() -> {timeout, 15, fun() -> with_instance(ets, fun(I, _) ->
@@ -58,12 +58,12 @@ repair_dispatch_revocation_test_() -> {timeout, 15, fun() -> with_instance(ets, 
     receive {invoked, Id, <<"repair-1">>, _, _} -> error(revoked_repair_invoked) after 30 -> ok end
 end) end}.
 
-repair_restart_test_() -> {timeout, 30, fun() -> with_store(mnesia, fun() -> with_instance(mnesia, fun(I, _) ->
+repair_restart_test_() -> {timeout, 30, fun() -> with_store(postgres_test, fun() -> with_instance(postgres_test, fun(I, _) ->
     D = change_input(definition([{a,x},{a,y}], 3, 1), <<"assess-2">>, #{<<"pause">> => true}),
     {Id, _} = submit(I, D),
     receive {invoked, Id, <<"assess-2">>, _, _} -> ok after 5000 -> error(no_second_assessment) end,
-    O = loom_instance:options(I), stop(I), application:stop(mnesia),
-    {ok, I2} = loom_pg_test_instance:start_link((maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia}), unlink(I2),
+    O = loom_instance:options(I), stop(I), loom_pg_test_instance:checkpoint(),
+    {ok, I2} = loom_pg_test_instance:start_link((maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test}), unlink(I2),
     try
         %% Recovery stores suspended before the coordinator's queued bootstrap
         %% finishes synchronizing metadata. Read the command revision afterwards.
@@ -209,10 +209,4 @@ with_instance(Storage,Overrides,F) ->
         authorization => #{module => ?MODULE,options => #{policy => Table}},operations => #{{<<"fixture.assess">>,<<"1">>} => Entry,{<<"fixture.repair">>,<<"1">>} => Entry}},Overrides)),unlink(I),
     try F(I,Table) after stop(I),ets:delete(Table) end.
 with_store(ets,F) -> F();
-with_store(mnesia,F) ->
-    Old=application:get_env(mnesia,dir), WasRunning=lists:keymember(mnesia,1,application:which_applications()),
-    application:stop(mnesia),Dir=filename:join("/tmp","loom-repair-"++integer_to_list(erlang:system_time(nanosecond))),
-    application:set_env(mnesia,dir,Dir),
-    try F() after application:stop(mnesia),
-        case Old of {ok,V} -> application:set_env(mnesia,dir,V); _ -> application:unset_env(mnesia,dir) end,
-        case WasRunning of true -> application:ensure_all_started(mnesia); _ -> ok end,file:del_dir_r(Dir) end.
+with_store(postgres_test,F) -> loom_pg_test_instance:with_postgres(F).

@@ -1,7 +1,20 @@
 # Two independent release VMs, local fake agent and repository, no model calls.
 "1" = System.fetch_env!("LOOM_PG_CODE_TEST")
 {:ok, _} = Application.ensure_all_started(:loom_code)
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
+{:error, :bad_name} = :code.lib_dir(:mnesia)
+:non_existing = :code.which(:mnesia)
+
+for module <- [
+      :loom_store_mnesia,
+      :loom_store_import,
+      :loom_store_legacy,
+      :loom_import,
+      :loom_effects_mnesia,
+      :loom_outbox_mnesia
+    ] do
+  :non_existing = :code.which(module)
+end
 
 # Load the trusted product vocabulary before hydrating retained product records.
 {:ok, modules} = :application.get_key(:loom_code, :modules)
@@ -100,7 +113,7 @@ case phase do
     "qualified" = PostgresReleaseFixture.git(repo, ["show", publish["branch"] <> ":value.txt"])
 end
 
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 Supervisor.stop(instance)
 :ok = Loom.Postgres.stop_pool(pool)
 IO.puts("PostgreSQL coding release #{phase} passed with Mnesia stopped")

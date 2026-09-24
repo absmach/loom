@@ -186,7 +186,7 @@ concurrent(Funs) ->
     Values = [receive {Ref, R} -> R after 10000 -> error(race_timeout) end || _ <- Jobs],
     [receive {'DOWN', M, process, P, normal} -> ok after 1000 -> error(worker_failed) end || {P, M} <- Jobs], Values.
 open(Pool, NS, Limit) -> {ok, H} = loom_effects_pg:open(Pool, NS, Limit), H.
-envelope(Id) -> loom_effects_crash_fixture:envelope(Id).
+envelope(Id) -> loom_host_test_fixture:envelope(Id).
 write(Tx, Key) -> {ok, 1} = loom_effects_pg:query(Tx, "INSERT INTO public.host_values(key,value) VALUES($1,1)", [Key]), ok.
 read(Pool, Key) ->
     loom_pg_pool:with_connection(Pool, fun(P) ->

@@ -357,7 +357,7 @@ catalogs and can link full artifacts stored under their own policies.
 - Operator actions, instance controls and schedules are separately host opt-in.
   Bulk targets and action revisions stay frozen during review; queries and receipt
   reloads never dispatch commands. The sample launch button belongs to the demo host.
-- Atomic Mnesia transitions, reconciliation, verified retry, runtime limits and
+- Atomic PostgreSQL transitions, reconciliation, verified retry, runtime limits and
   recurring UTC scheduling are qualified under the [D5 supported profile](../../docs/internal/d5-qualification.md).
   Interrupted workflows recover conservatively and may need explicit continuation;
   schedule recovery never restarts an already-created workflow just to repair its

@@ -17,4 +17,4 @@ for database <-
   :ok = Loom.Postgres.grant_runtime(config, "loom_runtime")
 end
 
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))

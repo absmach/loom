@@ -4,7 +4,7 @@
 
 load_atoms()->
     %% Read the trusted shipped module catalogues without loading applications:
-    %% the transitional loom_store.app still includes Mnesia until PG-8 step 4.
+    %% offline tools need their vocabulary, not a running engine application.
     %% No archive value chooses a module, and loading code invokes no callbacks.
     false=loom_pg_tx:active(),
     lists:foreach(fun(App)->

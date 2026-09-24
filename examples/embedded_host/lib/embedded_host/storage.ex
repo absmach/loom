@@ -49,8 +49,11 @@ defmodule EmbeddedHost.Storage do
           error -> {:stop, error}
         end
 
-      backend when backend in [:mnesia, :ets] ->
-        {:ok, %{backend: backend}}
+      :ets ->
+        {:ok, %{backend: :ets}}
+
+      _ ->
+        {:stop, :invalid_storage_mode}
     end
   end
 

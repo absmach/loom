@@ -20,6 +20,6 @@ main([Root])->
     <<0,255,206,187>>=loom_pg_archive:decode([<<"b">>,base64:encode(<<0,255,206,187>>)]),
     'Elixir.DashboardHost.Policy'=loom_pg_archive:decode([<<"a">>,<<"Elixir.DashboardHost.Policy">>]),
     false=code:is_loaded('Elixir.DashboardHost.Policy'),
-    false=mnesia:system_info(is_running)=:=yes,
+    false=lists:keymember(mnesia,1,application:which_applications()),
     io:format("Projection codec rejects new atoms, duplicate keys and excessive depth; opaque bytes and fixed identities preserved without host/Mnesia startup~n").
 reject(F)->try F(),throw(accepted) catch error:_->ok end.

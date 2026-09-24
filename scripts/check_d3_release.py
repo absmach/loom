@@ -57,7 +57,7 @@ class Qualification:
                     if not k.startswith(("LOOM_", "RELEASE_")) and k not in {
                         "MIX_ENV", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "ERL_LIBS",
                         "ERL_FLAGS", "ELIXIR_ERL_OPTIONS", "PHX_SERVER", "PORT", "DEBUG"}}
-        self.env.update(LOOM_STORAGE="mnesia")
+        self.env.update(LOOM_STORAGE="postgres")
         self.report = {"result": "running", "base_revision": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
             "source_sha256": source_digest(), "steps": []}
@@ -113,87 +113,12 @@ class Qualification:
             self.run("native-build", ["rebar3", "compile"], cwd=scratch)
             self.run("native-xref", ["rebar3", "xref"], cwd=scratch, xref=True)
 
-    def browser(self):
-        with tempfile.TemporaryDirectory(prefix="loom-d3-browser-") as directory:
-            with socket.socket() as listener:
-                listener.bind(("127.0.0.1", 0))
-                port = listener.getsockname()[1]
-            env = self.env | {"PHX_SERVER": "true", "PORT": str(port), "MIX_ENV": "dev",
-                              "LOOM_DEMO_SEED": "true",
-                              "LOOM_MNESIA_DIR": str(Path(directory) / "mnesia"),
-                              "LOOM_BUDGET_MICROUNITS": "1000000"}
-            with (self.output / "browser-host.log").open("w") as log:
-                host = subprocess.Popen(["mix", "run", "--no-halt"], cwd=HOST, env=env,
-                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-                try:
-                    base = f"http://127.0.0.1:{port}"
-                    deadline = time.monotonic() + 60
-                    while True:
-                        try:
-                            with urllib.request.urlopen(base + "/loom", timeout=2) as response:
-                                if "Product brief" in response.read().decode():
-                                    break
-                        except (OSError, urllib.error.URLError):
-                            pass
-                        if host.poll() is not None or time.monotonic() > deadline:
-                            raise RuntimeError("Browser host startup failed; see browser-host.log")
-                        time.sleep(0.1)
-                    self.run("browser", ["node", "scripts/check_dashboard_browser.cjs"], timeout=300,
-                             env={"LOOM_DASHBOARD_URL": base, "LOOM_CHECK_BUDGET": "1",
-                                  "LOOM_SCREENSHOTS": str(self.output / "dashboard")})
-                finally:
-                    stop(host)
-
     def check(self):
-        self.run("toolchain", ["elixir", "--version"])
-        self.run("architecture", ["python3", "scripts/check_architecture.py"])
-        self.run("diff", ["git", "diff", "--check"])
-        self.run("native", ["rebar3", "eunit"])
-        self.fresh_xref()
-        for name, path in [("sdk", "packages/loom_elixir"), ("code", "packages/loom_code"),
-                           ("dashboard", "packages/loom_dashboard"), ("remote", "examples/remote_host"),
-                           ("host", "examples/dashboard_host")]:
-            if name == "remote":
-                # The example now requires PostgreSQL; this gate includes its
-                # integration tests and seven-VM recovery on isolated databases.
-                self.run(name, ["python3", "scripts/check_remote_host.py", "--output",
-                               str(self.output / "remote-postgres")], timeout=900)
-            else:
-                self.run(name, ["mix", "test"], cwd=ROOT / path,
-                         env={"LOOM_BUDGET_MICROUNITS": "1000000"} if name == "host" else {})
-            files = ["mix.exs"] + sorted(str(p.relative_to(ROOT / path))
-                for folder in ("lib", "test", "config") for p in (ROOT / path / folder).rglob("*")
-                if p.suffix in (".ex", ".exs", ".heex"))
-            self.run(name + "-format", ["mix", "format", "--check-formatted", *files], cwd=ROOT / path)
-        self.run("host-retention", ["mix", "test", "--only", "retention"], cwd=HOST,
-                 env={"LOOM_EVENT_HISTORY_LIMIT": "2"})
-        self.run("host-postgres", ["python3", "scripts/check_postgres_dashboard.py", "--output",
-                                  str(self.output / "dashboard-postgres")], timeout=2400)
-        self.run("embedded-postgres", ["python3", "scripts/check_postgres_embedded.py", "--output",
-                                      str(self.output / "embedded-postgres")], timeout=1200)
-        for check in ("host_effect_recovery", "host_restore", "host_retry", "host_scheduled_retry",
-                      "host_repair", "host_recurring_schedule", "code_inspection", "embedded_package", "dashboard_package"):
-            args = ["python3", f"scripts/check_{check}.py"]
-            if check == "code_inspection":
-                args += ["--artifacts-dir", str(self.output / "code-inspection-artifacts")]
-            self.run(check, args, timeout=900)
-        self.run("postgres-staging", ["python3", "scripts/check_postgres_staging.py", "--output",
-                                     str(self.output / "postgres-staging")], timeout=600)
-        self.run("postgres-projection", ["python3", "scripts/check_postgres_projection.py", "--output",
-                                        str(self.output / "postgres-projection")], timeout=600)
-        self.run("postgres-semantics", ["python3", "scripts/check_postgres_semantics.py", "--output",
-                                       str(self.output / "postgres-semantics")], timeout=1200)
-        self.run("legacy-export", ["python3", "scripts/check_legacy_export.py", "--output",
-                                  str(self.output / "legacy-export")], timeout=300)
-        self.run("postgres-migration", ["python3", "scripts/check_postgres_migration.py", "--output",
-                                       str(self.output / "postgres-migration")], timeout=1200)
-        self.run("code-release", ["mix", "release", "--overwrite"], cwd=ROOT / "packages/loom_code",
-                 env={"MIX_ENV": "prod"}, timeout=300)
-        self.browser()
-        if source_digest() != self.report["source_sha256"]:
-            raise RuntimeError("Candidate source changed during qualification; rerun on stable sources")
-        self.report["result"] = "passed"
-        self.write()
+        # Compatibility entry point; the supported release matrix is PostgreSQL.
+        from check_postgres_release import PostgresRelease
+        qualified = PostgresRelease(self.output)
+        qualified.check()
+        self.report = qualified.report
 
 
 def main():
@@ -205,7 +130,8 @@ def main():
         output = args.output.resolve()
     else:
         output = Path(tempfile.mkdtemp(prefix="loom-d3-release-"))
-    run = Qualification(output)
+    from check_postgres_release import PostgresRelease
+    run = PostgresRelease(output)
     print(f"Evidence: {output}", flush=True)
     try:
         run.check()

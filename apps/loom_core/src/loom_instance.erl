@@ -29,7 +29,7 @@ start_link(Name, Options) ->
     end.
 
 init(Options) ->
-    Prepared = case maps:get(storage, Options, mnesia) of
+    Prepared = case maps:get(storage, Options, undefined) of
         {postgres, _} -> loom_pg_vocabulary:prepare();
         _ -> ok
     end,
@@ -39,7 +39,7 @@ init(Options) ->
     end.
 
 init_store(Options) ->
-    case loom_store:open(maps:get(id, Options), maps:get(storage, Options, mnesia)) of
+    case loom_store:open(maps:get(id, Options), maps:get(storage, Options, undefined)) of
         {ok, Store} ->
             Registry = ets:new(loom_instance_services, [protected, set, {read_concurrency, true}]),
             Deps = #{store => Store, job_sup => {loom_service, Registry, loom_job_sup},
@@ -118,7 +118,7 @@ validate(Options) when is_map(Options) ->
     Capacity = maps:get(capacity, Options, #{}),
     Notification = maps:get(notification, Options, #{}),
     Valid = ValidId andalso lists:all(fun(K) -> lists:member(K, Allowed) end, maps:keys(Options))
-        andalso valid_storage(maps:get(storage, Options, mnesia))
+        andalso valid_storage(maps:get(storage, Options, undefined))
         andalso (not maps:is_key(budget_microunits, Options) orelse valid_units(maps:get(budget_microunits, Options)))
         andalso (not maps:is_key(event_history_limit, Options) orelse valid_history_limit(maps:get(event_history_limit, Options)))
         andalso is_boolean(maps:get(telemetry, Options, false))
@@ -135,7 +135,7 @@ validate(_) -> {error, invalid_instance_options}.
 valid_storage({postgres, #{name := Name, config := Config} = Pool}) ->
     is_atom(Name) andalso map_size(Pool) =:= 2 andalso
         case loom_pg_config:validate(Config) of {ok, _} -> true; _ -> false end;
-valid_storage(Storage) -> lists:member(Storage, [mnesia, ets]).
+valid_storage(Storage) -> Storage =:= ets.
 
 valid_capacity(C) when is_map(C) ->
     Max = maps:get(max_workers, C, 4), Budgets = maps:get(project_budgets, C, #{}),

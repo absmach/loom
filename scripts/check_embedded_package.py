@@ -29,7 +29,7 @@ def capture(args, cwd):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--postgres', action='store_true')
+    parser.add_argument('--postgres', action='store_true', default=True)
     args = parser.parse_args()
     if args.postgres:
         assert os.environ.get('LOOM_PG_EMBEDDED_TEST') == '1', 'Use check_postgres_embedded.py'
@@ -77,7 +77,7 @@ def main():
             if args.postgres:
                 env.update(LOOM_STORAGE="postgres", LOOM_PG_DATABASE="loom_pg4_embedded_" + mode)
             else:
-                env['LOOM_STORAGE'] = 'mnesia'
+                env['LOOM_STORAGE'] = 'postgres'
             dev = dict(env, MIX_ENV="dev")
             run(["mix", "deps.get"], consumer, dev)
             run(["mix", "compile", "--warnings-as-errors", "--no-optional-deps"], consumer, dev)
@@ -95,8 +95,8 @@ def main():
                 run(["mix", "release"], consumer, production)
                 release = consumer / "_build" / "prod" / "rel" / "embedded_host"
                 libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
-                assert {"loom_store", "loom_core", "loom_elixir", "mnesia", "epgsql", "pooler"} <= libraries
-                assert not ({"loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
+                assert {"loom_store", "loom_core", "loom_elixir", "epgsql", "pooler"} <= libraries
+                assert not ({"mnesia", "loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
                 if args.postgres:
                     evaluation = (consumer / "scripts/qualify_release.exs").read_text()
                     boot = dict(production, RELEASE_DISTRIBUTION="none",
@@ -108,42 +108,11 @@ def main():
                         print('PostgreSQL release phase ' + phase, flush=True)
                         result = subprocess.run(command, cwd=consumer, env=boot, timeout=90)
                         assert result.returncode == (73 if phase == 'crash' else 0), phase
+                    assert not list(consumer.rglob("Mnesia*"))
+                    assert not (scratch / "mnesia").exists()
                     continue
-                # Boot twice against the same disk schema. This checks release
-                # inclusion/start order, durable namespace recovery and queries.
-                evaluation = '''
-                  if EXPECTED_RUNS == 2 do
-                    {:ok, _} = Application.ensure_all_started(:mnesia)
-                    {:atomic, :ok} = :mnesia.create_table(:host_owned, attributes: [:key, :value], disc_copies: [node()])
-                    :ok = :mnesia.dirty_write({:host_owned, :sentinel, :preserved})
-                  end
-                  {:ok, _} = Application.ensure_all_started(:embedded_host)
-                  :ok = EmbeddedHost.run()
-                  true = :mnesia.system_info(:is_running) == :yes
-                  :non_existing = :code.which(:loom_runtime_local)
-                  :non_existing = :code.which(:loom_planner)
-                  :non_existing = :code.which(:loom_repo_manager)
-                  :non_existing = :code.which(:loom_context)
-                  :non_existing = :code.which(:loom_code_api)
-                  {:ok, %{workflows: runs}} = Loom.list(EmbeddedHost.A, EmbeddedHost.context())
-                  true = length(runs) == EXPECTED_RUNS
-                  true = Enum.all?(runs, &(&1.status == :completed))
-                  if EXPECTED_RUNS == 2 do
-                    [{:host_owned, :sentinel, :preserved}] = :mnesia.dirty_read(:host_owned, :sentinel)
-                  end
-                  :ok = :mnesia.sync_log()
-                  :ok = Application.stop(:embedded_host)
-                  :stopped = :mnesia.stop()
-                  [%{version: 1}, %{version: 2}, %{version: 3}, %{version: 4}, %{version: 5}, %{version: 6}, %{version: 7}, %{version: 8}, %{version: 9, sql: sql, checksum: checksum}] = :loom_pg_migrations.manifest()
-                  true = byte_size(sql) > 0 and byte_size(checksum) == 64
-                  IO.puts("Mnesia release fixture and packaged PostgreSQL migration passed")
-                '''
-                boot = dict(production, RELEASE_DISTRIBUTION="none")
-                for count in range(1, 3):
-                    run([str(release / "bin" / "embedded_host"), "eval", evaluation.replace("EXPECTED_RUNS", str(count))], consumer, boot)
-
         print(json.dumps({"result": "passed", "sdk_snapshot": revision,
-                          "consumers": ["path", "git-pinned"], "release": "postgres, four boots, abrupt halt recovery" if args.postgres else "mnesia, two boots",
+                          "consumers": ["path", "git-pinned"], "release": "postgres, four boots, abrupt halt recovery" if args.postgres else "postgres",
                           "coding_applications": []}), flush=True)
 
 

@@ -94,12 +94,7 @@ def qualify(env, bundle, seal, scratch):
                        ('oversize', 'unsupported_native_value')]:
         rejected_env = dict(env, LOOM_IMPORT_DATABASE='loom_pg5_' + mode)
         helper(rejected_env, 'setup')
-        transformed = scratch / (mode + '.backup')
-        rejected_bundle = scratch / (mode + '-bundle')
-        run(['escript', ROOT / 'scripts/fixtures/projection_backup.escript', mode,
-             env['LOOM_PG_PROJECT_BACKUP'], transformed], env)
-        run(['escript', ROOT / 'tools/legacy_mnesia_export/export.escript', transformed,
-             rejected_bundle, scratch / 'hosts.json'], env)
+        rejected_bundle = scratch / 'frozen' / ('projection-' + mode) / 'bundle'
         rejected_seal = (rejected_bundle / 'manifest.sha256').read_text()
         native(rejected_env, 'install')
         run([sys.executable, CLI, 'stage', rejected_bundle, '--migration-id', 'fixture',

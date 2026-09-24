@@ -6,7 +6,7 @@ Application.put_env(:dashboard_host, :budget_microunits, 30)
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
 
 if Application.fetch_env!(:dashboard_host, :storage) == :postgres,
-  do: false = :mnesia.system_info(:is_running) == :yes
+  do: false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 
 context = DashboardHost.Demo.context()
 

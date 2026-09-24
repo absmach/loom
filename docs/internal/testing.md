@@ -3,6 +3,28 @@
 Deterministic checks require no paid agents. Validation records belong in
 [validation history](validation.md).
 
+## Current complete PG-8 qualification
+
+```sh
+CHROMIUM_PATH=/path/to/chrome python3 scripts/check_pg8_release.py --output /tmp/loom-pg8-check
+```
+
+This runs the functional release matrix, sealed migration/corruption tests, offline
+import with Mnesia unavailable, persistent PostgreSQL backup/PITR and failure drills,
+runtime defaults, isolated pinned legacy-source tests, and a bounded workload probe.
+It requires Docker, the Erlang/Elixir toolchain and Chromium. It neither changes the
+selected preview nor qualifies PG-6's deferred large tiers and one-hour soaks.
+Current releases contain no Mnesia application or legacy store/effects/outbox modules.
+
+The scenario catalogue below includes historical qualification records. Mnesia-only
+schema/live-import/source-restore scenarios now run **only** through
+`python3 scripts/check_pinned_legacy.py --output /tmp/loom-legacy-check`, which archives
+revision `75e30560f143f8fb9947a4a4ea5e4ba64604200f` into an isolated checkout.
+Current engine restart/restore scenarios use `check_postgres_engine.py`; current
+host recurring and effect recovery scenarios use `check_postgres_dashboard.py`.
+ETS microbenchmarks are explicitly ephemeral; durable D4 entry points now provision
+PostgreSQL. Do not use historical direct Mnesia commands against current packages.
+
 ## PostgreSQL functional release qualification (PG-6.1)
 
 ```sh
@@ -90,7 +112,7 @@ From the repository root:
 
 ```sh
 python3 scripts/check_architecture.py
-rebar3 eunit
+python3 scripts/check_postgres_engine.py --output /tmp/loom-engine-check
 rebar3 xref
 ```
 

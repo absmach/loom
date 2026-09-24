@@ -12,6 +12,7 @@ import tempfile
 import time
 
 from legacy_bundle import verify
+from legacy_fixture import materialize, assert_unchanged
 from postgres_commit_proxy import EngineProxy
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,28 +52,14 @@ def main():
     checks = []
     with tempfile.TemporaryDirectory(prefix='loom-stage-fixture-') as scratch:
         scratch = Path(scratch)
-        fixture = scratch / 'source'
-        fixture.mkdir()
-        (fixture / '.restore-fixture').write_text('disposable restore qualification\n')
-        source_env = dict({k: v for k, v in env.items() if not k.startswith('LOOM_')}, LOOM_STORAGE='mnesia', MIX_ENV='dev', PHX_SERVER='false',
-                          LOOM_MNESIA_DIR=str(fixture / 'source'), LOOM_RESTORE_FIXTURE_ROOT=str(fixture))
-        run(['mix', 'run', '--no-start', 'scripts/qualify_restore.exs', 'backup'], source_env,
-            cwd=ROOT / 'examples/dashboard_host')
-        backup = fixture / 'host.backup'
-        if env.get('LOOM_PG_PROJECTION_TEST') == '1':
-            rich = fixture / 'projection.backup'
-            run(['escript', ROOT / 'scripts/fixtures/projection_backup.escript', backup, rich], env)
-            backup = rich
-        source_hash = hashlib.sha256(backup.read_bytes()).hexdigest()
-        hosts = scratch / 'hosts.json'
-        hosts.write_text(json.dumps({name: 'dashboard-fixture-v1' for name in ('dashboard_host_drafts',
-            'dashboard_host_effect_receipts', 'dashboard_host_remote_submissions', 'restore_fixture_host_settings')}))
-        bundle = scratch / 'bundle'
-        run(['escript', ROOT / 'tools/legacy_mnesia_export/export.escript', backup, bundle, hosts], env)
-        seal = (bundle / 'manifest.sha256').read_text()
+        frozen = scratch / 'frozen'
+        catalog = materialize(frozen)
+        variant = 'projection' if env.get('LOOM_PG_PROJECTION_TEST') == '1' else 'base'
+        bundle = frozen / variant / 'bundle'
+        seal = catalog['variants'][variant]['manifest_sha256']
         verified = verify(bundle, seal)
         env['LOOM_PG_STAGE_BUNDLE'] = str(bundle)
-        env['LOOM_PG_PROJECT_BACKUP'] = str(backup)
+        env['LOOM_PG_PROJECT_ORACLE'] = str(frozen / 'projection/source-rows.term')
         for db in ('loom_pg5_stage', 'loom_pg5_busy'):
             helper(dict(env, LOOM_IMPORT_DATABASE=db), 'setup')
         assert native(env, 'register', 'fixture', bundle / 'manifest.json', seal, expected=1)['error']
@@ -180,7 +167,7 @@ def main():
         helper(env, 'corrupt-row')
         assert native(env, 'chunk', 'fixture', '0', bundle / 'chunk-000000.jsonl', expected=1)['error'] == 'corrupt_staging'
         checks.append('receipt replay detects altered staged rows instead of repairing silently')
-        assert hashlib.sha256(backup.read_bytes()).hexdigest() == source_hash
+        assert_unchanged(frozen, catalog)
     print(json.dumps({'result': 'passed', 'checks': checks, 'source_rows': verified['rows'],
                       'source_instances': verified['instances'],
                       'lost_commit_replies': 2 if env.get('LOOM_PG_PROJECTION_TEST') == '1' else 1,

@@ -26,3 +26,13 @@ for name in ["loom_elixir", "loom_dashboard"]:
     assert "loom_code" not in path.read_text(), f"Product dependency in {path}"
 assert '"packages/loom_code"' not in (ROOT / "rebar.config").read_text()
 print(f"Architecture boundary passed: {len(engine)} Erlang engine modules; {len(modules)} Elixir product modules, public SDK only")
+
+for root in [*(r / 'src' for r in engine_roots), ROOT/'packages/loom_elixir/lib',
+             ROOT/'examples/dashboard_host/lib', ROOT/'examples/embedded_host/lib']:
+    for path in root.rglob('*'):
+        if path.suffix in ('.erl', '.ex'):
+            assert not re.search(r'\bmnesia\s*[:.]|\bloom_(?:store|effects|outbox)_mnesia\b', path.read_text()), path
+for path in [ROOT/'apps/loom_store/mix.exs', ROOT/'apps/loom_store/src/loom_store.app.src',
+             ROOT/'packages/loom_code/mix.exs', ROOT/'examples/dashboard_host/mix.exs', ROOT/'examples/embedded_host/mix.exs']:
+    assert 'mnesia' not in path.read_text().lower(), path
+print('PostgreSQL-only durable runtime and release declarations passed')

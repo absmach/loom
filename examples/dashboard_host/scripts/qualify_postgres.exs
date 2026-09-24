@@ -34,7 +34,7 @@ end
 
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
 {:postgres, pool} = DashboardHost.Storage.backend()
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 
 {:error, _} =
   :loom_pg_pool.with_connection(pool, fn connection ->

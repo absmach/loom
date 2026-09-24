@@ -51,11 +51,7 @@ recovery requires an explicit application or release restart. Stable instance ID
 preserve the two namespaces across boots. PostgreSQL mode never starts Mnesia.
 
 `LOOM_STORAGE=postgres mix test` uses the configured, already migrated database.
-`LOOM_STORAGE=ets` explicitly selects disposable development state. During the
-staged transition, `LOOM_STORAGE=mnesia LOOM_MNESIA_DIR=/path/to/existing/data`
-retains the legacy profile with stable node/directory identity. Selecting
-PostgreSQL does not import an existing Mnesia database. Mnesia remains packaged
-in load mode until its later removal phase.
+`LOOM_STORAGE=ets` explicitly selects disposable development state. Mnesia is no longer packaged or selectable. Existing legacy data requires offline export and import.
 
 The application, operations and policy live in `lib/`. `EmbeddedHost.Policy` is a
 demo grant/receipt checker. Your product must provide current authorization and
@@ -74,6 +70,5 @@ pool/instance failure, then builds fresh path and commit-pinned Git consumers.
 It removes the source snapshot before building the Git consumer's release and
 checks two normal boots plus an abrupt halt and recovery at approval gates.
 Both namespaces retain their original receipts without duplicate runs. See the
-[qualification record](../../docs/internal/pg4-embedded-host.md). The legacy check
-retains its ETS tests and two Mnesia release boots. Hex cache/network and Mix/Git
+[qualification record](../../docs/internal/pg4-embedded-host.md). The package check requires the disposable PostgreSQL runner. Hex cache/network and Mix/Git
 are required; the PostgreSQL runner also needs Docker Compose, OpenSSL and rebar3.

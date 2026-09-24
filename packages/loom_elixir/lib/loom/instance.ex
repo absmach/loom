@@ -4,8 +4,7 @@ defmodule Loom.Instance do
 
   `:id` is a persistent binary namespace; `:name` is an optional OTP process name.
   Use distinct IDs for independent instances and one active owner per namespace.
-  All remaining options follow the native instance configuration. Mnesia is the
-  default; `storage: :ets` is ephemeral. `storage: {:postgres, pool}` accepts a
+  Storage must be explicit. `storage: :ets` is ephemeral. `storage: {:postgres, pool}` accepts a
   pool started by `Loom.Postgres.start_pool/2`. PostgreSQL ownership loss stops
   the entire instance; its temporary child specification requires explicit host
   restart after that shutdown. Startup does not grant execution authority.

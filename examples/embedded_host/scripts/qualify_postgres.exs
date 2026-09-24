@@ -7,7 +7,7 @@ Code.require_file("database.exs", __DIR__)
 nil = Process.whereis(:embedded_host_postgres)
 nil = Process.whereis(EmbeddedHost.A)
 nil = Process.whereis(EmbeddedHost.B)
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 {:ok, admin} = :loom_pg_connection.open(EmbeddedHost.TestDatabase.config(database))
 {:ok, _, [{:null}]} = :loom_pg_connection.query(admin, "SELECT to_regnamespace('loom')", [])
 :epgsql.close(admin)
@@ -66,7 +66,7 @@ for failure <- [:pool, EmbeddedHost.A, EmbeddedHost.B] do
   {:ok, _} = Application.ensure_all_started(:embedded_host)
   {:ok, %{workflows: ^before_a}} = Loom.list(EmbeddedHost.A, context)
   {:ok, %{workflows: ^before_b}} = Loom.list(EmbeddedHost.B, context)
-  false = :mnesia.system_info(:is_running) == :yes
+  false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 end
 
 :ok = Application.stop(:embedded_host)

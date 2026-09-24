@@ -6,19 +6,10 @@ defmodule RecurringQualification.Policy do
         send(owner, {:before_submit, self()})
         receive do: (:continue -> :allow)
 
-      [{_, {:hold_ack, store, key, owner}}] ->
-        caller = self()
-
-        spawn(fn ->
-          :loom_store.transaction(store, fn ->
-            {:ok, _} = :loom_store.get(store, :workflow_schedules, key)
-            send(caller, :locked)
-            send(owner, {:ack_lock, self()})
-            receive do: (:release -> :ok)
-          end)
-        end)
-
-        receive do: (:locked -> :allow)
+      [{_, {:hold_ack, _store, _key, owner}}] ->
+        # SQL trigger blocks only the occurrence acknowledgement after submission.
+        send(owner, {:ack_lock, self()})
+        :allow
 
       [{_, :deny}] ->
         :deny
@@ -56,10 +47,15 @@ end
 backup = path <> ".backup"
 {:ok, _} = Application.ensure_all_started(:loom_elixir)
 
-if mode == "restore" do
-  {:ok, _} = :loom_store.open("recurring-qualification")
-  {:atomic, _} = :mnesia.restore(String.to_charlist(backup), default_op: :recreate_tables)
-end
+"1" = System.fetch_env!("LOOM_PG_DASHBOARD_TEST")
+"loom_pg4_dashboard_recurring" = System.fetch_env!("LOOM_PG_DATABASE")
+config = Application.fetch_env!(:dashboard_host, :postgres)
+
+{:ok, pool} =
+  Loom.Postgres.start_pool(
+    :recurring_pool,
+    Map.put(config, :password, System.fetch_env!("LOOM_PG_PASSWORD"))
+  )
 
 table = :ets.new(:recurring_policy, [:public, :set])
 if mode in ["backup", "restore"], do: :ets.insert(table, {:submission, :deny})
@@ -68,7 +64,7 @@ entry = %{module: RecurringQualification.Operation, options: %{}, effect: :read_
 {:ok, instance} =
   Loom.start_link(
     id: "recurring-qualification",
-    storage: :mnesia,
+    storage: {:postgres, pool},
     authorization: %{module: RecurringQualification.Policy, options: %{table: table}},
     operations: %{{"fixture.draft", "1"} => entry}
   )
@@ -79,7 +75,7 @@ context = %{
   actor: %{id: "owner", authority_ref: "current-grant"}
 }
 
-{:ok, store} = :loom_store.open("recurring-qualification")
+%{store: store} = :loom_instance.dependencies(instance)
 key = {context.scope, "hourly"}
 
 history = fn ->
@@ -160,8 +156,7 @@ case mode do
         elem(record, 2).submission.command_id
       )
 
-    # Exact-key reads stay independent of the held schedule row. Namespace scans
-    # take a table read lock and would wait on this intentional Mnesia barrier.
+    # Coherent reads observe the committed workflow while SQL acknowledgement is blocked.
     RecurringQualification.await(fn -> :loom_store.get(store, :projects, workflow_id) end)
     {:ok, trigger_receipt} = Loom.schedule_result(instance, context, "manual")
 
@@ -201,7 +196,9 @@ case mode do
     true = replay == saved.trigger_receipt
     {:ok, paused} = Loom.schedule(instance, context, "hourly")
     false = paused.enabled
-    :ok = :mnesia.backup(String.to_charlist(backup))
+
+    {_, 0} =
+      System.cmd("python3", ["../../scripts/postgres_native_snapshot.py", "backup", backup])
 
     save.(
       Map.merge(saved, %{

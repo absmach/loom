@@ -1,5 +1,5 @@
 {application, loom_store, [
-    {description, "Loom persistence: scoped Mnesia and ephemeral ETS"},
+    {description, "Loom persistence: PostgreSQL and ephemeral ETS"},
     {vsn, "0.1.0"},
     {registered, []},
     {mod, {loom_store_app, []}},
@@ -7,8 +7,6 @@
         kernel,
         stdlib, crypto, ssl, epgsql, pooler
     ]},
-    %% Load/package Mnesia without starting it before the disk schema is ready.
-    {included_applications, [mnesia]},
     {env, [
         {backend, loom_store_ets}
     ]},

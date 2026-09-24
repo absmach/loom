@@ -189,14 +189,17 @@ verify_projection(P)->
             {ok,_,[{N}]}=q(P,"SELECT value FROM loom.counters WHERE instance_id=$1 AND counter_key=$2",[I,<<"sequence">>]),{[],Acc};
         (_,Acc)->{[],Acc}
     end,
-    {ok,Count}=mnesia:traverse_backup(os:getenv("LOOM_PG_PROJECT_BACKUP"),mnesia_backup,unused,read_only,F,0),
+    {ok,Oracle}=file:read_file(os:getenv("LOOM_PG_PROJECT_ORACLE")),
+    %% Trusted sealed native oracle retained from the pinned source runtime.
+    Rows=binary_to_term(Oracle),
+    Count=lists:foldl(fun(Row,Acc)->{[],Next}=F(Row,Acc),Next end,0,Rows),
     {ok,_,[{2100}]}=q(P,"SELECT count(*) FROM loom.task_history WHERE task_id=$1",[<<0,"projection-task">>]),
     {ok,_,[{7,true,false}]}=q(P,"SELECT charge_microunits,capacity_held,reconciliation_pending FROM loom.attempts WHERE attempt_id=$1",[<<0,"projection-attempt">>]),
     {ok,_,[{1}]}=q(P,"SELECT count(*) FROM loom.usage_correction_refs WHERE receipt_ref=$1",[<<"correction-ref">>]),
     {ok,_,[{12345}]}=q(P,"SELECT next_due_at_ms FROM loom.workflows WHERE workflow_id=$1",[<<0,"projection-",206,187>>]),
     {ok,_,[{false,123456}]}=q(P,"SELECT enabled,next_due_at_ms FROM loom.workflow_schedules WHERE schedule_id=$1",[<<"schedule">>]),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.import_receipts WHERE state<>'importing'",[]),
-    false=mnesia:system_info(is_running)=:=yes,
+    false=lists:keymember(mnesia,1,application:which_applications()),
     io:format("Exact original-backup/native-SQL equality: ~b core records; counters, derived fields and paused schedule preserved~n",[Count]).
 hydrate(P,I,R) when element(1,R)=:=task->
     case element(9,R) of

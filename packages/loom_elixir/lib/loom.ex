@@ -85,7 +85,7 @@ defmodule Loom do
   Change the shared local worker ceiling with :manage_capacity authority.
   Zero pauses new starts; active work drains without cancellation. The exact
   revision, nonblank reason and command ID are required. Changes and receipts
-  survive Mnesia restart; replay returns the original receipt without restoring
+  survive PostgreSQL restart; replay returns the original receipt without restoring
   its limit. All scopes in this instance share the ceiling. Outstanding-operation
   reservations and remote executor capacity are separate and unchanged.
   """

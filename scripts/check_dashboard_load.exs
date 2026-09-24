@@ -122,7 +122,6 @@ defmodule Loom.Dashboard.LoadCheck do
     after
       :telemetry.detach("loom-load")
       Application.stop(:dashboard_host)
-      Application.stop(:mnesia)
     end
   end
 
@@ -282,33 +281,8 @@ defmodule Loom.Dashboard.LoadCheck do
         end
       end)
 
-    {tables, disk} =
-      if :mnesia.system_info(:is_running) == :yes do
-        tables =
-          :mnesia.system_info(:tables)
-          |> Enum.map(fn table ->
-            %{
-              name: to_string(table),
-              rows: :mnesia.table_info(table, :size),
-              bytes: :mnesia.table_info(table, :memory) * :erlang.system_info(:wordsize)
-            }
-          end)
-
-        directory = Application.fetch_env!(:mnesia, :dir) |> List.to_string()
-
-        disk =
-          Path.wildcard(Path.join(directory, "**/*"))
-          |> Enum.reduce(0, fn path, total ->
-            case File.stat(path) do
-              {:ok, %{type: :regular, size: size}} -> total + size
-              _ -> total
-            end
-          end)
-
-        {tables, disk}
-      else
-        {[], nil}
-      end
+    # PostgreSQL resource samples are collected by the owning Python runner.
+    {tables, disk} = {[], nil}
 
     %{
       at_unix_ms: System.system_time(:millisecond),

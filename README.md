@@ -3,7 +3,7 @@
 Loom is an Erlang/OTP library for embedding agent orchestration in your product.
 Your application defines workflows, supplies workers and policies, and owns its
 Loom instance. The engine provides workflow execution, dependencies, approval
-gates, scoped queries and ordered events, with Mnesia as its durable store.
+gates, scoped queries and ordered events, with PostgreSQL as its durable store.
 
 ## Packages
 
@@ -35,7 +35,7 @@ outbox and authenticated loopback receiver through submit, inspect and cancel ad
 
 The native executor supports fixed workflows and explicitly classified operations.
 Effects have flushed dispatch intentions and conservative suspension on interruption;
-there is no automatic engine replay. Atomic Mnesia transitions, explicit reconciliation,
+there is no automatic engine replay. Atomic PostgreSQL transitions, explicit reconciliation,
 durable budget reservations and authorized accounting corrections are implemented.
 Bulk controls, runtime limits and recurring UTC schedules are qualified under the
 [D5 supported profile](docs/internal/d5-qualification.md). Full archival and receipt
@@ -59,8 +59,12 @@ product extensions, with dated Oban Pro/Web and Hatchet comparisons.
 
 ```sh
 python3 scripts/check_architecture.py
-rebar3 eunit
+python3 scripts/check_postgres_engine.py --output /tmp/loom-engine-check
 ```
+
+The database-owning engine runner requires Docker Compose and uses only disposable
+PostgreSQL databases. `scripts/check_pg8_release.py --output /tmp/loom-pg8-check`
+runs the full release and operating matrix with a bounded load probe.
 
 The root Rebar workspace builds only the generic Erlang library. Build and test
 Loom Code with Mix in `packages/loom_code`; only that product requires a C compiler

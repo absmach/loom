@@ -8,7 +8,7 @@ Application.put_env(:dashboard_host, :seed, false)
 Application.put_env(:dashboard_host, :capacity, %{max_outstanding: 3})
 Application.put_env(:dashboard_host, :budget_microunits, 70)
 {:ok, _} = Application.ensure_all_started(:dashboard_host)
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 {:postgres, pool} = DashboardHost.Storage.backend()
 context = DashboardHost.Demo.context()
 store = :loom_services.store(:loom_instance.options(DashboardHost.Loom))

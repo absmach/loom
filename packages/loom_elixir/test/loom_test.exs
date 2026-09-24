@@ -719,10 +719,10 @@ defmodule LoomSDKTest do
     assert_receive {:DOWN, ^monitor, :process, ^subscription, :normal}
   end
 
-  test "loading the SDK includes Mnesia without starting a schema" do
+  test "loading the SDK has no Mnesia dependency" do
     refute :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
-    assert :code.which(:mnesia) != :non_existing
-    assert Application.spec(:loom_store, :included_applications) == [:mnesia]
+    refute :mnesia in Application.spec(:loom_store, :applications)
+    refute :mnesia in (Application.spec(:loom_store, :included_applications) || [])
   end
 
   test "activity subscriptions bound delivery, resume from cursors and recheck authorization", %{

@@ -10,14 +10,14 @@ case System.argv() do
     {:error, _} = Application.ensure_all_started(:dashboard_host)
     nil = Process.whereis(DashboardHost.Loom)
     nil = Process.whereis(:dashboard_host_postgres)
-    false = :mnesia.system_info(:is_running) == :yes
+    false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     IO.puts("PREVIEW_RUNTIME_REJECTED")
 
   ["accept"] ->
     {:ok, _} = Application.ensure_all_started(:dashboard_host)
     {:postgres, pool} = DashboardHost.Storage.backend()
     %{store: {:loom_store_pg, _}} = :loom_instance.dependencies(DashboardHost.Loom)
-    false = :mnesia.system_info(:is_running) == :yes
+    false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 
     {:ok, _, [{"loom_runtime", 0}]} =
       :loom_pg_pool.with_connection(pool, fn connection ->

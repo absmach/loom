@@ -122,25 +122,23 @@ bulk_retry_restore_test_() -> {timeout, 45, fun() ->
     Dir = filename:join("/tmp", "loom-bulk-retry-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
     try lists:foreach(fun(Mode) ->
         Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
-            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
-                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
-                "-s", atom_to_list(?MODULE), "bulk_retry_vm", "-extra", Dir, Mode]}]),
-        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+            {args, ["+S", "2:2", "-noshell", "-pa"] ++ code:get_path() ++ ["-s", atom_to_list(?MODULE), "bulk_retry_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_host_test_fixture:child_result(Port, <<>>))
     end, ["commit", "reopen", "restore"])
     after file:del_dir_r(Dir) end
 end}.
 
 bulk_retry_vm() ->
     [Dir, Mode] = init:get_plain_arguments(),
-    application:set_env(mnesia, dir, filename:join(Dir, case Mode of "restore" -> "restored"; _ -> "mnesia" end)),
+    ok = loom_pg_test_instance:vm_start(),
     ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
-    case Mode of "restore" -> ok = mnesia:install_fallback(filename:join(Dir, "bulk.backup"), [{scope, local}]); _ -> ok end,
-    with_instance(#{id => <<"bulk-retry-crash">>, storage => mnesia}, fun(I, Policy) ->
+    case Mode of "restore" -> ok = loom_pg_test_instance:restore(filename:join(Dir, "bulk.backup")); _ -> ok end,
+    with_instance(#{id => <<"bulk-retry-crash">>, storage => postgres_test}, fun(I, Policy) ->
         case Mode of
             "commit" ->
                 {C, Id} = bulk_retry_gap(I, Policy),
                 ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({C, Id})),
-                stop(I), ok = mnesia:backup(filename:join(Dir, "bulk.backup"));
+                stop(I), ok = loom_pg_test_instance:backup(filename:join(Dir, "bulk.backup"));
             _ ->
                 {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")), {C, Id} = binary_to_term(Bytes),
                 %% Suspended is visible during recovery init; the queued bootstrap
@@ -264,25 +262,23 @@ bulk_abrupt_restore_test_() -> {timeout, 45, fun() ->
     Dir = filename:join("/tmp", "loom-bulk-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
     try lists:foreach(fun(Mode) ->
         Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
-            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
-                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
-                "-s", atom_to_list(?MODULE), "bulk_vm", "-extra", Dir, Mode]}]),
-        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+            {args, ["+S", "2:2", "-noshell", "-pa"] ++ code:get_path() ++ ["-s", atom_to_list(?MODULE), "bulk_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_host_test_fixture:child_result(Port, <<>>))
     end, ["commit", "reopen", "restore"])
     after file:del_dir_r(Dir) end
 end}.
 
 bulk_vm() ->
     [Dir, Mode] = init:get_plain_arguments(),
-    application:set_env(mnesia, dir, filename:join(Dir, case Mode of "restore" -> "restored"; _ -> "mnesia" end)),
+    ok = loom_pg_test_instance:vm_start(),
     ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
-    case Mode of "restore" -> ok = mnesia:install_fallback(filename:join(Dir, "bulk.backup"), [{scope, local}]); _ -> ok end,
-    with_instance(#{id => <<"bulk-crash">>, storage => mnesia}, fun(I, Policy) ->
+    case Mode of "restore" -> ok = loom_pg_test_instance:restore(filename:join(Dir, "bulk.backup")); _ -> ok end,
+    with_instance(#{id => <<"bulk-crash">>, storage => postgres_test}, fun(I, Policy) ->
         case Mode of
             "commit" ->
                 {Command, Id} = bulk_gap(I, Policy), Events = all_events(I, Id, 0, []),
                 ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({Command, Id, Events})),
-                stop(I), ok = mnesia:backup(filename:join(Dir, "bulk.backup"));
+                stop(I), ok = loom_pg_test_instance:backup(filename:join(Dir, "bulk.backup"));
             _ ->
                 {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")), {Command, Id, Events} = binary_to_term(Bytes),
                 {ok, #{status := pending}} = bulk_result(I, maps:get(command_id, Command)),
@@ -446,25 +442,22 @@ event_retention_abrupt_restart_test_() -> {timeout, 45, fun() ->
     Dir = filename:join("/tmp", "loom-history-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
     try lists:foreach(fun(Mode) ->
         Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
-            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
-                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
-                "-s", atom_to_list(?MODULE), "history_vm", "-extra", Dir, Mode]}]),
-        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+            {args, ["+S", "2:2", "-noshell", "-pa"] ++ code:get_path() ++ ["-s", atom_to_list(?MODULE), "history_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_host_test_fixture:child_result(Port, <<>>))
     end, ["commit", "reopen", "restore"])
     after file:del_dir_r(Dir) end
 end}.
 
 history_vm() ->
     [Dir, Mode] = init:get_plain_arguments(),
-    Database = case Mode of "restore" -> "restored"; _ -> "mnesia" end,
-    application:set_env(mnesia, dir, filename:join(Dir, Database)),
+    ok = loom_pg_test_instance:vm_start(),
     ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
     case Mode of
-        "restore" -> ok = mnesia:install_fallback(filename:join(Dir, "history.backup"), [{scope, local}]);
+        "restore" -> ok = loom_pg_test_instance:restore(filename:join(Dir, "history.backup"));
         _ -> ok
     end,
     Limit = case Mode of "commit" -> 1; _ -> 100 end,
-    with_budget(#{id => <<"history-crash">>, storage => mnesia, event_history_limit => Limit}, fun(I, Policy) ->
+    with_budget(#{id => <<"history-crash">>, storage => postgres_test, event_history_limit => Limit}, fun(I, Policy) ->
         Store = loom_services:store(loom_instance:options(I)),
         case Mode of
             "commit" ->
@@ -476,7 +469,7 @@ history_vm() ->
                 {Held, HC} = budget_attempt(I, <<"history-held">>, #{}),
                 S = snapshot(I, Id),
                 ok = file:write_file(filename:join(Dir, "manifest"), term_to_binary({Id, C, Command, Receipt, Held, HC, maps:get(event_history, S)})),
-                stop(I), ok = mnesia:backup(filename:join(Dir, "history.backup"));
+                stop(I), ok = loom_pg_test_instance:backup(filename:join(Dir, "history.backup"));
             _ ->
                 {ok, Bytes} = file:read_file(filename:join(Dir, "manifest")),
                 {Id, C, Command, Receipt, Held, HC, History} = binary_to_term(Bytes),
@@ -502,7 +495,7 @@ history_vm() ->
 
 each_history_store(Limit, Fun) ->
     with_instance(#{storage => ets, event_history_limit => Limit}, Fun),
-    with_mnesia(fun() -> with_instance(#{storage => mnesia, event_history_limit => Limit}, Fun) end).
+    with_postgres(fun() -> with_instance(#{storage => postgres_test, event_history_limit => Limit}, Fun) end).
 event_page(I, Id, After, Limit) -> loom_query:events(I, context(),
     #{schema_version => 1, workflow_id => Id, after_sequence => After, limit => Limit}).
 history_events(Store, Id) -> [E || E = #event{payload = #{workflow_revision := _}} <- loom_store:list_events(Store, Id)].
@@ -659,19 +652,17 @@ usage_correction_abrupt_restart_test_() -> {timeout, 45, fun() ->
     Dir = filename:join("/tmp", "loom-accounting-vm-" ++ integer_to_list(erlang:system_time(nanosecond))),
     try lists:foreach(fun(Mode) ->
         Port = open_port({spawn_executable, os:find_executable("erl")}, [binary, exit_status, stderr_to_stdout,
-            {args, ["+S", "2:2", "-noshell", "-pa", filename:dirname(code:which(loom_store)),
-                filename:dirname(code:which(loom_control)), filename:dirname(code:which(?MODULE)),
-                "-s", atom_to_list(?MODULE), "correction_vm", "-extra", Dir, Mode]}]),
-        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+            {args, ["+S", "2:2", "-noshell", "-pa"] ++ code:get_path() ++ ["-s", atom_to_list(?MODULE), "correction_vm", "-extra", Dir, Mode]}]),
+        ?assertMatch({0, _}, loom_host_test_fixture:child_result(Port, <<>>))
     end, ["commit", "reopen", "reopen"])
     after file:del_dir_r(Dir) end
 end}.
 
 correction_vm() ->
     [Dir, Mode] = init:get_plain_arguments(),
-    application:set_env(mnesia, dir, filename:join(Dir, "mnesia")),
+    ok = loom_pg_test_instance:vm_start(),
     ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
-    with_budget(#{id => <<"accounting-crash">>, storage => mnesia}, fun(I, Policy) ->
+    with_budget(#{id => <<"accounting-crash">>, storage => postgres_test}, fun(I, Policy) ->
         Store = loom_services:store(loom_instance:options(I)),
         case Mode of
             "commit" ->
@@ -703,7 +694,7 @@ correction_vm() ->
 
 each_budget_store(Fun) ->
     with_budget(#{storage => ets}, Fun),
-    with_mnesia(fun() -> with_budget(#{storage => mnesia}, Fun) end).
+    with_postgres(fun() -> with_budget(#{storage => postgres_test}, Fun) end).
 correction(I, Policy, C, Name, Previous, Usage) ->
     Command = C#{command_id => Name, expected_revision => maps:get(revision, snapshot(I, maps:get(workflow_id, C))),
         expected_usage_microunits => Previous, usage_microunits => Usage, receipt_ref => <<"correction-", Name/binary>>,
@@ -731,8 +722,8 @@ budget_race_test_() -> {timeout, 30, fun() ->
             _ = submitted_worker(maps:get(workflow_id, Winner)),
             receive {submission_started, _, _, _} -> error(overspent) after 30 -> ok end
         end) end,
-        case Storage of ets -> Run(); mnesia -> with_mnesia(Run) end
-    end, [ets, mnesia])
+        case Storage of ets -> Run(); postgres_test -> with_postgres(Run) end
+    end, [ets, postgres_test])
 end}.
 
 budget_usage_test_() -> {timeout, 30, fun() ->
@@ -792,11 +783,11 @@ budget_unknown_and_bounds_test_() -> {timeout, 20, fun() ->
         [-1, 0.5, 9007199254740992])
 end}.
 
-budget_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_budget(#{storage => mnesia}, fun(I, _) ->
+budget_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_budget(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = budget_attempt(I, <<"restart-budget">>, #{<<"remote_mode">> => <<"completed">>, <<"inspect_usage">> => 25}),
-        O = loom_instance:options(I), stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization, budget_microunits], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        O = loom_instance:options(I), stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization, budget_microunits], O))#{id => maps:get(instance_id, O), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             {Blocked, BC} = budget_attempt(I2, <<"not-replenished">>, #{}),
@@ -816,7 +807,7 @@ budget_admission_safety_test_() -> {timeout, 25, fun() ->
         S = await_status(I, Id, failed),
         ?assertMatch(#{reason := reservation_not_configured}, maps:get(budget, hd(maps:get(attempts, hd(maps:get(steps, S))))))
     end),
-    with_mnesia(fun() -> with_budget(#{storage => mnesia}, fun(I, _) ->
+    with_postgres(fun() -> with_budget(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = budget_attempt(I, <<"legacy-spend">>, #{<<"remote_mode">> => <<"completed">>}),
         O = loom_instance:options(I), Store = loom_services:store(O),
         {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
@@ -840,14 +831,14 @@ budget_workflow_cumulative_test_() -> {timeout, 20, fun() ->
     end)
 end}.
 
-budget_interrupted_usage_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_budget(#{storage => mnesia}, fun(I, _) ->
+budget_interrupted_usage_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_budget(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = budget_attempt(I, <<"usage-interrupted">>, #{<<"remote_mode">> => <<"completed">>,
             <<"inspect_mode">> => <<"blocked">>, <<"inspect_usage">> => 25}),
         {ok, Receipt} = loom_control:reconcile(I, context(), C),
         Pid = inspection_worker(Id), O = loom_instance:options(I), stop(I),
-        ?assertNot(is_process_alive(Pid)), application:stop(mnesia),
-        {ok, I2} = loom_pg_test_instance:start_link((maps:with([operations, authorization, budget_microunits], O))#{id => maps:get(instance_id, O), storage => mnesia}), unlink(I2),
+        ?assertNot(is_process_alive(Pid)), loom_pg_test_instance:checkpoint(),
+        {ok, I2} = loom_pg_test_instance:start_link((maps:with([operations, authorization, budget_microunits], O))#{id => maps:get(instance_id, O), storage => postgres_test}), unlink(I2),
         try
             After = await_inspection(I2, Id, C, interrupted),
             ?assertEqual(completed, maps:get(status, After)),
@@ -918,8 +909,8 @@ outstanding_admission_race_test_() -> {timeout, 40, fun() ->
                 ?assertMatch(#{status := Expected, limit_at_admission := 1}, maps:get(capacity, A))
             end, Snapshots)
         end) end,
-        case Storage of ets -> Run(); mnesia -> with_mnesia(Run) end
-    end, [ets, mnesia])
+        case Storage of ets -> Run(); postgres_test -> with_postgres(Run) end
+    end, [ets, postgres_test])
 end}.
 
 outstanding_recovery_test_() -> {timeout, 30, fun() ->
@@ -951,15 +942,15 @@ outstanding_recovery_test_() -> {timeout, 30, fun() ->
     end) end, [completed, failed, cancelled, running, uncertain, safely_retryable])
 end}.
 
-outstanding_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_remote(#{storage => mnesia}, fun(I, _) ->
+outstanding_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_remote(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = suspended_attempt(I, <<"before-limit-enabled">>, #{<<"remote">> => true}),
         _ = submitted_worker(Id), O = loom_instance:options(I),
         %% Simulate a pre-reservation attempt: enabling a limit must count it.
         Store = loom_services:store(O), {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, C)),
         ok = loom_store:put(Store, executions, E#execution{result = maps:remove(capacity, E#execution.result)}),
-        stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia,
+        stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test,
             capacity => #{max_outstanding => 1}},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
@@ -1003,15 +994,15 @@ outstanding_queue_cancel_test_() -> {timeout, 20, fun() ->
     end)
 end}.
 
-outstanding_queued_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia, capacity => #{max_workers => 1, max_outstanding => 2}}, fun(I, _) ->
+outstanding_queued_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test, capacity => #{max_workers => 1, max_outstanding => 2}}, fun(I, _) ->
         {ok, #{workflow_id := Active}} = loom_control:submit(I, context(), submission(<<"crash-active">>, #{<<"mode">> => <<"delayed">>})),
         _ = worker(Active),
         {ok, #{workflow_id := Queued}} = loom_control:submit(I, context(), submission(<<"crash-queued">>, #{})),
         _ = await(fun() -> S = snapshot(I, Queued), case maps:get(attempts, hd(maps:get(steps, S))) of
             [#{status := queued}] -> {ok, S}; _ -> false end end),
-        O = loom_instance:options(I), stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia,
+        O = loom_instance:options(I), stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test,
             capacity => #{max_workers => 1, max_outstanding => 2}},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
@@ -1138,14 +1129,14 @@ remote_read_only_cancellation_test_() -> {timeout, 15, fun() ->
     end)
 end}.
 
-remote_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_remote(#{storage => mnesia}, fun(I, _) ->
+remote_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_remote(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = suspended_attempt(I, <<"persisted-remote">>, #{<<"remote">> => true}),
         _ = submitted_worker(Id), Options = loom_instance:options(I),
         {ok, #{workflow_id := Blocked}} = loom_control:submit(I, context(), submission(<<"in-flight-remote">>,
             #{<<"remote">> => true, <<"remote_mode">> => <<"blocked">>})),
         Pid = submitted_worker(Blocked), stop(I), ?assertNot(is_process_alive(Pid)),
-        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             ?assertMatch(#{status := acknowledged, handle_available := true}, maps:get(submission, evidence(I2, Id, C))),
@@ -1207,7 +1198,7 @@ effect_cancellation_test_() -> {timeout, 30, fun() ->
             receive {cancellation_started, Id, _} -> error(replayed_cancellation) after 20 -> ok end
         end, [cancelled, completed, failed])
     end,
-    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+    with_instance(Check), with_postgres(fun() -> with_instance(#{storage => postgres_test}, Check) end)
 end}.
 
 cancellation_validation_test_() -> {timeout, 30, fun() -> with_instance(fun(I, Policy) ->
@@ -1274,13 +1265,13 @@ cancellation_timeout_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) -
     receive {cancellation_started, Id, _} -> error(replayed_cancellation) after 30 -> ok end
 end) end}.
 
-cancellation_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, _) ->
+cancellation_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = suspended_attempt(I, <<"restart-cancel">>, #{<<"inspect_mode">> => <<"blocked">>, <<"inspect_outcome">> => <<"cancelled">>}),
         {ok, Receipt} = loom_control:cancel_effect(I, context(), C), Pid = inspection_worker(Id),
         receive {cancellation_started, Id, _} -> ok after 5000 -> error(missing_request) end,
         Options = loom_instance:options(I), stop(I), ?assertNot(is_process_alive(Pid)),
-        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             E = await_inspection(I2, Id, C, interrupted),
@@ -1392,7 +1383,7 @@ scheduled_retry_test_() -> {timeout, 30, fun() ->
         ?assertEqual(1, length([E || E <- all_events(I, Id, 0, []), maps:get(type, E) =:= <<"workflow_retry_requested">>])),
         ?assertMatch({error, #{code := retry_schedule_not_pending}}, loom_control:cancel_retry(I, context(), cancel_schedule(After)))
     end,
-    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+    with_instance(Check), with_postgres(fun() -> with_instance(#{storage => postgres_test}, Check) end)
 end}.
 
 schedule_cancel_test_() -> {timeout, 20, fun() -> with_instance(fun(I, Policy) ->
@@ -1496,12 +1487,12 @@ postgres_pending_restart_test_() -> case os:getenv("LOOM_PG_NATIVE_TEST") of
     _ -> []
 end.
 
-schedule_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, _) ->
+schedule_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = schedule_fixture(I, <<"schedule-restart">>, 1200),
         {ok, Receipt} = loom_control:schedule_retry(I, context(), C),
-        O = loom_instance:options(I), stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        O = loom_instance:options(I), stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             ?assertEqual({ok, Receipt}, loom_control:schedule_retry(I2, context(), C)),
@@ -1513,8 +1504,8 @@ schedule_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
     end)
 end) end}.
 
-schedule_activation_interruption_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+schedule_activation_interruption_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, Policy) ->
         {Id, C} = schedule_fixture(I, <<"schedule-interruption">>, 800),
         {ok, Receipt} = loom_control:schedule_retry(I, context(), C),
         O = loom_instance:options(I), ets:insert(Policy, {schedule_retry, {pause, self()}}),
@@ -1523,8 +1514,8 @@ schedule_activation_interruption_test_() -> {timeout, 30, fun() -> with_mnesia(f
         receive {authorization_waiting, Coordinator} -> exit(Coordinator, kill)
             after 5000 -> error(schedule_activation_timeout) end,
         ets:delete(Policy, schedule_retry),
-        _ = await_schedule(I, Id, interrupted), stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        _ = await_schedule(I, Id, interrupted), stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             S = await_status(I2, Id, suspended),
@@ -1632,7 +1623,7 @@ explicit_retry_test_() -> {timeout, 30, fun() ->
         Events = all_events(I, Id, 0, []),
         ?assertEqual(1, length([E || E <- Events, maps:get(type, E) =:= <<"workflow_retry_requested">>]))
     end,
-    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+    with_instance(Check), with_postgres(fun() -> with_instance(#{storage => postgres_test}, Check) end)
 end}.
 
 retry_rejects_unverified_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
@@ -1673,8 +1664,8 @@ retry_budget_test_() -> {timeout, 30, fun() ->
     end) end, [unknown, 25])
 end}.
 
-retry_activation_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+retry_activation_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, Policy) ->
         {Id, C} = suspended_attempt(I, <<"retry-activation-crash">>, #{<<"inspect_outcome">> => <<"safely_retryable">>,
             <<"retry_success">> => true, <<"resume_review">> => true}),
         {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
@@ -1687,8 +1678,8 @@ retry_activation_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
             after 5000 -> error(activation_timeout) end,
         Reply = receive {retry_interrupted, R} -> R after 5000 -> error(retry_timeout) end,
         ?assertMatch({ok, _}, Reply), ets:delete(Policy, retry),
-        _ = await_status(I, Id, suspended), stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        _ = await_status(I, Id, suspended), stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             S = await_status(I2, Id, suspended),
@@ -1782,7 +1773,7 @@ continuation_test_() -> {timeout, 30, fun() ->
         ?assertEqual(1, length([E || E <- Events, maps:get(type, E) =:= <<"workflow_resumed">>]))
     end,
     with_instance(Check),
-    with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+    with_postgres(fun() -> with_instance(#{storage => postgres_test}, Check) end)
 end}.
 
 continuation_all_completed_test_() -> {timeout, 30, fun() ->
@@ -1803,7 +1794,7 @@ continuation_all_completed_test_() -> {timeout, 30, fun() ->
         Events = all_events(I, Id, 0, []),
         ?assertEqual(1, length([E || E <- Events, maps:get(type, E) =:= <<"workflow_resumed">>]))
     end,
-    with_instance(Check), with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+    with_instance(Check), with_postgres(fun() -> with_instance(#{storage => postgres_test}, Check) end)
 end}.
 
 continuation_unresolved_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _) ->
@@ -1815,8 +1806,8 @@ continuation_unresolved_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _
     end, [running, uncertain, failed, cancelled, safely_retryable])
 end) end}.
 
-continuation_activation_interruption_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+continuation_activation_interruption_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, Policy) ->
         {Id, C} = suspended_attempt(I, <<"resume-activation-crash">>, #{<<"resume_review">> => true}),
         {ok, _} = loom_control:reconcile(I, context(), C), _ = await_inspection(I, Id, C, checked),
         S = snapshot(I, Id), RC = resume_command(S), Parent = self(),
@@ -1839,8 +1830,8 @@ continuation_activation_interruption_test_() -> {timeout, 30, fun() -> with_mnes
     end)
 end) end}.
 
-upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, Policy) ->
+upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, Policy) ->
         {Unknown, UC} = suspended_attempt(I, <<"upgrade-unknown">>, #{}),
         {Ready, RC} = suspended_attempt(I, <<"upgrade-ready">>, #{<<"resume_review">> => true}),
         {ok, _} = loom_control:reconcile(I, context(), RC),
@@ -1848,7 +1839,7 @@ upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_mnesia(fun() ->
         Before = snapshot(I, Ready), Options = loom_instance:options(I),
         Store = loom_services:store(Options), OriginalExecutions = lists:sort(loom_store:list(Store, executions)),
         {ok, OriginalProject} = loom_store:get(Store, projects, Ready),
-        Base = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        Base = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => postgres_test},
         Registry = maps:get(operations, Base), Key = {<<"fixture.draft">>, <<"1">>}, Entry = maps:get(Key, Registry),
         stop(I),
         Changes = [
@@ -1870,8 +1861,8 @@ upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_mnesia(fun() ->
                 ?assertMatch({error, #{code := incompatible_resume_contract}}, loom_control:resume(Next, context(), resume_command(S))),
                 case InspectionBlocked of true ->
                     ?assertMatch({error, #{code := incompatible_adapter}}, loom_control:reconcile(Next, context(), UC)); false -> ok end,
-                ?assertEqual({ok, OriginalProject}, loom_store:get(Store, projects, Ready)),
-                ?assertEqual(OriginalExecutions, lists:sort(loom_store:list(Store, executions)))
+                ?assertEqual({ok, OriginalProject}, loom_store:get(loom_services:store(loom_instance:options(Next)), projects, Ready)),
+                ?assertEqual(OriginalExecutions, lists:sort(loom_store:list(loom_services:store(loom_instance:options(Next)), executions)))
             after stop(Next) end
         end, Changes),
         %% Current policy may revoke a compatible deployment; restoring authority
@@ -1886,7 +1877,7 @@ upgrade_compatibility_test_() -> {timeout, 40, fun() -> with_mnesia(fun() ->
             ?assertEqual(maps:get(policy_version, Before), maps:get(policy_version, Same)),
             ?assertEqual(maps:get(deadline_unix_ms, Before), maps:get(deadline_unix_ms, Same)),
             ?assertEqual(maps:get(event_history, Before), maps:get(event_history, Same)),
-            ?assertEqual(OriginalExecutions, lists:sort(loom_store:list(Store, executions))),
+            ?assertEqual(OriginalExecutions, lists:sort(loom_store:list(loom_services:store(loom_instance:options(Last)), executions))),
             ets:insert(Policy, {resume, deny}),
             ?assertMatch({error, #{code := forbidden}}, loom_control:resume(Last, context(), resume_command(Same))),
             ets:delete(Policy, resume),
@@ -1922,16 +1913,16 @@ continuation_boundaries_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _
     ?assertMatch({error, #{code := incomplete_operation}}, loom_control:resume(I, context(), resume_command(snapshot(I, Id))))
 end) end}.
 
-continuation_queued_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia, capacity => #{max_workers => 1}}, fun(I, _) ->
+continuation_queued_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test, capacity => #{max_workers => 1}}, fun(I, _) ->
         {ok, #{workflow_id := Owner}} = loom_control:submit(I, context(), submission(<<"resume-owner">>, #{<<"mode">> => <<"delayed">>})),
         _ = worker(Owner),
         {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"resume-queued">>, #{<<"mode">> => <<"delayed">>})),
         O = loom_instance:options(I), Store = loom_services:store(O),
         await(fun() -> case loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Id andalso E#execution.status =:= queued end) of
             [_] -> {ok, true}; _ -> false end end),
-        stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => mnesia},
+        stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             %% Recovery publishes suspended state during init, before the queued
@@ -1957,7 +1948,7 @@ continuation_queued_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() 
             {Pid, Envelope} = worker(Id), ?assertEqual(2, maps:get(generation, Envelope)),
             Pid ! finish, After = await_status(I2, Id, waiting_for_approval),
             ?assertEqual(2, maps:get(attempt_count, hd(maps:get(steps, After)))),
-            stop(I2), application:stop(mnesia),
+            stop(I2), loom_pg_test_instance:checkpoint(),
             {ok, I3} = loom_pg_test_instance:start_link(Restart), unlink(I3),
             try
                 Again = await_status(I3, Id, suspended),
@@ -1990,7 +1981,7 @@ reconciliation_test_() -> {timeout, 30, fun() ->
         receive {operation_started, Id, _, _} -> error(replayed_operation) after 30 -> ok end
     end,
     with_instance(Check),
-    with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+    with_postgres(fun() -> with_instance(#{storage => postgres_test}, Check) end)
 end}.
 
 inspection_outcomes_test_() -> {timeout, 30, fun() -> with_instance(fun(I, Policy) ->
@@ -2028,14 +2019,14 @@ inspection_outcomes_test_() -> {timeout, 30, fun() -> with_instance(fun(I, Polic
     ?assertEqual(uncertain, maps:get(status, Evidence))
 end) end}.
 
-inspection_restart_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, _) ->
+inspection_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, _) ->
         {Id, C} = suspended_attempt(I, <<"restart-inspection">>, #{<<"inspect_mode">> => <<"blocked">>}),
         {ok, Receipt} = loom_control:reconcile(I, context(), C),
         Inspector = inspection_worker(Id), Options = loom_instance:options(I),
         stop(I),
         ?assertNot(is_process_alive(Inspector)),
-        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        Restart = (maps:with([operations, authorization], Options))#{id => maps:get(instance_id, Options), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             E = await_inspection(I2, Id, C, interrupted),
@@ -2132,7 +2123,7 @@ stale_cancel_during_completion_test_() -> {timeout, 30, fun() ->
         ?assertEqual(#{}, maps:get(commands, loom_workflow:metadata(P)))
     end,
     with_instance(Check),
-    with_mnesia(fun() -> with_instance(#{storage => mnesia}, Check) end)
+    with_postgres(fun() -> with_instance(#{storage => postgres_test}, Check) end)
 end}.
 
 parallel_admission_test_() -> {timeout, 30, fun() ->
@@ -2148,13 +2139,13 @@ parallel_admission_test_() -> {timeout, 30, fun() ->
             Events = all_events(I, Id, 0, []),
             ?assertEqual(lists:seq(1, length(Events)), [maps:get(sequence, E) || E <- Events])
         end) end,
-        case Storage of ets -> Check(); mnesia -> with_mnesia(Check) end
-    end, [ets, mnesia])
+        case Storage of ets -> Check(); postgres_test -> with_postgres(Check) end
+    end, [ets, postgres_test])
 end}.
 
 racing_decisions_test_() -> {timeout, 30, fun() ->
     with_instance(fun racing_decisions/2),
-    with_mnesia(fun() -> with_instance(#{storage => mnesia}, fun racing_decisions/2) end)
+    with_postgres(fun() -> with_instance(#{storage => postgres_test}, fun racing_decisions/2) end)
 end}.
 
 racing_decisions(I, _) ->
@@ -2397,16 +2388,16 @@ aggregate_input_limit_test_() -> {timeout, 15, fun() -> with_instance(fun(I, _) 
           {<<"large-gate">>, [Draft, Fork, Gate#{dependencies => [<<"draft">>, <<"draft2">>]}]}])
 end) end}.
 
-mnesia_recovery_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia}, fun(I, _) ->
+postgres_recovery_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test}, fun(I, _) ->
         Options = loom_instance:options(I),
         InstanceId = maps:get(instance_id, Options),
         Cmd = submission(<<"durable">>, #{<<"mode">> => <<"delayed">>}),
         {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Cmd),
         {W, Envelope} = worker(Id),
         stop(I), ?assertNot(is_process_alive(W)),
-        ok = application:stop(mnesia),
-        RestartOptions = (maps:with([operations, authorization], Options))#{id => InstanceId, storage => mnesia},
+        ok = loom_pg_test_instance:checkpoint(),
+        RestartOptions = (maps:with([operations, authorization], Options))#{id => InstanceId, storage => postgres_test},
         {ok, Restarted} = loom_pg_test_instance:start_link(RestartOptions), unlink(Restarted),
         try
             _ = await_status(Restarted, Id, suspended),
@@ -2420,19 +2411,7 @@ mnesia_recovery_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
         after stop(Restarted) end
     end)
 end) end}.
-with_mnesia(Fun) ->
-    OldDir = application:get_env(mnesia, dir),
-    WasRunning = lists:keymember(mnesia, 1, application:which_applications()),
-    _ = application:stop(mnesia),
-    Dir = filename:join("/tmp", "loom-workflow-" ++ integer_to_list(erlang:system_time(nanosecond))),
-    ok = filelib:ensure_dir(filename:join(Dir, ".keep")),
-    ok = application:set_env(mnesia, dir, Dir),
-    try Fun() after
-        application:stop(mnesia),
-        case OldDir of {ok, Value} -> application:set_env(mnesia, dir, Value); undefined -> application:unset_env(mnesia, dir) end,
-        case WasRunning of true -> application:ensure_all_started(mnesia); false -> ok end,
-        file:del_dir_r(Dir)
-    end.
+with_postgres(Fun) -> loom_pg_test_instance:with_postgres(Fun).
 
 usage_cohort_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->
     O = loom_instance:options(I), Store = loom_services:store(O), C = context(),
@@ -2589,7 +2568,7 @@ reservation_cohort_test_() -> {timeout, 30, fun() ->
         ?assertMatch({error, #{code := forbidden}}, loom_query:list(I, C, Q))
     end,
     with_instance(#{capacity => #{max_outstanding => 0}}, Check),
-    with_mnesia(fun() -> with_instance(#{storage => mnesia, capacity => #{max_outstanding => 0}}, Check) end)
+    with_postgres(fun() -> with_instance(#{storage => postgres_test, capacity => #{max_outstanding => 0}}, Check) end)
 end}.
 
 reservation_snapshot_race_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, _) ->
@@ -2685,7 +2664,7 @@ execution_cohort_test_() -> {timeout, 30, fun() ->
         ?assertMatch({error, #{code := forbidden}}, loom_query:list(I, C, Q))
     end,
     with_instance(#{capacity => #{max_workers => 1}}, Check),
-    with_mnesia(fun() -> with_instance(#{storage => mnesia, capacity => #{max_workers => 1}}, Check) end)
+    with_postgres(fun() -> with_instance(#{storage => postgres_test, capacity => #{max_workers => 1}}, Check) end)
 end}.
 
 execution_fixture(I, C, Name, Status) ->
@@ -3048,14 +3027,14 @@ activity_test_() -> {timeout, loom_pg_test_instance:timeout(30), fun() ->
     end)
 end}.
 
-activity_recovery_test_() -> {timeout, 30, fun() -> with_mnesia(fun() ->
-    with_instance(#{storage => mnesia, activity => #{module => ?MODULE, options => #{}}}, fun(I, _) ->
+activity_recovery_test_() -> {timeout, 30, fun() -> with_postgres(fun() ->
+    with_instance(#{storage => postgres_test, activity => #{module => ?MODULE, options => #{}}}, fun(I, _) ->
         {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), submission(<<"activity-durable">>, #{<<"mode">> => <<"activity">>})),
         {Worker, _, AttemptId} = activity_worker(Id),
         ?assertMatch({ok, #{sequence := 1}}, emit(Worker, #{schema_version => 1, kind => log, level => info, text => <<"secret-value">>})),
         Options = loom_instance:options(I),
-        stop(I), application:stop(mnesia),
-        Restart = (maps:with([operations, authorization, activity], Options))#{id => maps:get(instance_id, Options), storage => mnesia},
+        stop(I), loom_pg_test_instance:checkpoint(),
+        Restart = (maps:with([operations, authorization, activity], Options))#{id => maps:get(instance_id, Options), storage => postgres_test},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             _ = await_status(I2, Id, suspended),

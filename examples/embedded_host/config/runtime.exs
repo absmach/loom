@@ -23,12 +23,6 @@ case System.get_env("LOOM_STORAGE", if(config_env() == :test, do: "ets", else: "
   "ets" ->
     config :embedded_host, storage: :ets
 
-  "mnesia" ->
-    config :embedded_host, storage: :mnesia
-
-    config :mnesia,
-      dir: String.to_charlist(System.get_env("LOOM_MNESIA_DIR", Path.expand("data/loom")))
-
   _ ->
-    raise "LOOM_STORAGE must be postgres, ets or mnesia"
+    raise "LOOM_STORAGE must be postgres or ets"
 end

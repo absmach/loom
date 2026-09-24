@@ -1,3 +1,4 @@
+# Ephemeral ETS microbenchmark only. Durable workloads: scripts/check_postgres_load.py.
 # From packages/loom_dashboard:
 # MIX_ENV=test mix run ../../scripts/check_dashboard_cohort.exs
 # Synthetic stored metadata only: no operations, provider calls or preview hosts.
@@ -23,10 +24,9 @@ defmodule Loom.Dashboard.CohortCheck do
       )
 
     File.mkdir!(root)
-    Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(root, "mnesia")))
 
     try do
-      results = for backend <- [:ets, :mnesia], do: measure(backend, root)
+      results = for backend <- [:ets], do: measure(backend, root)
 
       IO.puts(
         Jason.encode!(%{result: "passed", iterations: 20, samples: List.flatten(results)},
@@ -34,7 +34,6 @@ defmodule Loom.Dashboard.CohortCheck do
         )
       )
     after
-      Application.stop(:mnesia)
       File.rm_rf!(root)
     end
   end
@@ -177,7 +176,7 @@ defmodule Loom.Dashboard.CohortCheck do
             response_bytes: byte_size(Jason.encode!(page)),
             stored_rows_external_bytes: :erlang.external_size(:loom_store.list(store, :projects)),
             store_memory_bytes: store_memory(store),
-            mnesia_directory_bytes: if(backend == :mnesia, do: disk_bytes(root), else: 0)
+            ephemeral: true
           }
 
           {sample, {count, expected}}
@@ -206,13 +205,6 @@ defmodule Loom.Dashboard.CohortCheck do
   defp store_memory({:loom_store_ets, tables}) do
     Enum.reduce(tables, 0, fn {_, table}, bytes ->
       bytes + :ets.info(table, :memory) * :erlang.system_info(:wordsize)
-    end)
-  end
-
-  defp store_memory({:loom_store_mnesia, _}) do
-    :mnesia.system_info(:tables)
-    |> Enum.reduce(0, fn table, bytes ->
-      bytes + :mnesia.table_info(table, :memory) * :erlang.system_info(:wordsize)
     end)
   end
 

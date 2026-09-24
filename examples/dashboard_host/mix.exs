@@ -12,7 +12,7 @@ defmodule DashboardHost.MixProject do
         {:lazy_html, "~> 0.1", only: :test}
       ],
       start_permanent: Mix.env() == :prod,
-      releases: [dashboard_host: [applications: [mnesia: :load]]]
+      releases: [dashboard_host: []]
     ]
   end
 

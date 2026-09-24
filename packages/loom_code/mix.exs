@@ -20,7 +20,7 @@ defmodule LoomCode.MixProject do
       elixir: "~> 1.17",
       compilers: [:loom_code_guard] ++ (Mix.compilers() -- [:erlang]),
       deps: [{:loom_elixir, path: Path.expand("../loom_elixir", __DIR__)}],
-      releases: [loom_code: [applications: [mnesia: :load]]]
+      releases: [loom_code: []]
     ]
   end
 

@@ -24,7 +24,7 @@ The guides below describe coding workflows and standalone interfaces;
 | [Troubleshooting](troubleshooting.md) | Diagnose connection, agent, and workflow failures |
 
 The default ETS backend stores state in memory. The optional
-[Mnesia backend](configuration.md#durable-storage) persists workflow state and
+[PostgreSQL backend](configuration.md#durable-storage) persists workflow state and
 supports coding restart reconstruction. Use the current deployment in a trusted
 local environment.
 [Automatic repair and follow-up replanning](configuration.md#automatic-repair-and-replanning)

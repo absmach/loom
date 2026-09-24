@@ -14,7 +14,6 @@ defmodule LoomStore.MixProject do
     [
       mod: {:loom_store_app, []},
       extra_applications: [:crypto, :ssl, :epgsql, :pooler],
-      included_applications: [:mnesia],
       env: [backend: :loom_store_ets]
     ]
   end

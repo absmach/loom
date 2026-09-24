@@ -35,7 +35,7 @@ For a committed SDK revision, use a pinned Git dependency:
 
 Replace the ref with the exact commit containing this package. Commit your host's
 `mix.lock`. The dependency chain is `loom_elixir → loom_core → loom_store`, with
-Mnesia supplied by OTP. All three source projects come from the same checkout.
+PostgreSQL drivers supplied by `epgsql` and `pooler`. All three source projects come from the same checkout.
 The engine applications have their own Mix entry points; the root Rebar build
 is not used by Mix consumers. Copying only this SDK directory
 is insufficient; its two native dependencies live in `apps/` in the checkout.
@@ -55,6 +55,7 @@ children = [
   {Loom,
    id: "my-product",
    name: MyProduct.Loom,
+   storage: {:postgres, pool},
    authorization: %{module: MyProduct.LoomPolicy, options: %{}},
    operations: %{{"draft", "1"} => entry}}
 ]
@@ -68,7 +69,7 @@ Client methods accept the name or returned PID. Distinct instances need distinct
 IDs, and each namespace has one active owner. A stable name follows supervisor
 restarts; a PID refers to that particular instance lifetime.
 
-PostgreSQL is available explicitly during the staged storage transition:
+Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
@@ -90,7 +91,7 @@ PostgreSQL instances use a **temporary** child specification: database ownership
 loss shuts down the instance and its local work without automatically reacquiring
 a lock. The host must deliberately start the child again; interrupted work suspends
 for inspection. Do not override this with a permanent restart policy. This cannot
-undo external work already dispatched. PostgreSQL and Mnesia helper transactions
+undo external work already dispatched. PostgreSQL helper transactions
 are not interchangeable; effects/outbox migration belongs to the next phase.
 
 Public calls return `code: :unavailable` on operational store/lifecycle failures.
@@ -106,22 +107,11 @@ a fresh command identity merely because an acknowledgement was lost.
 [PG-3 qualification](../../docs/internal/pg3-qualification.md) records engine/SDK
 coverage and the remaining transition phases. This does not migrate existing Mnesia data.
 
-Mnesia is the default. The host owns its node identity and storage directory:
-
-```elixir
-# config/runtime.exs
-config :mnesia, dir: ~c"/var/lib/my-product/loom"
-
-# mix.exs project/0
-releases: [my_product: [applications: [mnesia: :load]]]
-```
-
-`loom_store` includes Mnesia for dependency/release packaging without starting it
-at library load. An instance prepares the schema before starting Mnesia, or uses
-the host's existing disk schema. Keep node identity and directory stable. Loading
-the SDK starts no workflow instance and resets no store. Stopping an instance
-leaves Mnesia's stored runs available. `storage: :ets` explicitly selects ephemeral
-test/development storage that disappears when its owning instance stops.
+Storage must be explicit: use `storage: {:postgres, pool}` for durable workflows
+or `storage: :ets` for ephemeral tests. Migrate the database and grant the runtime
+role before starting the pool and instance. Loading the SDK starts no instance and
+resets no store. Mnesia and its runtime backends are no longer packaged; legacy
+selection is rejected. Recover old data through the offline migration tools below.
 
 ## Implement operations and policy
 
@@ -156,7 +146,7 @@ for exact action/resource shapes.
 
 Register `:billable`, `:idempotent_mutation` or `:uncertain_mutation` for operations
 that may charge or change external state. The engine flushes the exact attempt
-intention to Mnesia before starting its worker. For effects, `:complete` authorization
+intention to PostgreSQL before starting its worker. For effects, `:complete` authorization
 receives the envelope with an additional `:result` field. Verify its evidence/receipt
 against the exact operation and current host authority; a receipt string alone does
 not prove anything. Read-only completion retains its original envelope-only shape.
@@ -165,7 +155,7 @@ An exception, invalid result, deadline expiry or revoked completion after invoca
 is uncertain for effects. Cancellation during an effect suspends the workflow;
 uncertainty overrides a requested cancelled/failed outcome. Recovery suspends
 unfinished runs without replay. There are no automatic retries, and
-`:idempotent_mutation` does not enable replay by itself. Mnesia commits lifecycle
+`:idempotent_mutation` does not enable replay by itself. PostgreSQL commits lifecycle
 state/events/command receipts transactionally and synchronizes its local log before
 acknowledgement. ETS is ephemeral. Neither profile guarantees exactly-once external
 effects; the host owns its effect/receipt boundary.
@@ -206,7 +196,7 @@ never sends it again, including after restart or timeout. Use inspection for a l
 response. Both actions share the 32-action limit and leave the workflow suspended.
 Attempt evidence retains `cancellation_requested_at_unix_ms` independently of later
 observations. This does not track external resource cleanup or provide durable host
-fence/receipt storage by itself. Hosts using Mnesia for the mutation can opt into
+fence/receipt storage by itself. Hosts using PostgreSQL for the mutation can opt into
 the helper below.
 
 ## Remote submission adapters
@@ -235,66 +225,48 @@ availability only. Local worker slots do not account for remote capacity or cost
 See [remote submission](../../docs/internal/design/remote-submission.md) for the
 contract and the deterministic fixture's qualification boundary.
 
-## Offline standalone import
+## Offline legacy migration
 
-`Loom.Import.preview(instance_id, scope)` and `Loom.Import.apply(instance_id, scope, digest)`
-copy supported generic standalone Mnesia records into an empty scoped instance.
-The host must stop all writers and preserve the original instance ID, scope and
-effect evidence. Apply takes a backup and commits records, counters and an idempotent
-receipt together; it never starts workers. Historical coding records without generic
-workflow metadata and identity rebinding are unsupported. See the
-[import procedure and qualification](../../docs/internal/design/standalone-import.md).
+Legacy Mnesia sources must be exported with the separately pinned
+[offline exporter](../../tools/legacy_mnesia_export/README.md), then staged,
+projected, verified and explicitly activated using the
+[PostgreSQL importer](../../tools/postgres_import/README.md). Preserve source
+identity, receipt authority and host evidence. Current runtime packages contain
+no live `Loom.Import` API and never open a legacy directory.
 
-## Durable host Mnesia effects
+## Durable host effects
 
-`Loom.Effects` offers an accepted-operation ledger and durable receipts/fences for
-host-owned transactional Mnesia mutations. The host starts Mnesia and chooses a
-dedicated table; its data is separate from engine workflow tables.
+`Loom.Effects` stores admissions, receipts and cancellation fences in PostgreSQL.
+Use a migrated pool and a stable namespace. Host business tables need explicit DDL.
 
 ```elixir
-{:ok, effects} = Loom.Effects.open(:my_host_effect_receipts, 4096)
+{:ok, effects} = Loom.Effects.open({:postgres, pool, "host-effects"}, 4096)
 {:ok, _accepted} = Loom.Effects.accept(effects, envelope)
-{:ok, result} = Loom.Effects.complete(effects, envelope, fn ->
-  # Only transactional writes to host Mnesia tables belong in this callback.
-  :mnesia.write({:my_host_documents, envelope.operation_id, "saved"})
+{:ok, result} = Loom.Effects.complete(effects, envelope, fn tx ->
+  {:ok, 1} = Loom.Effects.query(tx,
+    "INSERT INTO host_documents(operation_id, content) VALUES ($1, $2)",
+    [envelope.operation_id, "saved"])
   %{"document" => "saved"}
 end)
 {:ok, ^result} = Loom.Effects.inspect(effects, envelope)
-# Cancellation returns that completed result if completion already won.
 {:ok, ^result} = Loom.Effects.cancel(effects, envelope)
 ```
 
-The callback may be retried by Mnesia. Never make network, file, subprocess or
-dirty writes there. Invalid output, callback failure and elapsed deadlines abort
-its transactional writes. Cancellation before completion prevents the callback;
-missing evidence never proves cancellation. Changed identity/generation/input
-under an existing scoped operation ID conflicts. Successful results synchronize
-the local log. Nested transactions are rejected.
-
-Use `Loom.Effects.fence(effects, envelope)` when cancellation must beat delayed
-acceptance. It persists a cancelled tombstone even if the operation has not arrived,
-including after its deadline. Later acceptance/completion returns that receipt
-without a mutation. Completed work keeps its original receipt. New fences consume
-ledger capacity; a failed fence never proves cancellation. `cancel/2` still returns
-`not_found` for a missing identity.
-
-The persisted table limit must match on reopen. New admissions fail at capacity;
-old receipts/fences are never evicted. Host policy must verify the full result
-against `inspect/2`, and native action permissions still apply. This only protects
-mutations at the local Mnesia boundary. External delivery, cleanup, storage-loss
-recovery and safe workflow resume remain separate concerns. See the
-[host effect contract](../../docs/internal/design/host-effect-boundary.md).
-The [remote receiver qualification](../../docs/internal/design/remote-effect-boundary.md)
-tests lost requests/acknowledgements, duplicates, sender death and receiver restart.
+The one-argument callback runs once per call in the receipt transaction. Use only
+trusted transactional SQL through its context; network, file and process effects
+cannot share that atomic boundary. Invalid output and callback errors roll back.
+An uncertain commit requires receipt inspection before retrying. `fence/2` can
+persist a cancellation tombstone before acceptance; missing evidence or a failed
+fence never proves cancellation. Completed work retains its original receipt.
+The namespace limit must match on reopen; receipts are never evicted.
 
 ## Durable sender dispatch
 
 `Loom.Outbox` persists delivery/cancellation intent for a host-owned receiver that
-deduplicates the exact operation identity and fences its mutations. The host starts
-Mnesia, supplies authenticated transport and supervises dispatch calls.
+deduplicates the exact operation identity and fences its mutations. The host starts a PostgreSQL pool, supplies authenticated transport and supervises dispatch calls.
 
 ```elixir
-{:ok, outbox} = Loom.Outbox.open(:my_host_outbox, %{limit: 4096, max_attempts: 8})
+{:ok, outbox} = Loom.Outbox.open({:postgres, pool, "host-outbox"}, %{limit: 4096, max_attempts: 8})
 {:ok, queued} = Loom.Outbox.enqueue(outbox, envelope, "receiver-v1")
 {:ok, snapshot} = Loom.Outbox.dispatch(outbox, envelope, %{
   authorize: &MyHost.current_delivery_authority/3,
@@ -309,7 +281,7 @@ Callbacks receive action (`:deliver`, `:inspect` or `:fence`), destination and t
 original envelope; verification also receives the result. Authorization returns
 `:ok`, transport returns `{:ok, result}`, and verification returns `true` only for
 authentic evidence. Authority is checked before transport and after verification.
-All callbacks are bounded and run outside Mnesia transactions. Only verified
+All callbacks are bounded and run outside database transactions. Only verified
 completed/cancelled receiver results settle an entry.
 
 `pending/2` finds bounded due work; the host owns polling. Lost replies and dispatcher
@@ -430,7 +402,7 @@ The host must grant instance-wide `:manage_capacity` with resource
 instance. `:observe_capacity` permits current state and the creator's scoped receipt
 reads. Ordinary workflow permission does not grant administration.
 
-Mnesia persists the ceiling and receipts across restart/restore using store schema
+PostgreSQL persists the ceiling and receipts across restart/restore using store schema
 5. Boot `capacity.max_workers` seeds revision zero once; later boot changes do not
 override stored settings. ETS is ephemeral after full instance loss. Outstanding
 reservations, deadlines, budgets, remote work and suspended workflow recovery keep
@@ -601,10 +573,9 @@ From the repository root, `python3 scripts/check_postgres_embedded.py --output
 path and commit-pinned Git consumers. It removes the original source snapshot,
 builds the fetched consumer's release, and checks two normal boots plus abrupt
 halt/recovery at approval gates. Original submission receipts and both isolated
-namespaces survive; Mnesia stays stopped and coding applications are absent.
+namespaces survive; Mnesia is absent and coding applications are absent.
 The [host README](../../examples/embedded_host/README.md) documents runtime
-configuration and explicit migration. `python3 scripts/check_embedded_package.py`
-retains the legacy ETS/Mnesia consumer checks during the transition. These checks
+configuration and explicit migration. The package checker is invoked by the PostgreSQL runner with its disposable databases. These checks
 need local Mix/Git tooling and Hex cache/network; the PostgreSQL wrapper also
 requires the database fixture toolchain.
 
@@ -620,8 +591,7 @@ SDK, with packaged styles and small graph hooks. See the
 Coding belongs to [Loom Code](../loom_code/README.md), not an engine profile. Generic
 instances reject `profile: :coding`. SDK dependencies contain no repository, agent,
 review, merge or coding-context modules. Existing native workflows keep the same
-public API; pre-extraction generic Mnesia records are projected into the smaller
-record schema on read. Back up persisted hosts before upgrading; see
+public API. Legacy data requires the explicit offline migration procedure. See
 [ADR 0005](../../docs/internal/decisions/0005-loom-code-application.md).
 
 ### Outstanding operation capacity
@@ -629,7 +599,7 @@ record schema on read. Back up persisted hosts before upgrading; see
 Set `capacity: %{max_workers: 4, max_outstanding: 20}` on the instance to bound
 outstanding attempts independently of local worker slots. `max_outstanding` defaults
 to `:infinity`; zero closes new operation admission. Queued and unresolved dispatched
-attempts hold capacity across Mnesia restart. At the limit, the new attempt is denied
+attempts hold capacity across PostgreSQL restart. At the limit, the new attempt is denied
 before dispatch and its step fails; no automatic retry is performed. Confirmed terminal
 settlement releases capacity. Retry-safe but unresolved attempts retain their slot.
 
@@ -713,7 +683,7 @@ Loom.schedule_retry(instance, context, command)
 Loom.cancel_retry(instance, context, Loom.Workflow.cancel_retry(pending, "cancel-schedule"))
 ```
 
-One explicitly authorized pending schedule per workflow survives Mnesia restart.
+One explicitly authorized pending schedule per workflow survives PostgreSQL restart.
 Both `:schedule_retry` and `:retry` authority, current retry-safe evidence, contract
 and original limits are checked when due and through invocation. A fresh attempt
 needs its own reservation. The due time is an absolute not-before bound, strictly
@@ -901,7 +871,7 @@ new accounting admission checks (native/SDK projection `:null`); existing charge
 and reservations remain. Zero can still admit free operations when existing charges
 and reservations are zero. The host owns the denomination; Loom does not price tokens.
 
-Changes bind an exact revision and reason, persist across Mnesia restart and reject
+Changes bind an exact revision and reason, persist across PostgreSQL restart and reject
 stale previews. Exact replay only returns the historical receipt. Startup defaults
 seed the setting once. Lowering preserves existing work and accounting; raising does
 not retry denials or resume workflows. Enabling after unaccounted work fails closed.
@@ -973,8 +943,7 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
 See the [complete command example, lifecycle and testing guide](../../docs/internal/design/attempt-reports.md).
-Current Mnesia schema 9 requires quiescent upgrade and preserves a pre-upgrade backup
-for nonempty namespaces. Older binaries cannot reopen schema 9.
+PostgreSQL schema 9 is installed through explicit host administration.
 
 ### PostgreSQL host effect receipts (PG-4)
 
@@ -985,10 +954,9 @@ receipt commit together. Callbacks do not retry automatically. Inspect the origi
 operation after `{:error, :durability_unknown}`; do not assume the write rolled back.
 
 See the [callback migration example and disposable database test](../../docs/internal/pg4-effects.md).
-The Mnesia helper remains during migration. `Loom.Outbox.open({:postgres, pool,
+`Loom.Outbox.open({:postgres, pool,
 namespace}, options)` now persists sender claims and attempt bounds in PostgreSQL;
 see the [outbox callback contract and recovery tests](../../docs/internal/pg4-outbox.md).
 `Loom.Effects.open_receiver/2` and `receiver_identity/1` now pin a durable receiver
 ledger identity ([schema-8 upgrade and tests](../../docs/internal/pg4-receiver-identity.md)).
-Example-host migration remains pending; the live preview has
-not been switched.
+The example hosts and selected preview use PostgreSQL.

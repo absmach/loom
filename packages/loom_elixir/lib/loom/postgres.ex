@@ -14,8 +14,8 @@ defmodule Loom.Postgres do
   certificates by default. `tls: :local` is restricted to loopback fixtures.
   Never pass database configuration through dashboard or workflow commands.
 
-  This is the staged PostgreSQL engine integration. Host effects/outbox helpers
-  and migration of existing Mnesia data remain separate transition phases.
+  PostgreSQL is the only durable backend. Effects and outbox helpers can use a
+  separate migrated pool. Legacy migration is an explicit offline tool operation.
   """
 
   def migrate(config), do: :loom_pg_migrations.migrate(Map.new(config))

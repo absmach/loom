@@ -73,8 +73,9 @@ python3 scripts/check_postgres_engine.py --output /tmp/loom-pg3-check
 This includes the PG-1/PG-2 scenarios, creates a third disposable database, runs
 engine ownership/shutdown/restart checks, and runs nine native workflow/control
 test modules with PostgreSQL replacing their explicit ETS instance fixtures. The SDK
-suite also uses PostgreSQL for its shared workflow fixture. It also requires Elixir/Mix. Explicit ETS lifecycle
-and Mnesia helper fixtures keep their original backends. The
+suite also uses PostgreSQL for its shared workflow fixture. It requires Elixir/Mix.
+Durable crash/restore and host-helper scenarios use PostgreSQL; component fixtures
+may explicitly select ephemeral ETS. The
 [PG-3 acceptance record](../../docs/internal/pg3-qualification.md) distinguishes SQL
 parity from the later host-helper, offline-migration and full SQL release gates.
 

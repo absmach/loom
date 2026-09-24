@@ -1,3 +1,4 @@
+# Ephemeral ETS microbenchmark only. Durable workloads: scripts/check_postgres_load.py.
 # From packages/loom_dashboard: MIX_ENV=test mix run ../../scripts/check_dashboard_telemetry.exs
 # Empty-store API calls; no operations, providers, persistent preview data or exporters.
 defmodule Loom.Dashboard.TelemetryCheck do
@@ -7,17 +8,15 @@ defmodule Loom.Dashboard.TelemetryCheck do
   def run do
     root = Path.join(System.tmp_dir!(), "loom-telemetry-#{System.system_time(:nanosecond)}")
     File.mkdir!(root)
-    Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(root, "mnesia")))
 
     try do
       samples =
-        for backend <- [:ets, :mnesia], enabled <- [false, true], do: sample(backend, enabled)
+        for backend <- [:ets], enabled <- [false, true], do: sample(backend, enabled)
 
       IO.puts(
         Jason.encode!(%{result: "passed", iterations: 1000, samples: samples}, pretty: true)
       )
     after
-      Application.stop(:mnesia)
       File.rm_rf!(root)
     end
   end
@@ -63,7 +62,7 @@ defmodule Loom.Dashboard.TelemetryCheck do
 
       if enabled do
         {:ok, export} = Loom.Telemetry.prometheus(instance, context)
-        if backend == :mnesia, do: File.write!("/tmp/loom-d4-telemetry.prom", export)
+        File.write!("/tmp/loom-d4-telemetry.prom", export)
       end
 
       %{

@@ -56,17 +56,8 @@ defmodule DashboardHost.Storage do
           error -> {:stop, error}
         end
 
-      :mnesia ->
-        # Explicit legacy fixtures retain their ephemeral authority until PG-8.
-        authority =
-          if Application.get_env(:dashboard_host, :receipt_key_file),
-            do: DashboardHost.Secrets.receipt_key(),
-            else: {:ok, :crypto.strong_rand_bytes(32)}
-
-        case install_authority(authority) do
-          :ok -> {:ok, %{backend: :mnesia}}
-          error -> {:stop, error}
-        end
+      _ ->
+        {:stop, :invalid_storage_mode}
     end
   end
 

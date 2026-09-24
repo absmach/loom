@@ -69,7 +69,7 @@ start Mnesia.
    A fence before delivery prevents the mutation. If completion already won, the
    adapter reports that completed receipt. A request or timeout never proves cleanup.
 6. Explicit `Loom.resume/3` completes a workflow whose final step was reconciled,
-   without creating another attempt. That path has an ETS/Mnesia engine regression.
+   without creating another attempt. That path has an ETS/PostgreSQL engine regression.
 
 ## Identity and authentication
 

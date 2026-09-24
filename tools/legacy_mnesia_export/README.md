@@ -5,7 +5,7 @@ quiescent scoped Mnesia schema-9 deployment. It does not start Mnesia, load Loom
 open a database directory, migrate source tables or connect to PostgreSQL. The
 source layout is pinned to Loom revision
 `adaa9f7c77dd732fc5bd2808b8b987811c61882c`. Keep this tool with that legacy runtime
-when Mnesia is eventually removed from normal Loom packages.
+now that Mnesia is removed from normal Loom packages.
 
 This is the first PG-5 checkpoint. It produces a verifiable migration input.
 It does not import, validate every workflow relationship, activate a target or

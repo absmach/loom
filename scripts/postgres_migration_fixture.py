@@ -9,6 +9,7 @@ import subprocess
 import time
 import tempfile
 
+from legacy_fixture import materialize, authority as test_authority, assert_unchanged
 from postgres_staging_fixture import ROOT, CLI, FIXTURE, NATIVE, helper, native, run, stop
 from postgres_commit_proxy import EngineProxy
 
@@ -19,25 +20,12 @@ def main():
     checks = []
     with tempfile.TemporaryDirectory(prefix='loom-migration-') as scratch:
         scratch = Path(scratch)
-        source = scratch / 'source'
-        source.mkdir()
-        (source / '.restore-fixture').write_text('disposable restore qualification\n')
-        source_env = dict({k: v for k, v in env.items() if not k.startswith('LOOM_')},
-                          MIX_ENV='dev', PHX_SERVER='false', LOOM_STORAGE='mnesia',
-                          LOOM_PG_MIGRATION_TEST='1', LOOM_MNESIA_DIR=str(source / 'source'), LOOM_RESTORE_FIXTURE_ROOT=str(source))
-        run(['mix', 'run', '--no-start', 'scripts/qualify_restore.exs', 'backup'], source_env,
-            cwd=ROOT / 'examples/dashboard_host')
-        backup = source / 'host.backup'
-        original = hashlib.sha256(backup.read_bytes()).hexdigest()
-        hosts = scratch / 'hosts.json'
-        hosts.write_text(json.dumps({name: 'dashboard-v1' for name in (
-            'dashboard_host_drafts', 'dashboard_host_effect_receipts',
-            'dashboard_host_remote_submissions', 'restore_fixture_host_settings')}))
-        bundle = scratch / 'bundle'
-        run(['escript', ROOT / 'tools/legacy_mnesia_export/export.escript', backup, bundle, hosts], env)
-        seal = (bundle / 'manifest.sha256').read_text()
-        authority = scratch / 'authority.json'
-        ah = run(['escript', ROOT / 'scripts/fixtures/migration_authority.escript', backup, bundle, authority], env).strip()
+        frozen = scratch / 'frozen'
+        catalog = materialize(frozen)
+        source = frozen / 'source'
+        bundle = frozen / 'migration/bundle'
+        seal = catalog['variants']['migration']['manifest_sha256']
+        authority, ah = test_authority(frozen, 'migration')
 
         def cmd(verb, expected=0, auth=authority, digest=ah, target=env):
             args = [sys.executable, CLI, verb, bundle, '--migration-id', 'fixture', '--expected-sha256', seal]
@@ -141,11 +129,8 @@ def main():
         helper(env, 'projected-owner-blocked')
         assert cmd('verify-final')['activation_ready']
         checks.append('pre-execution abort returns target to importing with owners blocked')
-        # Restore only an isolated source clone, before any target owner starts.
-        rollback_env = dict(source_env, LOOM_MNESIA_DIR=str(source / 'restored'))
-        run(['mix', 'run', '--no-start', 'scripts/qualify_restore.exs', 'restore'], rollback_env,
-            cwd=ROOT / 'examples/dashboard_host')
-        checks.append('isolated source restore retains receipts and supports explicit recovery after abort')
+        # Source restore/export is qualified separately using the pinned legacy
+        # checkout (check_pinned_legacy.py), never by loading it in this runtime.
         with ThreadPoolExecutor(max_workers=2) as pool:
             activation = list(pool.map(lambda _: cmd('activate'), range(2)))
         assert activation[0] == activation[1]
@@ -164,7 +149,7 @@ def main():
              'IO.puts("Missing imported key blocks host startup")'], target_env,
             cwd=ROOT / 'examples/dashboard_host')
         helper(env, 'migration-activated')
-        helper(dict(env, LOOM_PG_MIGRATION_KEY=str(scratch / 'receipt.key')), 'migration-restore-key')
+        helper(dict(env, LOOM_PG_MIGRATION_KEY=str(frozen / 'migration/receipt.key')), 'migration-restore-key')
         checks.append('missing imported authority blocks startup before acquiring an owner')
         for _ in range(2):
             run(['mix', 'run', '--no-start', 'scripts/qualify_migration.exs'], target_env,
@@ -173,13 +158,10 @@ def main():
         assert 'rollback_boundary_crossed' in cmd('abort', 1)
         checks.append('abort is refused after ownership starts; no reverse migration')
         for mode, expected in [('signature', 'invalid_host_signature'), ('schedule', 'schedules_not_paused')]:
-            bad_backup = scratch / (mode+'.backup')
-            bad_bundle = scratch / mode
-            run(['escript', ROOT / 'scripts/fixtures/migration_corruption.escript', mode, backup, bad_backup], env)
-            run(['escript', ROOT / 'tools/legacy_mnesia_export/export.escript', bad_backup, bad_bundle, hosts], env)
-            bad_seal = (bad_bundle / 'manifest.sha256').read_text()
-            bad_authority = scratch / (mode+'-authority.json')
-            bad_ah = run(['escript', ROOT / 'scripts/fixtures/migration_authority.escript', bad_backup, bad_bundle, bad_authority], env).strip()
+            variant = 'migration-' + mode
+            bad_bundle = frozen / variant / 'bundle'
+            bad_seal = catalog['variants'][variant]['manifest_sha256']
+            bad_authority, bad_ah = test_authority(frozen, variant)
             bad_env = dict(env, LOOM_IMPORT_DATABASE='loom_pg5_migration_bad')
             helper(bad_env, 'migration-reset')
             native(bad_env, 'install')
@@ -196,8 +178,8 @@ def main():
             assert fingerprint == helper(bad_env, 'migration-fingerprint')
             checks.append('checksum-valid '+mode+' source projects but cannot activate')
             print('PASS rejected source', mode, flush=True)
-        assert hashlib.sha256(backup.read_bytes()).hexdigest() == original
-        checks.append('source backup unchanged throughout migration and abort')
+        assert_unchanged(frozen, catalog)
+        checks.append('sealed source corpus unchanged throughout migration and abort')
     print(json.dumps(dict(result='passed', checks=checks, source_rows=result['source_rows'],
                           source_instances=result['instances'], public_views=result['public_views'],
                           killed_activation_vms=1, lost_commit_replies=1)), flush=True)

@@ -1,6 +1,7 @@
 defmodule Loom.Code.CrashRecoveryTest do
   use ExUnit.Case, async: false
   @tag timeout: 30_000
+  @tag :postgres
   test "flushed mutation intent survives SIGKILL without rerunning the effect" do
     directory = Path.join(System.tmp_dir!(), "loom-crash-#{System.system_time(:nanosecond)}")
     File.mkdir_p!(directory)
@@ -20,21 +21,16 @@ defmodule Loom.Code.CrashRecoveryTest do
     end
     [directory, mode] = System.argv()
     {:ok, _} = Application.ensure_all_started(:loom_elixir)
-    storage = if System.get_env("LOOM_PG_CODE_TEST") == "1" do
       config = %{host: "127.0.0.1", port: String.to_integer(System.fetch_env!("LOOM_PG_TEST_PORT")),
         database: "loom_pg6_code_crash", username: "loom_runtime",
         password: System.fetch_env!("LOOM_PG_TEST_RUNTIME_PASSWORD"), tls: :local}
       {:ok, pool} = Loom.Postgres.start_pool(:crash_pool, config)
-      {:postgres, pool}
-    else
-      Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(directory, "mnesia")))
-      :mnesia
-    end
+    storage = {:postgres, pool}
     {:ok, instance} = Loom.start_link(id: "abrupt-crash", storage: storage,
       authorization: %{module: CrashPolicy, options: %{}},
       operations: %{{"effect", "1"} => %{module: CrashOperation, options: %{directory: directory}, effect: :uncertain_mutation}})
     if System.get_env("LOOM_PG_CODE_TEST") == "1" do
-      false = :mnesia.system_info(:is_running) == :yes
+      false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
       %{store: {:loom_store_pg, _}} = :loom_instance.dependencies(instance)
     end
     context = %{schema_version: 1, scope: %{application: "test", tenant: "t", resource: "r"}, actor: %{id: "host", authority_ref: "grant"}}

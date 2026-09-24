@@ -55,7 +55,7 @@ end
   :loom_pg_pool.with_connection(pool, fn c -> :loom_pg_connection.query(c, "SELECT 1", []) end)
 
 :ok = Loom.Postgres.stop_pool(pool)
-false = :mnesia.system_info(:is_running) == :yes
+false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
 IO.puts("PG6_POOL_AND_LOCK_RECOVERY_PASSED")
 
 # Runtime users must fail closed at PostgreSQL's connection ceiling while reserved

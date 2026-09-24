@@ -122,6 +122,7 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
             run('fresh-vm', ['rebar3', 'eunit', '--module=loom_pg_fresh_tests'], 180)
             run('payloads', ['rebar3', 'eunit', '--module=loom_pg_payload_tests,loom_pg_collections_tests'], 180)
             env['LOOM_PG_NATIVE_TEST'] = '1'
+            env['LOOM_PG_TEST_CONTAINER'] = subprocess.check_output(compose + ['ps', '-q', 'postgres'], env=env, text=True).strip()
             env['LOOM_PG_NATIVE_REPORT'] = str(output / 'native-coverage.json')
             run('native-postgres', ['rebar3', 'eunit', '--module=loom_pg_native_tests'], 900)
             report['native_coverage'] = json.loads((output / 'native-coverage.json').read_text())
@@ -187,6 +188,9 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
             run('code-inspection', ['python3', 'scripts/check_code_inspection.py', '--postgres',
                 '--artifacts-dir', str(output / 'code-inspection')], 300)
             env['MIX_ENV'] = 'prod'
+            # A fresh release tree prevents obsolete application directories from surviving.
+            import shutil
+            shutil.rmtree(host / '_build/prod/rel/loom_code', ignore_errors=True)
             run('code-release', ['mix', 'release', '--overwrite'], 300, cwd=host)
             with tempfile.TemporaryDirectory(prefix='loom-pg6-code-release-') as release_root:
                 env['LOOM_PG_CODE_RELEASE_ROOT'] = release_root
@@ -209,7 +213,7 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
                        LOOM_BUDGET_MICROUNITS='1000000', PHX_SERVER='false', MIX_ENV='dev')
             env.pop('LOOM_EVENT_HISTORY_LIMIT', None)
             host = ROOT / 'examples/dashboard_host'
-            for suffix in ('test', 'retention', 'recovery', 'retry', 'scheduled_retry', 'repair', 'browser', 'lifecycle', 'package'):
+            for suffix in ('test', 'retention', 'recovery', 'retry', 'scheduled_retry', 'repair', 'recurring', 'browser', 'lifecycle', 'package'):
                 database = 'loom_pg4_dashboard_' + suffix
                 run(database, compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
                     '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + database])
@@ -217,19 +221,22 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
             run('dashboard-compile', ['mix', 'compile', '--warnings-as-errors'], 120, cwd=host)
             run('dashboard-migrate', ['mix', 'run', '--no-start', '-r', 'scripts/database.exs', '-e',
                 'DashboardHost.TestDatabase.prepare()'], 120, cwd=host)
+            env['LOOM_PG_TEST_CONTAINER'] = subprocess.check_output(compose + ['ps', '-q', 'postgres'], env=env, text=True).strip()
             env['LOOM_PG_DATABASE'] = 'loom_pg4_dashboard_lifecycle'
             run('dashboard-lifecycle', ['mix', 'run', '--no-start', 'scripts/qualify_postgres.exs'], 120, cwd=host)
             for suffix, script in (('recovery', 'effect_recovery'), ('retry', 'retry'),
-                                   ('scheduled_retry', 'scheduled_retry'), ('repair', 'repair')):
+                                   ('scheduled_retry', 'scheduled_retry'), ('repair', 'repair'), ('recurring', 'recurring_schedule')):
                 env['LOOM_PG_DATABASE'] = 'loom_pg4_dashboard_' + suffix
                 run('dashboard-' + suffix, ['python3', 'scripts/check_host_' + script + '.py'], 360)
             env.update(MIX_ENV='prod', LOOM_PG_DATABASE='loom_pg4_dashboard_lifecycle')
+            import shutil
+            shutil.rmtree(host / '_build/prod/rel/dashboard_host', ignore_errors=True)
             run('dashboard-release', ['mix', 'release', '--overwrite'], 240, cwd=host)
             run('dashboard-release-boot', ['_build/prod/rel/dashboard_host/bin/dashboard_host', 'eval',
                 'Application.put_env(:dashboard_host, :seed, false); '
                 '{:ok, _} = Application.ensure_all_started(:dashboard_host); '
                 '{:postgres, _} = DashboardHost.Storage.backend(); '
-                'false = :mnesia.system_info(:is_running) == :yes; '
+                'false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0)); '
                 ':ok = Application.stop(:dashboard_host); '
                 'nil = Process.whereis(:dashboard_host_postgres); '
                 'IO.puts("PostgreSQL dashboard release boot passed")'], 90, cwd=host,

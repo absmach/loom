@@ -235,7 +235,7 @@ count(E) ->
             {ok, _, []} -> 0; {ok, _, [{N}]} -> N
         end
     end).
-envelope(Id) -> loom_effects_crash_fixture:envelope(Id).
+envelope(Id) -> loom_host_test_fixture:envelope(Id).
 enqueue(H, E) -> loom_outbox_pg:enqueue(H, E, <<"receiver">>).
 open_outbox(Name, Config) -> loom_outbox_pg:open(get(sender_pool), atom_to_binary(Name), Config).
 test({Sender, ReceiverPool}, Fun) ->
@@ -357,5 +357,5 @@ fresh_vm_recovery(_) ->
             ["-s", "loom_outbox_pg_crash_fixture", "run", "-extra", Mode],
         Port = open_port({spawn_executable, os:find_executable("erl")},
             [binary, exit_status, stderr_to_stdout, {args, Args}]),
-        ?assertMatch({0, _}, loom_effects_remote_tests:child_result(Port, <<>>))
+        ?assertMatch({0, _}, loom_host_test_fixture:child_result(Port, <<>>))
     end || Mode <- ["queue", "crash", "recover", "verify"]].

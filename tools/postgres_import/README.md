@@ -170,8 +170,7 @@ own reviewed migration adapter; declaring a table in the exporter is insufficien
 ## PG-8: no Mnesia dependency in offline import
 
 The SQL entry point now starts only its driver dependencies. Its archive decoder
-reads trusted native module catalogues without loading the store application's
-transitional Mnesia dependency. No module name comes from archive data, no host
+reads trusted native module catalogues without loading host applications. No module name comes from archive data, no host
 callback is invoked, and no runtime workflow owner starts.
 
 The [frozen synthetic corpus](../legacy_mnesia_export/fixtures/README.md) preserves
@@ -182,7 +181,14 @@ offline import boundary with:
 python3 scripts/check_frozen_legacy_import.py --output /tmp/loom-pg8-frozen-check
 ```
 
-This proves the offline importer can run with the Mnesia module and application
-unavailable. It does not claim that Mnesia has already been removed from normal
-Loom releases or that all historical PG-5 harnesses have been converted; those
-are subsequent PG-8 steps.
+This checks the importer with the Mnesia module and application unavailable.
+Current runtime releases also exclude Mnesia. The complete PG-8 runner adds the
+frozen projection, semantic-corruption and activation/recovery matrices:
+
+```sh
+python3 scripts/check_pg8_release.py --output /tmp/loom-pg8-release-check
+```
+
+Exporter and legacy source-restore checks run only in the separately pinned old
+checkout through `scripts/check_pinned_legacy.py`. Current target tests never
+create a Mnesia source database.

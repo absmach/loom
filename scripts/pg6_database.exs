@@ -53,7 +53,7 @@ defmodule PG6.Database do
     :epgsql.close(connection)
     {:ok, _} = Application.ensure_all_started(:dashboard_host)
     Application.put_env(:dashboard_host, :receipt_key, key)
-    false = :mnesia.system_info(:is_running) == :yes
+    false = :mnesia in Enum.map(Application.started_applications(), &elem(&1, 0))
     %{store: {:loom_store_pg, _}} = :loom_instance.dependencies(DashboardHost.Loom)
   end
 end

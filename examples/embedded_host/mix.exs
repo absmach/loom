@@ -8,7 +8,7 @@ defmodule EmbeddedHost.MixProject do
       elixir: "~> 1.17",
       deps: [{:loom_elixir, path: Path.expand("../../packages/loom_elixir", __DIR__)}],
       start_permanent: Mix.env() == :prod,
-      releases: [embedded_host: [applications: [mnesia: :load]]]
+      releases: [embedded_host: []]
     ]
   end
 

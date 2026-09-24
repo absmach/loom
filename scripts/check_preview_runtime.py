@@ -82,7 +82,8 @@ def main():
         malformed.chmod(0o600)
         boot('reject', overrides={'LOOM_PG_PASSWORD_FILE': str(malformed)})
         boot('config-reject', missing=('LOOM_PG_HOST',))
-        passed('missing credentials and required configuration fail startup')
+        boot('config-reject', overrides={'LOOM_STORAGE': 'mnesia'})
+        passed('missing credentials, required configuration and legacy storage selection fail startup')
         def admin_sql(statement):
             return run(['docker', 'exec', '-i', database['container'], 'psql', '-X', '-qAt',
                         '-U', 'loom_migrator', '-d', 'loom_preview', '-v', 'ON_ERROR_STOP=1'], input=statement)
