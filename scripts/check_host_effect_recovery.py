@@ -12,6 +12,7 @@ HOST = ROOT / "examples/dashboard_host"
 def main():
     with tempfile.TemporaryDirectory(prefix="loom-host-recovery-") as directory:
         env = dict(os.environ, MIX_ENV="dev", PHX_SERVER="false",
+                   LOOM_STORAGE=os.environ.get("LOOM_STORAGE", "mnesia"),
                    LOOM_MNESIA_DIR=str(Path(directory) / "mnesia"))
         evidence = str(Path(directory) / "run.json")
         for mode in ["commit", "verify", "verify_budget", "verify_resume"]:

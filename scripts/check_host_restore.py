@@ -18,6 +18,7 @@ def main():
                                ("reopen", "restored"), ("corrupt", "corrupt"),
                                ("partial", "partial")]:
             env = dict(os.environ, MIX_ENV="dev", PHX_SERVER="false",
+                       LOOM_STORAGE=os.environ.get("LOOM_STORAGE", "mnesia"),
                        LOOM_MNESIA_DIR=str(root / database),
                        LOOM_RESTORE_FIXTURE_ROOT=str(root))
             subprocess.run(["mix", "run", "--no-start", "scripts/qualify_restore.exs", mode],

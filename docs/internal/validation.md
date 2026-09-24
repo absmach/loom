@@ -5252,3 +5252,24 @@ the corrected cleanup passed in the complete rerun.
 The fresh preview database is prepared on persistent NVMe storage with core schema 9
 and dashboard host schema 1. Runtime/default changes, signing-key persistence and
 preview replacement remain steps 2–4. See [the rollout checkpoint](pg7-fresh-rollout.md).
+
+
+## PG-7 step 2 — 2026-09-24
+
+PostgreSQL is now the dashboard default; normal startup uses a persistent approval
+key file and optional password file, and automatic demo seeding is disabled. The
+preview runtime launcher configures and preserves private key material, supplies
+only runtime credential paths, and refuses lost or replaced authority. Existing
+legacy fixtures now select Mnesia explicitly; seeded browser fixtures opt in.
+
+The isolated runtime check passed seven checks and cleanup, including PostgreSQL
+default selection, no Mnesia/no seeded workflows, identical signed receipts across
+two fresh VMs, and failed startup on missing key/credentials/schema/database:
+`/tmp/loom-pg7-step2-runtime.log`. Database launcher regression checks passed all
+seven checks and cleanup in `/tmp/loom-pg7-step2-database.log`. The explicit legacy
+host suite passed 135 tests with 5 normally excluded in
+`/tmp/loom-pg7-step2-host-tests.log`. Compilation, formatting, architecture, Python
+compilation and whitespace checks passed. The broader PG-6 matrix was not rerun.
+
+The selected preview remains unchanged; step 3 verifies the prepared PostgreSQL
+host before step 4 cutover. See [the rollout checkpoint](pg7-fresh-rollout.md).

@@ -159,8 +159,8 @@ defmodule DashboardHost.Policy do
   def authorize(_, _, _, _), do: :deny
 
   # A deterministic fixture receipt bound to actor, scope and every command field.
-  # It is valid only for this demo application's lifetime; production hosts own
-  # durable receipts and their own identity/permission system.
+  # PostgreSQL previews retain this authority in a private signing-key file.
+  # Production hosts still own their identity and permission system.
   def receipt(context, command) do
     data = :erlang.term_to_binary({context, Map.delete(command, :receipt_ref)}, [:deterministic])
 

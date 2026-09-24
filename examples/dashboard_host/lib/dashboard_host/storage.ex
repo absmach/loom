@@ -36,9 +36,10 @@ defmodule DashboardHost.Storage do
       :postgres ->
         # Keep closures out of runtime.exs: release providers write textual config.
         config = Application.fetch_env!(:dashboard_host, :postgres)
-        config = Map.put_new(config, :password, fn -> System.fetch_env!("LOOM_PG_PASSWORD") end)
+        config = Map.put_new(config, :password, &DashboardHost.Secrets.password!/0)
 
-        with {:ok, pool} <-
+        with :ok <- credentials_ready(config),
+             {:ok, pool} <-
                Loom.Postgres.start_pool(
                  :dashboard_host_postgres,
                  config
@@ -56,12 +57,41 @@ defmodule DashboardHost.Storage do
         end
 
       :mnesia ->
-        {:ok, %{backend: :mnesia}}
+        # Explicit legacy fixtures retain their ephemeral authority until PG-8.
+        authority =
+          if Application.get_env(:dashboard_host, :receipt_key_file),
+            do: DashboardHost.Secrets.receipt_key(),
+            else: {:ok, :crypto.strong_rand_bytes(32)}
+
+        case install_authority(authority) do
+          :ok -> {:ok, %{backend: :mnesia}}
+          error -> {:stop, error}
+        end
     end
   end
 
-  # Imported approval receipts must keep their original authority across restarts.
-  # Fresh databases retain the demo's ephemeral key; imported databases fail closed.
+  defp credentials_ready(config) do
+    # Explicit programmatic credentials remain supported; normal runtime uses the
+    # private file/environment provider and validates it before opening a pool.
+    if config.password == (&DashboardHost.Secrets.password!/0) do
+      case DashboardHost.Secrets.password() do
+        {:ok, _} -> :ok
+        error -> error
+      end
+    else
+      :ok
+    end
+  end
+
+  defp install_authority({:ok, key}) do
+    Application.put_env(:dashboard_host, :receipt_key, key)
+    :ok
+  end
+
+  defp install_authority(error), do: error
+
+  # Imported receipts retain their original authority. A configured file must agree
+  # with that authority; fresh PostgreSQL stores always require the private file.
   defp restore_migration_authority(pool) do
     :loom_pg_pool.with_connection(pool, fn connection ->
       with {:ok, _, [{imported}]} <-
@@ -79,13 +109,19 @@ defmodule DashboardHost.Storage do
                  ),
                {:ok, key} when is_binary(key) and byte_size(key) == 32 <-
                  :loom_pg_codec.decode(payload) do
-            Application.put_env(:dashboard_host, :receipt_key, key)
-            :ok
+            if Application.get_env(:dashboard_host, :receipt_key_file) do
+              case DashboardHost.Secrets.receipt_key() do
+                {:ok, ^key} -> install_authority({:ok, key})
+                _ -> {:error, :migration_authority_unavailable}
+              end
+            else
+              install_authority({:ok, key})
+            end
           else
             _ -> {:error, :migration_authority_unavailable}
           end
         else
-          :ok
+          install_authority(DashboardHost.Secrets.receipt_key())
         end
       else
         _ -> {:error, :migration_authority_unavailable}

@@ -1,8 +1,8 @@
 import Config
 
 config :dashboard_host,
-  storage: :mnesia,
-  seed: config_env() != :test
+  storage: :postgres,
+  seed: false
 
 config :dashboard_host, DashboardHost.Endpoint,
   adapter: Bandit.PhoenixAdapter,

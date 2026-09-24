@@ -83,7 +83,8 @@ def main():
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         boot = dict(env, RELEASE_DISTRIBUTION="none", PHX_SERVER="true", PORT=str(port),
-                    LOOM_MNESIA_DIR=str(scratch / "mnesia"))
+                    LOOM_MNESIA_DIR=str(scratch / "mnesia"),
+                    LOOM_STORAGE="postgres" if args.postgres else "mnesia", LOOM_DEMO_SEED="true")
         executable = str(release / "bin/dashboard_host")
         command = [executable, "start"]
         if args.postgres:

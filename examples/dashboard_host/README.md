@@ -1,16 +1,20 @@
 # Dashboard host
 
 A small Phoenix application embedding `loom_dashboard`, the SDK and one durable
-Loom instance, with explicit PostgreSQL configuration during the storage transition. Deterministic draft → review → host-approval workflows demonstrate
+Loom instance backed by PostgreSQL by default. Deterministic draft → review → host-approval workflows demonstrate
 running, completed, failed, rejected and waiting states. No paid agents are called.
 
 ```sh
-cd examples/dashboard_host
-mix deps.get
-PHX_SERVER=true mix run --no-halt
+# From the repository root; init is needed only once.
+python3 scripts/preview_postgres.py init
+python3 scripts/preview_postgres.py start
+python3 scripts/preview_postgres.py prepare
+python3 scripts/preview_host.py configure
+python3 scripts/preview_host.py run --port 4116
 ```
 
-Open **http://localhost:4105/loom**. Compiled CSS and JavaScript are included; this
+Open **http://localhost:4116/loom**. Automatic seeding is disabled; the initial
+preview is empty. Compiled CSS and JavaScript are included; this
 requires neither Node nor a Tailwind build. Click **Start a sample run** to watch
 steps progress into the approval gate. That action belongs to this demo host.
 After completion, select **draft → Retained attribution → Report history**. The
@@ -105,7 +109,7 @@ their own authentication and authorization; see the [integration guide](../../pa
 
 In the legacy Mnesia profile, data persists in `data/loom`. Use `LOOM_MNESIA_DIR=/absolute/path` to select a
 separate directory and `PORT=4106` to change the listening port. Seed data is added
-only to an empty instance. The current engine suspends unfinished runs after a
+only to an empty instance when explicitly enabled with `LOOM_DEMO_SEED=true`. The current engine suspends unfinished runs after a
 restart; use a fresh directory for a fresh nine-run demonstration. Never share the
 same Mnesia directory between concurrently running hosts.
 
@@ -123,9 +127,11 @@ PostgreSQL container and separate databases for the host suite, retention, lifec
 four crash-recovery fixtures and browser checks. It retains sanitized logs and
 screenshots, then removes its container/databases. No model provider is used.
 
-To run against a separately provisioned database, set `LOOM_STORAGE=postgres` and
-supply `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME`, `LOOM_PG_PASSWORD` and
-optionally `LOOM_PG_PORT` (default 5432). `LOOM_PG_TLS=verify` is the default;
+To run against a separately provisioned database, supply `LOOM_PG_HOST`,
+`LOOM_PG_DATABASE`, `LOOM_PG_USERNAME`, `LOOM_PG_PASSWORD_FILE` and
+`LOOM_RECEIPT_KEY_FILE`, plus optionally `LOOM_PG_PORT` (default 5432).
+`LOOM_PG_PASSWORD` remains supported when no password file is configured; a missing
+or invalid configured file never falls back to that environment value. `LOOM_PG_TLS=verify` is the default;
 `LOOM_PG_TLS=local` permits plaintext only on literal loopback addresses. Supply
 credentials through trusted runtime configuration, never workflow inputs.
 
@@ -144,23 +150,25 @@ returns the original saved result, including after completion. Studio and Review
 share that durable instance; Sandbox remains explicitly ephemeral ETS.
 The host supervises its pool and stops dependent services before closing it.
 
-The default remains the existing Mnesia configuration until the scheduled cutover.
-`LOOM_MNESIA_DIR` applies only to that legacy profile. PostgreSQL startup does not
-import existing Mnesia data. Legacy backup/restore and recurring-restore scripts
-below still qualify Mnesia; PostgreSQL restore qualification is a later PG-6 gate.
+PostgreSQL is the default. Legacy fixtures must explicitly set `LOOM_STORAGE=mnesia`;
+`LOOM_MNESIA_DIR` applies only to that profile. PostgreSQL startup does not import
+existing Mnesia data. Legacy backup/restore and recurring-restore scripts below
+still qualify Mnesia; PG-6 separately records PostgreSQL restore qualification.
 See the [dashboard PostgreSQL record](../../docs/internal/pg4-dashboard-host.md).
 
 ## Test or release
 
 ```sh
-mix test
+# Explicit legacy fixture suite; PostgreSQL tests use the runner above.
+LOOM_STORAGE=mnesia mix test
 # From the repository root: two disposable host VMs, including abrupt exit.
 # python3 scripts/check_host_effect_recovery.py
 MIX_ENV=prod mix release
+# Supply the PostgreSQL and secret-file variables described above.
 PHX_SERVER=true _build/prod/rel/dashboard_host/bin/dashboard_host start
 ```
 
-Default host tests use fresh temporary Mnesia directories and remove them after the suite.
+Explicit legacy host tests use fresh temporary Mnesia directories and remove them after the suite.
 The PostgreSQL runner supplies disposable migrated databases instead.
 The release loads Mnesia without starting its schema before Loom configures it.
 It serves dashboard assets from the dependency's `priv` directory and its own
@@ -297,11 +305,27 @@ container ownership mismatches fail closed, and status output contains no passwo
 An interrupted first initialization leaves its files intact and refuses to overwrite
 them; inspect that directory before retrying with a new empty state directory.
 
-This prepares the database only. PG-7 step 2 wires the host runtime and durable
-approval key; steps 3–4 verify and replace the preview. Existing Mnesia preview
-state is not imported. Validate the launcher independently with
-`python3 scripts/check_preview_postgres.py`; it uses and cleans up a separate
-persistent test database under `_build`.
+After database preparation, `python3 scripts/preview_host.py configure` creates
+`receipt.key` (32 random bytes encoded as 64 hex characters) and a non-secret
+`runtime.json` binding its fingerprint to the database identity. Repeating configure
+retains the key; missing or changed key material after configuration is an error.
+Back up this key with the database: it is required to retain approval authority.
+Secret files must be regular files with no group/other permissions (normally 0600).
+The host reads secrets at startup, outside the release configuration provider.
+
+`python3 scripts/preview_host.py run --port 4116` runs the host in the foreground;
+Ctrl-C stops it. The launcher passes only runtime credential/key file paths and
+forces seeding off. It neither starts the database nor runs schema migrations.
+Missing credentials, key, schema, or database availability fail startup. Imported
+stores retain their recorded authority; any configured key must match it. Explicit
+legacy Mnesia fixtures can still use their ephemeral key until PG-8.
+
+The selected preview on 4115 is replaced in PG-7 step 4, after step 3 verification.
+Existing Mnesia preview state is not imported. Validate independently with
+`python3 scripts/check_preview_postgres.py` and
+`python3 scripts/check_preview_runtime.py`; both use and clean up separate persistent
+test databases under `_build`. The second check boots isolated VMs without HTTP or
+workflows and verifies defaults, authority persistence and failed startup cases.
 
 ## Bulk retry demonstration
 

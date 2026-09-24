@@ -23,6 +23,10 @@ class PersistentPostgres:
         self.admin, self.runtime = secrets.token_hex(24), secrets.token_hex(24)
         self.project = 'loom-pg6-' + secrets.token_hex(6)
         self.disk = Path(tempfile.mkdtemp(prefix=self.project+'-', dir=ROOT/'_build'))
+        receipt_key = self.disk / 'receipt.key'
+        receipt_key.write_text(secrets.token_hex(32) + '\n')
+        receipt_key.chmod(0o600)
+        self.env['LOOM_RECEIPT_KEY_FILE'] = str(receipt_key)
         self.created = []
         self.report = dict(phase=phase, result='running', source_sha256=source_digest(),
             revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),

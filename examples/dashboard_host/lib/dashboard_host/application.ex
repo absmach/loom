@@ -2,8 +2,8 @@ defmodule DashboardHost.Application do
   use Application
   @impl true
   def start(_, _) do
-    # Fixture-only receipt authority. Real hosts persist their decision receipts.
-    Application.put_env(:dashboard_host, :receipt_key, :crypto.strong_rand_bytes(32))
+    # Storage installs the configured (or imported) authority before instances start.
+    Application.delete_env(:dashboard_host, :receipt_key)
 
     entry = %{
       module: DashboardHost.Operation,

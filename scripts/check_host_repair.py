@@ -13,6 +13,7 @@ HOST = ROOT / "examples/dashboard_host"
 def main():
     with tempfile.TemporaryDirectory(prefix="loom-host-repair-") as directory:
         env = dict(os.environ, MIX_ENV="dev", PHX_SERVER="false",
+                   LOOM_STORAGE=os.environ.get("LOOM_STORAGE", "mnesia"),
                    LOOM_MNESIA_DIR=str(Path(directory) / "mnesia"))
         evidence = str(Path(directory) / "repair.term")
         for mode in ["pause", "resume", "verify"]:

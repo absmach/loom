@@ -1,7 +1,7 @@
 # PG-7 fresh PostgreSQL preview rollout
 
-Status: step 1 (persistent database setup) completed on 2026-09-24. Steps 2–4
-(runtime configuration, verification and preview cutover) remain. The user selected
+Status: steps 1–2 (persistent database setup and runtime configuration) completed
+on 2026-09-24. Steps 3–4 (preview verification and cutover) remain. The user selected
 sequential delivery after asking to move on because PG-6 was taking too long. PG-6 workload qualification remains open; its three
 one-hour soaks and larger retained-history capacity claims are deferred, not passed.
 The functional and operating runners have now passed together on source
@@ -101,3 +101,48 @@ Next: step 2 configures PostgreSQL as the dashboard default, uses only runtime
 credentials in the host, adds the persistent approval signing key, and disables
 automatic preview seeding. Step 3 verifies on a temporary port; step 4 switches
 4115. PG-6 workload qualification remains deferred.
+
+## Step 2 checkpoint — runtime configuration ready
+
+The dashboard now defaults to PostgreSQL in both base and runtime configuration.
+Mnesia is selected only by explicit legacy fixture configuration. Automatic demo
+seeding defaults to false; browser/package fixtures that need seeded runs opt in
+with `LOOM_DEMO_SEED=true`. Legacy test runners explicitly select their backend.
+
+`DashboardHost.Secrets` reads owner-only regular files at application startup,
+keeping secret contents out of release configuration. `LOOM_PG_PASSWORD_FILE` takes
+precedence over the existing password environment variable with no fallback on
+file errors. Fresh PostgreSQL hosts require `LOOM_RECEIPT_KEY_FILE`, containing
+32 bytes encoded as 64 hex characters. Missing/malformed/permissive files block
+startup. Imported stores still recover their recorded key; if a file is configured,
+it must match. Explicit legacy Mnesia fixtures retain ephemeral authority until PG-8.
+
+`scripts/preview_host.py configure` creates a private approval key and a non-secret
+runtime manifest binding its fingerprint to the owned database identity. Repeating
+setup preserves authority; subsequent key loss/replacement blocks startup rather
+than generating a replacement. `run --port 4116` supplies runtime-only credential
+file paths, clears inherited database/migration settings, disables seeding, and
+runs the host in the foreground. It performs no schema changes or database startup.
+
+The actual step 1 state directory now has its persistent key and runtime manifest;
+configuration succeeded twice without replacing the key. No new host is running,
+and the selected 4115 preview has not been replaced.
+
+Validation:
+
+- `scripts/check_preview_runtime.py`: seven checks passed with cleanup in an
+  isolated persistent database (`/tmp/loom-pg7-step2-runtime.log`). Two fresh host
+  VMs used the default PostgreSQL backend and runtime role, left Mnesia stopped,
+  created zero workflows, and produced identical signed receipts. Missing keys,
+  credentials, core/host schemas and database availability failed startup without
+  implicit migrations. Lost/changed authority was rejected by the launcher.
+- `scripts/check_preview_postgres.py`: all seven existing database lifecycle checks
+  and cleanup passed (`/tmp/loom-pg7-step2-database.log`).
+- Explicit legacy host suite: 135 passed, 5 normally excluded
+  (`/tmp/loom-pg7-step2-host-tests.log`).
+- Compilation with warnings as errors, Elixir formatting, Python compilation,
+  architecture boundaries and whitespace checks passed.
+
+The broader PG-6 matrix was not rerun for this checkpoint. Step 3 now verifies the
+prepared preview on a separate loopback port with a complete workflow, report,
+effect/approval receipt, restart/replay and browser checks. Step 4 replaces 4115.

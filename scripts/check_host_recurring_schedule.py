@@ -17,6 +17,7 @@ HOST = ROOT / "examples/dashboard_host"
 def main():
     with tempfile.TemporaryDirectory(prefix="loom-recurring-") as directory:
         env = dict(os.environ, MIX_ENV="dev", PHX_SERVER="false",
+                   LOOM_STORAGE=os.environ.get("LOOM_STORAGE", "mnesia"),
                    LOOM_MNESIA_DIR=str(Path(directory) / "mnesia"))
         evidence = str(Path(directory) / "evidence.term")
         for mode in ["intent", "ack", "backup", "restore"]:

@@ -57,6 +57,7 @@ class Qualification:
                     if not k.startswith(("LOOM_", "RELEASE_")) and k not in {
                         "MIX_ENV", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "ERL_LIBS",
                         "ERL_FLAGS", "ELIXIR_ERL_OPTIONS", "PHX_SERVER", "PORT", "DEBUG"}}
+        self.env.update(LOOM_STORAGE="mnesia")
         self.report = {"result": "running", "base_revision": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
             "source_sha256": source_digest(), "steps": []}
@@ -118,6 +119,7 @@ class Qualification:
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
             env = self.env | {"PHX_SERVER": "true", "PORT": str(port), "MIX_ENV": "dev",
+                              "LOOM_DEMO_SEED": "true",
                               "LOOM_MNESIA_DIR": str(Path(directory) / "mnesia"),
                               "LOOM_BUDGET_MICROUNITS": "1000000"}
             with (self.output / "browser-host.log").open("w") as log:

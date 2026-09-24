@@ -22,7 +22,7 @@ def main():
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
-    env = dict(os.environ, PHX_SERVER='true', PORT=str(port), MIX_ENV='dev')
+    env = dict(os.environ, PHX_SERVER='true', PORT=str(port), MIX_ENV='dev', LOOM_DEMO_SEED='true')
     with (output / 'dashboard-browser-host.log').open('w') as log:
         host = subprocess.Popen(['mix', 'run', '--no-halt'], cwd=HOST, env=env,
                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)

@@ -197,6 +197,10 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
                         complete='PostgreSQL coding release ' + phase + ' passed with Mnesia stopped')
             env['MIX_ENV'] = 'dev'
         if dashboard:
+            receipt_key = certs / 'dashboard-receipt.key'
+            receipt_key.write_text(secrets.token_hex(32) + '\n')
+            receipt_key.chmod(0o600)
+            env.update(LOOM_RECEIPT_KEY_FILE=str(receipt_key), LOOM_DEMO_SEED='false')
             env.setdefault('ERL_FLAGS', '+S 4:4')
             env.update(LOOM_PG_DASHBOARD_TEST='1', LOOM_STORAGE='postgres',
                        LOOM_PG_HOST='127.0.0.1', LOOM_PG_USERNAME='loom_runtime',
