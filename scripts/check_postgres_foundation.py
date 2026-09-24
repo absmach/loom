@@ -136,7 +136,7 @@ def main(store=False, engine=False, effects=False, outbox=False):
             run('sdk-effects', ['mix', 'test'],
                 180, cwd=ROOT / 'packages/loom_elixir')
         if outbox:
-            for database in ('loom_pg4_sender', 'loom_pg4_receiver'):
+            for database in ('loom_pg4_sender', 'loom_pg4_receiver', 'loom_pg4_identity_upgrade'):
                 run(database, compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
                     '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + database])
             env['LOOM_PG_OUTBOX_TEST'] = '1'
@@ -145,10 +145,10 @@ def main(store=False, engine=False, effects=False, outbox=False):
                 env['LOOM_PG_OUTBOX_PROXY_PORT'] = str(proxy.server_address[1])
                 env['LOOM_PG_OUTBOX_CONTROL_PORT'] = str(proxy.control.server_address[1])
                 try:
-                    run('outbox', ['rebar3', 'eunit', '--module=loom_outbox_pg_tests'], 180)
+                    run('outbox', ['rebar3', 'eunit', '--module=loom_outbox_pg_tests,loom_receiver_pg_tests'], 180)
                     report['held_outbox_commit_replies'] = proxy.held_commit_replies
-                    if proxy.held_commit_replies != 4:
-                        raise RuntimeError('Expected four confirmed outbox COMMIT replies to be withheld')
+                    if proxy.held_commit_replies != 5:
+                        raise RuntimeError('Expected five confirmed outbox/receiver-identity COMMIT replies to be withheld')
                 finally:
                     proxy.shutdown()
             run('sdk-outbox', ['mix', 'test', 'test/outbox_postgres_test.exs'],

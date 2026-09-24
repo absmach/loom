@@ -182,3 +182,7 @@ converted by these checks.
 See the [transition plan](../../docs/internal/design/postgresql-transition.md) for
 remaining phases and the [PG-1 qualification](../../docs/internal/pg1-qualification.md)
 for evidence and limits.
+
+Schema 8 adds [durable receiver identities](../../docs/internal/pg4-receiver-identity.md)
+for PostgreSQL effect namespaces. Explicitly migrate and reapply runtime grants;
+existing receipt rows are preserved and no identity is assigned to populated ledgers.

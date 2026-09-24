@@ -527,7 +527,8 @@ This is accepted direction, not implemented tracing, and does not replace D5 bel
 
 **PG-1 through PG-3 are complete; PG-4 is in progress:** PostgreSQL
 [effect receipts](../pg4-effects.md) and [outbox claims](../pg4-outbox.md) are
-implemented; receiver identity and example integration remain. Follow the
+implemented, including [receiver identity](../pg4-receiver-identity.md); example
+integration remains. Follow the
 [PostgreSQL transition plan](postgresql-transition.md) and
 [ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
 [PG-3 qualification](../pg3-qualification.md) closes engine/SDK parity, the complete

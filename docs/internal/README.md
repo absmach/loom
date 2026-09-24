@@ -9,6 +9,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 
 | Document | Purpose |
 | --- | --- |
+| [PG-4 receiver identity](pg4-receiver-identity.md) | Schema 8, pinned receiver ledgers, replacement protection and upgrade evidence |
 | [PG-4 durable outbox](pg4-outbox.md) | PostgreSQL claims, attempt bounds, separate receiver databases and restart recovery |
 | [PG-4 host effect receipts](pg4-effects.md) | Atomic host SQL/receipt transactions, cancellation fences and remaining PG-4 scope |
 | [PG-3 qualification](pg3-qualification.md) | Closed engine/SDK acceptance, storage bounds, transaction/error audit and final evidence |

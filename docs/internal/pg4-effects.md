@@ -5,6 +5,9 @@ PostgreSQL receipt/fence helper and explicit host SQL context. It does not migra
 the live preview or either example host. PostgreSQL outbox claims are implemented
 in the subsequent [outbox slice](pg4-outbox.md). D1–D6 remain closed.
 
+The subsequent [receiver identity slice](pg4-receiver-identity.md) adds schema 8
+and pinned receiver handles. Current runtime startup requires that explicit upgrade.
+
 ## Contract
 
 `loom_effects_pg:open(Pool, Namespace, Limit)` uses the existing schema-7
@@ -97,8 +100,8 @@ must observe exactly one lost reply; the callback count must remain one and both
 the business row and completed receipt must be readable afterward.
 
 This slice does not close the PG-4 acceptance gate. The subsequent [outbox slice](pg4-outbox.md) covers PostgreSQL claims/epochs,
-attempt bounds and recovery with separate sender/receiver databases. Remaining:
-receiver identity, both example hosts and their business tables, and the complete
+attempt bounds and recovery with separate sender/receiver databases. Receiver identity is covered by the [schema-8 slice](pg4-receiver-identity.md). Remaining:
+both example hosts and their business tables, and the complete
 example transport/recovery qualification. Offline import
 is PG-5; complete PostgreSQL release/restore/performance qualification is PG-6.
 

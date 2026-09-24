@@ -1,6 +1,6 @@
 -module(loom_outbox_pg_tests).
 -include_lib("eunit/include/eunit.hrl").
--export([runtime/1, envelope/1, callbacks/1, count/1]).
+-export([runtime/1, envelope/1, callbacks/1, count/1, unknown/1, fault/1]).
 
 postgres_test_() -> case os:getenv("LOOM_PG_OUTBOX_TEST") of
     "1" -> {setup, fun setup/0, fun cleanup/1, fun(Pools) ->

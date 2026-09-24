@@ -72,7 +72,7 @@ PostgreSQL is available explicitly during the staged storage transition:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 7}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 8}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -981,5 +981,7 @@ See the [callback migration example and disposable database test](../../docs/int
 The Mnesia helper remains during migration. `Loom.Outbox.open({:postgres, pool,
 namespace}, options)` now persists sender claims and attempt bounds in PostgreSQL;
 see the [outbox callback contract and recovery tests](../../docs/internal/pg4-outbox.md).
-Receiver identity and example-host migration remain pending; the live preview has
+`Loom.Effects.open_receiver/2` and `receiver_identity/1` now pin a durable receiver
+ledger identity ([schema-8 upgrade and tests](../../docs/internal/pg4-receiver-identity.md)).
+Example-host migration remains pending; the live preview has
 not been switched.

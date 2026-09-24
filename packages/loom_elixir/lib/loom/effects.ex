@@ -12,6 +12,13 @@ defmodule Loom.Effects do
   transaction or session yourself. SQL and called functions must be trusted.
   Schema/role setup is explicit; this API never creates host business tables.
 
+  Remote receivers use `open_receiver/2` instead of `open/2` and read their ID
+  with `receiver_identity/1`. Every operation verifies the handle's pinned ID
+  under the receipt lock. A changed or missing identity fails closed; a populated
+  ledger without identity requires explicit offline migration, not a new random ID.
+  Plain local handles cannot access a namespace that has a receiver identity.
+  Identity is not authentication: signing keys and current authority remain host-owned.
+
   PostgreSQL callbacks run once per completion call, without automatic retry.
   Query errors poison the transaction even if rescued. `:durability_unknown`
   means inspect the receipt before deciding what to do; it does not prove rollback.
@@ -55,7 +62,10 @@ defmodule Loom.Effects do
   can reappear; deleting them or restoring an old backup can allow duplicate effects.
   Cluster failover, power-loss guarantees and storage-loss repair are not qualified.
   """
-  @type handle :: {:loom_effects_mnesia, atom()} | {:loom_effects_pg, map(), binary()}
+  @type handle ::
+          {:loom_effects_mnesia, atom()}
+          | {:loom_effects_pg, map(), binary()}
+          | {:loom_effects_pg, map(), binary(), binary()}
   @opaque transaction :: {:loom_pg_host_tx, reference()}
   @type result :: {:ok, map()} | {:error, atom()}
 
@@ -65,13 +75,33 @@ defmodule Loom.Effects do
   def open({:postgres, pool, namespace}, limit), do: :loom_effects_pg.open(pool, namespace, limit)
   def open(table, limit), do: :loom_effects_mnesia.open(table, limit)
 
+  @doc "Open a PostgreSQL receipt namespace pinned to a durable receiver identity."
+  @spec open_receiver({:postgres, map(), binary()}, pos_integer()) ::
+          {:ok, handle()} | {:error, atom()}
+  def open_receiver(storage, limit \\ 4096)
+
+  def open_receiver({:postgres, pool, namespace}, limit),
+    do: :loom_effects_pg.open_receiver(pool, namespace, limit)
+
+  def open_receiver(_, _), do: {:error, :invalid_options}
+
+  @doc "Read and verify the receiver identity pinned by open_receiver/2."
+  @spec receiver_identity(handle()) :: {:ok, binary()} | {:error, atom()}
+  def receiver_identity(handle), do: :loom_effects_pg.receiver_identity(handle)
+
   @spec accept(handle(), map()) :: result()
+  def accept({:loom_effects_pg, _, _, _} = handle, envelope),
+    do: :loom_effects_pg.accept(handle, envelope)
+
   def accept({:loom_effects_pg, _, _} = handle, envelope),
     do: :loom_effects_pg.accept(handle, envelope)
 
   def accept(handle, envelope), do: :loom_effects_mnesia.accept(handle, envelope)
 
   @spec complete(handle(), map(), (-> term()) | (transaction() -> term())) :: result()
+  def complete({:loom_effects_pg, _, _, _} = handle, envelope, transaction),
+    do: :loom_effects_pg.complete(handle, envelope, transaction)
+
   def complete({:loom_effects_pg, _, _} = handle, envelope, transaction),
     do: :loom_effects_pg.complete(handle, envelope, transaction)
 
@@ -79,6 +109,9 @@ defmodule Loom.Effects do
     do: :loom_effects_mnesia.complete(handle, envelope, transaction)
 
   @spec cancel(handle(), map()) :: result()
+  def cancel({:loom_effects_pg, _, _, _} = handle, envelope),
+    do: :loom_effects_pg.cancel(handle, envelope)
+
   def cancel({:loom_effects_pg, _, _} = handle, envelope),
     do: :loom_effects_pg.cancel(handle, envelope)
 
@@ -86,12 +119,18 @@ defmodule Loom.Effects do
 
   @doc "Persist a cancellation fence even before acceptance; completed work keeps its receipt."
   @spec fence(handle(), map()) :: result()
+  def fence({:loom_effects_pg, _, _, _} = handle, envelope),
+    do: :loom_effects_pg.fence(handle, envelope)
+
   def fence({:loom_effects_pg, _, _} = handle, envelope),
     do: :loom_effects_pg.fence(handle, envelope)
 
   def fence(handle, envelope), do: :loom_effects_mnesia.fence(handle, envelope)
 
   @spec inspect(handle(), map()) :: result()
+  def inspect({:loom_effects_pg, _, _, _} = handle, envelope),
+    do: :loom_effects_pg.inspect(handle, envelope)
+
   def inspect({:loom_effects_pg, _, _} = handle, envelope),
     do: :loom_effects_pg.inspect(handle, envelope)
 

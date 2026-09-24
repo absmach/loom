@@ -19,7 +19,8 @@ defmodule Loom.OutboxPostgresTest do
 
     try do
       {:ok, outbox} = Loom.Outbox.open({:postgres, sender, "sdk-outbox"}, %{retry_delay_ms: 0})
-      {:ok, effects} = Loom.Effects.open({:postgres, receiver, "sdk-outbox"})
+      {:ok, effects} = Loom.Effects.open_receiver({:postgres, receiver, "sdk-outbox"})
+      {:ok, receiver_id} = Loom.Effects.receiver_identity(effects)
       {:ok, digest} = :loom_protocol.digest(:payload, %{schema_version: 1, value: %{}})
 
       envelope = %{
@@ -41,11 +42,11 @@ defmodule Loom.OutboxPostgresTest do
       }
 
       callbacks = %{
-        authorize: fn _, "receiver", _ ->
+        authorize: fn _, ^receiver_id, _ ->
           refute :loom_pg_tx.active()
           :ok
         end,
-        deliver: fn action, "receiver", original ->
+        deliver: fn action, ^receiver_id, original ->
           refute :loom_pg_tx.active()
           assert {:ok, %{attempts: 1, state: :uncertain}} = Loom.Outbox.inspect(outbox, original)
 
@@ -58,12 +59,12 @@ defmodule Loom.OutboxPostgresTest do
               Loom.Effects.fence(effects, original)
           end
         end,
-        verify: fn _, "receiver", original, result ->
+        verify: fn _, ^receiver_id, original, result ->
           Loom.Effects.inspect(effects, original) == {:ok, result}
         end
       }
 
-      assert {:ok, queued} = Loom.Outbox.enqueue(outbox, envelope, "receiver")
+      assert {:ok, queued} = Loom.Outbox.enqueue(outbox, envelope, receiver_id)
       assert {:ok, [^queued]} = Loom.Outbox.pending(outbox)
 
       assert {:ok, %{state: :settled, attempts: 1} = done} =
@@ -72,6 +73,12 @@ defmodule Loom.OutboxPostgresTest do
       assert {:ok, ^done} = Loom.Outbox.dispatch(outbox, envelope, callbacks)
       assert {:ok, ^done} = Loom.Outbox.request_cancel(outbox, envelope)
       assert {:ok, []} = Loom.Outbox.pending(outbox)
+
+      assert {:ok, reopened} = Loom.Effects.open_receiver({:postgres, receiver, "sdk-outbox"})
+      assert {:ok, ^receiver_id} = Loom.Effects.receiver_identity(reopened)
+      assert {:ok, receipt} = Loom.Effects.inspect(reopened, envelope)
+      assert {:ok, ^receipt} = Loom.Effects.cancel(reopened, envelope)
+      assert {:ok, ^receipt} = Loom.Effects.fence(reopened, envelope)
 
       assert {:ok, ^outbox} =
                Loom.Outbox.open({:postgres, sender, "sdk-outbox"}, %{retry_delay_ms: 0})

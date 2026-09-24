@@ -360,9 +360,10 @@ query/accounting/discovery paths, accumulated evidence storage, the transaction/
 audit and restart/failure checks passed. The PostgreSQL and 29-stage release gates
 use the same candidate source digest.
 
-**PG-4 is in progress:** [effect receipts](../pg4-effects.md) and
-[outbox claims/recovery](../pg4-outbox.md) are implemented; receiver identity and
-example business-state integration remain.
+**PG-4 is in progress:** [effect receipts](../pg4-effects.md),
+[outbox claims/recovery](../pg4-outbox.md) and
+[receiver identity](../pg4-receiver-identity.md) are implemented;
+example business-state integration remains.
 Offline migration, full SQL host/restore/performance qualification, controlled cutover
 and Mnesia removal remain later phases. This is separate from the completed dashboard
 milestones. Airlock and the shared Loom service follow as distinct product work.

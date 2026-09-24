@@ -4,13 +4,15 @@
 [consolidated PG-3 acceptance record](../pg3-qualification.md) covers engine/SDK
 parity, accumulated payload storage, the transaction/error audit and failure/restart
 checks. Schema 7 preserves full task histories, command receipts and combined
-attempt evidence in bounded physical rows. See [PG-3 integration](../pg3-integration.md).
+attempt evidence in bounded physical rows. Schema 8 adds durable receiver identity.
+See [PG-3 integration](../pg3-integration.md).
 
 The active phase is **PG-4: host effects/outbox helpers**. The
 [host effect receipt slice](../pg4-effects.md) adds PostgreSQL receipts, cancellation
 fences and an explicit SQL callback context. The [outbox slice](../pg4-outbox.md)
-adds durable claims, bounded attempts and separate-database recovery; receiver
-identity and example migration remain. Offline migration,
+adds durable claims, bounded attempts and separate-database recovery.
+[Receiver identity](../pg4-receiver-identity.md) is implemented; example migration
+remains. Offline migration,
 full PostgreSQL host/performance/restore qualification, controlled live cutover and
 Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -371,8 +373,9 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-4**—persist receiver identity, then migrate both example hosts
-and qualify their transport/recovery integration. PostgreSQL host receipts/fences,
+Next action: **PG-4**—migrate the remote host, then the dashboard host, and
+qualify their transport/recovery integration. Durable receiver identity is implemented
+([contract and evidence](../pg4-receiver-identity.md)). PostgreSQL host receipts/fences,
 the explicit SQL callback context and outbox claims/epochs are implemented
 ([effects](../pg4-effects.md), [outbox](../pg4-outbox.md)). Keep using disposable databases. The live preview migration
 and Mnesia removal belong to their later scheduled phases.

@@ -9,14 +9,16 @@ run() ->
     put(receiver_pool, ReceiverPool),
     {ok, H} = loom_outbox_pg:open(Sender, <<"vm-outbox">>, #{limit => 3, max_attempts => 2,
         retry_delay_ms => 0, timeout_ms => 1000}),
-    {ok, Receiver} = loom_effects_pg:open(ReceiverPool, <<"vm-outbox">>, 3),
+    {ok, Receiver} = loom_effects_pg:open_receiver(ReceiverPool, <<"vm-outbox">>, 3),
     E = loom_outbox_pg_tests:envelope(<<"vm-lost">>),
     Stop = loom_outbox_pg_tests:envelope(<<"vm-fenced">>),
     Exhausted = loom_outbox_pg_tests:envelope(<<"vm-exhausted">>),
-    C = loom_outbox_pg_tests:callbacks(Receiver),
+    {ok, ReceiverId} = loom_effects_pg:receiver_identity(Receiver),
+    C0 = loom_outbox_pg_tests:callbacks(Receiver),
+    C = C0#{authorize => fun(_, Destination, _) when Destination =:= ReceiverId -> ok end},
     case Mode of
         "queue" ->
-            [{ok, _} = loom_outbox_pg:enqueue(H, Original, <<"receiver">>) || Original <- [E, Stop, Exhausted]],
+            [{ok, _} = loom_outbox_pg:enqueue(H, Original, ReceiverId) || Original <- [E, Stop, Exhausted]],
             {ok, _} = loom_outbox_pg:request_cancel(H, Stop),
             Denied = C#{authorize => fun(_, _, _) -> denied end},
             {ok, #{attempts := 1}} = loom_outbox_pg:dispatch(H, Exhausted, Denied),
@@ -35,10 +37,11 @@ run() ->
             {ok, #{state := settled, fence_attempts := 1, result := #{outcome := cancelled}}} = loom_outbox_pg:dispatch(H, Stop, C),
             1 = loom_outbox_pg_tests:count(E), 0 = loom_outbox_pg_tests:count(Stop);
         "verify" ->
+            {ok, #{destination := ReceiverId}} = loom_outbox_pg:inspect(H, E),
             {ok, #{state := settled, attempts := 2}} = loom_outbox_pg:dispatch(H, E, C),
             {ok, #{state := settled, fence_attempts := 1}} = loom_outbox_pg:dispatch(H, Stop, C),
             {error, attempts_exhausted} = loom_outbox_pg:dispatch(H, Exhausted, C),
-            {error, capacity_exhausted} = loom_outbox_pg:enqueue(H, loom_outbox_pg_tests:envelope(<<"vm-full">>), <<"receiver">>),
+            {error, capacity_exhausted} = loom_outbox_pg:enqueue(H, loom_outbox_pg_tests:envelope(<<"vm-full">>), ReceiverId),
             {ok, []} = loom_outbox_pg:pending(H, 100),
             1 = loom_outbox_pg_tests:count(E), 0 = loom_outbox_pg_tests:count(Stop)
     end,

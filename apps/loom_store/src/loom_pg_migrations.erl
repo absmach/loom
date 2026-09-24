@@ -7,12 +7,12 @@ manifest() ->
         Path = filename:join([code:priv_dir(loom_store),"postgres",Name]),
         {ok,Sql} = file:read_file(Path),
         #{version => Version, checksum => binary:encode_hex(crypto:hash(sha256,Sql),lowercase), sql => Sql}
-    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"},{4,"0004_recovery_index.sql"},{5,"0005_accounting.sql"},{6,"0006_pending_work.sql"},{7,"0007_collections.sql"}]].
+    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"},{4,"0004_recovery_index.sql"},{5,"0005_accounting.sql"},{6,"0006_pending_work.sql"},{7,"0007_collections.sql"},{8,"0008_receiver_identity.sql"}]].
 
 migrate(Config) -> migrate(Config,length(manifest())).
 
 %% Administrative forward-only target; older targets cannot downgrade a database.
-migrate(Config,Target) when is_integer(Target),Target>0,Target=<7 ->
+migrate(Config,Target) when is_integer(Target),Target>0,Target=<8 ->
     connected(Config, fun(P) ->
         try
             ok = command(P,"BEGIN"),
