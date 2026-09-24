@@ -320,6 +320,16 @@ Missing credentials, key, schema, or database availability fail startup. Importe
 stores retain their recorded authority; any configured key must match it. Explicit
 legacy Mnesia fixtures can still use their ephemeral key until PG-8.
 
+Verify the prepared preview with `python3 scripts/check_preview_rollout.py`.
+It uses port 4116 by default, retains one deterministic smoke workflow, checks its
+model report/effect/approval receipts, and verifies browser reads and exact replay
+across a controlled restart. Both temporary hosts stop when the check finishes;
+the database and evidence under `/tmp/loom-pg7-step3-*` remain. Supply
+`CHROMIUM_PATH=/path/to/chrome` if Playwright's bundled browser is not installed.
+Repeated runs reuse the exact smoke workflow; unrelated populated databases are
+rejected. This verifier is for the prepared preview before cutover, not a general
+production health check.
+
 The selected preview on 4115 is replaced in PG-7 step 4, after step 3 verification.
 Existing Mnesia preview state is not imported. Validate independently with
 `python3 scripts/check_preview_postgres.py` and

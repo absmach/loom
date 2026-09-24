@@ -5273,3 +5273,27 @@ compilation and whitespace checks passed. The broader PG-6 matrix was not rerun.
 
 The selected preview remains unchanged; step 3 verifies the prepared PostgreSQL
 host before step 4 cutover. See [the rollout checkpoint](pg7-fresh-rollout.md).
+
+
+## PG-7 step 3 — 2026-09-24
+
+The prepared persistent PostgreSQL preview passed SDK, browser and controlled host
+restart verification on port 4116. Evidence is
+`/tmp/loom-pg7-step3-5pxqejg5/report.json`; source fingerprint is
+`0e677d46c867cad3099d18edce3766d75d0224442cfe145561092679c9a5dc90`.
+One deterministic workflow completed with its transactional effect, model report,
+and signed approval. Exact command replay preserved all eight compared durable
+tables, SDK evidence and downloaded report bytes across separate host VMs. Core
+schema 9, host schema 1/checksum, runtime role and stopped Mnesia were verified.
+
+Browser checks cover the live connection, completed run, model report/history,
+report download, reload and mobile layout, with no JavaScript or HTTP errors.
+The check exposed and fixed an existing favicon/404-rendering issue. Both temporary
+hosts stopped cleanly. The selected Mnesia preview on 4115 and its manifest remain
+unchanged; it still returns HTTP 200. Database data and the original smoke run
+were retained throughout verifier development; no reset or replacement run was used.
+
+Host regression suite: 135 passed, 5 excluded
+(`/tmp/loom-pg7-step3-host-tests.log`). Formatting, Python/Node syntax, architecture
+and whitespace checks passed. Step 4 cutover remains; see
+[the rollout checkpoint](pg7-fresh-rollout.md) for exact identities and evidence.

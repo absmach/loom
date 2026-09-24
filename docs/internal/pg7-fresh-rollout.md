@@ -1,7 +1,7 @@
 # PG-7 fresh PostgreSQL preview rollout
 
-Status: steps 1–2 (persistent database setup and runtime configuration) completed
-on 2026-09-24. Steps 3–4 (preview verification and cutover) remain. The user selected
+Status: steps 1–3 (persistent database, runtime configuration and preview
+verification) completed on 2026-09-24. Step 4 (selected preview cutover) remains. The user selected
 sequential delivery after asking to move on because PG-6 was taking too long. PG-6 workload qualification remains open; its three
 one-hour soaks and larger retained-history capacity claims are deferred, not passed.
 The functional and operating runners have now passed together on source
@@ -23,8 +23,8 @@ Create the core schema at version 9 and the dashboard host tables administrative
 then run the host with only runtime credentials. Missing credentials, schema or
 database availability must fail startup; there is no fallback to Mnesia.
 
-The dashboard currently defaults to Mnesia, unlike the embedded example's normal
-PostgreSQL default. Switch the dashboard's normal runtime default to PostgreSQL
+The dashboard originally defaulted to Mnesia, unlike the embedded example's normal
+PostgreSQL default. Step 2 switched the dashboard's normal runtime default to PostgreSQL
 while keeping explicitly selected legacy test paths until PG-8. Disable automatic
 demo seeding for the new preview. The rollout smoke test deliberately creates one
 local deterministic workflow, including its model report and approval receipt.
@@ -146,3 +146,62 @@ Validation:
 The broader PG-6 matrix was not rerun for this checkpoint. Step 3 now verifies the
 prepared preview on a separate loopback port with a complete workflow, report,
 effect/approval receipt, restart/replay and browser checks. Step 4 replaces 4115.
+
+
+## Step 3 checkpoint — prepared preview verified
+
+`scripts/check_preview_rollout.py` verified the actual owned persistent database
+on loopback port 4116 using the same runtime environment as `preview_host.py`.
+It starts two separate host VMs, stops each gracefully, and retains one deterministic
+workflow. It neither prepares schemas nor replaces the selected preview. The host
+receives only runtime credentials; the runner separately reads the administrative
+host-schema ledger to verify version 1 and its SQL checksum.
+
+The SDK verifier `examples/dashboard_host/scripts/verify_preview.exs` checks the
+PostgreSQL store, core schema 9, restricted runtime role and stopped Mnesia. The
+smoke workflow completes a transactional host draft mutation, review and signed
+approval. Its draft attempt retains one model attribution report and a synthetic
+20-token measurement; no model provider is called.
+
+Validation passed on source fingerprint
+`0e677d46c867cad3099d18edce3766d75d0224442cfe145561092679c9a5dc90`
+(base revision `f737f7c`, with the step 3 changes):
+
+- Evidence: `/tmp/loom-pg7-step3-5pxqejg5/report.json`, alongside host/browser logs,
+  the private replay checkpoint, downloaded report and desktop/mobile screenshots.
+- Workflow: `wf-0e2d30d66b7e3497b2c42f3aadfb539c29c0c8c05e15cf751b67c0fbe789ec62`,
+  titled **PG-7 PostgreSQL smoke**. Draft attempt `execution-7`, report command
+  `pg7-report` at revision 1, approval command `pg7-approve`.
+- Submission, report and approval replay return their original results (the report
+  API explicitly marks duplicates). Approval signing authority stays identical.
+  Before and after restart/replay, SDK snapshots, attempt evidence, effect receipt,
+  document and events are equal. All eight compared durable tables retain exactly
+  the same row counts and hashes: one workflow, three tasks, two attempts, one
+  effect and one host draft, with no duplicate execution or report revision.
+- Browser checks pass before and after restart: one completed run, LiveView
+  connection, model report/history, report download, reload, desktop/mobile layout,
+  and no page or HTTP errors. Downloaded report bytes remain identical, SHA-256
+  `05e949054b205e31a1c52bcc14575da134b91d23af39a6a7ad2a1355cf2de379`.
+- The browser exposed an existing `/favicon.ico` 500: the host lacked both a favicon
+  declaration and an HTML error renderer. The layout now declares an empty icon;
+  `DashboardHost.ErrorHTML` renders missing routes as 404. The runner checks this
+  response and Chromium network failures as well as JavaScript errors.
+- Temporary host PIDs 2815852 and 2816282 both exited cleanly with code 0. Port 4116
+  is stopped. The PostgreSQL database remains running with the completed smoke run.
+- Explicit legacy host regression suite: **135 passed, 5 excluded**, recorded in
+  `/tmp/loom-pg7-step3-host-tests.log`. Elixir formatting, Python/Node syntax,
+  architecture boundaries and whitespace checks passed.
+
+Initial verifier runs had workflow-ID/selector mistakes and a missing default
+Playwright browser binary. The original partial workflow was retained and resumed
+through the SDK; a completed approval was recovered from its immutable audit for
+exact replay. No database reset, deletion, extra workflow or Mnesia import was
+used to get a passing result. The final complete run used installed Chromium
+151.0.7922.34 via `CHROMIUM_PATH` and passed on unchanged source. The earlier logs
+remain under `/tmp/loom-pg7-step3-*` as failed/superseded development evidence.
+
+The original selected preview manifest is unchanged: PID 101027 at
+`http://localhost:4115/loom` still responds HTTP 200. **Next is step 4**: recheck its
+identity, replace it with the verified PostgreSQL host, check the browser and
+publish the final non-secret manifest. PG-7 is not closed until that cutover.
+PG-6 deferred workload tiers and PG-8 Mnesia removal remain separate.

@@ -404,8 +404,8 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-7 step 3 — verify the prepared PostgreSQL preview**. Persistent
-database setup and runtime configuration (steps 1–2) are complete. At the user's request to
+Next action: **PG-7 step 4 — replace the selected preview on 4115**. Persistent
+database setup, runtime configuration and preview verification (steps 1–3) are complete. At the user's request to
 move on because of time pressure, keep PG-6 large-history/load qualification open;
 do not start the three one-hour soaks as a prerequisite for this development
 preview or claim those tiers passed. The complete functional and operating runners have now passed together on
