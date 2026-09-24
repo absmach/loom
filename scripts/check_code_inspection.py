@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qualify real coding and non-coding evidence through one dashboard contract.
 
-Owns a temporary Mix consumer, Git repository and ETS instances. No live models,
+Owns a temporary Mix consumer, Git repository and explicit ETS or SQL instances. No live models,
 existing preview database, remote repository or branch publication is involved.
 """
 import argparse
@@ -19,7 +19,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts-dir", type=Path,
                         help="New directory to retain fixture patches, checksum manifests and activity HTML")
+    parser.add_argument('--postgres', action='store_true')
     args = parser.parse_args()
+    if args.postgres:
+        assert os.environ.get('LOOM_PG_CODE_TEST') == '1', 'Use check_postgres_code.py'
     if args.artifacts_dir:
         args.artifacts_dir.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="loom-code-inspection-") as directory:
@@ -36,6 +39,9 @@ end
         env = {k: v for k, v in os.environ.items() if not k.startswith(("LOOM_", "RELEASE_")) and k not in {
             "MIX_ENV", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "ERL_LIBS", "ERL_FLAGS", "ELIXIR_ERL_OPTIONS", "PHX_SERVER", "PORT"}}
         env["MIX_ENV"] = "dev"
+        if args.postgres:
+            for key in ('LOOM_PG_CODE_TEST', 'LOOM_PG_TEST_PORT', 'LOOM_PG_TEST_RUNTIME_PASSWORD'):
+                env[key] = os.environ[key]
         subprocess.run(["mix", "deps.get"], cwd=scratch, env=env, check=True, timeout=120)
         subprocess.run(["mix", "run", str(ROOT / "packages/loom_code/scripts/qualify_inspection.exs"), str(scratch)],
                        cwd=scratch, env=env, check=True, timeout=120)

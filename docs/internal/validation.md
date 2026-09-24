@@ -1,5 +1,27 @@
 # Validation history
 
+## 2026-09-24 — PG-6.1 functional runner; final rerun deferred
+
+Implemented the consolidated seven-gate PostgreSQL release runner, SQL coding
+suite and packaged recovery, fresh SQL dashboard package consumer and interruption
+cleanup. Corrected qualification races in crash recovery, package readiness and
+five host worker fixtures. A targeted SQL test held the worker for 5.5 seconds and
+passed single-flight/authority checks with cleanup.
+
+The second consolidated attempt passed engine/SDK, effects, outbox, remote host,
+coding and embedded gates, then found the dashboard package readiness race. The
+third attempt passed the corrected package and browser checks, then passed 137/138
+host tests and exposed the worker fixture timer. The fourth attempt passed the
+complete corrected dashboard gate, along with native build/xref, 15 native contract
+tests, formatting, architecture and 63 component tests.
+
+At the user's request to move on, the fourth run was interrupted during the engine
+repeat. **No complete final same-candidate pass is claimed.** Earlier passing gates
+remain development evidence; the final consolidated rerun is deferred to PG-6.5.
+Reports are retained at `/tmp/loom-pg6-release-2/`, `-3/` and `-4/`; details and
+remaining checkpoints are in [PG-6 qualification](pg6-release-qualification.md).
+No production runtime source, database defaults or live preview were changed.
+
 ## 2026-09-24 — PG-5 closed under the fresh-database scope
 
 The user clarified: existing Mnesia contents are disposable test data; data transfer

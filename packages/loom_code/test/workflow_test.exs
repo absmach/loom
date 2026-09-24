@@ -433,7 +433,7 @@ defmodule Loom.Code.WorkflowTest do
     start_supervised!(
       {Loom.Code,
        id: "code-#{System.unique_integer([:positive])}",
-       storage: :ets,
+       storage: Loom.Code.TestStorage.storage(),
        authorization: %{module: Loom.Code.FixturePolicy, options: %{}},
        coding: %{
          repositories: %{

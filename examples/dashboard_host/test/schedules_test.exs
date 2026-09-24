@@ -18,10 +18,16 @@ defmodule DashboardHost.SchedulesTest do
       if self() != live do
         send(owner, {:schedule_worker, self(), command})
 
+        # The test controls release; slow SQL/UI work must not unblock the fixture.
+        ref = Process.monitor(owner)
+
         receive do
-          :continue -> :ok
-        after
-          5000 -> raise "schedule worker not released"
+          :continue ->
+            Process.demonitor(ref, [:flush])
+            :ok
+
+          {:DOWN, ^ref, :process, ^owner, _reason} ->
+            exit(:test_owner_stopped)
         end
       end
 

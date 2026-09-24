@@ -19,11 +19,24 @@ defmodule Loom.Code.CrashRecoveryTest do
       end
     end
     [directory, mode] = System.argv()
-    Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(directory, "mnesia")))
     {:ok, _} = Application.ensure_all_started(:loom_elixir)
-    {:ok, instance} = Loom.start_link(id: "abrupt-crash", storage: :mnesia,
+    storage = if System.get_env("LOOM_PG_CODE_TEST") == "1" do
+      config = %{host: "127.0.0.1", port: String.to_integer(System.fetch_env!("LOOM_PG_TEST_PORT")),
+        database: "loom_pg6_code_crash", username: "loom_runtime",
+        password: System.fetch_env!("LOOM_PG_TEST_RUNTIME_PASSWORD"), tls: :local}
+      {:ok, pool} = Loom.Postgres.start_pool(:crash_pool, config)
+      {:postgres, pool}
+    else
+      Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(directory, "mnesia")))
+      :mnesia
+    end
+    {:ok, instance} = Loom.start_link(id: "abrupt-crash", storage: storage,
       authorization: %{module: CrashPolicy, options: %{}},
       operations: %{{"effect", "1"} => %{module: CrashOperation, options: %{directory: directory}, effect: :uncertain_mutation}})
+    if System.get_env("LOOM_PG_CODE_TEST") == "1" do
+      false = :mnesia.system_info(:is_running) == :yes
+      %{store: {:loom_store_pg, _}} = :loom_instance.dependencies(instance)
+    end
     context = %{schema_version: 1, scope: %{application: "test", tenant: "t", resource: "r"}, actor: %{id: "host", authority_ref: "grant"}}
     definition = Loom.Workflow.new("crash", definition_version: "1", policy_version: "1", limits: %{
       max_steps: 1, max_attempts: 1, max_duration_ms: 60_000, max_output_bytes: 1024, max_cost_microunits: 0})
@@ -35,7 +48,7 @@ defmodule Loom.Code.CrashRecoveryTest do
       Process.sleep(:infinity)
     else
       ^id = File.read!(Path.join(directory, "workflow"))
-      {:ok, %{status: :suspended, steps: [%{status: :uncertain}]}} = Loom.get(instance, context, id)
+      {:ok, %{status: :suspended, steps: [%{status: :uncertain}]}} = Loom.Testing.await_status(instance, context, id, :suspended)
       "effect\n" = File.read!(Path.join(directory, "effects"))
       IO.puts("RECOVERY_OK")
     end

@@ -174,7 +174,7 @@ defmodule InspectionQualification do
     {:ok, code} =
       Loom.Code.start_link(
         id: "code-inspection-#{provider}",
-        storage: :ets,
+        storage: :persistent_term.get(:inspection_storage, :ets),
         authorization: authorization,
         activity: %{module: InspectionQualification.Redactor, options: %{}},
         coding: %{
@@ -476,7 +476,7 @@ defmodule InspectionQualification do
     {:ok, noncoding} =
       Loom.start_link(
         id: "noncoding-inspection-#{provider}",
-        storage: :ets,
+        storage: :persistent_term.get(:inspection_storage, :ets),
         authorization: authorization,
         operations: %{
           {"draft", "1"} => %{
@@ -535,5 +535,27 @@ end
 
 [root] = System.argv()
 
+pool =
+  if System.get_env("LOOM_PG_CODE_TEST") == "1" do
+    config = %{
+      host: "127.0.0.1",
+      port: String.to_integer(System.fetch_env!("LOOM_PG_TEST_PORT")),
+      database: "loom_pg6_code_inspection",
+      username: "loom_runtime",
+      password: System.fetch_env!("LOOM_PG_TEST_RUNTIME_PASSWORD"),
+      tls: :local
+    }
+
+    {:ok, pool} = Loom.Postgres.start_pool(:inspection_pool, config)
+    :persistent_term.put(:inspection_storage, {:postgres, pool})
+    pool
+  end
+
 for provider <- [:codex, :claude, :opencode],
     do: InspectionQualification.run(Path.join(root, to_string(provider)), provider)
+
+if pool do
+  false = :mnesia.system_info(:is_running) == :yes
+  :ok = Loom.Postgres.stop_pool(pool)
+  IO.puts("PostgreSQL coding and non-coding inspection passed with Mnesia stopped")
+end

@@ -3,6 +3,33 @@
 Deterministic checks require no paid agents. Validation records belong in
 [validation history](validation.md).
 
+## PostgreSQL functional release qualification (PG-6.1)
+
+```sh
+CHROMIUM_PATH=/path/to/chrome \
+python3 scripts/check_postgres_release.py --output /tmp/loom-pg6-release-check
+```
+
+Use a new output directory and an installed Chromium, or omit `CHROMIUM_PATH` when
+Playwright's matching browser is available. This runs seven PostgreSQL gates on
+one unchanged source fingerprint: engine/SDK, effects, outbox, remote host, coding,
+embedded packages and dashboard. It also checks architecture, formatting, fresh
+native build/xref and dashboard components. Each child owns disposable databases
+and must report successful cleanup. No preview data or paid providers are used.
+
+For the coding subset, run:
+
+```sh
+python3 scripts/check_postgres_code.py --output /tmp/loom-pg6-code-check
+```
+
+It provisions SQL databases for the full coding suite, killed-VM recovery, fresh
+inspection consumer and two-VM packaged release replay. The dashboard gate now
+includes a fresh pinned-Git consumer serving its SQL release and packaged assets
+with Mnesia stopped. These functional fixtures use tmpfs; backup/PITR,
+persistent-media failures and workload tiers remain separate PG-6 checkpoints.
+See [PG-6 qualification](pg6-release-qualification.md).
+
 ## Combined D3–D5 release qualification
 
 Run `python3 scripts/check_d3_release.py` for the combined supported-profile matrix.

@@ -13,7 +13,7 @@ defmodule Loom.Code.InspectionTest do
       start_supervised!(
         {Loom,
          id: "inspection-#{System.unique_integer([:positive])}",
-         storage: :ets,
+         storage: Loom.Code.TestStorage.storage(),
          authorization: %{module: Fixture, options: %{}},
          operations: %{
            {"code.candidate", "2"} => %{module: Fixture, options: %{}, effect: :read_only}

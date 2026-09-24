@@ -51,7 +51,7 @@ defmodule Loom.Code.ArtifactsTest do
       start_supervised!(
         {Loom,
          id: "patch-#{System.unique_integer([:positive])}",
-         storage: :ets,
+         storage: Loom.Code.TestStorage.storage(),
          authorization: %{module: Fixture, options: %{policy: table}},
          operations: %{
            {"code.candidate", "2"} => %{module: Fixture, options: %{}, effect: :read_only},

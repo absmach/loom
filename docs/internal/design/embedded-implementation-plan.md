@@ -553,6 +553,13 @@ Full SQL host/restore/performance qualification, fresh-database rollout and Mnes
 removal remain PG-6 through PG-8. D6 stays closed; Airlock and the
 shared service remain separate product work.
 
+**PG-6.1 is implemented; final consolidated acceptance is pending:** the [consolidated SQL release runner](../pg6-release-qualification.md)
+now covers the coding suite and its packaged SQL recovery, fresh dashboard package
+consumer, and existing engine/SDK/host/browser gates on one unchanged candidate.
+Backup/PITR, persistent-media failures, fixed workload tiers and final operating
+runbooks remain PG-6.2 through PG-6.5. The user requested moving on after the
+dashboard fixes passed; the remaining same-candidate rerun is deferred to PG-6.5.
+
 **D6 is complete for the [generic evidence profile](../d6-qualification.md).**
 The original shared coding/non-coding contract gate is satisfied. No additional
 D6 feature work is required; the agreed three-item follow-up is also implemented and qualified.

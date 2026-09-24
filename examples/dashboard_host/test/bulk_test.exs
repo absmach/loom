@@ -17,10 +17,16 @@ defmodule DashboardHost.BulkTest do
       if action in [:bulk_cancel, :bulk_retry] and self() != live do
         send(owner, {:bulk_worker, self(), command})
 
+        # The test controls release; slow SQL/UI work must not unblock the fixture.
+        ref = Process.monitor(owner)
+
         receive do
-          :continue -> :ok
-        after
-          5000 -> raise "bulk test worker not released"
+          :continue ->
+            Process.demonitor(ref, [:flush])
+            :ok
+
+          {:DOWN, ^ref, :process, ^owner, _reason} ->
+            exit(:test_owner_stopped)
         end
       end
 

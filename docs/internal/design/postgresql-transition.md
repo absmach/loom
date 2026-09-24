@@ -371,7 +371,8 @@ python3 scripts/check_postgres_semantics.py --output /tmp/loom-pg5-semantics-che
 # PG-5 completion gate: full isolated SQL migration rehearsal.
 python3 scripts/check_postgres_migration.py --output /tmp/loom-pg-migration-check
 
-# PG-6/8: complete one-candidate release with PostgreSQL enabled explicitly.
+# PG-6.1: functional one-candidate release with PostgreSQL enabled explicitly.
+# Set CHROMIUM_PATH if Playwright's matching browser is not installed.
 python3 scripts/check_postgres_release.py --output /tmp/loom-pg-release-check
 ```
 
@@ -403,9 +404,11 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-6**—qualify one PostgreSQL candidate across the full release,
-package, browser, restore, outage and retained-history workload gates, and complete
-the operating runbooks. PG-5 is closed by the [qualified fixture and scope decision](../pg5-migration-rehearsal.md).
+Next action: **PG-6.2 backup/restore**. PG-6.1 is implemented; functional gates
+have passed across development candidates. At the user's request, the remaining
+same-candidate repeat is deferred to PG-6.5; final consolidated acceptance is pending. The [five PG-6 checkpoints](../pg6-release-qualification.md)
+separate functional release/package/browser coverage from backup/PITR, persistent-media
+failure drills, retained-history workloads and final operating runbooks. PG-5 is closed by the [qualified fixture and scope decision](../pg5-migration-rehearsal.md).
 The user requires a fresh PostgreSQL deployment, so legacy test-data import and
 reconciliation are not prerequisites. Runtime/default changes and the fresh preview
 rollout are subsequent work; the running preview has not been switched by PG-5.

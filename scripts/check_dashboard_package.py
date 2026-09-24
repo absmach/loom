@@ -4,6 +4,7 @@
 Uses normal Hex dependencies (network/cache) and a temporary local Git snapshot.
 No user-repository commits, Node, Tailwind rebuilds, or paid agents are involved.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,12 @@ def get(url):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--postgres', action='store_true')
+    args = parser.parse_args()
+    if args.postgres:
+        assert os.environ.get('LOOM_PG_DASHBOARD_TEST') == '1', 'Use check_postgres_dashboard.py'
+        assert os.environ.get('LOOM_PG_DATABASE') == 'loom_pg4_dashboard_package'
     with tempfile.TemporaryDirectory(prefix="loom-dashboard-package-") as temporary:
         scratch = Path(temporary)
         source = scratch / "source"
@@ -70,15 +77,27 @@ def main():
         run(["mix", "release"], consumer, env)
         release = consumer / "_build/prod/rel/dashboard_host"
         libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
-        assert {"loom_store", "loom_core", "loom_elixir", "loom_dashboard", "mnesia"} <= libraries
+        assert {"loom_store", "loom_core", "loom_elixir", "loom_dashboard", "mnesia", "epgsql", "pooler"} <= libraries
         assert not ({"loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         boot = dict(env, RELEASE_DISTRIBUTION="none", PHX_SERVER="true", PORT=str(port),
                     LOOM_MNESIA_DIR=str(scratch / "mnesia"))
+        executable = str(release / "bin/dashboard_host")
+        command = [executable, "start"]
+        if args.postgres:
+            boot['LOOM_STORAGE'] = 'postgres'
+            # Eval in the packaged VM; assert the real backend before serving HTTP.
+            boot_script = (
+                '{:ok, _} = Application.ensure_all_started(:dashboard_host); '
+                '{:postgres, _} = DashboardHost.Storage.backend(); '
+                '%{store: {:loom_store_pg, _}} = :loom_instance.dependencies(DashboardHost.Loom); '
+                'false = :mnesia.system_info(:is_running) == :yes; '
+                'IO.puts("SQL_PACKAGE_READY"); Process.sleep(:infinity)')
+            command = [executable, 'eval', boot_script]
         with (scratch / "release.log").open("w+") as log:
-            process = subprocess.Popen([str(release / "bin/dashboard_host"), "start"],
+            process = subprocess.Popen(command,
                                        cwd=consumer, env=boot, stdout=log, stderr=subprocess.STDOUT,
                                        start_new_session=True)
             try:
@@ -87,7 +106,8 @@ def main():
                 while True:
                     try:
                         html = get(base + "/loom")
-                        if "Product brief" in html:
+                        backend_ready = not args.postgres or 'SQL_PACKAGE_READY' in (scratch / 'release.log').read_text()
+                        if "Product brief" in html and backend_ready:
                             break
                     except (OSError, urllib.error.URLError):
                         pass
@@ -95,12 +115,16 @@ def main():
                         log.seek(0)
                         raise RuntimeError("Dashboard release did not become ready:\n" + log.read())
                     time.sleep(0.1)
+                if args.postgres:
+                    log.flush()
+                    assert 'SQL_PACKAGE_READY' in (scratch / 'release.log').read_text()
+                    assert not (scratch / 'mnesia').exists()
                 assert "loom-dashboard" in html
                 assert ".loom-dashboard" in get(base + "/loom-assets/v1/dashboard.css")
                 assert "export const LoomGraph" in get(base + "/loom-assets/v1/hooks.js")
                 assert "LoomGraph" in get(base + "/assets/app.js")
                 print(json.dumps({"result": "passed", "snapshot": revision,
-                                  "consumer": "git-pinned", "release": "Mnesia + packaged CSS/hooks/host JS",
+                                  "consumer": "git-pinned", "release": ("PostgreSQL, Mnesia stopped" if args.postgres else "Mnesia") + " + packaged CSS/hooks/host JS",
                                   "asset_sources": "removed before build", "coding_applications": []}), flush=True)
             finally:
                 if process.poll() is None:
