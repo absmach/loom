@@ -261,6 +261,48 @@ callbacks. Its loopback fixture identity and membership are demonstrations; real
 hosts must consult their own current account authority. See the
 [navigation contract](../../docs/internal/design/host-scoped-navigation.md).
 
+## Persistent preview database
+
+From the repository root, provision the dedicated local PostgreSQL preview database:
+
+```sh
+python3 scripts/preview_postgres.py init
+python3 scripts/preview_postgres.py start
+python3 scripts/preview_postgres.py prepare
+python3 scripts/preview_postgres.py status
+python3 scripts/preview_postgres.py stop
+```
+
+`init` runs once. It creates an owner-only state directory at
+`examples/dashboard_host/data/postgres-preview` (ignored by Git), independent
+migration/runtime passwords, and a non-secret `manifest.json`. PostgreSQL uses the
+pinned 18.6 image, a persistent bind mount, durability enabled, and a loopback-only
+port selected at initialization. Use `init --port 55435` to choose a fixed port,
+or `--state /absolute/persistent/path` on every command for another state directory.
+A disk filesystem is required; the selected rollout uses the local NVMe SSD.
+Docker access, Python 3, `findmnt`, and the existing Elixir build are required.
+
+`start` creates or restarts the owned container and waits for readiness; repeated
+starts preserve its identity. Docker restarts it after daemon restarts unless it
+was explicitly stopped. `stop` preserves the container, database, and credentials.
+There is deliberately no data-destruction command. The state directory is persistent
+application data: do not delete it during build cleanup, and retain its credentials
+with any database backup. Docker administrators can access container credentials.
+
+`prepare` explicitly runs core migrations and checksum-tracked host schema setup,
+then verifies the restricted runtime role. It is repeatable and requires the database
+to be running. It starts no dashboard or Loom instance. Run it during maintenance,
+with the host stopped; runtime startup never performs migrations. Configuration or
+container ownership mismatches fail closed, and status output contains no passwords.
+An interrupted first initialization leaves its files intact and refuses to overwrite
+them; inspect that directory before retrying with a new empty state directory.
+
+This prepares the database only. PG-7 step 2 wires the host runtime and durable
+approval key; steps 3–4 verify and replace the preview. Existing Mnesia preview
+state is not imported. Validate the launcher independently with
+`python3 scripts/check_preview_postgres.py`; it uses and cleans up a separate
+persistent test database under `_build`.
+
 ## Bulk retry demonstration
 
 On a fresh demo store, **Bulk retry · First draft** and **Bulk retry · Second draft**

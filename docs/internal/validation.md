@@ -5235,3 +5235,20 @@ Machine-local logs: `/tmp/loom-sdk-tests.log`, `/tmp/loom-package-qualification.
 `/tmp/loom-sdk-full-eunit.log`, `/tmp/loom-sdk-packaging.log`, `/tmp/loom-sdk-xref.log`,
 `/tmp/loom-sdk-startup.log` and `/tmp/loom-sdk-help.log`. See [Testing](testing.md#elixir-sdk-and-consumer-checks)
 for reproduction and the [SDK guide](../../packages/loom_elixir/README.md) for use.
+
+
+## PG-7 step 1 — 2026-09-24
+
+Persistent preview database setup passed on source
+`adc34df3f419cfdef5289e0f73590049baf763d999afc52b4d82018a60cdd6b0`.
+`python3 scripts/check_preview_postgres.py` passed seven lifecycle/permission checks
+and owned fixture cleanup; evidence is `/tmp/loom-pg7-step1-check.log`. The check
+covers repeatable setup, runtime privileges, durability settings, retained data
+through stop/start, credential-file rejection and container ownership/configuration
+checks. Python compilation, Elixir formatting and whitespace checks passed.
+The earlier assertions passed but scratch-directory cleanup hit PostgreSQL ownership;
+the corrected cleanup passed in the complete rerun.
+
+The fresh preview database is prepared on persistent NVMe storage with core schema 9
+and dashboard host schema 1. Runtime/default changes, signing-key persistence and
+preview replacement remain steps 2–4. See [the rollout checkpoint](pg7-fresh-rollout.md).
