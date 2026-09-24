@@ -9,6 +9,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 
 | Document | Purpose |
 | --- | --- |
+| [PG-5 engine preflight](pg5-engine-preflight.md) | Read-only canonical identity, graph and receipt-binding checks; explicit host-authority boundary |
 | [PG-5 native projection](pg5-native-projection.md) | Inactive native records, collection preservation, resumable projection and remaining semantic gates |
 | [PG-5 archive staging](pg5-archive-staging.md) | Resumable admin-only SQL staging, atomic chunk receipts and blocked execution ownership |
 | [PG-5 offline export](pg5-offline-export.md) | Pinned schema-9 backup exporter, bounded bundle verification and remaining import scope |

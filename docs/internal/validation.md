@@ -1,5 +1,35 @@
 # Validation history
 
+## 2026-09-24 — PG-5 read-only engine semantic preflight
+
+The offline importer now verifies projected records and retained engine semantics
+in bounded read-only SQL transactions. Identity, graph, protocol/result bindings,
+retry evidence, reports, controls, schedules, counters and original import receipt
+bindings are checked without starting an owner, invoking host policy or activating
+the target. Passing preflight remains diagnostic: host authentication/current
+authority, public-view comparison and the final atomic activation gate are pending.
+
+`/tmp/loom-pg5-semantics-4/report.json` passed all **19 scenarios** with **154 core
+records across two instances**, one original import receipt and four host migration
+obligations. Fourteen checksum-valid semantic corruptions were rejected after
+successful projection. Concurrent fresh-VM verification changed no native/staging
+table fingerprints; rejected verification also left the target unchanged. Missing
+required controls and superseded attempts without retry evidence were rejected.
+Ownership stayed blocked and activation remained false.
+
+`/tmp/loom-pg5-semantics-projection-regression-2/report.json` passed all **24 staging
+and projection scenarios**, including two killed writers and two withheld confirmed
+COMMIT replies. Both reports match unchanged source SHA-256
+`f8f03aeb81a2b2db6dbdd2c1fd262d9b3f9da1dc9f26311eab33ea97d460df7f`.
+Foundation checks, native build, codec regression, source/fixture/container cleanup,
+Erlang warnings-as-errors compilation, Python syntax, architecture and whitespace
+checks passed. Core SQL schema remains 8; shipped application code is unchanged.
+No live deployment or paid calls ran. The full combined release suite was not rerun.
+
+PG-5 remains open for checked host-state migration and signature/authority
+verification, public-view comparison, atomic activation and migration/rollback
+rehearsal. See the [preflight checkpoint](pg5-engine-preflight.md).
+
 ## 2026-09-24 — PG-5 inactive native SQL projection
 
 The offline importer now projects all twelve schema-9 logical record families and

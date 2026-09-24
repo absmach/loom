@@ -9,6 +9,17 @@ main([Mode])->
     C=config(),
     {ok,P}=loom_pg_connection:open(C),
     try run(Mode,P,C) after epgsql:close(P) end.
+run("semantic-reset",P,C)->
+    <<"loom_pg5_semantic_bad">>=maps:get(database,C),
+    ok=simple(P,"DROP SCHEMA IF EXISTS loom_stage CASCADE; DROP SCHEMA IF EXISTS loom CASCADE;"),
+    run("setup",P,C);
+run("semantic-fingerprint",P,_)->
+    {ok,_,Tables}=q(P,"SELECT schemaname,tablename FROM pg_tables WHERE schemaname IN ('loom','loom_stage') ORDER BY schemaname,tablename",[]),
+    H=lists:foldl(fun({S,T},Acc)->
+        {ok,_,Rows}=q(P,["SELECT row_to_json(t)::text FROM ",S,".",T," t ORDER BY row_to_json(t)::text"],[]),
+        crypto:hash_update(Acc,term_to_binary({S,T,Rows},[deterministic]))
+    end,crypto:hash_init(sha256),Tables),
+    io:format("~s~n",[binary:encode_hex(crypto:hash_final(H),lowercase)]);
 run("setup",_,C)->
     {ok,#{schema_version:=8}}=loom_pg_migrations:migrate(C),
     ok=loom_pg_migrations:grant_runtime(C,<<"loom_runtime">>);
@@ -164,7 +175,7 @@ simple(P,Sql)->R=epgsql:squery(P,Sql),Rs=case is_list(R) of true->R;false->[R] e
     true=lists:all(fun({ok,_,_})->true;({ok,_})->true;(_)->false end,Rs),ok.
 q(P,S,A)->case loom_pg_connection:query(P,S,A) of {error,R}->error(R);R->R end.
 config()->
-    Db=env("LOOM_IMPORT_DATABASE"),true=lists:member(Db,[<<"loom_pg5_stage">>,<<"loom_pg5_busy">>,<<"loom_pg5_orphan">>,<<"loom_pg5_unknown">>,<<"loom_pg5_oversize">>]),
+    Db=env("LOOM_IMPORT_DATABASE"),true=lists:member(Db,[<<"loom_pg5_semantic">>,<<"loom_pg5_semantic_bad">>,<<"loom_pg5_stage">>,<<"loom_pg5_busy">>,<<"loom_pg5_orphan">>,<<"loom_pg5_unknown">>,<<"loom_pg5_oversize">>]),
     #{host=><<"127.0.0.1">>,port=>list_to_integer(os:getenv("LOOM_PG_TEST_PORT")),database=>Db,
       username=><<"loom_migrator">>,password=>env("LOOM_PG_TEST_MIGRATOR_PASSWORD"),tls=>local,
       statement_timeout_ms=>30000,lock_timeout_ms=>2000,transaction_timeout_ms=>60000}.

@@ -722,8 +722,8 @@ targets. It kills a VM after its first uncommitted row and drops a confirmed COM
 reply. Exact byte preservation, replay/conflict behavior, private grants, schema
 drift and inactive ownership are checked. Partial and complete transfers remain
 `importing`, with no workflow/control initialization or activation. Native SQL
-projection has its separate gate below; semantic/host verification remain later
-PG-5 checkpoints. See the
+projection and engine preflight have separate gates below; host verification
+remains a later PG-5 checkpoint. See the
 [staging evidence](pg5-archive-staging.md); the main release runner includes this gate.
 
 ## PG-5 native PostgreSQL projection
@@ -739,3 +739,17 @@ orphan/unknown-atom/oversized sources. Source and target remain inactive through
 projection, with declared host migrations and semantic validation still pending.
 The main release runner includes this gate. See the
 [projection checkpoint](pg5-native-projection.md) for boundaries and evidence.
+
+
+## PG-5 read-only engine preflight
+
+```sh
+python3 scripts/check_postgres_semantics.py --output /tmp/loom-pg5-semantics-check
+```
+
+This disposable qualification projects a real backup, then checks engine preflight,
+concurrent reads, unchanged table fingerprints and rejected checksum-valid sources
+with altered semantics. It includes paused schedules, control and bulk receipts,
+report digests, original import provenance and counter floors. Host authentication,
+public-view comparison and activation remain separate gates. The combined release
+runner includes this check. See the [preflight checkpoint](pg5-engine-preflight.md).

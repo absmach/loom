@@ -17,7 +17,11 @@ ERRORS = {'commit_unknown', 'import_conflict', 'chunk_mismatch', 'chunk_conflict
           'lock_timeout', 'invalid_configuration_or_input', 'staging_failed', 'incomplete_staging',
           'unsupported_archive_atom', 'unsupported_native_value', 'invalid_source_record',
           'invalid_reference', 'invalid_counter', 'projection_conflict', 'corrupt_projection',
-          'invalid_projection_phase', 'incomplete_projection', 'incompatible_projection_schema'}
+          'invalid_projection_phase', 'incomplete_projection', 'incompatible_projection_schema', 'invalid_semantics',
+          'unsupported_semantics', 'verification_limit', 'identity_mismatch', 'invalid_definition',
+          'invalid_task_graph', 'inconsistent_status', 'receipt_binding_mismatch', 'invalid_history',
+          'invalid_retry_certificate', 'invalid_revision', 'invalid_activity', 'invalid_result_binding',
+          'invalid_source_contract', 'semantic_digest_mismatch', 'invalid_digest'}
 
 
 def call(*args):
@@ -75,6 +79,19 @@ def project(bundle, migration_id, expected_sha256, stop_after=None):
     return progress
 
 
+def preflight(bundle, migration_id, expected_sha256):
+    checked = verify(Path(bundle), expected_sha256)
+    totals = dict(core_records=0, original_import_receipts=0, host_rows=0)
+    for number in range(checked['chunks']):
+        result = call('verify', migration_id, expected_sha256, number)
+        for key in totals:
+            totals[key] += result[key]
+    return dict(totals, checked_chunks=checked['chunks'], manifest_sha256=expected_sha256,
+                engine_preflight='passed', state='importing', activation_ready=False,
+                host_authority='pending', public_view_comparison='pending',
+                host_migrations_required=checked['host_migrations_required'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -94,12 +111,18 @@ def main():
     projection.add_argument('--migration-id', required=True)
     projection.add_argument('--expected-sha256', required=True)
     projection.add_argument('--stop-after', type=int, help='Stop after this many phase/chunk boundaries')
+    audit = sub.add_parser('verify', help='Read-only engine preflight; never authorizes activation')
+    audit.add_argument('bundle', type=Path)
+    audit.add_argument('--migration-id', required=True)
+    audit.add_argument('--expected-sha256', required=True)
     args = parser.parse_args()
     try:
         if args.command in ('install', 'install-projection'):
             result = call(args.command)
         elif args.command in ('status', 'projection-status'):
             result = call(args.command, args.migration_id)
+        elif args.command == 'verify':
+            result = preflight(args.bundle, args.migration_id, args.expected_sha256)
         else:
             if args.stop_after is not None and args.stop_after < 0:
                 parser.error('--stop-after must be nonnegative')

@@ -1,6 +1,8 @@
 %% Offline native projection; never open an instance, allocate IDs or activate.
 -module(loom_pg_project).
 -export([install/1,chunk/5,status/2,phases/0]).
+%% SELECT-only replay helpers shared with the offline verifier.
+-export([check/1,progress/2,project/5,counters/3]).
 
 phases()->[projects,tasks,executions,events,notifications,cost_ledger,activity,
     bulk_commands,capacity_controls,workflow_schedules,schedule_commands,schedule_occurrences,counters].

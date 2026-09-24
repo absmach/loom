@@ -542,8 +542,9 @@ the PostgreSQL gate.
 [pinned legacy exporter and bundle verifier](../pg5-offline-export.md) and
 [resumable inactive-target archive staging](../pg5-archive-staging.md) are
 implemented. [Native SQL projection](../pg5-native-projection.md) is also
-qualified for inactive copying. Next: complete semantic validation, checked host-state migration,
-and explicit verification/activation with rollback on
+qualified for inactive copying. [Read-only engine preflight](../pg5-engine-preflight.md)
+is qualified for its inactive diagnostic boundary. Next: checked host-state migration, host-aware authority/signature
+verification, and explicit verification/activation with rollback on
 disposable clones.
 Full SQL host/restore/performance qualification, controlled live cutover and Mnesia
 removal remain PG-6 through PG-8. D6 stays closed; Airlock and the

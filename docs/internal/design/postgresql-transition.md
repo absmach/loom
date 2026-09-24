@@ -19,7 +19,8 @@ profiles. **PG-5 offline migration and rehearsal is in progress.** The
 [pinned exporter and bundle verifier](../pg5-offline-export.md) and
 [resumable archive staging](../pg5-archive-staging.md) are implemented, with
 [qualified native SQL projection](../pg5-native-projection.md).
-Semantic/host verification and activation remain. Offline migration,
+[Read-only engine preflight](../pg5-engine-preflight.md) is implemented and
+qualified for its inactive diagnostic boundary. Host-aware semantic/signature verification and activation remain. Offline migration,
 full PostgreSQL host/performance/restore qualification, controlled live cutover and
 Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -354,6 +355,9 @@ python3 scripts/check_postgres_staging.py --output /tmp/loom-pg5-staging-check
 # PG-5 third checkpoint: native projection and exact record preservation.
 python3 scripts/check_postgres_projection.py --output /tmp/loom-pg5-projection-check
 
+# PG-5 fourth checkpoint: read-only engine identity and protocol preflight.
+python3 scripts/check_postgres_semantics.py --output /tmp/loom-pg5-semantics-check
+
 # PG-5 later gate (planned): full isolated SQL migration rehearsal.
 python3 scripts/check_postgres_migration.py --output /tmp/loom-pg-migration-check
 
@@ -389,9 +393,10 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-5**—complete semantic verification of the
-[native SQL projection](../pg5-native-projection.md): full relationships, identity
-and signature bindings, original provenance and counter floors. The
+Next action: **PG-5**—add checked host-state migration and host-aware signature/authority
+verification after the [read-only engine preflight](../pg5-engine-preflight.md).
+The preflight checks native identities, protocol and graph relationships, retained
+receipt bindings and counter floors, while preserving explicit pending host gates. The
 [pinned exporter](../pg5-offline-export.md), independent verifier and resumable
 [archive staging](../pg5-archive-staging.md) are implemented. Checked host-state
 migration, read-only public-view comparison, atomic activation and rollback rehearsal remain.

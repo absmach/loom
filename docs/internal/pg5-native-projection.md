@@ -71,7 +71,9 @@ means the native copy finished; it is not an activation or verification receipt.
 
 Original legacy import receipts and physical index rows remain in the immutable
 archive as provenance. Host tables, helper namespaces, receiver identity and signing
-material still require their declared migration adapters. Next work must validate
+material still require their declared migration adapters. The
+[read-only engine preflight](pg5-engine-preflight.md) now adds canonical identity,
+protocol, graph and receipt-binding checks. Final host-aware verification must cover
 full workflow and attempt relationships, supported enums, signature and authority
 bindings, and counter floors; compare public source and target views without runtime
 ownership; migrate host state; implement explicit atomic activation; and rehearse

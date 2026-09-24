@@ -130,3 +130,24 @@ and host rows remain preserved in the archive. `projection_complete` indicates a
 completed copy only: semantic validation, host migration and activation remain
 pending. See the [projection checkpoint](../../docs/internal/pg5-native-projection.md)
 for preservation rules and qualification.
+
+
+## Read-only engine preflight
+
+```sh
+python3 scripts/import_postgres_bundle.py verify /protected/bundle \
+  --migration-id deployment-migration-1 --expected-sha256 <trusted-manifest-sha256>
+```
+
+After complete projection, this command re-verifies the bundle and checks each
+source chunk in a bounded read-only SQL snapshot. It compares retained native data
+and checks canonical identities/digests, graph and result bindings, controls,
+schedules, report receipts, original import provenance and counter floors. No
+instance, host callback, repair write or verification/activation receipt is created.
+
+A passing `engine_preflight` remains `importing`, with `activation_ready: false`.
+Host receipt authenticity/current authority and public-view comparison remain
+explicitly pending. Chunks use separate snapshots: quiesce all administrative
+writers and re-run after any target change. This diagnostic is not an activation
+token or a substitute for the later final atomic verification gate. See the
+[preflight checkpoint](../../docs/internal/pg5-engine-preflight.md) for exact limits.
