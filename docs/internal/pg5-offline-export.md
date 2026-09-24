@@ -1,8 +1,9 @@
 # PG-5: pinned offline export checkpoint
 
 **Status:** implemented and qualified. PG-5 remains
-open for staged PostgreSQL import, semantic verification, host-state migration,
-activation and rollback rehearsal.
+open for native SQL projections, semantic verification, host-state migration,
+activation and rollback rehearsal. [Resumable archive staging](pg5-archive-staging.md)
+is now implemented and qualified.
 
 The [standalone exporter](../../tools/legacy_mnesia_export/README.md) reads a full
 trusted Mnesia schema-9 backup through OTP's `read_only` traversal. It starts no
@@ -63,12 +64,12 @@ tooling checkpoint; its runner now includes the export gate.
 
 ## Next checkpoint
 
-Implement the admin-only PostgreSQL staging importer: reject nonempty/unrelated
-targets; block owner acquisition while importing; commit bounded rows and chunk
-receipts together; replay only the same migration content; validate complete
-relationships and public projections without dispatch; require host migration
-verification before explicit atomic activation. Qualify interruption, conflict,
-rollback before new execution and normal conservative recovery afterward.
+The [admin-only PostgreSQL archive stager](pg5-archive-staging.md) now registers
+inactive targets, commits bounded archive rows and chunk receipts together, and
+qualifies interruption/replay and conflict rejection. Next build native SQL
+projections with complete relationship and public-view verification, checked host
+migrations and explicit atomic activation. Full migration and pre-execution
+rollback rehearsal remain open.
 
 No live preview or existing deployment was read, exported, migrated or activated
 by this checkpoint. The full PG-5 acceptance gate remains open. This does not

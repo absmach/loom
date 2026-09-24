@@ -1,5 +1,28 @@
 # Validation history
 
+## 2026-09-24 — PG-5 resumable inactive-target archive staging
+
+The standalone PostgreSQL administration tool explicitly installs a private staging
+schema, binds an immutable verified export to a fresh target, and registers all
+source instances as `importing`. Bounded archive rows and chunk receipts commit
+atomically; stable-identity replay checks retained bytes. Native workflow ownership
+remains blocked throughout partial and complete staging. No workflow projections
+or activation are exposed by this checkpoint.
+
+`/tmp/loom-pg5-staging-6/report.json` passed on source SHA-256
+`03d2d9e2cf8d949dde6b69c4b3b59e1c65dd1c7597bcfd2d9f1bdd8182be0e22`: four foundation tests,
+native build and 13 staging scenarios. All 190 source rows from two instances were
+preserved exactly. A VM kill inside a chunk and one withheld confirmed COMMIT reply
+qualified rollback and replay. Concurrent registration/replay, runtime access,
+nonempty target and conflict rejection, private grants, schema drift and corruption
+checks passed. Original source hashes and fixture/container cleanup passed.
+Static compilation, syntax, architecture and whitespace checks passed too.
+
+Native SQL projections, complete relationship/public-view verification, checked
+host-state migration, atomic activation and rollback rehearsal remain PG-5 work.
+The full release suite was not rerun here; no live deployment was accessed.
+See the [checkpoint record](pg5-archive-staging.md).
+
 ## 2026-09-24 — PG-5 pinned legacy export checkpoint
 
 The standalone OTP 29 exporter reads a trusted full scoped Mnesia schema-9 backup

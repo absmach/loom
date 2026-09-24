@@ -709,3 +709,18 @@ incomplete bundles, duplicate keys, and bounded reader rejection. Private tempor
 backups and bundles are removed; logs and sanitized summaries remain. The release
 runner includes this gate. No PostgreSQL target is created or activated; see the
 [checkpoint record](pg5-offline-export.md) for the remaining PG-5 boundary.
+
+## PG-5 PostgreSQL archive staging
+
+```sh
+python3 scripts/check_postgres_staging.py --output /tmp/loom-pg5-staging-check
+```
+
+This exports a disposable real dashboard backup, explicitly installs the private
+staging schema, and tests resumable archive transfer against fresh PostgreSQL
+targets. It kills a VM after its first uncommitted row and drops a confirmed COMMIT
+reply. Exact byte preservation, replay/conflict behavior, private grants, schema
+drift and inactive ownership are checked. Partial and complete transfers remain
+`importing`, with no workflow/control initialization or activation. Native SQL
+projections and semantic/host verification remain later PG-5 checkpoints. See the
+[staging evidence](pg5-archive-staging.md); the main release runner includes this gate.

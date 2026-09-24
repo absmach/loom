@@ -539,8 +539,9 @@ restart/failure checks. All 29 release stages passed on the same source digest a
 the PostgreSQL gate.
 
 **PG-5 offline migration and rehearsal is in progress.** The
-[pinned legacy exporter and bundle verifier](../pg5-offline-export.md) are
-implemented. Next: bounded resumable import into inactive SQL instances, checked
+[pinned legacy exporter and bundle verifier](../pg5-offline-export.md) and
+[resumable inactive-target archive staging](../pg5-archive-staging.md) are
+implemented. Next: native SQL projections with semantic validation, checked
 host-state migration, and explicit verification/activation with rollback on
 disposable clones.
 Full SQL host/restore/performance qualification, controlled live cutover and Mnesia

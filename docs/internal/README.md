@@ -9,6 +9,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 
 | Document | Purpose |
 | --- | --- |
+| [PG-5 archive staging](pg5-archive-staging.md) | Resumable admin-only SQL staging, atomic chunk receipts and blocked execution ownership |
 | [PG-5 offline export](pg5-offline-export.md) | Pinned schema-9 backup exporter, bounded bundle verification and remaining import scope |
 | [PG-4 embedded host](pg4-embedded-host.md) | Two-instance SQL host, fresh package consumers, release recovery and PG-4 closure |
 | [PG-4 dashboard host](pg4-dashboard-host.md) | SQL business state, fail-stop host supervision, UI/release and crash recovery |

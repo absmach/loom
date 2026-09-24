@@ -18,26 +18,26 @@ COMPOSE = ROOT / 'examples/postgres/compose.yaml'
 IMAGE = 'postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae'
 
 
-def main(store=False, engine=False, effects=False, outbox=False, remote=False, dashboard=False, embedded=False):
+def main(store=False, engine=False, effects=False, outbox=False, remote=False, dashboard=False, embedded=False, staging=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='New evidence directory')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     output = args.output.resolve()
-    project = ('loom-pg4-' if effects or remote or dashboard or embedded else 'loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
+    project = ('loom-pg5-' if staging else 'loom-pg4-' if effects or remote or dashboard or embedded else 'loom-pg3-' if engine else 'loom-pg2-' if store else 'loom-pg1-') + secrets.token_hex(6)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
     admin, runtime = secrets.token_hex(24), secrets.token_hex(24)
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith('LOOM_PG_') and k not in {'DEBUG', 'REBAR_PROFILE', 'ERL_LIBS'}}
+           if not k.startswith(('LOOM_PG_', 'LOOM_IMPORT_')) and k not in {'DEBUG', 'REBAR_PROFILE', 'ERL_LIBS'}}
     tls = tempfile.TemporaryDirectory(prefix='loom-pg1-tls-')
     certs = Path(tls.name)
     env.update(LOOM_PG_PORT=str(port), LOOM_PG_MIGRATOR_PASSWORD=admin,
                LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_PORT=str(port),
                LOOM_PG_TEST_MIGRATOR_PASSWORD=admin, LOOM_PG_TEST_RUNTIME_PASSWORD=runtime)
     compose = ['docker', 'compose', '-p', project, '-f', str(COMPOSE)]
-    report = {'phase': 'PG-4 embedded host' if embedded else 'PG-4 dashboard host' if dashboard else 'PG-4 remote host' if remote else 'PG-4 outbox' if outbox else 'PG-4 effects' if effects else 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
+    report = {'phase': 'PG-5 archive staging' if staging else 'PG-4 embedded host' if embedded else 'PG-4 dashboard host' if dashboard else 'PG-4 remote host' if remote else 'PG-4 outbox' if outbox else 'PG-4 effects' if effects else 'PG-3 integration' if engine else 'PG-2' if store else 'PG-1', 'result': 'running', 'image': IMAGE, 'steps': [],
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}
     from check_d3_release import source_digest
     report['source_sha256'] = source_digest()
@@ -230,6 +230,17 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
                 'for db <- ~w(loom_pg4_embedded_path loom_pg4_embedded_git loom_pg4_embedded_release), '
                 'do: EmbeddedHost.TestDatabase.prepare(db)'], 120, cwd=host)
             run('embedded-package', ['python3', 'scripts/check_embedded_package.py', '--postgres'], 900,
+                complete='"result": "passed"')
+        if staging:
+            env.update(LOOM_PG_STAGING_TEST='1', LOOM_IMPORT_HOST='127.0.0.1',
+                       LOOM_IMPORT_PORT=str(port), LOOM_IMPORT_DATABASE='loom_pg5_stage',
+                       LOOM_IMPORT_USERNAME='loom_migrator', LOOM_IMPORT_PASSWORD=admin,
+                       LOOM_IMPORT_TLS='local')
+            for database in ('loom_pg5_stage', 'loom_pg5_busy'):
+                run(database, compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
+                    '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + database])
+            run('staging-build', ['rebar3', 'compile'], 180)
+            run('staging-recovery', ['python3', 'scripts/postgres_staging_fixture.py'], 420,
                 complete='"result": "passed"')
         if source_digest() != report['source_sha256']:
             raise RuntimeError('Candidate source changed during qualification')
