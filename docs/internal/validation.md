@@ -1,5 +1,26 @@
 # Validation history
 
+## 2026-09-24 — PG-7 complete; selected preview uses PostgreSQL
+
+Step 4 switched `http://localhost:4115/loom` to PostgreSQL, PID 2843380, on source
+`48a0c215271141ed31927c2d25ea4c09c12ff58a` (fingerprint
+`0e677d46c867cad3099d18edce3766d75d0224442cfe145561092679c9a5dc90`).
+The actual running host passed SDK backend/schema/authority assertions, exact
+smoke workflow/report/approval replay, all eight durable-table comparisons and
+desktop/mobile browser checks. Its downloaded report is byte-identical to step 3;
+Mnesia is stopped, seeding is disabled and only runtime credentials reach the host.
+
+Evidence: `/tmp/loom-pg7-step4-mw67n8uo/report.json`, associated SDK/browser JSON,
+screenshots and logs. The non-secret manifest is
+`/tmp/loom-dashboard-current-preview.json`. Original PID 101027 stopped gracefully;
+its Mnesia data and logs remain in `/tmp/loom-dashboard-preview-vxtyanje`.
+No legacy data was imported. The new process remains running after cutover.
+
+PG-7 is complete; [the rollout checkpoint](pg7-fresh-rollout.md) records operations,
+launch/restart commands and recovery direction. PG-8 is next. PG-6 long workload
+qualification remains deferred. No runtime changes or additional broad test suite
+were needed for this cutover of the exact step 3 candidate.
+
 ## 2026-09-24 — PG-6 functional/operating qualification passed; PG-7 prioritized
 
 The complete PostgreSQL functional release runner and all nine persistent operating

@@ -1,7 +1,7 @@
 # PG-7 fresh PostgreSQL preview rollout
 
-Status: steps 1–3 (persistent database, runtime configuration and preview
-verification) completed on 2026-09-24. Step 4 (selected preview cutover) remains. The user selected
+Status: **PG-7 complete**. All four steps, including the selected preview cutover,
+completed on 2026-09-24. PostgreSQL serves `http://localhost:4115/loom`. The user selected
 sequential delivery after asking to move on because PG-6 was taking too long. PG-6 workload qualification remains open; its three
 one-hour soaks and larger retained-history capacity claims are deferred, not passed.
 The functional and operating runners have now passed together on source
@@ -10,11 +10,12 @@ large load runs as a prerequisite for this selected development preview.
 
 ## Selected target and scope
 
-The current preview is `http://localhost:4115/loom`, identified by
-`/tmp/loom-dashboard-current-preview.json`. The inspected process is PID 101027;
-recheck that identity immediately before replacement. Its directory is
-`/tmp/loom-dashboard-preview-vxtyanje`. The current store is Mnesia. Leave that
-old test data intact; the user explicitly waived importing it.
+The selected preview is `http://localhost:4115/loom`, identified by
+`/tmp/loom-dashboard-current-preview.json`. It now uses PostgreSQL, PID 2843380,
+with launch evidence and logs in `/tmp/loom-pg7-step4-mw67n8uo`. The original Mnesia
+process (PID 101027) was stopped gracefully. Its logs and all 18 store files remain
+in `/tmp/loom-dashboard-preview-vxtyanje`; the user explicitly waived importing
+that test data. Recheck the manifest and process identity before future operations.
 
 Provision a fresh PostgreSQL 18.6 database using the pinned image already tested
 by PG-6. Keep database files on persistent SSD storage, separate runtime/migration
@@ -205,3 +206,73 @@ The original selected preview manifest is unchanged: PID 101027 at
 identity, replace it with the verified PostgreSQL host, check the browser and
 publish the final non-secret manifest. PG-7 is not closed until that cutover.
 PG-6 deferred workload tiers and PG-8 Mnesia removal remain separate.
+
+
+## Step 4 checkpoint — selected preview switched; PG-7 complete
+
+Cutover passed on **2026-09-24 at 21:20:09 UTC**. The current preview is
+**http://localhost:4115/loom**, backed by the same owned persistent PostgreSQL
+container and database verified in step 3. No runtime source changes were needed:
+revision `48a0c215271141ed31927c2d25ea4c09c12ff58a`, source fingerprint
+`0e677d46c867cad3099d18edce3766d75d0224442cfe145561092679c9a5dc90`.
+
+Before replacement, the cutover checked the original PID, process start identity,
+command, working directory and loopback listener, then used a process-bound signal
+handle for graceful SIGTERM. It preserved the original manifest, launch script,
+log/store paths and post-shutdown inventory in
+`/tmp/loom-pg7-step4-mw67n8uo/original-preview.json` and `report.json`. The original
+Mnesia directory and its 18 files were left intact. The cutover created no new
+workflow and imported no legacy state.
+
+The new host is **PID 2843380**, listening only on `127.0.0.1:4115`. It uses
+`preview_host.runtime_environment`, with the PostgreSQL default, runtime credential
+file, persistent signing-key file and seeding disabled. Its one-time startup
+command, run from `examples/dashboard_host`, was:
+
+```sh
+mix run --no-halt scripts/verify_preview.exs restart /tmp/loom-pg7-step4-mw67n8uo
+```
+
+The script verifies the saved step 3 checkpoint once; the normal dashboard
+application then remains running under `--no-halt`. The process is detached from
+the cutover command, with output in `/tmp/loom-pg7-step4-mw67n8uo/server.log`.
+For a future ordinary foreground restart after stopping the identified current
+host, use the existing launcher from the repository root:
+
+```sh
+python3 scripts/preview_host.py run --port 4115
+```
+
+Do not rerun the initial one-workflow verifier after adding other preview work.
+This is a local development process, not a newly installed system service; the
+host does not automatically restart at machine boot. The database retains its
+existing persistent storage and Docker restart policy. After any manual host
+restart, refresh the manifest with the actual new process identity and checks.
+
+Final verification in the selected running host passed:
+
+- PostgreSQL store, core schema 9, host schema 1/checksum, runtime role only,
+  stopped Mnesia and disabled demo seeding.
+- The original completed smoke workflow, report revision, effect receipt and
+  signed approval; exact submission/report/approval replay and equality of all
+  eight durable-table counts/hashes against step 3.
+- Browser checks at `http://localhost:4115`: LiveView connection, one completed
+  workflow, model report/history, execution-report download, reload, desktop and
+  mobile layout, correct missing-route 404 and no browser/HTTP errors.
+- The execution report remains byte-identical to step 3, SHA-256
+  `05e949054b205e31a1c52bcc14575da134b91d23af39a6a7ad2a1355cf2de379`.
+- Host log contains no error entry; the new PID still owns port 4115 after the
+  cutover command exits. The old Mnesia process is stopped.
+
+Evidence: `/tmp/loom-pg7-step4-mw67n8uo/report.json`, `restart.json`,
+`restart-browser.json`, `restart-desktop.png`, `restart-mobile.png`, `browser.log`
+and `server.log`. The final non-secret manifest was published atomically to
+`/tmp/loom-dashboard-current-preview.json`, with a copy at
+`/tmp/loom-pg7-step4-mw67n8uo/current-preview.json`. It records the process and
+launch command, database/media identity, schema/backend, source, smoke identity,
+report digest and evidence paths; it contains no passwords or signing key.
+
+**PG-7 is closed. Next is PG-8**, removal of Mnesia code/dependencies and final
+qualification on the resulting source. PG-6 long load/soak tiers remain deferred,
+not passed. Recover forward on PostgreSQL if this preview fails; do not switch
+back to the preserved but stale Mnesia store.

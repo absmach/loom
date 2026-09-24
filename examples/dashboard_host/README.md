@@ -320,7 +320,8 @@ Missing credentials, key, schema, or database availability fail startup. Importe
 stores retain their recorded authority; any configured key must match it. Explicit
 legacy Mnesia fixtures can still use their ephemeral key until PG-8.
 
-Verify the prepared preview with `python3 scripts/check_preview_rollout.py`.
+Before cutover, verify the prepared preview with `python3 scripts/check_preview_rollout.py`
+while no other host owns that PostgreSQL instance.
 It uses port 4116 by default, retains one deterministic smoke workflow, checks its
 model report/effect/approval receipts, and verifies browser reads and exact replay
 across a controlled restart. Both temporary hosts stop when the check finishes;
@@ -330,7 +331,12 @@ Repeated runs reuse the exact smoke workflow; unrelated populated databases are
 rejected. This verifier is for the prepared preview before cutover, not a general
 production health check.
 
-The selected preview on 4115 is replaced in PG-7 step 4, after step 3 verification.
+PG-7 step 4 is complete: the selected preview at `http://localhost:4115/loom`
+now uses the persistent PostgreSQL database. Its current process, source and log
+are recorded in `/tmp/loom-dashboard-current-preview.json`; see the
+[rollout checkpoint](../../docs/internal/pg7-fresh-rollout.md) for evidence and
+restart instructions. Recover forward on PostgreSQL; the preserved old Mnesia
+store is not a live fallback.
 Existing Mnesia preview state is not imported. Validate independently with
 `python3 scripts/check_preview_postgres.py` and
 `python3 scripts/check_preview_runtime.py`; both use and clean up separate persistent
