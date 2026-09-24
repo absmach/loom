@@ -3,40 +3,47 @@ defmodule RemoteHostTest do
   alias RemoteHost.{Receiver, Sender, Wire}
 
   setup do
-    previous = Application.get_env(:mnesia, :dir)
+    RemoteHost.TestDatabase.reset_tests()
 
-    directory =
-      Path.join(
-        System.tmp_dir!(),
-        "loom-remote-host-#{System.system_time(:nanosecond)}-#{System.unique_integer([:positive])}"
+    {:ok, sender_pool} =
+      RemoteHost.start_storage(
+        :remote_sender_test,
+        RemoteHost.TestDatabase.config("loom_pg4_remote_sender_test")
       )
 
-    # Never reopen a leftover fixture from another VM.
-    File.mkdir!(directory)
-    :ok = RemoteHost.start_storage(directory)
+    {:ok, receiver_pool} =
+      RemoteHost.start_storage(
+        :remote_receiver_test,
+        RemoteHost.TestDatabase.config("loom_pg4_remote_receiver_test")
+      )
+
     secret = :crypto.strong_rand_bytes(32)
-    {:ok, receiver} = RemoteHost.start_receiver(secret)
+    {:ok, receiver} = RemoteHost.start_receiver(secret, pool: receiver_pool)
     Process.unlink(receiver)
-    config = Map.merge(Receiver.endpoint(), %{secret: secret, auto_dispatch: false})
+
+    config =
+      Map.merge(Receiver.endpoint(), %{secret: secret, auto_dispatch: false, pool: sender_pool})
+
     {:ok, sender} = RemoteHost.start_sender(config)
     Process.unlink(sender)
 
     on_exit(fn ->
       if Process.alive?(sender), do: Supervisor.stop(sender)
       if Process.alive?(receiver), do: Supervisor.stop(receiver)
-      Application.stop(:mnesia)
-
-      if previous,
-        do: Application.put_env(:mnesia, :dir, previous),
-        else: Application.delete_env(:mnesia, :dir)
+      Loom.Postgres.stop_pool(sender_pool)
+      Loom.Postgres.stop_pool(receiver_pool)
 
       for {key, _} <- Application.get_all_env(:remote_host),
           do: Application.delete_env(:remote_host, key)
-
-      File.rm_rf!(directory)
     end)
 
-    %{config: config, sender: sender, receiver: receiver}
+    %{
+      config: config,
+      sender: sender,
+      receiver: receiver,
+      sender_pool: sender_pool,
+      receiver_pool: receiver_pool
+    }
   end
 
   test "authenticated inventory is read-only and obeys receiver pins and current permissions", %{
@@ -279,6 +286,96 @@ defmodule RemoteHostTest do
     RemoteHost.set_permission(:sender, :deliver, true)
     Process.sleep(110)
     assert [{:ok, %{state: :settled, attempts: 2}}] = Sender.drain()
+  end
+
+  test "receiver database outage does not stop the sender database", %{
+    receiver_pool: receiver_pool,
+    config: config
+  } do
+    {snapshot, envelope} = queued("receiver-database-down")
+    :ok = Loom.Postgres.stop_pool(receiver_pool)
+
+    assert [{:ok, %{state: :uncertain, attempts: 1, last_error: :delivery_failed}}] =
+             Sender.drain()
+
+    assert {:ok, %{status: :suspended}} =
+             Loom.get(RemoteHost.Loom, RemoteHost.context(), snapshot.workflow_id)
+
+    assert {:ok, %{health: :unhealthy}} =
+             Wire.request(config, :health, %{
+               instance_id: "remote-host",
+               scope: RemoteHost.context().scope
+             })
+
+    {:ok, _} =
+      RemoteHost.start_storage(
+        :remote_receiver_test,
+        RemoteHost.TestDatabase.config("loom_pg4_remote_receiver_test")
+      )
+
+    assert {:error, :not_found} = Wire.request(config, :inspect, envelope)
+    Process.sleep(110)
+
+    assert [{:ok, %{state: :settled, attempts: 2, result: %{output: %{"writes" => 1}}}}] =
+             Sender.drain()
+  end
+
+  test "a live receiver rejects a changed ledger identity before writing", %{config: config} do
+    {_, envelope} = queued("replaced-identity")
+
+    receiver_sql(
+      "UPDATE loom.receiver_identities SET receiver_id='receiver-33333333333333333333333333333333'",
+      []
+    )
+
+    assert {:error, :receiver_changed} = Wire.request(config, :deliver, envelope)
+
+    assert {:ok, %{health: :unhealthy}} =
+             Wire.request(config, :health, %{
+               instance_id: "remote-host",
+               scope: RemoteHost.context().scope
+             })
+
+    assert {:ok, _, [{0}]} = receiver_sql("SELECT count(*) FROM public.remote_host_documents", [])
+    assert {:ok, %{attempts: 0}} = Sender.local(envelope)
+  end
+
+  test "a rejected business write leaves no completed receipt", %{config: config} do
+    {_, envelope} = queued("business-rollback")
+
+    receiver_sql(
+      "ALTER TABLE public.remote_host_documents ADD CONSTRAINT reject_fixture CHECK (draft <> 'Remote draft')",
+      []
+    )
+
+    try do
+      assert {:error, :postgres_error} = Wire.request(config, :deliver, envelope)
+      assert {:ok, %{outcome: :running}} = Wire.request(config, :inspect, envelope)
+
+      assert {:ok, _, [{0}]} =
+               receiver_sql("SELECT count(*) FROM public.remote_host_documents", [])
+    after
+      receiver_sql("ALTER TABLE public.remote_host_documents DROP CONSTRAINT reject_fixture", [])
+    end
+
+    assert {:ok, %{outcome: :completed, output: %{"writes" => 1}}} =
+             Wire.request(config, :deliver, envelope)
+
+    assert {:ok, %{outcome: :completed, output: %{"writes" => 1}}} =
+             Wire.request(config, :deliver, envelope)
+  end
+
+  defp receiver_sql(sql, params) do
+    {:ok, connection} =
+      :loom_pg_connection.open(
+        RemoteHost.TestDatabase.config("loom_pg4_remote_receiver_test", :admin)
+      )
+
+    try do
+      :loom_pg_connection.query(connection, sql, params)
+    after
+      :epgsql.close(connection)
+    end
   end
 
   defp queued(id) do

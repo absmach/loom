@@ -1,8 +1,9 @@
 # PG-4: durable PostgreSQL receiver identity
 
 **Status:** receiver identity helper and its qualification are complete. PG-4 remains
-open for migration of the remote and dashboard example hosts and their complete
-integration checks. The live preview and existing Mnesia data are unchanged.
+open for migration of the dashboard and embedded example hosts and their complete
+integration checks. The [remote host migration](pg4-remote-host.md) is now qualified.
+The live preview and existing Mnesia data are unchanged.
 
 ## Contract and schema upgrade
 
@@ -62,10 +63,10 @@ Loom.Effects.complete(effects, envelope, fn tx ->
 end)
 ```
 
-This gives the remote example the PostgreSQL replacement for its current Mnesia
-identity record and receipt handle. Migrating that example's startup, business
-rows, health checks and qualification scripts is the next PG-4 implementation step;
-its existing authentication and identity-pinning protocol will be preserved.
+The [remote example](../../examples/remote_host/README.md) now uses this helper for
+its identity and receipts, with PostgreSQL startup, business rows, health checks
+and qualification scripts. Its authentication and identity-pinning protocol is
+preserved.
 
 ## How to test
 

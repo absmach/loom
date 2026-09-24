@@ -1,5 +1,5 @@
 defmodule RemoteHost.Receiver do
-  @moduledoc "Host-owned receiver: a durable Mnesia mutation boundary and loopback request authentication."
+  @moduledoc "Host-owned receiver: a durable PostgreSQL mutation boundary and loopback request authentication."
   use GenServer
   alias RemoteHost.Wire
 
@@ -13,29 +13,16 @@ defmodule RemoteHost.Receiver do
     # Load the fixed protocol atoms before safe external-term decoding.
     {:module, Loom.Operation} = Code.ensure_loaded(Loom.Operation)
     {:ok, _} = Loom.Workflow.validate(RemoteHost.definition())
-    {:ok, effects} = Loom.Effects.open(:remote_host_receipts, 4096)
-    :ok = table(:remote_host_identity)
-    :ok = table(:remote_host_documents)
-
-    {:atomic, receiver_id} =
-      :mnesia.sync_transaction(fn ->
-        case :mnesia.read(:remote_host_identity, :identity, :write) do
-          [] ->
-            id = "receiver-" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
-            :mnesia.write({:remote_host_identity, :identity, %{version: 1, id: id}})
-            id
-
-          [{:remote_host_identity, :identity, %{version: 1, id: id}}] when is_binary(id) ->
-            id
-        end
-      end)
-
-    :ok = :mnesia.sync_log()
+    pool = Keyword.fetch!(options, :pool)
+    true = RemoteHost.Database.ready?(pool)
+    {:ok, effects} = Loom.Effects.open_receiver({:postgres, pool, "remote-host-receipts"}, 4096)
+    {:ok, receiver_id} = Loom.Effects.receiver_identity(effects)
 
     config = %{
       secret: secret,
       receiver_id: receiver_id,
       effects: effects,
+      pool: pool,
       reply_filter: Keyword.get(options, :reply_filter, fn _, _ -> true end)
     }
 
@@ -122,7 +109,13 @@ defmodule RemoteHost.Receiver do
          name: "Authenticated example receiver",
          scope: RemoteHost.context().scope,
          observed_at_unix_ms: System.system_time(:millisecond),
-         health: if(:mnesia.system_info(:is_running) == :yes, do: :healthy, else: :unhealthy)
+         health:
+           if(
+             RemoteHost.Database.ready?(config.pool) and
+               Loom.Effects.receiver_identity(config.effects) == {:ok, config.receiver_id},
+             do: :healthy,
+             else: :unhealthy
+           )
        }}
     else
       {:error, :forbidden}
@@ -135,18 +128,8 @@ defmodule RemoteHost.Receiver do
         case action do
           :deliver ->
             with {:ok, %{outcome: :running}} <- Loom.Effects.accept(config.effects, envelope) do
-              Loom.Effects.complete(config.effects, envelope, fn ->
-                key = Map.take(envelope, [:instance_id, :scope, :operation_id])
-
-                count =
-                  case :mnesia.read(:remote_host_documents, key, :write) do
-                    [] -> 1
-                    [{:remote_host_documents, _, %{"writes" => n}}] -> n + 1
-                  end
-
-                output = %{"draft" => "Remote draft", "writes" => count}
-                :mnesia.write({:remote_host_documents, key, output})
-                output
+              Loom.Effects.complete(config.effects, envelope, fn tx ->
+                RemoteHost.Database.commit(tx, envelope)
               end)
             end
 
@@ -200,20 +183,5 @@ defmodule RemoteHost.Receiver do
       Base.encode16(:crypto.hash(:sha256, :erlang.term_to_binary(identity, [:deterministic])),
         case: :lower
       )
-  end
-
-  defp table(name) do
-    case :mnesia.create_table(name, attributes: [:key, :value], disc_copies: [node()]) do
-      {:atomic, :ok} -> :ok
-      {:aborted, {:already_exists, ^name}} -> :ok
-    end
-
-    :ok = :mnesia.wait_for_tables([name], 10_000)
-
-    {^name, [:key, :value], :set, :disc_copies} =
-      {:mnesia.table_info(name, :record_name), :mnesia.table_info(name, :attributes),
-       :mnesia.table_info(name, :type), :mnesia.table_info(name, :storage_type)}
-
-    :ok
   end
 end

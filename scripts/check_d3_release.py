@@ -151,8 +151,14 @@ class Qualification:
         for name, path in [("sdk", "packages/loom_elixir"), ("code", "packages/loom_code"),
                            ("dashboard", "packages/loom_dashboard"), ("remote", "examples/remote_host"),
                            ("host", "examples/dashboard_host")]:
-            self.run(name, ["mix", "test"], cwd=ROOT / path,
-                     env={"LOOM_BUDGET_MICROUNITS": "1000000"} if name == "host" else {})
+            if name == "remote":
+                # The example now requires PostgreSQL; this gate includes its
+                # integration tests and seven-VM recovery on isolated databases.
+                self.run(name, ["python3", "scripts/check_remote_host.py", "--output",
+                               str(self.output / "remote-postgres")], timeout=900)
+            else:
+                self.run(name, ["mix", "test"], cwd=ROOT / path,
+                         env={"LOOM_BUDGET_MICROUNITS": "1000000"} if name == "host" else {})
             files = ["mix.exs"] + sorted(str(p.relative_to(ROOT / path))
                 for folder in ("lib", "test", "config") for p in (ROOT / path / folder).rglob("*")
                 if p.suffix in (".ex", ".exs", ".heex"))
@@ -160,7 +166,7 @@ class Qualification:
         self.run("host-retention", ["mix", "test", "--only", "retention"], cwd=HOST,
                  env={"LOOM_EVENT_HISTORY_LIMIT": "2"})
         for check in ("host_effect_recovery", "host_restore", "host_retry", "host_scheduled_retry",
-                      "host_repair", "host_recurring_schedule", "remote_host", "code_inspection", "embedded_package", "dashboard_package"):
+                      "host_repair", "host_recurring_schedule", "code_inspection", "embedded_package", "dashboard_package"):
             args = ["python3", f"scripts/check_{check}.py"]
             if check == "code_inspection":
                 args += ["--artifacts-dir", str(self.output / "code-inspection-artifacts")]

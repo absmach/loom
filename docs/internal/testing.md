@@ -176,14 +176,18 @@ attempt counts. SDK tests reopen the public facade. The
 [outbox contract](design/durable-outbox.md) distinguishes sender snapshots from
 receiver evidence and documents host-owned transport/supervision.
 
-`cd examples/remote_host && mix test` exercises the public SDK submit/inspect/cancel
+`python3 scripts/check_remote_host.py --output /tmp/loom-remote-postgres-check`
+provisions disposable PostgreSQL databases and exercises the public SDK submit/inspect/cancel
 adapter integration with a pinned receiver identity and authenticated loopback frames.
 It verifies queue admission is not remote evidence, native inspection never dispatches,
 current/revoked authority at both peers and in native result policy, forged/stale
 evidence rejection, cancellation ordering, and capacity/usage settlement without
-automatic workflow continuation. `python3 scripts/check_remote_host.py` uses five
-sender and two receiver VM boots with separate databases, an injected lost reply,
-abrupt receiver shutdown and a real supervised dispatcher. The
+automatic workflow continuation. It also tests receiver pool loss, changed ledger
+identity and atomic document/receipt rollback. The runner uses five
+sender and two receiver VM boots with separate PostgreSQL databases, an injected lost reply,
+abrupt receiver shutdown and a real supervised dispatcher, with Mnesia stopped.
+Direct `mix test` requires the runner's provisioned fixture. See the
+[PG-4 evidence](pg4-remote-host.md). The
 [example contract](../../examples/remote_host/README.md) states the protocol bounds
 and excludes Internet transport/encryption and arbitrary external executor cleanup.
 

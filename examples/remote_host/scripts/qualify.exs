@@ -1,7 +1,17 @@
 # Invoked by scripts/check_remote_host.py, always in disposable directories.
-[mode, directory, key_path, endpoint_path, evidence_path] = System.argv()
+[mode, key_path, endpoint_path, evidence_path] = System.argv()
 {:ok, _} = Application.ensure_all_started(:remote_host)
-:ok = RemoteHost.start_storage(directory)
+Code.require_file("database.exs", __DIR__)
+
+database =
+  if mode in ["receiver", "receiver-drop"],
+    do: "loom_pg4_remote_receiver",
+    else: "loom_pg4_remote_sender"
+
+{:ok, pool} =
+  RemoteHost.start_storage(:remote_qualification, RemoteHost.TestDatabase.config(database))
+
+false = :mnesia.system_info(:is_running) == :yes
 secret = File.read!(key_path)
 
 await = fn await, fun, n ->
@@ -24,7 +34,7 @@ if mode in ["receiver-drop", "receiver"] do
     not (mode == "receiver-drop" and action == :deliver and :atomics.add_get(counter, 1, 1) == 1)
   end
 
-  {:ok, _} = RemoteHost.start_receiver(secret, reply_filter: filter)
+  {:ok, _} = RemoteHost.start_receiver(secret, pool: pool, reply_filter: filter)
   endpoint = RemoteHost.Receiver.endpoint()
 
   File.write!(
@@ -39,6 +49,7 @@ else
   endpoint = endpoint_path |> File.read!() |> :json.decode()
 
   config = %{
+    pool: pool,
     port: endpoint["port"],
     receiver_id: endpoint["receiver_id"],
     secret: secret,

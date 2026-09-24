@@ -15,7 +15,7 @@ defmodule RemoteHost do
         {Loom,
          id: "remote-host",
          name: RemoteHost.Loom,
-         storage: :mnesia,
+         storage: {:postgres, Map.fetch!(config, :pool)},
          capacity: %{max_outstanding: 8},
          budget_microunits: 40,
          authorization: %{module: RemoteHost.Policy, options: %{}},
@@ -47,21 +47,8 @@ defmodule RemoteHost do
     )
   end
 
-  def start_storage(directory) do
-    if :mnesia.system_info(:is_running) != :no,
-      do: raise("start this example in a fresh VM with Mnesia stopped")
-
-    Application.put_env(:mnesia, :dir, String.to_charlist(directory))
-    File.mkdir_p!(directory)
-
-    case :mnesia.create_schema([node()]) do
-      :ok -> :ok
-      {:error, {_, {:already_exists, _}}} -> :ok
-    end
-
-    {:ok, _} = Application.ensure_all_started(:mnesia)
-    :ok
-  end
+  @doc "Start an explicitly migrated PostgreSQL runtime pool. Startup never migrates data."
+  def start_storage(name, config), do: Loom.Postgres.start_pool(name, config)
 
   # Fixture authority backend. Real hosts resolve current grants from their own
   # identity system; never store bearer credentials in operation envelopes.

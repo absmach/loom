@@ -7,7 +7,10 @@ defmodule RemoteHost.Sender do
   @impl true
   def init(config) do
     {:ok, outbox} =
-      Loom.Outbox.open(:remote_host_outbox, %{retry_delay_ms: 100, timeout_ms: 3_000})
+      Loom.Outbox.open({:postgres, Map.fetch!(config, :pool), "remote-host-outbox"}, %{
+        retry_delay_ms: 100,
+        timeout_ms: 3_000
+      })
 
     if Map.get(config, :auto_dispatch, true), do: Process.send_after(self(), :dispatch, 100)
     {:ok, Map.put(config, :outbox, outbox)}

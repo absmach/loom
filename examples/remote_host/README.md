@@ -1,6 +1,6 @@
 # Authenticated remote host example
 
-This example connects a durable `Loom.Outbox` sender to a separate Mnesia receiver
+This example connects a durable `Loom.Outbox` sender to a separate PostgreSQL receiver
 through the public SDK's `submit/2`, `inspect/2` and `cancel/3` callbacks. The receiver
 uses `Loom.Effects` to commit a draft and receipt together. No model, paid service,
 Phoenix endpoint or dashboard server is needed.
@@ -11,18 +11,44 @@ Run the complete isolated qualification from the repository root:
 python3 scripts/check_remote_host.py
 ```
 
-It creates temporary sender/receiver databases and a private random key file, boots
-five sender VMs and two receiver VMs, and removes them afterward. The receiver binds
-an ephemeral **loopback-only** port. Tests require local socket permission.
+It provisions a disposable PostgreSQL container with separate sender/receiver
+databases and runtime/migration roles, runs 14 integration tests, then boots five
+sender VMs and two receiver VMs. It removes its container, databases and private
+random key file afterward. The receiver binds an ephemeral **loopback-only** port.
+Tests require Docker Compose, OpenSSL, Erlang/OTP 29, Elixir/Mix, Python 3 and local
+socket permission. Cached dependencies or network access are required.
 
-For the host integration tests:
+To retain sanitized logs and a source-fingerprinted report, choose a new directory:
+
+```sh
+python3 scripts/check_remote_host.py --output /tmp/loom-remote-postgres-check
+```
+
+The runner provisions and migrates the disposable databases before invoking
+`mix test`; running the tests directly without that fixture is rejected. Formatting
+can be checked independently:
 
 ```sh
 cd examples/remote_host
-mix deps.get
-mix test
 mix format --check-formatted mix.exs 'lib/**/*.ex' 'test/**/*.exs' 'scripts/*.exs'
 ```
+
+## Database boundary
+
+The sender's workflow state and outbox share one PostgreSQL database. The receiver
+uses another database for its durable identity, receipts and host-owned
+`public.remote_host_documents` table. `Loom.Effects.complete/3` passes an explicit
+transaction context to the document write, committing the document and completion
+receipt together. Rejected writes roll back both; redelivery returns the saved
+receipt without another document mutation.
+
+Apply Loom migrations and runtime grants with `Loom.Postgres` before opening pools.
+Apply the receiver's [business migration](priv/postgres/0001_documents.sql) with the
+migration role as well. `RemoteHost.start_storage(name, config)` opens a runtime
+pool; it never migrates. Pass that pool in the sender config or the receiver's
+`pool:` option. The disposable setup in `scripts/database.exs` is test support,
+not a deployment migration tool. Runtime peers have no DDL privileges and do not
+start Mnesia.
 
 ## What happens
 
@@ -83,15 +109,18 @@ reference and settles capacity/usage with one attempt. Another sender restart ve
 those receipts and explicit continuation. Sender attempts remain two for the lost
 reply and zero deliveries/one fence for the cancelled operation.
 
-The nine integration tests also cover read-only inspection before delivery, wrong
+The 14 integration tests also cover read-only inspection before delivery, wrong
 keys/pins, malformed/compressed/oversized frames, stale signed responses, forged
 receipts, scope denial, revoked sender/receiver/native authority, and both terminal
-cancellation orderings. The draft mutation has verified **zero** usage; no provider
+cancellation orderings, receiver pool loss/reopening, changed ledger identity, and
+business-write rollback. The draft mutation has verified **zero** usage; no provider
 is invoked. Inspection is required to verify cancellation evidence, so hosts must
 grant the appropriate bounded cleanup/read authority.
 
-The example uses local single-node Mnesia per peer. Restoring stale databases,
-cluster failover, power-loss guarantees, encrypted transport and arbitrary external
+The qualification uses separate databases on one disposable PostgreSQL primary;
+pool-loss injection proves receiver connection failure isolation, not independent
+server availability. Restoring stale databases, cluster failover, power-loss
+guarantees, encrypted transport and arbitrary external
 executor cleanup remain outside this qualification. Enqueue is not atomic with an
 unrelated business transaction. Polling never resets outbox limits or automatically
 resumes a Loom workflow. See the [outbox contract](../../docs/internal/design/durable-outbox.md)
@@ -105,8 +134,9 @@ the receiver pin, nonce and exact request digest. Sender and receiver independen
 check current `:health` permission; native `:observe_executors` and per-row
 `:observe_executor` also apply. The receiver only accepts its exact instance/scope.
 
-Healthy means the authenticated receiver processed the health request with Mnesia
-running. It does not establish progress of a job, downstream health or free slots;
+Healthy means the authenticated receiver can query its document table and verify
+the pinned ledger identity through its PostgreSQL pool. It does not establish
+progress of a job, downstream health or free slots;
 activity/concurrency remain unknown. Health reads never deliver outbox work or
 inspect/mutate effect receipts. Receiver loss yields unavailable data. The example
 probes on demand under the native callback deadline; production providers should
