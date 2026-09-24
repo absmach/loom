@@ -7,7 +7,7 @@
 project(Projects, Options, Context, Query) ->
     Store = loom_services:store(Options), Ids = [P#project.id || P <- Projects],
     Snapshot = loom_store:read_transaction(Store, fun() ->
-        case loom_store:workflow_executions(Store, Ids, maps:get(attempt_scan_limit, Query, 10000)) of
+        case loom_store:workflow_query_executions(Store, Ids, maps:get(attempt_scan_limit, Query, 10000)) of
             {ok, Attempts} ->
                 case loom_store:workflow_scope_matches(Store, maps:get(scope, Context), Ids) of
                     true -> {ok, Attempts, erlang:system_time(millisecond)};

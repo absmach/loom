@@ -100,7 +100,11 @@ upgrade(Admin,P) ->
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms IS NOT NULL",[I]),
     {ok,_,[{null}]}=q(P,"SELECT to_regclass('loom.attempts_reconciliation')",[]),
     {ok,1}=q(P,"DELETE FROM loom.attempts WHERE instance_id=$1 AND attempt_id=$2",[I,<<"zz-broken">>]),
-    ?assertEqual({ok,#{schema_version=>8}},loom_pg_migrations:migrate(Admin)),
+    ?assertEqual({ok,#{schema_version=>8}},loom_pg_migrations:migrate(Admin,8)),
+    ?assertEqual({error,incompatible_schema},loom_pg_migrations:check(Admin)),
+    ?assertEqual({ok,#{schema_version=>9}},loom_pg_migrations:migrate(Admin)),
+    {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE query_payload IS NOT NULL",[]),
+    {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.attempts WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{65}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms IS NOT NULL",[I]),
     {ok,_,[{65}]}=q(P,"SELECT count(*) FROM loom.attempts WHERE instance_id=$1 AND reconciliation_pending",[I]),
     lists:foreach(fun({Id,B})->

@@ -6,7 +6,7 @@
 -define(MAX_CHUNK,67108864).
 
 install(Config) -> protect(fun()->
-    {ok,#{schema_version:=8}}=loom_pg_migrations:check(Config),
+    {ok,#{schema_version:=9}}=loom_pg_migrations:check(Config),
     {ok,Sql}=file:read_file(filename:join(filename:dirname(code:which(?MODULE)),"0001_staging.sql")),
     tx(Config,write,fun(P)->
         q(P,"SELECT pg_advisory_xact_lock(74219931005)",[]),
@@ -23,7 +23,7 @@ end).
 
 register(Config,Id,Bytes,Expected) -> protect(fun()->
     valid_id(Id), M=manifest(Bytes,Expected),
-    {ok,#{schema_version:=8}}=loom_pg_migrations:check(Config),
+    {ok,#{schema_version:=9}}=loom_pg_migrations:check(Config),
     tx(Config,write,fun(P)->
         check(P),
         %% Serialize registration with competing importers. Runtime initialization

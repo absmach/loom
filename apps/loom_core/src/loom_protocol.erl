@@ -194,10 +194,11 @@ schema(activity) -> object(#{schema_version => version, kind => {enum, [log, eve
     metadata => {optional, json}});
 schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100},
     include_execution => {optional, {enum, [true, false]}},
+    execution_scan_limit => {optional, {integer, 1, 200000}},
     include_usage => {optional, {enum, [true, false]}},
-    attempt_scan_limit => {optional, {integer, 1, 10000}},
+    attempt_scan_limit => {optional, {integer, 1, 200000}},
     order => {optional, {enum, [workflow_id, created_desc]}}, cursor => {optional, {text, 1024}},
-    scan_limit => {optional, {integer, 1, 10000}},
+    scan_limit => {optional, {integer, 1, 200000}},
     created_from_unix_ms => {optional, revision}, created_before_unix_ms => {optional, revision},
     search => {optional, {text, 256}}, status => {optional, {enum, [running, waiting_for_approval,
         cancelling, completed, failed, rejected, cancelled, suspended]}}});

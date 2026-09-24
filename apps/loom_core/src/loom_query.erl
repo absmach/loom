@@ -148,7 +148,7 @@ history_call(Instance, Context, Query) ->
                 case loom_authorization:check(Options, list, Context, Query) of
                     ok ->
                         Snapshot = loom_store:read_transaction(loom_services:store(Options), fun() ->
-                            case loom_store:workflow_finishes(loom_services:store(Options), maps:get(scope, Context),
+                            case loom_store:workflow_query_finishes(loom_services:store(Options), maps:get(scope, Context),
                                 loom_history:statuses(Query), maps:get(from_unix_ms, Query), maps:get(before_unix_ms, Query),
                                 maps:get(scan_limit, Query, 10000)) of
                                 {ok, Projects} -> {ok, [loom_history:summary(P) || P <- Projects, in_scope(P, Context)],
@@ -178,7 +178,7 @@ collection(Type, Instance, Context, Query, Fun) ->
                 case loom_authorization:check(Options, list, Context, Query) of
                     ok ->
                         Result = loom_store:read_transaction(loom_services:store(Options), fun() ->
-                            case loom_store:workflow_range(loom_services:store(Options), maps:get(scope, Context),
+                            case loom_store:workflow_query_range(loom_services:store(Options), maps:get(scope, Context),
                                 maps:get(created_from_unix_ms, Query, 0),
                                 maps:get(created_before_unix_ms, Query, 9007199254740991),
                                 maps:get(scan_limit, Query, 10000)) of
@@ -338,16 +338,22 @@ events(Instance, Context, Value) ->
     loom_api:call(fun() -> events_call(Instance, Context, Value) end).
 
 list(Instance, Context, Value) ->
-    loom_api:call(fun() -> list_call(Instance, Context, Value) end).
+    loom_api:call(fun() -> collection_call(Instance, fun() -> list_call(Instance, Context, Value) end) end).
 
 aggregate(Instance, Context, Value) ->
-    loom_api:call(fun() -> aggregate_call(Instance, Context, Value) end).
+    loom_api:call(fun() -> collection_call(Instance, fun() -> aggregate_call(Instance, Context, Value) end) end).
 
 history(Instance, Context, Value) ->
-    loom_api:call(fun() -> history_call(Instance, Context, Value) end).
+    loom_api:call(fun() -> collection_call(Instance, fun() -> history_call(Instance, Context, Value) end) end).
 
 executors(Instance, Context, Value) ->
     loom_api:call(fun() -> executors_call(Instance, Context, Value) end).
 
 telemetry(Instance, Context, Value) ->
     loom_api:call(fun() -> telemetry_call(Instance, Context, Value) end).
+
+collection_call(Instance,Fun) ->
+    case loom_services:store(loom_instance:options(Instance)) of
+        {loom_store_pg,_}->loom_query_worker:call(Fun);
+        _->Fun()
+    end.

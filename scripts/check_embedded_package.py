@@ -134,7 +134,7 @@ def main():
                   :ok = :mnesia.sync_log()
                   :ok = Application.stop(:embedded_host)
                   :stopped = :mnesia.stop()
-                  [%{version: 1}, %{version: 2}, %{version: 3}, %{version: 4}, %{version: 5}, %{version: 6}, %{version: 7}, %{version: 8, sql: sql, checksum: checksum}] = :loom_pg_migrations.manifest()
+                  [%{version: 1}, %{version: 2}, %{version: 3}, %{version: 4}, %{version: 5}, %{version: 6}, %{version: 7}, %{version: 8}, %{version: 9, sql: sql, checksum: checksum}] = :loom_pg_migrations.manifest()
                   true = byte_size(sql) > 0 and byte_size(checksum) == 64
                   IO.puts("Mnesia release fixture and packaged PostgreSQL migration passed")
                 '''

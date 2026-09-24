@@ -1,14 +1,11 @@
 # PG-6 PostgreSQL release qualification
 
-**Status:** PG-6.2/3 operating checks pass on the current candidate. PG-6.4 is
-open after a failed 1,000-run query probe; the proposed storage change awaits explicit
-approval. PG-6.1 is implemented. All functional gates have passed across
-development candidates; the final same-candidate rerun is deferred to PG-6.5 at
-the user's request to move on. PG-6.1 is not a completed single-candidate release
-qualification.
-PG-6 remains open until all five checkpoints below pass. PG-5 is closed under the
-[fresh-database scope decision](pg5-migration-rehearsal.md); legacy test-data
-transfer is not a prerequisite.
+**Status:** PG-6.1 functional release and PG-6.2/3 operating qualification pass on
+one unchanged schema-9 candidate. PG-6.4 workload qualification and the complete
+PG-6.5 matrix remain open. At the user's request to move on because of time pressure,
+the long workload runs are deferred, not passed. [PG-7 preparation](pg7-fresh-rollout.md)
+is the next step; the preview has not yet been switched. PG-5 remains closed under
+the fresh-database scope, with no Mnesia test-data transfer required.
 
 ## Checkpoints
 
@@ -163,3 +160,78 @@ restart plus host verification 1.584 s. These timings cover the small correctnes
 fixture, not the retained-history tiers or a production recovery commitment.
 PG-6.2/3 implementation and their current-candidate checks are complete; the final
 shared-candidate matrix still depends on PG-6.4 and the pending query change.
+
+## Schema 9 development checkpoint
+
+The user's request to finish PG-6 authorized compact query projections. The user
+also explicitly approved larger-cohort limits with resource validation. Public
+workflow, attempt and execution-step scans retain 10,000 defaults and permit
+explicit bounds up to 200,000. Trusted dashboard configuration can select 50-row
+pages and these bounds; URL parameters cannot raise them. SQL collection queries
+have a 64 MiB transfer ceiling and a temporary worker heap/deadline bound.
+
+The first successful compact-projection probe at 1,000 runs, no viewers and 20
+seconds passed query, restart and restore checks in
+`/tmp/loom-pg6-schema9-load-2/report.json`. With the subsequent compact codec and
+eight viewers, `/tmp/loom-pg6-schema9-load-3/server.json` measured list p95 289 ms,
+history p95 105 ms and completion p95 1,111 ms. That run **failed overall**: a
+completed detail viewer received only seven visible patches, below the fixed
+minimum of eight. It is development evidence, not a qualified tier.
+
+See the [remaining proposals](pg6-query-projection-proposal.md) for the separately
+reviewed decoding cache and visible last-successful-read timestamp. Neither has
+been applied. The 10k/100k profiles and all three one-hour soaks remain unqualified.
+Earlier evidence and rejection records above describe the prior checkpoint.
+
+The final matrix entry point is `scripts/check_postgres_qualification.py`:
+
+```sh
+CHROMIUM_PATH=/path/to/chrome \
+python3 scripts/check_postgres_qualification.py --output /tmp/loom-pg6-final
+```
+
+It runs functional and operating gates, the exact D4 profiles (100/1, 1000/0,
+1000/8), then the 1k, 10k and 100k one-hour workloads sequentially. It refuses
+changed source, incomplete child reports, failed budgets or missing cleanup.
+Only this complete report sets `qualification: true`; development probes never do.
+The three soak intervals alone take three hours, with additional time for normal
+SDK seeding, backups, restores and functional checks. The runner is implemented;
+its complete passing result is still outstanding.
+
+The completed end-to-end harness probe is
+`/tmp/loom-pg6-harness-6/report.json`, fingerprint
+`49e7c9bfa35b0a26a5167a678734c4e36af2f31e8b9d8237969d1fccbf2cf7be`.
+It used 20 primary seeds, two excluded seeds, 80 produced workflows and two watched
+runs. The 102 one-operation runs each retained 2 KiB input/output, one attempt,
+one model-report receipt and zero workflow-control receipts. Their normal event
+counts were seven (87 runs) or eight (15 runs). The two watched gate workflows
+were checked separately in SDK totals. Restart readiness was 220 ms; logical
+restore with SDK verification and payload-fingerprint equality took 3.041 seconds.
+All probe budgets and owned-resource cleanup passed. It is not a workload-tier
+qualification.
+
+## Functional and operating checkpoint — 2026-09-24
+
+Both complete runners passed on source fingerprint
+`9bd790a4d015095f47334e9991359fcc041cdc67d27e4c83caa3deb59afe0a8a`:
+
+- `/tmp/loom-pg6-schema9-release-2/report.json`: all seven PostgreSQL gates
+  (dashboard, engine/SDK, effects, outbox, remote, coding and embedded), fresh
+  build/xref, 24 native contract tests, formatting, components, package/release
+  consumers, browser checks and database cleanup.
+- `/tmp/loom-pg6-schema9-operations-2/report.json`: all nine persistent operating
+  scenarios and container/disk cleanup. Logical restore plus two host reopens took
+  3.347 s; physical restore 2.863 s; PITR 2.844 s; primary SIGKILL recovery with an
+  explicit host restart 1.273 s. One lost store COMMIT reply and three held engine
+  replies were observed as required.
+
+Schema 9 and the approved larger-cohort options are implemented and checked. The
+last encoding refinement preserves prior projection decoding and keeps the 64 MiB
+transfer guard. The previously failed release report remains intact; the corrected
+embedded manifest now passes as part of the complete same-candidate runner.
+
+The user then prioritized moving to PG-7. No new long load/soak run is started.
+Exact D4 reproduction, all three one-hour retained-history tiers and the final
+all-gate matrix remain unqualified. The proposed decoding cache and detail-page
+freshness display are unapplied and deferred with that workload work. This
+checkpoint does not close PG-6 or claim supported 100k-run capacity.

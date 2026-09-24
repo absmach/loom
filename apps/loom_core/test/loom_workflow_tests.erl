@@ -2788,7 +2788,7 @@ finish_history_boundaries_test_() -> {timeout, 15, fun() -> with_instance(fun(I,
         duration := #{known_count := 0, unknown_count := 0, p50_ms := null}}}, H),
     [ ?assertMatch({error, #{code := invalid_input}}, loom_query:history(I, context(), Bad)) || Bad <-
         [Q#{before_unix_ms => 121}, Q#{before_unix_ms => 0}, Q#{bucket_ms => 0},
-            Q#{bucket_ms => 1.0}, Q#{scan_limit => 10001}, maps:remove(from_unix_ms, Q)] ]
+            Q#{bucket_ms => 1.0}, Q#{scan_limit => 200001}, maps:remove(from_unix_ms, Q)] ]
 end) end}.
 
 finish_history_snapshot_test_() -> {timeout, 30, fun() -> each_history_store(1, fun(I, Policy) ->

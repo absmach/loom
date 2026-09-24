@@ -8,7 +8,7 @@ phases()->[projects,tasks,executions,events,notifications,cost_ledger,activity,
     bulk_commands,capacity_controls,workflow_schedules,schedule_commands,schedule_occurrences,counters].
 
 install(C)->loom_pg_stage:protect(fun()->
-    {ok,#{schema_version:=8}}=loom_pg_migrations:check(C),
+    {ok,#{schema_version:=9}}=loom_pg_migrations:check(C),
     loom_pg_stage:tx(C,write,fun(P)->
         q(P,"SELECT pg_advisory_xact_lock(74219931005)",[]),
         loom_pg_stage:check(P),
@@ -26,7 +26,7 @@ end).
 
 chunk(C,Id,Hash,Phase,Number)->loom_pg_stage:protect(fun()->
     need(lists:member(Phase,phases()),invalid_projection_phase),
-    {ok,#{schema_version:=8}}=loom_pg_migrations:check(C),
+    {ok,#{schema_version:=9}}=loom_pg_migrations:check(C),
     loom_pg_archive:load_atoms(),
     loom_pg_stage:tx(C,write,fun(P)->
         check(P),M=loom_pg_stage:locked(P,Id),loom_pg_stage:guard(P,Id,M),trusted(P,Hash),

@@ -269,15 +269,16 @@ defmodule Loom do
   Use `order: :created_desc` with `cursor: page.next_cursor` for newest-first
   pagination. Cursors bind the instance, scope, time range and filters; they do
   not grant authority. The default keeps the original `after_id` ordering.
-  `scan_limit` (1..10_000, default 10_000) bounds creation-range candidates before
+  `scan_limit` (1..200_000, default 10_000) bounds creation-range candidates before
   search/status/read filtering. Oversized cohorts return `:query_limit_exceeded`.
   `include_execution: true` adds operation step states and local worker counts
   across the readable matching cohort to `aggregate.execution`. This optional
-  projection is capped at 10,000 steps, 256 operation/version pairs and 256 KiB,
+  projection defaults to 10,000 steps (`execution_scan_limit` allows 1..200_000),
+  and is capped at 256 operation/version pairs and 256 KiB,
   and has its own availability status.
   Local observations and durable reservation totals have separate timestamps.
   `aggregate.execution.outstanding_reservations` counts held, released and denied
-  attempts using native admission rules. `attempt_scan_limit` (1..10_000, default
+  attempts using native admission rules. `attempt_scan_limit` (1..200_000, default
   10_000) bounds all stored attempts of the readable matching workflows; overflow
   gives that projection its own limit status without partial totals. Remote
   health remains unknown. Shared worker/outstanding ceilings are included only
@@ -320,7 +321,7 @@ defmodule Loom do
   @doc """
   Buckets currently terminal runs by finish time, independently of their creation
   date. Requires `:from_unix_ms`, `:before_unix_ms` and `:bucket_ms`; at most 120
-  half-open buckets. Optional `:search`, `:status` and `:scan_limit` (1..10_000)
+  half-open buckets. Optional `:search`, `:status` and `:scan_limit` (1..200_000)
   retain list/read authority. Nonterminal status filters return empty buckets.
   The bound includes matching-time candidates and terminal records with unknown
   finish time, before search/read filtering. Oversize queries return an error.

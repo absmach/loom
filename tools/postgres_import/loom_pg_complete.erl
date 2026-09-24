@@ -3,7 +3,7 @@
 -export([install/1,run/6,status/3]).
 -include_lib("kernel/include/file.hrl").
 install(C)->loom_pg_stage:protect(fun()->
-    {ok,#{schema_version:=8}}=loom_pg_migrations:check(C),
+    {ok,#{schema_version:=9}}=loom_pg_migrations:check(C),
     loom_pg_stage:tx(C,write,fun(P)->
         q(P,"SELECT pg_advisory_xact_lock(74219931005)",[]),loom_pg_project:check(P),
         case q(P,"SELECT to_regclass('loom_stage.completion_version')::text",[]) of
@@ -33,7 +33,7 @@ status(C,Id,H)->loom_pg_stage:protect(fun()->
 end).
 run(C,Mode,Id,Hash,AuthorityPath,AuthorityHash)->loom_pg_stage:protect(fun()->
     loom_pg_archive:load_atoms(),A=authority(AuthorityPath,AuthorityHash,Hash),
-    {ok,#{schema_version:=8}}=loom_pg_migrations:check(C),
+    {ok,#{schema_version:=9}}=loom_pg_migrations:check(C),
     TxMode=case Mode of verify_final->read;_->write end,
     loom_pg_stage:tx(C,TxMode,fun(P)->
         case TxMode of write->freeze(P);read->ok end,

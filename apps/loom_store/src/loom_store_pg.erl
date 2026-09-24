@@ -8,7 +8,7 @@
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
--export([workflow_scope_matches/3]).
+-export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([due_retries/3,reconciliation_page/3]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
@@ -19,7 +19,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>8}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>9}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -31,9 +31,13 @@ put(H,Table,Record) -> transaction(H,fun()->
     ok=loom_pg_tx:writable(H),
     {Name,Keys}=loom_pg_records:table(Table),
     {Cols,Values}=loom_pg_records:row(H,Table,Record),
-    Columns=["instance_id"|Cols]++["payload"],
+    {QueryCols,QueryValues}=case Table of
+        T when T=:=projects;T=:=executions -> {["query_payload"],[loom_store_query:encode(Record)]};
+        _ -> {[],[]}
+    end,
+    Columns=["instance_id"|Cols]++["payload"]++QueryCols,
     {Parent,Collection}=loom_pg_collections:split(Record),
-    Params=[instance(H)|Values]++[loom_pg_records:encode(Parent)],
+    Params=[instance(H)|Values]++[loom_pg_records:encode(Parent)]++QueryValues,
     Updates=[[C,"=EXCLUDED.",C] || C<-Columns,not lists:member(C,["instance_id"|Keys])],
     Sql=["INSERT INTO loom.",Name," (",join(Columns),") VALUES (",slots(length(Params)),") ON CONFLICT (",
         join(["instance_id"|Keys]),") DO UPDATE SET ",join(Updates)],
@@ -150,6 +154,11 @@ workflow_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
         "AND created_at_ms < $4 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT $5",
         [instance(H),loom_pg_records:encode(Scope),From,Before,Limit+1],Limit)
 end).
+workflow_query_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
+    query_bounded(H,"SELECT coalesce(query_payload,payload) FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND created_at_ms >= $3 "
+        "AND created_at_ms < $4 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT $5",
+        [instance(H),loom_pg_records:encode(Scope),From,Before,Limit+1],Limit)
+end).
 workflow_scope_matches(H,Scope,Ids)->read_transaction(H,fun()->
     Unique=lists:usort(Ids),
     {ok,_,[{N}]}=loom_pg_tx:query(H,
@@ -168,7 +177,31 @@ workflow_finishes(H,Scope,Statuses,From,Before,Limit)->read_transaction(H,fun()-
         "ORDER BY status COLLATE \"C\",finished_at_ms ASC NULLS LAST,workflow_id LIMIT $6",
         [instance(H),loom_pg_records:encode(Scope),[atom_to_binary(S)||S<-lists:usort(Statuses)],From,Before,Limit+1],Limit)
 end).
-bounded(H,Sql,Args,Limit) when is_integer(Limit),Limit>=0,Limit=<100000 ->
+workflow_query_executions(H,Ids,Limit)->read_transaction(H,fun()->
+    query_bounded(H,"SELECT coalesce(query_payload,payload) FROM loom.attempts WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[]) "
+        "ORDER BY workflow_id,attempt_id LIMIT $3",[instance(H),lists:usort(Ids),Limit+1],Limit)
+end).
+workflow_query_finishes(H,Scope,Statuses,From,Before,Limit)->read_transaction(H,fun()->
+    %% Unknown finish times participate in the cohort, just as the native index.
+    query_bounded(H,"SELECT coalesce(query_payload,payload) FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND status=ANY($3::text[]) "
+        "AND ((finished_at_ms >= $4 AND finished_at_ms < $5) OR finished_at_ms IS NULL) "
+        "ORDER BY status COLLATE \"C\",finished_at_ms ASC NULLS LAST,workflow_id LIMIT $6",
+        [instance(H),loom_pg_records:encode(Scope),[atom_to_binary(S)||S<-lists:usort(Statuses)],From,Before,Limit+1],Limit)
+end).
+query_bounded(H,Sql,Args,Limit) when is_integer(Limit),Limit>=0,Limit=<200000 ->
+    %% Bound transfer before materializing any payloads. Count and data share the
+    %% enclosing repeatable-read snapshot, including imported full-record rows.
+    {ok,_,[{Count,Bytes}]}=loom_pg_tx:query(H,
+        ["SELECT count(*),coalesce(sum(octet_length(value)),0)::bigint FROM (",Sql,
+            ") AS query_rows(value)"],Args),
+    case Count>Limit orelse Bytes>64*1024*1024 of
+        true->{error,query_limit_exceeded};
+        false->
+            {ok,_,Rows}=loom_pg_tx:query(H,Sql,Args),
+            {ok,[loom_pg_collections:hydrate(H,loom_store_query:decode(B))||{B}<-Rows]}
+    end.
+
+bounded(H,Sql,Args,Limit) when is_integer(Limit),Limit>=0,Limit=<200000 ->
     R=rows(H,Sql,Args),case length(R)>Limit of true->{error,query_limit_exceeded};false->{ok,R} end.
 rows(H,Sql,Args)->{ok,_,Rows}=loom_pg_tx:query(H,Sql,Args),[decode(H,B)||{B}<-Rows].
 decode(H,B)->loom_pg_collections:hydrate(H,loom_pg_records:decode(B)).

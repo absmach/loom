@@ -2,7 +2,7 @@
 -module(loom_pg_verify).
 -export([chunk/4,within/5]).
 chunk(C,Id,Hash,N)->loom_pg_stage:protect(fun()->
-    {ok,#{schema_version:=8}}=loom_pg_migrations:check(C),
+    {ok,#{schema_version:=9}}=loom_pg_migrations:check(C),
     loom_pg_archive:load_atoms(),
     loom_pg_stage:tx(C,read,fun(P)->
         within(P,Id,Hash,N,true)

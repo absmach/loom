@@ -31,7 +31,8 @@ The **Durable operation reservations** section separately counts held, released
 and unadmitted attempts across all readable matching history. Its shared
 outstanding-operation limit also requires `:observe_capacity`; Unlimited, zero and
 hidden are distinct. `attempt_scan_limit` bounds this projection through the SDK,
-with the dashboard using the 10,000-attempt default. Reservation limit/ownership
+with the dashboard using the 10,000-attempt default unless its host explicitly
+configures a larger bound. Reservation limit/ownership
 errors show unknown totals without clearing the rest of the execution panel.
 Reservation counts do not infer remote health; the separate executor inventory
 displays host-reported health when available. See the [reservation contract](../../docs/internal/design/reservation-observability.md).
@@ -67,8 +68,27 @@ For a Git dependency, pin a tested commit:
 
 The complete Git checkout supplies the sibling SDK/core/store packages. These
 packages are not published to Hex yet. Start your named `Loom.Instance` using the
-[SDK guide](../loom_elixir/README.md). Mnesia remains the sole durable backend;
-configure its directory and release load mode as described there.
+[SDK guide](../loom_elixir/README.md). PostgreSQL hosts configure an explicit pool
+and run administrative schema migrations before startup, as described there.
+
+For retained cohorts larger than 10,000, trusted host configuration can explicitly
+raise collection bounds. Browser parameters cannot set these options:
+
+```elixir
+config :loom_dashboard, :collection_options,
+  page_size: 50,
+  scan_limit: 200_000,
+  attempt_scan_limit: 200_000,
+  execution_scan_limit: 200_000
+```
+
+Defaults remain 20 rows per page and 10,000 workflows, attempts and steps per
+collection. Page size accepts 1–100; each scan bound accepts 1–200,000. A larger
+bound is an opt-in resource allowance, not a qualified capacity claim. PostgreSQL
+collection reads also enforce a 64 MiB payload-transfer ceiling and run in a
+short-lived worker with a 256 MiB heap limit and a ten-second deadline. Overflow
+returns an error or an unavailable projection, never partial totals. Per-workflow
+host authorization still runs on every read.
 
 ## 2. Resolve the signed host session
 

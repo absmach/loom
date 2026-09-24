@@ -19,7 +19,7 @@ defmodule PG6.Database do
 
   def migrate do
     {:ok, _} = Application.ensure_all_started(:loom_elixir)
-    {:ok, %{schema_version: 8}} = Loom.Postgres.migrate(config(:admin))
+    {:ok, %{schema_version: 9}} = Loom.Postgres.migrate(config(:admin))
     :ok = Loom.Postgres.grant_runtime(config(:admin), "loom_runtime")
     {:ok, connection} = :loom_pg_connection.open(config(:admin))
     host = Path.expand("../examples/dashboard_host/priv/postgres/0001_host_effects.sql", __DIR__)

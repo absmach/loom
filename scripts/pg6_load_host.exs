@@ -16,6 +16,13 @@ end
 
 defmodule PG6.LoadHost do
   def start do
+    Application.put_env(:loom_dashboard, :collection_options,
+      page_size: 50,
+      scan_limit: 200_000,
+      attempt_scan_limit: 200_000,
+      execution_scan_limit: 200_000
+    )
+
     for app <- [:loom_dashboard, :bandit], do: {:ok, _} = Application.ensure_all_started(app)
     Application.put_env(:dashboard_host, :receipt_key, String.duplicate("pg6-fixture", 4))
     {:ok, pool} = Loom.Postgres.start_pool(:pg6_load_pool, PG6.Database.config())

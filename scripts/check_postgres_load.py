@@ -27,15 +27,15 @@ def sample(q):
     return value
 
 
-def load(q, runs, viewers, seconds):
+def load(q, runs, viewers, seconds, baseline=False):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
-    env=q.env | dict(PHX_SERVER='true',PORT=str(port),LOOM_LOAD_OUTPUT=str(q.output),
+    env=q.env | dict(PHX_SERVER='true',PORT=str(port),LOOM_BUDGET_MICROUNITS='1000000',LOOM_LOAD_OUTPUT=str(q.output),
         LOOM_LOAD_RUNS=str(runs),LOOM_LOAD_VIEWERS=str(viewers),LOOM_LOAD_SECONDS=str(seconds),
         LOOM_DASHBOARD_URL=f'http://127.0.0.1:{port}')
     samples=[]
     with (q.output/'server.log').open('w') as log:
-        server=subprocess.Popen(['mix','run','--no-start',str(ROOT/'scripts/pg6_load.exs')],cwd=HOST,env=env,
+        server=subprocess.Popen(['mix','run','--no-start',str(ROOT/'scripts'/('check_dashboard_load.exs' if baseline else 'pg6_load.exs'))],cwd=HOST,env=env,
                                 stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         browser=None
         try:
@@ -44,7 +44,7 @@ def load(q, runs, viewers, seconds):
             print('START load',seconds,'seconds /',viewers,'viewers',flush=True)
             samples.append(sample(q))
             with (q.output/'browser.log').open('w') as blog:
-                browser=subprocess.Popen(['node',str(ROOT/'scripts/pg6_load.cjs')],cwd=ROOT,env=env,
+                browser=subprocess.Popen(['node',str(ROOT/'scripts'/('check_dashboard_load.cjs' if baseline else 'pg6_load.cjs'))],cwd=ROOT,env=env,
                     stdout=blog,stderr=subprocess.STDOUT,start_new_session=True)
                 deadline=time.monotonic()+seconds+240
                 while browser.poll() is None:
@@ -55,6 +55,8 @@ def load(q, runs, viewers, seconds):
                     time.sleep(5)
                 if browser.returncode: raise RuntimeError('Browser failed; see browser.log')
                 if server.wait(timeout=90): raise RuntimeError('Server failed; see server.log')
+                samples.append(sample(q))
+                (q.output/'database-samples.json').write_text(json.dumps(samples,indent=2)+'\n')
         finally:
             if browser is not None: stop(browser)
             stop(server)
@@ -92,7 +94,36 @@ def load(q, runs, viewers, seconds):
     if not all(checks.values()): raise RuntimeError('Load gates failed: '+', '.join(k for k,v in checks.items() if not v))
 
 
-def restart_and_restore(q, runs, seconds):
+def retained_fingerprint(q, label):
+    # Only durable payload tables: ownership epoch/backend PID must change on reopen.
+    tables=['workflows','tasks','attempts','events','activity','workflow_commands','task_history','attempt_fields']
+    result={}
+    for table in tables:
+        value=q.sql(label+'-'+table, "SELECT json_build_object('rows',count(*),'sha256',"
+            "encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h),''),'UTF8')),'hex')) "
+            "FROM (SELECT encode(sha256(payload),'hex') h FROM loom."+table+") records;")
+        result[table]=json.loads(value)
+    return result
+
+
+def plans(q):
+    # Actual planner choices on this retained cohort; no forced planner switches.
+    statements={
+      'creation':"SELECT coalesce(query_payload,payload) FROM loom.workflows WHERE instance_id='dashboard-demo'::bytea AND scope=(SELECT scope FROM loom.workflows GROUP BY scope ORDER BY count(*) DESC LIMIT 1) AND created_at_ms>=0 AND created_at_ms<9007199254740991 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT 200001",
+      'finish':"SELECT coalesce(query_payload,payload) FROM loom.workflows WHERE instance_id='dashboard-demo'::bytea AND status=ANY(ARRAY['completed','failed','rejected','cancelled']) AND scope=(SELECT scope FROM loom.workflows GROUP BY scope ORDER BY count(*) DESC LIMIT 1) AND (finished_at_ms>=0 OR finished_at_ms IS NULL) ORDER BY status COLLATE \"C\",finished_at_ms ASC NULLS LAST,workflow_id LIMIT 200001",
+      'attempts':"SELECT coalesce(query_payload,payload) FROM loom.attempts WHERE instance_id='dashboard-demo'::bytea AND workflow_id=ANY(ARRAY(SELECT workflow_id FROM loom.workflows WHERE instance_id='dashboard-demo'::bytea)) ORDER BY workflow_id,attempt_id LIMIT 200001"
+    }
+    for name,statement in statements.items():
+        q.sql('plan-'+name,'EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+statement+';')
+
+
+def restart_and_restore(q, runs, seconds, baseline=False):
+    before=retained_fingerprint(q,'retained-before')
+    plans(q)
+    if not baseline:
+        q.fixture('retained-records','pg6_reconcile.exs',env=dict(
+            LOOM_LOAD_RECORDS=str(runs+runs//10+seconds*4),
+            LOOM_LOAD_RECORD_REPORT=str(q.output/'retained-records.json')),timeout=1800)
     expected=runs+2+seconds*4
     env=dict(LOOM_LOAD_EXPECTED=str(expected),LOOM_LOAD_RESTART_REPORT=str(q.output/'restart.json'))
     q.fixture('restart-readiness','pg6_load_restart.exs',env=env,timeout=180)
@@ -109,6 +140,9 @@ def restart_and_restore(q, runs, seconds):
         '-d','loom_pg6_fixture','--exit-on-error','/backups/load.dump'],timeout=1800)
     env['LOOM_LOAD_RESTART_REPORT']=str(q.output/'restored.json')
     q.fixture('restored-cohort-readiness','pg6_load_restart.exs',env=env,timeout=180)
+    after=retained_fingerprint(q,'retained-restored')
+    assert before==after,'Restored durable payloads differ'
+    q.report['retained_fingerprint']=before; q.write()
     q.scenario('cohort_logical_restore',seconds=round(time.monotonic()-started,3),expected_total=expected)
 
 
@@ -119,20 +153,24 @@ def main():
     parser.add_argument('--viewers',type=int,default=8)
     parser.add_argument('--seconds',type=int,default=3600)
     parser.add_argument('--probe',action='store_true')
+    parser.add_argument('--baseline',action='store_true',help='Exact D4 workload on PostgreSQL')
     args=parser.parse_args()
     if args.runs<10 or args.seconds<20 or not 0<=args.viewers<=8: parser.error('runs>=10, seconds>=20, viewers0..8')
-    if not args.probe and (args.runs not in (1000,10000,100000) or args.seconds!=3600 or args.viewers!=8):
+    if args.baseline and (args.seconds!=20 or (args.runs,args.viewers) not in [(100,1),(1000,0),(1000,8)]):
+        parser.error('D4 baseline requires 20 seconds and profile 100:1, 1000:0 or 1000:8')
+    if not args.baseline and not args.probe and (args.runs not in (1000,10000,100000) or args.seconds!=3600 or args.viewers!=8):
         parser.error('PG-6 requires fixed 1k/10k/100k, 8 viewers, 3600 seconds; use --probe for development')
     q=PersistentPostgres(args.output,'PG-6.4 development probe' if args.probe else 'PG-6.4')
     q.report['qualification']=False
-    q.report['pending_acceptance']=['exact D4 baseline', '50-row browser pages', 'query plans and retained-record reconciliation', 'all fixed tiers', 'shared-candidate release']
+    q.report['baseline']=args.baseline
+    q.report['pending_acceptance']=['all D4 profiles and fixed soak tiers on the shared final candidate']
     old=signal.signal(signal.SIGTERM,interrupted)
     try:
         q.start(); q.inventory()
         q.run('compile',['mix','compile','--warnings-as-errors'],cwd=HOST)
         q.fixture('migrate','pg6_database.exs','migrate')
-        load(q,args.runs,args.viewers,args.seconds)
-        restart_and_restore(q,args.runs,args.seconds)
+        load(q,args.runs,args.viewers,args.seconds,args.baseline)
+        restart_and_restore(q,args.runs,args.seconds,args.baseline)
         q.finish()
     except BaseException as e:
         q.report.update(result='failed',error=q.safe(str(e))); q.write(); raise

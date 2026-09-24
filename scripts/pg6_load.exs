@@ -64,7 +64,13 @@ defmodule PG6.LoadCheck do
       Task.await(watcher, 60_000)
 
       {:ok, page} =
-        Loom.list(DashboardHost.Loom, context(), include_usage: true, include_execution: true)
+        Loom.list(DashboardHost.Loom, context(),
+          include_usage: true,
+          scan_limit: 200_000,
+          attempt_scan_limit: 200_000,
+          execution_scan_limit: 200_000,
+          include_execution: true
+        )
 
       expected = count + 2 + seconds() * 4
       ^expected = page.aggregate.total
@@ -148,6 +154,18 @@ defmodule PG6.LoadCheck do
 
   defp seed(count, target) do
     1..count
+    |> Enum.chunk_every(2_000)
+    |> Enum.each(fn batch ->
+      seed_batch(batch, count, target)
+      # Seeding is outside measurement. Reopen through the host lifecycle between
+      # batches so 100k normal SDK runs do not retain 100k idle process trees.
+      PG6.LoadHost.stop()
+      PG6.LoadHost.start()
+    end)
+  end
+
+  defp seed_batch(batch, count, target) do
+    batch
     |> Task.async_stream(
       fn n ->
         {:ok, %{workflow_id: id}} = submit("Seed #{target} #{n}", 0, context(target))
@@ -159,12 +177,12 @@ defmodule PG6.LoadCheck do
           )
 
         report_model(run, context(target))
+        n
       end,
       max_concurrency: 8,
       timeout: 90_000
     )
-    |> Stream.with_index(1)
-    |> Enum.each(fn {{:ok, _}, n} ->
+    |> Enum.each(fn {:ok, n} ->
       if rem(n, 100) == 0, do: IO.puts("SEED #{target} #{n}/#{count}")
     end)
   end
@@ -261,7 +279,10 @@ defmodule PG6.LoadCheck do
             limit: 50,
             order: :created_desc,
             include_execution: true,
-            include_usage: true
+            include_usage: true,
+            scan_limit: 200_000,
+            attempt_scan_limit: 200_000,
+            execution_scan_limit: 200_000
           )
 
         true = page.aggregate.total >= minimum
@@ -277,7 +298,8 @@ defmodule PG6.LoadCheck do
           Loom.history(DashboardHost.Loom, context(),
             from_unix_ms: time - 86_400_000,
             before_unix_ms: time + 1,
-            bucket_ms: 3_600_001
+            bucket_ms: 3_600_001,
+            scan_limit: 200_000
           )
       end)
 

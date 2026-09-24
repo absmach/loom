@@ -6,7 +6,7 @@
 
 project(Projects, Options, Context, Query, AsOf) ->
     Size = lists:sum([length(maps:get(steps, maps:get(definition, loom_workflow:metadata(P)))) || P <- Projects]),
-    case Size =< 10000 of
+    case Size =< maps:get(execution_scan_limit, Query, 10000) of
         false -> #{status => query_limit_exceeded};
         true -> project_bounded(Projects, Options, Context, Query, AsOf)
     end.

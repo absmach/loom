@@ -15,7 +15,7 @@ The tool offers no activate, reset, overwrite or source-delete command.
 ## Prepare and stage
 
 Use a fresh database on the qualified PostgreSQL profile. Explicitly install Loom
-schema **8** with `Loom.Postgres.migrate/1` and grant the separate runtime role using
+schema **9** with `Loom.Postgres.migrate/1` and grant the separate runtime role using
 `Loom.Postgres.grant_runtime/2`, as described in the
 [PostgreSQL guide](../../examples/postgres/README.md). Build the repository's native
 SQL driver modules, then provide migration-role credentials through the environment:

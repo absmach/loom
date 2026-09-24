@@ -10,7 +10,10 @@ try do
     Loom.list(DashboardHost.Loom, access.context,
       limit: 50,
       include_execution: true,
-      include_usage: true
+      include_usage: true,
+      scan_limit: 200_000,
+      attempt_scan_limit: 200_000,
+      execution_scan_limit: 200_000
     )
 
   expected = System.fetch_env!("LOOM_LOAD_EXPECTED") |> String.to_integer()

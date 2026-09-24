@@ -26,6 +26,7 @@ defmodule Loom.Dashboard.Live do
     {:ok,
      assign(socket,
        page_title: "Loom · Runs",
+       collection_options: Loom.Dashboard.QueryOptions.read(),
        access: nil,
        navigation: nil,
        error: nil,
@@ -624,7 +625,15 @@ defmodule Loom.Dashboard.Live do
         do: [order: :created_desc, cursor: p["cursor"]],
         else: [after_id: p["after"]]
 
-    opts = paging ++ [search: p["q"], limit: 20, include_execution: true, include_usage: true]
+    opts =
+      paging ++
+        socket.assigns.collection_options.limits ++
+        [
+          search: p["q"],
+          limit: socket.assigns.collection_options.page_size,
+          include_execution: true,
+          include_usage: true
+        ]
 
     opts =
       if p["status"] == "",
@@ -642,12 +651,14 @@ defmodule Loom.Dashboard.Live do
             opts ++ [created_from_unix_ms: from, created_before_unix_ms: before]
           )
 
-        history_opts = [
-          from_unix_ms: from,
-          before_unix_ms: before,
-          bucket_ms: max(1, div(before - from + 23, 24)),
-          search: p["q"]
-        ]
+        history_opts =
+          Keyword.take(socket.assigns.collection_options.limits, [:scan_limit]) ++
+            [
+              from_unix_ms: from,
+              before_unix_ms: before,
+              bucket_ms: max(1, div(before - from + 23, 24)),
+              search: p["q"]
+            ]
 
         history_opts =
           if p["status"] == "",

@@ -1,3 +1,8 @@
+if System.get_env("LOOM_PG6_FIXTURE") == "1" do
+  Code.require_file("pg6_database.exs", __DIR__)
+  Code.require_file("pg6_trace.exs", __DIR__)
+end
+
 # Disposable host fixture launched by check_dashboard_load.py. Public SDK writes
 # and reads; private VM/table observations are measurement only, never UI inputs.
 defmodule Loom.Dashboard.LoadCheck do
@@ -7,7 +12,13 @@ defmodule Loom.Dashboard.LoadCheck do
     Application.put_env(:dashboard_host, :seed, false)
     Application.put_env(:dashboard_host, :capacity, %{max_workers: 4})
     Logger.configure(level: :warning)
-    {:ok, _} = Application.ensure_all_started(:dashboard_host)
+
+    if System.get_env("LOOM_PG6_FIXTURE") == "1" do
+      apply(Module.concat([PG6, Database]), :start_host, [])
+    else
+      {:ok, _} = Application.ensure_all_started(:dashboard_host)
+    end
+
     table = :ets.new(:load_samples, [:public, :ordered_set])
     viewers = :ets.new(:load_viewers, [:public, :set])
     events = for event <- [:render, :handle_params], do: [:phoenix, :live_view, event, :stop]
@@ -33,6 +44,11 @@ defmodule Loom.Dashboard.LoadCheck do
       write(root, "ready.json", manifest)
       await_file(root, "start", 120_000)
       :ets.delete_all_objects(table)
+
+      tracer =
+        if System.get_env("LOOM_PG6_FIXTURE") == "1",
+          do: apply(Module.concat([PG6, Trace]), :start, [table])
+
       before_load = memory(viewers)
       started = now()
       producer = Task.async(fn -> produce() end)
@@ -71,6 +87,8 @@ defmodule Loom.Dashboard.LoadCheck do
         case Loom.telemetry(DashboardHost.Loom, context()) do
           {:ok, data} -> data
         end
+
+      if tracer, do: apply(Module.concat([PG6, Trace]), :stop, [tracer])
 
       durations =
         :ets.tab2list(table)
@@ -264,26 +282,33 @@ defmodule Loom.Dashboard.LoadCheck do
         end
       end)
 
-    tables =
-      :mnesia.system_info(:tables)
-      |> Enum.map(fn table ->
-        %{
-          name: to_string(table),
-          rows: :mnesia.table_info(table, :size),
-          bytes: :mnesia.table_info(table, :memory) * :erlang.system_info(:wordsize)
-        }
-      end)
+    {tables, disk} =
+      if :mnesia.system_info(:is_running) == :yes do
+        tables =
+          :mnesia.system_info(:tables)
+          |> Enum.map(fn table ->
+            %{
+              name: to_string(table),
+              rows: :mnesia.table_info(table, :size),
+              bytes: :mnesia.table_info(table, :memory) * :erlang.system_info(:wordsize)
+            }
+          end)
 
-    directory = Application.fetch_env!(:mnesia, :dir) |> List.to_string()
+        directory = Application.fetch_env!(:mnesia, :dir) |> List.to_string()
 
-    disk =
-      Path.wildcard(Path.join(directory, "**/*"))
-      |> Enum.reduce(0, fn path, total ->
-        case File.stat(path) do
-          {:ok, %{type: :regular, size: size}} -> total + size
-          _ -> total
-        end
-      end)
+        disk =
+          Path.wildcard(Path.join(directory, "**/*"))
+          |> Enum.reduce(0, fn path, total ->
+            case File.stat(path) do
+              {:ok, %{type: :regular, size: size}} -> total + size
+              _ -> total
+            end
+          end)
+
+        {tables, disk}
+      else
+        {[], nil}
+      end
 
     %{
       at_unix_ms: System.system_time(:millisecond),
@@ -330,6 +355,7 @@ defmodule Loom.Dashboard.LoadCheck do
       count: count,
       p50: Enum.at(sorted, max(0, ceil(count * 0.50) - 1)),
       p95: Enum.at(sorted, max(0, ceil(count * 0.95) - 1)),
+      p99: Enum.at(sorted, max(0, ceil(count * 0.99) - 1)),
       max: List.last(sorted)
     }
   end

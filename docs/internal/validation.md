@@ -1,5 +1,69 @@
 # Validation history
 
+## 2026-09-24 — PG-6 functional/operating qualification passed; PG-7 prioritized
+
+The complete PostgreSQL functional release runner and all nine persistent operating
+scenarios passed on the same unchanged candidate:
+`9bd790a4d015095f47334e9991359fcc041cdc67d27e4c83caa3deb59afe0a8a`.
+Evidence: `/tmp/loom-pg6-schema9-release-2/report.json` and
+`/tmp/loom-pg6-schema9-operations-2/report.json`. All seven functional child gates,
+packaged consumers/releases, browser checks and owned database/disk cleanup passed.
+The corrected nine-entry embedded migration manifest was included in this run.
+
+The user asked to move on to PG-7 because PG-6 was taking too long. The fixed long
+load/soak qualification is deferred, not passed; PG-6 remains open. Its pending
+cache and freshness-display proposals remain unapplied. The
+[PG-7 rollout preparation](pg7-fresh-rollout.md) records the fresh database, stable
+approval authority, preview switch and smoke/restart/replay work. The inspected
+preview still uses Mnesia at port 4115; no live cutover or legacy-data import was
+performed during this checkpoint.
+
+
+## 2026-09-24 — PG-6 schema 9 and explicit collection bounds
+
+Schema 9 compact workflow/attempt query projections and explicit opt-in collection
+bounds are implemented locally. The user approved larger-cohort limits with resource
+validation. Defaults remain 10,000; configured workflow, attempt and step bounds
+accept up to 200,000. SQL reads check a 64 MiB transfer ceiling before decoding;
+a temporary query worker bounds heap lifetime and cancels on caller death.
+
+`/tmp/loom-pg6-schema9-engine-4/report.json` passed on fingerprint
+`9441876b2a7a34e2485a3c4256306cfb93c31ce47d12363d169fa9007c7dd5a8`:
+foundation 4, store 8, engine 2, cold-VM 1, payload/collection 5 and native SQL 188
+tests; SDK 39 passed and 2 backend-specific skips. Native coverage created 184
+PostgreSQL instances. The fixture observed exactly one dropped store COMMIT reply
+and three held engine replies, and cleanup passed. This includes schema-8-to-9
+upgrade, old-row fallback, rollback and existing authorization/query parity tests.
+Dashboard component/configuration checks separately passed 65 tests. The expanded
+projection/protocol/worker unit run passed 19 tests, including cancellation when
+the caller dies and heap exhaustion returning `unavailable`. The SQL transfer
+ceiling test then passed with the full store suite in
+`/tmp/loom-pg6-resource-store-2/report.json`: 17 maximum-sized invalid projection
+payloads were rejected before decoding, and the fixture transaction rolled back.
+The previous resource-store run passed its assertions but was rejected by the
+source-fingerprint check because an Elixir fixture was formatted during the run;
+that failed report is retained.
+
+The 1k/eight-viewer/20-second development run in
+`/tmp/loom-pg6-schema9-load-3` measured list/history p95 289/105 ms but **failed**
+the detail-viewer patch-count gate. No one-hour or larger-tier qualification is
+claimed. The decoding cache and last-successful-read display remain unapplied,
+pending the separate approval described in the
+[proposal](pg6-query-projection-proposal.md). The consolidated `/tmp/loom-pg6-schema9-release-1` then passed dashboard,
+engine, effects, outbox, remote and coding gates but **failed** the embedded package
+fixture: its exact migration manifest still expected eight entries. Both packaged
+manifest assertions now explicitly include schema 9. The report retains that
+failure and successful cleanup.
+
+The revised projection codec stores the digest portion of ordinary engine IDs as
+bytes, reducing a representative 598-byte workflow projection to 460 bytes. It
+preserves arbitrary binary identifiers and reads the earlier positional format.
+The isolated projection suite passed nine tests; the revised consolidated native
+contract run passed 24. The fixed 64 MiB SQL transfer ceiling remains unchanged.
+The D4 PostgreSQL path also now explicitly enables the original 1,000,000-microunit
+budget. All final gates must still pass on the unchanged final candidate.
+
+
 ## 2026-09-24 — PG-6 operating drills and initial load probes
 
 The persistent SSD-backed operating runner passed all nine scenarios and cleanup:

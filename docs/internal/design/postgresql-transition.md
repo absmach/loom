@@ -404,13 +404,14 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: finish **PG-6.4 workload qualification**, then the unchanged-candidate
-PG-6.5 matrix. Persistent backup/PITR and failure drills have passed development
-runs. The first 1,000-run load probe failed query latency gates; an additive compact
-query projection proposal is pending explicit approval after automatic review
-blocked the storage change. PG-6 remains open. See the
-[five PG-6 checkpoints](../pg6-release-qualification.md) for current evidence and
-[the query proposal](../pg6-query-projection-proposal.md) for the required fix.
+Next action: **PG-7 fresh preview rollout preparation**, at the user's request to
+move on because of time pressure. Keep PG-6 large-history/load qualification open;
+do not start the three one-hour soaks as a prerequisite for this development
+preview or claim those tiers passed. The complete functional and operating runners have now passed together on
+one unchanged candidate. Schema 9 and explicitly approved larger-cohort limits are implemented.
+The separately proposed cache/freshness changes are deferred with the workload
+work. See the [PG-7 preparation](../pg7-fresh-rollout.md) and
+[PG-6 evidence and remaining gates](../pg6-release-qualification.md).
 
 PG-5 is closed by the [qualified fixture and scope decision](../pg5-migration-rehearsal.md).
 The user requires a fresh PostgreSQL deployment, so legacy test-data import and

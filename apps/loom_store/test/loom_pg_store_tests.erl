@@ -39,7 +39,7 @@ postgres()->
     {ok,H}=loom_store_pg:open(<<"shared">>,Pool),
     try
         shared(H),
-        record_families(H), scoped_reads(Pool), accounting_sql(Pool), loom_pg_pending_tests:postgres(Pool),
+        query_projections(H), query_transfer_guard(H), record_families(H), scoped_reads(Pool), accounting_sql(Pool), loom_pg_pending_tests:postgres(Pool),
         {ok,Other}=loom_store_pg:open(<<"isolated">>,Pool),
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
@@ -49,6 +49,48 @@ postgres()->
         lost_commit(C),
         ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
     after loom_store_pg:close(H),loom_pg_pool:stop(Pool) end.
+
+query_projections(H={loom_store_pg,#{instance:=I}})->
+    Scope=#{tenant=><<0,255>>,application=><<"app">>,resource=><<"runs">>},
+    {ok,Full}=loom_store:workflow_range(H,Scope,10,12,3),
+    Expected={ok,[loom_store_query:compact(P)||P<-Full]},
+    ?assertEqual(Expected,loom_store:workflow_query_range(H,Scope,10,12,3)),
+    ?assertEqual(Expected,loom_store:workflow_query_range(H,Scope,10,12,2)),
+    ?assertEqual({error,query_limit_exceeded},loom_store:workflow_query_range(H,Scope,10,12,1)),
+    ?assertEqual({ok,[]},loom_store:workflow_query_range(H,#{},0,100,5)),
+    {ok,Attempts}=loom_store:workflow_executions(H,[<<"a">>],1),
+    ?assertEqual({ok,[loom_store_query:compact(E)||E<-Attempts]},loom_store:workflow_query_executions(H,[<<"a">>],1)),
+    %% Upgraded rows remain readable without rewriting private evidence.
+    ok=loom_store:transaction(H,fun()->
+        {ok,2}=loom_pg_tx:query(H,"UPDATE loom.workflows SET query_payload=NULL WHERE instance_id=$1",[I]),
+        {ok,1}=loom_pg_tx:query(H,"UPDATE loom.attempts SET query_payload=NULL WHERE instance_id=$1",[I]),ok
+    end),
+    ?assertEqual({ok,Full},loom_store:workflow_query_range(H,Scope,10,12,3)),
+    ?assertEqual({ok,Attempts},loom_store:workflow_query_executions(H,[<<"a">>],1)),
+    [ok=loom_store:put(H,projects,P)||P<-Full],
+    [ok=loom_store:put(H,executions,E)||E<-Attempts],
+    %% Collection reads must not deserialize full payloads or hydrate commands.
+    ?assertError(projection_rollback,loom_store:transaction(H,fun()->
+        {ok,2}=loom_pg_tx:query(H,"UPDATE loom.workflows SET payload=$2 WHERE instance_id=$1",[I,<<"poison">>]),
+        ?assertEqual(Expected,loom_store:workflow_query_range(H,Scope,10,12,3)),
+        error(projection_rollback)
+    end)),
+    ?assertEqual({ok,Full},loom_store:workflow_range(H,Scope,10,12,3)),
+    ?assertEqual(Expected,loom_store:workflow_query_range(H,Scope,10,12,3)).
+
+query_transfer_guard(H={loom_store_pg,#{instance:=I}})->
+    Scope=#{tenant=><<"large-query-fixture">>},
+    ?assertError(resource_rollback,loom_store:transaction(H,fun()->
+        %% Invalid bytes deliberately prove the byte guard runs before decoding.
+        {ok,17}=loom_pg_tx:query(H,
+            "INSERT INTO loom.workflows(instance_id,workflow_id,status,revision,payload,scope,created_at_ms,query_payload) "
+            "SELECT $1,convert_to('large-query-'||n,'UTF8'),'completed',0,$2,$3,10,convert_to(repeat('x',4194304),'UTF8') "
+            "FROM generate_series(1,17) n",
+            [I,loom_pg_records:encode(#project{id= <<"large">>}),loom_pg_records:encode(Scope)]),
+        ?assertEqual({error,query_limit_exceeded},loom_store:workflow_query_range(H,Scope,0,100,200000)),
+        error(resource_rollback)
+    end)),
+    ?assertEqual({ok,[]},loom_store:workflow_query_range(H,Scope,0,100,200000)).
 
 memory_accounting_test()->
     {ok,H}=loom_store:open(<<"memory-accounting">>,ets),

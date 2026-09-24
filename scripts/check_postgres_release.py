@@ -44,7 +44,7 @@ class PostgresRelease(Qualification):
         self.run('whitespace', ['git', 'diff', '--check'])
         self.fresh_xref()
         self.run('native-contracts', ['rebar3', 'eunit',
-            '--module=loom_protocol_tests,loom_job_sup_tests'])
+            '--module=loom_protocol_tests,loom_job_sup_tests,loom_query_projection_tests'])
         for name, path in [('sdk', 'packages/loom_elixir'), ('code', 'packages/loom_code'),
                            ('dashboard', 'packages/loom_dashboard'), ('remote', 'examples/remote_host'),
                            ('host', 'examples/dashboard_host'), ('embedded', 'examples/embedded_host')]:
