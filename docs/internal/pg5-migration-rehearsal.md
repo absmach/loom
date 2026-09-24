@@ -1,7 +1,25 @@
 # PG-5 final verification, activation and rehearsal
 
-Status: implemented and qualified on the full disposable dashboard fixture. The
-selected preview clone is still required before the full PG-5 exit gate can close.
+Status: **PG-5 complete for the revised scope, 2026-09-24.** The full disposable
+dashboard migration fixture is qualified. The user confirmed that existing Mnesia
+data is disposable test data and does not need to transfer; the preview-clone
+migration requirement is therefore waived. The PostgreSQL rollout will use a fresh
+database. Runtime default changes, deployment startup and Mnesia removal remain
+subsequent transition work.
+
+## Closure decision
+
+The accepted implementation includes pinned export, resumable staging and native
+projection, semantic and host-authority checks, source/target public-view comparison,
+atomic activation, and pre-execution abort/restore. The qualification below passed
+on source committed as `91f13f8`. Existing bounds and unsupported-host restrictions
+continue to apply to anyone choosing to use the optional legacy migration tools.
+
+The failed retained-preview attempt remains historical evidence. Its missing
+workflow references and signing authority are outside the revised acceptance scope;
+no data repair, receipt rewriting, key reconstruction, or further preview import is
+required to close PG-5. This closeout changes the plan and evidence record only.
+It does not claim the running preview has already switched databases.
 
 This extends the [engine preflight](pg5-engine-preflight.md) with a reviewed
 `dashboard-v1` host adapter, immutable source/target public projections, a final
@@ -182,7 +200,58 @@ unchanged source. All four gate reports include successful cleanup.
 No live deployment or paid-provider calls ran. The combined release suite was not
 rerun; these records do not close PG-6.
 
-A selected preview clone must pass the same gates with its actual inventory and
-current authority before claiming the complete PG-5 exit gate. This fixture gate
-does not substitute for that deployment-specific rehearsal or for PG-6's full
-release, restore and performance qualification.
+The user waived deployment-specific legacy transfer because the retained data is
+only test data. PG-5 closes on the qualified full fixture under that revised scope.
+PG-6 still requires full release, restore and performance qualification. Any future
+legacy-data transfer must separately qualify its actual inventory and authority.
+
+
+## Retained preview checkpoint: blocked
+
+Historical diagnostic, superseded as a project blocker by the closure decision
+above. The failed import result remains unchanged.
+
+The current-preview manifest at `/tmp/loom-dashboard-current-preview.json` identifies
+`http://localhost:4115/loom` and `/tmp/loom-dashboard-preview-vxtyanje`. The retained
+`mnesia/loom-before-schema-9-1790038761214767012.backup` was inspected read-only;
+the running preview was not stopped, opened for writes, or changed. This is a
+historical checkpoint, not a fresh snapshot of the running preview.
+
+The original backup SHA-256 is
+`946e764873f7deaf8e28025ef38bef3f521648114dfbc0d21471c63ceef415c4`.
+An isolated fallback restore verified all **654 rows** exactly, then upgraded the
+single instance from schema 8 to 9 through the normal store upgrade. Every
+non-schema row remained unchanged; no engine or host was started. Export produced
+six chunks with manifest SHA-256
+`ae21af74f410b058648e6b1be9fb16fe591e1f6f8b683e95c8f717a5d6224248`.
+Both schedules were paused with no pending occurrence.
+
+The sealed bundle passed verification and inactive PostgreSQL staging. Projection
+passed all chunks through schedule commands, then rejected the first schedule-
+occurrence chunk. Independent backup inventory found **55 schedule occurrences
+referencing 55 absent workflows**, alongside 23 retained workflows. This matches
+the documented 2026-09-21 preview cleanup, which removed recurring demo workflows
+while retaining occurrence receipts. The SQL workflow foreign key prevents importing
+this history unchanged. Native projection reported `postgres_error`; the Python
+wrapper currently renders that class as `staging_failed`.
+
+The checkpoint also contains **four approval events** and **no persisted fixture
+signing key**. The preview launcher supplies no authority-file/key reference, and
+the legacy dashboard generates an ephemeral signing key at application startup.
+Independent current authority and the original signing authority have not been
+supplied. Their absence blocks final signature verification independently of the
+missing workflow references.
+
+Evidence and protected clone/export artifacts are under
+`/tmp/loom-pg5-preview-readiness`: `backup-inventory.json`,
+`reference-inventory.json`, `sql-report.json`, and per-phase logs. Both disposable
+PostgreSQL attempts were cleaned up. Final engine verification, host migration,
+activation and rollback rehearsal were not reached. No source record, receipt or
+signature was repaired or rewritten, and this failed checkpoint is not PG-5 exit
+evidence.
+
+For a future optional import of this checkpoint: select a complete checkpoint, or
+review a reconciliation that accounts
+for the missing historical workflows and preserves the required receipt/history
+guarantees; supply its independently trusted current authority and original signing
+key references; then repeat the full isolated completion/rollback rehearsal.

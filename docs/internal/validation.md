@@ -1,5 +1,56 @@
 # Validation history
 
+## 2026-09-24 — PG-5 closed under the fresh-database scope
+
+The user clarified: existing Mnesia contents are disposable test data; data transfer
+is not required, and the objective is to use PostgreSQL. The user then asked to
+finish PG-5 before proceeding with runtime/default changes. The preview-clone
+migration requirement is therefore waived, and **PG-5 is complete for this revised
+scope**. The earlier failed preview checkpoint remains a failed diagnostic; no
+legacy-data preservation or successful live migration is claimed.
+
+The implementation at `91f13f8` already qualifies the full dashboard migration
+fixture: export, resumable staging/projection, engine and host authority checks,
+public-view equality, atomic activation, interrupted/lost-commit recovery, two
+fresh host restarts, and pre-execution abort/source restore. Existing evidence is
+**23 migration scenarios, 24 projection scenarios, 19 semantic scenarios, 8 store
+tests and 267 native tests**, with the source digest recorded below and in the
+[PG-5 closure record](pg5-migration-rehearsal.md).
+
+This change updates documentation and phase acceptance only. Application source
+remains identical to the qualified candidate; no full-suite rerun is claimed.
+Next-phase runtime work was set aside, and the live preview was not changed.
+PG-6 full PostgreSQL qualification is next, followed by fresh-database rollout and
+PG-8 Mnesia runtime removal. No original-key recovery, preview-data reconciliation,
+or further legacy import is required for this deployment.
+
+## 2026-09-24 — PG-5 retained preview checkpoint: rejected, not closed
+
+Located the existing port-4115 preview through its current-preview manifest and
+inspected its retained pre-schema-9 backup without changing the running deployment.
+A private fallback clone restored **654 rows**, upgraded schema 8 to 9, and
+preserved every non-schema row. Export and bundle verification passed; both
+schedules were paused without pending occurrences.
+
+Two disposable PostgreSQL attempts staged the export; the diagnostic rerun passed
+all projection phases through schedule commands, then rejected the first occurrence
+chunk. Independent inventory found **55 occurrence receipts referencing 55 missing
+workflows**, consistent with the documented recurring-demo cleanup. SQL correctly
+refused those references. The checkpoint also has **four approval events but no
+persisted signing key**; independent current/original authority has not been supplied.
+No final verification, activation, target startup or rollback rehearsal was claimed.
+
+Evidence: `/tmp/loom-pg5-preview-readiness/sql-report.json`,
+`backup-inventory.json` and `reference-inventory.json`. Original backup SHA-256
+`946e764873f7deaf8e28025ef38bef3f521648114dfbc0d21471c63ceef415c4`
+remained unchanged. Both disposable SQL targets were cleaned up. Application source
+is unchanged from `91f13f8`; no new full-suite qualification was needed or claimed.
+
+PG-5 now needs a complete checkpoint or reviewed historical-data reconciliation,
+plus the original signing authority and current authority snapshot, before the
+preview completion gate can pass. See the
+[preview findings and next steps](pg5-migration-rehearsal.md#retained-preview-checkpoint-blocked).
+
 ## 2026-09-24 — PG-5 final verification, activation and migration rehearsal
 
 The offline dashboard adapter now transfers host receipts/fences, drafts,

@@ -1,6 +1,8 @@
 # PostgreSQL transition plan
 
-**Status:** PG-1 through PG-4 are complete and qualified for their phase profiles. The
+**Status:** PG-1 through PG-5 are complete for their accepted phase profiles.
+PG-5 closes under the user's 2026-09-24 decision to discard legacy test data and
+start with a fresh PostgreSQL database. The
 [consolidated PG-3 acceptance record](../pg3-qualification.md) covers engine/SDK
 parity, accumulated payload storage, the transaction/error audit and failure/restart
 checks. Schema 7 preserves full task histories, command receipts and combined
@@ -15,7 +17,7 @@ adds durable claims, bounded attempts and separate-database recovery.
 [remote host migration](../pg4-remote-host.md) are implemented. The
 [dashboard host](../pg4-dashboard-host.md) and
 [embedded host/package consumers](../pg4-embedded-host.md) have qualified PostgreSQL
-profiles. **PG-5 offline migration and rehearsal is in progress.** The
+profiles. **PG-5 offline migration and rehearsal is complete for the revised scope.** The
 [pinned exporter and bundle verifier](../pg5-offline-export.md) and
 [resumable archive staging](../pg5-archive-staging.md) are implemented, with
 [qualified native SQL projection](../pg5-native-projection.md).
@@ -23,9 +25,10 @@ profiles. **PG-5 offline migration and rehearsal is in progress.** The
 qualified for its inactive diagnostic boundary. The [completion gate](../pg5-migration-rehearsal.md)
 now implements reviewed dashboard host migration, authority/signature checks,
 public-view comparison, atomic activation and pre-execution abort. Its full fixture
-qualification has passed; the selected preview clone is still required. Offline migration,
-full PostgreSQL host/performance/restore qualification, controlled live cutover and
-Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
+qualification has passed. The user waived transfer of the disposable Mnesia preview
+data; its failed historical checkpoint is excluded from the revised exit gate.
+Full PostgreSQL host/performance/restore qualification, fresh-database rollout and
+Mnesia removal remain PG-6 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
 [PG-2 store/ownership evidence](../pg2-qualification.md).
 **Date:** 2026-09-24
@@ -43,8 +46,10 @@ runtime after a verified offline migration path and final qualification exist.
 This is a storage transition, with the ownership and host-transaction work needed to
 keep existing guarantees. It does not implement SaaS network APIs, Airlock, automatic
 failover, active-active scheduling, new dashboard features, a retention/archive
-service or per-agent integrations. D6 stays closed. Existing preview data and paused
-schedules must survive; no automatic demo seeding or paid model calls are permitted.
+service or per-agent integrations. D6 stays closed. The existing Mnesia preview
+contains disposable test data; transferring its records and schedules is outside
+the revised rollout scope. Qualification uses deterministic isolated fixtures and
+makes no paid model calls.
 
 Pinned PG-1 profile: PostgreSQL 18.6, `epgsql` 4.8.0, `pooler` 1.7.0; a single writable primary; direct connections;
 one active engine owner per instance; explicit migrations; an offline maintenance
@@ -191,9 +196,9 @@ Mnesia compatibility ends at PG-8, not at an unspecified future date.
 | **PG-2 — Transactional store and ownership (complete)** | Implement typed CRUD/indexed reads, snapshots, conditional commit, counters, bounded retries, durable error handling, pools and cross-VM owner fencing. | Shared store conformance passes on real PostgreSQL; absent-row races, rollback, serialization, same-instance startup, dead owner, lost commit acknowledgement and connection reuse pass. No effect is dispatched before commit. |
 | **PG-3 — Full engine/SDK parity (complete)** | Wire configuration and all workflow, budget, capacity, retry, schedule, usage/report and query paths to PostgreSQL. Replace unbounded operational scans with explicit bounded/indexed paths where necessary. | Existing native and SDK behavior passes on PostgreSQL; IDs/digests/cursors/totals match fixtures; failed/revoked/stale commands cannot partially write; real restart suspends uncertain work. |
 | **PG-4 — Host effects, outbox and examples (complete)** | PostgreSQL receipts/fences/claim storage; explicit transaction handle for host SQL mutation; migrate dashboard and remote fixture business state; update helpers and embedded examples. | Effect and receipt commit/rollback together; cancellation wins correctly; duplicate dispatch/lost replies/crashed claim owners preserve bounds; separate receiver DB and stale-owner tests pass. |
-| **PG-5 — Offline migration and rehearsal** | Pinned schema-9 Mnesia exporter, manifests/checksums, bounded resumable PostgreSQL importer, inactive staging state, verification and activation procedure; explicit host-state migration hooks. | Full fixture/preview clone migrates without loss; interrupted import resumes; altered/unsupported/orphan/conflicting sources fail; activation is atomic; rollback rehearsal works before new execution. |
+| **PG-5 — Offline migration and rehearsal (complete, revised scope)** | Pinned schema-9 Mnesia exporter, manifests/checksums, bounded resumable PostgreSQL importer, inactive staging state, verification and activation procedure; explicit host-state migration hooks. | Full fixture migrates without loss; interrupted import resumes; altered/unsupported/orphan/conflicting sources fail; activation is atomic; rollback rehearsal works before new execution. Preview-data transfer waived by the user on 2026-09-24. |
 | **PG-6 — Qualification and operating runbooks** | PostgreSQL-backed full release runner, fresh-package consumers, browser checks, restore drills, unavailable-primary cases and retained-history benchmarks. | All gates below pass on one unchanged candidate; documented restore timings/resource envelope, backup evidence and known limits; no hidden Mnesia runtime requirement. |
-| **PG-7 — Controlled cutover** | Verified backup/export of the actual selected deployment, migrations/import, read-only verification, explicit activation and controlled reopening of admission/schedules. | IDs, receipts, reports, artifacts, controls and authority match; preview schedules remain paused; smoke workflow and restart/replay checks pass; source is retired and preserved read-only. |
+| **PG-7 — Fresh PostgreSQL rollout** | Provision a fresh database and host schema, configure PostgreSQL runtime/defaults, restart the selected preview and verify normal operation. Existing Mnesia test data is not imported. | The running host uses PostgreSQL; smoke workflow, reports, receipts and restart/replay checks pass; no implicit Mnesia fallback. |
 | **PG-8 — Remove Mnesia and close transition** | Delete production Mnesia modules/defaults/dependencies and legacy live import API; retain immutable legacy migration tooling outside shipped runtime; final docs/release qualification. | Fresh release runs without Mnesia or an Mnesia directory; only PostgreSQL is documented as durable; final full suite/package/browser/recovery tests pass after removal; transition closed. |
 
 PG-1 selected `epgsql` 4.8.0 and `pooler` 1.7.0 after checking connection ownership,
@@ -226,9 +231,11 @@ API and tests are included. Remote application databases remain independently ow
 
 ## Offline migration and cutover runbook
 
-This is a planned tool/runbook, not permission to overwrite the existing preview or
-production data during implementation. The live preview stays on its current store
-until a rehearsal passes. Implementation tests use fresh disposable databases.
+The following legacy-transfer procedure remains available for deployments that
+choose to retain Mnesia data. The current rollout will start with fresh PostgreSQL,
+so this procedure is not a prerequisite. PG-5 does not change the running preview;
+the fresh-database switch follows qualification in the later rollout phase.
+Implementation tests use disposable databases.
 
 ### Source support and export
 
@@ -314,7 +321,7 @@ commands, logs and expected outcomes. Do not hide failed attempts with rewritten
 | Workflow parity | DAG dependencies, approvals/rejection, cancellation, reconciliation, continuation, immediate/delayed retries, repairs, bulk commands, budgets, admission/local capacity and recurring schedules. Race and crash points remain covered. |
 | Reports/queries | Durable attribution, late/corrected usage, 32-revision cap, replay/revocation, rolling pruning, unknown coverage, complete/partial totals, overflow/scan limits, scoped cursors, exact historical selection and all retained attempts. |
 | Host boundaries | Atomic business effect plus receipt, cancellation before/after completion, outbox duplicate delivery and lost replies, bounded expired claims, durable receiver identity, current authority, helper transaction misuse and independent remote database outage. |
-| Migration | Current schema-9 fixtures plus cloned preview; import interruption/resume; changed manifest; unsupported/orphan rows; conflicting target; exact preserved IDs/receipts/signatures/audits; no work dispatched during import; safe pre-activation abort. |
+| Migration | Current schema-9 fixtures (preview transfer waived); import interruption/resume; changed manifest; unsupported/orphan rows; conflicting target; exact preserved IDs/receipts/signatures/audits; no work dispatched during import; safe pre-activation abort. |
 | Backup/restore | Logical backup restore and physical base-backup/WAL/PITR drill into isolated databases; restore application state, receipts and schema together; interrupted work suspends; explain/reconcile any newer external effects. Measure recovery time and data-loss boundary. |
 | Consumers/UI | Fresh Erlang and Elixir consumers, coding/non-coding workloads, Phoenix dashboard, browser keyboard/mobile/reconnect, private artifact downloads/revocation, prod release with no Mnesia boot dependency. |
 | Security/config | Trusted scope on every SQL path, colliding tenant/application IDs, no pool session context leakage, no credential leakage, verified TLS, bad role/schema/config fails closed. This does not by itself qualify public SaaS isolation. |
@@ -383,8 +390,8 @@ The transition closes only after all of these are true:
 - [ ] Store, host effects and outbox helpers use PostgreSQL with the qualified guarantees.
 - [ ] All public workflow/query/dashboard semantics pass; intentional storage/helper API
       changes and the external database requirement are documented for embedded users.
-- [ ] Existing retained data has a verified migration path; the actual cutover preserves
-      the selected deployment's workflows, reports, controls, receipts and paused schedules.
+- [ ] The selected deployment starts and restarts correctly on fresh PostgreSQL;
+      existing Mnesia test data is intentionally excluded under the user's scope decision.
 - [ ] Mnesia code/dependencies and live legacy import entry points are removed from normal
       releases. The legacy exporter is pinned to its old runtime in a separate offline tool,
       with a fixture bundle enabling final importer tests without Mnesia installed.
@@ -396,14 +403,12 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-5**—rehearse the selected frozen preview clone using the
-[qualified migration procedure](../pg5-migration-rehearsal.md), with its actual
-host inventory and current authority.
-The implementation now covers host migration, signatures, public-view comparison,
-atomic activation and pre-execution abort for the reviewed dashboard profile.
-Unsupported host state blocks activation and needs its own reviewed adapter.
-The selected preview backup/deployment and authority/key references are required
-inputs; no live cutover is part of PG-5.
+Next action: **PG-6**—qualify one PostgreSQL candidate across the full release,
+package, browser, restore, outage and retained-history workload gates, and complete
+the operating runbooks. PG-5 is closed by the [qualified fixture and scope decision](../pg5-migration-rehearsal.md).
+The user requires a fresh PostgreSQL deployment, so legacy test-data import and
+reconciliation are not prerequisites. Runtime/default changes and the fresh preview
+rollout are subsequent work; the running preview has not been switched by PG-5.
 The two-instance embedded host and fresh package/release consumers are qualified
 ([evidence](../pg4-embedded-host.md)). The dashboard's SQL business state,
 fail-stop supervision, host suite, recovery, release boot and browser flows are
@@ -412,7 +417,7 @@ transport and seven-VM recovery also pass ([evidence](../pg4-remote-host.md)).
 Durable receiver identity is implemented
 ([contract and evidence](../pg4-receiver-identity.md)). PostgreSQL host receipts/fences,
 the explicit SQL callback context and outbox claims/epochs are implemented
-([effects](../pg4-effects.md), [outbox](../pg4-outbox.md)). Keep using disposable databases. The live preview migration
+([effects](../pg4-effects.md), [outbox](../pg4-outbox.md)). Keep using disposable databases. The fresh PostgreSQL preview rollout
 and Mnesia removal belong to their later scheduled phases.
 
 ## References checked 2026-09-22

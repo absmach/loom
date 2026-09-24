@@ -538,7 +538,7 @@ transaction/error audit, bounded physical storage for accumulated evidence, and
 restart/failure checks. All 29 release stages passed on the same source digest as
 the PostgreSQL gate.
 
-**PG-5 offline migration and rehearsal is in progress.** The
+**PG-5 offline migration and rehearsal is complete for the revised scope.** The
 [pinned legacy exporter and bundle verifier](../pg5-offline-export.md) and
 [resumable inactive-target archive staging](../pg5-archive-staging.md) are
 implemented. [Native SQL projection](../pg5-native-projection.md) is also
@@ -546,9 +546,10 @@ qualified for inactive copying. [Read-only engine preflight](../pg5-engine-prefl
 is qualified for its inactive diagnostic boundary. The
 [completion implementation](../pg5-migration-rehearsal.md) adds reviewed dashboard
 host migration, authority/signature checks, public-view comparison, atomic
-activation and abort. Full fixture qualification has passed; a selected frozen
-preview clone with its actual authority inputs remains the final PG-5 gate.
-Full SQL host/restore/performance qualification, controlled live cutover and Mnesia
+activation and abort. Full fixture qualification has passed. On 2026-09-24 the user
+confirmed that Mnesia holds disposable test data and waived its transfer; the
+preview-clone import gate is no longer required. The rollout will use fresh PostgreSQL.
+Full SQL host/restore/performance qualification, fresh-database rollout and Mnesia
 removal remain PG-6 through PG-8. D6 stays closed; Airlock and the
 shared service remain separate product work.
 

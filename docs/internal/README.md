@@ -10,7 +10,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | Document | Purpose |
 | --- | --- |
 | [PG-5 engine preflight](pg5-engine-preflight.md) | Read-only canonical identity, graph and receipt-binding checks; explicit host-authority boundary |
-- [PG-5 final migration verification and rehearsal](pg5-migration-rehearsal.md)
+| [PG-5 closure and migration rehearsal](pg5-migration-rehearsal.md) | Qualified full fixture; legacy test-data transfer waived; PG-5 closed for the revised scope |
 | [PG-5 native projection](pg5-native-projection.md) | Inactive native records, collection preservation, resumable projection and remaining semantic gates |
 | [PG-5 archive staging](pg5-archive-staging.md) | Resumable admin-only SQL staging, atomic chunk receipts and blocked execution ownership |
 | [PG-5 offline export](pg5-offline-export.md) | Pinned schema-9 backup exporter, bounded bundle verification and remaining import scope |
@@ -31,7 +31,7 @@ It distinguishes accepted decisions from pending implementation and deferred wor
 | [PG-3 integration](pg3-integration.md) | Engine/SDK configuration, fail-stop ownership and closed phase boundary |
 | [PG-2 qualification](pg2-qualification.md) | Transactional SQL store, ownership/fencing, failure evidence and reproduction |
 | [PG-1 qualification](pg1-qualification.md) | Foundation evidence, reproduction, limits and fixed later workload gates |
-| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1 through PG-4 complete; PG-5 in progress; single durable backend, migration and qualification gates |
+| [PostgreSQL transition](design/postgresql-transition.md) | Active implementation track: PG-1 through PG-5 complete for accepted scopes; PG-6 next; single durable backend, migration and qualification gates |
 | [Development](development.md) | Build conventions and where changes belong |
 | [Current architecture](architecture.md) | Implemented OTP applications, supervision, ownership, and storage |
 | [Adapters](adapters.md) | Extension contracts, launch options, and result normalization |

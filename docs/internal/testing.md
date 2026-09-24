@@ -768,4 +768,6 @@ abort and source restore, and reopens the imported SQL host in two fresh VMs.
 Forged approvals and enabled schedules with valid export checksums must fail
 activation. The combined release runner includes the gate. See the
 [completion procedure and exact supported profile](pg5-migration-rehearsal.md).
-A selected preview-clone rehearsal remains a separate deployment-specific gate.
+PG-5 is closed on this fixture evidence under the user's 2026-09-24 decision to
+start PostgreSQL fresh and discard legacy test data. The preview import gate is
+waived; future optional legacy transfers need their own deployment-specific rehearsal.
