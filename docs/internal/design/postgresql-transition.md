@@ -15,7 +15,9 @@ adds durable claims, bounded attempts and separate-database recovery.
 [remote host migration](../pg4-remote-host.md) are implemented. The
 [dashboard host](../pg4-dashboard-host.md) and
 [embedded host/package consumers](../pg4-embedded-host.md) have qualified PostgreSQL
-profiles. **Next: PG-5 offline migration and rehearsal.** Offline migration,
+profiles. **PG-5 offline migration and rehearsal is in progress.** The
+[pinned exporter and bundle verifier](../pg5-offline-export.md) form its first
+checkpoint; staged SQL import and activation remain. Offline migration,
 full PostgreSQL host/performance/restore qualification, controlled live cutover and
 Mnesia removal remain PG-5 through PG-8. D1–D6 stay closed.
 See [PG-1 evidence and fixed performance gates](../pg1-qualification.md) and
@@ -341,7 +343,10 @@ python3 scripts/check_postgres_store.py --output /tmp/loom-pg-store-check
 # PG-3: full native engine/SDK parity, payload and failure/recovery gate.
 python3 scripts/check_postgres_engine.py --output /tmp/loom-pg-engine-check
 
-# PG-5: rehearsal against an isolated copy of a stopped legacy deployment.
+# PG-5 first checkpoint: implemented pinned export and bundle verification.
+python3 scripts/check_legacy_export.py --output /tmp/loom-pg5-export-check
+
+# PG-5 later gate (planned): full isolated SQL migration rehearsal.
 python3 scripts/check_postgres_migration.py --output /tmp/loom-pg-migration-check
 
 # PG-6/8: complete one-candidate release with PostgreSQL enabled explicitly.
@@ -376,9 +381,11 @@ The transition closes only after all of these are true:
 - [ ] The transition plan is closed; Airlock and shared-service implementation can be
       scheduled separately without reopening D6 or maintaining a second durable backend.
 
-Next action: **PG-5**—implement the pinned schema-9 Mnesia exporter, checksummed
-manifests and bounded resumable import into inactive PostgreSQL instances. Qualify
-verification/activation and rollback on disposable clones before any live cutover.
+Next action: **PG-5**—build bounded resumable import into inactive PostgreSQL
+instances from the [pinned schema-9 export bundle](../pg5-offline-export.md).
+The exporter and independent verifier are implemented; semantic validation,
+checked host-state migration, atomic activation and rollback rehearsal remain.
+Qualify these on disposable clones before any live cutover.
 The two-instance embedded host and fresh package/release consumers are qualified
 ([evidence](../pg4-embedded-host.md)). The dashboard's SQL business state,
 fail-stop supervision, host suite, recovery, release boot and browser flows are

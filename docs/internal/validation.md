@@ -1,5 +1,27 @@
 # Validation history
 
+## 2026-09-24 — PG-5 pinned legacy export checkpoint
+
+The standalone OTP 29 exporter reads a trusted full scoped Mnesia schema-9 backup
+without starting Mnesia or loading Loom. Bounded lossless chunks and a sealed,
+checksummed manifest retain physical definitions, logical/scope inventory,
+counters and host-state migration obligations. An independent Python verifier
+checks archive integrity and duplicate keys without creating atoms or executing
+native terms. It explicitly reports that activation is not ready.
+
+`/tmp/loom-pg5-export-4/report.json` passed on source SHA-256
+`574fe70603187a6b0c39f85afed8c041260103ddf1a63777742a5def42649a59`. The real fixture's
+190 rows, 11 table definitions, two instances and four host migration obligations
+round-tripped exactly. Lossless large/binary/atom values, deterministic replay,
+malformed sources, incomplete/corrupt bundles and duplicate-key rejection passed.
+Architecture, syntax and whitespace checks also passed. Private temporary backup
+fixtures were removed; no live deployment was accessed. See the
+[checkpoint record](pg5-offline-export.md) for boundaries and reproduction.
+
+PG-5 remains open for resumable inactive-target SQL import, full relationship and
+projection verification, checked host migration, activation and rollback rehearsal.
+The full combined release suite was not rerun for this tooling checkpoint.
+
 ## 2026-09-24 — PG-4 embedded host and consumer qualification
 
 The two-instance embedded host now defaults to PostgreSQL for durable execution.

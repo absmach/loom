@@ -27,7 +27,7 @@ HOST = ROOT / "examples/dashboard_host"
 def source_digest():
     paths = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-         "apps", "packages", "examples", "scripts", "rebar.config", "rebar.lock"], cwd=ROOT
+         "apps", "packages", "examples", "scripts", "tools/legacy_mnesia_export", "rebar.config", "rebar.lock"], cwd=ROOT
     ).split(b"\0")
     digest = hashlib.sha256()
     for raw in sorted(set(paths)):
@@ -175,6 +175,8 @@ class Qualification:
             if check == "code_inspection":
                 args += ["--artifacts-dir", str(self.output / "code-inspection-artifacts")]
             self.run(check, args, timeout=900)
+        self.run("legacy-export", ["python3", "scripts/check_legacy_export.py", "--output",
+                                  str(self.output / "legacy-export")], timeout=300)
         self.run("code-release", ["mix", "release", "--overwrite"], cwd=ROOT / "packages/loom_code",
                  env={"MIX_ENV": "prod"}, timeout=300)
         self.browser()

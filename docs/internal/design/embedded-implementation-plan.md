@@ -538,9 +538,11 @@ transaction/error audit, bounded physical storage for accumulated evidence, and
 restart/failure checks. All 29 release stages passed on the same source digest as
 the PostgreSQL gate.
 
-Next implement **PG-5 offline migration and rehearsal**: pinned legacy export,
-checksummed manifests, bounded resumable import into inactive SQL instances, and
-explicit verification/activation with rollback on disposable clones.
+**PG-5 offline migration and rehearsal is in progress.** The
+[pinned legacy exporter and bundle verifier](../pg5-offline-export.md) are
+implemented. Next: bounded resumable import into inactive SQL instances, checked
+host-state migration, and explicit verification/activation with rollback on
+disposable clones.
 Full SQL host/restore/performance qualification, controlled live cutover and Mnesia
 removal remain PG-6 through PG-8. D6 stays closed; Airlock and the
 shared service remain separate product work.

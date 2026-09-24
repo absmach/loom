@@ -694,3 +694,18 @@ instance owner loss, and receipt/gate recovery after an abrupt VM halt. Mnesia
 stays stopped throughout PostgreSQL execution. The release runner includes this
 gate alongside the legacy consumer profile. See the
 [PG-4 embedded record](pg4-embedded-host.md) for evidence and limits.
+
+## PG-5 offline legacy export
+
+```sh
+python3 scripts/check_legacy_export.py --output /tmp/loom-pg5-export-check
+```
+
+This creates a disposable full schema-9 Mnesia backup using the dashboard restore
+fixture, exports it with the standalone OTP 29 tool, and verifies exact row/schema
+round trips with an independent test decoder. It covers two instances, host state,
+lossless tagged values, repeatability, missing/unsupported source state, corrupt or
+incomplete bundles, duplicate keys, and bounded reader rejection. Private temporary
+backups and bundles are removed; logs and sanitized summaries remain. The release
+runner includes this gate. No PostgreSQL target is created or activated; see the
+[checkpoint record](pg5-offline-export.md) for the remaining PG-5 boundary.
