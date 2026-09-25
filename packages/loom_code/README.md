@@ -57,6 +57,9 @@ flowchart LR
     Engine --> Dashboard[Loom Dashboard]
 ```
 
+For setup and daily use, start with [Coding workflows](../../docs/coding-workflows.md)
+and [Agent adapters](../../docs/agents.md). This page covers the detailed product contracts.
+
 ## Use from an Elixir host
 
 Add `{:loom_code, path: "../loom/packages/loom_code"}` to dependencies. Requires
@@ -81,6 +84,7 @@ children = [
      },
      workspace_root: "/srv/loom-code/worktrees",
      timeout_ms: 300_000,
+     receipt_key: receipt_key, # stable secret bytes loaded by the host, at least 32 bytes
      agent: %{
        module: Loom.Code.CLIAgent,
        options: %{provider: :codex}
@@ -88,6 +92,10 @@ children = [
    }}
 ]
 ```
+
+`receipt_key` above must come from private host storage and remain stable across
+restarts. Omitting it generates a new key, suitable only for disposable use where
+old operation receipts do not need to remain verifiable.
 
 Start a migrated runtime pool with `Loom.Postgres.start_pool/2`, then add those children to the host supervisor. Alternatively, configure
 `:loom_code, :instances` with the same option lists and let `Loom.Code.Application`

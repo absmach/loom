@@ -62,7 +62,6 @@ From the repository root:
 
 ```sh
 python3 scripts/check_postgres_embedded.py --output /tmp/loom-embedded-postgres-check
-python3 scripts/check_embedded_package.py # legacy compatibility
 ```
 
 The PostgreSQL runner provisions disposable databases, checks missing schema and
@@ -70,5 +69,5 @@ pool/instance failure, then builds fresh path and commit-pinned Git consumers.
 It removes the source snapshot before building the Git consumer's release and
 checks two normal boots plus an abrupt halt and recovery at approval gates.
 Both namespaces retain their original receipts without duplicate runs. See the
-[qualification record](../../docs/internal/pg4-embedded-host.md). The package check requires the disposable PostgreSQL runner. Hex cache/network and Mix/Git
+[qualification record](../../docs/internal/pg4-embedded-host.md). The underlying package check is invoked by the disposable PostgreSQL runner. Hex cache/network and Mix/Git
 are required; the PostgreSQL runner also needs Docker Compose, OpenSSL and rebar3.

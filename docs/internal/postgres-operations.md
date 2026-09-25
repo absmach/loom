@@ -3,9 +3,11 @@
 This runbook covers the explicit PostgreSQL runtime introduced in PG-1–PG-5.
 PG-7 completed the fresh preview deployment on port 4115; see the
 [rollout record](pg7-fresh-rollout.md) for its manifest, restart command and preserved
-legacy store. Recover this preview forward on PostgreSQL. PG-8 owns removal of the legacy
-backend. Existing Mnesia test data does not need importing. Qualification progress
-and acceptance remain in [PG-6 qualification](pg6-release-qualification.md).
+legacy store. Recover this preview forward on PostgreSQL. PG-8 removed the legacy
+runtime backend and refreshed the preview; see [its closure record](pg8-mnesia-removal.md).
+Existing Mnesia test data does not need importing. Migration closure and evidence
+limits are recorded in [PG-6 qualification](pg6-release-qualification.md).
+For general host deployment guidance, start with [Operations](../operations.md).
 
 ## Database and runtime setup
 

@@ -4,6 +4,10 @@ A small Phoenix application embedding `loom_dashboard`, the SDK and one durable
 Loom instance backed by PostgreSQL by default. Deterministic draft → review → host-approval workflows demonstrate
 running, completed, failed, rejected and waiting states. No paid agents are called.
 
+New users should follow [Getting started](../../docs/getting-started.md), which
+fetches dependencies and selects a separate tutorial state directory. The commands
+below use the default preview state; reuse it only when that is your intended database.
+
 ```sh
 # From the repository root; init is needed only once.
 python3 scripts/preview_postgres.py init
@@ -107,8 +111,9 @@ This loopback-only fixture automatically grants its demo operator session. Real
 products replace `DashboardHost.Access`, `Policy` and the demo session plug with
 their own authentication and authorization; see the [integration guide](../../packages/loom_dashboard/README.md).
 
-Use a separate PostgreSQL database for independent deployments and `PORT=4106`
-to change the listener. Seed data is added only when explicitly enabled with
+Use a separate PostgreSQL database for independent deployments. Change the
+preview launcher listener with `--port 4106`; direct Mix/release startup instead
+reads `PORT=4106`. Seed data is added only when explicitly enabled with
 `LOOM_DEMO_SEED=true`. Restart suspends unfinished work for reconciliation.
 
 ## PostgreSQL profile
@@ -156,6 +161,9 @@ Mnesia data requires the offline exporter/importer; runtime startup never import
 ```sh
 # From the repository root: disposable SQL host, recovery and browser suites.
 python3 scripts/check_postgres_dashboard.py --output /tmp/dashboard-check
+
+# Release commands run in the host project.
+cd examples/dashboard_host
 MIX_ENV=prod mix release
 # Supply the PostgreSQL and secret-file variables described above.
 PHX_SERVER=true _build/prod/rel/dashboard_host/bin/dashboard_host start

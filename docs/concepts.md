@@ -1,136 +1,130 @@
 # Core concepts
 
-Loom is a control plane around coding agents. The main unit visible to a user is a project; the unit of
-work is a task; the concrete attempt to run an agent is an execution.
+## Host, instance and scope
 
-## Objective document
+The **host** is your Elixir application. It owns authentication, product permissions,
+worker implementations, external services and business data. A **Loom instance**
+is an engine supervision tree started by that host. Its binary `id` is a persistent
+storage namespace; an optional OTP `name` is how local callers find it.
 
-An objective document captures the requested outcome, constraints, non-goals, acceptance criteria,
-requester, and autonomy level. Loom parses the Markdown into structured data before invoking a planner.
-Malformed documents are rejected before a project starts.
+Use stable instance IDs across deploys. Two concurrent instances cannot own the
+same durable namespace. Different instances can share a pool/database while keeping
+workflow identity separate. A **scope** identifies the application, tenant and
+resource within an instance. A trusted host constructs the scope and actor context;
+it does not accept a browser's claim to be another tenant or actor.
 
-The planner converts the objective into a directed acyclic graph (DAG). Loom rejects empty graphs,
-duplicate task IDs, unknown or self-dependencies, cycles, and malformed task fields.
-
-With a repository configured, planning uses a committed revision, file index, and
-project instructions. The Claude planner can inspect code and tests through optional
-[read-only MCP tools](mcp.md#enable-repository-aware-planning). Loom records the inspected
-revision and tool-call evidence. If essential information is missing, planning pauses
-as an intake until the operator answers; see [CLI intake commands](cli.md#clarify-an-objective-before-execution).
-
-## Project
-
-A project owns one objective and its task graph. Project IDs are generated as `project-N`. A project is
-`active`, `evaluating`, `escalated_for_human_review`, `completed`, or `failed`.
-Completion checks all tasks in the current graph, including follow-ups;
-merge-enabled projects require their integration. With
-[objective acceptance](configuration.md#objective-acceptance) enabled, the integrated
-result must also satisfy every original criterion. An assessment can create bounded
-follow-up work or escalate missing evidence. A graph with every task completed can
-therefore still have an unfinished objective.
-
-## Task
-
-A task contains a title, description, acceptance criteria, dependencies, priority, expected files,
-worker type, timeout, retry policy, and Git workspace metadata. Planner task IDs are qualified with the
-project ID, for example `project-1/add-health-endpoint`.
-
-The task lifecycle is:
-
-```text
-created
-  -> waiting_dependencies
-  -> ready
-  -> running
-  -> validating
-  -> reviewing
-  -> completed
+```elixir
+context = %{
+  schema_version: 1,
+  scope: %{application: "documents", tenant: "acme", resource: "invoices"},
+  actor: %{id: "user-42", authority_ref: "grant-reference"}
+}
 ```
 
-A worker that finishes with unresolved blocking questions enters `waiting_for_context`
-before validation. Answering those requests schedules a new execution under retry policy.
-See [MCP questions and blockers](mcp.md#answer-questions-and-blockers).
+`authority_ref` is a reference for your policy to verify against current grants.
+It is not an engine-issued permission. The host implements `Loom.Authorization`;
+only `:allow` grants access. Queries and operation completion also recheck authority.
 
-Failure paths can return a task to `ready`, escalate it for human review, or terminate it as `failed` or
-`cancelled`. A review may request revision, consuming the same retry policy. Once retry attempts reach
-the configured maximum, the task becomes `escalated_for_human_review`.
+## Definition, workflow and command
 
-With [automatic repair](configuration.md#automatic-repair-and-replanning) enabled,
-execution, validation, and review failures enter `waiting_for_repair`. A bounded
-planner call supplies repair instructions for the same task and can add follow-up
-tasks before its unstarted consumers. The task retains its original criteria,
-worktree, and histories. New work follows the normal scheduling and approval gates;
-running and completed consumers cannot be rewritten. Invalid plans, uncertainty,
-timeouts, budget denial, and exhausted repair limits escalate to the operator.
-Cancellation prevents a late repair response from resuming the task.
+A **definition** is a versioned, finite directed acyclic graph. Operation steps name
+registered operation/version pairs; gate steps require an explicit host decision.
+The graph has declared limits on steps, attempts, duration, output and cost.
+Submitted data never selects arbitrary BEAM modules or executable paths.
 
-Dependencies normally unblock after completion. When merging is enabled, downstream tasks wait until
-their dependencies are integrated into the target branch.
+A **workflow** (a **run** in the dashboard) is one execution of a definition with
+input, identity, scope and retained history. `host_run_id` connects it to your
+product's own request. A **command** requests a change: submission, approval,
+cancellation, inspection, retry, continuation or a limit update.
 
-## Execution
+Choose stable command IDs for one logical request and retain the exact payload.
+A replay retrieves the original outcome when allowed; it is not an instruction to
+do the action again. Reusing an identity with conflicting content is rejected.
+Many commands include an `expected_revision` obtained from a current snapshot.
+Refresh and review stale state before issuing a new decision.
 
-An execution is one attempt to run one task. Its status is `queued`, `running`, `completed`, `failed`,
-`denied`, or `cancelled`.
+## Steps and attempts
 
-Execution records include, when available:
+An operation step becomes eligible when its dependencies permit execution and the
+engine admits it under capacity, budget and policy checks. Its **attempt** retains
+one concrete invocation, including an operation ID, generation, deadline and input
+digest. A retry creates another attempt and retains the earlier evidence.
 
-- adapter, model, runtime, node, and OS process ID;
-- queue, start, heartbeat, finish, and duration timestamps;
-- branch, worktree, base commit, resulting commit, and changed files;
-- bounded output, exit status, timeout and cancellation details;
-- token usage and cost reported by the adapter.
+The worker receives `input["workflow"]`, `input["step"]` and
+`input["dependencies"]`, keyed by dependency step ID. It returns a correlated
+result using `Loom.Operation.result/4`. Outputs are bounded JSON values with string
+keys; `:null` represents JSON null. A successful process exit alone is not an
+accepted workflow result.
 
-The task inspector shows the latest execution and a bounded tail of its output.
+A gate decision binds the exact candidate digest, evidence digest, policy version
+and workflow revision. Your host must authenticate its approval receipt and actor.
+A nonempty receipt string does not prove approval.
 
-## Capacity
+## States and operator decisions
 
-The global capacity manager limits concurrent workers. Requests are priority-ordered within a project
-and dispatched round-robin across projects. It also tracks reported costs and can deny work when a
-global or project budget is exhausted. Automatic repair planning and objective
-assessment share these slots and reported-cost budgets; queued requests recheck
-budgets before launch.
+| Run state | Meaning and next action |
+| --- | --- |
+| `active` | Work can be running or waiting for dependencies/local capacity. Inspect the step and execution panels. |
+| `waiting_for_approval` | Review the gate's candidate and evidence, then approve or reject through an authorized host action. |
+| `suspended` | Execution stopped with interrupted or uncertain work. Inspect the exact attempt before continuing or retrying. |
+| `completed` | Required workflow steps finished under the declared contract. External product acceptance still belongs to the host. |
+| `failed` | The workflow could not complete under its limits or accepted operation outcomes. Read the retained reason and attempts. |
+| `rejected` | A gate was rejected. |
+| `cancelled` | Cancellation completed under the workflow contract. A cancellation request alone does not establish this outcome. |
 
-Worker capacity denial and queuing are operational states, not task failures. The TUI explains these
-states and shows active worker placement. A denied repair-planning request escalates
-the task; a denied objective assessment escalates the project.
+Native task/attempt states are more detailed than workflow states. Use returned
+eligibility and continuation evidence instead of guessing permitted actions from
+a color or status label.
 
-## Repository and worktree
+## Effects and uncertainty
 
-When `repo_path` is configured, the repository manager creates a task branch and Git worktree from the
-configured base reference. Workers run inside that worktree. Validation and review inspect the same
-isolated result, and the merge coordinator integrates accepted branches into the target branch.
+| Effect class | Intended use |
+| --- | --- |
+| `:read_only` | Work that does not mutate external state or incur a charge. |
+| `:billable` | Work that may incur charges, including model calls. |
+| `:idempotent_mutation` | A host-controlled mutation with real deduplication and verifiable receipts. |
+| `:uncertain_mutation` | A mutation whose outcome may be unknown after interruption. |
 
-Loom refuses to merge into a dirty target checkout and aborts failed rebases or merges.
-Worktrees separate Git changes; they do not sandbox the agent from the host operating system.
+Loom durably records an effect intent before invoking the worker. Database state,
+events and command receipts commit together. That transaction cannot make an
+arbitrary remote API or filesystem write atomic with workflow state.
 
-## Validation, review, and merge
+An interrupted effect can have happened even when its result was not received.
+Loom suspends uncertain work and does not automatically replay it. The effect class
+is a declaration, not an exactly-once guarantee. Optional `inspect/2` and `cancel/3`
+callbacks let the host recover evidence or request a fence. Inspection does not
+resume a workflow. Retry requires verified retry-safe evidence; continuation after
+verified completion preserves the original attempt and limits.
 
-These are independent gates and are opt-in:
+`Loom.Effects` can commit a PostgreSQL business mutation and its receipt in the same
+transaction. `Loom.Outbox` retains delivery intent for an authenticated, deduplicating
+receiver. The host still owns transport, polling, verification and supervision.
 
-- Validation runs configured local commands and records each result.
-- Review asks a review adapter for `accept`, `revision_required`, or `reject`.
-- Merge rebases and merges the task branch, then marks the dependency as integrated.
+## Capacity, budgets and measurements
 
-With `supervised` autonomy, every merge candidate waits for operator approval. With `trusted` autonomy,
-eligible candidates merge automatically. Escalations still require an operator.
+**Local worker capacity** limits local concurrent execution. Setting it to zero
+pauses new local worker starts; active work continues. **Outstanding-operation
+capacity** limits unresolved admitted operations, including work that has outlived
+a local worker. These limits are shared across scopes in an instance and require
+separate administrative permissions to change.
 
-## Events and attention
+A budget reservation bounds admitted work. Missing settlement evidence means
+unknown usage, not zero. Host-verified receipts settle or correct accounting.
+Reported model names and token counters are observations; they do not establish
+prices, verified charges or the model actually used.
 
-Loom records task transitions, capacity decisions, validation and review results, merge approvals,
-cancellations, and notifications. The TUI presents recent activity and tasks needing attention.
+**Events** are ordered workflow history. **Activity** is a bounded stream of
+redacted observations/logs. **Attempt reports** retain versioned host observations
+beyond rolling activity. **Artifacts** are host-owned bytes and authenticated links;
+a workflow backup alone cannot recover an external object store.
 
-Attention currently includes:
+## Schedules and retention
 
-- objective acceptance escalations and interrupted assessments requiring reconciliation;
-- tasks escalated after retries are exhausted or a repair needs operator review;
-- failed tasks;
-- supervised merge candidates awaiting approval;
-- tasks waiting for answers to blocking questions or blockers.
+Recurring UTC schedules and delayed retries are different mechanisms. A recurring
+schedule submits new workflows under current host authority. A delayed retry is an
+explicit retry of an eligible attempt after a not-before time. Neither makes an
+uncertain effect safe to repeat. See the SDK's [schedule reference](../packages/loom_elixir/README.md).
 
-Operator actions are recorded with the supplied identity and, for cancellation, a reason.
-
-## Identity and trust
-
-Loom is currently a local, single-user system. `Requested By` labels a project and `LOOM_APPROVED_BY`
-labels operator actions, but neither is an authenticated account. Distributed Erlang's cookie protects
-node connectivity; anyone with access to that cookie and network surface should be treated as trusted.
+Optional event windows bound retained event history. Expired cursors require a new
+snapshot and subscription; they do not erase command receipts or billing evidence.
+A small event window is not full archival, receipt expiry or database compaction.

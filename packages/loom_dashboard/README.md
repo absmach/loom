@@ -51,6 +51,9 @@ tracks the remaining deliveries and dated Oban Pro/Web and Hatchet comparisons.
 Try the [runnable host](../../examples/dashboard_host/README.md). Current qualification:
 Elixir 1.20.2 / OTP 29, Phoenix 1.8.14 and LiveView 1.2.12.
 
+Operators can start with [Using the dashboard](../../docs/dashboard.md). The steps
+below are for developers embedding it into an authenticated Phoenix host.
+
 ## 1. Add the package and start an instance
 
 For a sibling source checkout:

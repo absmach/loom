@@ -5,6 +5,14 @@ Your application defines workflows, supplies workers and policies, and owns its
 Loom instance. The engine provides workflow execution, dependencies, approval
 gates, scoped queries and ordered events, with PostgreSQL as its durable store.
 
+## Start here
+
+- [Try Loom in a browser](docs/getting-started.md): a local PostgreSQL demo with no model account.
+- [Embed a workflow](docs/embedding.md): runnable SDK tutorial and durable host integration.
+- [Use Loom Code](docs/coding-workflows.md): agents, Git worktrees, review and gated publication.
+- [Read the user guides](docs/README.md): concepts, dashboard, configuration, operations and troubleshooting.
+- [Develop Loom](docs/internal/development.md): package ownership, implementation workflow and focused tests.
+
 ## Packages
 
 | Package | Responsibility |
@@ -13,7 +21,7 @@ gates, scoped queries and ordered events, with PostgreSQL as its durable store.
 | `apps/loom_store` | Generic workflow storage and instance isolation |
 | [Loom Elixir SDK](packages/loom_elixir/README.md) | Elixir supervision, Control API, queries and subscriptions |
 | [Loom Dashboard](packages/loom_dashboard/README.md) | Optional embeddable Phoenix LiveView workflow explorer |
-| [Loom Code](packages/loom_code/README.md) | Coding-agent application: repositories, agents, validation, review and merging |
+| [Loom Code](packages/loom_code/README.md) | Coding-agent application: repositories, agents, validation, review and gated local publication |
 
 The generic engine has no dependency on Loom Code. Loom Code is an Elixir application
 using the same public SDK as every other product, ready for a later repository
@@ -58,17 +66,17 @@ product extensions, with dated Oban Pro/Web and Hatchet comparisons.
 ## Develop
 
 ```sh
+rebar3 compile
 python3 scripts/check_architecture.py
-python3 scripts/check_postgres_engine.py --output /tmp/loom-engine-check
+(cd packages/loom_elixir && mix deps.get && mix run ../../docs/examples/first_workflow.exs)
 ```
 
-The database-owning engine runner requires Docker Compose and uses only disposable
-PostgreSQL databases. `scripts/check_pg8_release.py --output /tmp/loom-pg8-check`
-runs the full release and operating matrix with a bounded load probe.
+The root Rebar workspace builds the generic Erlang library. The SDK tutorial uses
+explicit disposable ETS; durable hosts use PostgreSQL. Build Loom Code with Mix in
+`packages/loom_code`; only that product needs a C compiler for its Linux process guard.
 
-The root Rebar workspace builds only the generic Erlang library. Build and test
-Loom Code with Mix in `packages/loom_code`; only that product requires a C compiler
-for its Linux process cleanup helper.
-
-See [testing](docs/internal/testing.md), [validation](docs/internal/validation.md)
-and [product architecture](docs/internal/design/loom-product.md).
+See [Contributing](CONTRIBUTING.md), [development](docs/internal/development.md),
+[current architecture](docs/internal/architecture.md) and
+[focused testing](docs/internal/testing.md). PostgreSQL integration runners own
+disposable databases; full release/operating/load matrices are separate tasks, not
+the default development loop.

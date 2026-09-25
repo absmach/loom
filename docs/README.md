@@ -1,38 +1,52 @@
 # Loom documentation
 
-Loom turns a written objective into tasks executed by coding agents, then coordinates
-validation, review, and integration. Start with the setup guide, then configure the
-workflow for your repository.
+Loom is an embedded workflow engine for applications that coordinate agents,
+services and human decisions. Your application owns authentication, workers and
+business data. Loom owns workflow state, scheduling, approval gates and retained
+execution evidence. PostgreSQL is the only durable backend; explicit ETS instances
+are useful for disposable tests.
 
-For embedding, start with the [Elixir SDK guide](../packages/loom_elixir/README.md)
-and [Dashboard guide](../packages/loom_dashboard/README.md). Native workflow controls,
-durable effects, runtime limits and recurring UTC schedules are implemented under
-the [D5 supported profile](internal/d5-qualification.md).
-[Loom Code](../packages/loom_code/README.md) is the coding application on the same SDK.
-The guides below describe coding workflows and standalone interfaces;
-[product architecture](internal/design/loom-product.md) records the shared direction.
+## Choose a starting point
 
-| Guide | What it covers |
+| You want to… | Start here |
 | --- | --- |
-| [Getting started](getting-started.md) | Build Loom, connect, and submit an objective |
-| [Core concepts](concepts.md) | Projects, tasks, execution, capacity, and approval gates |
-| [Configuration](configuration.md) | Repository settings, workflow stages, timeouts, and budgets |
-| [Coding agents](agents.md) | Choose an agent, configure its model, and allow repository tools |
-| [MCP](mcp.md) | Enable shared context, findings, questions, and blockers |
-| [CLI reference](cli.md) | Commands and connection environment |
-| [Terminal UI](tui.md) | Inspect work and handle operator actions |
-| [Troubleshooting](troubleshooting.md) | Diagnose connection, agent, and workflow failures |
+| Try a workflow in a browser without a model account | [Getting started](getting-started.md) |
+| Understand runs, attempts, gates and recovery | [Core concepts](concepts.md) |
+| Build your first workflow and host operation | [Embedding Loom](embedding.md) |
+| Operate runs and inspect evidence | [Dashboard guide](dashboard.md) |
+| Connect PostgreSQL and configure an instance | [Configuration](configuration.md) |
+| Run coding agents against a repository | [Loom Code](coding-workflows.md) and [agent adapters](agents.md) |
+| Deploy, back up or recover a host | [Operations](operations.md) |
+| Diagnose a failure | [Troubleshooting](troubleshooting.md) |
+| Change Loom itself | [Developer guide](internal/development.md) |
 
-The default ETS backend stores state in memory. The optional
-[PostgreSQL backend](configuration.md#durable-storage) persists workflow state and
-supports coding restart reconstruction. Use the current deployment in a trusted
-local environment.
-[Automatic repair and follow-up replanning](configuration.md#automatic-repair-and-replanning)
-and [independent objective acceptance](configuration.md#objective-acceptance) are
-available as opt-in workflows. Acceptance can add missing work or escalate before
-declaring success. Embedded workflows support explicit effect reconciliation,
-verified retry and conservative recovery; see the [SDK guide](../packages/loom_elixir/README.md)
-for the supported contracts.
+## What is shipped
 
-Contributor guides, architecture, plans, decisions, and historical test results are
-kept in [Internal documentation](internal/README.md).
+- **Loom engine:** Erlang/OTP applications `loom_core` and `loom_store`.
+- **Elixir SDK:** builders, commands, queries, subscriptions, effects and outbox
+  helpers. See the [SDK reference](../packages/loom_elixir/README.md).
+- **Loom Dashboard:** optional Phoenix LiveView views mounted inside your host.
+  See the [integration reference](../packages/loom_dashboard/README.md).
+- **Loom Code:** an Elixir application using the SDK for finite coding workflows.
+  See the [package reference](../packages/loom_code/README.md).
+
+The SDK is called inside your application's BEAM VM. A shared Loom Server and
+its remote APIs are planned, not shipped. The former standalone `loom` CLI, TUI,
+objective-intake service and built-in MCP server are not current interfaces.
+[CLI](cli.md), [TUI](tui.md) and [MCP](mcp.md) explain their current alternatives.
+
+The packages are pre-release and consumed from this repository through local paths
+or a pinned Git revision; separate Hex packages are not published. The declared
+SDK baseline is Elixir 1.17+ and OTP 27+, with the recorded qualification environment
+using Elixir 1.20.2 and OTP 29. Minimum-version coverage is not a tested matrix.
+The repository's PostgreSQL fixture pins PostgreSQL 18.6; current configuration
+requires major 18 and a writable primary with direct sessions.
+
+Migration to PostgreSQL is complete for the [recorded development scope](internal/pg6-release-qualification.md).
+Large retained-history tiers, hour-long soaks, high availability and production
+capacity claims remain outside that evidence. The current runtime does not load
+Mnesia. Existing legacy data uses the separate [offline migration tools](../tools/postgres_import/README.md).
+
+Maintainer references, decisions and dated implementation history live in
+[Internal documentation](internal/README.md). Those historical records do not
+replace the current usage guides above.

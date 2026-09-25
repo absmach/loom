@@ -1,0 +1,91 @@
+# Using the dashboard
+
+Loom Dashboard runs inside the application that owns your workflows. Your host
+chooses which instances/scopes you can see and which actions are enabled. The
+[runnable demo](getting-started.md) includes sample actions; another integration
+may intentionally expose read-only views.
+
+## Find a run
+
+The Runs page shows an authorized creation-time cohort. Its initial UTC range is
+the preceding 24 hours and stays fixed while the page polls. **Latest 24 hours**
+moves the range forward. Search, status filters, scope selection and pagination
+narrow what you see. Bookmark the URL to preserve those filters.
+
+Totals describe all matching authorized runs, not just the visible page. They are
+current outcomes of runs created in the selected interval, not the number of runs
+that finished during it. If a cohort exceeds configured scan bounds, narrow its
+range or filters; Loom reports a limit rather than silently showing partial totals.
+A host can increase trusted bounds, but doing so is not a capacity qualification.
+
+## Inspect a run and attempt
+
+Open a run to see its dependency graph, current state and approval gates. Select
+an operation step, then an attempt to inspect its input, dependency output, result,
+failure reason, activity, retained reports and available artifacts. Earlier attempts
+remain evidence after a verified retry; the newest attempt does not replace them.
+
+Use the event history to understand transitions. Activity can be truncated or
+expire under its own bounds. Retained attribution/report history is distinct from
+that rolling log. Model labels and token measurements are reported observations;
+unknown values are not zero and do not establish verified charges.
+
+Artifact links are supplied by the host. Their presence does not mean the engine
+stores the file. An expired/unavailable artifact needs the host's storage policy;
+restoring workflow rows does not restore external bytes.
+
+## Take an action
+
+| Action | What to check first |
+| --- | --- |
+| Approve/reject | Review the exact gate candidate and evidence. Approval applies to that revision. |
+| Cancel run | Read the affected state and give a reason. An in-flight external effect may remain uncertain. |
+| Check outcome | Inspect existing evidence for an uncertain attempt; this does not resume it. |
+| Stop external work | Request a host-owned cancellation fence. A request is not proof the remote work stopped. |
+| Resume workflow | Confirm that the recorded evidence permits continuation. It does not repeat a completed effect. |
+| Retry | Require verified retry-safe evidence for the exact attempt; a new attempt consumes existing limits. |
+| Schedule retry | Review the exact retry target and UTC not-before time. This is not a recurring schedule. |
+
+Actions require host opt-in and current authorization. Confirmation does not grant
+permissions. If a command reports stale revision, refresh and review the new state.
+If it reports unknown durability or loses its response, preserve its command identity
+and inspect the existing receipt before trying again.
+
+For bulk cancellation or retry, review the frozen list of selected targets and
+reason. Each target is still authorized individually. A batch can have mixed
+accepted/rejected outcomes. Reopening its receipt URL reads results; pending items
+only proceed through explicit **Continue this batch**.
+
+## Capacity, usage and schedules
+
+Local worker counts describe execution in the current host. They do not prove
+remote executor availability. Outstanding reservations track unresolved admitted
+work, which may persist after a local worker exits. Instance-wide limits require
+separate administrative authority and can be shared by several scopes.
+
+Setting the local worker limit to zero pauses new local starts. Closing outstanding
+admission rejects new admissions; it does not cancel existing work or retry earlier
+denials when reopened. Review the scope of a setting before changing it.
+
+Usage panels separate verified accounting from host-reported measurements. Resolve
+unknown reservations through the host's evidence/reconciliation process. Changing
+a displayed token report does not settle a financial charge.
+
+The optional Schedules page manages recurring UTC submissions. Pause a schedule to
+prevent future occurrences; it does not cancel runs already created. Manual trigger
+and automatic occurrence authority are checked separately. Refreshing a schedule
+or command receipt never triggers another occurrence.
+
+## Connection and access changes
+
+Live views recheck host/native authorization. Revocation clears data on a subsequent
+refresh; it cannot recall content already delivered to the browser. After reconnect,
+use the displayed snapshot and receipts as current evidence. Expired event cursors
+produce a history-boundary notice and recover to available history.
+
+For missing runs, check the workspace, UTC range and current permissions before
+assuming data was lost. For an unavailable panel, inspect the host/database logs and
+[troubleshooting guide](troubleshooting.md); do not change storage backends.
+
+Developers mount the views and enable individual controls using the
+[dashboard integration reference](../packages/loom_dashboard/README.md).

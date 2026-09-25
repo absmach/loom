@@ -3,9 +3,14 @@
 Maintainer and design material lives here. Instructions for running Loom belong in
 the [user documentation](../README.md).
 
-Start with [Loom product architecture](design/loom-product.md) for the agreed
-direction: embedded engine, Elixir SDK, dashboard and product integrations.
-It distinguishes accepted decisions from pending implementation and deferred work.
+For current implementation work, read [Development](development.md),
+[Architecture](architecture.md), [Extending operations](adapters.md) and
+[Testing](testing.md). [User guides](../README.md) cover setup and product use.
+
+[Loom product architecture](design/loom-product.md) describes the agreed product
+direction, including proposed services and integrations. Dated PG/D-series plans,
+ADRs and qualification logs below preserve historical decisions and evidence; use
+the current guides for commands and runtime setup.
 
 | Document | Purpose |
 | --- | --- |

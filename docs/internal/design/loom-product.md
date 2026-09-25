@@ -9,10 +9,12 @@ profiles; see [D5 qualification](../d5-qualification.md). D6 is complete for the
 Broader product integrations remain planned. The agentic
 AI infrastructure direction is agreed; market differentiation and future extensions
 require validation.
-**Storage direction (2026-09-22):** [ADR 0011](../decisions/0011-postgresql-single-durable-store.md)
-selects PostgreSQL as the sole future durable backend, including embedded use.
-The [transition plan](postgresql-transition.md) is the next implementation track;
-current runtime storage remains Mnesia until migration and qualification complete.
+**Storage implementation (2026-09-25):** [ADR 0011](../decisions/0011-postgresql-single-durable-store.md)
+is implemented: PostgreSQL is the only durable runtime, including embedded use.
+The [transition](postgresql-transition.md) is closed for its revised development
+scope. Mnesia remains only in isolated pinned legacy tooling. See
+[current architecture](../architecture.md) for implemented behavior; proposed
+service and product integrations below remain future work.
 **Date:** 2026-09-16
 **Product evolution (2026-09-21):** [ADR 0009](../decisions/0009-shared-loom-service.md)
 accepts a shared Loom service alongside embedded deployment; implementation and
@@ -68,8 +70,8 @@ runs its own instance, coordinating its existing workers through native calls or
 existing APIs. Product code defines workflows, authorization and acceptance.
 Loom owns coordination, waits, retries, cancellation, progress and recovery.
 
-Mnesia is the durable workflow store for all five products. The earlier Lydian
-request for a PostgreSQL workflow backend is superseded by this shared choice.
+PostgreSQL is the durable workflow store for embedded hosts. ADR 0011 supersedes
+the earlier shared Mnesia choice; products use the same engine storage contract.
 
 Loom defines the shared architecture and public contracts. Lydian, like every
 other product, adapts to them. Product briefs provide use cases and acceptance
@@ -102,7 +104,8 @@ production multi-tenant isolation, high availability or a completed server produ
 
 Embedded deployment remains supported. This evolution preserves the current D6
 checkpoint and D3–D5 qualified profiles; detailed service sequencing is separate.
-Mnesia remains the selected store under its existing growth-boundary decision.
+PostgreSQL is the selected durable store under ADR 0011; deployment-scale
+qualification remains separate from the completed migration.
 Hosted SaaS, commercial terms and distributed failover are later decisions.
 
 ## Product direction and engineering principles
@@ -114,7 +117,7 @@ Hatchet and Oban through architecture, implementation quality, developer experie
 and operational clarity. The five owned products are its first consumers and
 acceptance environments, not the limits of its design or authorities over it.
 
-The initial delivery is embedded Erlang/Elixir with Mnesia. Broader applicability
+The implemented delivery is embedded Erlang/Elixir with PostgreSQL. Broader applicability
 comes from coherent public contracts and independent execution adapters; it does
 not require shipping every language SDK or deployment model at once.
 
@@ -154,7 +157,7 @@ not require shipping every language SDK or deployment model at once.
    an inspectable reason, supporting evidence and its permitted next actions.
    The dashboard must report engine truth, including incomplete cancellation.
 8. **Prefer the simplest architecture that satisfies the contract.** Start with
-   an embedded engine, Mnesia, a coherent SDK and an optional dashboard. Add services,
+   an embedded engine, PostgreSQL, a coherent SDK and an optional dashboard. Add services,
    adapters and abstractions for demonstrated requirements, not feature-count parity.
 
 ### How quality will be demonstrated
@@ -305,20 +308,18 @@ and questions await engine support. No Hex release has been published.
 
 ## Storage and correctness baseline
 
-Use Mnesia as the authoritative workflow store across all five products, with
-isolated state per instance. The existing storage boundary remains useful for
-encapsulation and testing; no second durable backend or cross-backend conformance
-suite is required. ETS remains a development option with weaker guarantees and
-cannot qualify durable customer execution. Product data stays in each product's
-own persistence layer. Receipts must commit with those product effects and be
-reconciled with Loom's Mnesia state, including in Lydian.
+Use PostgreSQL as the authoritative workflow store with isolated state per
+instance. The store boundary encapsulates transactions and testing; explicit ETS
+remains ephemeral and does not qualify durable execution. There is no second
+durable runtime backend. Product data remains host-owned.
 
-[ADR 0007](../decisions/0007-mnesia-storage-and-growth-boundaries.md) records why
-Mnesia remains the current choice, its memory/retention and concurrency tradeoffs,
-and when to reconsider PostgreSQL or a separate historical store. A host's SQL
-business-data commit and Loom's Mnesia commit are not one atomic transaction;
-reliable integration requires a durable outbox or equivalent delivery protocol.
-Larger-history and failover qualification remain explicit follow-up work.
+[ADR 0011](../decisions/0011-postgresql-single-durable-store.md) supersedes
+[ADR 0007](../decisions/0007-mnesia-storage-and-growth-boundaries.md). A host can
+commit its SQL mutation and receipt through the explicit `Loom.Effects` transaction.
+That does not make arbitrary workflow commands, remote services or filesystem
+mutations one atomic transaction. External effects require verified receipts,
+reconciliation and, when appropriate, a durable outbox/receiver boundary.
+Large-history and failover qualification remain separately scoped follow-up work.
 
 Before a durable embedded release, require:
 
@@ -630,7 +631,7 @@ standalone implementation history is recorded separately in the
 | --- | --- | --- |
 | 1. Public boundary | Instance-scoped engine, Control API, Events and Query API and Execution Protocol | Coding and deterministic non-coding workflows use public interfaces; two instances remain isolated |
 | 2. Elixir integration and first UI | `loom_elixir`, development host, dashboard Runs and Run detail | Host supervision and release packaging work; live updates/reconnection work; no coding prerequisites for the engine consumer |
-| 3. Durable contracts | Atomic Mnesia storage, authorization, receipts, asynchronous recovery, bound gates and limits | Mnesia and execution recovery tests pass; no duplicate accepted effects or renewed budgets |
+| 3. Durable contracts | Atomic PostgreSQL storage, authorization, receipts, asynchronous recovery, bound gates and limits | PostgreSQL and execution recovery tests pass; no duplicate accepted effects or renewed budgets |
 | 4. Lydian and Synth | Host adapters, approval inbox and concrete acceptance workflows | Lydian authoring survives restart/cancellation; Synth recovers a lost acceptance response for the exact approved revision |
 | 5. Repeatable adoption | Clara, Atomic and Parallax integrations; worker/usage dashboard views | Product-specific acceptance and single execution ownership; replaced loops retired after drain |
 

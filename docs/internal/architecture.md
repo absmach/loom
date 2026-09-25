@@ -1,104 +1,145 @@
-# Architecture
+# Current architecture
 
-Loom is a generic Erlang/OTP orchestration library. Elixir products embed it through
-a public SDK; product behavior lives in registered operations and host policies.
+Loom is a generic Erlang/OTP workflow engine embedded in a host. The Elixir SDK,
+optional Phoenix dashboard and Loom Code product build on that engine. PostgreSQL
+is the only durable backend; explicit ETS instances support disposable tests.
+The PostgreSQL transition is complete for the
+[recorded development scope](pg6-release-qualification.md).
 
 ```mermaid
 flowchart TD
-    A[Phoenix · SDK · CLI · HTTP · MCP · Webhooks] --> B[Control API]
-    B --> C[Loom engine · Erlang · Mnesia]
-    C <-->|Execution protocol| D[Agents · Compilers · Browsers · Services]
-    C --> E[Events and Query API]
-    E --> F[Dashboards · LiveView · Notifications]
+    User[User or host integration] --> Host[Authenticated host application]
+    Host --> SDK[Loom Elixir SDK]
+    Dashboard[Loom Dashboard in host Phoenix endpoint] --> SDK
+    SDK --> API[Erlang Control and Query APIs]
+    API --> Owners[Instance services and workflow owners]
+    Owners --> Store[Store facade and PostgreSQL transactions]
+    Store --> PG[(PostgreSQL)]
+    Owners --> Workers[Supervised operation workers]
+    Workers --> Operations[Host operations or Loom Code]
+    Operations --> External[Business systems, agents and Git]
 ```
 
-The API/transport boxes describe extension boundaries. The implemented public
-interfaces are the embedded Erlang facades and Elixir SDK; standalone remote
-HTTP/MCP/CLI transports can be independent consumers.
+The diagram shows the implemented in-process path. HTTP, MCP, webhooks or a CLI
+can be host-owned consumers; a generic shared Loom Server is planned, not shipped.
+The engine does not own an HTTP endpoint, authentication service or agent provider.
 
-## Ownership
+## OTP applications and package ownership
 
-| Package | Owns |
-| --- | --- |
-| `apps/loom_core` | Workflow DAGs, native tasks, scheduling, capacity, host authorization, gates, scoped reads and events |
-| `apps/loom_store` | Generic records, instance namespaces, Mnesia persistence and ephemeral ETS |
-| `packages/loom_elixir` | Elixir supervision, builders, commands, queries and subscriptions |
-| `packages/loom_dashboard` | Optional Phoenix LiveView explorer using the SDK |
-| `packages/loom_code` | Elixir Git/agent/validation/review operations and coding policy, using the SDK |
+| Layer | Owns | Must not own |
+| --- | --- | --- |
+| `loom_core` | Protocol validation, authorization boundaries, graph execution, scheduling, command/query behavior, gates, capacity and retained evidence. | Repository policy, model/provider choices, UI or coding-specific state. |
+| `loom_store` | Store records, transactions, codecs, SQL schema, pools, ownership and explicit ETS. | Product workflows or user authentication. |
+| `loom_elixir` | Public Elixir facades, builders, behaviours, subscriptions and helper interfaces. | A second workflow state machine. |
+| `loom_dashboard` | Scoped LiveViews/components, host callback interfaces and packaged assets. | A scheduler, database, independent authentication or a second LiveView client. |
+| `loom_code` | Finite coding graph, trusted repository configuration, agent/process/Git operations, candidate evidence and local publication. | Private workflow persistence, bypassing the SDK, or automatic main-branch merge. |
+| Host application | Authentication, authority, instance/pool lifecycle, operations, business data, transport, artifacts and deployment. | Treating user input as trusted module/command configuration. |
 
-Clara, Synth, Lydian, Atomic and Parallax follow the same pattern as Loom Code:
-supervise an instance, register operations, supply authorization and submit graphs.
-They do not need Loom Code. Neither the SDK nor dashboard depends on it.
+The root `rebar.config` builds `apps/*` with `epgsql` and `pooler`. Each native
+application also has a Mix project so SDK consumers build the same sources through
+normal dependencies. Loom Code alone builds the Linux C process guard.
 
-## Execution and durability
+## Read the source in this order
 
-A host configures binary operation name/version pairs with trusted modules,
-options and effect classes. Submitted input cannot select arbitrary modules.
-Each workflow has one coordinator and native supervised task/worker processes.
-The engine binds operations to instance, scope, workflow, task, attempt, input
-digest and deadline; dependencies carry bounded JSON outputs. Approval binds a
-specific candidate and evidence to the current workflow revision.
+1. [Loom facade](../../packages/loom_elixir/lib/loom.ex) and
+   [workflow builders](../../packages/loom_elixir/lib/loom/workflow.ex): public calls.
+2. [Control](../../apps/loom_core/src/loom_control.erl) and
+   [Query](../../apps/loom_core/src/loom_query.erl): command/read entry points.
+3. [Instance](../../apps/loom_core/src/loom_instance.erl) and
+   [coordinator](../../apps/loom_core/src/loom_project_coordinator.erl): ownership and transitions.
+4. [Store facade](../../apps/loom_store/src/loom_store.erl) and
+   [PostgreSQL store](../../apps/loom_store/src/loom_store_pg.erl): atomic durable state.
+5. [Operation behaviour](../../packages/loom_elixir/lib/loom/operation.ex) and
+   [authorization behaviour](../../packages/loom_elixir/lib/loom/authorization.ex): host boundaries.
+6. [Embedded supervisor](../../examples/embedded_host/lib/embedded_host/application.ex)
+   and [storage owner](../../examples/embedded_host/lib/embedded_host/storage.ex): executable wiring.
 
-The accepted target is PostgreSQL as the sole durable store under
-[ADR 0011](decisions/0011-postgresql-single-durable-store.md); the
-[transition plan](design/postgresql-transition.md) is pending implementation.
-The current runtime described below has not yet changed.
+Some internal modules retain historical `project` and `task` names. Their generic
+records do not reintroduce the removed standalone coding-project engine.
 
-Mnesia is the durable store; [ADR 0007](decisions/0007-mnesia-storage-and-growth-boundaries.md)
-records the choice, PostgreSQL tradeoffs and conditions for reconsideration. The
-current `disc_copies` tables reside in RAM and on disk. Retained history/runtime
-growth, broader failover and cross-database host transactions require explicit
-design; the qualified profile is one active owner per instance on a local node.
+## Command and execution path
 
-The engine flushes effect intentions before invoking
-workers. Interrupted effects and unfinished workflows after restart suspend for
-inspection; they are never blindly replayed. State, events, intents and command
-receipts commit atomically. Explicit inspection, durable budgets and
-[continuation after verified success](design/workflow-continuation.md) are implemented.
-[Explicit retry](design/explicit-retry.md) requires verified retry-safe evidence.
-[Delayed retry](design/delayed-retry.md) adds durable explicit schedules and cancellation.
-[Repair progress guards](design/repair-progress.md) bound fixed-DAG repair admissions
-and repeated candidates. [Receiver-side fences](design/remote-effect-boundary.md)
-can persist before delivery and block late transactional Mnesia mutations across
-receiver restart. Dynamic repair planning and production distributed delivery remain on the
-[implementation backlog](design/embedded-implementation-plan.md).
+A trusted host builds context and a versioned command. The native API validates
+shape/limits and evaluates current host authorization. The state owner checks
+identity, expected revision, replay receipts and eligibility, then commits the
+transition, associated events and command receipt atomically.
 
-The opt-in [host sender outbox](design/durable-outbox.md) retains exact delivery and
-fence intent with bounded durable claims, backoff and current authorization. Hosts
-supply authenticated transport, evidence verification and dispatcher supervision;
-sender restart never resets limits or automatically resumes engine workflows.
-The [remote host example](../../examples/remote_host/README.md) connects that boundary
-to public SDK adapters with authenticated loopback requests and a pinned receiver
-incarnation. Workflow reconciliation and continuation remain explicit commands.
+A workflow is a fixed DAG with registered operation/version pairs. Its coordinator
+and supervised task/worker processes use dependency outputs and bounded inputs.
+Admission observes local capacity, outstanding reservations, budgets and policy.
+Before an effectful invocation, the engine persists the exact dispatch intention.
+Worker results are correlated to instance/scope/workflow/task/attempt/operation,
+generation and input digest. Completion authority and evidence are checked again.
 
-Hosts can perform a bounded offline [standalone import](design/standalone-import.md)
-of supported generic records through the SDK. It preserves original identity and
-recovery evidence; historical coding-product conversion is a separate host concern.
+Host authorization is synchronous and must return promptly. It must not reenter the
+same state owner while that owner is evaluating a command. Arbitrary host callbacks
+and external side effects do not belong inside retryable SQL transactions.
 
-## Retained host evidence
+## Database and instance ownership
 
-The generic [attempt-report ledger](design/attempt-reports.md) retains host-supplied
-identities and absolute measurement revisions outside rolling activity. Commands
-require dedicated authority, exact target binding, revision checks and reasons;
-workflow totals read one effective report per retained attempt. Mnesia schema 9
-fences older writers, with a backup before upgrading nonempty namespaces. Reports
-are unverified observations and do not change billing or execution outcomes.
-[Artifact lifecycle](design/artifact-availability.md) keeps bytes, expiry and archival
-with the host; native restore alone cannot recover external objects.
+Core schema 9 includes durable workflow/attempt records, retained collections,
+command receipts, effects, accounting, schedules and query projections. Typed SQL
+columns/indexes support bounded queries; canonical payloads preserve authoritative
+records. The codec uses a versioned tagged representation with existing-atom,
+size/depth/node limits, not arbitrary executable Erlang terms or a cross-language API.
 
-## Observability
+Administrative migrations use checksums, locking and structural checks. Runtime
+roles receive explicit privileges and cannot migrate. Pool startup validates the
+existing schema and writable PostgreSQL profile. Runtime code never creates an
+implicit replacement database or selects another backend after failure.
 
-The implemented [API telemetry](design/api-telemetry.md) uses bounded ephemeral ETS
-counters/histograms, a separately authorized SDK query and Prometheus exposition.
-Workflow history and accounting remain durable Mnesia evidence. Hosts own external
-metric storage and alerting.
+Each durable instance has one active owner, with database ownership fencing and
+epoch-bound handles. PostgreSQL instances are temporary supervisor children.
+Ownership loss stops local work instead of automatically reacquiring and replaying.
+The host owns pool monitoring and the explicit recovery/restart decision.
 
-[ADR 0008](decisions/0008-optional-opentelemetry-tracing.md) accepts optional
-OpenTelemetry tracing for cross-process/service correlation, with host-owned
-sampling/export and bounded overhead. Implementation and qualification are pending;
-no Collector or tracing backend is currently required by Loom.
+Separate IDs isolate instances. Context scopes and per-workflow authorization
+further restrict reads and commands inside an instance. Shared capacity/telemetry
+are instance-wide administrative observations and require separate permissions.
 
-See [ADR 0006](decisions/0006-native-elixir-loom-code.md), the
-[SDK guide](../../packages/loom_elixir/README.md) and
-[Loom Code guide](../../packages/loom_code/README.md). The former seven-application
-standalone architecture is retained in Git history, not in the generic platform.
+## Queries, events and evidence
+
+Queries validate context and apply current host authorization. Collections use
+bounded projections and fail explicitly on overflow instead of returning partial
+totals. Workflow detail and reconciliation retain authoritative evidence. Private
+query projections must preserve parity with those records.
+
+Ordered workflow events are distinct from revisions and rolling activity. SDK
+subscriptions deliver bounded pages with acknowledgements and reauthorize polls.
+Event-window expiry requires refreshing a snapshot/cursor, not manufacturing missing
+history. Command receipts and accounting evidence have separate retention needs.
+
+Activity is host-redacted, bounded observation. Versioned attempt reports retain
+host observations beyond the rolling window. Reported usage is not verified billing.
+Artifacts and download authorization belong to the host; database restore cannot
+recover external bytes on its own.
+
+## External effects and recovery
+
+Database commits do not make arbitrary network/filesystem work exactly once.
+An uncertain result, interrupted worker or restart can leave a workflow suspended.
+Inspection, external cancellation, verified retry and continuation are explicit
+commands. Neither a declared idempotent effect nor a receipt-shaped string is proof
+that replay is safe.
+
+`Loom.Effects` allows a host SQL mutation and its completion receipt to commit in
+one PostgreSQL transaction. `Loom.Outbox` retains bounded delivery/fence intent and
+claims; the host owns polling, transport, current authority and receiver evidence.
+The [remote example](../../examples/remote_host/README.md) demonstrates that contract
+with an authenticated loopback receiver and durable receiver identity.
+
+Retained coding work additionally depends on Git worktrees/objects and stable
+receipt keys. Loom Code publishes a local candidate branch only after its gate;
+remote push and merge remain host integrations.
+
+## Current limits and historical material
+
+OpenTelemetry integration and a shared remote service are accepted directions with
+implementation still pending. Large retained-history tiers, HA and one-hour soaks
+are not qualified by the migration closure smoke. See
+[the transition record](design/postgresql-transition.md) and [operations](../operations.md).
+
+Mnesia runtime modules, release dependencies and `Loom.Import` are removed. Only
+pinned offline exporter/source-fixture tooling still uses the old runtime in an
+isolated checkout. Historical Mnesia and standalone architecture descriptions in
+ADRs/plans explain past decisions; they are not current deployment instructions.

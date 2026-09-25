@@ -1,10 +1,13 @@
 # PostgreSQL development fixtures
 
-This is an isolated development/CI fixture. PG-3 now provides an explicit
-PostgreSQL engine/SDK configuration, native parity and ownership-loss coverage.
-The consolidated [PG-3 qualification](../../docs/internal/pg3-qualification.md)
-records phase coverage and operating limits. Existing instances and the live
-dashboard retain their current configuration and data.
+This is the reference for the current PostgreSQL profile and disposable integration
+fixtures. For a persistent runnable demo, use [Getting started](../../docs/getting-started.md).
+For host configuration and deployment, use [Configuration](../../docs/configuration.md)
+and [Operations](../../docs/operations.md). PostgreSQL is the only durable runtime;
+core schema is **9** and migration closure is [recorded](../../docs/internal/pg6-release-qualification.md).
+
+The runner catalogue below is for selecting relevant integration checks, not a
+sequence every developer must run. Existing previews are never fixture targets.
 
 ## Run the qualification
 
@@ -50,7 +53,7 @@ python3 scripts/check_postgres_store.py --output /tmp/loom-pg2-check
 This includes the foundation checks and adds a separate disposable database for
 shared CRUD/index conformance, transactional races/snapshots/retries, ownership
 across BEAM VMs, abrupt owner loss and a proxy-injected lost commit reply. See
-[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **7**. `0003_engine_events.sql` removes a uniqueness
+[PG-2 details](../../docs/internal/pg2-qualification.md). Current SQL schema is **9**. The following explains its incremental history. `0003_engine_events.sql` removes a uniqueness
 assumption that conflated operational event IDs with workflow revisions.
 `0004_recovery_index.sql` adds an index for active/cancelling workflow recovery.
 `0005_accounting.sql` and its transactional backfill add exact accounting
@@ -181,9 +184,14 @@ cannot read records that use the expanded depth/node range. No live records are
 converted by these checks.
 
 See the [transition plan](../../docs/internal/design/postgresql-transition.md) for
-remaining phases and the [PG-1 qualification](../../docs/internal/pg1-qualification.md)
+closure scope and the [PG-1 qualification](../../docs/internal/pg1-qualification.md)
 for evidence and limits.
 
 Schema 8 adds [durable receiver identities](../../docs/internal/pg4-receiver-identity.md)
 for PostgreSQL effect namespaces. Explicitly migrate and reapply runtime grants;
 existing receipt rows are preserved and no identity is assigned to populated ledgers.
+
+Schema 9 adds compact workflow/attempt query projections while keeping authoritative
+payloads. Older rows without projections remain readable. Runtime schema checks
+require the current version; migration and runtime grants remain explicit. Larger
+query bounds do not certify 100k-run capacity. See [current limits](../../docs/configuration.md#dashboard-collection-limits).

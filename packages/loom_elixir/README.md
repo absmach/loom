@@ -12,11 +12,15 @@ a verified retry-safe certificate and fresh host authority. Explicit delayed ret
 schedules and fixed-DAG repair guards with host progress evidence are also supported.
 Dynamic repair planning and questions remain later work. The optional LiveView dashboard is available.
 
+For a progressive walkthrough, start with [Embedding Loom](../../docs/embedding.md)
+and its runnable tutorial. This page is the detailed contract reference.
+
 ## Install
 
 Requires Elixir 1.17+ and Erlang/OTP 27+ (`json` is part of OTP). This slice was
 validated with Elixir 1.20.2 / OTP 29; a minimum-version CI matrix is still pending.
-No Hex dependency, model CLI, C compiler or coding runtime is needed for the SDK.
+No model CLI, C compiler or coding runtime is needed for the SDK. PostgreSQL
+driver dependencies are resolved by Mix; the SDK itself is not published to Hex.
 
 From a local Loom checkout, add this dependency to your product's `mix.exs`:
 
@@ -91,8 +95,8 @@ PostgreSQL instances use a **temporary** child specification: database ownership
 loss shuts down the instance and its local work without automatically reacquiring
 a lock. The host must deliberately start the child again; interrupted work suspends
 for inspection. Do not override this with a permanent restart policy. This cannot
-undo external work already dispatched. PostgreSQL helper transactions
-are not interchangeable; effects/outbox migration belongs to the next phase.
+undo external work already dispatched. Use the PostgreSQL effects/outbox helpers for host receipt boundaries; arbitrary
+external effects do not become atomic with workflow transitions.
 
 Public calls return `code: :unavailable` on operational store/lifecycle failures.
 Control API operational errors and process exits/timeouts also return
@@ -105,7 +109,9 @@ and payload and inspect/replay its existing receipt after recovery. Never create
 a fresh command identity merely because an acknowledgement was lost.
 
 [PG-3 qualification](../../docs/internal/pg3-qualification.md) records engine/SDK
-coverage and the remaining transition phases. This does not migrate existing Mnesia data.
+coverage. The [PostgreSQL transition](../../docs/internal/design/postgresql-transition.md)
+is complete for its recorded scope; existing legacy data still requires explicit
+offline migration.
 
 Storage must be explicit: use `storage: {:postgres, pool}` for durable workflows
 or `storage: :ets` for ephemeral tests. Migrate the database and grant the runtime

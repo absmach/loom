@@ -1,56 +1,146 @@
-# Development
+# Developing Loom
 
-Loom is a rebar3 Erlang/OTP umbrella with no third-party rebar dependencies. Use
-Linux with `/proc`, Erlang/OTP with the standard `json` module, rebar3, Git, a
-POSIX-like shell, and a C compiler (`cc`, or set `CC`). Runtime process-tree tests
-also use `setsid` from util-linux. A compile hook builds the small process guard
-from `apps/loom_runtime/c_src/` into the application’s `priv/` directory; relx
-includes it, so deployed releases do not need a compiler. There is no unguarded
-execution fallback when the helper or Linux subreaping is unavailable.
-External coding CLIs and model servers are needed only for live integration checks.
+This guide is for changing the repository. To integrate Loom into another product,
+start with [Embedding](../embedding.md). To operate a running host, use
+[Operations](../operations.md).
 
-## Build and run
+## Toolchain and first build
 
-From the repository root:
+The SDK declares Elixir 1.17+ and OTP 27+; recorded development qualification uses
+Elixir 1.20.2 / OTP 29. Use the recorded toolchain when reproducing those results.
+The native workspace uses rebar3 with `epgsql` and `pooler` dependencies. You also
+need Git and a shell. PostgreSQL integration runners require Python 3, Docker
+(with Compose for the functional fixtures) and OpenSSL.
+
+Loom Code development additionally requires Linux `/proc`, util-linux process
+tools and a C compiler (`cc` or `CC`). Mix builds its process guard from
+`packages/loom_code/c_src`; releases contain the compiled helper. Generic SDK and
+dashboard users do not need that coding helper. Node/npm and Chromium are needed
+only for browser tests or frontend asset work, not to serve packaged dashboard assets.
 
 ```sh
+git clone https://github.com/absmach/loom.git
+cd loom
 rebar3 compile
-rebar3 eunit
-rebar3 escriptize
-rebar3 release
+python3 scripts/check_architecture.py
+(cd packages/loom_elixir && mix deps.get && mix compile)
+(cd packages/loom_elixir && mix run ../../docs/examples/first_workflow.exs)
 ```
 
-Generated artifacts live under `_build/`; do not edit them. Follow
-[Getting started](../getting-started.md) to run the release and connect the client.
-[Configuration](../configuration.md) is the canonical application-options reference.
+The tutorial is a fast SDK sanity check with explicit ETS and no providers. The
+root Rebar workspace contains only `loom_core` and `loom_store`; it does not create
+a standalone release or CLI. Mix consumers compile the sibling Erlang applications
+through their own Mix entry points. Do not copy only one package directory out of
+the checkout.
 
-## Code organization
+## Repository map
 
-The [architecture guide](architecture.md#otp-applications) defines application ownership.
-Each application uses normal rebar3 `src/`, optional `include/`, and `test/` directories.
-Shared records live in [`loom_store.hrl`](../../apps/loom_store/include/loom_store.hrl);
-include them with `-include_lib("loom_store/include/loom_store.hrl")`.
-
-| Change | Main home |
+| Directory | Responsibility and entry points |
 | --- | --- |
-| Domain state, scheduling, capacity, Git coordination, shared context | `apps/loom_core` |
-| Store contract and records | `apps/loom_store` |
-| Command execution | `apps/loom_runtime` |
-| Agent or notification integration | `apps/loom_adapters` |
-| Public API and top-level wiring | `apps/loom` |
-| Terminal behavior and presentation | `apps/loom_tui` |
-| Command parsing and RPC clients | `apps/loom_cli` |
+| `apps/loom_core/src` | Generic command validation/authorization, workflow execution, scheduling, queries and retained evidence. Start at `loom_control`, `loom_query`, `loom_instance`, `loom_project_coordinator`. |
+| `apps/loom_store/src` | Store facade, explicit ETS, PostgreSQL pool/config/migrations/codec/ownership and SQL records. |
+| `apps/loom_store/include` | Shared native record definitions in `loom_store.hrl`. |
+| `apps/loom_store/priv/postgres` | Ordered SQL migrations; current schema 9. |
+| `packages/loom_elixir/lib` | `Loom` facade, workflow builders, operation/policy behaviours, subscriptions and host helpers. |
+| `packages/loom_dashboard/lib` | Phoenix LiveView components, navigation, authorized views and host callback contracts. |
+| `packages/loom_dashboard/assets` | Dashboard CSS and browser hooks. |
+| `packages/loom_code/lib` | Coding configuration, finite workflow, agent adapter, Git/process operations and product evidence. |
+| `examples/embedded_host` | Minimal two-instance host and explicit pool/ownership lifecycle. |
+| `examples/dashboard_host` | Runnable Phoenix host, demo operations, business SQL and authenticated-boundary examples. |
+| `examples/remote_host` | Authenticated loopback sender/receiver and durable outbox example. |
+| `scripts` | Focused integration/qualification runners and owned database fixtures. |
+| `tools/legacy_mnesia_export`, `tools/postgres_import` | Isolated offline legacy migration tools; not runtime dependencies. |
+| `docs` | Current usage guides; `docs/internal` holds contributor references and dated design/evidence. |
 
-## Conventions
+Generated `_build`, `deps`, `node_modules`, native beams and the compiled process
+guard are not source. Package/host lockfiles are versioned. Keep dependency changes
+explicit and within the owning Mix/Rebar project.
 
-- Give one component ownership of each state transition or repository mutation.
-- Put external integrations behind behaviours and pass options as maps.
-- Access domain state through `loom_api` from CLI/TUI code; keep presentation out of coordinators.
-- Append events where the corresponding domain fact is owned.
-- Preserve structured runtime and adapter results, including failure metadata.
-- Add focused coverage in the owning application; use top-level tests for wiring.
-- Keep persistence behind the store contract so ETS does not become an application API.
+## Make a change in the owning layer
 
-See [Adapters](adapters.md) before extending an integration, and [Testing](testing.md)
-for checks appropriate to the change. Documentation placement and maintenance rules
-are in the [internal index](README.md#keeping-documentation-useful).
+Use [Architecture](architecture.md) to follow a request through the system. A
+product-specific operation, provider integration or UI policy belongs in the host
+or Loom Code, not the engine. Dashboard code uses the SDK; Loom Code may not bypass
+it with native internal calls or store its own workflow lifecycle.
+
+For an engine/API change:
+
+1. Identify the public command/query and its native validation, authorization,
+   state owner and storage boundary.
+2. Specify success, denial, stale revision and replay behavior before editing.
+3. Keep state, events and receipts in the same transaction. Never perform network,
+   process, file or host-policy callbacks inside a retryable database transaction.
+4. Add only coverage that distinguishes the changed contract or regression.
+5. Update the SDK builder/reference and affected host behavior if the public shape
+   changes. Document storage/recovery compatibility explicitly.
+
+For an operation/adapter change, version semantic changes, preserve original
+operation identities and return correlated bounded results. Never turn an uncertain
+failure into an automatic retry. See [Extending operations](adapters.md).
+
+## Storage changes
+
+PostgreSQL migrations are explicit administrative actions. Add a new ordered
+migration instead of editing an already applied migration: checksums and structural
+fingerprints detect drift. Update the supported schema contract and relevant
+fixtures together. Reapply runtime grants when adding tables.
+
+Preserve compatibility with retained rows and operation/receipt identities. The
+codec rejects executable terms and unknown atoms; untrusted persisted data cannot
+select modules or intern arbitrary atoms. Changes to projections must retain parity
+with authoritative payloads, authorization and overflow behavior. A larger query
+limit is not proof of performance at that size.
+
+Use disposable databases for tests. Do not apply schema changes or qualification
+cleanup to a developer's persistent preview. `scripts/preview_postgres.py prepare`
+is explicit preview administration; functional runners create their own namespaces
+and containers.
+
+## Dashboard development
+
+Fetch host and package dependencies, then use the [separate tutorial preview](../getting-started.md)
+for manual work. For CSS/hooks or the example's bundled JavaScript:
+
+```sh
+(cd examples/dashboard_host && mix deps.get)
+(cd packages/loom_dashboard && mix deps.get && npm ci && npm run build)
+```
+
+`npm run build` generates versioned dashboard CSS/hooks and the example host bundle.
+Review those generated asset diffs with their source edits. Normal embedding serves
+the prebuilt assets; it does not need a Tailwind setup. Use component tests for
+rendering/formatting, host tests for authorization/stateful actions, and a browser
+check when actual navigation, hooks or responsive behavior changes.
+
+## Formatting and checks
+
+From the owning Mix project, format changed Elixir files with `mix format` followed
+by their paths; use `--check-formatted` to verify. Follow neighboring Erlang style
+and preserve protocol map/record conventions. Run `git diff --check` for whitespace.
+
+Choose focused tests from [Testing](testing.md). For example:
+
+```sh
+# Repository root: pure native protocol/supervision/store contracts.
+rebar3 eunit --module=loom_protocol_tests,loom_job_sup_tests,loom_query_projection_tests,loom_store_generic_tests
+
+# SDK project: one changed public contract.
+(cd packages/loom_elixir && mix test test/storage_contract_test.exs)
+```
+
+Some native workflow tests need the PostgreSQL fixture installed by the engine
+runner. Bare root `rebar3 eunit` is not the documented complete durable test setup.
+A full release/import/operating matrix is a separately scoped task, not a default
+check for every patch. Provider live tests require deliberate account/quota use.
+
+## Review and documentation
+
+Explain the user-visible behavior and why the change belongs in this layer. Report
+which focused checks passed and any evidence limits; do not present older or
+interrupted runs as current passes. Include a concrete before/after example for
+state/replay changes. Preserve the user's data and unrelated working-tree changes.
+
+Update current user guides when commands/configuration change, package references
+when SDK contracts change, and the relevant design/decision only for structural
+choices. Historical PG/D-series evidence remains dated history. Keep current
+instructions free of removed standalone modules and Mnesia runtime APIs.

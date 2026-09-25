@@ -1,106 +1,106 @@
-# Coding agents
+# Agent adapters
 
-Loom separates planning, coding, and review. Each role can use its own adapter and
-model. By default, Claude plans and reviews while OpenCode runs coding tasks.
-Install and authenticate the selected CLIs separately, and make them available on
-the `PATH` of the running Loom release.
+The generic Loom engine does not choose a model or invoke an agent CLI. Hosts
+register operations. Loom Code provides `Loom.Code.Agent` and `Loom.Code.CLIAgent`
+for coding work; other products can implement their own `Loom.Operation` modules.
 
-## Select a coding agent
+## Configure a Loom Code provider
 
-Set `worker_adapter` and `worker_options` in `planner.project_options` in
-[`config/sys.config`](../config/sys.config). See the complete
-[workflow configuration](configuration.md#configure-a-repository-workflow) for placement.
+In trusted `coding.agent` configuration:
 
-| Agent | `worker_adapter` | Executable | `worker_options.model` |
-| --- | --- | --- | --- |
-| OpenCode | `loom_adapter_opencode` | `opencode` | Provider/model identifier |
-| Claude Code | `loom_adapter_claude` | `claude` | Claude model identifier |
-| Codex | `loom_adapter_codex` | `codex` | Codex model identifier |
-| Antigravity CLI | `loom_adapter_antigravity` | `agy` | Antigravity model slug |
-| Mistral Vibe | `loom_adapter_mistral` | `vibe` | Configured model alias, passed as `VIBE_ACTIVE_MODEL` |
-
-For example, the OpenCode entries are:
-
-```erlang
-worker_adapter => loom_adapter_opencode,
-worker_options => #{
-  command => "opencode",
-  model => "provider/model",
-  timeout_ms => 300000
+```elixir
+%{
+  module: Loom.Code.CLIAgent,
+  options: %{
+    provider: :codex,
+    command: "/opt/bin/codex",
+    extra_args: [],
+    env: %{}
+  }
 }
 ```
 
-Replace `provider/model` with an identifier configured in OpenCode. Omitting `model`
-uses the agent's own configuration. `command` can be an absolute executable path.
-`extra_args` extends the adapter's command arguments while retaining Loom's task prompt.
+Only `provider` is needed for a named profile; `command` overrides executable
+lookup. Optional `model` selects the adapter's configured model argument.
+Choose a model supported by your installed provider/account. Loom does not download
+models, manage logins or verify which model actually served an invocation.
 
-Loom integrates the agent CLI once. Changing the model behind OpenCode does not
-require a new Loom adapter or model-specific support. The model and inference
-provider must support the tool calls expected by OpenCode to read files, edit code,
-and run commands. A text response alone does not establish that capability.
+These are the profiles in this repository, not a promise of compatibility with
+every provider version:
 
-## Local inference
-
-Configure a local provider in OpenCode, then select its provider/model identifier in
-Loom. Loom does not select a local model by default, download weights, or manage the
-inference server.
-
-Choose a model, context size, and inference concurrency that fit the memory available
-while your normal applications are running. Weight size alone does not account for
-runtime memory, and a memory cap does not limit CPU heat. Bound sustained CPU usage
-separately when running local inference. Provider templates, tool-call parsing, and model quality can affect
-coding even when ordinary chat works. See [agent troubleshooting](troubleshooting.md#agents-and-local-models).
-
-## Headless tool permissions
-
-Workers need permission to edit their assigned worktree, execute verification
-commands, and create task commits. Authentication and command permission are separate
-settings. Configure the agent's policy for the repository before launching unattended work.
-
-| Agent | Permission considerations |
-| --- | --- |
-| OpenCode | Uses its configured tool permissions and provider settings; required tools must be allowed without an interactive prompt. |
-| Claude Code | Loom selects `acceptEdits`; command tools still need the appropriate policy, such as a scoped `--allowedTools` value through `extra_args`. |
-| Codex | Loom selects `workspace-write`; Git operations may also need writable access to the repository metadata referenced by the task worktree. |
-| Antigravity CLI | Use the `agy` CLI executable. Edit permission does not grant shell-command permission; configure command rules for the actual verification and Git operations. |
-| Mistral Vibe | Loom launches with `--trust`; the selected Vibe agent and tool configuration still determine the available tools. |
-
-Agent permissions do not approve Loom merges. A `supervised` objective still waits
-at Loom's integration gate after successful validation and review.
-
-## Planner and reviewer
-
-Use `planner.adapter` and `planner.adapter_options` for planning, and
-`planner.project_options.review_adapter` and `review_options` for review.
-Optional worker-question and repair planning use their own `question_planner` and
-`repair_planner` maps inside `planner.project_options`; they do not inherit the
-initial planner settings. See [automatic repair](configuration.md#automatic-repair-and-replanning).
-The Claude adapters accept a command and runtime options as shown in
-[Configuration](configuration.md).
-
-With a target repository configured, planning includes committed project instructions
-and a file index. Enable [planning MCP](mcp.md#enable-repository-aware-planning) for
-Claude to inspect source and tests before returning its task graph. Planning scopes
-have separate permissions and budgets from worker executions.
-
-Optional `loom_planner_adapter_ollama` and `loom_review_adapter_ollama` adapters use
-structured generation from an existing Ollama server. Both accept:
-
-| Option | Default | Meaning |
+| Profile | Default executable | Output expected by this adapter |
 | --- | --- | --- |
-| `model` | required | Installed model identifier |
-| `base_url` | `http://127.0.0.1:11434` | Ollama server |
-| `timeout_ms` | `300000` | Request deadline |
-| `context_length` | `8192` | Context token limit |
-| `max_tokens` | `2048` | Output token limit |
-| `keep_alive` | `0` | Request unloading after generation |
+| `:codex` | `codex` | JSONL with a valid final response and completion marker. |
+| `:claude` | `claude` | Verbose `stream-json` with a valid terminal response. |
+| `:opencode` | `opencode` | `run --format json` with a valid completed response. |
+| `:mistral` | `vibe` | Streaming output with the profile's final response shape. |
+| `:antigravity` | `agy` | `stream-json` using the profile's final response shape. |
+| `:command` | Required `command` | Direct JSON response; prompt is the final argument. |
 
-The Ollama planner also supports structured clarification and repair responses.
-These adapters generate a response directly; they do not run a repository tool
-loop. Their configuration is independent of the coding worker's OpenCode provider.
+Provider profiles set their own argument conventions, including permission modes.
+Review [the invocation implementation](../packages/loom_code/lib/loom_code/cli_agent.ex)
+and your installed tool's configuration before granting repository access. Custom
+arguments, executables, environment and credentials must come from trusted host
+configuration. Never accept them from objective text or browser parameters.
 
-## Shared context through MCP
+The repository records offline contract tests for all named profiles and a dated
+live Codex check in the [Loom Code reference](../packages/loom_code/README.md#agents-and-process-cleanup).
+That evidence does not establish live compatibility with all later CLI versions.
+Do not invoke a paid/live agent as part of ordinary documentation or unit checks.
 
-OpenCode and Claude workers can use Loom's optional MCP server to read context,
-publish findings, and ask questions. Follow the [MCP guide](mcp.md) to enable it.
-The other coding adapters currently run without automatic Loom MCP integration.
+## Implement a custom agent
+
+```elixir
+defmodule MyApp.CodingAgent do
+  @behaviour Loom.Code.Agent
+
+  @impl true
+  def execute(:plan, request, options) do
+    # Call your service using request.worktree, request.objective and
+    # request.state. Return a bounded plan, at most 1024 bytes.
+    MyApp.AgentService.plan(request, options)
+  end
+
+  def execute(:code, request, options), do: MyApp.AgentService.code(request, options)
+  def execute(:review, request, options), do: MyApp.AgentService.review(request, options)
+end
+```
+
+`MyApp.AgentService` is an integration you implement. Required success shapes are:
+
+| Stage | Result |
+| --- | --- |
+| Plan | `{:ok, %{"plan" => text}}`, at most 1024 bytes of plan text. |
+| Code | `{:ok, json_map}`; the CLI adapter specifically expects a `"summary"` string. |
+| Review | `{:ok, %{"approved" => boolean, "feedback" => text}}`, at most 1024 bytes of feedback. |
+
+Return `{:error, reason}` for failure. Review inspects the current candidate and
+validation evidence without editing files. Use the supplied worktree; do not switch
+branches, push, merge, publish or change Git configuration from an agent callback.
+The workflow's later candidate and publication stages own those transitions.
+
+An error can follow external work. Do not retry provider requests secretly inside
+an adapter unless your host has a proven bounded idempotency contract for that work.
+The engine must retain uncertainty rather than accept an old partial response as
+success. Keep error evidence bounded and remove secrets before returning it.
+
+## Activity, reports and accounting
+
+Operation options can include engine-owned activity and measurement callbacks.
+Use `Loom.Activity.emit/2` and `Loom.Measurements.report/2` according to their SDK
+contracts; the host supplies redaction and grants separate report authority.
+Never emit raw prompts, credentials, private reasoning or provider JSON wholesale.
+
+The built-in CLI adapter forwards allowlisted lifecycle labels and supported usage
+observations. Codex/Claude attempt measurements require sufficient completed-stream
+evidence. OpenCode step counters do not prove whole-attempt coverage. Unknown
+measurements remain unknown. Configured model labels are separate from reported
+model identities, and neither is a host-verified charge.
+
+## Process behavior
+
+Loom Code runs commands through its Linux process guard, with a bounded timeout and
+64 KiB captured output. The helper cleans up descendant processes, including after
+owner loss; it does not sandbox filesystem/network access. Put repository code and
+provider permissions behind the isolation boundary required by your deployment.
+This is a host decision; the engine does not provision remote executors or containers.
