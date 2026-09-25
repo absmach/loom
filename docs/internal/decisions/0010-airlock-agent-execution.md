@@ -7,6 +7,14 @@
 [product architecture](../design/loom-product.md),
 [D6 scope](../design/dashboard-roadmap.md#d6--agent-operations-and-product-extensions)
 
+**Integration update, 2026-09-25:** [ADR 0012](0012-atomic-as-loom-service-client.md)
+selects Loom plus Airlock as Atomic's shared execution platform. Atomic will call
+Loom APIs and retire its replaced scheduler. The
+[integration design](../design/loom-airlock-atomic.md) includes a refreshed source
+review at Airlock `b0712c66fe2cb3cec98af1b58300314e03e129ea`, target diagrams,
+worker/gateway authority and the durable usage-capture gap. The inspection below
+is retained as the original basis for this decision.
+
 ## Context
 
 The user selected Airlock (`~/ideas/airlock`) for a later integration that deploys

@@ -18,7 +18,9 @@ scope, including the SDK/dashboard and deferred remote deployment. The
 requirements and qualification milestones. Later accepted decisions take precedence
 over delivery suggestions in these original briefs.
 
-In particular, the user subsequently selected **Mnesia for Loom workflow state
-in all five products**. Lydian's PostgreSQL workflow-backend request is superseded;
-the original text remains unchanged for provenance. Product-effect receipts still
-belong in the database that commits the corresponding product mutation.
+The original briefs were followed first by a Mnesia decision, then by
+[ADR 0011](../../decisions/0011-postgresql-single-durable-store.md): **PostgreSQL is
+now Loom's only durable runtime**. The original text remains unchanged for
+provenance. [ADR 0012](../../decisions/0012-atomic-as-loom-service-client.md) also
+selects service APIs for Atomic rather than embedded coordination. Product-effect
+receipts still belong in the database that commits the corresponding product mutation.

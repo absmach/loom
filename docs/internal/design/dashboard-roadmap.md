@@ -27,11 +27,11 @@ the agreed three-item follow-up is also implemented and qualified.** See the [D6
   parsing or integration requirements. Agents, compilers, browsers and services share execution
   contracts. Coding diffs and repository details belong in Loom Code extensions;
   other products supply their own artifact views through the same extension model.
-- [ADR 0011](../decisions/0011-postgresql-single-durable-store.md) selects PostgreSQL
-  as the only future durable backend. The [transition plan](postgresql-transition.md)
-  is the next implementation track, with migration and removal gates; Mnesia remains
-  the current runtime until cutover. D1–D6 stay closed. FluxMQ and Propeller remain
-  deferred until concrete requirements justify integration.
+- [ADR 0011](../decisions/0011-postgresql-single-durable-store.md) is implemented:
+  PostgreSQL is the only durable runtime. The [transition](postgresql-transition.md)
+  is complete for its revised development scope. The next accepted direction is
+  [Loom plus Airlock with Atomic as an API client](loom-airlock-atomic.md). D1–D6
+  stay closed. FluxMQ and Propeller remain deferred.
 - Compete on measurable operator outcomes: find a failure, understand its cause,
   inspect evidence, make a safe decision, recover work and account for cost.
   UI screenshots and feature counts alone do not demonstrate superiority.
@@ -348,27 +348,22 @@ dashboard code. Airlock, shared-service deployment, additional exporters and arc
 services remain separate future tracks. See the qualification record for the exact
 bounds and test evidence; no further D6 feature is implied by those future tracks.
 
-## Next implementation track — PostgreSQL transition
+## PostgreSQL transition — complete for revised scope
 
-The [eight-phase transition plan](postgresql-transition.md) implements the accepted
-single-backend decision in [ADR 0011](../decisions/0011-postgresql-single-durable-store.md).
-PG-1 is [implemented and qualified](../pg1-qualification.md): dependency/configuration
-pinning, a disposable database harness, SQL/schema/codec contracts and explicit
-migrations. [PG-2 is complete](../pg2-qualification.md): transactional storage and
-instance ownership. [PG-3 is complete](../pg3-qualification.md): engine/SDK parity,
-query/accounting/discovery paths, accumulated evidence storage, the transaction/error
-audit and restart/failure checks passed. The PostgreSQL and 29-stage release gates
-use the same candidate source digest.
-
-**PG-4 is in progress:** [effect receipts](../pg4-effects.md),
-[outbox claims/recovery](../pg4-outbox.md) and
-[receiver identity](../pg4-receiver-identity.md) are implemented;
-example business-state integration remains.
-Offline migration, full SQL host/restore/performance qualification, controlled cutover
-and Mnesia removal remain later phases. This is separate from the completed dashboard
-milestones. Airlock and the shared Loom service follow as distinct product work.
+The [eight-phase transition](postgresql-transition.md) is complete for the agreed
+development scope. PostgreSQL is the only durable runtime; Mnesia runtime code is
+removed. [PG-6 closure](../pg6-release-qualification.md) records the reduced smoke
+validation and reused evidence, not a broad scale or failover qualification.
+Historical D-series implementation notes above retain their original storage
+context. The shared service and Airlock integration remain new work.
 
 ## Product evolution — shared Loom service (planned)
+
+**Atomic target accepted, 2026-09-25:** Loom plus Airlock supplies the shared
+execution platform; Atomic submits work through APIs and removes its replaced
+orchestrator after legacy work drains. Domain mutation fencing and authorized
+publication stay in Atomic. See [ADR 0012](../decisions/0012-atomic-as-loom-service-client.md)
+and the [integration design, diagrams and bounded delivery slices](loom-airlock-atomic.md).
 
 **Airlock integration accepted, 2026-09-22:** use Airlock (`~/ideas/airlock`) later
 to deploy agents in sandboxes and collect their execution information. A host

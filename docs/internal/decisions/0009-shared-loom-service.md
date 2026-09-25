@@ -9,11 +9,16 @@ the embedded engine and public-interface boundaries remain in force.
 [storage boundaries](0007-mnesia-storage-and-growth-boundaries.md),
 [optional tracing](0008-optional-opentelemetry-tracing.md)
 
-**Storage update, 2026-09-22:** [ADR 0011](0011-postgresql-single-durable-store.md)
-selects PostgreSQL as the only future durable backend for both deployment modes.
-Its [transition plan](../design/postgresql-transition.md) precedes the shared-service
-implementation. The Mnesia choice recorded below describes the original decision;
-Mnesia remains the working runtime only until the new transition is qualified.
+**Storage update, 2026-09-25:** [ADR 0011](0011-postgresql-single-durable-store.md)
+is implemented: PostgreSQL is the only durable runtime. The
+[transition](../design/postgresql-transition.md) is complete for its revised scope.
+The Mnesia paragraph below preserves the original decision and is superseded.
+
+**Atomic integration update, 2026-09-25:** [ADR 0012](0012-atomic-as-loom-service-client.md)
+selects Atomic as an API client of Loom plus Airlock, with removal of Atomic
+orchestration after cutover. The [integration design](../design/loom-airlock-atomic.md)
+records ownership, diagrams and delivery slices. Product workers and credentials
+may be hosted by the platform or application; product policy remains product-owned.
 
 ## Context
 

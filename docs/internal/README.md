@@ -14,6 +14,7 @@ the current guides for commands and runtime setup.
 
 | Document | Purpose |
 | --- | --- |
+| [Loom, Airlock and Atomic](design/loom-airlock-atomic.md) | Target service architecture, diagrams, API boundaries and removal of Atomic orchestration |
 | [PG-6 release qualification](pg6-release-qualification.md) | Closed for reduced scope: passing small smoke run, reused evidence and historical qualification |
 | [PG-5 engine preflight](pg5-engine-preflight.md) | Read-only canonical identity, graph and receipt-binding checks; explicit host-authority boundary |
 | [PG-5 closure and migration rehearsal](pg5-migration-rehearsal.md) | Qualified full fixture; legacy test-data transfer waived; PG-5 closed for the revised scope |

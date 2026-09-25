@@ -23,6 +23,9 @@ flowchart TD
 The diagram shows the implemented in-process path. HTTP, MCP, webhooks or a CLI
 can be host-owned consumers; a generic shared Loom Server is planned, not shipped.
 The engine does not own an HTTP endpoint, authentication service or agent provider.
+The accepted [Loom, Airlock and Atomic design](design/loom-airlock-atomic.md) describes
+the future shared platform and Atomic API client; it does not change this current
+implementation status.
 
 ## OTP applications and package ownership
 

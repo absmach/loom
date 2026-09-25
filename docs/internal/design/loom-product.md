@@ -23,6 +23,10 @@ service qualification are pending.
 selects Airlock for later sandboxed agent execution and evidence collection through
 a host adapter. Loom retains generic workflow and dashboard contracts; implementation
 and integration qualification are pending.
+**Atomic service direction (2026-09-25):** [ADR 0012](../decisions/0012-atomic-as-loom-service-client.md)
+selects Atomic as an API client of Loom plus Airlock. Atomic's replaced orchestration
+is removed after cutover; business authorization and transactional app-mutation
+fences remain in Atomic. See the [integration design and diagrams](loom-airlock-atomic.md).
 
 This is the canonical overview of the agreed architecture, SDK, dashboard and
 product integration direction. [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
@@ -45,10 +49,11 @@ the engineering contracts and failure tests. The original
 
 ## At a glance
 
-Loom is a reusable Erlang/OTP workflow engine. In the embedded integration model,
-Clara, Synth, Lydian, Atomic and Parallax use the same **Loom Elixir SDK**, each with
-its own instance. Each product supplies its workflows, workers and business rules,
-and can mount the same optional **Loom Dashboard**.
+Loom is a reusable Erlang/OTP workflow engine. Embedded consumers use the same
+**Loom Elixir SDK**, each with its own instance, product workflows, operations and
+business rules, and can mount the optional **Loom Dashboard**. This was the initial
+integration model for the five products. Atomic now targets the shared service
+through APIs, as described below; the embedded option remains supported.
 
 ```mermaid
 flowchart LR
@@ -91,8 +96,12 @@ Applications may choose an embedded instance or, once implemented and qualified,
 connect to a shared **Loom Server** deployment. The service hosts the same engine
 and exposes authenticated Control API, Events and Query API, and Execution Protocol
 interfaces. A shared dashboard provides scoped operational visibility across
-applications. Products retain their own workers, model credentials, workflows and
-business policy; they need not host a coordinator inside each application.
+applications. Products retain their workflows and business policy. Workers and
+model credentials can be hosted by the platform or application under scoped
+authority; products need not host a coordinator. Atomic specifically adopts this
+service model with Airlock execution and removes its replaced orchestration after
+legacy jobs drain. The [integration design](loom-airlock-atomic.md) supplies the
+target deployment, execution and migration diagrams.
 
 [ADR 0009](../decisions/0009-shared-loom-service.md) records the accepted direction,
 required work and acceptance gates. Its first milestone is two independent
@@ -270,21 +279,28 @@ the dashboard owns another workflow scheduler or database.
 | Clara | Context → draft → review → bounded revision → approved draft | Providers, prompts, brand rules and content storage; publishing is a separate authorized effect |
 | Lydian | Confirmed requirements → draft test → execution/review → host acceptance | Browser broker, requirements, isolation, customer evidence and release rules |
 | Synth | Pinned board → validation → candidate/repair → approval → conditional revision acceptance | Rust compiler, model workers, revisions and evidence |
-| Atomic | Authorized generation → sandbox build → verification → candidate decision | Model gateway, sandbox, generation workers and deployment authority |
+| Atomic | API-submitted generation → Airlock execution → verification → candidate decision; separate publication workflow | Generation/verification logic, versions, artifacts, billing policy and authorized domain mutations; Loom owns orchestration |
 | Parallax | Authorized input → validation → inference → plan/result | Inference services, uncertainty rules and product decisions; no added customer-cluster write path |
 
 These are migration targets, not claims that the integrations already exist.
 All products may change to support the shared architecture. Move generic lifecycle
 and logical retry code into Loom, preserving one owner for each active run.
 Worker placement and physical execution leases can remain in existing executors.
-Synth's existing Temporal runs retain their owner until drained; Atomic's existing
-dispatcher requires an explicit migration of logical attempt ownership. A temporary
-opaque-job bridge is acceptable, but not two independently retrying workflow loops.
+Synth's existing Temporal runs retain their owner until drained. For Atomic, new
+selected requests go to Loom APIs while existing Atomic-owned work drains. Then
+remove its replaced dispatcher, attempt reconciliation and execution lifecycle
+code. Atomic keeps transactional app-mutation fences and publication checks as
+domain safeguards, not a second orchestrator. A temporary bridge is migration
+scaffolding with a removal gate, not the target architecture; see
+[ADR 0012](../decisions/0012-atomic-as-loom-service-client.md).
 
 ## Loom Elixir SDK
 
-`loom_elixir` is the official SDK for all five products. Its facade wraps Erlang
-functions in idiomatic Elixir; the SDK includes more than this thin wrapper:
+`loom_elixir` is the official in-process SDK, available to all five products.
+Atomic's selected remote-service integration requires a network client with the
+same public semantics; that client is not implemented by the current in-process
+facade. The SDK wraps Erlang functions in idiomatic Elixir and includes more than
+this thin wrapper:
 
 | SDK component | Host benefit |
 | --- | --- |
@@ -620,7 +636,9 @@ the complete stack without every Loom user needing all its services.
 
 The [embedded implementation backlog](embedded-implementation-plan.md) expands
 these milestones into sequenced implementation slices, source boundaries and
-acceptance tests. It is the execution checklist for this architecture.
+acceptance tests. It is the execution checklist for the embedded track. The
+[Loom, Airlock and Atomic design](loom-airlock-atomic.md#bounded-delivery-and-validation)
+defines separate service integration slices and Atomic scheduler removal.
 
 The backlog records delivered contract, instance and structured workflow foundations.
 The broader milestones below remain unqualified until SDK and durability work passes. Existing
