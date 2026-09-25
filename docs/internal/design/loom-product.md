@@ -121,10 +121,12 @@ Hosted SaaS, commercial terms and distributed failover are later decisions.
 
 Loom is an independent infrastructure product for **agentic AI development**:
 a reusable execution and coordination building block for systems that combine
-agents, deterministic tools and human decisions. The ambition is to compete with
-Hatchet and Oban through architecture, implementation quality, developer experience
-and operational clarity. The five owned products are its first consumers and
-acceptance environments, not the limits of its design or authorities over it.
+agents, deterministic tools and human decisions. The primary market is agentic AI
+infrastructure. Compete through controlled execution, recovery, developer experience
+and operational clarity; the
+[competitive research](agentic-infrastructure-competition.md) identifies the relevant
+orchestration and agent platforms. The five owned products are its first consumers
+and acceptance environments, not the limits of its design or authorities over it.
 
 The implemented delivery is embedded Erlang/Elixir with PostgreSQL. Broader applicability
 comes from coherent public contracts and independent execution adapters; it does
@@ -432,25 +434,37 @@ Do not simultaneously attempt transparent replay of arbitrary code in every SDK.
 
 ## Competitive context
 
-Official documentation reviewed on 2026-09-16. The relevance assessments are design
-judgments, not comparative performance or failure-recovery benchmarks.
+The [competitive research and product direction](agentic-infrastructure-competition.md),
+updated 2026-09-25, is the canonical comparison. It covers orchestration platforms,
+agent deployment, sandboxes, gateways and observability, with sources and explicit
+limits on what has been verified.
 
-| Product | Documented overlap | Implication for Loom |
-| --- | --- | --- |
-| [Temporal](https://docs.temporal.io/workers) | External workers execute workflow/activity code; service coordinates state and tasks | Separated clients/workers are established architecture; compare operational and SDK burden using real fixtures |
-| [Restate](https://docs.restate.dev/) | Durable services, agents, workflows, timers and external signals | Direct benchmark for a standalone durable runtime |
-| [DBOS](https://docs.dbos.dev/) | Embedded durable execution library, queues and multiple language SDKs | Direct benchmark for the library-first product proposition |
-| [Conductor](https://conductor-oss.github.io/conductor/devguide/workflows/index.html) | Workflow definitions coordinate tasks; [workers](https://conductor-oss.github.io/conductor/devguide/concepts/workers.html) can run outside the engine in different languages | Particularly relevant to explicit workflow definitions and an independent worker protocol |
-| [Hatchet](https://docs.hatchet.run/v1) | Durable workflows, agent/background execution, worker capacity and fairness | Benchmark developer experience and execution operations |
-| [LangGraph](https://docs.langchain.com/oss/python/langgraph/persistence) | Persistent agent graphs, recovery and human interaction | Agent graphs and approval waits alone are insufficient differentiation |
-| [Oban Pro](https://oban.pro/) | Durable workflows, database-backed jobs, distributed concurrency and operational UI | Especially relevant to the existing Elixir products; evaluate before recreating equivalent machinery |
+**Primary product priority: agentic AI infrastructure.** Loom plus Airlock should
+serve applications whose agents execute tools, produce artifacts and mutate
+business systems. Trigger.dev and Inngest are the primary product experience
+comparisons; Hatchet is the closest service architecture reference. LangSmith
+Deployment and AgentCore are direct platform comparisons. Oban
+Pro/Web and DBOS remain embedded alternatives. Temporal and Restate are durability
+references. See the report for the evidence behind these assessments.
 
-Potential differentiation is the combined experience: embedding in BEAM products,
-workers in other languages, evidence-bound human gates, explicit uncertain-effect
-recovery and bounded agent repair/accounting. These features require qualification;
-this review does not claim that competitors cannot implement them.
+The recommended differentiation is the integrated experience of controlled
+execution, approvals tied to exact evidence, bounded spending and recoverable
+business actions. These are hypotheses to demonstrate through Atomic and external
+users, not claims that competitors cannot implement them. Generic orchestration
+features, PostgreSQL, self-hosting and a dashboard do not establish an advantage.
+The report's delivery recommendations extend the accepted direction; they do not
+mark the shared service implemented or change current qualification limits.
 
 ## Dashboard direction
+
+For the agent infrastructure product, use the
+[dashboard organization proposal](agentic-dashboard-organization.md) as the current
+design reference. Trigger.dev and Inngest inform run discovery, live investigation
+and application context. The proposal preserves the existing visual language and
+graph while adding an explicit staged plan for the service-era dashboard. Its new
+pages and APIs remain proposed; the [user guide](../../dashboard.md) describes
+implemented behavior.
+
 
 The user identified Hatchet's dashboard as a preferred reference. Include a
 first-party optional `loom_dashboard` Phoenix/LiveView package in the product

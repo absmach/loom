@@ -14,6 +14,8 @@ the current guides for commands and runtime setup.
 
 | Document | Purpose |
 | --- | --- |
+| [Agentic dashboard organization](design/agentic-dashboard-organization.md) | Competitor UI research, target navigation, run inspector wireframe and staged implementation |
+| [Agentic AI infrastructure competition](design/agentic-infrastructure-competition.md) | Researched competitor comparisons, product positioning, gaps and recommended delivery priorities |
 | [Loom, Airlock and Atomic](design/loom-airlock-atomic.md) | Target service architecture, diagrams, API boundaries and removal of Atomic orchestration |
 | [PG-6 release qualification](pg6-release-qualification.md) | Closed for reduced scope: passing small smoke run, reused evidence and historical qualification |
 | [PG-5 engine preflight](pg5-engine-preflight.md) | Read-only canonical identity, graph and receipt-binding checks; explicit host-authority boundary |

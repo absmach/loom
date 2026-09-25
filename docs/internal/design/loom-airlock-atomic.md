@@ -15,6 +15,10 @@ This document is the canonical integration design. The
 requirements; [ADR 0010](../decisions/0010-airlock-agent-execution.md) defines the
 execution adapter boundary. No network endpoint below is an implemented API.
 
+The [competitive research and product direction](agentic-infrastructure-competition.md)
+explains the agent infrastructure focus, relevant alternatives and recommended
+priorities. Its comparison hypotheses are separate from implementation guarantees.
+
 ## Target deployment
 
 ```mermaid

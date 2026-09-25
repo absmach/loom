@@ -14,6 +14,14 @@ the agreed three-item follow-up is also implemented and qualified.** See the [D6
 [D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md),
 [D5 closure record](../d5-qualification.md) and [validation record](../validation.md).
 
+**Agent infrastructure design update, 2026-09-25:** The
+[competitive research](agentic-infrastructure-competition.md) prioritizes
+Trigger.dev and Inngest as product references. The
+[dashboard organization proposal](agentic-dashboard-organization.md) specifies
+navigation, execution investigation, attention, sessions, usage and service
+operations. It is future design work; the completed milestones below retain their
+recorded scope and evidence.
+
 ## Product principles
 
 - Keep the existing dark theme, typography, graph interaction and embeddable
