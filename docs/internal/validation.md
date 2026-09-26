@@ -6018,3 +6018,46 @@ Host regression suite: 135 passed, 5 excluded
 (`/tmp/loom-pg7-step3-host-tests.log`). Formatting, Python/Node syntax, architecture
 and whitespace checks passed. Step 4 cutover remains; see
 [the rollout checkpoint](pg7-fresh-rollout.md) for exact identities and evidence.
+
+
+## 2026-09-27 — UX-06 first slice: all-age attention inbox
+
+Added the independent `/attention` route backed by `Loom.attention/3`. The native
+query uses the existing status/scope index to discover unresolved approvals,
+uncertain outcomes, recovery and cancellation cleanup across all creation ages.
+Exact-target review, issue/run ages, readable-only counts, bounded keyset pages,
+live resolution, scope revocation and Back to inbox context are covered. Existing
+approval status URLs remain run filters. No database migration or new lifecycle
+state machine. See [contract](design/dashboard-attention-inbox.md).
+
+Validation:
+
+- Native protocol and attempt-history EUnit: 13 passed.
+- SDK regression suite: 55 passed, 2 skipped. Six new lifecycle tests also passed
+  on isolated PostgreSQL, including old runs with fresh gates, replay/deduplication,
+  unknown outcome → cleanup → recovery, exact retry target, scope/read/list
+  authorization, cross-context cursors, stable pagination after resolution, query
+  bounds, terminal-history exclusion and unknown legacy ages.
+- Dashboard component/navigation suite: 96 passed.
+- PostgreSQL host integration: 24 passed (inbox, navigation, timeline). Final inbox
+  route/return-context check: 3 passed. The tests filter approval issues explicitly
+  so pre-existing recovery records do not push fresh fixtures onto later pages.
+- Chromium: exact issue navigation and return, workspace/filter retention, reload,
+  reconnect, desktop/mobile layout without page overflow, and legacy status URLs.
+  Repeated from a fresh VM with retained PostgreSQL records and seeding disabled;
+  recovery issues remained readable. The cold-start readiness check excludes the
+  explicitly ephemeral sandbox instance.
+- Packaged CSS rebuilt; architecture boundary and `git diff --check` passed.
+- Persistent preview service on port 4115 refreshed and checked read-only, including
+  retained issues, review/return, filters and reload. No reset, seed or migration.
+
+The generic unconfigured `rebar3 eunit` entrypoint was not a valid full-suite gate:
+its PostgreSQL-dependent modules require their disposable fixture. Focused native
+checks and the PostgreSQL-backed SDK/host gates above are the applicable results.
+Disposable validation output: `/tmp/loom-ux06-validation` (credentials removed
+at cleanup). Desktop/mobile inbox captures are retained there.
+
+UX-06 remains in progress: capacity/budget active blocker identity and resolution
+need durable engine contracts. Historical admission denials and ordinary queued
+attempts are not classified as unresolved blockers. Cleanup coverage is the
+recorded unresolved external cancellation, not independent resource-cleanup proof.

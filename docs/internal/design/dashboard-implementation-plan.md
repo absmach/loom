@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–05 complete. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 is next.
+**Status:** UX-01–05 complete. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 is in progress: the independent all-age attention inbox is implemented for approvals, uncertain outcomes, recovery and cleanup; capacity/budget blocker contracts remain.
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -57,7 +57,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
 | UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Complete: [timing contract](dashboard-timing-contract.md), paged attempts/waits, explicit model/tool spans, selected CLI mappings and [declared child runs](child-runs.md) |
-| UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
+| UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | In progress: four issue categories; capacity/budget contracts remain |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
 | UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
 | UX-09 | Workflow registry and service execution resources | Service scope, registry and worker/Airlock contracts | Contract-dependent |
@@ -275,6 +275,18 @@ contract changes land with SDK/engine validation before their UI depends on them
 
 ## UX-06 — Needs attention as an inbox
 
+**Implemented first slice:** independent `/attention` route; native/SDK bounded,
+authorized all-age discovery; approval, unknown-outcome, recovery and cleanup
+issues; stable identities, issue/run ages, type counts, keyset pages, live resolution,
+and links to exact existing review targets. No database migration. Legacy approval
+status URLs retain their original run-filter meaning. See the
+[issue contract](dashboard-attention-inbox.md) for identity, resolution, authority,
+ordering, bounds and freshness.
+
+**Remaining:** establish durable capacity/budget blocker and resolution semantics.
+Historical admission failures and ordinary queue waits are not active blockers.
+
+
 Audit existing projections, then specify a bounded unresolved-issue query for
 approval needed, outcome unknown, recovery required, capacity/budget blocked and
 cleanup unconfirmed. Define issue identity, resolution, deduplication, age,
@@ -401,8 +413,7 @@ The approved UX-03 graph and inspector/history layout is unchanged.
 The **UX-05** timing audit, optional timeline and retained-attempt paging contract
 are implemented, including explicit instrumented model/tool spans for a selected
 attempt. Selected CLI mappings are implemented with offline format/native-worker tests.
-Declared child-run submission and navigation are also complete. The next planned
-slice is UX-06; broader provider formats and orchestration extensions remain
+Declared child-run submission and navigation are also complete. UX-06 is now in progress; broader provider formats and orchestration extensions remain
 outside the supported UX-05 profile. See [completion validation](../validation.md#2026-09-27--ux-05-completion-declared-child-runs-and-integrated-checks).
 Arbitrary custom metadata, shared team views and additional sorting need public
 contracts; UX-04 does not invent these or require an engine/service migration.
@@ -414,4 +425,4 @@ a contract-dependent feature complete merely because its tab or empty state exis
 **Validation:** See [UX-01](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading)
 [UX-02](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries),
 and [UX-03](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation).
-Later slices remain plans; their target behavior is not yet qualified.
+UX-06 is partially implemented as described above; UX-07 onward remain plans.

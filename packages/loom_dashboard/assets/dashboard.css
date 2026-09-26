@@ -1471,3 +1471,14 @@
 .loom-dashboard .loom-timing-point.is-model-point { color: #79a7e5; }
 .loom-dashboard .loom-timing-point.is-tool-point { color: #dc986a; }
 .loom-dashboard .loom-span-inspector { justify-items: stretch; }
+
+/* Needs attention is an independent, all-age unresolved-issue inbox. */
+.loom-dashboard .loom-attention-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+.loom-dashboard .loom-attention-filters .is-active { border-color: var(--loom-accent); background: color-mix(in srgb, var(--loom-accent) 12%, transparent); }
+.loom-dashboard .loom-attention-filters span { margin-left: 8px; color: var(--loom-muted); }
+.loom-dashboard .loom-attention-context { display: block; margin-top: 5px; color: var(--loom-muted); overflow-wrap: anywhere; }
+.loom-dashboard .loom-attention-kind { white-space: nowrap; }
+.loom-dashboard .loom-attention-kind::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #d3af5a; margin-right: 9px; }
+.loom-dashboard .kind-outcome_unknown::before, .loom-dashboard .kind-cleanup_unconfirmed::before { background: #e89292; }
+.loom-dashboard .kind-recovery_required::before { background: var(--loom-accent); }
+.loom-dashboard .loom-attention-empty { padding: 40px 24px; text-align: center; }

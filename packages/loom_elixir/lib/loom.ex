@@ -332,6 +332,25 @@ defmodule Loom do
   end
 
   @doc """
+  Lists unresolved approval, outcome, recovery and cleanup issues across all run
+  creation dates. Requires list and per-workflow read authority. Counts cover only
+  readable issues. Optional `:kind`, `:cursor`, `:limit` (default 20), `:scan_limit`
+  and `:attempt_scan_limit` (each 1..10_000) bound discovery of nonterminal runs and
+  their attempts; exceeding a bound returns an error, never partial counts.
+
+  Issues are ordered by recorded issue start, oldest first, then stable ID; unknown
+  ages sort last. Cursors are bound to instance, scope, actor and kind. Each page is
+  a fresh observation: return to the first page to discover newly added earlier
+  issues. Issue classification grants no command authority. Capacity/budget admission
+  denials are historical failures and are not represented as active blockers.
+  """
+  @spec attention(instance(), context(), keyword()) :: result()
+  def attention(instance, context, options \\ []) do
+    query = Map.merge(%{schema_version: 1, limit: 20}, Map.new(options))
+    call(fn -> :loom_query.attention(instance, context, query) end)
+  end
+
+  @doc """
   Buckets currently terminal runs by finish time, independently of their creation
   date. Requires `:from_unix_ms`, `:before_unix_ms` and `:bucket_ms`; at most 120
   half-open buckets. Optional `:search`, `:status` and `:scan_limit` (1..200_000)

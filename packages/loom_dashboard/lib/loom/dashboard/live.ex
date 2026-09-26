@@ -7,6 +7,7 @@ defmodule Loom.Dashboard.Live do
     Actions,
     Approvals,
     Artifacts,
+    Attention,
     Budget,
     Bulk,
     Capacity,
@@ -32,6 +33,7 @@ defmodule Loom.Dashboard.Live do
        page_title: "Loom · Runs",
        collection_options: Loom.Dashboard.QueryOptions.read(),
        access: nil,
+       attention: nil,
        navigation: nil,
        error: nil,
        actions: [],
@@ -149,6 +151,9 @@ defmodule Loom.Dashboard.Live do
               else: if(params["step"] in [nil, ""], do: "graph", else: "inspector")
             )
         ),
+      "return_inbox" => if(params["return_inbox"] == "1", do: "1", else: ""),
+      "issue_kind" => text(params["issue_kind"], 32),
+      "attention_cursor" => text(params["attention_cursor"], 1024),
       "workspace" => workspace_param(params),
       "view" => if(socket.assigns.live_action == :index, do: RunsView.resolve(params)),
       "columns" => Map.get(params, "columns"),
@@ -340,9 +345,11 @@ defmodule Loom.Dashboard.Live do
     socket = clear(socket, %{code: :forbidden})
 
     destination =
-      if socket.assigns.live_action == :schedules,
-        do: Schedules.path(socket.assigns.base_path, %{"workspace" => target}),
-        else: path(socket.assigns.base_path, %{"workspace" => target})
+      case socket.assigns.live_action do
+        :schedules -> Schedules.path(socket.assigns.base_path, %{"workspace" => target})
+        :attention -> Attention.path(socket.assigns.base_path, %{"workspace" => target})
+        _ -> path(socket.assigns.base_path, %{"workspace" => target})
+      end
 
     {:noreply, push_patch(socket, to: destination)}
   end
@@ -721,6 +728,9 @@ defmodule Loom.Dashboard.Live do
         )
 
       case socket.assigns.live_action do
+        :attention ->
+          Attention.load(socket, access)
+
         :schedules ->
           Schedules.load(socket, access)
 
@@ -1223,6 +1233,7 @@ defmodule Loom.Dashboard.Live do
       pending_action: nil,
       action_notice: nil,
       run: nil,
+      attention: nil,
       failure_event: nil,
       runs: [],
       collection_key: nil,
@@ -1347,20 +1358,13 @@ defmodule Loom.Dashboard.Live do
             navigate={path(@base_path, RunNavigation.to_list(@params))}
             class={[
               "loom-nav-item",
-              @live_action != :schedules && @params["status"] != "waiting_for_approval" && "is-active"
+              @live_action in [:index, :show] && "is-active"
             ]}
           ><.icon name="runs" /> Runs <span>↗</span></.link>
           <.link
-            navigate={
-              path(
-                @base_path,
-                Map.put(Map.take(@params, ["workspace"]), "status", "waiting_for_approval")
-              )
-            }
-            class={[
-              "loom-nav-item",
-              @live_action != :schedules && @params["status"] == "waiting_for_approval" && "is-active"
-            ]}
+            id="attention-nav"
+            navigate={Attention.path(@base_path, Map.take(@params, ["workspace"]))}
+            class={["loom-nav-item", @live_action == :attention && "is-active"]}
           ><.icon name="attention" /> Needs attention</.link>
           <.link
             :if={:read in @schedule_capabilities}
@@ -1379,28 +1383,48 @@ defmodule Loom.Dashboard.Live do
           <div>
             Workspace <span>/</span>
             <.link navigate={
-              if @live_action == :schedules,
-                do: Schedules.path(@base_path, Map.take(@params, ["workspace"])),
-                else: path(@base_path, RunNavigation.to_list(@params))
-            }>{if @live_action ==
-                    :schedules,
-                  do: "Schedules",
-                  else: "Runs"}</.link><span :if={@live_action == :show}>/ Run detail</span>
+              case @live_action do
+                :schedules -> Schedules.path(@base_path, Map.take(@params, ["workspace"]))
+                :attention -> Attention.path(@base_path, Map.take(@params, ["workspace"]))
+                _ -> path(@base_path, RunNavigation.to_list(@params))
+              end
+            }>{case @live_action do
+              :schedules -> "Schedules"
+              :attention -> "Needs attention"
+              _ -> "Runs"
+            end}</.link><span :if={@live_action == :show}>/ Run detail</span>
           </div><span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
         </header>
         <section class="loom-content">
           <div :if={@error} role="alert" class="loom-error">
             <.icon name="attention" /><h1>
-              {if @live_action == :schedules,
-                do: "Schedule data unavailable",
-                else: "Run data unavailable"}
-            </h1><p>{error_text(@error)}</p><.link
+              {case @live_action do
+                :schedules -> "Schedule data unavailable"
+                :attention -> "Attention inbox unavailable"
+                _ -> "Run data unavailable"
+              end}
+            </h1><p>
+              {if @live_action == :attention && @error == :query_limit_exceeded,
+                do:
+                  "The inbox exceeds the configured discovery limit. Issues and counts are unavailable; your host can review the query limits.",
+                else: error_text(@error)}
+            </p><.link
+              :if={@live_action == :attention}
+              navigate={Attention.path(@base_path, Map.take(@params, ["workspace"]))}
+              class="loom-button"
+            >Return to inbox</.link><.link
               navigate={
                 path(@base_path, Map.drop(RunNavigation.to_list(@params), ["cursor", "after"]))
               }
               class="loom-button"
             >Return to runs</.link>
           </div>
+          <Attention.page
+            :if={is_nil(@error) && @live_action == :attention && @attention}
+            page={@attention}
+            params={@params}
+            base={@base_path}
+          />
           <Loom.Dashboard.ScheduleComponents.page
             :if={is_nil(@error) && @live_action == :schedules}
             state={@schedules}

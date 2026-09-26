@@ -12,6 +12,7 @@ defmodule Loom.Dashboard.Router do
 
         live_session session_name, on_mount: hooks do
           live("/", Loom.Dashboard.Live, :index, as: session_name)
+          live("/attention", Loom.Dashboard.Live, :attention, as: session_name)
           live("/schedules", Loom.Dashboard.Live, :schedules, as: session_name)
           live("/runs/:id", Loom.Dashboard.Live, :show, as: session_name)
         end

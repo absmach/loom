@@ -83,7 +83,12 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     %% Compare persisted statuses, including continuation/recovery commits. Each wait
     %% boundary shares the exact commit and timestamp of its status transition.
     Previous = case Expected of {ok, Prior} -> metadata(Prior); _ -> #{} end,
-    WaitTimed = loom_approval_timing:advance(Previous, Timed, Statuses, Now, Revision),
+    AttentionTimed = case {Project#project.status, Expected} of
+        {suspended, {ok, #project{status = suspended}}} -> Timed;
+        {suspended, _} -> Timed#{suspended_at => Now};
+        _ -> maps:remove(suspended_at, Timed)
+    end,
+    WaitTimed = loom_approval_timing:advance(Previous, AttentionTimed, Statuses, Now, Revision),
     DependencyTimed = loom_wait_timing:advance(Previous, WaitTimed, Statuses, Now, Revision, dependency),
     Linked = lists:foldl(fun
         ({executions, #execution{status = queued, task_id = Task, id = Attempt}}, Acc) ->

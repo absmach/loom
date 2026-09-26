@@ -864,3 +864,15 @@ attempt only (maximum 64 targets, each with fresh read authorization). Child row
 navigate to independent run pages; the header backlink restores exact parent
 step/attempt/span selection. No child durations are squeezed into the parent
 attempt axis. See [child runs](../../docs/internal/design/child-runs.md).
+
+### Needs attention
+
+The sidebar opens `/attention`, an independent inbox across all run creation dates.
+It shows approvals, uncertain outcomes, recovery and unconfirmed cleanup from the
+native `Loom.attention/3` query, with issue age separate from run age. Type counts and
+rows include only readable workflows; polling removes resolved or revoked issues.
+Review links retain the workspace and exact step/attempt. Existing approval status
+URLs remain run-list filters. Capacity/budget admission failures are not yet active
+blocker categories. Discovery and attempt bounds each cap at 10,000; bound failures
+show unavailable data rather than partial totals. Later pages are live keyset
+observations; Refresh inbox returns to the first page for newly arriving issues.

@@ -14,7 +14,7 @@ defmodule Loom.Dashboard.RunNavigation do
     "after" => 256,
     "cursor" => 1024
   }
-  @presentation ~w(tab pane wait history execution_view timeline_cursor timeline_zoom log_q activity_q activity_level activity_paused)
+  @presentation ~w(return_inbox issue_kind attention_cursor tab pane wait history execution_view timeline_cursor timeline_zoom log_q activity_q activity_level activity_paused)
 
   def tabs,
     do: [

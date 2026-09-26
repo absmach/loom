@@ -269,7 +269,7 @@ defmodule Loom.Dashboard.Components do
         </form>
       </div>
       <p :if={@params["status"] == "waiting_for_approval"} class="loom-muted loom-view-description">
-        Needs attention currently shows approvals only, within the selected creation range.
+        Approval status filter · runs within the selected creation range.
       </p>
       <p :if={@cohort_error} id="cohort-error" role="alert" class="loom-action-notice">
         {error_text(@cohort_error)}
@@ -1169,7 +1169,14 @@ defmodule Loom.Dashboard.Components do
     >
       <Loom.Dashboard.ChildRuns.parent parent={@run[:parent_run]} base={@base} params={@params} />
       <header class="loom-run-header">
-        <.link navigate={Live.path(@base, RunNavigation.to_list(@params))} class="loom-back">← Back to runs</.link>
+        <.link
+          navigate={
+            if @params["return_inbox"] == "1",
+              do: Loom.Dashboard.Attention.path(@base, @params),
+              else: Live.path(@base, RunNavigation.to_list(@params))
+          }
+          class="loom-back"
+        >{if @params["return_inbox"] == "1", do: "← Back to inbox", else: "← Back to runs"}</.link>
         <div class="loom-heading loom-run-heading">
           <div>
             <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">

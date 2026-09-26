@@ -173,6 +173,11 @@ schema(schedule_history) -> object(#{schema_version => version, schedule_id => i
 schema(schedule_result) -> object(#{schema_version => version, command_id => id});
 schema(payload) -> object(#{schema_version => version, value => json});
 schema(workflow_get) -> object(#{schema_version => version, workflow_id => id});
+schema(attention_query) -> object(#{schema_version => version,
+    kind => {optional, {enum, [all, approval_needed, outcome_unknown, recovery_required, cleanup_unconfirmed]}},
+    limit => {integer, 1, 100}, cursor => {optional, {text, 1024}},
+    scan_limit => {optional, {integer, 1, 10000}},
+    attempt_scan_limit => {optional, {integer, 1, 10000}}});
 schema(attempt_list) -> object(#{schema_version => version, workflow_id => id,
     include_waits => {optional, {enum, [true, false]}},
     limit => {integer, 1, 100}, cursor => {optional, {text, 1024}},
