@@ -1,7 +1,8 @@
 # UX-05 timing coverage audit
 
-Audited 2026-09-26 before adding a dashboard timeline. The first increment uses
-only the already-authorized `Loom.get/3` snapshot. Graph remains the default.
+Audited 2026-09-26. The first increment used `Loom.get/3` snapshot attempts;
+the second adds authorized retained-attempt discovery through `Loom.attempts/4`.
+Graph remains the default.
 
 | Evidence | Existing public contract | Timeline treatment |
 | --- | --- | --- |
@@ -17,29 +18,67 @@ only the already-authorized `Loom.get/3` snapshot. Graph remains the default.
 | Concurrency | Overlapping engine timestamp intervals | Shared UTC axis; overlap is not a causal relationship or worker-utilization measure |
 | Causality | Definition dependency IDs; attempt numbers local to each step | Rows in definition/attempt order; graph remains dependency view; no time-derived edges |
 | Events | Per-run sequence, `at_unix_ms`, type/data; retention floor and cursor | History stays separate; events are not paired into spans |
-| Snapshot attempt coverage | Latest five per step plus total `attempt_count` | Explicit omitted-attempt count; local paging covers snapshot rows only |
-| Older exact attempt | `Loom.attempt/5` can read a known ID under current authority | Existing exact-attempt inspector works; no discovery of omitted IDs from a timeline page |
+| Snapshot attempt coverage | Latest five per step plus total `attempt_count` | Inspector selector retains the tail; timeline discovers older attempts through the paging API |
+| Older exact attempt | `Loom.attempts/4` discovers IDs; `Loom.attempt/5` reads exact evidence | Exact inspector links from every retained page |
 | Event retention | `event_history.truncated`, oldest/latest cursors; independent of attempts | Visible warning; truncated events do not imply attempt timings were reconstructed |
 | Producer/model/tool spans | Activity reports lack a common span/parent contract | Not plotted; no conversion from event count to model call count |
 | Child runs | No public parent/child execution projection here | Not plotted or inferred |
 | Clock | Engine `erlang:system_time(millisecond)` wall clock; no synchronization uncertainty field | UTC placement; chronology anomalies explicit; no claim of monotonic/distributed-clock accuracy |
-| Bounds | Existing snapshot query; locally rendered pages of 40 rows | No per-row SDK queries; bounded zoom 1/2/4/8; URL page is presentation state |
+| Bounds | Authorized bounded attempt scan and pages of 40 rows | No per-row timing queries; bounded zoom 1/2/4/8; opaque cursor in URL |
 
 Sources: `apps/loom_core/src/loom_workflow.erl` snapshot/attempt projection;
 `loom_scheduler.erl` admission, launch and settlement; `loom_event_history.erl`;
 `packages/loom_elixir/lib/loom.ex` get/attempt/events contracts.
 
+## Retained-attempt paging contract
+
+`Loom.attempts(instance, context, workflow_id, options)` wraps native
+`loom_query:attempts/3` with protocol type `attempt_list`. Options are `limit`
+(1–100, default 40), `cursor` (opaque, at most 1024 bytes, empty starts at row 0),
+and `attempt_scan_limit` (1–10,000, default 10,000). Unknown fields are rejected.
+
+Every read validates the request, checks current workflow scope and read policy,
+then rechecks ownership inside one read transaction. The response contains
+`workflow_id`, `workflow_revision`, `as_of_unix_ms`, `rows`, `total_rows`,
+`total_attempts`, `offset`, `limit`, `previous_cursor`, `next_cursor`, and
+`timing_bounds: %{first: ..., last: ...}`. Unavailable cursors/bounds are null.
+Each row identifies `step`, `kind`, `status` and `attempt`. Unattempted steps have
+null attempts; attempts expose only ID, numeric ordinal, status, queue/start/finish
+and recorded duration. Operation payloads, logs and authority are absent.
+
+Rows follow definition step order, then numeric attempt number, then attempt ID
+as a tie-breaker. Membership hashes include step IDs and attempt IDs/numbers,
+including placeholders for unattempted steps. Cursors bind instance, exact scope,
+workflow and page size, plus membership and aligned page offset. They confer no
+access and are not signatures. Malformed or differently scoped cursors return
+`invalid_cursor`; insertion/removal/reordering returns `stale_cursor`. Status and
+timestamp changes keep a cursor valid. The UI clears unavailable page rows and
+requires an explicit refresh; it never substitutes a five-attempt snapshot tail.
+
+Pages are current coherent reads, not frozen historical snapshots. Revision and
+as-of time identify each read. Bounds cover all retained attempt timestamps plus
+workflow creation, so pages share an axis within an unchanged timing set. Polls
+may update this axis as real timestamps arrive. Scope changes and revoked read
+permission clear the run evidence. A selected attempt remains pinned while paging
+or refreshing, even if its row is off-page.
+
+The scan fails with `query_limit_exceeded` rather than returning a partial page.
+PostgreSQL additionally limits aggregate parent-record transfer to 64 MiB before
+decoding, does not hydrate operation-field children, and uses the existing
+short-lived query worker (10-second deadline / 256-MiB heap limit). Existing compact
+SQL projections omit timing, so this read uses stored parent timestamps without
+requiring a schema migration. Attempt retention is independent of event retention;
+counts describe currently retained rows, never proof that no older attempt existed.
+
 ## Delivery boundary
 
-The optional timeline is a **snapshot attempt view**, not a complete execution
+The optional timeline is a **retained attempt view**, not a complete execution
 trace. It shares the existing lower inspector/history layout and exact target
-selection. Missing timestamps are not zero-length execution. Incomplete snapshot
-coverage and expired history remain visible. No private storage reads, engine
-changes or extra model/provider calls are needed.
+selection. Missing timestamps are not zero-length execution. Expired workflow
+events remain visible as a separate warning; no durations are reconstructed from
+logs or events. The dashboard consumes only public SDK reads.
 
-UX-05 is not complete until all retained attempts can be discovered through an
-authorized bounded public paging contract, and wait/causality instrumentation is
-sufficient for the required fixtures. A later contract must specify stable cursor
-binding, ordering under retries, per-attempt visibility, scan limits, retention
-and clock semantics before replacing Graph as the default. Model/tool spans and
-child-run links remain separate producer-contract work.
+The retained-attempt discovery increment is implemented. UX-05 remains in progress:
+wait timing, model/tool span identity and child-run causality still need explicit
+producer contracts and validation before broader trace coverage or a default-view
+change can be considered.

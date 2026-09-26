@@ -5,7 +5,7 @@ native_parity_test_() -> case os:getenv("LOOM_PG_NATIVE_TEST") of
     "1" -> {setup, fun setup/0, fun cleanup/1, fun(_) ->
         [{module, M} || M <- [loom_workflow_tests, loom_capacity_tests,
             loom_outstanding_control_tests, loom_budget_control_tests, loom_schedule_tests,
-            loom_repair_tests, loom_measurements_tests, loom_executor_view_tests, loom_telemetry_tests]]
+            loom_repair_tests, loom_measurements_tests, loom_attempt_history_tests, loom_executor_view_tests, loom_telemetry_tests]]
     end};
     _ -> []
 end.

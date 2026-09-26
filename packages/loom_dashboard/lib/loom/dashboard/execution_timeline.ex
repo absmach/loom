@@ -8,57 +8,44 @@ defmodule Loom.Dashboard.ExecutionTimeline do
   def zoom(value) when value in ["1", "2", "4", "8"], do: String.to_integer(value)
   def zoom(_), do: 1
 
-  def page(value) when is_binary(value) and byte_size(value) <= 6 do
-    case Integer.parse(value) do
-      {n, ""} when n >= 0 and n <= 100_000 -> n
-      _ -> 0
+  def load(access, run, %{"execution_view" => "timeline"} = params) do
+    if RunNavigation.tab(params) == "execution" do
+      case Loom.attempts(access.instance, access.context, run.workflow_id,
+             limit: @page_size,
+             cursor: params["timeline_cursor"] || ""
+           ) do
+        {:ok, history} -> {:ok, history}
+        {:error, %{code: code}} when code in [:forbidden, :not_found] -> {:error, %{code: code}}
+        {:error, %{code: code}} -> {:ok, %{error: code}}
+      end
+    else
+      {:ok, nil}
     end
   end
 
-  def page(_), do: 0
+  def load(_, _, _), do: {:ok, nil}
 
-  def build(run, requested_page) do
-    rows =
-      Enum.flat_map(run.steps, fn step ->
-        case step.attempts do
-          [] ->
-            [%{step: step.id, kind: step.kind, status: step.status, attempt: nil}]
-
-          attempts ->
-            Enum.map(attempts, &%{step: step.id, kind: step.kind, status: &1.status, attempt: &1})
-        end
-      end)
-
-    times =
-      for row <- rows,
-          row.attempt,
-          field <- [:queued_at_unix_ms, :started_at_unix_ms, :finished_at_unix_ms],
-          value = Map.get(row.attempt, field),
-          valid?(value),
-          do: value
-
-    times = if valid?(run[:created_at_unix_ms]), do: [run.created_at_unix_ms | times], else: times
-    first = Enum.min(times, fn -> 0 end)
-    last = Enum.max(times, fn -> first end)
-    last_page = max(0, div(length(rows) - 1, @page_size))
-    current = min(requested_page, last_page)
+  def from_page(history) do
+    first = history.timing_bounds.first
+    last = history.timing_bounds.last
+    has_time = valid?(first) and valid?(last)
+    first = if has_time, do: first, else: 0
+    last = if has_time, do: last, else: 0
 
     %{
       rows:
-        rows |> Enum.slice(current * @page_size, @page_size) |> Enum.map(&timed(&1, first, last)),
+        Enum.map(history.rows, fn row ->
+          row = if row.attempt == :null, do: %{row | attempt: nil}, else: row
+          timed(row, first, last)
+        end),
       first: first,
       last: last,
-      has_time: times != [],
-      total: length(rows),
-      page: current,
-      last_page: last_page,
-      omitted:
-        Enum.sum(
-          Enum.map(
-            run.steps,
-            &max(0, Map.get(&1, :attempt_count, length(&1.attempts)) - length(&1.attempts))
-          )
-        ),
+      has_time: has_time,
+      total: history.total_rows,
+      page: div(history.offset, history.limit),
+      last_page: max(0, div(history.total_rows - 1, history.limit)),
+      previous_cursor: history.previous_cursor,
+      next_cursor: history.next_cursor,
       ticks:
         if(last > first,
           do: for(i <- 0..4, do: %{position: i * 25, offset: div((last - first) * i, 4)}),
@@ -66,6 +53,20 @@ defmodule Loom.Dashboard.ExecutionTimeline do
         )
     }
   end
+
+  defp history_error(:stale_cursor),
+    do: "Attempt history changed. Refresh to browse the current retained attempts."
+
+  defp history_error(:invalid_cursor),
+    do: "This history page is unavailable. Refresh to start from the first page."
+
+  defp history_error(:query_limit_exceeded),
+    do: "Attempt history exceeds the read limit. No partial history is shown."
+
+  defp history_error(_), do: "Attempt history is unavailable. Refresh to try again."
+
+  defp history_path(base, id, params, cursor),
+    do: Live.run_path(base, id, Map.put(params, "timeline_cursor", cursor))
 
   defp timed(%{attempt: nil} = row, _, _) do
     Map.merge(row, %{
@@ -134,6 +135,7 @@ defmodule Loom.Dashboard.ExecutionTimeline do
   defp valid?(value), do: is_integer(value) and value >= 0
   defp position(value, first, last), do: (value - first) * 100 / max(1, last - first)
 
+  attr(:history, :any, default: nil)
   attr(:run, :map, required: true)
   attr(:selected, :map, required: true)
   attr(:params, :map, required: true)
@@ -142,14 +144,17 @@ defmodule Loom.Dashboard.ExecutionTimeline do
   def panel(assigns) do
     assigns =
       assign(assigns,
-        data: build(assigns.run, page(assigns.params["timeline_page"])),
+        data:
+          if(is_map(assigns.history) and not Map.has_key?(assigns.history, :error),
+            do: from_page(assigns.history)
+          ),
         zoom: zoom(assigns.params["timeline_zoom"])
       )
 
     ~H"""
     <div id="execution-timeline" class="loom-execution-timeline">
       <div class="loom-timing-toolbar">
-        <p class="loom-muted">Recorded engine timestamps · latest five attempts per step</p>
+        <p class="loom-muted">Recorded engine timestamps · retained attempt history</p>
         <nav aria-label="Timeline zoom">
           <.link
             :for={factor <- [1, 2, 4, 8]}
@@ -169,9 +174,14 @@ defmodule Loom.Dashboard.ExecutionTimeline do
         Queue and execution intervals use recorded endpoints. Open or missing intervals stay unmeasured.
         Approval waits, model/tool spans and child runs are not timed here. Uncertain effects may outlive recorded engine execution.
       </p>
-      <p :if={@data.omitted > 0} id="timeline-omitted" class="loom-action-notice">
-        {@data.omitted} older attempts are outside this snapshot. Pages below cover snapshot rows only.
-      </p>
+      <div :if={!@data} id="timeline-error" class="loom-action-notice" role="status">
+        <p>{history_error(@history && @history[:error])}</p>
+        <.link
+          id="timeline-refresh"
+          class="loom-button"
+          patch={history_path(@base, @run.workflow_id, @params, nil)}
+        >Refresh history</.link>
+      </div>
       <p
         :if={get_in(@run, [:event_history, :truncated])}
         id="timeline-history-truncated"
@@ -179,10 +189,10 @@ defmodule Loom.Dashboard.ExecutionTimeline do
       >
         Earlier workflow events have expired. This timeline uses recorded attempts, not reconstructed event spans.
       </p>
-      <div class="loom-timing-legend">
+      <div :if={@data} class="loom-timing-legend">
         <span><i class="is-queue"></i>Queue</span><span><i class="is-execution"></i>Engine execution</span><span>● Recorded boundary</span>
       </div>
-      <div class="loom-timing-scroll" tabindex="0" aria-label="Attempt timing chart">
+      <div :if={@data} class="loom-timing-scroll" tabindex="0" aria-label="Attempt timing chart">
         <div class="loom-timing-grid" style={"width: #{@zoom * 100}%"}>
           <div class="loom-timing-row loom-timing-axis">
             <span>{if @data.has_time,
@@ -249,28 +259,30 @@ defmodule Loom.Dashboard.ExecutionTimeline do
           </div>
         </div>
       </div>
-      <div class="loom-pagination">
-        <span>Page {@data.page + 1} of {@data.last_page + 1} · {@data.total} snapshot rows</span>
+      <div :if={@data} class="loom-pagination">
+        <span>Page {@data.page + 1} of {@data.last_page + 1} · {@data.total} retained rows</span>
         <div>
           <.link
-            :if={@data.page > 0}
+            :if={@data.previous_cursor != :null}
+            id="timeline-previous"
             class="loom-button"
             patch={
               Live.run_path(
                 @base,
                 @run.workflow_id,
-                Map.put(@params, "timeline_page", to_string(@data.page - 1))
+                Map.put(@params, "timeline_cursor", @data.previous_cursor)
               )
             }
           >Previous rows</.link>
           <.link
-            :if={@data.page < @data.last_page}
+            :if={@data.next_cursor != :null}
+            id="timeline-next"
             class="loom-button"
             patch={
               Live.run_path(
                 @base,
                 @run.workflow_id,
-                Map.put(@params, "timeline_page", to_string(@data.page + 1))
+                Map.put(@params, "timeline_cursor", @data.next_cursor)
               )
             }
           >Next rows</.link>

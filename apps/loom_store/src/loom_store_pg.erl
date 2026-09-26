@@ -1,5 +1,6 @@
 %% Instance-scoped SQL store with explicit host pool and ownership lifetime.
 -module(loom_store_pg).
+-include("loom_store.hrl").
 -behaviour(loom_store_backend).
 -export([open/2,close/1,sync/1,capabilities/0,transaction/2,read_transaction/2,
     put/3,get/3,list/2,delete/3,append_event/2,list_events/2,next_id/2,next_event_id/1,
@@ -8,6 +9,7 @@
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
+-export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([due_retries/3,reconciliation_page/3]).
 
@@ -176,6 +178,22 @@ workflow_finishes(H,Scope,Statuses,From,Before,Limit)->read_transaction(H,fun()-
         "AND ((finished_at_ms >= $4 AND finished_at_ms < $5) OR finished_at_ms IS NULL) "
         "ORDER BY status COLLATE \"C\",finished_at_ms ASC NULLS LAST,workflow_id LIMIT $6",
         [instance(H),loom_pg_records:encode(Scope),[atom_to_binary(S)||S<-lists:usort(Statuses)],From,Before,Limit+1],Limit)
+end).
+workflow_attempt_timings(H,Ids,Limit)->read_transaction(H,fun()->
+    %% Query projections predating this API omit timestamps. Read bounded parent
+    %% records without hydrating their potentially large operation-field children.
+    Sql="SELECT payload FROM loom.attempts WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[]) "
+        "ORDER BY workflow_id,attempt_id LIMIT $3",
+    Args=[instance(H),lists:usort(Ids),Limit+1],
+    {ok,_,[{Count,Bytes}]}=loom_pg_tx:query(H,
+        ["SELECT count(*),coalesce(sum(octet_length(value)),0)::bigint FROM (",Sql,
+            ") AS timing_rows(value)"],Args),
+    case Count>Limit orelse Bytes>64*1024*1024 of
+        true->{error,query_limit_exceeded};
+        false->
+            {ok,_,Rows}=loom_pg_tx:query(H,Sql,Args),
+            {ok,[begin E=loom_pg_records:decode(B), E#execution{output= <<>>,result=#{}} end||{B}<-Rows]}
+    end
 end).
 workflow_query_executions(H,Ids,Limit)->read_transaction(H,fun()->
     query_bounded(H,"SELECT coalesce(query_payload,payload) FROM loom.attempts WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[]) "

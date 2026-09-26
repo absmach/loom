@@ -211,17 +211,18 @@ prevent navigation or copying a view link. See the [user guide](../../dashboard.
 
 ## UX-05 — Timeline and timing contract
 
-**First increment delivered:** [timing coverage audit](dashboard-timing-contract.md)
-and an opt-in recorded-attempt timeline. Graph stays the default. Queue/execution
-bars require ordered endpoints; missing or reversed times stay unmeasured. Rows
-share exact inspector selection with the graph, with bounded local pages and
-1×–8× zoom. Coverage shows omitted older attempts and event-history truncation.
-The approved full-width upper panel and lower inspector/history pair are retained.
+**Delivered:** [timing coverage audit and retained paging contract](dashboard-timing-contract.md),
+an opt-in recorded-attempt timeline, and public `Loom.attempts/4` discovery of all
+retained attempts within explicit scan limits. Graph stays the default. Ordered
+queue/execution endpoints drive bars; missing/reversed times remain unmeasured.
+Pages contain 40 rows, share whole-history timing bounds, and retain exact inspector
+selection and 1×–8× zoom. New retries or retention changes invalidate page membership
+with an explicit refresh. Current status updates keep cursors valid. Event-history
+truncation remains separate. The approved full-width upper panel and lower
+inspector/history pair are retained.
 
-**Still open:** snapshots expose only five attempts per step. Full retained-attempt
-discovery needs a public authorized paging contract; wait spans, model/tool spans
-and child-run causality need additional instrumentation. This increment does not
-complete UX-05 or justify switching the default to Timeline.
+**Still open:** wait spans, model/tool spans and child-run causality need additional
+instrumentation. This increment does not complete UX-05 or change the default view.
 
 First write a coverage table for existing operation/attempt timestamps, queue and
 wait boundaries, event identity, causality, clock source, retention and pagination.
@@ -367,8 +368,9 @@ button to retain list density. Saved configurations exclude receipts, page curso
 commands and authority; detail/back links still retain the originating page.
 The approved UX-03 graph and inspector/history layout is unchanged.
 
-The next **UX-05** increment is the retained-attempt discovery/paging contract.
-The timing audit and optional snapshot timeline are implemented.
+The **UX-05** timing audit, optional timeline and retained-attempt paging contract
+are implemented. The next dependency is explicit wait/causality instrumentation;
+model/tool spans and child-run links remain unsupported.
 Arbitrary custom metadata, shared team views and additional sorting need public
 contracts; UX-04 does not invent these or require an engine/service migration.
 

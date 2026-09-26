@@ -26,11 +26,15 @@
 
 -export([due_retries/3, reconciliation_page/3]).
 
+-export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 workflow_query_range({loom_store_pg,_}=H,S,F,B,L)->loom_store_pg:workflow_query_range(H,S,F,B,L);
 workflow_query_range(H,S,F,B,L)->workflow_range(H,S,F,B,L).
 workflow_query_finishes({loom_store_pg,_}=H,S,St,F,B,L)->loom_store_pg:workflow_query_finishes(H,S,St,F,B,L);
 workflow_query_finishes(H,S,St,F,B,L)->workflow_finishes(H,S,St,F,B,L).
+%% Timing reads never hydrate operation payloads on PostgreSQL.
+workflow_attempt_timings({loom_store_pg,_}=H,Ids,L)->loom_store_pg:workflow_attempt_timings(H,Ids,L);
+workflow_attempt_timings(H,Ids,L)->workflow_executions(H,Ids,L).
 workflow_query_executions({loom_store_pg,_}=H,Ids,L)->loom_store_pg:workflow_query_executions(H,Ids,L);
 workflow_query_executions(H,Ids,L)->workflow_executions(H,Ids,L).
 

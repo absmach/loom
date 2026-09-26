@@ -354,7 +354,12 @@ catalogs and can link full artifacts stored under their own policies.
 - Results/candidates and log excerpts use the native bounded projection. An omitted
   result shows its digest; the dashboard does not invent an artifact download.
   Unknown timing is shown as `—`; logs are absent unless captured by the worker.
-- The timeline shows up to five latest attempts and the total attempt count.
+- The step inspector retains its latest-five attempt selector. The optional
+  execution Timeline uses `Loom.attempts/4` to discover older retained attempts,
+  with 40 rows per page and a shared whole-history time axis. This extra query runs
+  only on Execution with Timeline selected. Its opaque `timeline_cursor` survives
+  detail links and reloads; changed membership requires **Refresh history**.
+  Scan limits and unavailable reads never fall back to incomplete snapshot rows.
   Selecting an attempt reads `Loom.attempt/5` with fresh native authorization.
   Inputs and outputs each have a 16 KiB inline limit; omitted values show a digest.
   Input is the persisted dispatch envelope's input, never reconstructed from the

@@ -2,7 +2,7 @@
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([schedule/3, schedules/3, schedule_history/3, schedule_result/3]).
--export([measurements/3]).
+-export([measurements/3, attempts/3]).
 -export([budget/3, budget_result/3, outstanding_capacity/3, outstanding_capacity_result/3, capacity/3, capacity_result/3, bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
 
 schedule_call(Instance, Context, Query) -> loom_schedule:query(schedule_get, Instance, Context, Query).
@@ -38,6 +38,18 @@ executors_call(Instance, Context, Query) ->
 get_call(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
         bounded(loom_workflow:snapshot(Project, Options))
+    end).
+attempts_call(Instance, Context, Query) ->
+    with_workflow(attempt_list, Instance, Context, Query, fun(Project, Options) ->
+        case loom_store:workflow_attempt_timings(loom_services:store(Options), [Project#project.id],
+                maps:get(attempt_scan_limit, Query, 10000)) of
+            {ok, Records} ->
+                case loom_attempt_history:page(Project, Records, Query) of
+                    {error, _} = Error -> Error;
+                    Page -> bounded(Page)
+                end;
+            {error, Reason} -> loom_workflow:error_result(Reason)
+        end
     end).
 attempt_call(Instance, Context, Query) ->
     with_attempt(attempt_get, Instance, Context, Query, fun(E, Options) ->
@@ -327,6 +339,9 @@ bulk_result(Instance, Context, Value) ->
 
 get(Instance, Context, Value) ->
     loom_api:call(fun() -> get_call(Instance, Context, Value) end).
+
+attempts(Instance, Context, Value) ->
+    loom_api:call(fun() -> collection_call(Instance, fun() -> attempts_call(Instance, Context, Value) end) end).
 
 attempt(Instance, Context, Value) ->
     loom_api:call(fun() -> attempt_call(Instance, Context, Value) end).

@@ -70,6 +70,7 @@ defmodule Loom.Dashboard.Live do
        inspection: nil,
        approvals: nil,
        measurements: nil,
+       timeline: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -128,8 +129,7 @@ defmodule Loom.Dashboard.Live do
     params = %{
       "tab" => if(socket.assigns.live_action == :show, do: RunNavigation.tab(params)),
       "execution_view" => if(params["execution_view"] == "timeline", do: "timeline"),
-      "timeline_page" =>
-        to_string(Loom.Dashboard.ExecutionTimeline.page(params["timeline_page"])),
+      "timeline_cursor" => text(params["timeline_cursor"], 1024),
       "timeline_zoom" =>
         if(params["timeline_zoom"] in ["2", "4", "8"], do: params["timeline_zoom"]),
       "history" =>
@@ -926,6 +926,7 @@ defmodule Loom.Dashboard.Live do
     with {:ok, run} <- Loom.get(access.instance, access.context, p["id"]),
          {:ok, page} <- event_page(access, p["id"], p["event_after"]),
          {:ok, approvals} <- Approvals.load(access, run, p),
+         {:ok, timeline} <- Loom.Dashboard.ExecutionTimeline.load(access, run, p),
          {:ok, measurements} <-
            Loom.measurements(
              access.instance,
@@ -947,6 +948,7 @@ defmodule Loom.Dashboard.Live do
           failure_event: failure_event(access, run),
           approvals: approvals,
           measurements: measurements,
+          timeline: timeline,
           actions: Actions.available(socket.assigns.resolver, access, run, step),
           selected: step,
           graph: Graph.layout(run.steps),
@@ -1228,6 +1230,7 @@ defmodule Loom.Dashboard.Live do
       graph: nil,
       approvals: nil,
       measurements: nil,
+      timeline: nil,
       events: [],
       has_more: false,
       event_more: false,
@@ -1442,6 +1445,7 @@ defmodule Loom.Dashboard.Live do
             inspection={@inspection}
             approvals={@approvals}
             measurements={@measurements}
+            timeline={@timeline}
             artifacts={@artifacts}
           />
         </section>

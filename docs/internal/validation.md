@@ -1,5 +1,46 @@
 # Validation history
 
+## 2026-09-26 — UX-05 retained-attempt paging
+
+The optional Execution timeline now reads `Loom.attempts/4`, backed by native
+`attempt_list`, instead of the five-attempt snapshot tail. A bounded authorized
+scan returns 40-row dashboard pages, stable definition/numeric-attempt ordering,
+whole-history timing bounds and opaque cursors. Status/timing updates retain the
+cursor; changed attempt membership requires explicit refresh. No partial snapshot
+fallback is shown. Graph remains the default and the lower inspector/history
+layout is preserved. Older selections are explicitly identified in the inspector.
+
+Validation:
+
+- Native paging test: **passed on ETS and PostgreSQL**, covering numeric ordering,
+  forward/back pages, unattempted gates, timing bounds, projection allowlist,
+  mutable status, retry insertion/removal, scan overflow, invalid input/cursors,
+  cross-workflow/scope isolation and revoked read authority.
+- SDK suite: **22 passed on ETS; 22 passed on PostgreSQL**.
+- Dashboard package: **83 passed**.
+- Affected PostgreSQL host suites: **27 passed, 1 excluded** (existing retention
+  fixture gate). The retained-history fixture covers 44 attempts on one step,
+  discovery and inspection beyond the latest five, a second page, exact target
+  across tabs/reload/back paging, stale membership and explicit refresh.
+- Focused Chromium timeline suite: **passed**, including default graph and zoom
+  preservation, bar selection, exact target through five tabs/reload, timeline
+  zoom/scroll, inspector/history alignment, mobile keyboard focus and reconnect.
+- Assets built; architecture boundary and diff whitespace checks passed.
+- Persistent preview restarted and verified separately through HTTP and read-only
+  browser inspection; no preview database reset, migration or qualification seed.
+
+Evidence is in `/tmp/loom-ux05b-validation/`: `native-postgres.log`,
+`sdk-postgres.log`, `host-tests.log`, `dashboard-timeline-browser.json`, and desktop
+and mobile screenshots. The initial many-concurrent-step host fixture exceeded the
+example host's connection queue; the final fixture seeds retained records on a
+quiescent run to test historical paging without changing production pool limits.
+Only this task's disposable PostgreSQL fixture is removed after validation.
+The full PostgreSQL release gate was not rerun.
+
+**UX-05 remains in progress:** retained-attempt discovery is delivered; wait timing,
+model/tool spans and child-run causality still need explicit producer contracts.
+See the [paging contract](design/dashboard-timing-contract.md).
+
 ## 2026-09-26 — UX-05 first increment: Recorded-attempt timeline
 
 Completed the [timing coverage audit](design/dashboard-timing-contract.md) and

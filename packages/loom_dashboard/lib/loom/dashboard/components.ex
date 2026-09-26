@@ -1135,6 +1135,7 @@ defmodule Loom.Dashboard.Components do
   attr(:inspection, :any, default: nil)
   attr(:approvals, :any, default: nil)
   attr(:measurements, :any, default: nil)
+  attr(:timeline, :any, default: nil)
 
   attr(:failure_event, :any, default: nil)
 
@@ -1329,6 +1330,7 @@ defmodule Loom.Dashboard.Components do
             </div>
             <Loom.Dashboard.ExecutionTimeline.panel
               :if={@params["execution_view"] == "timeline"}
+              history={@timeline}
               run={@run}
               selected={@selected}
               params={@params}
@@ -1699,6 +1701,18 @@ defmodule Loom.Dashboard.Components do
       </p>
       <p :if={Map.get(@step, :attempt_count, 0) > length(@step.attempts)} class="loom-muted">
         Showing the latest {length(@step.attempts)} attempts.
+        <.link patch={
+          Live.run_path(
+            @base,
+            @run.workflow_id,
+            Map.merge(@params, %{
+              "execution_view" => "timeline",
+              "timeline_cursor" => nil,
+              "pane" => "graph",
+              "tab" => "execution"
+            })
+          )
+        }>Browse retained history →</.link>
       </p>
       <ol class="loom-attempt-list" aria-label="Execution attempts">
         <li :for={attempt <- @step.attempts}>
@@ -1731,6 +1745,13 @@ defmodule Loom.Dashboard.Components do
       </p>
 
       <div :if={@evidence} id="attempt-evidence">
+        <p
+          :if={!Enum.any?(@step.attempts, &(&1.attempt_id == @evidence.attempt_id))}
+          id="selected-older-attempt"
+          class="loom-action-notice"
+        >
+          Inspecting retained attempt {@evidence.number} · <.badge status={@evidence.status} />
+        </p>
         <dl class="loom-attempt-summary">
           <dt>Operation</dt><dd>{@evidence.operation}</dd>
           <dt>Execution</dt><dd>{duration(@evidence.duration_ms)}</dd>

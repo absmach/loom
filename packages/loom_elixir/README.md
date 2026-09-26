@@ -966,3 +966,16 @@ see the [outbox callback contract and recovery tests](../../docs/internal/pg4-ou
 `Loom.Effects.open_receiver/2` and `receiver_identity/1` now pin a durable receiver
 ledger identity ([schema-8 upgrade and tests](../../docs/internal/pg4-receiver-identity.md)).
 The example hosts and selected preview use PostgreSQL.
+
+### Retained attempt history
+
+`Loom.attempts(instance, context, workflow_id, limit: 40)` discovers retained
+attempts beyond `Loom.get/3`'s latest-five tail. Follow `next_cursor` or
+`previous_cursor` with the same page size. Rows contain step identity, kind,
+status and a minimal attempt/timing projection; unattempted steps have
+`attempt: :null`. Read payloads and logs separately with `Loom.attempt/5`.
+
+The query rechecks scope and current read authority on every page. Retry insertion
+or retention changes return `:stale_cursor`; restart with an empty cursor.
+`:query_limit_exceeded` means the bounded scan could not establish a complete
+retained set. See the [paging and clock contract](../../docs/internal/design/dashboard-timing-contract.md#retained-attempt-paging-contract).

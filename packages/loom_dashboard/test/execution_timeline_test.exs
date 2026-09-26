@@ -30,6 +30,41 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
       event_history: %{truncated: false}
     }
 
+  defp build(run, 0), do: ExecutionTimeline.from_page(history(run))
+
+  defp history(run) do
+    rows =
+      Enum.flat_map(run.steps, fn step ->
+        case step.attempts do
+          [] ->
+            [%{step: step.id, kind: step.kind, status: step.status, attempt: :null}]
+
+          attempts ->
+            Enum.map(attempts, &%{step: step.id, kind: step.kind, status: &1.status, attempt: &1})
+        end
+      end)
+
+    times =
+      for row <- rows,
+          is_map(row.attempt),
+          field <- [:queued_at_unix_ms, :started_at_unix_ms, :finished_at_unix_ms],
+          value = row.attempt[field],
+          is_integer(value),
+          do: value
+
+    times = [run.created_at_unix_ms | times]
+
+    %{
+      rows: rows,
+      total_rows: length(rows),
+      offset: 0,
+      limit: 40,
+      timing_bounds: %{first: Enum.min(times), last: Enum.max(times)},
+      previous_cursor: :null,
+      next_cursor: :null
+    }
+  end
+
   test "overlapping attempts share an absolute axis without inferring dependencies" do
     run =
       run([
@@ -37,7 +72,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
         step("b", [attempt("b1", 1200, 1300, 1500)])
       ])
 
-    data = ExecutionTimeline.build(run, 0)
+    data = build(run, 0)
     assert data.first == 1000
     assert data.last == 1600
     [a, b] = data.rows
@@ -53,7 +88,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
   test "retries remain separate and uncertainty never invents an end or present-time span" do
     a = attempt("old", 1000, 1100, 1200, :failed)
     b = %{attempt("new", 1250, 1300, :null, :uncertain) | number: 2}
-    data = ExecutionTimeline.build(run([step("a", [a, b])]), 0)
+    data = build(run([step("a", [a, b])]), 0)
     assert Enum.map(data.rows, & &1.attempt.attempt_id) == ["old", "new"]
     assert List.last(data.rows).duration == nil
     assert List.last(data.rows).note == "Finish not recorded"
@@ -63,7 +98,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
 
   test "waits and missing timestamps are untimed and zero duration requires equal real endpoints" do
     data =
-      ExecutionTimeline.build(
+      build(
         run([
           step("approval", [], :gate),
           step("waiting", []),
@@ -89,7 +124,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
 
   test "clock reversals do not become fabricated positive or zero intervals" do
     for a <- [attempt("a", 1200, 1100, 1400), attempt("a", 1000, 1300, 1200)] do
-      [row] = ExecutionTimeline.build(run([step("a", [a])]), 0).rows
+      [row] = build(run([step("a", [a])]), 0).rows
       assert row.spans == []
       assert row.points == []
       assert row.duration == nil
@@ -97,40 +132,63 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
     end
   end
 
-  test "snapshot omissions and event retention stay explicit without reconstructing attempts" do
-    step = %{step("a", [attempt("a1", 1000, 1100, 1200)]) | attempt_count: 8}
+  test "retained pages expose coverage and independent event expiry" do
+    step = step("a", [attempt("a1", 1000, 1100, 1200)])
     run = %{run([step]) | event_history: %{truncated: true}}
-    data = ExecutionTimeline.build(run, 0)
-    assert data.omitted == 7
+    history = history(run)
 
     html =
       render_component(&ExecutionTimeline.panel/1,
         run: run,
+        history: history,
         selected: step,
         params: %{},
         base: "/loom"
       )
 
-    assert html =~ "7 older attempts"
+    assert html =~ "retained attempt history"
     assert html =~ "Earlier workflow events have expired"
-    assert html =~ "timing-row-"
     assert html =~ "attempt=a1"
+    refute html =~ "latest five"
+
+    html =
+      render_component(&ExecutionTimeline.panel/1,
+        run: run,
+        history: %{error: :stale_cursor},
+        selected: step,
+        params: %{},
+        base: "/loom"
+      )
+
+    assert html =~ "Attempt history changed"
+    assert html =~ "Refresh history"
+    refute html =~ "timing-row-"
   end
 
-  test "long snapshots page only forty rows and bound malformed page and zoom values" do
-    run = run(for i <- 1..1024, do: step("step-#{i}", []))
-    assert length(ExecutionTimeline.build(run, 0).rows) == 40
-    last = ExecutionTimeline.build(run, 100_000)
-    assert last.page == 25
-    assert length(last.rows) == 24
-    for bad <- [nil, %{}, "-1", "9999999", "2x"], do: assert(ExecutionTimeline.page(bad) == 0)
+  test "page geometry uses whole-history bounds and preserves opaque cursors" do
+    run = run([step("a", [attempt("a1", 1100, 1150, 1200)])])
+
+    page = %{
+      history(run)
+      | timing_bounds: %{first: 1000, last: 2000},
+        offset: 40,
+        total_rows: 90,
+        previous_cursor: "previous",
+        next_cursor: "next"
+    }
+
+    data = ExecutionTimeline.from_page(page)
+    assert data.page == 1
+    assert data.last_page == 2
+    assert data.previous_cursor == "previous"
+    assert List.last(hd(data.rows).spans).width == 5
     for bad <- [nil, %{}, "100", "0"], do: assert(ExecutionTimeline.zoom(bad) == 1)
   end
 
   test "view state retains exact-target navigation without commands" do
     params = %{
       "execution_view" => "timeline",
-      "timeline_page" => "2",
+      "timeline_cursor" => "opaque",
       "timeline_zoom" => "4",
       "step" => "a",
       "attempt" => "one",
@@ -139,7 +197,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
 
     kept = RunNavigation.keep(params, ["step", "attempt"])
     assert kept["execution_view"] == "timeline"
-    assert kept["timeline_page"] == "2"
+    assert kept["timeline_cursor"] == "opaque"
     assert kept["timeline_zoom"] == "4"
     assert kept["attempt"] == "one"
     refute Map.has_key?(kept, "batch")

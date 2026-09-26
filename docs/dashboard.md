@@ -90,12 +90,17 @@ The Execution panel also offers an optional **Timeline**. Graph remains the defa
 Timeline places recorded queue and engine-execution intervals on a shared UTC axis.
 Click an attempt label or bar to open that exact attempt in the same inspector;
 untimed gate rows open the gate. Use 1×–8× zoom and scroll the chart to inspect
-short intervals. The mode, zoom and snapshot page survive links and reloads.
+short intervals. The mode, zoom and retained-history page survive links and reloads.
 On mobile, **Back to timeline** returns to the selected row.
 
-This view contains the latest five attempts per step from the run snapshot, in
-step/attempt order, with 40 rows per page. An omission count identifies older
-attempts that these pages cannot discover. Event-retention warnings stay separate.
+This view pages through retained attempts in definition/attempt order, with 40
+rows per page, including older retries outside the snapshot's latest five.
+Unattempted steps remain selectable untimed rows. All pages share timing bounds
+from the retained history. If retries or retention change page membership, use
+**Refresh history** to start again; status updates alone keep the page valid.
+The selected attempt and zoom survive paging. Reads exceeding the bounded history
+scan show an explicit error rather than partial results. Event-retention warnings
+stay separate.
 Approval/dependency waits and model/tool/child-run spans have no timing bars.
 Missing endpoints stay unmeasured, clock-order errors are explicit, and an
 uncertain external effect may outlive the recorded engine interval. The graph

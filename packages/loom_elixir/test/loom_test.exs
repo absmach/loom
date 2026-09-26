@@ -84,6 +84,34 @@ defmodule LoomSDKTest do
     end
   end
 
+  test "retained attempt paging uses current read authority", %{
+    instance: i,
+    context: c,
+    policy: policy
+  } do
+    command = Loom.Workflow.submission(Loom.Testing.fixture(), "history", "history", %{})
+    {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+    {:ok, run} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+    assert {:ok, first} = Loom.attempts(i, c, id, limit: 1)
+    assert first.total_attempts == 2
+    assert first.total_rows == 3
+    assert hd(first.rows).attempt.attempt_id == hd(hd(run.steps).attempts).attempt_id
+    assert is_integer(hd(first.rows).attempt.started_at_unix_ms)
+    assert {:ok, second} = Loom.attempts(i, c, id, limit: 1, cursor: first.next_cursor)
+    assert hd(second.rows).step == "review"
+    assert {:ok, gate} = Loom.attempts(i, c, id, limit: 1, cursor: second.next_cursor)
+    assert hd(gate.rows).attempt == :null
+    assert gate.next_cursor == :null
+
+    assert {:error, %{code: :query_limit_exceeded}} =
+             Loom.attempts(i, c, id, attempt_scan_limit: 1)
+
+    :ets.insert(policy, {:read, :deny})
+
+    assert {:error, %{code: :forbidden}} =
+             Loom.attempts(i, c, id, limit: 1, cursor: first.next_cursor)
+  end
+
   test "bulk retry freezes reviewed attempt identities and returns replayable outcomes", %{
     instance: i,
     context: c

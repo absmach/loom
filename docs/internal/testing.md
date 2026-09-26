@@ -83,6 +83,11 @@ environment configured, `python3 scripts/dashboard_postgres_browser.py /tmp/timi
 starts a seeded host and runs only the timeline journeys. Create the output
 directory first. The timeline runner checks graph preservation, exact-attempt
 navigation, zoom, reload/reconnect and mobile focus without submitting operations.
+`examples/dashboard_host/test/execution_timeline_test.exs` separately exercises
+retained-history paging beyond five attempts, stale membership, exact selection
+and reload. Its synthetic retained-record fixture runs only in the disposable
+host test database; it does not seed the persistent preview. Native paging is
+covered by `loom_attempt_history_tests` on ETS and the PostgreSQL native runner.
 
 The browser command above is a substantial host gate, not a quick CSS check. For
 manual inspection use the separately owned preview from [Getting started](../getting-started.md).

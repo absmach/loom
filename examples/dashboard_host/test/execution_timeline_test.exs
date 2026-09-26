@@ -3,6 +3,14 @@ defmodule DashboardHost.ExecutionTimelineTest do
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
   @endpoint DashboardHost.Endpoint
+  require Record
+
+  Record.defrecordp(
+    :execution,
+    Record.extract(:execution,
+      from: Path.expand("../../../apps/loom_store/include/loom_store.hrl", __DIR__)
+    )
+  )
 
   defp fixture do
     {:ok, %{workflow_id: id}} =
@@ -49,13 +57,98 @@ defmodule DashboardHost.ExecutionTimelineTest do
     assert :sys.get_state(view.pid).socket.assigns.evidence.attempt_id == attempt.attempt_id
   end
 
+  test "retained history pages keep the exact target across reload and tabs" do
+    # Persisted-history fixture only: production dashboard code still uses the SDK.
+    run = fixture()
+    id = run.workflow_id
+    original = hd(hd(run.steps).attempts).attempt_id
+    store = :loom_services.store(:loom_instance.options(DashboardHost.Loom))
+    {:ok, recorded} = :loom_store.get(store, :executions, original)
+
+    for n <- 2..44 do
+      :ok =
+        :loom_store.put(
+          store,
+          :executions,
+          execution(recorded, id: "#{original}-history-#{n}", attempt: n)
+        )
+    end
+
+    {:ok, view, _} = live(build_conn(), "/loom/runs/#{id}?execution_view=timeline")
+    assert length(:sys.get_state(view.pid).socket.assigns.timeline.rows) == 40
+    {:ok, snapshot} = Loom.get(DashboardHost.Loom, DashboardHost.Demo.context(), id)
+    refute Enum.any?(hd(snapshot.steps).attempts, &(&1.attempt_id == original))
+    assert has_element?(view, "[data-timing-attempt='#{original}']")
+    view |> element("[data-timing-attempt='#{original}']") |> render_click()
+    assert :sys.get_state(view.pid).socket.assigns.evidence.attempt_id == original
+    assert has_element?(view, "#selected-older-attempt", "Inspecting retained attempt 1")
+    assert has_element?(view, "#timeline-next")
+    view |> element("#timeline-next") |> render_click()
+    assert has_element?(view, ".loom-pagination", "Page 2 of 2")
+    refute has_element?(view, "#timeline-next")
+    [row | _] = :sys.get_state(view.pid).socket.assigns.timeline.rows
+    view |> element("[data-timing-attempt='#{row.attempt.attempt_id}']") |> render_click()
+    assert :sys.get_state(view.pid).socket.assigns.evidence.attempt_id == row.attempt.attempt_id
+    cursor = :sys.get_state(view.pid).socket.assigns.params["timeline_cursor"]
+    view |> element("#run-tab-logs") |> render_click()
+    view |> element("#run-tab-execution") |> render_click()
+    assert :sys.get_state(view.pid).socket.assigns.params["timeline_cursor"] == cursor
+    assert has_element?(view, ".loom-pagination", "Page 2 of 2")
+
+    url =
+      "/loom/runs/#{id}?" <>
+        URI.encode_query(%{
+          "execution_view" => "timeline",
+          "timeline_cursor" => cursor,
+          "step" => row.step,
+          "attempt" => row.attempt.attempt_id
+        })
+
+    {:ok, reloaded, _} = live(build_conn(), url)
+    assert has_element?(reloaded, ".loom-pagination", "Page 2 of 2")
+
+    assert :sys.get_state(reloaded.pid).socket.assigns.evidence.attempt_id ==
+             row.attempt.attempt_id
+
+    reloaded |> element("#timeline-previous") |> render_click()
+    assert has_element?(reloaded, ".loom-pagination", "Page 1 of 2")
+
+    assert :sys.get_state(reloaded.pid).socket.assigns.evidence.attempt_id ==
+             row.attempt.attempt_id
+
+    reloaded |> element("#timeline-next") |> render_click()
+    :ok = :loom_store.delete(store, :executions, "#{original}-history-2")
+    send(reloaded.pid, :refresh)
+    render(reloaded)
+    assert has_element?(reloaded, "#timeline-error", "Attempt history changed")
+    refute has_element?(reloaded, "[data-timing-attempt]")
+    reloaded |> element("#timeline-refresh") |> render_click()
+    assert has_element?(reloaded, ".loom-pagination", "Page 1 of 2")
+  end
+
+  test "invalid history cursor shows a refresh action instead of partial snapshot rows" do
+    run = fixture()
+
+    {:ok, view, _} =
+      live(
+        build_conn(),
+        "/loom/runs/#{run.workflow_id}?execution_view=timeline&timeline_cursor=bad"
+      )
+
+    assert has_element?(view, "#timeline-error")
+    refute has_element?(view, "[data-timing-attempt]")
+    view |> element("#timeline-refresh") |> render_click()
+    refute has_element?(view, "#timeline-error")
+    assert has_element?(view, "[data-timing-attempt]")
+  end
+
   test "malformed presentation falls back and revoked reads clear timeline evidence" do
     run = fixture()
 
     {:ok, view, _} =
       live(
         build_conn(),
-        "/loom/runs/#{run.workflow_id}?execution_view[bad]=x&timeline_zoom=900&timeline_page=-1"
+        "/loom/runs/#{run.workflow_id}?execution_view[bad]=x&timeline_zoom=900&timeline_cursor[bad]=x"
       )
 
     assert has_element?(view, "#workflow-graph:not([hidden])")

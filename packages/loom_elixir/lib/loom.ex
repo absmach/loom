@@ -398,6 +398,28 @@ defmodule Loom do
     end)
   end
 
+  @doc """
+  Reads retained attempt history, including attempts outside `get/3`'s five-attempt tail.
+
+  Rows follow definition step order, then numeric attempt order; unattempted steps
+  have `attempt: :null`. Each page includes recorded timing boundaries for the whole
+  retained set. Payloads and logs are read separately with `attempt/5`.
+
+  Options: `:limit` (1–100, default 40), `:cursor` (opaque), and
+  `:attempt_scan_limit` (1–10,000, default 10,000). A scan overflow returns
+  `:query_limit_exceeded`, never a partial page. Cursors bind instance, scope,
+  workflow, page size and row membership. Status/timing updates keep them valid;
+  retries or retention changes return `:stale_cursor`. Restart from an empty cursor.
+  Each read rechecks current authority. Cursors confer no access.
+  """
+  def attempts(instance, context, workflow_id, options \\ []) do
+    query = Map.merge(%{schema_version: 1, limit: 40}, Map.new(options))
+
+    call(fn ->
+      :loom_query.attempts(instance, context, Map.put(query, :workflow_id, workflow_id))
+    end)
+  end
+
   @doc "Reads a bounded, authorized page of activity for an exact attempt."
   def activity(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
     query = Map.merge(%{schema_version: 1, after_sequence: 0, limit: 64}, Map.new(options))
