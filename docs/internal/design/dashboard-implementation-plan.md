@@ -1,0 +1,322 @@
+# Dashboard UX implementation plan
+
+**Accepted:** 2026-09-26
+
+**Status:** UX-01 implemented and validated on 2026-09-26; UX-02 is next
+
+**Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
+
+**Evidence:** [Competitive review and local findings](dashboard-competitive-review-2026-09-26.md)
+
+## Outcome and boundaries
+
+Make Loom useful for three daily tasks: find and diagnose a failed run, review the
+exact candidate requiring approval, and reconcile an action whose outcome is
+unknown. Preserve the dark visual language, Phoenix LiveView, embedded deployment,
+public SDK boundaries and existing authorization and command semantics.
+
+Hatchet informs navigation and operational structure; Trigger.dev and Inngest
+inform execution investigation, trace/inspector layout and discovery. Agent
+observability references inform evidence and accounting. This plan adopts selected
+patterns, not a promise of feature parity or a wholesale copy of a console.
+
+This is the current dashboard delivery backlog. The [D-series roadmap](dashboard-roadmap.md)
+and completed PostgreSQL qualifications remain historical completion records.
+Do not reopen those milestones or require a full engine rewrite for layout work.
+User documentation continues to describe shipped behavior; update it when each
+slice lands, not when a target feature is merely designed.
+
+## Accepted design decisions
+
+- Runs is the default landing page, with **All runs | Metrics | Usage | Execution**.
+  Status chips filter the list; they are not another navigation hierarchy.
+- One run has **Execution | Logs | Output | Decisions | Usage | History**. Begin
+  with the working graph beside an inspector; introduce Timeline/Graph later.
+- Keep run identity, stored status, evidence-backed reason, freshness and permitted
+  actions together in a compact header. Label creation time as Created. Display
+  Started only when an actual execution-start timestamp exists.
+- Preserve collection context, selected attempt and evidence bookmarks through
+  drill-down, refresh, browser Back and direct links.
+- Needs attention initially declares its approvals-only coverage. Expand it into
+  an unresolved-issue inbox only with a bounded, authorized query contract.
+- Separate execution completion from evaluation quality. Separate reported tokens,
+  estimated cost, settled charges, unknown usage and held reservations.
+- Add Sessions, Workflows and service Execution only when backed by real identities
+  and queries. Do not ship empty navigation, a generic Agents catalog, a dashboard
+  copilot, visual workflow builder or custom analytics editor in this program.
+
+## Delivery order
+
+Each slice should be reviewable and deployable without waiting for the later
+service architecture. Statuses below are planning states, not qualification claims.
+
+| Slice | Result | Depends on | Initial status |
+| --- | --- | --- | --- |
+| UX-01 | Compact Runs views and selective loading | Existing projections and controls | Complete; [validation](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading) |
+| UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Ready next |
+| UX-03 | Run tabs and graph beside evidence | UX-02 selection/context model | Planned |
+| UX-04 | Better discovery and stable live updates | UX-01–03 | Planned |
+| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Contract audit required |
+| UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
+| UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
+| UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
+| UX-09 | Workflow registry and service execution resources | Service scope, registry and worker/Airlock contracts | Contract-dependent |
+
+**First milestone: UX-01–03.** Finish it before broadening the resource model.
+Next improve discovery, then implement the timeline and inbox after their audits.
+A later contract-dependent slice need not prevent independent presentation work.
+No calendar estimate is asserted before the contract audits.
+
+## UX-01 — Runs views and selective loading
+
+Move the table into the first viewport and stop querying every summary for every
+list refresh. Keep existing controls reachable and their scope explicit.
+
+1. Add the four collection tabs and a compact filter/count/freshness row. All runs
+   shows the table and selected-run bulk controls. Empty states explain whether
+   there are no runs or no matches, with an applicable next action.
+2. Move historical summaries to Metrics, accounting and budget controls to Usage,
+   and local capacity/outstanding controls, executor observations and diagnostics
+   to Execution. Reuse existing components and public projections.
+3. Split loading by active view. The default list must not request execution,
+   usage, history, executor inventory or API telemetry merely for hidden panels.
+   Fetch any minimal data genuinely needed by visible counts/actions explicitly.
+4. Keep command/receipt state independent of presentation loaders. Fresh
+   authorization and exact-target checks still occur on actions and refresh.
+   Receipt resolution needed for a pending action may run while its panel is hidden.
+
+Execution contains mixed scopes: selected-run operation-state/local-worker
+occupancy and reservations; instance-wide limit administration; host-scoped executor
+inventory; instance API telemetry since startup. Label each section. A cohort
+filter must never appear to narrow the target of an instance-wide limit change.
+Collapse administrative diagnostics by default without weakening access checks.
+
+Use collection URL parameter `view=all|metrics|usage|execution`; omission means all.
+Unknown values normalize to all. On initial entry without an explicit view,
+existing `batch` receipt links select All runs, `budget` selects Usage, and
+`capacity`/`outstanding` select Execution. An explicit tab selection wins; preserve
+receipt identity while switching. Audit other existing bookmarks before moving
+panels, including anchors that require client-side compatibility handling.
+
+**Acceptance:** At 1440 × 900, the first five rows of a deterministic populated
+fixture are visible without scrolling past summaries. Each tab has honest scope,
+loading, error and empty states. Instrumented loader checks prove inactive views
+are not eagerly queried. Existing controls and receipt links still work. At
+390 px wide, navigation is usable and any wide table scrolls within its container.
+
+## UX-02 — Context, timing and reasons
+
+Preserve the user's investigation and correct misleading labels before introducing
+additional visualizations.
+
+- Define an explicit allowlist for collection context: workspace, view, date range,
+  query, status, cursor and supported layout fields. Serialize return context with
+  bounded `list_`-prefixed URL parameters on run detail; decode it only into local
+  dashboard routes. Do not accept arbitrary return URLs or copy command parameters.
+- Preserve current run bookmarks (`step`, `attempt`, decision/evidence selection
+  and log/activity filters). Reset cursors and incompatible selections when their
+  query or scope changes. Back to runs restores the original cohort and view.
+- Use `tab=execution|logs|output|decisions|usage|history` for run detail. Omission
+  defaults to Execution, except recognized evidence links may select their owning
+  tab. Invalid values normalize safely. Keep collection `view` distinct from `tab`.
+- A same-target tab switch preserves a pending confirmation and its command ID.
+  Changing workspace, run or bound action target invalidates the confirmation;
+  never silently retarget it. Revalidate revision and authority on submission.
+- Replace Created-as-Started labels. Separate total elapsed time from measured
+  execution/queue/wait durations. Preserve unknown values.
+- Replace generic failure explanations with authoritative recorded reasons when
+  present; otherwise say that the cause is unavailable and link to evidence.
+  A failed run does not prove a particular operation failed.
+- Label the current Needs attention filter as approvals only and show its time
+  window until UX-06 replaces the discovery contract.
+
+**Acceptance:** Opening a filtered/paged list row, changing detail tabs, reloading,
+and returning restores the intended collection. Copied bookmarks resolve the same
+attempt under current authorization. Stale cursors fail visibly or reset with an
+explanation. Tests cover scope changes, stale confirmations, lost replies and
+unchanged command identity through presentation-only navigation.
+
+## UX-03 — Run tabs and split investigation
+
+Put run identity and permitted actions in the same header. Move existing panels
+into the six run tabs without losing retained evidence or action capabilities.
+
+| Destination | Initial content |
+| --- | --- |
+| Execution | Existing graph, attempt selection and adjacent Input/Result/Evidence inspector |
+| Logs | Current bounded selected-attempt activity stream, filters, pause/follow and explicit scope |
+| Output | Existing result/artifact/product inspection and evaluation comparison components |
+| Decisions | Bound approval review, retained decisions and policy/evidence references |
+| Usage | Existing run/attempt token, reporting, reservation and accounting evidence |
+| History | Durable workflow history and command receipts, with existing pagination |
+
+Reuse the activity renderer; the inspector's Logs link opens the same selected
+attempt in Logs. Do not create a second independently maintained stream or imply
+a whole-run merged log query exists. Evaluation success remains distinct from
+workflow completion. Missing evidence gets a specific empty state.
+
+Use a resizable graph/inspector split on desktop, with practical minimum widths.
+At narrow widths show one pane at a time with an explicit return action and
+restored focus. Keep graph pan/zoom, keyboard operation and selection stable.
+Fetch bounded evidence on selection; live refresh must not reset the pane, selected
+attempt, scroll position or paused activity state. Highlight unread updates.
+
+**Acceptance:** At 1440 × 900, the execution structure and selected attempt's key
+evidence are visible together. The three primary tasks can be completed without
+hunting through unrelated panels. Read-only and action-enabled hosts work; approval
+bindings, artifact authorization, recovery receipts and stale-command handling
+remain intact. Tabs and pane controls work by keyboard; 390 px layouts avoid page
+horizontal overflow. Existing deep links select and reveal their intended evidence.
+
+## UX-04 — Discovery and live-update behavior
+
+Add configurable columns using host-approved metadata, compact status/reason
+summaries, and saved filter/layout views. Keep run identity and status visible.
+Only expose sort/search options the public query actually supports; label
+projection bounds and display-only metadata.
+
+Start with browser-local saved views and portable allowlisted URL configuration.
+Namespace local preferences by host and authorized scope; never store payloads,
+authority tokens or command/receipt parameters in saved views. Shared server-side
+views require a later ownership/access contract. A preference grants no access.
+
+Keep list position stable while the user reads. Show a new-results indicator and
+an explicit refresh action when inserting rows would move the selection. Preserve
+selection by run identity and visibly remove ineligible bulk targets.
+
+**Acceptance:** A saved/copied view restores supported filters and layout without
+cross-scope leakage. Live updates do not move the focused row or change an action's
+target. Selection and bounded pagination remain correct as runs change state.
+
+## UX-05 — Timeline and timing contract
+
+First write a coverage table for existing operation/attempt timestamps, queue and
+wait boundaries, event identity, causality, clock source, retention and pagination.
+Start with engine-backed operations and attempts. Do not pair arbitrary log lines
+into spans or treat reported model-event counts as unique model calls.
+
+Introduce `execution_view=graph|timeline` only when both are usable; make Timeline
+the default after it explains the supported fixtures at least as faithfully as the
+graph. Keep missing durations and truncated history visible. A selected timeline
+item and graph item share the same operation/attempt inspector when applicable.
+
+Model/tool spans and child-run links require explicit producer identity and parent
+relationships. Show unavailable instrumentation as not reported. Preserve the
+boundary between observed activity and authoritative execution state.
+
+**Acceptance:** Fixtures cover retries, concurrency, waits, uncertain effects,
+missing timing and truncated history. No invented duration or causal order;
+selection, zoom and paging remain bounded on long histories. Any required public
+contract changes land with SDK/engine validation before their UI depends on them.
+
+## UX-06 — Needs attention as an inbox
+
+Audit existing projections, then specify a bounded unresolved-issue query for
+approval needed, outcome unknown, recovery required, capacity/budget blocked and
+cleanup unconfirmed. Define issue identity, resolution, deduplication, age,
+authorization, pagination and freshness before rendering a broad inbox.
+
+Default discovery includes unresolved issues of any run creation age. The backend
+must support that indexed query; do not scan all history in LiveView. Display
+issue age separately from run age. Action availability still comes from current
+contracts, not the inbox classification. Old status-filter URLs remain valid run
+filters and are not silently reinterpreted as the new inbox.
+
+**Acceptance:** An old run with a fresh unresolved issue is discoverable. Resolved
+issues disappear correctly; one issue is not duplicated by repeated events.
+Unauthorized records and counts never leak. Recovery and approval actions preserve
+exact evidence and command bindings. The UI owns no second workflow state machine.
+
+## UX-07 — Output, decisions and accounting depth
+
+Improve the components reorganized in UX-03: put the resulting artifact and its
+verification evidence first; explain decision target, consequence and policy;
+link reported/estimated/settled usage to contributing attempts and receipts.
+Audit aggregate coverage and correction semantics before adding new totals.
+
+Keep unknown evidence, reservations, estimates and settlement separate. Model-call
+latency and workflow duration need different measures. Do not double-count parent
+and child reports, mix currencies or infer accepted quality from a completed run.
+Use host-normalized evidence and existing product extension contracts.
+
+**Acceptance:** Missing/partial reports, corrected usage, rejected candidates,
+completed-but-failed evaluations and unresolved charges remain understandable.
+Every total declares its scope, basis and coverage and supports a bounded drill-down.
+Promote standalone Usage only when its cross-run query is ready; retain Runs Usage
+as a cohort view backed by the same components and accounting semantics.
+
+## UX-08–09 — Sessions and service resources
+
+UX-08 needs a trusted, namespaced correlation key and an authorized related-run
+query. A session groups a conversation/request; it is neither an Airlock sandbox
+session nor a scheduler. Show freshness and prevent aggregate double counting.
+
+UX-09 needs service application/environment identity, a read-only workflow/version
+registry, worker liveness and capabilities, and Airlock resource mappings. Show
+Workers, Sandboxes and Capacity only with real authorized observations. Distinguish
+connectivity, placement eligibility, admission limits and observed cleanup.
+
+**Acceptance:** Cross-application and cross-tenant isolation is exercised; stale
+observations are explicit; registry versions link to actual runs. When standalone
+Execution becomes canonical, replace the temporary Runs Execution surface with a
+scope-preserving link. Do not maintain duplicate independent control surfaces.
+Schedules remains a distinct resource, with its existing occurrence semantics.
+
+## Code boundaries and verification
+
+| Area | Existing implementation touchpoints |
+| --- | --- |
+| Loading, routing, selection and receipts | `packages/loom_dashboard/lib/loom/dashboard/live.ex`, `router.ex`, `query_options.ex` |
+| Layout and graph/inspector | `components.ex`, `graph.ex` in the same directory |
+| Reused evidence/control components | `approvals.ex`, `actions.ex`, `token_usage.ex`, `model_activity.ex`, `inspection.ex`, `evaluation_comparison.ex`, `bulk.ex`, `capacity.ex`, `outstanding_capacity.ex`, `budget.ex` |
+| Styling and browser behavior | `packages/loom_dashboard/assets/dashboard.css`, `assets/hooks.js`; packaged output under `priv/static/v1` |
+| Deterministic host and integration tests | `examples/dashboard_host`; package tests under `packages/loom_dashboard/test` |
+| Browser/release checks | `scripts/check_dashboard_browser.cjs`, `scripts/check_postgres_dashboard.py`; instructions in [Testing](../testing.md) |
+
+Extract view-specific loaders/components when it makes state ownership clearer;
+do not combine the first slice with a wholesale LiveView rewrite. Keep dashboard
+queries on public SDK contracts. New indexing, spans or resources require their
+own contract and implementation changes, not private database reads from the UI.
+
+For each implementation slice:
+
+1. Run the affected package tests and host tests for the changed boundary. Prioritize
+   navigation/cohort tests for UX-01–02 and evidence/actions/approval tests for UX-03.
+   Add behavioral checks for changed contracts, not tests that mirror markup.
+2. Build assets with `npm run build` in `packages/loom_dashboard` when source assets
+   change, and inspect both source and packaged asset diffs.
+3. Exercise affected browser journeys on a disposable migrated PostgreSQL fixture
+   host. Update existing tests to navigate the owning tabs instead of removing
+   assertions for panels that moved. Do not run mutating fixture scripts against
+   persistent user previews or use paid provider runs for layout acceptance.
+4. Check desktop/mobile layout, keyboard focus, direct links, reconnect and live
+   updates. Capture before/after images with fixture names and viewport dimensions.
+5. At the first milestone, run the dashboard host gate described in Testing, including
+   affected authorization and receipt regressions. Broaden engine/storage/release
+   qualification only if that boundary changes or a concrete failure warrants it.
+
+Record commands, fixture identity, outcomes and remaining limits in the
+[validation history](../validation.md) when work lands. A passing screenshot does
+not establish authority, accounting or recovery correctness.
+
+## Start here and maintain the plan
+
+**UX-01 is complete:** collection view state, selective loaders, compact Runs
+layout and existing panels behind tabs are implemented. Receipt-only bookmarks
+select the owning view; explicit selections win. Hidden drafts/commands/receipts
+retain authority checks. Browser checks cover the first five rows at 1440 × 900
+and all four views at 390 px. The repository audit found no existing documented
+fragment-only panel links requiring a client compatibility hook.
+
+The next implementation change is **UX-02**: preserve list context through run
+detail, refine timing/reason summaries and verify exact evidence navigation.
+The Created column label and approvals-only coverage notice were brought forward
+into UX-01. UX-03 then completes the first milestone. No service migration or new
+engine feature is a prerequisite for that milestone.
+
+On completion of each slice, update its status and link the implementation and
+validation evidence. Amend this plan if an audit changes a dependency; do not mark
+a contract-dependent feature complete merely because its tab or empty state exists.
+
+**Validation:** See the [dated UX-01 evidence](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading).
+Later slices remain plans; UX-01 completion does not qualify their target behavior.

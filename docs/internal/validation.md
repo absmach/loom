@@ -1,5 +1,53 @@
 # Validation history
 
+## 2026-09-26 — UX-01: Runs views and selective loading
+
+Implemented the first slice of the [dashboard UX plan](design/dashboard-implementation-plan.md):
+All runs, Metrics, Usage and Execution collection views; compact summary/filter
+layout; selected-view projections; and scope labels for cohort versus instance/host
+data. The table's creation timestamp is now labeled Created. Needs attention
+explicitly describes its current approvals-only coverage.
+
+Receipt-only URLs open the owning view. Explicit view selection, collection
+filters and pending control identities survive tab switches. Hidden control
+loaders run only for retained drafts, selections, commands or receipt bookmarks;
+authorization is still rechecked. Run-detail URLs do not acquire collection view
+parameters. No engine, storage schema or execution semantics changed.
+
+Validation used a uniquely named disposable Docker Compose PostgreSQL instance
+from `examples/postgres/compose.yaml`, existing dashboard test migrations, synthetic
+operations and no model providers. Persistent preview databases/processes were not
+changed. Evidence is under `/tmp/loom-ux01-validation/` for this session.
+
+- Dashboard package `mix test test/cohort_test.exs test/navigation_test.exs`:
+  **13 passed**. Asset generation with `npm run build` passed.
+- Host `MIX_ENV=test mix test` for `runs_views_test.exs`, `dashboard_test.exs`,
+  `capacity_test.exs`, `outstanding_capacity_test.exs`, `budget_test.exs`,
+  `bulk_test.exs` and `navigation_test.exs`: 95 passed, two obsolete navigation
+  expectations failed, one retention test excluded. After correcting those
+  expectations, a fresh-fixture rerun of `navigation_test.exs`,
+  `runs_views_test.exs` and `dashboard_test.exs:675` passed **11 tests** (36 excluded
+  by the focused selection). This resolves both failures; the complete host suite
+  was not rerun. Logs: `host-suite-initial.log`, `host-tests.log`.
+- New host cases trace actual SDK calls to verify no eager execution/usage/history,
+  inventory, telemetry or limit queries on an ordinary All runs refresh. They also
+  exercise old receipt links, explicit view precedence, filter preservation,
+  unchanged reviewed command identity across tabs and invalidation on scope change.
+- `scripts/dashboard_postgres_browser.py` with the task-owned browser database and
+  Chrome 152.0.7977.82: **passed**, including the existing approval, recovery,
+  bulk, capacity, budget, artifact, schedule and reconnect journeys. Updated tests
+  navigate to each relocated panel rather than dropping its assertions.
+  `dashboard-browser.json` records the checks; `dashboard-*.png` holds captures.
+- Browser acceptance: first five populated rows entirely visible at **1440 × 900**;
+  all four views have no page horizontal overflow at **390 × 844**. The default
+  Runs screenshot was also inspected visually.
+- Elixir formatting, JavaScript syntax, architecture boundaries and
+  `git diff --check` passed. Source CSS and packaged CSS are updated together.
+
+This qualifies UX-01 within the existing fixture profile. It does not complete
+UX-02/03, add a timeline or broader attention inbox, deploy the shared service,
+requalify storage/scale, or update a persistent preview.
+
 ## 2026-09-24 — PG-8 step 1: legacy tooling isolated
 
 Frozen synthetic legacy fixtures were generated in an isolated checkout of

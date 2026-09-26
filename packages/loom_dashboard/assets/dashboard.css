@@ -1306,3 +1306,25 @@
 .loom-dashboard .loom-report-history li { padding: 12px 0; border-bottom: 1px solid var(--loom-border); font-size: 12px; }
 .loom-dashboard .loom-report-history time { display: block; margin-top: 6px; color: var(--loom-muted); }
 .loom-dashboard #attempt-host-report details { margin-top: 16px; }
+
+/* Runs collection: keep discovery above operational detail. */
+.loom-dashboard .loom-runs-heading { margin-bottom: 12px; }
+.loom-dashboard .loom-view-tabs { display: flex; gap: 24px; overflow-x: auto; border-bottom: 1px solid var(--loom-border); margin-bottom: 16px; padding: 4px 4px 0; }
+.loom-dashboard .loom-view-tabs a { flex-shrink: 0; padding: 10px 2px; color: var(--loom-muted); border-bottom: 2px solid transparent; }
+.loom-dashboard .loom-view-tabs a.is-active { color: var(--loom-text); border-bottom-color: var(--loom-accent); }
+.loom-dashboard .loom-run-summary:not(.loom-stats) { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) strong { font-size: 14px; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) small { display: none; }
+.loom-dashboard #aggregate-freshness { margin: 8px 0 16px; font-size: 11px; }
+.loom-dashboard .loom-run-controls { margin-bottom: 16px; }
+.loom-dashboard .loom-run-controls .loom-filters { padding: 12px 16px; }
+.loom-dashboard .loom-view-description { margin: 0 0 16px; font-size: 12px; }
+.loom-dashboard .loom-bulk-idle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--loom-border); border-radius: 0; }
+.loom-dashboard .loom-bulk-idle .loom-panel-title { padding: 0; border: 0; }
+.loom-dashboard .loom-bulk-idle h3 { display: none; }
+.loom-dashboard .loom-bulk-idle .loom-bulk-buttons { margin: 0; }
+.loom-dashboard .loom-bulk-idle p { flex-basis: 100%; margin: 0; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) strong { margin: 0; letter-spacing: normal; }
+.loom-dashboard #runs-table td { padding-top: 10px; padding-bottom: 10px; }
+.loom-dashboard #runs-table .loom-run-icon { padding: 7px; }

@@ -14,6 +14,7 @@ defmodule Loom.Dashboard.Live do
     EvaluationComparison,
     Inspection,
     OutstandingCapacity,
+    RunsView,
     Schedules
   }
 
@@ -115,6 +116,7 @@ defmodule Loom.Dashboard.Live do
 
     params = %{
       "workspace" => workspace_param(params),
+      "view" => if(socket.assigns.live_action == :index, do: RunsView.resolve(params)),
       "batch" => text(params["batch"], 256),
       "capacity" => text(params["capacity"], 256),
       "outstanding" => text(params["outstanding"], 256),
@@ -158,6 +160,7 @@ defmodule Loom.Dashboard.Live do
   def handle_event("filter", %{"filters" => filters}, socket) when is_map(filters) do
     params = %{
       "workspace" => socket.assigns.params["workspace"],
+      "view" => socket.assigns.params["view"],
       "batch" => socket.assigns.params["batch"],
       "capacity" => socket.assigns.params["capacity"],
       "outstanding" => socket.assigns.params["outstanding"],
@@ -216,7 +219,16 @@ defmodule Loom.Dashboard.Live do
   def handle_event("filter_range", %{"range" => range}, socket) when is_map(range) do
     params =
       socket.assigns.params
-      |> Map.take(["workspace", "batch", "capacity", "outstanding", "budget", "q", "status"])
+      |> Map.take([
+        "workspace",
+        "view",
+        "batch",
+        "capacity",
+        "outstanding",
+        "budget",
+        "q",
+        "status"
+      ])
       |> Map.put("from", text(range["from"], 32))
       |> Map.put("to", text(range["to"], 32))
 
@@ -587,10 +599,16 @@ defmodule Loom.Dashboard.Live do
             do: socket,
             else:
               socket
-              |> Bulk.load(access)
-              |> Capacity.load(access)
-              |> OutstandingCapacity.load(access)
-              |> Budget.load(access)
+              |> load_collection_control(access, :bulk, Bulk, "all", "batch")
+              |> load_collection_control(access, :capacity, Capacity, "execution", "capacity")
+              |> load_collection_control(
+                access,
+                :outstanding,
+                OutstandingCapacity,
+                "execution",
+                "outstanding"
+              )
+              |> load_collection_control(access, :budget, Budget, "usage", "budget")
 
         :show ->
           socket = load_run(socket, access)
@@ -599,6 +617,17 @@ defmodule Loom.Dashboard.Live do
     else
       {:error, error} -> clear(socket, error)
     end
+  end
+
+  # Hidden controls are only refreshed while they own a draft, command, selection
+  # or receipt. Their existing loaders still recheck authority and never submit.
+  defp load_collection_control(socket, access, key, module, view, receipt) do
+    state = socket.assigns[key]
+
+    if socket.assigns.params["view"] == view or
+         RunsView.pending_control?(state, socket.assigns.params[receipt]),
+       do: module.load(socket, access),
+       else: module.reset(socket)
   end
 
   # A bookmarked UTC interval remains fixed across polling and pagination.
@@ -619,6 +648,7 @@ defmodule Loom.Dashboard.Live do
 
   defp load_runs(socket, access) do
     p = socket.assigns.params
+    view = p["view"]
     # Keep old ID-cursor bookmarks usable; new pages use newest-first cursors.
     paging =
       if p["after"] == "",
@@ -631,8 +661,8 @@ defmodule Loom.Dashboard.Live do
         [
           search: p["q"],
           limit: socket.assigns.collection_options.page_size,
-          include_execution: true,
-          include_usage: true
+          include_execution: view == "execution",
+          include_usage: view == "usage"
         ]
 
     opts =
@@ -670,7 +700,8 @@ defmodule Loom.Dashboard.Live do
                 Enum.find(statuses(), &(to_string(&1) == p["status"]))
               )
 
-        {list, Loom.history(access.instance, access.context, history_opts)}
+        {list,
+         if(view == "metrics", do: Loom.history(access.instance, access.context, history_opts))}
       else
         _ -> {{:error, %{code: :invalid_time_range}}, {:error, %{code: :invalid_time_range}}}
       end
@@ -707,28 +738,34 @@ defmodule Loom.Dashboard.Live do
         socket
       else
         case history_result do
+          nil -> assign(socket, history: nil, history_error: nil)
           {:ok, history} -> assign(socket, history: history, history_error: nil)
           {:error, %{code: :forbidden} = error} -> clear(socket, error)
           {:error, error} -> assign(socket, history: nil, history_error: error.code)
         end
       end
 
-    if socket.assigns.error do
-      socket
-    else
-      inventory =
-        case Loom.executors(access.instance, access.context) do
-          {:ok, view} -> view
-          {:error, error} -> %{status: error.code}
-        end
+    cond do
+      socket.assigns.error ->
+        socket
 
-      telemetry =
-        case Loom.telemetry(access.instance, access.context) do
-          {:ok, view} -> view
-          {:error, error} -> %{status: error.code}
-        end
+      view != "execution" ->
+        assign(socket, executor_inventory: nil, telemetry: nil)
 
-      assign(socket, executor_inventory: inventory, telemetry: telemetry)
+      true ->
+        inventory =
+          case Loom.executors(access.instance, access.context) do
+            {:ok, view} -> view
+            {:error, error} -> %{status: error.code}
+          end
+
+        telemetry =
+          case Loom.telemetry(access.instance, access.context) do
+            {:ok, view} -> view
+            {:error, error} -> %{status: error.code}
+          end
+
+        assign(socket, executor_inventory: inventory, telemetry: telemetry)
     end
   end
 

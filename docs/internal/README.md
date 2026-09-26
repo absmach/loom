@@ -14,7 +14,9 @@ the current guides for commands and runtime setup.
 
 | Document | Purpose |
 | --- | --- |
-| [Agentic dashboard organization](design/agentic-dashboard-organization.md) | Competitor UI research, target navigation, run inspector wireframe and staged implementation |
+| [Dashboard implementation plan](design/dashboard-implementation-plan.md) | Accepted delivery slices, dependencies, acceptance checks and first execution milestone |
+| [Dashboard competitive review — September 26](design/dashboard-competitive-review-2026-09-26.md) | Expanded public UI research, measured local layout issues and prioritized improvements |
+| [Agentic dashboard organization](design/agentic-dashboard-organization.md) | Accepted target navigation, run inspector layout, scope semantics and action principles |
 | [Agentic AI infrastructure competition](design/agentic-infrastructure-competition.md) | Researched competitor comparisons, product positioning, gaps and recommended delivery priorities |
 | [Loom, Airlock and Atomic](design/loom-airlock-atomic.md) | Target service architecture, diagrams, API boundaries and removal of Atomic orchestration |
 | [PG-6 release qualification](pg6-release-qualification.md) | Closed for reduced scope: passing small smoke run, reused evidence and historical qualification |

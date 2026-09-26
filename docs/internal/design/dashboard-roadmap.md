@@ -14,19 +14,21 @@ the agreed three-item follow-up is also implemented and qualified.** See the [D6
 [D3 closure record](../d3-qualification.md), [D4 closure record](../d4-qualification.md),
 [D5 closure record](../d5-qualification.md) and [validation record](../validation.md).
 
-**Agent infrastructure design update, 2026-09-25:** The
-[competitive research](agentic-infrastructure-competition.md) prioritizes
-Trigger.dev and Inngest as product references. The
-[dashboard organization proposal](agentic-dashboard-organization.md) specifies
-navigation, execution investigation, attention, sessions, usage and service
-operations. It is future design work; the completed milestones below retain their
-recorded scope and evidence.
+**Dashboard UX direction accepted, 2026-09-26:** Hatchet, Trigger.dev and Inngest
+are the primary dashboard references. The [accepted dashboard design](agentic-dashboard-organization.md)
+and [implementation plan](dashboard-implementation-plan.md) define the next UX
+milestones, starting with Runs organization and execution investigation. The
+[competitive review](dashboard-competitive-review-2026-09-26.md) records sources
+and local findings. UX-01 (Runs tabs and selective loading) is implemented and
+validated; UX-02 is next. The completed D-series
+milestones below retain their recorded scope and evidence.
 
 ## Product principles
 
 - Keep the existing dark theme, typography, graph interaction and embeddable
   Phoenix LiveView architecture. Improve density, accessibility and responsiveness
-  as real workflows expose problems; a redesign is not the priority.
+  through the accepted structural redesign: compact run discovery, horizontal
+  navigation and execution context beside evidence.
 - The dashboard uses the Control API and Events and Query API. The engine owns
   correctness, state, scheduling and durable history. UI permissions never replace
   native authorization. Products own identity, approval receipts and business policy.

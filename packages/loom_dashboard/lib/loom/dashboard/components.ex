@@ -68,21 +68,37 @@ defmodule Loom.Dashboard.Components do
   attr(:has_more, :boolean, required: true)
 
   def runs(assigns) do
+    assigns = assign(assigns, :view, Loom.Dashboard.RunsView.resolve(assigns.params))
+
     ~H"""
-    <div class="loom-heading">
+    <div class="loom-heading loom-runs-heading">
       <div>
-        <p class="loom-eyebrow">WORKFLOW OBSERVABILITY</p><h1>
-          Runs<span :if={@aggregate} class="loom-count">{@aggregate.total}</span>
-        </h1><p>Follow every step. Understand what happens next.</p>
-      </div><span class="loom-page-label">Authorized totals · all pages</span>
+        <h1>Runs<span :if={@aggregate} class="loom-count">{@aggregate.total}</span></h1>
+      </div>
+      <span class="loom-page-label">Authorized scope · live updates</span>
     </div>
+    <nav id="runs-views" class="loom-view-tabs" aria-label="Runs views">
+      <.link
+        :for={{view, name} <- Loom.Dashboard.RunsView.tabs()}
+        id={"runs-view-#{view}"}
+        patch={Live.path(@base, @params |> Map.delete("id") |> Map.put("view", view))}
+        aria-current={if @view == view, do: "page"}
+        class={[@view == view && "is-active"]}
+      >{name}</.link>
+    </nav>
     <div :if={@aggregate}>
-      <div class="loom-stats" id="run-aggregate">
+      <div class={["loom-run-summary", @view == "metrics" && "loom-stats"]} id="run-aggregate">
         <div class="loom-stat" id="aggregate-total">
           <span>Matching runs</span><strong>{@aggregate.total}</strong><small>All pages · selected creation range</small>
         </div>
         <div
-          :for={status <- [:running, :waiting_for_approval]}
+          :for={
+            status <-
+              if(@view == "metrics",
+                do: [:running, :waiting_for_approval],
+                else: [:running, :waiting_for_approval, :failed]
+              )
+          }
           class="loom-stat"
           id={"aggregate-#{status}"}
         >
@@ -91,11 +107,11 @@ defmodule Loom.Dashboard.Components do
             status
           )}</strong><small>Current outcome in this cohort</small>
         </div>
-        <div class="loom-stat" id="aggregate-duration">
+        <div :if={@view == "metrics"} class="loom-stat" id="aggregate-duration">
           <span>Mean terminal duration</span><strong>{duration(@aggregate.terminal_duration.mean_ms)}</strong><small>{@aggregate.terminal_duration.known_count} known · {@aggregate.terminal_duration.unknown_count} unknown</small>
         </div>
       </div>
-      <div class="loom-cohort-outcomes" aria-label="Other run outcomes">
+      <div :if={@view == "metrics"} class="loom-cohort-outcomes" aria-label="Other run outcomes">
         <span
           :for={status <- [:completed, :failed, :rejected, :cancelled, :cancelling, :suspended]}
           id={"aggregate-#{status}"}
@@ -107,29 +123,10 @@ defmodule Loom.Dashboard.Components do
         Runs created from {String.replace(@params["from"], "T", " ")} UTC
         up to {String.replace(@params["to"], "T", " ")} UTC (exclusive).
         Outcomes as of <time datetime={iso(@aggregate.as_of_unix_ms)}>{timestamp(@aggregate.as_of_unix_ms)}</time>.
-        Duration covers completed, failed, rejected and cancelled runs; — means no known durations.
+        <span :if={@view == "metrics"}>Duration covers completed, failed, rejected and cancelled runs; — means no known durations.</span>
       </p>
-      <.execution :if={Map.has_key?(@aggregate, :execution)} execution={@aggregate.execution} />
-      <.usage :if={Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} />
     </div>
-    <Loom.Dashboard.Capacity.panel :if={@capacity} state={@capacity} receipt_id={@params["capacity"]} />
-    <Loom.Dashboard.OutstandingCapacity.panel
-      :if={@outstanding}
-      state={@outstanding}
-      receipt_id={@params["outstanding"]}
-    />
-    <Loom.Dashboard.Budget.panel
-      :if={@budget}
-      state={@budget}
-      receipt_id={@params["budget"]}
-    />
-    <.api_telemetry :if={@telemetry} telemetry={@telemetry} />
-    <.executors :if={@executor_inventory} inventory={@executor_inventory} />
-    <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
-    <div class="loom-panel">
-      <div class="loom-panel-title">
-        <h2>Workflow runs</h2><span>Updates automatically</span>
-      </div>
+    <div class="loom-panel loom-run-controls">
       <form phx-change="filter" phx-submit="filter" id="run-filters" class="loom-filters">
         <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search runs</span><input
           name="filters[q]"
@@ -153,7 +150,7 @@ defmodule Loom.Dashboard.Components do
           patch={
             Live.path(
               @base,
-              Map.take(@params, ["workspace", "batch", "capacity", "outstanding", "budget"])
+              Map.drop(@params, ["id", "q", "status", "after", "cursor"])
             )
           }
           class="loom-text-link"
@@ -183,6 +180,7 @@ defmodule Loom.Dashboard.Components do
               @base,
               Map.take(@params, [
                 "workspace",
+                "view",
                 "batch",
                 "capacity",
                 "outstanding",
@@ -195,16 +193,21 @@ defmodule Loom.Dashboard.Components do
           class="loom-text-link"
         >Latest 24 hours</.link>
       </form>
+    </div>
+    <p :if={@params["status"] == "waiting_for_approval"} class="loom-muted loom-view-description">
+      Needs attention currently shows approvals only, within the selected creation range.
+    </p>
+    <p :if={@cohort_error} id="cohort-error" role="alert" class="loom-action-notice">
+      {error_text(@cohort_error)}
+    </p>
+    <section :if={@view == "all"} id="runs-all" class="loom-panel">
       <.bulk_panel :if={@bulk} bulk={@bulk} enabled={@bulk_enabled} batch={@params["batch"]} />
-      <p :if={@cohort_error} id="cohort-error" role="alert" class="loom-action-notice">
-        {error_text(@cohort_error)}
-      </p>
       <div :if={!@cohort_error} class="loom-table-scroll">
         <table class="loom-table" id="runs-table">
           <thead>
             <tr>
               <th :if={@bulk_enabled}><span class="loom-sr-only">Select for batch action</span></th>
-              <th>Workflow / run</th><th>Status</th><th>Version</th><th>Duration</th><th>Started</th><th>
+              <th>Workflow / run</th><th>Status</th><th>Version</th><th>Duration</th><th>Created</th><th>
                 <span class="loom-sr-only">Inspect</span>
               </th>
             </tr>
@@ -246,8 +249,14 @@ defmodule Loom.Dashboard.Components do
         </table>
       </div>
       <div :if={@runs == [] && !@cohort_error} class="loom-empty">
-        <.icon name="runs" /><h3>No runs found</h3><p>
-          Try another filter, or submit a workflow from your product.
+        <.icon name="runs" /><h3>
+          {if @params["q"] != "" or @params["status"] != "",
+            do: "No matching runs",
+            else: "No runs in this time range"}
+        </h3><p>
+          {if @params["q"] != "" or @params["status"] != "",
+            do: "Clear the search or status filter, or choose a wider creation range.",
+            else: "Choose a wider creation range, or submit a workflow from your product."}
         </p>
       </div>
       <div class="loom-pagination">
@@ -259,6 +268,7 @@ defmodule Loom.Dashboard.Components do
                 @base,
                 Map.take(@params, [
                   "workspace",
+                  "view",
                   "batch",
                   "capacity",
                   "outstanding",
@@ -279,6 +289,7 @@ defmodule Loom.Dashboard.Components do
                 Map.put(
                   Map.take(@params, [
                     "workspace",
+                    "view",
                     "batch",
                     "capacity",
                     "outstanding",
@@ -297,7 +308,38 @@ defmodule Loom.Dashboard.Components do
           >Next page →</.link>
         </div>
       </div>
-    </div>
+    </section>
+    <section :if={@view == "metrics"} id="runs-metrics" aria-label="Run metrics">
+      <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
+    </section>
+    <section :if={@view == "usage"} id="runs-usage" aria-label="Run usage">
+      <.usage :if={@aggregate && Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} />
+      <p class="loom-muted loom-view-description">
+        Budget controls apply to the entire instance; run filters do not narrow their scope.
+      </p>
+      <Loom.Dashboard.Budget.panel :if={@budget} state={@budget} receipt_id={@params["budget"]} />
+    </section>
+    <section :if={@view == "execution"} id="runs-execution" aria-label="Execution">
+      <p class="loom-muted loom-view-description">
+        Operation and reservation observations cover the selected run cohort. Controls apply to the entire instance; executor reports use the host's visible scope.
+      </p>
+      <.execution
+        :if={@aggregate && Map.has_key?(@aggregate, :execution)}
+        execution={@aggregate.execution}
+      />
+      <Loom.Dashboard.Capacity.panel
+        :if={@capacity}
+        state={@capacity}
+        receipt_id={@params["capacity"]}
+      />
+      <Loom.Dashboard.OutstandingCapacity.panel
+        :if={@outstanding}
+        state={@outstanding}
+        receipt_id={@params["outstanding"]}
+      />
+      <.executors :if={@executor_inventory} inventory={@executor_inventory} />
+      <.api_telemetry :if={@telemetry} telemetry={@telemetry} />
+    </section>
     <div class="loom-note">
       <span class="loom-note-symbol">i</span><p>
         Each run stays with its host. Closing this dashboard leaves your workflows running.
@@ -315,7 +357,11 @@ defmodule Loom.Dashboard.Components do
     <section
       :if={@bulk.operations != [] or @batch not in [nil, ""]}
       id={if @bulk.operation == :retry, do: "bulk-retry", else: "bulk-cancellation"}
-      class="loom-bulk"
+      class={[
+        "loom-bulk",
+        map_size(@bulk.selection) == 0 && is_nil(@bulk.command) && @batch in [nil, ""] &&
+          "loom-bulk-idle"
+      ]}
       aria-label={if @bulk.operation == :retry, do: "Bulk retry", else: "Bulk cancellation"}
     >
       <div class="loom-panel-title">
@@ -344,7 +390,7 @@ defmodule Loom.Dashboard.Components do
       <p :if={!@bulk.confirmed and @bulk.operation == :retry} class="loom-muted">
         Select suspended runs with a verified safe retry. Check the outcome on a run first if it is not selectable.
       </p>
-      <p :if={!@bulk.confirmed} class="loom-muted">
+      <p :if={!@bulk.confirmed and map_size(@bulk.selection) > 0} class="loom-muted">
         Select runs across pages. Filters keep your selection; changing operation, workspace or reloading clears an unconfirmed selection.
       </p>
       <p :if={@bulk.notice} id="bulk-notice" role="status" class="loom-action-notice">

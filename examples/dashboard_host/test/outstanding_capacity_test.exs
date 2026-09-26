@@ -74,7 +74,7 @@ defmodule DashboardHost.OutstandingCapacityTest do
   end
 
   defp open do
-    {:ok, view, _} = live(build_conn(), "/loom")
+    {:ok, view, _} = live(build_conn(), "/loom?view=execution")
     view
   end
 
@@ -188,7 +188,7 @@ defmodule DashboardHost.OutstandingCapacityTest do
     )
     |> render_change()
 
-    render_patch(view, "/loom?q=filter-with-draft")
+    render_patch(view, "/loom?view=execution&q=filter-with-draft")
 
     assert state(view).fields == %{
              mode: "finite",
@@ -320,7 +320,7 @@ defmodule DashboardHost.OutstandingCapacityTest do
     render_click(view, "outstanding_edit", %{"revision" => to_string(snapshot().revision)})
     assert state(view).draft == nil
     Application.delete_env(:dashboard_host, :allow_outstanding_capacity_actions)
-    render_patch(view, "/loom?q=permission")
+    render_patch(view, "/loom?view=execution&q=permission")
     edit(view)
     preview(view, 0)
     before = snapshot()
@@ -333,7 +333,7 @@ defmodule DashboardHost.OutstandingCapacityTest do
     edit(view)
     preview(view, 0)
     Application.put_env(:dashboard_host, :allow_capacity, false)
-    render_patch(view, "/loom?q=revoked")
+    render_patch(view, "/loom?view=execution&q=revoked")
     assert state(view).snapshot == nil
     assert state(view).draft == nil
     assert state(view).command == nil
@@ -347,13 +347,13 @@ defmodule DashboardHost.OutstandingCapacityTest do
     preview(view, 0)
     confirm(view)
     eventually(fn -> state(view).receipt != nil and not state(view).busy end)
-    render_patch(view, "/loom?workspace=review")
+    render_patch(view, "/loom?view=execution&workspace=review")
     assert state(view).snapshot.admission_closed
     assert state(view).receipt == nil
     assert snapshot(DashboardHost.Sandbox) == sandbox
     edit(view)
     preview(view, 3)
-    render_patch(view, "/loom?workspace=sandbox")
+    render_patch(view, "/loom?view=execution&workspace=sandbox")
     assert state(view).draft == nil
     assert state(view).command == nil
     assert state(view).snapshot == sandbox
@@ -371,7 +371,7 @@ defmodule DashboardHost.OutstandingCapacityTest do
     close(view)
     edit(view)
     preview(view, 0)
-    {:ok, reloaded, _} = live(build_conn(), "/loom")
+    {:ok, reloaded, _} = live(build_conn(), "/loom?view=execution")
     assert state(reloaded).command == nil
     assert snapshot() == before
   end
@@ -430,7 +430,7 @@ defmodule DashboardHost.OutstandingCapacityTest do
     block(view)
     confirm(view)
     assert_receive {:outstanding_worker, worker, command}, 1000
-    render_patch(view, "/loom?workspace=sandbox")
+    render_patch(view, "/loom?view=execution&workspace=sandbox")
     send(worker, :continue)
     assert state(view).command == nil
     assert state(view).snapshot.instance_id != before.instance_id

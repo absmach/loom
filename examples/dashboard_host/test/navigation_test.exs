@@ -160,8 +160,14 @@ defmodule DashboardHost.NavigationTest do
     assert has_element?(view, ".loom-pagination", "1 runs shown")
     view |> element(".loom-pagination a", "First page") |> render_click()
     assert URI.decode_query(URI.parse(assert_patch(view)).query)["workspace"] == "review"
+    range = Map.take(:sys.get_state(view.pid).socket.assigns.params, ["from", "to"])
     view |> element("a", "Clear filters") |> render_click()
-    assert_patch(view, "/loom?workspace=review")
+    cleared = URI.decode_query(URI.parse(assert_patch(view)).query)
+    assert cleared["workspace"] == "review"
+    assert cleared["view"] == "all"
+    assert Map.take(cleared, ["from", "to"]) == range
+    refute Map.has_key?(cleared, "q")
+    refute Map.has_key?(cleared, "cursor")
 
     view
     |> form("#run-range", range: %{from: "2000-01-01T00:00:00", to: "2000-01-02T00:00:00"})
@@ -169,6 +175,6 @@ defmodule DashboardHost.NavigationTest do
 
     assert URI.decode_query(URI.parse(assert_patch(view)).query)["workspace"] == "review"
     view |> element("a", "Latest 24 hours") |> render_click()
-    assert_patch(view, "/loom?workspace=review")
+    assert_patch(view, "/loom?view=all&workspace=review")
   end
 end

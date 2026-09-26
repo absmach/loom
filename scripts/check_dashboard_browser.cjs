@@ -30,6 +30,10 @@ const crypto = require("node:crypto");
       await page.reload();
       await page.waitForSelector(".phx-connected");
     };
+    const switchView = async view => {
+      await page.locator(`#runs-view-${view}`).click();
+      await page.waitForSelector(`#runs-view-${view}[aria-current="page"]`);
+    };
     page.on("pageerror", (error) => errors.push(error.message));
     await visit(base + "/loom");
     await page.waitForSelector("#runs-table tbody tr");
@@ -96,8 +100,21 @@ const crypto = require("node:crypto");
     await page.waitForSelector("#runs-table tbody tr");
     assert((await page.locator("#runs-table tbody tr").count()) >= 6);
     await page.waitForSelector("#runs-table .status-waiting_for_approval");
-    await page.waitForSelector("#execution-capacity #executor-operations");
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const firstRows = await page.locator("#runs-table tbody tr").evaluateAll(rows =>
+      rows.slice(0, 5).map(row => ({top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom})));
+    assert.equal(firstRows.length, 5);
+    assert(firstRows.every(row => row.top >= 0 && row.bottom <= 900), "first five runs are below the fold: " + JSON.stringify(firstRows));
+    assert.equal(await page.locator("#execution-capacity, #cohort-usage, #finish-history").count(), 0);
     await page.screenshot({ path: output + "-runs.png", fullPage: true });
+    await page.setViewportSize({width: 390, height: 844});
+    for (const view of ["metrics", "usage", "execution", "all"]) {
+      await switchView(view);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${view} overflows mobile`);
+      await page.screenshot({path: output + `-runs-${view}-mobile.png`, fullPage: true});
+    }
+    await page.setViewportSize({width: 1440, height: 1080});
     await page.getByLabel("Search runs").fill("Product brief");
     await page.waitForURL(url => url.searchParams.get("q") === "Product brief");
     const cohortFrom = new URL(page.url()).searchParams.get("from");
@@ -108,10 +125,12 @@ const crypto = require("node:crypto");
     assert.equal(await page.locator("#aggregate-total strong").innerText(), "1");
     assert.equal(Date.parse((await page.getByLabel("Range from (UTC)").inputValue()) + "Z"), Date.parse(cohortFrom + "Z"));
     assert.equal(Date.parse((await page.getByLabel("Range before (UTC)").inputValue()) + "Z"), Date.parse(cohortTo + "Z"));
+    await switchView("execution");
     assert.equal(await page.locator("#executor-gates strong").innerText(), "1");
     assert.equal(await page.locator("#reservations-held strong").innerText(), "0");
     assert.equal(await page.locator("#reservations-released strong").innerText(), "2");
     assert.equal(await page.locator("#reservations-limit strong").innerText(), "Unlimited");
+    await switchView("usage");
     assert((await page.locator("#usage-coverage").innerText()).includes("2 stored attempts"));
     if (process.env.LOOM_CHECK_BUDGET === "1") {
       assert.equal(await page.locator("#usage-verified strong").innerText(), "0");
@@ -121,6 +140,7 @@ const crypto = require("node:crypto");
       assert.equal(await page.locator("#usage-total strong").innerText(), "—");
     }
     assert((await page.locator("#usage-freshness").innerText()).includes("superseded attempts"));
+    await switchView("execution");
     assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
     assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
     assert.equal(await page.locator("#executor-inventory-table tbody tr").count(), 4);
@@ -128,9 +148,6 @@ const crypto = require("node:crypto");
     assert.equal(await page.locator('[data-executor="demo-stale"] .health-unknown').innerText(), "Unknown");
     assert.equal(await page.locator('[data-executor="demo-stale"] td').nth(4).innerText(), "—");
     assert((await page.locator("#executor-inventory-boundary").innerText()).includes("time range do not filter this inventory"));
-    assert.equal(await page.locator("#history-total strong").innerText(), "0");
-    assert.equal(await page.locator("#history-duration strong").innerText(), "—");
-    assert.equal(await page.locator("#finish-buckets tbody tr").count(), 24);
     const telemetry = page.locator("#api-telemetry-details");
     await telemetry.locator("summary").focus();
     await page.keyboard.press("Enter");
@@ -140,6 +157,12 @@ const crypto = require("node:crypto");
     assert.equal(metrics.status(), 200);
     assert(metrics.headers()["content-type"].includes("version=0.0.4"));
     assert((await metrics.text()).includes("# TYPE loom_api_duration_seconds histogram"));
+    await page.waitForTimeout(1200);
+    assert(await telemetry.evaluate(el => el.open), "telemetry collapsed on refresh");
+    await switchView("metrics");
+    assert.equal(await page.locator("#history-total strong").innerText(), "0");
+    assert.equal(await page.locator("#history-duration strong").innerText(), "—");
+    assert.equal(await page.locator("#finish-buckets tbody tr").count(), 24);
     const buckets = page.locator("#finish-bucket-details");
     await buckets.locator("summary").focus();
     await page.keyboard.press("Enter");
@@ -149,7 +172,7 @@ const crypto = require("node:crypto");
     });
     await page.waitForFunction(() => window.historyPatches >= 2);
     assert(await buckets.evaluate(el => el.open), "finish buckets collapsed on refresh");
-    assert(await telemetry.evaluate(el => el.open), "telemetry collapsed on refresh");
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: output + "-cohort-mobile.png", fullPage: true });
     const overflow = await page.evaluate(() => [...document.querySelectorAll(".loom-dashboard *")]
@@ -158,6 +181,7 @@ const crypto = require("node:crypto");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "cohort filters overflow mobile: " + JSON.stringify(overflow));
     await buckets.locator("summary").click();
     await page.setViewportSize({ width: 1440, height: 1080 });
+    await switchView("all");
     await page.getByRole("link", { name: /^Product brief/ }).click();
     await page.waitForSelector(
       '#workflow-graph [data-step="accept"][aria-current="step"]',
@@ -765,7 +789,7 @@ const crypto = require("node:crypto");
     assert.equal(await page.locator("#bulk-continue").count(), 0);
     assert.equal(await page.locator("#bulk-confirm").count(), 0);
     // Instance administration: frozen previews and passive historical receipts.
-    await visit(base + "/loom");
+    await visit(base + "/loom?view=execution");
     await page.waitForSelector(".phx-connected #capacity-edit");
     const originalLimit = await page.locator("#capacity-current").getAttribute("data-limit");
     await page.locator("#capacity-edit").click();
@@ -891,6 +915,7 @@ const crypto = require("node:crypto");
     await page.locator("#outstanding-control").screenshot({path: output + "-outstanding-receipt-mobile.png"});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "admission receipt overflows mobile");
     // Budget settings, admission capacity and worker capacity remain independent.
+    await switchView("usage");
     await page.waitForSelector(".phx-connected #budget-edit");
     const originalBudget = await page.locator("#budget-current").getAttribute("data-limit");
     const budgetBefore = await page.locator("#budget-current").getAttribute("data-revision");
@@ -963,10 +988,12 @@ const crypto = require("node:crypto");
     assert.equal(await page.locator("#budget-current").getAttribute("data-revision"), restoredBudgetRevision);
     assert.equal(await page.locator("#budget-confirm").count(), 0);
     assert.equal(await page.locator("#budget-retry").count(), 0);
+    await switchView("execution");
     assert.equal(await page.locator("#capacity-current").getAttribute("data-revision"), resumedRevision);
     assert.equal(await page.locator("#outstanding-current").getAttribute("data-revision"), unlimitedRevision);
     assert.equal(new URL(page.url()).searchParams.get("capacity"), new URL(pauseURL).searchParams.get("capacity"));
     assert.equal(new URL(page.url()).searchParams.get("outstanding"), new URL(admissionClosedURL).searchParams.get("outstanding"));
+    await switchView("usage");
     await page.locator("#budget-control").screenshot({path: output + "-budget-receipt-mobile.png"});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "budget receipt overflows mobile");
     await page.setViewportSize({width: 1440, height: 1080});
@@ -1069,6 +1096,7 @@ const crypto = require("node:crypto");
         "bulk verified retry mode, exact attempt preview, keyboard/mobile confirmation, typed receipts and passive reconnect/reload",
         "remote submission acknowledgement, private handle, held/released operation capacity, outcome inspection and mobile reload",
         "bulk selection across filters, frozen preview, keyboard/mobile confirmation, saved outcomes and passive reconnect/reload",
+        "Runs tabs, selective panels, first five rows visible at 1440x900, mobile layouts at 390px",
         "list",
         "bookmarked UTC cohort filters, authorized totals, mobile layout",
         "scope-wide executor inventory, stale health and capacity, mobile scrolling",

@@ -74,7 +74,7 @@ defmodule DashboardHost.BudgetTest do
   end
 
   defp open do
-    {:ok, view, _} = live(build_conn(), "/loom")
+    {:ok, view, _} = live(build_conn(), "/loom?view=usage")
     view
   end
 
@@ -189,7 +189,7 @@ defmodule DashboardHost.BudgetTest do
     )
     |> render_change()
 
-    render_patch(view, "/loom?q=filter-with-draft")
+    render_patch(view, "/loom?view=usage&q=filter-with-draft")
 
     assert state(view).fields == %{
              mode: "finite",
@@ -298,6 +298,7 @@ defmodule DashboardHost.BudgetTest do
 
   test "worker and admission drafts and receipt bookmarks remain independent of budget changes" do
     view = open()
+    view |> element("#runs-view-execution") |> render_click()
     workers = :sys.get_state(view.pid).socket.assigns.capacity.snapshot
     view |> element("#capacity-edit") |> render_click()
 
@@ -315,6 +316,7 @@ defmodule DashboardHost.BudgetTest do
     |> render_submit()
 
     admission = :sys.get_state(view.pid).socket.assigns.outstanding
+    view |> element("#runs-view-usage") |> render_click()
     edit(view)
     preview(view, 20)
     confirm(view)
@@ -348,7 +350,7 @@ defmodule DashboardHost.BudgetTest do
     render_click(view, "budget_edit", %{"revision" => to_string(snapshot().revision)})
     assert state(view).draft == nil
     Application.delete_env(:dashboard_host, :allow_budget_actions)
-    render_patch(view, "/loom?q=permission")
+    render_patch(view, "/loom?view=usage&q=permission")
     edit(view)
     preview(view, 0)
     before = snapshot()
@@ -361,11 +363,12 @@ defmodule DashboardHost.BudgetTest do
     edit(view)
     preview(view, 0)
     Application.put_env(:dashboard_host, :allow_budget, false)
-    render_patch(view, "/loom?q=revoked")
+    render_patch(view, "/loom?view=usage&q=revoked")
     assert state(view).snapshot == nil
     assert state(view).draft == nil
     assert state(view).command == nil
     refute has_element?(view, "#budget-confirm")
+    view |> element("#runs-view-execution") |> render_click()
     assert has_element?(view, "#capacity-current")
     assert has_element?(view, "#outstanding-current")
   end
@@ -377,13 +380,13 @@ defmodule DashboardHost.BudgetTest do
     preview(view, 0)
     confirm(view)
     eventually(fn -> state(view).receipt != nil and not state(view).busy end)
-    render_patch(view, "/loom?workspace=review")
+    render_patch(view, "/loom?view=usage&workspace=review")
     assert state(view).snapshot.budget_microunits == 0
     assert state(view).receipt == nil
     assert snapshot(DashboardHost.Sandbox) == sandbox
     edit(view)
     preview(view, 3)
-    render_patch(view, "/loom?workspace=sandbox")
+    render_patch(view, "/loom?view=usage&workspace=sandbox")
     assert state(view).draft == nil
     assert state(view).command == nil
     assert state(view).snapshot == sandbox
@@ -401,7 +404,7 @@ defmodule DashboardHost.BudgetTest do
     close(view)
     edit(view)
     preview(view, 0)
-    {:ok, reloaded, _} = live(build_conn(), "/loom")
+    {:ok, reloaded, _} = live(build_conn(), "/loom?view=usage")
     assert state(reloaded).command == nil
     assert snapshot() == before
   end
@@ -460,7 +463,7 @@ defmodule DashboardHost.BudgetTest do
     block(view)
     confirm(view)
     assert_receive {:budget_worker, worker, command}, 1000
-    render_patch(view, "/loom?workspace=sandbox")
+    render_patch(view, "/loom?view=usage&workspace=sandbox")
     send(worker, :continue)
     assert state(view).command == nil
     assert state(view).snapshot.instance_id != before.instance_id
@@ -485,7 +488,7 @@ defmodule DashboardHost.BudgetTest do
     )
     |> render_change()
 
-    render_patch(view, "/loom?q=preserve-disabled")
+    render_patch(view, "/loom?view=usage&q=preserve-disabled")
     assert has_element?(view, "label[for='budget-limit'][hidden]")
     assert has_element?(view, "#budget-limit[readonly][value='20']")
 

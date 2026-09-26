@@ -1,0 +1,112 @@
+defmodule DashboardHost.RunsViewsTest do
+  use ExUnit.Case, async: false
+  import Phoenix.ConnTest
+  import Phoenix.LiveViewTest
+  @endpoint DashboardHost.Endpoint
+
+  test "tabs load only their own projections on refresh and keep the cohort" do
+    {:ok, view, _} =
+      live(build_conn(), "/loom?q=tab-fixture&from=2026-01-01T00:00:00&to=2026-12-31T00:00:00")
+
+    pid = view.pid
+    calls = [:list, :history, :executors, :telemetry, :capacity, :outstanding_capacity, :budget]
+    for call <- calls, do: :erlang.trace_pattern({Loom, call, :_}, true, [:local])
+    :erlang.trace(pid, true, [:call, {:tracer, self()}])
+
+    try do
+      send(pid, :refresh)
+      render(view)
+      delivered = :erlang.trace_delivered(pid)
+      assert_receive {:trace_delivered, ^pid, ^delivered}
+      assert_receive {:trace, ^pid, :call, {Loom, :list, [_, _, opts]}}
+      refute opts[:include_execution]
+      refute opts[:include_usage]
+
+      for call <- calls -- [:list] do
+        refute_receive {:trace, ^pid, :call, {Loom, ^call, _}}, 0
+      end
+
+      refute has_element?(view, "#execution-capacity")
+      refute has_element?(view, "#cohort-usage")
+      refute has_element?(view, "#finish-history")
+      assert has_element?(view, "#runs-view-all[aria-current='page']")
+
+      view |> element("#runs-view-metrics") |> render_click()
+      assert_receive {:trace, ^pid, :call, {Loom, :history, _}}
+      assert has_element?(view, "#finish-history")
+      refute has_element?(view, "#runs-table")
+      view |> element("#runs-view-usage") |> render_click()
+      assert has_element?(view, "#cohort-usage")
+      refute has_element?(view, "#finish-history")
+      view |> element("#runs-view-execution") |> render_click()
+      assert_receive {:trace, ^pid, :call, {Loom, :executors, _}}
+      assert has_element?(view, "#execution-capacity")
+      assert has_element?(view, "#capacity-control")
+      refute has_element?(view, "#budget-control")
+      assert :sys.get_state(pid).socket.assigns.params["q"] == "tab-fixture"
+      assert :sys.get_state(pid).socket.assigns.params["from"] == "2026-01-01T00:00:00"
+    after
+      :erlang.trace(pid, false, [:call])
+      for call <- calls, do: :erlang.trace_pattern({Loom, call, :_}, false, [:local])
+    end
+  end
+
+  test "old receipt bookmarks reveal their owning view and explicit selection wins" do
+    for {key, tab} <- [
+          {"batch", "all"},
+          {"budget", "usage"},
+          {"capacity", "execution"},
+          {"outstanding", "execution"}
+        ] do
+      {:ok, view, _} = live(build_conn(), "/loom?#{key}=unknown-receipt")
+      assert has_element?(view, "#runs-view-#{tab}[aria-current='page']")
+      view |> element("#runs-view-metrics") |> render_click()
+      params = :sys.get_state(view.pid).socket.assigns.params
+      assert params[key] == "unknown-receipt"
+      assert params["view"] == "metrics"
+    end
+
+    {:ok, invalid, _} = live(build_conn(), "/loom?view=unknown&budget=receipt")
+    assert has_element?(invalid, "#runs-view-all[aria-current='page']")
+  end
+
+  test "reviewed control stays bound across tabs without submitting, then clears on scope change" do
+    {:ok, view, _} = live(build_conn(), "/loom?view=execution")
+    view |> element("#capacity-edit") |> render_click()
+
+    view
+    |> form("#capacity-form", capacity: %{max_workers: "2", reason: "Review across views"})
+    |> render_submit()
+
+    command = :sys.get_state(view.pid).socket.assigns.capacity.command
+    assert command
+    view |> element("#runs-view-all") |> render_click()
+    send(view.pid, :refresh)
+    render(view)
+    state = :sys.get_state(view.pid).socket.assigns.capacity
+    assert state.command == command
+    refute state.confirmed
+    refute state.busy
+    refute has_element?(view, "#capacity-control")
+    view |> element("#runs-view-execution") |> render_click()
+    assert has_element?(view, "#capacity-preview-panel")
+    assert :sys.get_state(view.pid).socket.assigns.capacity.command == command
+    render_patch(view, "/loom?view=execution&workspace=sandbox")
+    assert :sys.get_state(view.pid).socket.assigns.capacity.command == nil
+  end
+
+  test "filter and range submissions retain the active view and receipt bookmark" do
+    {:ok, view, _} = live(build_conn(), "/loom?view=usage&budget=unknown-receipt")
+    view |> form("#run-filters", filters: %{q: "changed", status: "failed"}) |> render_change()
+    assert has_element?(view, "#runs-view-usage[aria-current='page']")
+
+    view
+    |> form("#run-range", range: %{from: "2026-01-01T00:00:00", to: "2026-12-31T00:00:00"})
+    |> render_submit()
+
+    params = :sys.get_state(view.pid).socket.assigns.params
+    assert params["view"] == "usage"
+    assert params["budget"] == "unknown-receipt"
+    assert params["q"] == "changed"
+  end
+end

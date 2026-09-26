@@ -18,6 +18,20 @@ that finished during it. If a cohort exceeds configured scan bounds, narrow its
 range or filters; Loom reports a limit rather than silently showing partial totals.
 A host can increase trusted bounds, but doing so is not a capacity qualification.
 
+Runs has four views. **All runs** opens by default and keeps the run table close
+to the top. **Metrics** contains cohort outcomes and finish-time history. **Usage**
+contains cohort accounting and authorized instance budget controls. **Execution**
+contains cohort execution/reservation observations, instance capacity controls,
+host executor inventory and API diagnostics. Each panel states its scope; run
+filters do not narrow instance-wide commands or host-wide observations.
+
+The selected view is bookmarked with `view=all|metrics|usage|execution`. Switching
+views preserves collection filters and in-progress control reviews. Existing
+receipt links without a view open the owning panel; reopening a receipt never
+submits a command. Inactive panels are not routinely queried, except when needed
+to recheck a retained selection, draft, command or receipt. The current **Needs
+attention** shortcut covers approvals only within the selected creation range.
+
 ## Inspect a run and attempt
 
 Open a run to see its dependency graph, current state and approval gates. Select

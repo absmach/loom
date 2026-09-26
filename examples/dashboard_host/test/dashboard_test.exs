@@ -21,13 +21,13 @@ defmodule DashboardHostTest do
   defp path(id), do: "/loom/runs/" <> id
 
   test "instance telemetry survives filters and reconnect and clears on revocation" do
-    {:ok, view, _} = live(build_conn(), "/loom?q=nonexistent-telemetry-fixture")
+    {:ok, view, _} = live(build_conn(), "/loom?view=execution&q=nonexistent-telemetry-fixture")
     assert has_element?(view, "#aggregate-total strong", "0")
     assert has_element?(view, "#api-telemetry", "Entire instance")
     assert has_element?(view, "[data-api='query.list']")
     assert has_element?(view, "#telemetry-freshness", "do not apply")
     send(view.pid, :refresh)
-    {:ok, reopened, _} = live(build_conn(), "/loom")
+    {:ok, reopened, _} = live(build_conn(), "/loom?view=execution")
     assert has_element?(reopened, "#api-telemetry-table")
     Application.put_env(:dashboard_host, :allow_telemetry, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_telemetry) end)
@@ -46,7 +46,7 @@ defmodule DashboardHostTest do
   test "execution cohort survives refresh and reconnect and clears revoked limits" do
     id = submit("Executor visibility cohort")
     {:ok, _} = ready(id)
-    url = "/loom?q=Executor+visibility+cohort"
+    url = "/loom?view=execution&q=Executor+visibility+cohort"
     {:ok, view, _} = live(build_conn(), url)
     assert has_element?(view, "#execution-capacity", "Selected cohort")
     assert has_element?(view, "#executor-operations", "fixture.draft")
@@ -54,6 +54,7 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#reservations-held strong", "0")
     assert has_element?(view, "#reservations-released strong", "2")
     assert has_element?(view, "#reservations-limit strong", "Unlimited")
+    view |> element("#runs-view-usage") |> render_click()
     assert has_element?(view, "#cohort-usage", "All pages · selected creation cohort")
 
     if System.get_env("LOOM_BUDGET_MICROUNITS") do
@@ -65,6 +66,7 @@ defmodule DashboardHostTest do
       assert has_element?(view, "#usage-coverage", "2 without accounting")
     end
 
+    view |> element("#runs-view-execution") |> render_click()
     Application.put_env(:dashboard_host, :allow_capacity, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_capacity) end)
     send(view.pid, :refresh)
@@ -74,6 +76,7 @@ defmodule DashboardHostTest do
     {:ok, reconnected, _} = live(build_conn(), url)
     assert has_element?(reconnected, "#executor-limit strong", "—")
     assert has_element?(reconnected, "#executor-gates strong", "1")
+    reconnected |> element("#runs-view-usage") |> render_click()
     assert has_element?(reconnected, "#usage-coverage", "2 stored attempts")
     Application.put_env(:dashboard_host, :allow_reads, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
@@ -87,7 +90,7 @@ defmodule DashboardHostTest do
     {:ok, view, _} =
       live(
         build_conn(),
-        "/loom?q=no-such-workflow&from=2000-01-01T00:00:00&to=2000-01-02T00:00:00"
+        "/loom?view=execution&q=no-such-workflow&from=2000-01-01T00:00:00&to=2000-01-02T00:00:00"
       )
 
     assert has_element?(view, "#aggregate-total strong", "0")
@@ -101,7 +104,7 @@ defmodule DashboardHostTest do
     eventually(fn -> has_element?(view, "#executor-inventory-status", "not shared") end)
     refute has_element?(view, "#executor-inventory-table")
     assert has_element?(view, "#aggregate-total")
-    {:ok, reconnected, _} = live(build_conn(), "/loom")
+    {:ok, reconnected, _} = live(build_conn(), "/loom?view=execution")
     assert has_element?(reconnected, "#executor-inventory-status", "not shared")
     Application.put_env(:dashboard_host, :allow_executors, true)
     send(reconnected.pid, :refresh)
@@ -123,7 +126,10 @@ defmodule DashboardHostTest do
       |> DateTime.to_naive()
       |> NaiveDateTime.to_iso8601()
 
-    url = "/loom?" <> URI.encode_query(%{"q" => "Finish panel coverage", "to" => before})
+    url =
+      "/loom?" <>
+        URI.encode_query(%{"view" => "metrics", "q" => "Finish panel coverage", "to" => before})
+
     {:ok, view, _} = live(build_conn(), url)
     assert has_element?(view, "#history-total strong", "0")
     assert has_element?(view, "#history-duration strong", "—")
@@ -235,7 +241,7 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#operation-capacity", "One operation reservation is held")
     refute html =~ "remote_ref"
     refute html =~ "receipt_ref"
-    {:ok, cohort, _} = live(build_conn(), "/loom?q=Remote+job")
+    {:ok, cohort, _} = live(build_conn(), "/loom?view=execution&q=Remote+job")
     assert has_element?(cohort, "#executor-active strong", "0")
     assert has_element?(cohort, "#reservations-held strong", "1")
     assert has_element?(cohort, "#reservation-freshness", "1 uncertain")
@@ -662,7 +668,7 @@ defmodule DashboardHostTest do
     assert query["q"] == "none-xyz"
     assert query["status"] == "failed"
     assert query["from"] && query["to"]
-    assert has_element?(view, ".loom-empty", "No runs found")
+    assert has_element?(view, ".loom-empty", "No matching runs")
     {:ok, _, _} = live(build_conn(), "/loom?q[x]=bad&status=bogus&event_after[x]=bad")
   end
 
@@ -672,7 +678,11 @@ defmodule DashboardHostTest do
     Enum.each(ids, &ready/1)
     {:ok, view, _} = live(build_conn(), "/loom?q=#{title}")
     assert has_element?(view, "#aggregate-total strong", "21")
+    view |> element("#runs-view-usage") |> render_click()
+    assert_patch(view)
     assert has_element?(view, "#usage-coverage", "42 stored attempts")
+    view |> element("#runs-view-all") |> render_click()
+    assert_patch(view)
     assert has_element?(view, "#aggregate-waiting_for_approval strong", "21")
     rows = :sys.get_state(view.pid).socket.assigns.runs
     assert length(rows) == 20
@@ -702,6 +712,7 @@ defmodule DashboardHostTest do
 
     assert has_element?(reopened, "#aggregate-total strong", "0")
     assert has_element?(reopened, ".loom-empty")
+    reopened |> element("#runs-view-metrics") |> render_click()
     assert has_element?(reopened, "#aggregate-duration", "0 known · 0 unknown")
     Application.put_env(:dashboard_host, :allow_reads, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)

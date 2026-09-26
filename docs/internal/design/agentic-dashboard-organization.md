@@ -1,9 +1,11 @@
 # Dashboard organization for agentic AI infrastructure
 
 **Date:** 2026-09-25
-**Status:** Researched design proposal; not an implemented dashboard redesign
+**Status:** Design direction accepted on 2026-09-26; UX-01 implemented, later slices planned
 **Related:** [Competition and product direction](agentic-infrastructure-competition.md),
 [service architecture](loom-airlock-atomic.md), [dashboard roadmap](dashboard-roadmap.md)
+
+**Accepted update, 2026-09-26:** This design incorporates the [expanded competitive review and local UI findings](dashboard-competitive-review-2026-09-26.md), including a dedicated Logs tab and explicit mixed scopes within Runs → Execution. The [dashboard implementation plan](dashboard-implementation-plan.md) is the delivery backlog and acceptance record. Acceptance of the direction does not imply that the target pages already exist.
 
 ## Recommendation
 
@@ -19,8 +21,9 @@ The primary experience should be:
 3. Inspect the exact tool action, attempt, artifact, approval or receipt.
 4. Take a permitted action and observe its durable outcome.
 
-Trigger.dev and Inngest are the primary product references. Hatchet informs worker
-operations; Oban Web informs dense operational controls. The proposed layout below
+Hatchet, Trigger.dev and Inngest are the primary dashboard references. Hatchet
+informs horizontal navigation, run investigation and worker operations; Oban Web
+informs dense operational controls. The proposed layout below
 is our design judgment, not a claim that any competitor lacks these capabilities.
 
 ## What the competition teaches us
@@ -136,14 +139,15 @@ This is a proposed layout with illustrative values, not current instance data.
 | All runs | Compact counts, filters, run table and selected-run bulk actions | Authorized matching runs; selected creation cohort |
 | Metrics | Outcome counts, terminal durations and finish-time distributions | State each panel's time basis and coverage; do not treat a creation cohort as all finishes in that period |
 | Usage | Existing cohort measurements and accounting/reservation summaries | Matching runs/attempts, with unknown evidence retained |
-| Execution | Current local capacity, outstanding admission, executor observations and permitted controls | Runtime/host scope, independent of run status and creation-time filters; label this explicitly |
+| Execution | Current local capacity, outstanding admission, executor observations and permitted controls | Mixed scope: operation-state/local-worker occupancy and reservations reflect the selected run cohort; limit administration is instance-wide; executor inventory is host-scoped; API telemetry is instance-wide since startup |
 
 The horizontal menu separates views of work; status chips remain filters inside
 All runs. Do not turn Running, Failed and Completed into extra navigation tabs.
 Keep application/environment scope above the row. Put cohort filters under tabs
-that use them; Execution instead shows its actual runtime scope and observation
-freshness. Retain inactive filter state without suggesting it applies to host-wide
-controls. Instance API telemetry belongs in a collapsed diagnostics area within
+that use them. Execution separates selected-run observations from instance controls
+and host observations, with a scope label and freshness on each section. Never
+imply that a run filter narrows an instance-wide command. Instance API telemetry
+belongs in a collapsed diagnostics area within
 Execution, visible only with the existing administrative authority.
 
 Opening an inactive tab must not eagerly load every other panel. Fetch only the
@@ -204,14 +208,14 @@ Atomic / Production / Generate app / run-123              [Request cancellation]
 Suspended · Outcome unknown · publish attempt 2          Updated 3 seconds ago
 App: Storefront   Definition: v4   Policy: v2   Session: request-72
 
-[Execution]  [Output]  [Decisions]  [Usage]  [History]
+[Execution]  [Logs]  [Output]  [Decisions]  [Usage]  [History]
 
 [Timeline | Graph]                      Selected: publish / attempt 2
                                         Status: outcome unknown
  restore source       completed         Reason: reply lost after submission
  generate candidate   completed         Current authority: verification required
  verify candidate     completed
- approve candidate    approved          [Input] [Result] [Logs] [Evidence]
+ approve candidate    approved          [Input] [Result] [Evidence] → Logs
  publish              uncertain         Candidate digest, evaluation, receipt
    attempt 1          rejected
    attempt 2          reply lost        [Inspect outcome]
@@ -222,16 +226,23 @@ workflow status and a separate attention reason; it does not invent a new engine
 status. Action availability comes from current public contracts, not the drawing.
 
 These tabs belong to **one selected run** and replace the Runs collection tab row
-while it is open. Breadcrumbs and Back restore the collection view. Use five stable
+while it is open. Breadcrumbs and Back restore the collection view. Use six stable
 run-detail tabs:
 
 | Tab | Purpose |
 | --- | --- |
 | Execution | Timeline/tree or graph, with selected step/attempt inspector |
+| Logs | Existing bounded activity/log stream for the selected attempt; show its scope and retention limits |
 | Output | Final/candidate artifacts, structured results and relevant evaluations |
 | Decisions | Pending approvals and retained decisions, exact bindings and actor history |
 | Usage | Attempt/run measurements, reservations, budgets and cost evidence |
 | History | Durable workflow events and command receipts; distinguish diagnostic log entries |
+
+Initially Execution retains the existing graph beside the inspector. Introduce the
+Timeline/Graph switch only after timing and identity coverage are verified. Logs
+reuses the current activity renderer and filters; an inspector link opens that tab
+with the same attempt selected. A whole-run merged log stream needs a separate
+bounded ordering/pagination contract and is not implied by the tab name.
 
 On desktop, the execution view uses a resizable two-column layout. Selecting a
 step, attempt or observed tool call updates the inspector without navigation away
@@ -257,6 +268,8 @@ reasoning. Large artifacts remain references fetched through authorized access.
 ## Needs attention: a working inbox
 
 Keep the existing name while broadening its meaning through a real query contract.
+Until then, visibly label its coverage as approvals only and show the creation-time
+window; do not imply that the current filter finds every unresolved issue.
 Group items by what a person can do, with the age of the unresolved issue and a
 plain-language explanation.
 
@@ -334,25 +347,20 @@ adds a dashboard-owned scheduler, billing ledger or provider parser.
 
 ## Implementation sequence and prerequisites
 
-| Slice | UI work | Required data / boundary |
-| --- | --- | --- |
-| A. Improve existing investigation | Horizontal Runs tabs, clearer run header, reason/action hierarchy, retained list context and grouped detail panels | Existing public projections and action contracts; preserve deep links |
-| B. Execution timeline | Split timeline/inspector with Graph switch, explicit attempts and waits | Scoped, paged event/attempt timing; producer spans separate from engine events |
-| C. Attention inbox | Approval, uncertainty and recovery categories | Indexed bounded unresolved-reason query; current authority and exact target bindings |
-| D. Agent usage and sessions | Standalone Usage and related-run navigation | Trusted correlation and usage ingestion, aggregation coverage and freshness |
-| E. Service operations | Application/environment selectors, workflow catalog and Execution page | Service identity, registry, worker liveness, Airlock mappings and capacity APIs |
+The [dashboard implementation plan](dashboard-implementation-plan.md) owns delivery
+order, code boundaries, dependencies and acceptance checks. Its first milestone is
+UX-01 through UX-03: Runs organization, navigation integrity and split run detail.
+These slices use existing contracts and preserve the working graph and controls.
 
-Some work in A can proceed now. B and C must verify existing query coverage before
-assuming new indexes or engine changes. D and E depend on the service/adapter work.
-Do not add fake workers, empty sessions, estimated charges disguised as settlement,
-or controls backed by private table access just to fill the target navigation.
+Discovery, the timeline, the broader attention inbox, agent evidence/accounting,
+sessions and service resources follow as independently reviewable slices. Audit
+existing query coverage before adding engine changes. New service resources need
+real identities and authorized data; never fill target navigation with fake workers,
+empty sessions or estimates disguised as settled charges.
 
-First review the design against three tasks: diagnose a failed run, approve the
-correct candidate, and reconcile a lost effect reply. For implementation, use
-focused component/browser checks for changed routes, authorization, deep links and
-stale/duplicate commands. Preserve the existing supported dashboard profile; this
-proposal does not reopen D1–D6 or require another full storage qualification.
-
-Success means a user can find the affected run, identify the exact attempt and
-reason, inspect the relevant evidence, and take the correct permitted next action
-without switching between unrelated pages or mistaking an estimate for fact.
+Validate three primary tasks: diagnose a failed run, approve the correct candidate,
+and reconcile a lost effect reply. Preserve the existing supported dashboard
+profile; this design does not reopen D1–D6 or require another full storage
+qualification. Success means finding the affected run, identifying its exact
+attempt and reason, inspecting evidence, and taking the permitted next action
+without losing context or mistaking an estimate for fact.
