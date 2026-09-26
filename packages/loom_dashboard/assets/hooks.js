@@ -100,6 +100,7 @@ export const LoomRun = {
     this.run = this.el.dataset.run;
     this.scroll = new Map();
     this.timingGroups = new Map();
+    this.pendingTimingSelection = null;
     this.seen = Number(this.el.dataset.revision);
     this.previousPane = this.el.dataset.pane;
     this.previousStep = this.el.dataset.selectedStep;
@@ -121,7 +122,15 @@ export const LoomRun = {
         const selected = summary.getAttribute("aria-current") === "true";
         group.open = !group.open;
         this.timingGroups.set(group.dataset.timingGroup, group.open);
-        if (!selected) this.js().patch(summary.dataset.timingSelect);
+        if (!selected) {
+          this.selectTimingImmediately(summary.dataset.timingSelect);
+          this.js().patch(summary.dataset.timingSelect);
+        }
+      }
+      const timingLink = e.target.closest(".loom-execution-timeline a[data-phx-link='patch']");
+      if (timingLink && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
+        const url = new URL(timingLink.href);
+        if (url.searchParams.has("step")) this.selectTimingImmediately(url.href);
       }
       if (e.target.closest("#run-updates")) {
         this.seen = Number(this.el.dataset.revision);
@@ -129,12 +138,57 @@ export const LoomRun = {
       }
     };
     this.el.addEventListener("click", this.click);
+    this.timingNavigationDone = (event) => {
+      if (this.pendingTimingSelection && event.detail.to &&
+          new URL(event.detail.to, location.href).href === this.pendingTimingSelection.to) {
+        this.pendingTimingSelection = null;
+        this.syncTimingSelection();
+      }
+    };
+    this.timingNavigationStart = (event) => {
+      if (this.pendingTimingSelection && event.detail.to &&
+          new URL(event.detail.to, location.href).href !== this.pendingTimingSelection.to) {
+        this.pendingTimingSelection = null;
+        this.syncTimingSelection();
+      }
+    };
+    window.addEventListener("phx:page-loading-start", this.timingNavigationStart);
+    window.addEventListener("phx:page-loading-stop", this.timingNavigationDone);
     // URL fragments do not reach LiveView. Resolve only known legacy fragments
     // through the server's allowlist; an explicit tab always wins.
     this.fragment = location.hash;
     if (this.fragment && !new URL(location.href).searchParams.has("tab"))
       this.pushEvent("reveal_fragment", { fragment: this.fragment });
     else this.revealFragment();
+  },
+  selectTimingImmediately(path) {
+    const url = new URL(path, location.href);
+    this.pendingTimingSelection = {
+      to: url.href,
+      step: url.searchParams.get("step"),
+      attempt: url.searchParams.get("attempt"),
+      wait: url.searchParams.get("wait"),
+    };
+    this.syncTimingSelection();
+  },
+  syncTimingSelection() {
+    const selection = this.pendingTimingSelection || {
+      step: this.el.dataset.selectedStep,
+      attempt: this.el.dataset.selectedAttempt,
+      wait: this.el.dataset.selectedWait,
+    };
+    this.el.querySelectorAll(".loom-timing-grid [data-timing-step]").forEach(node => {
+      const selected = node.dataset.timingStep === selection.step &&
+        (selection.wait ? node.dataset.timingWait === selection.wait
+          : selection.attempt ? node.dataset.timingAttempt === selection.attempt
+            : node.matches("summary"));
+      if (selected) node.setAttribute("aria-current", "true");
+      else node.removeAttribute("aria-current");
+    });
+  },
+  disconnected() {
+    this.pendingTimingSelection = null;
+    this.syncTimingSelection();
   },
   scrollKey(el) {
     return `${this.el.dataset.selectedStep}:${this.el.dataset.selectedAttempt}:${el.dataset.scroll}`;
@@ -150,8 +204,10 @@ export const LoomRun = {
       this.run = this.el.dataset.run;
       this.scroll.clear();
       this.timingGroups.clear();
+      this.pendingTimingSelection = null;
       this.seen = Number(this.el.dataset.revision);
     }
+    this.syncTimingSelection();
     this.el.querySelectorAll("[data-timing-group]").forEach(group => {
       if (this.timingGroups.has(group.dataset.timingGroup))
         group.open = this.timingGroups.get(group.dataset.timingGroup);
@@ -231,6 +287,8 @@ export const LoomRun = {
   },
   destroyed() {
     this.el.removeEventListener("click", this.click);
+    window.removeEventListener("phx:page-loading-start", this.timingNavigationStart);
+    window.removeEventListener("phx:page-loading-stop", this.timingNavigationDone);
   },
 };
 

@@ -1,5 +1,18 @@
 # Validation history
 
+## 2026-09-26 — Immediate timeline selection feedback
+
+Timeline selection now updates locally in the click handler, alongside expansion,
+then reconciles with server navigation. Exact wait/attempt links share the same
+immediate highlight. Pending presentation state clears on completed navigation,
+another destination or disconnect; inspector evidence still comes from the server.
+
+Read-only Chromium checks with 350 ms simulated LiveView latency passed synchronous
+highlight/expansion, rapid step changes, repeated-click collapse, exact wait/attempt
+selection and polling reconciliation without browser errors. Evidence script:
+`/tmp/loom-instant-selection.cjs`. The dashboard browser regression now asserts the
+selection and expansion immediately after activation, before a server response.
+
 ## 2026-09-26 — Timeline selection and inspector refinements
 
 Each summary click selects the step and toggles its children, including when an

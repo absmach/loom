@@ -25,7 +25,14 @@ const fs = require("node:fs");
     assert(await page.locator("details[data-timing-group]:not([open])").count() > 0, "unselected simple steps start compact");
     const acceptSummary = page.locator('[data-timing-group="accept"] > summary');
     const initiallyOpen = await acceptSummary.evaluate(el => el.parentElement.open);
-    await acceptSummary.locator('.loom-timing-label').click();
+    const immediate = await acceptSummary.evaluate(el => {
+      el.click();
+      return {selected: el.getAttribute('aria-current'), open: el.parentElement.open,
+        count: document.querySelectorAll('.loom-timing-grid [aria-current="true"]').length};
+    });
+    assert.equal(immediate.selected, 'true', 'highlight updates in the click handler');
+    assert.equal(immediate.open, !initiallyOpen, 'expansion and highlight update together');
+    assert.equal(immediate.count, 1);
     await page.waitForURL(url => url.searchParams.get("step") === "accept" && !url.searchParams.get("attempt") && !url.searchParams.get("wait"));
     assert((await page.locator('#step-inspector-title').innerText()).includes('accept'));
     assert.equal(await acceptSummary.getAttribute('aria-current'), 'true');
