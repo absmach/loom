@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–04 complete; UX-05 retained-attempt paging and latest waits delivered; producer span contracts remain open
+**Status:** UX-01–04 complete; UX-05 retained timing history and expandable steps delivered; producer span contracts remain open
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -56,7 +56,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
 | UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
-| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md), paged attempts and latest waits; producer span contracts remain open |
+| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md), paged attempts and retained wait occurrences; producer span contracts remain open |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
 | UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
@@ -221,17 +221,15 @@ with an explicit refresh. Current status updates keep cursors valid. Event-histo
 truncation remains separate. The approved full-width upper panel and lower
 inspector/history pair are retained.
 
-Latest approval-wait boundaries now share the authoritative transition commit.
-Gate rows show recorded intervals, distinct exit outcomes and explicit coverage
-for repeated or legacy waits. Open waits remain unmeasured.
-
-Latest dependency waits now have recorded entry/exit boundaries and explicit
-coverage. The timeline uses flat attempt rows with colored queue/execution segments;
-retries are immediately visible. A dependency-wait segment on the same track is shown
-once per step per page without changing attempt timing. Independent latest waits
-also appear in the selected
-step inspector, using current-page timing metadata. Off-page wait evidence is
-explicitly unavailable. Root steps have no dependency wait.
+Dependency and approval occurrences retain individual identities, entry/exit
+boundaries and outcomes in the authoritative transition commit. Admission records
+an explicit dependency-wait/attempt relationship once; retries do not inherit it.
+Opt-in timing pages include each retained wait as an independent record, with
+bounded retention, legacy coverage and stale-cursor handling. Step summaries
+preserve intervals and gaps; expanding reveals waits and attempts. Retries and
+repeated waits default open, with Expand all / Collapse all and local disclosure
+state preserved through polling. The inspector selects exact wait occurrences;
+off-page evidence remains unavailable. Root steps have no dependency wait.
 Model/tool spans and child-run causality still need explicit producer
 instrumentation. This increment does not complete UX-05 or change the default view.
 

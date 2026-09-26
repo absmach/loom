@@ -146,7 +146,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
         base: "/loom"
       )
 
-    assert html =~ "retained attempts and latest waits"
+    assert html =~ "retained attempts and waits"
     assert html =~ "Earlier workflow events have expired"
     assert html =~ "attempt=a1"
     refute html =~ "latest five"
@@ -302,147 +302,171 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
     end
   end
 
-  test "flat attempt rows keep step waits in independent inspector evidence" do
-    step = step("review", [attempt("review-1", 1300, 1400, 1500)])
-    run = run([step])
-    page = history(run)
-
-    base = %{
-      state: :closed,
-      started_at_unix_ms: 1000,
-      finished_at_unix_ms: 1300,
-      exit_status: :ready,
-      occurrence: 2,
-      omitted_occurrences: 1,
-      earlier_history_unknown: false
-    }
-
-    for {wait, note, measured, points} <- [
-          {base, "Dependencies released", 300, 2},
-          {%{base | state: :open, finished_at_unix_ms: :null},
-           "Waiting for dependencies · end not recorded", nil, 1},
-          {%{base | exit_status: :cancelled}, "Wait ended · Cancelled", 300, 2},
-          {%{base | exit_status: :uncertain}, "Wait ended · Uncertain", 300, 2},
-          {%{base | started_at_unix_ms: :null, earlier_history_unknown: true},
-           "Dependency start not recorded", nil, 1},
-          {%{base | finished_at_unix_ms: 900}, "Timestamp order invalid; interval unavailable",
-           nil, 0},
-          {%{base | finished_at_unix_ms: 1000}, "Dependencies released", 0, 2},
-          {%{base | state: :not_recorded}, "Dependency wait timing not recorded", nil, 0}
-        ] do
-      info = %{
-        step: "review",
-        kind: :operation,
-        status: :completed,
-        retained_attempt_count: 1,
-        dependency_wait: wait
+  defp wait_row(step, n, start, finish, kind \\ :dependency) do
+    %{
+      step: step,
+      kind: :operation,
+      status: :completed,
+      attempt: :null,
+      wait: %{
+        wait_id: "#{step}-#{kind}-#{n}",
+        kind: kind,
+        occurrence: n,
+        state: if(finish == :null, do: :open, else: :closed),
+        started_at_unix_ms: start,
+        finished_at_unix_ms: finish,
+        exit_status: :ready,
+        attempt_id: :null,
+        omitted_occurrences: 0,
+        earlier_history_unknown: false
       }
-
-      page = Map.put(page, :step_timings, [info])
-      data = ExecutionTimeline.from_page(page)
-      [timing] = data.rows
-      [wait_row] = ExecutionTimeline.waits(page, "review")
-      attempt_row = timing
-      assert timing.duration == 100
-      assert attempt_row.duration == 100
-      assert Enum.map(attempt_row.spans, & &1.kind) == [:queue, :execution]
-      assert wait_row.attempt == nil
-      assert wait_row.duration == measured
-      assert wait_row.note == note
-      assert length(wait_row.points) == points
-
-      assert Enum.map(timing.spans, & &1.kind) == [:queue, :execution]
-
-      html =
-        render_component(&ExecutionTimeline.panel/1,
-          run: run,
-          selected: step,
-          params: %{"attempt" => "review-1"},
-          base: "/loom",
-          history: page
-        )
-
-      refute html =~ "data-timing-group"
-      assert timing.step_wait.duration == measured
-      assert length(timing.step_wait.points) == points
-      assert html =~ "data-timing-wait=\"review\""
-      assert html =~ "Step dependency wait"
-      if measured && measured > 0, do: assert(html =~ "loom-timing-span is-dependency")
-      assert html =~ "attempt=review-1"
-      assert length(Regex.scan(~r/data-timing-attempt="review-1"/, html)) == 1
-
-      inspector =
-        render_component(&ExecutionTimeline.inspector_waits/1, history: page, step: step)
-
-      assert inspector =~ "Dependency wait"
-      assert inspector =~ "independently of the selected attempt"
-
-      if wait.state == :closed and not wait.earlier_history_unknown,
-        do: assert(inspector =~ "Latest of 2 recorded waits")
-    end
+    }
   end
 
-  test "retries render as flat rows and off-page waits remain explicitly unavailable" do
+  defp timeline_page(run, rows, count \\ 2) do
+    history(run)
+    |> Map.merge(%{
+      include_waits: true,
+      rows: rows,
+      total_rows: length(rows),
+      step_timings: [
+        %{
+          step: "review",
+          kind: :operation,
+          status: :completed,
+          retained_attempt_count: length(hd(run.steps).attempts),
+          wait_coverage: %{
+            dependency: %{
+              retained_count: count,
+              occurrence_count: count,
+              omitted_occurrences: 0,
+              earlier_history_unknown: false
+            }
+          }
+        }
+      ]
+    })
+  end
+
+  test "repeated waits and retries expand with independent intervals and exact links" do
     step =
       step("review", [
-        attempt("one", 1000, 1100, 1200),
-        %{attempt("two", 1300, 1400, 1500) | number: 2}
+        attempt("one", 1100, 1200, 1300),
+        %{attempt("two", 1500, 1600, 1800) | number: 2}
       ])
 
     run = run([step])
-    page = Map.put(history(run), :step_timings, [])
+    [a, b] = history(run).rows
+
+    page =
+      timeline_page(run, [
+        wait_row("review", 1, 1000, 1050),
+        a,
+        wait_row("review", 2, 1350, 1450),
+        b
+      ])
+
+    data = ExecutionTimeline.from_page(page)
+    [group] = data.groups
+    assert group.expanded
+    assert length(group.children) == 4
+    assert Enum.map(Enum.filter(data.rows, & &1.attempt), & &1.duration) == [100, 200]
+    assert Enum.map(ExecutionTimeline.waits(page, "review"), & &1.duration) == [50, 100]
+    # Summary keeps two separate dependency intervals and the actual gap before queue.
+    dependencies = Enum.filter(group.spans, &(&1.kind == :dependency))
+    assert length(dependencies) == 2
+
+    assert hd(dependencies).left + hd(dependencies).width <
+             Enum.find(group.spans, &(&1.kind == :queue)).left
 
     html =
       render_component(&ExecutionTimeline.panel/1,
         run: run,
-        history: page,
         selected: step,
+        history: page,
         params: %{},
         base: "/loom"
       )
 
-    refute html =~ "<details"
-    assert html =~ "data-timing-attempt=\"one\""
-    assert html =~ "data-timing-attempt=\"two\""
-    inspector = render_component(&ExecutionTimeline.inspector_waits/1, history: page, step: step)
-    assert inspector =~ "unavailable on this history page"
-    refute inspector =~ "0 ms"
+    assert html =~ "data-timing-group=\"review\" open"
+    assert html =~ "Expand all"
+    assert html =~ "Collapse all"
+    assert html =~ "wait=review-dependency-1"
+    assert html =~ "attempt=one"
+    refute html =~ "(latest)"
+
+    inspector =
+      render_component(&ExecutionTimeline.inspector_waits/1,
+        history: page,
+        step: step,
+        params: %{"wait" => "review-dependency-1"}
+      )
+
+    assert inspector =~ "Step wait history"
+    assert inspector =~ "loom-selected-wait"
+    assert inspector =~ "data-wait-id=\"review-dependency-2\""
   end
 
-  test "latest step wait is shown once per page without changing either retry duration" do
-    step =
-      step("review", [
-        attempt("old", 1000, 1100, 1200),
-        %{attempt("new", 1300, 1400, 1500) | number: 2}
-      ])
+  test "simple steps stay compact and partial pages disclose omitted and off-page evidence" do
+    step = step("review", [attempt("one", 1200, 1300, 1400)])
+    run = run([step])
+    [a] = history(run).rows
+    page = timeline_page(run, [wait_row("review", 1, 1000, 1100), a], 1)
+    refute hd(ExecutionTimeline.from_page(page).groups).expanded
+    partial = %{page | rows: [a]}
+    assert hd(ExecutionTimeline.from_page(partial).groups).partial
+    info = hd(page.step_timings)
 
-    wait = %{
-      state: :closed,
-      started_at_unix_ms: 1200,
-      finished_at_unix_ms: 1300,
-      exit_status: :ready,
-      occurrence: 2,
-      omitted_occurrences: 1,
-      earlier_history_unknown: false
+    truncated = %{
+      partial
+      | step_timings: [
+          %{
+            info
+            | wait_coverage: %{
+                dependency: %{
+                  retained_count: 64,
+                  occurrence_count: 70,
+                  omitted_occurrences: 6,
+                  earlier_history_unknown: true
+                }
+              }
+          }
+        ]
     }
 
-    info = %{
-      step: "review",
-      kind: :operation,
-      status: :completed,
-      retained_attempt_count: 2,
-      dependency_wait: wait
-    }
+    group = hd(ExecutionTimeline.from_page(truncated).groups)
+    assert group.expanded
+    assert hd(group.coverage) =~ "6 earlier occurrences unavailable"
+    assert hd(group.coverage) =~ "earlier history unknown"
+    assert ExecutionTimeline.waits(partial, "review") == []
+    assert ExecutionTimeline.waits(%{page | step_timings: []}, "review") == nil
 
-    page = Map.put(history(run([step])), :step_timings, [info])
-    [older, newer] = ExecutionTimeline.from_page(page).rows
-    assert older.step_wait.attempt == nil
-    assert older.step_wait.duration == 100
-    assert newer.step_wait == nil
-    assert Enum.map([older, newer], & &1.duration) == [100, 100]
-    assert Enum.map(older.spans, & &1.kind) == [:queue, :execution]
-    [second_page] = ExecutionTimeline.from_page(%{page | rows: [List.last(page.rows)]}).rows
-    assert second_page.step_wait.wait == wait
+    html =
+      render_component(&ExecutionTimeline.inspector_waits/1,
+        history: partial,
+        step: step,
+        params: %{"wait" => "off-page"}
+      )
+
+    assert html =~ "Selected wait is unavailable on this page"
+  end
+
+  test "retained dependency occurrences preserve open, missing, reversed and zero boundaries" do
+    step = step("review", [])
+    run = run([step])
+
+    for {start, finish, duration, count} <- [
+          {1000, :null, nil, 1},
+          {:null, 1100, nil, 1},
+          {1100, 1000, nil, 0},
+          {1000, 1000, 0, 2}
+        ] do
+      page = timeline_page(run, [wait_row("review", 1, start, finish)], 1)
+      [row] = ExecutionTimeline.from_page(page).rows
+      assert row.duration == duration
+      assert row.spans == []
+      assert length(row.points) == count
+    end
   end
 
   test "view state retains exact-target navigation without commands" do

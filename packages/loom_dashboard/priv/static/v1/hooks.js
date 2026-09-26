@@ -99,12 +99,30 @@ export const LoomRun = {
   mounted() {
     this.run = this.el.dataset.run;
     this.scroll = new Map();
+    this.timingGroups = new Map();
     this.seen = Number(this.el.dataset.revision);
     this.previousPane = this.el.dataset.pane;
     this.previousStep = this.el.dataset.selectedStep;
     this.previousTab = this.el.dataset.tab;
     this.media = matchMedia("(max-width: 1100px)");
     this.click = (e) => {
+      const expand = e.target.closest("[data-timing-expand]");
+      if (expand) {
+        const open = expand.dataset.timingExpand === "all";
+        this.el.querySelectorAll("[data-timing-group]").forEach(group => {
+          this.timingGroups.set(group.dataset.timingGroup, open);
+          group.open = open;
+        });
+      }
+      const summary = e.target.closest(".loom-timing-summary");
+      if (summary && !e.target.closest("a")) {
+        e.preventDefault();
+        const group = summary.parentElement;
+        const selected = summary.getAttribute("aria-current") === "true";
+        group.open = !group.open;
+        this.timingGroups.set(group.dataset.timingGroup, group.open);
+        if (!selected) this.js().patch(summary.dataset.timingSelect);
+      }
       if (e.target.closest("#run-updates")) {
         this.seen = Number(this.el.dataset.revision);
         this.el.querySelector("#run-updates").hidden = true;
@@ -131,8 +149,13 @@ export const LoomRun = {
     if (this.run !== this.el.dataset.run) {
       this.run = this.el.dataset.run;
       this.scroll.clear();
+      this.timingGroups.clear();
       this.seen = Number(this.el.dataset.revision);
     }
+    this.el.querySelectorAll("[data-timing-group]").forEach(group => {
+      if (this.timingGroups.has(group.dataset.timingGroup))
+        group.open = this.timingGroups.get(group.dataset.timingGroup);
+    });
     this.el.querySelectorAll("[data-scroll]").forEach((el) => {
       if (el.getClientRects().length)
         el.scrollTop = this.scroll.get(this.scrollKey(el)) || 0;
@@ -159,7 +182,11 @@ export const LoomRun = {
           return;
         const timelineTarget = [...this.el.querySelectorAll("[data-timing-step]")].find(
           (node) => node.dataset.timingStep === this.el.dataset.selectedStep &&
-            (!node.dataset.timingAttempt || node.dataset.timingAttempt === this.el.dataset.selectedAttempt));
+            (this.el.dataset.selectedWait
+              ? node.dataset.timingWait === this.el.dataset.selectedWait
+              : this.el.dataset.selectedAttempt
+                ? node.dataset.timingAttempt === this.el.dataset.selectedAttempt
+                : true));
         const target =
           this.el.dataset.pane === "inspector"
             ? this.el.querySelector("#step-inspector-title")
@@ -168,6 +195,11 @@ export const LoomRun = {
               : [...this.el.querySelectorAll("[data-step].loom-node")].find(
                 (node) => node.dataset.step === this.el.dataset.selectedStep,
               );
+        const timingGroup = target?.closest("[data-timing-group]");
+        if (timingGroup && !target.matches("summary")) {
+          timingGroup.open = true;
+          this.timingGroups.set(timingGroup.dataset.timingGroup, true);
+        }
         target?.focus({ preventScroll: true });
         target?.scrollIntoView({ block: "nearest" });
       });

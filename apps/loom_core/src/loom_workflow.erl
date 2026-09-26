@@ -85,7 +85,15 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     Previous = case Expected of {ok, Prior} -> metadata(Prior); _ -> #{} end,
     WaitTimed = loom_approval_timing:advance(Previous, Timed, Statuses, Now, Revision),
     DependencyTimed = loom_wait_timing:advance(Previous, WaitTimed, Statuses, Now, Revision, dependency),
-    Retained = loom_event_history:advance(Store, Project#project.id, DependencyTimed, Revision),
+    Linked = lists:foldl(fun
+        ({executions, #execution{status = queued, task_id = Task, id = Attempt}}, Acc) ->
+            case maps:get(Task, Statuses, undefined) of
+                ready -> loom_wait_timing:bind_attempt(Acc, Task, Attempt);
+                _ -> Acc
+            end;
+        (_, Acc) -> Acc
+    end, DependencyTimed, Writes),
+    Retained = loom_event_history:advance(Store, Project#project.id, loom_wait_timing:retain(Linked), Revision),
     Updated = Project#project{planning_context = #{workflow => Retained#{revision => Revision,
         statuses => Statuses, updated_at => Now}}},
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],

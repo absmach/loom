@@ -1,5 +1,67 @@
 # Validation history
 
+## 2026-09-26 — Timeline selection and inspector refinements
+
+Each summary click selects the step and toggles its children, including when an
+already expanded step was not selected. Collapsing keeps the step selected.
+Only one timeline row is highlighted, with a left accent; indentation conveys
+child rows without tree connector lines. Wait headers use the attempt header
+style. The attempt list stays available during wait selection, while unrelated
+attempt details remain hidden.
+
+Validation: **20 focused timeline/navigation component tests** passed. Read-only
+Chromium checks passed mouse and keyboard selection/toggling, polling persistence,
+exact wait/attempt links, matching inspector accents, mobile navigation and overflow
+checks, without browser errors. Evidence scripts and screenshots are
+`/tmp/loom-summary-selection.cjs`, `/tmp/loom-wait-inspector-style.cjs` and
+`/tmp/loom-wait-inspector-style.png`. Assets rebuilt and whitespace checks passed.
+The persistent preview was refreshed with its data preserved.
+
+## 2026-09-26 — Step summary selection
+
+Summary activation now selects the step in the inspector as well as toggling the
+children. The selected step is highlighted. Navigation clears previous attempt/wait
+selection; nested interval links keep their exact targets. Mouse and keyboard
+activation share the same server-built route and preserve local disclosure state.
+
+Validation: **13 timeline component tests** passed. Focused read-only Chromium
+checks against the refreshed preview passed step switching, highlight, collapse
+persistence through polling, stale wait/attempt selection clearing, nested wait
+navigation and mobile inspector switching, without browser errors or overflow.
+Evidence: `/tmp/loom-summary-selection.json`. Assets rebuilt; syntax and whitespace
+checks passed. Preview data was preserved.
+
+## 2026-09-26 — Retained wait occurrences and expandable step timelines
+
+Dependency and approval waits now retain individual occurrences, with stable IDs,
+recorded boundaries and explicit coverage. Admission links a newly recorded
+readiness occurrence to its following attempt atomically and once. Legacy waits
+remain unlinked; previously overwritten history stays unavailable. Retention is
+bounded per step/kind and across the workflow. Opt-in timing pages include waits
+alongside attempts; default attempt-only paging remains compatible.
+
+The dashboard uses expandable step summaries that preserve individual intervals
+and gaps. Retries/repeated waits default open; Expand all / Collapse all and local
+choices survive polling. Exact wait selection focuses the inspector on the wait,
+with a link to its recorded following attempt. Paging and off-page coverage remain
+explicit. Graph default and the inspector/history geometry are preserved.
+
+Validation: **22 native timing/protocol tests**, **10 native timing/paging tests
+on PostgreSQL**, **24 SDK workflow tests**, and **89 dashboard component tests**
+passed. **19 PostgreSQL host timeline/navigation tests** passed before the final
+inspector refinement; the **6 focused timeline tests** passed again afterward.
+Focused desktop/mobile Chromium checks passed expansion/collapse persistence,
+keyboard disclosure, exact wait/attempt targets, following-attempt navigation,
+five tabs, reload/reconnect, zoom/scroll and mobile return focus, without browser
+errors or overflow. Assets built; architecture, syntax and whitespace checks passed.
+Evidence: `/tmp/loom-ux05k-validation/` and `/tmp/loom-wait-history-*.log`.
+
+The persistent preview passed separate read-only Chromium inspection
+(`/tmp/loom-ux05k-preview.json`); its PostgreSQL data was preserved. No paid providers
+were called. Only task-owned disposable validation databases and credentials were
+removed. The standalone PostgreSQL harness was restricted to current app paths
+because an unrelated stale `_build/test/lib/loom` artifact shadows `loom_api`.
+
 ## 2026-09-26 — Align dependency waits with the main timing track
 
 Dependency-wait segments and boundary dots now align vertically with queue,

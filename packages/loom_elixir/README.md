@@ -986,6 +986,19 @@ row counts or cursor membership. They are available on any page containing that
 step. Dependency duration includes readiness processing delay; it is not a
 per-attempt or per-predecessor measurement. Root steps have no dependency wait.
 
+Pass `include_waits: true` to page retained dependency and approval occurrences
+alongside attempts. Wait rows have `attempt: :null` and a `wait` map with stable
+`wait_id`, kind, occurrence, boundaries, outcome and nullable `attempt_id`.
+The latter is an explicit admission link, never a timestamp inference.
+Rows follow definition order then recorded start time; unknown starts sort first.
+Each wait consumes one page row, replacing otherwise empty step placeholders.
+`step_timings.wait_coverage` reports retained, total and omitted occurrences by kind.
+Retention is capped at 64 occurrences per step/kind and 256 archived occurrences
+across the workflow, plus each current wait. Earlier overwritten/expired data is
+explicitly unavailable. Timeline cursors bind this mode and wait membership;
+new occurrences or eviction require refreshing. Default attempt-only reads remain
+compatible, including their latest-wait fields.
+
 The query rechecks scope and current read authority on every page. Retry insertion
 or retention changes return `:stale_cursor`; restart with an empty cursor.
 `:query_limit_exceeded` means the bounded scan could not establish a complete

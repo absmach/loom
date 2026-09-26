@@ -130,6 +130,7 @@ defmodule Loom.Dashboard.Live do
       "tab" => if(socket.assigns.live_action == :show, do: RunNavigation.tab(params)),
       "execution_view" => if(params["execution_view"] == "timeline", do: "timeline"),
       "timeline_cursor" => text(params["timeline_cursor"], 1024),
+      "wait" => text(params["wait"], 256),
       "timeline_zoom" =>
         if(params["timeline_zoom"] in ["2", "4", "8"], do: params["timeline_zoom"]),
       "history" =>

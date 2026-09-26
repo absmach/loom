@@ -36,7 +36,7 @@ bounded_latest_wait_test() ->
     end, metadata(), lists:seq(1, 1000)),
     ?assertEqual(1, map_size(maps:get(approval_waits, W))),
     ?assertMatch(#{occurrence := 1000, omitted_occurrences := 999, duration_ms := 5}, projection(W)),
-    ?assert(byte_size(term_to_binary(maps:get(approval_waits, W))) < 256).
+    ?assert(byte_size(term_to_binary(maps:get(approval_waits, W))) < 30000).
 
 atomic_retention_test_() -> {timeout, 60, fun() ->
     {ok, I} = loom_pg_test_instance:start_link(#{id => <<"approval-timing">>, storage => ets,

@@ -409,7 +409,7 @@ defmodule Loom do
   start/finish timestamps and revisions, duration, exit status and occurrence.
   `omitted_occurrences` and `earlier_history_unknown` disclose incomplete coverage.
   Missing or reversed endpoints have null duration; open waits are not extrapolated.
-  Wait timing is independent of event retention; repeated waits replace the interval.
+  Wait timing is independent of event retention. These compatibility fields expose only the latest occurrence.
 
   `step_timings` contains one entry per step represented on the page, with step
   identity, kind, current status, full `retained_attempt_count`, `dependency_wait`
@@ -419,8 +419,21 @@ defmodule Loom do
   every page containing that step. Dependency duration measures recorded waiting
   state, including readiness processing delay. Root steps have no dependency wait.
 
-  Options: `:limit` (1–100, default 40), `:cursor` (opaque), and
-  `:attempt_scan_limit` (1–10,000, default 10,000). A scan overflow returns
+  Set `:include_waits` to true for timeline history: rows also contain independent
+  `wait` records with `wait_id`, `kind`, occurrence number, recorded boundaries,
+  and nullable `attempt_id`. An admission link is recorded atomically, never
+  inferred from timestamps; retries do not inherit it. Rows follow definition
+  order, then recorded start time (unknown first, stable identity breaks ties).
+  Waits replace unattempted placeholders and count toward the same page limit.
+  `step_timings.wait_coverage` reports retained/total/omitted counts and unknown
+  earlier history separately for each kind. At most 64 occurrences per step/kind
+  and 256 archived occurrences across a workflow are retained, in addition to
+  each current wait. Existing latest-only records remain readable; overwritten
+  intervals cannot be recovered. A new wait or retention change invalidates a
+  timeline cursor. Attempt-only paging remains the default.
+
+  Options: `:include_waits` (boolean, default false), `:limit` (1–100, default 40),
+  `:cursor` (opaque), and `:attempt_scan_limit` (1–10,000, default 10,000). A scan overflow returns
   `:query_limit_exceeded`, never a partial page. Cursors bind instance, scope,
   workflow, page size and row membership. Status/timing updates keep them valid;
   retries or retention changes return `:stale_cursor`. Restart from an empty cursor.

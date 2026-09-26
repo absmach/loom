@@ -88,34 +88,35 @@ Graph pan/zoom and disclosures survive tab changes and live refreshes.
 
 The Execution panel also offers an optional **Timeline**. Graph remains the default.
 Timeline places recorded queue and engine-execution intervals on a shared UTC axis.
-Each retained attempt appears immediately as a flat row, including retries.
-Attempt labels and bars open exact evidence in the inspector; gates keep their
-existing approval-wait row. Use 1×–8× zoom and scroll for short intervals. Mode,
-zoom and retained-history page survive links and reloads. On mobile, **Back to
-timeline** returns to the selected row.
+Steps have compact summary timelines with separate recorded intervals and gaps.
+Expand a step to see its dependency waits, approval waits and individual attempts
+in recorded start order. Every click on a step summary toggles its children and
+selects that step in the inspector. Only the selected summary, attempt or wait
+is highlighted, with a left accent; collapsing a step keeps it selected. Retries and repeated waits start expanded; simple steps
+stay compact. **Expand all / Collapse all** and individual disclosure choices
+survive live updates and in-place navigation. Exact selected evidence opens its
+group on a fresh mount. Attempt labels/bars open the exact attempt; wait links
+select an individual occurrence in **Step wait history**. The attempt list remains
+available during wait inspection, with the selection accent on the wait header
+and unrelated attempt details hidden. Use 1×–8× zoom and scroll
+for short intervals. The graph and inspector/history geometry are unchanged.
 
-This view pages through retained attempts in definition/attempt order, with 40
-rows per page, including older retries outside the snapshot's latest five.
-Unattempted steps remain selectable. All pages share timing bounds
-from the retained history. If retries or retention change page membership, use
-**Refresh history** to start again; status updates alone keep the page valid.
-The selected attempt and zoom survive paging. Reads exceeding the bounded history
-scan show an explicit error rather than partial results. Event-retention warnings
-stay separate.
-Gate rows show the latest recorded approval wait. A closed wait shows its duration
-and outcome; an open wait shows its recorded start without an estimated end.
-Repeated waits disclose earlier intervals omitted from this view. Runs created
-before timing capture show unavailable boundaries or unknown earlier coverage.
-Select a step in Timeline to see **Latest step waits** in the inspector, with
-recorded duration, start/end boundaries, outcome and coverage. Dependency waits
-measure the engine's recorded waiting state, including readiness processing; they
-are independent of the selected attempt. The latest dependency wait is also
-visible as a gray segment on the same horizontal track in the first visible row for that step on each page,
-with its own label and step-inspector link. It does not alter attempt durations
-or repeat on every retry. Open waits show known boundaries without an estimated
-end. Root
-steps have no dependency wait. Wait evidence comes from the current history page;
-if the selected step is off-page, its wait evidence is explicitly unavailable.
+The timeline uses `Loom.attempts/4` with `include_waits: true`, paging 40 records
+(attempts and waits) at a time. Summaries describe the current page; split steps
+show how many records remain on other pages. All pages share retained-history
+bounds. New attempts, wait occurrences or eviction can invalidate a cursor;
+**Refresh history** starts again. Exact selection and zoom survive paging.
+Off-page wait evidence is explicitly unavailable rather than silently replaced.
+Event-retention notices remain separate.
+
+Each dependency/approval occurrence retains its recorded boundaries and outcome.
+An open wait has no estimated end; missing or reversed endpoints remain unmeasured.
+A dependency wait's link to the following admitted attempt is recorded by the engine,
+never assigned by timeline position. Retries do not repeat a previous wait.
+Retention is bounded to 64 occurrences per step/kind and 256 archived occurrences
+per workflow, plus each current wait. Coverage notices disclose earlier missing
+records, including intervals overwritten before this change. Root steps have no
+dependency wait. Dependency duration includes engine readiness processing delay.
 Model/tool/child-run spans are not plotted.
 Missing endpoints stay unmeasured, clock-order errors are explicit, and an
 uncertain external effect may outlive the recorded engine interval. The graph

@@ -360,19 +360,18 @@ catalogs and can link full artifacts stored under their own policies.
   only on Execution with Timeline selected. Its opaque `timeline_cursor` survives
   detail links and reloads; changed membership requires **Refresh history**.
   Scan limits and unavailable reads never fall back to incomplete snapshot rows.
-  Gate rows show the latest recorded approval wait, including its exit outcome.
-  Repeated waits disclose omitted intervals; legacy coverage and missing endpoints
-  stay explicit. Open waits have no estimated duration. Timing capture shares the
-  engine transition commit and survives event pruning. The timeline uses flat
-  attempt rows, with retries immediately visible and colored queue/execution spans.
-  Gates retain their approval-wait row. **Latest step waits** in the inspector
-  shows independent step-level boundary evidence; waits never attach to an attempt.
-  A labeled dependency-wait segment appears once per step on each page, in
-  that step's first visible row, aligned with queue/execution at the same height.
-  Its link selects the step, independently of the
-  attempt link and duration. Open/unknown waits remain unmeasured.
-  This evidence comes from `step_timings` on the current page; off-page evidence
-  is explicitly unavailable. There are no step groups or expansion controls.
+  `include_waits: true` pages retained dependency/approval occurrences alongside
+  attempts. Step summaries retain separate intervals and gaps; expanding reveals
+  independent wait and attempt rows. Retries/repeated waits start expanded, simple
+  steps compact. Expand/collapse choices survive live updates. Exact attempt and
+  wait links select their recorded evidence; step waits are never attached to an
+  arbitrary retry. Admission links are recorded atomically by the engine.
+  **Step wait history** shows the current page's wait boundaries and outcomes;
+  off-page selection and earlier omitted/unknown history stay explicit. Retention
+  is bounded to 64 occurrences per step/kind and 256 archived waits per workflow,
+  plus each current wait. Legacy latest-only data remains readable. Open or missing
+  boundaries never become estimated durations. Model/tool and child-run spans
+  remain outside the current timing contract.
   Selecting an attempt reads `Loom.attempt/5` with fresh native authorization.
   Inputs and outputs each have a 16 KiB inline limit; omitted values show a digest.
   Input is the persisted dispatch envelope's input, never reconstructed from the

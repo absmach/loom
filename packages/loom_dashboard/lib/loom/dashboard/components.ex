@@ -1144,7 +1144,13 @@ defmodule Loom.Dashboard.Components do
 
   def detail(assigns) do
     params = RunNavigation.selected(assigns.params, assigns.selected, assigns.evidence)
-    assigns = assign(assigns, params: params, tab: RunNavigation.tab(params))
+
+    assigns =
+      assign(assigns,
+        selection_params: assigns.params,
+        params: params,
+        tab: RunNavigation.tab(params)
+      )
 
     ~H"""
     <div
@@ -1155,7 +1161,8 @@ defmodule Loom.Dashboard.Components do
       data-execution-view={Loom.Dashboard.ExecutionTimeline.view(@params["execution_view"])}
       data-pane={@params["pane"]}
       data-selected-step={@selected.id}
-      data-selected-attempt={@params["attempt"]}
+      data-selected-attempt={@selection_params["attempt"]}
+      data-selected-wait={@params["wait"]}
       data-revision={@run.revision}
     >
       <header class="loom-run-header">
@@ -1305,6 +1312,7 @@ defmodule Loom.Dashboard.Components do
                       @run.workflow_id,
                       Map.merge(RunNavigation.keep(@params, ["event_after"]), %{
                         "step" => node.id,
+                        "wait" => nil,
                         "tab" => "execution",
                         "pane" => "inspector"
                       })
@@ -1333,7 +1341,7 @@ defmodule Loom.Dashboard.Components do
               history={@timeline}
               run={@run}
               selected={@selected}
-              params={@params}
+              params={@selection_params}
               base={@base}
             />
           </section>
@@ -1350,7 +1358,13 @@ defmodule Loom.Dashboard.Components do
                 <.link
                   class="loom-button loom-mobile-pane"
                   id="back-to-graph"
-                  patch={Live.run_path(@base, @run.workflow_id, Map.put(@params, "pane", "graph"))}
+                  patch={
+                    Live.run_path(
+                      @base,
+                      @run.workflow_id,
+                      Map.put(@selection_params, "pane", "graph")
+                    )
+                  }
                 >← Back to {if @params["execution_view"] == "timeline", do: "timeline", else: "graph"}</.link>
                 <p class="loom-step-reason">{step_reason(@selected)}</p>
                 <.run_continuation run={@run} />
@@ -1415,8 +1429,8 @@ defmodule Loom.Dashboard.Components do
                 <.execution_evidence
                   :if={@selected.kind == :operation}
                   step={@selected}
-                  evidence={@evidence}
-                  error={@evidence_error}
+                  evidence={if @params["wait"] in [nil, ""], do: @evidence}
+                  error={if @params["wait"] in [nil, ""], do: @evidence_error}
                   run={@run}
                   base={@base}
                   params={@params}
@@ -1424,6 +1438,9 @@ defmodule Loom.Dashboard.Components do
                 <Loom.Dashboard.ExecutionTimeline.inspector_waits
                   :if={@params["execution_view"] == "timeline"}
                   history={@timeline}
+                  params={@params}
+                  base={@base}
+                  run={@run}
                   step={@selected}
                 />
               </div>
@@ -1728,6 +1745,7 @@ defmodule Loom.Dashboard.Components do
                 @run.workflow_id,
                 Map.merge(RunNavigation.keep(@params, ["event_after"]), %{
                   "step" => @step.id,
+                  "wait" => nil,
                   "attempt" => attempt.attempt_id
                 })
               )

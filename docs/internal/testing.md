@@ -93,11 +93,12 @@ covered by `loom_attempt_history_tests` on ETS and the PostgreSQL native runner.
 waits, legacy coverage and clock anomalies. SDK and host fixtures exercise actual
 approval, rejection and cancellation; command replay must preserve boundaries.
 `loom_dependency_timing_tests` adds root exclusion, independent step timing metadata,
-unchanged cursors across wait reentry, rollback and retention coverage. SDK tests
+legacy attempt-only cursors across wait reentry, retained occurrence IDs,
+explicit admission links, aggregate retention bounds, rollback and legacy upgrade. SDK tests
 exercise actual dependency release, cancellation and recovery; host/browser
-fixtures check flat attempts, a single step-wait band across retries per page,
-independent inspector wait evidence, exact
-attempt/graph selection, reload and mobile focus.
+fixtures check grouped timing rows, exact wait/attempt selection,
+expansion controls and polling persistence, partial-page disclosure,
+reload and mobile focus.
 
 The browser command above is a substantial host gate, not a quick CSS check. For
 manual inspection use the separately owned preview from [Getting started](../getting-started.md).

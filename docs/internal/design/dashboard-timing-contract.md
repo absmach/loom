@@ -1,173 +1,125 @@
-# UX-05 timing coverage audit
+# UX-05 retained timing contract
 
-Audited 2026-09-26. The first increment used `Loom.get/3` snapshot attempts;
-the second adds authorized retained-attempt discovery through `Loom.attempts/4`.
-The third records the latest approval wait per gate in the same transition commit.
-The fourth records latest dependency waits. The timeline uses flat attempt rows;
-independent step-wait details are available in the inspector.
-Graph remains the default.
+Updated 2026-09-26. The optional timeline presents recorded engine attempts and
+retained dependency/approval wait occurrences. Graph remains the default. It is
+not a complete execution trace: model/tool span identity and child-run relationships
+still require explicit producer contracts.
 
-| Evidence | Existing public contract | Timeline treatment |
+## Evidence and recording
+
+| Evidence | Source | Display |
 | --- | --- | --- |
-| Run identity and creation | `workflow_id`, `created_at_unix_ms`, current revision | Absolute UTC origin, scoped to this run |
-| Operation attempt identity | Step ID + `attempt_id`; per-step attempt `number` | Exact inspector links; retries remain separate flat rows |
-| Queue boundary | `queued_at_unix_ms` written at scheduler admission | Queue span only when a valid start is also recorded |
-| Start boundary | `started_at_unix_ms` written at scheduler launch | Recorded engine start, not remote-provider start |
-| Finish boundary | `finished_at_unix_ms` written at scheduler settlement | Recorded engine interval, not proof an external effect ceased |
-| Duration | Scheduler `max(0, finish - start)` in wall-clock milliseconds | Draw from ordered endpoints; reversed endpoints show clock-order error rather than a zero span |
-| Running/uncertain attempt | Finish may be null; recovery can mark uncertain without filling timestamps | Show recorded points; never extend to browser now or invent an end |
-| Approval wait | Latest recorded entry/exit of `waiting_gate`, revisions and exit status | Closed ordered interval or known boundary points; earlier coverage explicit |
-| Dependency wait | Latest recorded entry/exit of `waiting_dependencies` for steps with prerequisites | Inspector boundary evidence; no invented attempt or causal attribution |
-| Retry scheduling / repair | Separate continuation, schedule and repair projections | Inspector remains source; no synthesized wait spans |
-| Concurrency | Overlapping engine timestamp intervals | Shared UTC axis; overlap is not a causal relationship or worker-utilization measure |
-| Causality | Definition dependency IDs; attempt numbers local to each step | Rows in definition/attempt order; graph remains dependency view; no time-derived edges |
-| Events | Per-run sequence, `at_unix_ms`, type/data; retention floor and cursor | History stays separate; events are not paired into spans |
-| Snapshot attempt coverage | Latest five per step plus total `attempt_count` | Inspector selector retains the tail; timeline discovers older attempts through the paging API |
-| Older exact attempt | `Loom.attempts/4` discovers IDs; `Loom.attempt/5` reads exact evidence | Exact inspector links from every retained page |
-| Event retention | `event_history.truncated`, oldest/latest cursors; independent of attempts | Visible warning; truncated events do not imply attempt timings were reconstructed |
-| Producer/model/tool spans | Activity reports lack a common span/parent contract | Not plotted; no conversion from event count to model call count |
-| Child runs | No public parent/child execution projection here | Not plotted or inferred |
-| Clock | Engine `erlang:system_time(millisecond)` wall clock; no synchronization uncertainty field | UTC placement; chronology anomalies explicit; no claim of monotonic/distributed-clock accuracy |
-| Bounds | Authorized bounded attempt scan and pages of 40 rows | No per-row timing queries; bounded zoom 1/2/4/8; opaque cursor in URL |
+| Queue / execution | Scheduler admission, dispatch and settlement endpoints | Separate intervals on a shared UTC axis |
+| Dependency wait | Entry/exit of `waiting_dependencies`, only for steps with prerequisites | One identifiable row per retained occurrence |
+| Approval wait | Entry/exit of `waiting_gate` | One identifiable row per retained occurrence, with exit outcome |
+| Admission relationship | Dependency readiness occurrence bound once in execution-intent commit | Nullable following attempt ID; never guessed from timestamp proximity |
+| Retry | Separate execution identity and ordinal | Separate attempt row; no repeated inherited dependency wait |
+| Gaps | Difference between independently recorded phase boundaries | Preserved; not filled with guessed dependency or queue time |
+| Concurrency | Overlap on the recorded axis | Does not establish causality or CPU utilization |
+| Logs / events | Independent retained audit history | Never paired to synthesize spans |
 
-Sources: `apps/loom_core/src/loom_workflow.erl` snapshot/attempt projection;
-`loom_scheduler.erl` admission, launch and settlement; `loom_event_history.erl`;
-`packages/loom_elixir/lib/loom.ex` get/attempt/events contracts.
+Boundaries share the authoritative status transition's timestamp, revision and
+transaction. Duplicate commands and unrelated updates do not move them. Dependency
+release can close a dependency wait and open approval at the same boundary.
+Cancellation, failure, rejection and uncertainty preserve distinct exit statuses.
+Dependency duration includes readiness notification/processing delay; it is not a
+measurement of a particular predecessor's work. Root startup is not dependency wait.
+
+Newly recorded dependency readiness can link to its following admitted attempt.
+The link is saved atomically with the execution intent, consumed once, and cleared
+when that readiness state is left. Legacy occurrences without this recording
+marker remain unlinked. Waits are siblings of attempts, not nested execution spans.
+
+Clock source is engine wall-clock milliseconds. Open waits show known boundaries
+without extension to browser time. Missing boundaries remain null. Equal endpoints
+have zero duration and boundary dots, not invented positive bars. Reversed endpoints
+preserve raw evidence but produce no interval or duration. Uncertain external effects
+may continue beyond recorded engine execution.
+
+## Durable occurrence history and retention
+
+`loom_wait_timing` retains the current record and a newest-first archive per
+step/kind. Each public occurrence has a stable `wait_id` (task identity, kind,
+monotonically increasing occurrence), `kind`, `occurrence`, `state`, start/end
+milliseconds and revisions, duration, exit status, and nullable `attempt_id`.
+Only recorded new admissions populate that relationship.
+
+There are two retention bounds: at most **64 occurrences per step/kind**, and
+**256 archived occurrences across a workflow**, in addition to each current record.
+Oldest archived revisions are evicted deterministically; unknown revisions sort
+oldest. This bounds growth inside the existing durable project record without a
+schema migration. Counts survive eviction. `wait_coverage` reports retained count,
+occurrence count, omitted occurrences, earlier-history uncertainty and both limits.
+Retention is independent of events and attempt retention; it does not promise a
+permanent complete audit trail.
+
+Old latest-only maps are read unchanged. Their one known interval becomes part of
+the archive on the next entry; previously overwritten occurrences remain omitted.
+Workflows predating timing capture retain unknown earlier coverage. Closing an
+unrecorded legacy wait records only its end. No event reconstruction or timestamp
+inference fills missing boundaries. Compatibility `dependency_wait`/`approval_wait`
+fields continue to expose the latest interval and latest-only coverage semantics.
 
 ## Retained-attempt paging contract
 
-`Loom.attempts(instance, context, workflow_id, options)` wraps native
-`loom_query:attempts/3` with protocol type `attempt_list`. Options are `limit`
-(1–100, default 40), `cursor` (opaque, at most 1024 bytes, empty starts at row 0),
-and `attempt_scan_limit` (1–10,000, default 10,000). Unknown fields are rejected.
+`Loom.attempts(instance, context, workflow_id, options)` wraps authorized native
+`attempt_list`. Options: `limit` 1–100 (default 40), opaque `cursor` up to 1024 bytes,
+`attempt_scan_limit` 1–10,000 (default 10,000), and boolean `include_waits` (default
+false). Unknown/malformed fields are rejected. Every read checks current scope and
+read authority and rechecks ownership inside one read transaction.
 
-Every read validates the request, checks current workflow scope and read policy,
-then rechecks ownership inside one read transaction. The response contains
-`workflow_id`, `workflow_revision`, `as_of_unix_ms`, `rows`, `total_rows`,
-`total_attempts`, `offset`, `limit`, `previous_cursor`, `next_cursor`, and
-`timing_bounds: %{first: ..., last: ...}`. Unavailable cursors/bounds are null.
-Each row identifies `step`, `kind`, `status` and `attempt`. Unattempted steps have
-null attempts; attempts expose only ID, numeric ordinal, status, queue/start/finish
-and recorded duration. Operation payloads, logs and authority are absent.
+Default mode preserves attempt-only membership and ordering: definition order,
+then numeric attempt ordinal and identity. Unattempted steps have null attempts.
+Legacy latest-wait fields remain additive metadata, independently of page membership.
 
-The additive `step_timings` list contains one entry per step represented on the
-current page: `step`, `kind`, current step `status`, `retained_attempt_count`,
-`dependency_wait` for steps with prerequisites, and `approval_wait` for gates.
-The count covers all retained attempts for that step, allowing the UI to disclose
-partial groups at page boundaries. Waits are not attached to attempts and do not
-add rows or change `total_rows`/`total_attempts`. For compatibility, gate rows still
-include their existing `approval_wait`. Latest waits are available on every page
-containing the step, independently of which attempts appear on that page.
+With `include_waits: true`, each retained occurrence is a row with `attempt: null`
+and a `wait` map. Attempts and waits share the page limit. A placeholder remains
+only when a step has neither. Rows follow definition order, then recorded start
+time (queue time for attempts, wait entry for waits; fallback to the next known
+boundary, otherwise unknown sorts first). Stable identities break ties. This
+ordering is presentation, never an ownership assertion. Membership/reordering
+changes invalidate cursors rather than silently skipping or duplicating records.
 
-Rows follow definition step order, then numeric attempt number, then attempt ID
-as a tie-breaker. Membership hashes include step IDs and attempt IDs/numbers,
-including placeholders for unattempted steps. Cursors bind instance, exact scope,
-workflow and page size, plus membership and aligned page offset. They confer no
-access and are not signatures. Malformed or differently scoped cursors return
-`invalid_cursor`; insertion/removal/reordering returns `stale_cursor`. Status and
-timestamp changes keep a cursor valid. The UI clears unavailable page rows and
-requires an explicit refresh; it never substitutes a five-attempt snapshot tail.
+Responses contain workflow/revision/as-of identity, `include_waits`, rows, total
+rows/attempts, offset/limit, previous/next cursors and whole-retained-set timing
+bounds. `step_timings` supplies current status, full retained attempt count and
+per-kind `wait_coverage` for only the distinct steps on the page. Payloads/logs are
+absent. Bounds include workflow creation, all retained attempts and waits.
 
-Pages are current coherent reads, not frozen historical snapshots. Revision and
-as-of time identify each read. Bounds cover all retained attempt timestamps, latest
-approval/dependency-wait endpoints and workflow creation, so pages share an axis within an unchanged timing set. Polls
-may update this axis as real timestamps arrive. Scope changes and revoked read
-permission clear the run evidence. A selected attempt remains pinned while paging
-or refreshing, even if its row is off-page.
+Cursors bind instance, exact scope, workflow, page size, mode and ordered membership.
+They grant no authority. Wrong bindings/malformed cursors return `invalid_cursor`;
+new attempts/waits, eviction or changed ordering return `stale_cursor`. Closing an
+ordinary known-start interval preserves its identity and ordering. Reads are
+current coherent snapshots, not a frozen multi-page export. On failure the UI clears
+page rows and requires refresh; it never falls back to the snapshot's latest-five tail.
 
-The scan fails with `query_limit_exceeded` rather than returning a partial page.
-PostgreSQL additionally limits aggregate parent-record transfer to 64 MiB before
-decoding, does not hydrate operation-field children, and uses the existing
-short-lived query worker (10-second deadline / 256-MiB heap limit). Existing compact
-SQL projections omit timing, so this read uses stored parent timestamps without
-requiring a schema migration. Attempt retention is independent of event retention;
-counts describe currently retained rows, never proof that no older attempt existed.
-`step_timings` is bounded by distinct steps on the page (at most the page limit).
-Stored wait maps remain bounded by the definition's 1024-step limit. The cursor
-ceiling remains 10,000 attempts plus 1024 placeholders; the row layout and cursor
-membership are unchanged by this increment.
+The native attempt scan fails on overflow instead of returning partial results.
+PostgreSQL parent-record transfer remains capped at 64 MiB and skips operation-field
+children; existing query worker time/heap limits still apply. Wait metadata has the
+bounds above. There are no per-row database queries. Existing attempt-only cursors
+retain their binding format; timing-mode cursors are distinct.
 
-## Approval-wait contract
+## Dashboard layout and navigation
 
-Gate rows in `Loom.attempts/4` also expose `approval_wait`: `state`
-(`not_recorded`, `open`, `closed`), `started_at_unix_ms`, `finished_at_unix_ms`,
-`start_revision`, `finish_revision`, `duration_ms`, `exit_status`, `occurrence`,
-`omitted_occurrences` and `earlier_history_unknown`. Unavailable values are null.
-The workflow metadata stores one latest wait per gate (at most the definition's
-1024 steps), independently of event retention. Reentry replaces the interval and
-increments its occurrence count; the UI discloses omitted earlier waits.
+Steps have expandable summaries. Each summary draws the **separate current-page
+intervals and dots**, preserving gaps; it never substitutes a start-to-finish bar.
+Expanded children show independent wait occurrences and attempts in page order.
+Clicking a summary selects that step in the inspector as well as toggling its
+children; keyboard activation does the same. The selected summary is highlighted.
+Nested interval links retain their exact attempt/wait target.
+Retry steps and repeated wait kinds default open. Simple steps default compact;
+a directly selected attempt/wait opens its group on a fresh mount. Expand all,
+Collapse all and individual choices survive live patches, paging and tab switches
+within the mounted run and reset when the run changes. Keyboard disclosure and
+mobile return focus remain supported.
 
-The engine writes entry and exit boundaries using the same timestamp, revision and
-transaction as the corresponding persisted status transition. Reads, duplicate
-commands and unrelated updates do not move them. Leaving `waiting_gate` records the
-actual exit status: approval, rejection, cancellation and recovery are distinct.
-Recovery's `uncertain` boundary records when the engine observed the transition;
-it is not an approval or proof of when external work stopped.
+Split step groups disclose shown/retained record counts. Summary coverage notices
+show omitted/unknown earlier waits. Attempt links preserve exact attempt identity;
+wait links carry the stable `wait` selection and show its boundaries/outcome in
+**Step wait history**. An explicit recorded following-attempt ID can be inspected
+without assuming that all step waits belong to the current attempt. Off-page or
+evicted selection is disclosed rather than replaced by the latest interval.
 
-Only newly created workflows have complete timing coverage from creation. Older
-workflows retain `earlier_history_unknown: true`; closing a legacy wait records
-its end with a null start. Existing events are never used to reconstruct a start.
-Open waits show known points without a growing duration. Reversed wall-clock
-endpoints retain their raw values but have null duration and no interval bar.
-Equal endpoints have zero duration without an artificial minimum-width span.
-
-Gate identity remains unchanged across wait occurrences and timestamp updates,
-so these changes do not invalidate paging cursors. The snapshot contract is
-unchanged; the additional evidence is available through authorized paged reads.
-No schema migration is required for the additive workflow metadata.
-
-## Dependency-wait contract
-
-For steps with nonempty `dependencies`, the engine records the latest residence in
-`waiting_dependencies` through the same shared boundary recorder as approval
-waits. A root step's startup admission is not called a dependency wait. Projection
-fields and null/legacy/clock/reentry semantics match `approval_wait`; an independent
-`dependency_timing_version` marks new workflows with coverage from creation.
-Stored wait maps contain at most one record per dependent step, independently of
-attempt and event retention. No database migration is required.
-
-Entry/exit timestamps and revisions share the authoritative transition commit.
-`ready` (operation) or `waiting_gate` (gate) means dependencies were released;
-`cancelled`, `failed` and `uncertain` remain separate outcomes. Gate dependency exit
-and approval entry can therefore share exactly the same timestamp and revision.
-The duration includes the engine's readiness notification/processing delay. It is
-not a measurement of a particular predecessor's work or exclusively blocked time.
-No dependency edges, critical path, or child-run causality are inferred from it.
-
-The timeline renders each retained attempt directly, with colored queue/execution
-segments and no grouping. Gates retain their approval-wait row. Independent
-latest dependency/approval wait details appear under **Latest step waits** in the
-selected step inspector while Timeline is active. A labeled dependency-wait
-segment shares the queue/execution track and height in the first visible row for
-each step on a page. It has its own step-only link and boundary markers; unknown
-duration stays explicit in the label and inspector. The segment is a display
-position for step evidence, not attribution to that row's attempt: execution
-spans and durations remain unchanged. It is not repeated on every retry and adds
-no extra rows or grouping. Each page containing the step has its latest wait.
-Alignment does not assert that a latest step wait belongs to the displayed retry.
-Where records overlap, attempt marks stay in front and remain clickable; the
-independent wait is still available through its keyboard link and inspector.
-
-Inspector evidence uses `step_timings` from the current page. A selected step may
-remain pinned while browsing another page; if its timing metadata is absent, the
-inspector explicitly reports unavailable evidence rather than retaining stale
-values or fabricating a zero duration. Root steps have no dependency wait.
-
-Reentry replaces the latest wait and increments its occurrence count, disclosing
-omitted prior waits. It implies no association with an attempt. Reentry and boundary
-updates do not change page membership. Missing old evidence stays unavailable;
-event history is never backfilled into waits. The existing exact step/attempt URL
-selection and mobile focus behavior remain unchanged.
-
-## Delivery boundary
-
-The optional timeline shows **retained attempts and latest waits**, not a complete
-execution trace. It shares the existing lower inspector/history layout and exact target
-selection. Missing timestamps are not zero-length execution. Expired workflow
-events remain visible as a separate warning; no durations are reconstructed from
-logs or events. The dashboard consumes only public SDK reads.
-
-Retained-attempt discovery and latest approval/dependency waits are implemented.
-UX-05 remains in progress: model/tool span identity and child-run causality need explicit
-producer contracts and validation before broader trace coverage or a default-view
-change can be considered.
+The full-width graph/timeline remains above the inspector/history pair. No new
+History tab is introduced. Model/tool/child-run expansion is deferred until actual
+span/parent evidence exists; it is not inferred from log text or bar overlap.

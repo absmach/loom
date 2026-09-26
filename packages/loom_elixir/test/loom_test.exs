@@ -253,7 +253,17 @@ defmodule LoomSDKTest do
     assert {:error, %{code: :query_limit_exceeded}} =
              Loom.attempts(i, c, id, attempt_scan_limit: 1)
 
+    assert {:ok, timeline} = Loom.attempts(i, c, id, include_waits: true)
+    assert timeline.include_waits
+    assert timeline.total_rows == 5
+    wait = Enum.find(timeline.rows, &(&1.step == "review" and is_map(&1[:wait]))).wait
+    attempt = Enum.find(timeline.rows, &(&1.step == "review" and is_map(&1.attempt))).attempt
+    assert wait.attempt_id == attempt.attempt_id
+    assert wait.occurrence == 1
+    assert wait.state == :closed
+    assert {:error, %{code: :invalid_input}} = Loom.attempts(i, c, id, include_waits: "true")
     :ets.insert(policy, {:read, :deny})
+    assert {:error, %{code: :forbidden}} = Loom.attempts(i, c, id, include_waits: true)
 
     assert {:error, %{code: :forbidden}} =
              Loom.attempts(i, c, id, limit: 1, cursor: first.next_cursor)

@@ -14,7 +14,7 @@ defmodule Loom.Dashboard.RunNavigation do
     "after" => 256,
     "cursor" => 1024
   }
-  @presentation ~w(tab pane history execution_view timeline_cursor timeline_zoom log_q activity_q activity_level activity_paused)
+  @presentation ~w(tab pane wait history execution_view timeline_cursor timeline_zoom log_q activity_q activity_level activity_paused)
 
   def tabs,
     do: [
@@ -31,7 +31,13 @@ defmodule Loom.Dashboard.RunNavigation do
       ~w(step attempt decision approval_after event_after compare_step compare_attempt)
     )
     |> Map.put("step", step.id)
-    |> Map.put("attempt", if(evidence, do: evidence.attempt_id, else: params["attempt"]))
+    |> Map.put(
+      "attempt",
+      if(evidence && not present?(params["wait"]),
+        do: evidence.attempt_id,
+        else: params["attempt"]
+      )
+    )
   end
 
   # Fragments never choose a route or identity, only a known local evidence panel.
