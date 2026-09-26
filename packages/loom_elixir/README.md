@@ -974,6 +974,10 @@ attempts beyond `Loom.get/3`'s latest-five tail. Follow `next_cursor` or
 `previous_cursor` with the same page size. Rows contain step identity, kind,
 status and a minimal attempt/timing projection; unattempted steps have
 `attempt: :null`. Read payloads and logs separately with `Loom.attempt/5`.
+Gate rows include `approval_wait` with the latest recorded wait's endpoints,
+revisions, exit status and duration. Open or reversed intervals have null duration.
+`omitted_occurrences` and `earlier_history_unknown` distinguish repeated waits and
+legacy coverage. These boundaries survive event pruning.
 
 The query rechecks scope and current read authority on every page. Retry insertion
 or retention changes return `:stale_cursor`; restart with an empty cursor.

@@ -57,6 +57,48 @@ defmodule DashboardHost.ExecutionTimelineTest do
     assert :sys.get_state(view.pid).socket.assigns.evidence.attempt_id == attempt.attempt_id
   end
 
+  test "approval wait boundaries render and open the same gate inspector" do
+    for {outcome, status, label} <- [
+          {:approve, :completed, "Approved"},
+          {:reject, :rejected, "Rejected"},
+          {:cancel, :cancelled, "Cancelled"}
+        ] do
+      run = fixture()
+      context = DashboardHost.Demo.context()
+      {:ok, view, _} = live(build_conn(), "/loom/runs/#{run.workflow_id}?execution_view=timeline")
+      assert has_element?(view, ".loom-timing-note", "Waiting for approval · end not recorded")
+      refute has_element?(view, ".loom-timing-span.is-approval")
+      view |> element("[data-timing-step='accept']") |> render_click()
+      assert has_element?(view, "#step-inspector-title", "accept")
+      assert :sys.get_state(view.pid).socket.assigns.params["attempt"] == ""
+
+      if outcome == :cancel do
+        {:ok, _} =
+          Loom.cancel(
+            DashboardHost.Loom,
+            context,
+            Loom.Workflow.cancellation(run, "timing-cancel", "Timing test")
+          )
+      else
+        {:ok, command} =
+          Loom.Workflow.decision(run, "accept", "timing-decide", outcome, "fixture")
+
+        command = %{command | receipt_ref: DashboardHost.Policy.receipt(context, command)}
+        {:ok, _} = Loom.decide_gate(DashboardHost.Loom, context, command)
+      end
+
+      {:ok, _} = Loom.Testing.await_status(DashboardHost.Loom, context, run.workflow_id, status)
+      send(view.pid, :refresh)
+      render(view)
+      assert has_element?(view, ".loom-timing-span.is-approval")
+      assert has_element?(view, ".loom-timing-note", label)
+      assert has_element?(view, "[data-timing-step='accept'] small", "approval wait")
+      view |> element("#run-tab-decisions") |> render_click()
+      view |> element("#run-tab-execution") |> render_click()
+      assert has_element?(view, ".loom-timing-span.is-approval")
+    end
+  end
+
   test "retained history pages keep the exact target across reload and tabs" do
     # Persisted-history fixture only: production dashboard code still uses the SDK.
     run = fixture()

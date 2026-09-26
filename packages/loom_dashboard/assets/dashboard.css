@@ -1434,6 +1434,7 @@
 .loom-dashboard .loom-timing-legend i { display: inline-block; width: 14px; height: 8px; margin-right: 5px; }
 .loom-dashboard .loom-execution-timeline .is-queue { background: #c7a653; }
 .loom-dashboard .loom-execution-timeline .is-execution { background: #9385e8; }
+.loom-dashboard .loom-execution-timeline .is-approval { background: #60b9c1; }
 .loom-dashboard .loom-timing-scroll { overflow: auto; max-height: 520px; }
 .loom-dashboard .loom-timing-grid { min-width: 720px; box-sizing: border-box; padding-right: 24px; }
 .loom-dashboard .loom-timing-row { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 84px; border-top: 1px solid var(--loom-border); }

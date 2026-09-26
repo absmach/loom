@@ -1,5 +1,43 @@
 # Validation history
 
+## 2026-09-26 — UX-05 latest approval-wait timing
+
+Gate entry/exit boundaries now share the workflow transition's timestamp,
+revision and atomic commit. `Loom.attempts/4` exposes the latest wait per gate,
+including actual exit status and repeated/legacy coverage. Event pruning does
+not remove this projection. The optional timeline draws only ordered recorded
+intervals; open waits have no estimated duration. Graph remains the default,
+with the existing full-width graph and lower inspector/history pair preserved.
+
+Validation:
+
+- Focused native timing/paging: **5 passed on ETS**; **11 passed on PostgreSQL**,
+  including workflow, racing decision, recovery, continuation and retry fixtures.
+  New timing cases cover rollback, event pruning, codec round-trip, repeated waits,
+  unchanged reads, legacy starts, equal timestamps and clock reversal.
+- SDK: **23 passed on ETS; 23 passed on PostgreSQL**, including actual approval,
+  rejection, cancellation and replay preserving the original wait boundaries.
+- Dashboard package: **86 passed**, including open/closed/legacy/reversed wait
+  rendering and repeated-wait coverage.
+- Affected PostgreSQL host suites: **28 passed, 1 excluded** (existing retention
+  fixture gate). Gate inspection and tab changes preserve the recorded interval.
+- Focused Chromium suite: **passed**, including graph zoom, exact selection,
+  retained layout, mobile focus/reconnect and recorded approval waits. The browser
+  fixture now waits for asynchronous gate entry before checking its start marker.
+- Assets built; formatting, architecture, JavaScript syntax and whitespace checks
+  passed. The persistent preview was restarted with its data retained and checked
+  separately through read-only browser navigation.
+
+Evidence: `/tmp/loom-ux05c-validation/` native/SDK/host logs, browser report and
+screenshots; `/tmp/loom-ux05c-preview.json` is the read-only preview check.
+Only the disposable qualification database is removed after verification. No
+preview seed, reset or migration, model/provider calls, or full PostgreSQL release
+gate was run. New timing fields were not separately tested across two cold VMs.
+
+UX-05 remains in progress: dependency waits, model/tool spans and child-run
+causality still require explicit producer contracts. See the
+[approval-wait contract](design/dashboard-timing-contract.md#approval-wait-contract).
+
 ## 2026-09-26 — UX-05 retained-attempt paging
 
 The optional Execution timeline now reads `Loom.attempts/4`, backed by native

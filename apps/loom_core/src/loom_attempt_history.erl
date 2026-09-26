@@ -19,7 +19,10 @@ page(Project, Records, Query) ->
             Times = [T || R <- Rows, A <- [maps:get(attempt, R)], is_map(A),
                 K <- [queued_at_unix_ms, started_at_unix_ms, finished_at_unix_ms],
                 T <- [maps:get(K, A)], is_integer(T), T >= 0],
-            AllTimes = [T || T <- [maps:get(created_at, W, null) | Times], is_integer(T), T >= 0],
+            WaitTimes = [T || R <- Rows, A <- [maps:get(approval_wait, R, #{})],
+                K <- [started_at_unix_ms, finished_at_unix_ms],
+                T <- [maps:get(K, A, null)], is_integer(T), T >= 0],
+            AllTimes = [T || T <- [maps:get(created_at, W, null) | Times ++ WaitTimes], is_integer(T), T >= 0],
             Bounds = case AllTimes of [] -> #{first => null, last => null};
                 _ -> #{first => lists:min(AllTimes), last => lists:max(AllTimes)} end,
             #{schema_version => 1, workflow_id => Project#project.id,
@@ -35,7 +38,11 @@ page(Project, Records, Query) ->
 
 step_rows(S, W, Groups) ->
     Step = maps:get(id, S), Task = maps:get(Step, maps:get(task_ids, W)),
-    Base = #{step => Step, kind => maps:get(kind, S)},
+    Base0 = #{step => Step, kind => maps:get(kind, S)},
+    Base = case maps:get(kind, S) of
+        gate -> Base0#{approval_wait => loom_approval_timing:projection(W, Task)};
+        _ -> Base0
+    end,
     Attempts = lists:sort(fun(A, B) -> {A#execution.attempt, A#execution.id} <
         {B#execution.attempt, B#execution.id} end, maps:get(Task, Groups, [])),
     case Attempts of

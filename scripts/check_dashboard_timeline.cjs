@@ -21,6 +21,12 @@ const fs = require("node:fs");
     await page.waitForSelector("#execution-timeline");
     assert(await page.locator("#workflow-graph").isHidden());
     assert(await page.locator(".loom-timing-span.is-execution").count() > 0);
+    const gateRow = page.locator(".loom-timing-row").filter({has: page.locator('[data-timing-step="accept"]')});
+    await gateRow.locator('[title^="Approval wait started:"]').waitFor();
+    assert.equal(await gateRow.locator('[title^="Approval wait started:"]').count(), 1);
+    if ((await gateRow.innerText()).includes("Waiting for approval · end not recorded")) {
+      assert.equal(await gateRow.locator(".loom-timing-span.is-approval").count(), 0);
+    }
     const attempt = page.locator("[data-timing-attempt]").first();
     const id = await attempt.getAttribute("data-timing-attempt");
     await page.locator("a.loom-timing-track").first().click();
@@ -74,8 +80,23 @@ const fs = require("node:fs");
     await page.evaluate(() => window.liveSocket.connect());
     await page.waitForSelector(".phx-connected #execution-timeline");
     assert.equal(new URL(page.url()).searchParams.get("attempt"), id);
+    await page.setViewportSize({width: 1440, height: 900});
+    await visit(base + "/loom");
+    await page.getByRole("link", {name: /^Release notes/}).click();
+    await page.waitForSelector(".loom-heading .status-completed");
+    await page.locator("#execution-view-timeline").click();
+    await page.waitForSelector(".loom-timing-span.is-approval");
+    const closedGate = page.locator(".loom-timing-row").filter({has: page.locator('[data-timing-step="accept"]')});
+    assert((await closedGate.innerText()).includes("Approved"));
+    assert((await closedGate.innerText()).includes("approval wait"));
+    await closedGate.locator("a.loom-timing-track").click();
+    await page.waitForURL(url => url.searchParams.get("step") === "accept" && url.searchParams.get("pane") === "inspector");
+    assert(!new URL(page.url()).searchParams.get("attempt"));
+    assert(await page.locator("#step-inspector").isVisible());
+    await page.locator("#execution-timeline").scrollIntoViewIfNeeded();
+    await page.screenshot({path: output + "-approval-wait.png", fullPage: true});
     assert.deepEqual(errors, []);
-    const result = {result: "passed", checks: ["graph default and preserved zoom", "recorded intervals", "exact attempt across five tabs and reload", "bounded zoom and scroll on polling", "shared desktop inspector/history", "mobile keyboard selection and focus return", "no page overflow", "reconnect"], errors};
+    const result = {result: "passed", checks: ["graph default and preserved zoom", "recorded intervals", "exact attempt across five tabs and reload", "bounded zoom and scroll on polling", "shared desktop inspector/history", "mobile keyboard selection and focus return", "no page overflow", "reconnect", "recorded approval wait and exact gate inspection"], errors};
     fs.writeFileSync(output + "-timeline-browser.json", JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));
   } finally { await browser.close(); }

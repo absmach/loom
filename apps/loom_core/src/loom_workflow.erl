@@ -21,6 +21,7 @@ build(Options, Context, Command) ->
         || S <- maps:get(steps, Definition)]),
     W = #{instance_id => InstanceId, context => Context, definition => Definition,
         submission => Command, digest => Digest, revision => 0, statuses => #{}, commands => #{},
+        approval_timing_version => 1,
         task_ids => TaskIds, created_at => Now, event_history_limit => maps:get(event_history_limit, Options, undefined),
         resume_contract => loom_continuation:contract(Definition, Options),
         deadline => Now + maps:get(max_duration_ms, maps:get(limits, Definition))},
@@ -79,7 +80,11 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
                 true -> {ok, Existing}; false -> error(stale_revision)
             end
     end,
-    Retained = loom_event_history:advance(Store, Project#project.id, Timed, Revision),
+    %% Compare persisted statuses, including continuation/recovery commits. A gate
+    %% boundary shares the exact commit and timestamp of its status transition.
+    Previous = case Expected of {ok, Prior} -> metadata(Prior); _ -> #{} end,
+    WaitTimed = loom_approval_timing:advance(Previous, Timed, Statuses, Now, Revision),
+    Retained = loom_event_history:advance(Store, Project#project.id, WaitTimed, Revision),
     Updated = Project#project{planning_context = #{workflow => Retained#{revision => Revision,
         statuses => Statuses, updated_at => Now}}},
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],

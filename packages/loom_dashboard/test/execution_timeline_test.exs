@@ -185,6 +185,123 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
     for bad <- [nil, %{}, "100", "0"], do: assert(ExecutionTimeline.zoom(bad) == 1)
   end
 
+  test "approval bars use recorded endpoints and distinguish outcome from execution" do
+    wait = %{
+      state: :closed,
+      started_at_unix_ms: 1100,
+      finished_at_unix_ms: 1700,
+      exit_status: :completed,
+      occurrence: 1,
+      omitted_occurrences: 0,
+      earlier_history_unknown: false
+    }
+
+    page = history(run([step("accept", [], :gate)]))
+    row = %{hd(page.rows) | status: :completed} |> Map.put(:approval_wait, wait)
+    page = %{page | rows: [row], timing_bounds: %{first: 1000, last: 1700}}
+    [timed] = ExecutionTimeline.from_page(page).rows
+    assert timed.duration == 600
+    assert [%{kind: :approval, duration: 600}] = timed.spans
+    assert timed.note == "Approved"
+    assert Enum.map(timed.points, & &1.name) == ["Approval wait started", "Approval wait ended"]
+
+    for {status, label} <- [
+          {:cancelled, "Wait ended · Cancelled"},
+          {:rejected, "Rejected"},
+          {:uncertain, "Wait ended · Uncertain"}
+        ] do
+      changed = %{row | approval_wait: %{wait | exit_status: status}}
+      assert hd(ExecutionTimeline.from_page(%{page | rows: [changed]}).rows).note == label
+    end
+  end
+
+  test "open, legacy and reversed approval intervals never fabricate durations" do
+    page = history(run([step("accept", [], :gate)]))
+
+    base = %{
+      state: :open,
+      started_at_unix_ms: 1100,
+      finished_at_unix_ms: :null,
+      exit_status: :null,
+      occurrence: 1,
+      omitted_occurrences: 0,
+      earlier_history_unknown: false
+    }
+
+    for {wait, note, points} <- [
+          {base, "Waiting for approval · end not recorded", 1},
+          {%{base | state: :closed, started_at_unix_ms: :null, finished_at_unix_ms: 1200},
+           "Approval start not recorded", 1},
+          {%{base | state: :closed, finished_at_unix_ms: 1000},
+           "Timestamp order invalid; interval unavailable", 0}
+        ] do
+      row = Map.put(hd(page.rows), :approval_wait, wait)
+
+      [timed] =
+        ExecutionTimeline.from_page(%{
+          page
+          | rows: [row],
+            timing_bounds: %{first: 1000, last: 1200}
+        }).rows
+
+      assert timed.duration == nil
+      assert timed.spans == []
+      assert length(timed.points) == points
+      assert timed.note == note
+    end
+
+    row =
+      Map.put(hd(page.rows), :approval_wait, %{base | state: :closed, finished_at_unix_ms: 1100})
+
+    [zero] =
+      ExecutionTimeline.from_page(%{
+        page
+        | rows: [row],
+          timing_bounds: %{first: 1000, last: 1100}
+      }).rows
+
+    assert zero.duration == 0
+    assert zero.spans == []
+  end
+
+  test "approval row discloses latest-only and unknown historical coverage" do
+    step = step("accept", [], :gate)
+    run = run([step])
+    page = history(run)
+
+    base = %{
+      state: :closed,
+      started_at_unix_ms: 1000,
+      finished_at_unix_ms: 1500,
+      exit_status: :completed,
+      occurrence: 3,
+      omitted_occurrences: 2,
+      earlier_history_unknown: false
+    }
+
+    for {wait, text} <- [
+          {base, "Latest of 3 recorded waits"},
+          {%{base | earlier_history_unknown: true}, "Earlier wait history unknown"}
+        ] do
+      row = Map.put(hd(page.rows), :approval_wait, wait)
+
+      html =
+        render_component(&ExecutionTimeline.panel/1,
+          run: run,
+          selected: step,
+          params: %{},
+          base: "/loom",
+          history: %{page | rows: [row], timing_bounds: %{first: 1000, last: 1500}}
+        )
+
+      assert html =~ text
+      assert html =~ "approval wait"
+      assert html =~ "is-approval"
+      assert html =~ "step=accept"
+      refute html =~ "attempt="
+    end
+  end
+
   test "view state retains exact-target navigation without commands" do
     params = %{
       "execution_view" => "timeline",

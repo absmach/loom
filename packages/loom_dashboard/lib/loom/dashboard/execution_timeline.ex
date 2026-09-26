@@ -68,6 +68,57 @@ defmodule Loom.Dashboard.ExecutionTimeline do
   defp history_path(base, id, params, cursor),
     do: Live.run_path(base, id, Map.put(params, "timeline_cursor", cursor))
 
+  defp timed(
+         %{attempt: nil, kind: :gate, approval_wait: %{state: state} = wait} = row,
+         first,
+         last
+       )
+       when state in [:open, :closed] do
+    start = wait.started_at_unix_ms
+    finish = wait.finished_at_unix_ms
+    invalid = valid?(start) and valid?(finish) and finish < start
+    measured = valid?(start) and valid?(finish) and not invalid
+
+    spans =
+      if measured and finish > start,
+        do: [
+          %{
+            kind: :approval,
+            left: position(start, first, last),
+            width: position(finish, first, last) - position(start, first, last),
+            duration: finish - start
+          }
+        ],
+        else: []
+
+    points =
+      if invalid,
+        do: [],
+        else:
+          for(
+            {name, value} <- [{"Approval wait started", start}, {"Approval wait ended", finish}],
+            valid?(value),
+            do: %{name: name, at: value, left: position(value, first, last)}
+          )
+
+    note =
+      cond do
+        invalid -> "Timestamp order invalid; interval unavailable"
+        not valid?(start) -> "Approval start not recorded"
+        state == :open -> "Waiting for approval · end not recorded"
+        wait.exit_status == :completed -> "Approved"
+        wait.exit_status == :rejected -> "Rejected"
+        true -> "Wait ended · " <> Components.label(wait.exit_status)
+      end
+
+    Map.merge(row, %{
+      spans: spans,
+      points: points,
+      duration: if(measured, do: finish - start),
+      note: note
+    })
+  end
+
   defp timed(%{attempt: nil} = row, _, _) do
     Map.merge(row, %{
       spans: [],
@@ -132,6 +183,16 @@ defmodule Loom.Dashboard.ExecutionTimeline do
     })
   end
 
+  defp wait_coverage(%{approval_wait: %{state: state} = wait}) when state in [:open, :closed] do
+    cond do
+      wait.earlier_history_unknown -> "Earlier wait history unknown"
+      wait.omitted_occurrences > 0 -> "Latest of #{wait.occurrence} recorded waits"
+      true -> nil
+    end
+  end
+
+  defp wait_coverage(_), do: nil
+
   defp valid?(value), do: is_integer(value) and value >= 0
   defp position(value, first, last), do: (value - first) * 100 / max(1, last - first)
 
@@ -172,7 +233,8 @@ defmodule Loom.Dashboard.ExecutionTimeline do
       </div>
       <p class="loom-muted loom-timing-explanation">
         Queue and execution intervals use recorded endpoints. Open or missing intervals stay unmeasured.
-        Approval waits, model/tool spans and child runs are not timed here. Uncertain effects may outlive recorded engine execution.
+        Gate rows show the latest recorded approval wait. Dependency waits, model/tool spans and child runs are not timed here.
+        Uncertain effects may outlive recorded engine execution.
       </p>
       <div :if={!@data} id="timeline-error" class="loom-action-notice" role="status">
         <p>{history_error(@history && @history[:error])}</p>
@@ -190,7 +252,7 @@ defmodule Loom.Dashboard.ExecutionTimeline do
         Earlier workflow events have expired. This timeline uses recorded attempts, not reconstructed event spans.
       </p>
       <div :if={@data} class="loom-timing-legend">
-        <span><i class="is-queue"></i>Queue</span><span><i class="is-execution"></i>Engine execution</span><span>● Recorded boundary</span>
+        <span><i class="is-queue"></i>Queue</span><span><i class="is-execution"></i>Engine execution</span><span><i class="is-approval"></i>Approval wait</span><span>● Recorded boundary</span>
       </div>
       <div :if={@data} class="loom-timing-scroll" tabindex="0" aria-label="Attempt timing chart">
         <div class="loom-timing-grid" style={"width: #{@zoom * 100}%"}>
@@ -230,8 +292,11 @@ defmodule Loom.Dashboard.ExecutionTimeline do
                 do: "Attempt #{row.attempt.number}",
                 else: Components.label(row.kind)} · {Components.label(row.status)}</span>
               <small>{if row.duration != nil,
-                do: Components.duration(row.duration) <> " engine execution",
+                do:
+                  Components.duration(row.duration) <>
+                    if(row.kind == :gate, do: " approval wait", else: " engine execution"),
                 else: "Duration —"}</small>
+              <small :if={wait_coverage(row)}>{wait_coverage(row)}</small>
             </.link>
             <.link
               class="loom-timing-track"
@@ -242,7 +307,7 @@ defmodule Loom.Dashboard.ExecutionTimeline do
               <span
                 :for={span <- row.spans}
                 class={"loom-timing-span is-#{span.kind}"}
-                title={"#{span.kind}: #{Components.duration(span.duration)}"}
+                title={"#{Components.label(span.kind)}: #{Components.duration(span.duration)}"}
                 style={"left: #{span.left}%; width: #{span.width}%"}
               ></span>
               <span

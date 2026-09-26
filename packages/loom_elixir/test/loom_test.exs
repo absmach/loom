@@ -84,6 +84,59 @@ defmodule LoomSDKTest do
     end
   end
 
+  test "approval timing follows authoritative transitions and replay does not extend waits", %{
+    instance: i,
+    context: c
+  } do
+    for {action, final_status} <- [
+          {:approve, :completed},
+          {:reject, :rejected},
+          {:cancel, :cancelled}
+        ] do
+      command = Loom.Workflow.submission(Loom.Testing.fixture(), "wait-#{action}", "wait", %{})
+      {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+      {:ok, run} = Loom.Testing.await_status(i, c, id, :waiting_for_approval)
+      {:ok, page} = Loom.attempts(i, c, id)
+      gate = Enum.find(page.rows, &(&1.kind == :gate))
+      wait = gate.approval_wait
+      assert wait.state == :open
+      assert is_integer(wait.started_at_unix_ms)
+      assert wait.finished_at_unix_ms == :null
+      assert wait.duration_ms == :null
+      assert wait.earlier_history_unknown == false
+      {:ok, events} = Loom.events(i, c, id)
+      start_event = Enum.find(events.events, &(&1.sequence == wait.start_revision))
+      assert start_event.at_unix_ms == wait.started_at_unix_ms
+      {:ok, same_run} = Loom.get(i, c, id)
+      assert same_run.revision == run.revision
+
+      {command, submit} =
+        if action == :cancel do
+          {Loom.Workflow.cancellation(run, "end-#{action}", "Timing test"), &Loom.cancel/3}
+        else
+          {:ok, command} =
+            Loom.Workflow.decision(run, "accept", "end-#{action}", action, "receipt")
+
+          {command, &Loom.decide_gate/3}
+        end
+
+      {:ok, receipt} = submit.(i, c, command)
+      {:ok, _} = Loom.Testing.await_status(i, c, id, final_status)
+      {:ok, closed_page} = Loom.attempts(i, c, id)
+      closed = Enum.find(closed_page.rows, &(&1.kind == :gate)).approval_wait
+      assert closed.state == :closed
+      assert closed.exit_status == final_status
+      assert closed.started_at_unix_ms == wait.started_at_unix_ms
+      assert closed.duration_ms == closed.finished_at_unix_ms - wait.started_at_unix_ms
+      {:ok, events} = Loom.events(i, c, id)
+      finish_event = Enum.find(events.events, &(&1.sequence == closed.finish_revision))
+      assert finish_event.at_unix_ms == closed.finished_at_unix_ms
+      assert {:ok, ^receipt} = submit.(i, c, command)
+      {:ok, replayed_page} = Loom.attempts(i, c, id)
+      assert Enum.find(replayed_page.rows, &(&1.kind == :gate)).approval_wait == closed
+    end
+  end
+
   test "retained attempt paging uses current read authority", %{
     instance: i,
     context: c,

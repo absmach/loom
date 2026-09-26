@@ -89,7 +89,7 @@ Graph pan/zoom and disclosures survive tab changes and live refreshes.
 The Execution panel also offers an optional **Timeline**. Graph remains the default.
 Timeline places recorded queue and engine-execution intervals on a shared UTC axis.
 Click an attempt label or bar to open that exact attempt in the same inspector;
-untimed gate rows open the gate. Use 1×–8× zoom and scroll the chart to inspect
+gate rows open the gate. Use 1×–8× zoom and scroll the chart to inspect
 short intervals. The mode, zoom and retained-history page survive links and reloads.
 On mobile, **Back to timeline** returns to the selected row.
 
@@ -101,7 +101,11 @@ from the retained history. If retries or retention change page membership, use
 The selected attempt and zoom survive paging. Reads exceeding the bounded history
 scan show an explicit error rather than partial results. Event-retention warnings
 stay separate.
-Approval/dependency waits and model/tool/child-run spans have no timing bars.
+Gate rows show the latest recorded approval wait. A closed wait shows its duration
+and outcome; an open wait shows its recorded start without an estimated end.
+Repeated waits disclose earlier intervals omitted from this view. Runs created
+before timing capture show unavailable boundaries or unknown earlier coverage.
+Dependency waits and model/tool/child-run spans have no timing bars.
 Missing endpoints stay unmeasured, clock-order errors are explicit, and an
 uncertain external effect may outlive the recorded engine interval. The graph
 remains the source for dependency relationships; timestamp overlap is not causality.

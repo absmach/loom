@@ -221,7 +221,11 @@ with an explicit refresh. Current status updates keep cursors valid. Event-histo
 truncation remains separate. The approved full-width upper panel and lower
 inspector/history pair are retained.
 
-**Still open:** wait spans, model/tool spans and child-run causality need additional
+Latest approval-wait boundaries now share the authoritative transition commit.
+Gate rows show recorded intervals, distinct exit outcomes and explicit coverage
+for repeated or legacy waits. Open waits remain unmeasured.
+
+**Still open:** dependency waits, model/tool spans and child-run causality need additional
 instrumentation. This increment does not complete UX-05 or change the default view.
 
 First write a coverage table for existing operation/attempt timestamps, queue and

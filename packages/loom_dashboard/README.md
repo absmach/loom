@@ -360,6 +360,10 @@ catalogs and can link full artifacts stored under their own policies.
   only on Execution with Timeline selected. Its opaque `timeline_cursor` survives
   detail links and reloads; changed membership requires **Refresh history**.
   Scan limits and unavailable reads never fall back to incomplete snapshot rows.
+  Gate rows show the latest recorded approval wait, including its exit outcome.
+  Repeated waits disclose omitted intervals; legacy coverage and missing endpoints
+  stay explicit. Open waits have no estimated duration. Timing capture shares the
+  engine transition commit and survives event pruning.
   Selecting an attempt reads `Loom.attempt/5` with fresh native authorization.
   Inputs and outputs each have a 16 KiB inline limit; omitted values show a digest.
   Input is the persisted dispatch envelope's input, never reconstructed from the

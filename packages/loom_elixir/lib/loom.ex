@@ -405,6 +405,12 @@ defmodule Loom do
   have `attempt: :null`. Each page includes recorded timing boundaries for the whole
   retained set. Payloads and logs are read separately with `attempt/5`.
 
+  Gate rows also contain `approval_wait`, the latest recorded wait's state,
+  start/finish timestamps and revisions, duration, exit status and occurrence.
+  `omitted_occurrences` and `earlier_history_unknown` disclose incomplete coverage.
+  Missing or reversed endpoints have null duration; open waits are not extrapolated.
+  Wait timing is independent of event retention; repeated waits replace the interval.
+
   Options: `:limit` (1–100, default 40), `:cursor` (opaque), and
   `:attempt_scan_limit` (1–10,000, default 10,000). A scan overflow returns
   `:query_limit_exceeded`, never a partial page. Cursors bind instance, scope,

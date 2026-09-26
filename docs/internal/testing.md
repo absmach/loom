@@ -82,12 +82,16 @@ On an already migrated **disposable** dashboard fixture with its PostgreSQL test
 environment configured, `python3 scripts/dashboard_postgres_browser.py /tmp/timing-check --timeline-only`
 starts a seeded host and runs only the timeline journeys. Create the output
 directory first. The timeline runner checks graph preservation, exact-attempt
-navigation, zoom, reload/reconnect and mobile focus without submitting operations.
+navigation, recorded approval boundaries, gate selection, zoom, reload/reconnect
+and mobile focus without submitting operations.
 `examples/dashboard_host/test/execution_timeline_test.exs` separately exercises
 retained-history paging beyond five attempts, stale membership, exact selection
 and reload. Its synthetic retained-record fixture runs only in the disposable
 host test database; it does not seed the persistent preview. Native paging is
 covered by `loom_attempt_history_tests` on ETS and the PostgreSQL native runner.
+`loom_approval_timing_tests` checks atomic rollback, event pruning, bounded repeated
+waits, legacy coverage and clock anomalies. SDK and host fixtures exercise actual
+approval, rejection and cancellation; command replay must preserve boundaries.
 
 The browser command above is a substantial host gate, not a quick CSS check. For
 manual inspection use the separately owned preview from [Getting started](../getting-started.md).
