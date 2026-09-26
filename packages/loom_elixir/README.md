@@ -978,6 +978,13 @@ Gate rows include `approval_wait` with the latest recorded wait's endpoints,
 revisions, exit status and duration. Open or reversed intervals have null duration.
 `omitted_occurrences` and `earlier_history_unknown` distinguish repeated waits and
 legacy coverage. These boundaries survive event pruning.
+`step_timings` contains one entry per distinct step represented on the page,
+including current step status and its full `retained_attempt_count`. Dependent
+steps have `dependency_wait`; gates have `approval_wait`, using the same fields.
+These latest step-level intervals are independent of attempts and do not change
+row counts or cursor membership. They are available on any page containing that
+step. Dependency duration includes readiness processing delay; it is not a
+per-attempt or per-predecessor measurement. Root steps have no dependency wait.
 
 The query rechecks scope and current read authority on every page. Retry insertion
 or retention changes return `:stale_cursor`; restart with an empty cursor.

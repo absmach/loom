@@ -146,7 +146,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
         base: "/loom"
       )
 
-    assert html =~ "retained attempt history"
+    assert html =~ "retained attempts and latest waits"
     assert html =~ "Earlier workflow events have expired"
     assert html =~ "attempt=a1"
     refute html =~ "latest five"
@@ -295,11 +295,115 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
         )
 
       assert html =~ text
-      assert html =~ "approval wait"
+      assert html =~ "Approval wait"
       assert html =~ "is-approval"
       assert html =~ "step=accept"
       refute html =~ "attempt="
     end
+  end
+
+  test "step summaries group independent waits and attempts without assigning wait ownership" do
+    step = step("review", [attempt("review-1", 1300, 1400, 1500)])
+    run = run([step])
+    page = history(run)
+
+    base = %{
+      state: :closed,
+      started_at_unix_ms: 1000,
+      finished_at_unix_ms: 1300,
+      exit_status: :ready,
+      occurrence: 2,
+      omitted_occurrences: 1,
+      earlier_history_unknown: false
+    }
+
+    for {wait, note, measured, points} <- [
+          {base, "Dependencies released", 300, 2},
+          {%{base | state: :open, finished_at_unix_ms: :null},
+           "Waiting for dependencies · end not recorded", nil, 1},
+          {%{base | exit_status: :cancelled}, "Wait ended · Cancelled", 300, 2},
+          {%{base | exit_status: :uncertain}, "Wait ended · Uncertain", 300, 2},
+          {%{base | started_at_unix_ms: :null, earlier_history_unknown: true},
+           "Dependency start not recorded", nil, 1},
+          {%{base | finished_at_unix_ms: 900}, "Timestamp order invalid; interval unavailable",
+           nil, 0},
+          {%{base | finished_at_unix_ms: 1000}, "Dependencies released", 0, 2},
+          {%{base | state: :not_recorded}, "Dependency wait timing not recorded", nil, 0}
+        ] do
+      info = %{
+        step: "review",
+        kind: :operation,
+        status: :completed,
+        retained_attempt_count: 1,
+        dependency_wait: wait
+      }
+
+      page = Map.put(page, :step_timings, [info])
+      data = ExecutionTimeline.from_page(page)
+      [timing] = data.rows
+      [group] = data.groups
+      [wait_row, attempt_row] = group.children
+      assert timing.duration == 100
+      assert attempt_row.duration == 100
+      assert Enum.map(attempt_row.spans, & &1.kind) == [:queue, :execution]
+      assert wait_row.attempt == nil
+      assert wait_row.duration == measured
+      assert wait_row.note == note
+      assert length(wait_row.points) == points
+
+      assert Enum.map(group.spans, & &1.kind) ==
+               if(measured && measured > 0,
+                 do: [:dependency, :queue, :execution],
+                 else: [:queue, :execution]
+               )
+
+      html =
+        render_component(&ExecutionTimeline.panel/1,
+          run: run,
+          selected: step,
+          params: %{"attempt" => "review-1"},
+          base: "/loom",
+          history: page
+        )
+
+      refute html =~ "Latest dependency wait"
+      refute html =~ "timeline_row="
+      assert length(Regex.scan(~r/data-timing-group="review"/, html)) == 1
+      refute html =~ " open"
+      assert html =~ "Dependency wait"
+      assert html =~ "data-summary-attempt=\"review-1\""
+      assert html =~ "attempt=review-1"
+
+      if wait.state == :closed and not wait.earlier_history_unknown,
+        do: assert(html =~ "Latest of 2 recorded waits")
+    end
+  end
+
+  test "partial retry groups expose page coverage and keep latest waits independent" do
+    step =
+      step("review", [
+        attempt("one", 1000, 1100, 1200),
+        %{attempt("two", 1300, 1400, 1500) | number: 2}
+      ])
+
+    page =
+      Map.put(history(run([step])), :step_timings, [
+        %{
+          step: "review",
+          kind: :operation,
+          status: :completed,
+          retained_attempt_count: 44,
+          dependency_wait: %{state: :not_recorded}
+        }
+      ])
+
+    [group] = ExecutionTimeline.from_page(page).groups
+    assert group.partial
+    assert group.total_attempts == 44
+    assert group.shown_attempts == 2
+    assert group.note == "Showing 2 of 44 attempts · use paging for more"
+    assert Enum.map(group.children, & &1.label) == ["Dependency wait", "Attempt 1", "Attempt 2"]
+    assert Enum.map(tl(group.children), & &1.duration) == [100, 100]
   end
 
   test "view state retains exact-target navigation without commands" do

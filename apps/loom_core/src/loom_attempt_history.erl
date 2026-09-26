@@ -10,6 +10,7 @@ page(Project, Records, Query) ->
         maps:update_with(E#execution.task_id, fun(Es) -> [E | Es] end, [E], Acc)
     end, #{}, [E || E <- Records, E#execution.project_id =:= Project#project.id]),
     Rows = lists:append([step_rows(S, W, Groups) || S <- maps:get(steps, maps:get(definition, W))]),
+    StepTimings = [step_timing(S, W, Groups) || S <- maps:get(steps, maps:get(definition, W))],
     Limit = maps:get(limit, Query), Total = length(Rows),
     Binding = digest({maps:get(instance_id, W), maps:get(scope, maps:get(context, W)), Project#project.id, Limit}),
     Membership = digest([{maps:get(step, R), identity(maps:get(attempt, R))} || R <- Rows]),
@@ -19,15 +20,18 @@ page(Project, Records, Query) ->
             Times = [T || R <- Rows, A <- [maps:get(attempt, R)], is_map(A),
                 K <- [queued_at_unix_ms, started_at_unix_ms, finished_at_unix_ms],
                 T <- [maps:get(K, A)], is_integer(T), T >= 0],
-            WaitTimes = [T || R <- Rows, A <- [maps:get(approval_wait, R, #{})],
+            WaitTimes = [T || R <- StepTimings, Field <- [approval_wait, dependency_wait], A <- [maps:get(Field, R, #{})],
                 K <- [started_at_unix_ms, finished_at_unix_ms],
                 T <- [maps:get(K, A, null)], is_integer(T), T >= 0],
             AllTimes = [T || T <- [maps:get(created_at, W, null) | Times ++ WaitTimes], is_integer(T), T >= 0],
             Bounds = case AllTimes of [] -> #{first => null, last => null};
                 _ -> #{first => lists:min(AllTimes), last => lists:max(AllTimes)} end,
+            PageRows = lists:sublist(lists:nthtail(Offset, Rows), Limit),
+            PageSteps = maps:from_list([{maps:get(step, R), true} || R <- PageRows]),
             #{schema_version => 1, workflow_id => Project#project.id,
                 workflow_revision => maps:get(revision, W), as_of_unix_ms => erlang:system_time(millisecond),
-                rows => lists:sublist(lists:nthtail(Offset, Rows), Limit), total_rows => Total,
+                rows => PageRows, total_rows => Total,
+                step_timings => [T || T <- StepTimings, maps:is_key(maps:get(step, T), PageSteps)],
                 total_attempts => length([ok || R <- Rows, maps:get(attempt, R) =/= null]),
                 offset => Offset, limit => Limit, timing_bounds => Bounds,
                 previous_cursor => case Offset of 0 -> null;
@@ -48,6 +52,22 @@ step_rows(S, W, Groups) ->
     case Attempts of
         [] -> [Base#{status => maps:get(Task, maps:get(statuses, W), waiting_dependencies), attempt => null}];
         _ -> [Base#{status => E#execution.status, attempt => attempt(E)} || E <- Attempts]
+    end.
+
+%% Step-level evidence is a separate bounded projection, never attached to an
+%% arbitrary attempt. It accompanies every page containing that step.
+step_timing(S, W, Groups) ->
+    Step = maps:get(id, S), Task = maps:get(Step, maps:get(task_ids, W)),
+    Base = #{step => Step, kind => maps:get(kind, S),
+        status => maps:get(Task, maps:get(statuses, W), waiting_dependencies),
+        retained_attempt_count => length(maps:get(Task, Groups, []))},
+    Approval = case maps:get(kind, S) of
+        gate -> Base#{approval_wait => loom_approval_timing:projection(W, Task)};
+        _ -> Base
+    end,
+    case maps:get(dependencies, S, []) of
+        [] -> Approval;
+        _ -> Approval#{dependency_wait => loom_wait_timing:projection(W, Task, dependency)}
     end.
 
 attempt(E) -> #{attempt_id => E#execution.id, number => E#execution.attempt, status => E#execution.status,

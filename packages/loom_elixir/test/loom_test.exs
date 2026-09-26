@@ -137,6 +137,97 @@ defmodule LoomSDKTest do
     end
   end
 
+  test "dependency waits end at release, cancellation or observed recovery", %{
+    instance: i,
+    context: c
+  } do
+    for {action, status, exit_status} <- [
+          {:release, :waiting_for_approval, :ready},
+          {:cancel, :cancelled, :cancelled},
+          {:recover, :suspended, :uncertain}
+        ] do
+      command =
+        Loom.Workflow.submission(Loom.Testing.fixture(), "dependencies-#{action}", "wait", %{
+          "mode" => "delayed"
+        })
+
+      {:ok, %{workflow_id: id}} = Loom.submit(i, c, command)
+      assert_receive {:worker, worker}, 2000
+      {:ok, page} = Loom.attempts(i, c, id)
+      waits = Enum.filter(page.step_timings, &Map.has_key?(&1, :dependency_wait))
+      assert Enum.map(waits, & &1.step) == ["review", "accept"]
+      wait = hd(waits).dependency_wait
+      assert wait.state == :open
+      assert wait.duration_ms == :null
+      assert wait.start_revision == 1
+      {:ok, unchanged} = Loom.attempts(i, c, id)
+
+      assert Enum.find(unchanged.step_timings, &Map.has_key?(&1, :dependency_wait)).dependency_wait ==
+               wait
+
+      case action do
+        :release ->
+          send(worker, :finish)
+
+        :recover ->
+          Process.exit(:loom_instance.service(i, :loom_capacity_manager), :kill)
+
+        :cancel ->
+          {:ok, run} = Loom.get(i, c, id)
+
+          result =
+            Loom.cancel(
+              i,
+              c,
+              Loom.Workflow.cancellation(run, "cancel-dependencies", "Timing test")
+            )
+
+          if match?({:error, %{code: :stale_revision}}, result) do
+            {:ok, fresh} = Loom.get(i, c, id)
+
+            assert {:ok, _} =
+                     Loom.cancel(
+                       i,
+                       c,
+                       Loom.Workflow.cancellation(fresh, "cancel-dependencies", "Timing test")
+                     )
+          else
+            assert {:ok, _} = result
+          end
+      end
+
+      {:ok, _} = Loom.Testing.await_status(i, c, id, status)
+      {:ok, closed_page} = Loom.attempts(i, c, id)
+
+      closed =
+        Enum.find(closed_page.step_timings, &Map.has_key?(&1, :dependency_wait)).dependency_wait
+
+      assert closed.state == :closed
+      assert closed.exit_status == exit_status
+      assert closed.started_at_unix_ms == wait.started_at_unix_ms
+      assert closed.duration_ms == closed.finished_at_unix_ms - closed.started_at_unix_ms
+      {:ok, events} = Loom.events(i, c, id, limit: 100)
+
+      assert Enum.find(events.events, &(&1.sequence == closed.finish_revision)).at_unix_ms ==
+               closed.finished_at_unix_ms
+
+      if action == :release do
+        gate_wait =
+          Enum.find(
+            closed_page.step_timings,
+            &(&1.step == "accept" and Map.has_key?(&1, :dependency_wait))
+          ).dependency_wait
+
+        approval =
+          Enum.find(closed_page.step_timings, &Map.has_key?(&1, :approval_wait)).approval_wait
+
+        assert gate_wait.exit_status == :waiting_gate
+        assert gate_wait.finished_at_unix_ms == approval.started_at_unix_ms
+        assert gate_wait.finish_revision == approval.start_revision
+      end
+    end
+  end
+
   test "retained attempt paging uses current read authority", %{
     instance: i,
     context: c,
@@ -152,8 +243,11 @@ defmodule LoomSDKTest do
     assert is_integer(hd(first.rows).attempt.started_at_unix_ms)
     assert {:ok, second} = Loom.attempts(i, c, id, limit: 1, cursor: first.next_cursor)
     assert hd(second.rows).step == "review"
+    assert hd(second.step_timings).dependency_wait.state == :closed
     assert {:ok, gate} = Loom.attempts(i, c, id, limit: 1, cursor: second.next_cursor)
     assert hd(gate.rows).attempt == :null
+    assert hd(gate.rows).kind == :gate
+    assert hd(gate.step_timings).dependency_wait.state == :closed
     assert gate.next_cursor == :null
 
     assert {:error, %{code: :query_limit_exceeded}} =

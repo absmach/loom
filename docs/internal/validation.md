@@ -1,5 +1,57 @@
 # Validation history
 
+## 2026-09-26 — UX-05 dependency waits and compact step groups
+
+Worktree based on `66f992f`. Dependent steps retain their latest entry/exit of
+`waiting_dependencies` in the authoritative workflow commit. Root steps are
+excluded. Approval and dependency waits share a bounded recorder with independent
+coverage versions. Attempt pages add `step_timings` for each represented step,
+including its full retained-attempt count and independent latest wait evidence.
+Rows, counts and cursor membership stay compatible; neither old nor latest retry
+attempts acquire ownership of a step-level wait.
+
+The optional timeline defaults to one compact summary per step. Colored segments
+expand into individual attempt and latest-wait children. Partial retry groups
+state shown versus retained counts. Open/legacy/reversed intervals remain
+unmeasured; normal release, cancellation and observed recovery remain distinct.
+Graph stays the default, above the existing inspector/history pair.
+
+Validation:
+
+- Native timing/paging: **7 passed on ETS; 13 passed on PostgreSQL**, including
+  workflow, decision racing, recovery, continuation and retry checks. Cases cover
+  root exclusion, repeated waits, atomic rollback, event pruning, codec round-trip,
+  legacy coverage, clock anomalies, unchanged cursors and the same independent
+  wait metadata accompanying both pages of a retry group.
+- SDK: **24 passed on ETS; 24 passed on PostgreSQL**. Actual dependency release,
+  cancellation and recovery preserve boundaries and matching event revisions.
+  Gate dependency exit and approval entry share a boundary.
+- Dashboard package: **88 passed**, including independent wait children, exact
+  attempt spans, default collapsed groups and partial retry coverage.
+- Affected PostgreSQL host suites: **19 passed** (execution timeline and navigation). Includes 44-attempt
+  paging, exact evidence through tabs/reload, approval outcomes and authorization.
+
+- Focused Chromium timeline suite: **passed**. Covers compact/expanded layout,
+  disclosure persistence through polling and tabs, exact attempts, mobile focus for
+  expanded/collapsed groups, reconnect, approval/dependency evidence and shared
+  inspector/history geometry. No JavaScript errors or page overflow.
+- Assets, formatting, architecture, JavaScript syntax and whitespace checks passed.
+
+Browser checks initially exposed a seed-readiness race and an incorrect focus
+expectation: the shared inspector pins its resolved current attempt for subsequent
+links. The check now waits for approval evidence and verifies both expanded-attempt
+and collapsed-summary focus; hidden children are explicitly excluded as targets.
+The existing preview at `http://localhost:4115/loom` was restarted and passed a
+separate read-only Chromium check: 1138px graph, compact timeline, visible
+inspector/history and no browser errors. Its data was not seeded, reset or migrated.
+Only the disposable qualification database and credentials were removed.
+Evidence: `/tmp/loom-ux05e-validation/`, `/tmp/loom-ux05e-native-ets.log` and
+`/tmp/loom-ux05e-preview.json`.
+No paid providers or full PostgreSQL release gate were used. The new fields were
+not separately qualified across two cold VMs. UX-05 remains in progress: model/tool
+spans and child-run causality still require explicit producer contracts. See the
+[dependency-wait contract](design/dashboard-timing-contract.md#dependency-wait-contract).
+
 ## 2026-09-26 — UX-05 latest approval-wait timing
 
 Gate entry/exit boundaries now share the workflow transition's timestamp,

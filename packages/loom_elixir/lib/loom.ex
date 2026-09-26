@@ -411,6 +411,14 @@ defmodule Loom do
   Missing or reversed endpoints have null duration; open waits are not extrapolated.
   Wait timing is independent of event retention; repeated waits replace the interval.
 
+  `step_timings` contains one entry per step represented on the page, with step
+  identity, kind, current status, full `retained_attempt_count`, `dependency_wait`
+  for dependent steps and `approval_wait` for gates. Wait fields follow the same
+  boundary/coverage contract. Waits never add rows or attach to an attempt;
+  row counts and cursor membership are unchanged. Latest waits are available on
+  every page containing that step. Dependency duration measures recorded waiting
+  state, including readiness processing delay. Root steps have no dependency wait.
+
   Options: `:limit` (1–100, default 40), `:cursor` (opaque), and
   `:attempt_scan_limit` (1–10,000, default 10,000). A scan overflow returns
   `:query_limit_exceeded`, never a partial page. Cursors bind instance, scope,

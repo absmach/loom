@@ -1245,7 +1245,7 @@ defmodule Loom.Dashboard.Components do
             <div class="loom-panel-title">
               <h2>
                 {if @params["execution_view"] == "timeline",
-                  do: "Attempt timeline",
+                  do: "Execution timeline",
                   else: "Workflow graph"} <span class="loom-count">{length(@run.steps)} steps</span>
               </h2>
               <nav class="loom-execution-switch" aria-label="Execution view">

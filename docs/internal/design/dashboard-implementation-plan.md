@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–04 complete; UX-05 timing audit and optional snapshot timeline delivered, full-history contract remains open
+**Status:** UX-01–04 complete; UX-05 retained-attempt paging and latest waits delivered; producer span contracts remain open
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -56,7 +56,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
 | UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
-| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md) and optional snapshot timeline; complete-history paging remains open |
+| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md), paged attempts and latest waits; producer span contracts remain open |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
 | UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
@@ -225,7 +225,12 @@ Latest approval-wait boundaries now share the authoritative transition commit.
 Gate rows show recorded intervals, distinct exit outcomes and explicit coverage
 for repeated or legacy waits. Open waits remain unmeasured.
 
-**Still open:** dependency waits, model/tool spans and child-run causality need additional
+Latest dependency waits now have recorded entry/exit boundaries and explicit
+coverage. The timeline defaults to compact step summaries with colored segments;
+expansion reveals individual attempts and independent latest waits. Retry groups
+split by paging disclose shown/retained attempt counts. Wait links select a step,
+while attempt segments retain exact identities. Root steps have no dependency wait.
+Model/tool spans and child-run causality still need explicit producer
 instrumentation. This increment does not complete UX-05 or change the default view.
 
 First write a coverage table for existing operation/attempt timestamps, queue and
@@ -373,7 +378,7 @@ commands and authority; detail/back links still retain the originating page.
 The approved UX-03 graph and inspector/history layout is unchanged.
 
 The **UX-05** timing audit, optional timeline and retained-attempt paging contract
-are implemented. The next dependency is explicit wait/causality instrumentation;
+are implemented. The next dependency is explicit model/tool span and child-run causality instrumentation;
 model/tool spans and child-run links remain unsupported.
 Arbitrary custom metadata, shared team views and additional sorting need public
 contracts; UX-04 does not invent these or require an engine/service migration.

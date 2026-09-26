@@ -88,14 +88,17 @@ Graph pan/zoom and disclosures survive tab changes and live refreshes.
 
 The Execution panel also offers an optional **Timeline**. Graph remains the default.
 Timeline places recorded queue and engine-execution intervals on a shared UTC axis.
-Click an attempt label or bar to open that exact attempt in the same inspector;
-gate rows open the gate. Use 1×–8× zoom and scroll the chart to inspect
+Each step has one compact row with colored timing segments. Expand it to see
+individual attempts and latest waits. Attempt labels or segments open the exact
+attempt; waits open the current step inspector. Use 1×–8× zoom and scroll the chart to inspect
 short intervals. The mode, zoom and retained-history page survive links and reloads.
-On mobile, **Back to timeline** returns to the selected row.
+Expansion survives polling and tab changes; reload starts collapsed. On mobile,
+**Back to timeline** returns to the visible attempt label or step summary.
 
 This view pages through retained attempts in definition/attempt order, with 40
 rows per page, including older retries outside the snapshot's latest five.
-Unattempted steps remain selectable untimed rows. All pages share timing bounds
+A step split across pages shows how many of its attempts are on the current page.
+Unattempted steps remain selectable. All pages share timing bounds
 from the retained history. If retries or retention change page membership, use
 **Refresh history** to start again; status updates alone keep the page valid.
 The selected attempt and zoom survive paging. Reads exceeding the bounded history
@@ -105,7 +108,11 @@ Gate rows show the latest recorded approval wait. A closed wait shows its durati
 and outcome; an open wait shows its recorded start without an estimated end.
 Repeated waits disclose earlier intervals omitted from this view. Runs created
 before timing capture show unavailable boundaries or unknown earlier coverage.
-Dependency waits and model/tool/child-run spans have no timing bars.
+Steps with prerequisites show their latest **Dependency wait** as a colored
+summary segment and a child on expansion. Its duration covers the engine's recorded
+waiting state, including readiness processing. It belongs to the step and is never
+assigned to a particular retry. Root steps have no dependency wait.
+Model/tool/child-run spans are not plotted.
 Missing endpoints stay unmeasured, clock-order errors are explicit, and an
 uncertain external effect may outlive the recorded engine interval. The graph
 remains the source for dependency relationships; timestamp overlap is not causality.

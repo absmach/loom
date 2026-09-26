@@ -68,7 +68,7 @@ defmodule DashboardHost.ExecutionTimelineTest do
       {:ok, view, _} = live(build_conn(), "/loom/runs/#{run.workflow_id}?execution_view=timeline")
       assert has_element?(view, ".loom-timing-note", "Waiting for approval · end not recorded")
       refute has_element?(view, ".loom-timing-span.is-approval")
-      view |> element("[data-timing-step='accept']") |> render_click()
+      view |> element("summary [data-timing-step='accept']") |> render_click()
       assert has_element?(view, "#step-inspector-title", "accept")
       assert :sys.get_state(view.pid).socket.assigns.params["attempt"] == ""
 
@@ -92,11 +92,55 @@ defmodule DashboardHost.ExecutionTimelineTest do
       render(view)
       assert has_element?(view, ".loom-timing-span.is-approval")
       assert has_element?(view, ".loom-timing-note", label)
-      assert has_element?(view, "[data-timing-step='accept'] small", "approval wait")
+
+      assert has_element?(
+               view,
+               "[data-timing-detail='approval'] small",
+               "wait"
+             )
+
       view |> element("#run-tab-decisions") |> render_click()
       view |> element("#run-tab-execution") |> render_click()
       assert has_element?(view, ".loom-timing-span.is-approval")
     end
+  end
+
+  test "compact step summaries preserve separate wait children and exact attempt selection" do
+    run = fixture()
+    {:ok, view, _} = live(build_conn(), "/loom/runs/#{run.workflow_id}?execution_view=timeline")
+    assert length(:sys.get_state(view.pid).socket.assigns.timeline.rows) == 3
+    attempt = List.last(Enum.find(run.steps, &(&1.id == "review")).attempts)
+    group = "[data-timing-group='review']"
+    row = group <> " summary"
+    assert has_element?(view, group <> ":not([open])")
+    refute has_element?(view, "[data-timing-detail='attempt'] .is-dependency")
+
+    for phase <- ~w(dependency queue execution) do
+      assert has_element?(view, row <> " .loom-timing-span.is-#{phase}")
+    end
+
+    view
+    |> element(row <> " .is-execution[data-summary-attempt='#{attempt.attempt_id}']")
+    |> render_click()
+
+    assert has_element?(view, "#step-inspector-title", "review")
+
+    for tab <- ~w(logs output decisions usage execution) do
+      view |> element("#run-tab-#{tab}") |> render_click()
+      assert :sys.get_state(view.pid).socket.assigns.params["attempt"] == attempt.attempt_id
+    end
+
+    send(view.pid, :refresh)
+    render(view)
+    assert has_element?(view, row <> " .loom-timing-span.is-dependency")
+    params = :sys.get_state(view.pid).socket.assigns.params
+
+    {:ok, reloaded, _} =
+      live(build_conn(), Loom.Dashboard.Live.run_path("/loom", run.workflow_id, params))
+
+    assert has_element?(reloaded, row <> " .loom-timing-span.is-dependency")
+    assert length(:sys.get_state(reloaded.pid).socket.assigns.timeline.rows) == 3
+    assert :sys.get_state(reloaded.pid).socket.assigns.evidence.attempt_id == attempt.attempt_id
   end
 
   test "retained history pages keep the exact target across reload and tabs" do
@@ -118,6 +162,8 @@ defmodule DashboardHost.ExecutionTimelineTest do
 
     {:ok, view, _} = live(build_conn(), "/loom/runs/#{id}?execution_view=timeline")
     assert length(:sys.get_state(view.pid).socket.assigns.timeline.rows) == 40
+    assert has_element?(view, "summary", "40 attempts on this page")
+    assert has_element?(view, "summary", "44 attempts")
     {:ok, snapshot} = Loom.get(DashboardHost.Loom, DashboardHost.Demo.context(), id)
     refute Enum.any?(hd(snapshot.steps).attempts, &(&1.attempt_id == original))
     assert has_element?(view, "[data-timing-attempt='#{original}']")
