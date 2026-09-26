@@ -57,6 +57,20 @@ defmodule DashboardHost.ExecutionTimelineTest do
     assert :sys.get_state(view.pid).socket.assigns.evidence.attempt_id == attempt.attempt_id
   end
 
+  test "graph step selection remains a step selection when switching to timeline" do
+    run = fixture()
+    {:ok, view, _} = live(build_conn(), "/loom/runs/#{run.workflow_id}")
+
+    for step <- run.steps do
+      view |> element("#workflow-graph [data-step='#{step.id}']") |> render_click()
+      view |> element("#execution-view-timeline") |> render_click()
+      assert has_element?(view, "summary[data-timing-step='#{step.id}'][aria-current='true']")
+      refute has_element?(view, ".loom-timing-detail [aria-current='true']")
+      view |> element("#execution-view-graph") |> render_click()
+      assert has_element?(view, ".loom-node[data-step='#{step.id}'][aria-current='step']")
+    end
+  end
+
   test "approval wait boundaries render and open the same gate inspector" do
     for {outcome, status, label} <- [
           {:approve, :completed, "Approved"},

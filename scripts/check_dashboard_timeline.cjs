@@ -14,6 +14,18 @@ const fs = require("node:fs");
     await visit(base + "/loom");
     await page.getByRole("link", {name: /^Product brief/}).click();
     await page.waitForSelector("#workflow-graph:not([hidden])");
+    const graphSteps = await page.locator(".loom-node").evaluateAll(nodes => nodes.map(node => node.dataset.step));
+    for (const step of graphSteps) {
+      await page.locator(`.loom-node[data-step="${step}"]`).click();
+      await page.waitForURL(url => url.searchParams.get("step") === step);
+      await page.locator("#execution-view-timeline").click();
+      await page.waitForSelector("#execution-timeline");
+      assert.equal(await page.locator(`summary[data-timing-step="${step}"]`).getAttribute("aria-current"), "true");
+      assert.equal(await page.locator('.loom-timing-grid [aria-current="true"]').count(), 1);
+      assert(!new URL(page.url()).searchParams.get("attempt"));
+      await page.locator("#execution-view-graph").click();
+      await page.waitForSelector("#workflow-graph:not([hidden])");
+    }
     const graphWidth = (await page.locator("#workflow-graph").boundingBox()).width;
     assert(graphWidth > 1000);
     await page.getByRole("button", {name: "Zoom in", exact: true}).click();

@@ -1,5 +1,17 @@
 # Validation history
 
+## 2026-09-26 — Preserve selection across execution views
+
+Graph/Timeline switches now preserve explicit step, attempt and wait selection
+instead of promoting a graph-selected step to its latest attempt. The selected
+step summary is highlighted when entering Timeline.
+
+Validation: **20 focused timeline/navigation component tests** passed. Read-only
+Chromium verified draft, review and accept across both views and reload, plus
+explicit attempt/wait selection round trips without browser errors. Evidence:
+`/tmp/loom-view-selection.cjs`. Host and browser regression coverage was extended;
+the database-backed host suite was not rerun for this presentation change.
+
 ## 2026-09-26 — Immediate timeline selection feedback
 
 Timeline selection now updates locally in the click handler, alongside expansion,

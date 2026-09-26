@@ -1260,7 +1260,13 @@ defmodule Loom.Dashboard.Components do
                   :for={{mode, name} <- [{"graph", "Graph"}, {"timeline", "Timeline"}]}
                   id={"execution-view-#{mode}"}
                   patch={
-                    Live.run_path(@base, @run.workflow_id, Map.put(@params, "execution_view", mode))
+                    Live.run_path(
+                      @base,
+                      @run.workflow_id,
+                      @selection_params
+                      |> Map.put("step", @selected.id)
+                      |> Map.put("execution_view", mode)
+                    )
                   }
                   aria-current={
                     if Loom.Dashboard.ExecutionTimeline.view(@params["execution_view"]) == mode,
