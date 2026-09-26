@@ -1,0 +1,82 @@
+// Read-only timeline qualification against the disposable dashboard host.
+const { chromium } = require("../packages/loom_dashboard/node_modules/playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+(async () => {
+  const browser = await chromium.launch({headless: true, ...(process.env.CHROMIUM_PATH ? {executablePath: process.env.CHROMIUM_PATH} : {})});
+  const base = process.env.LOOM_DASHBOARD_URL || "http://127.0.0.1:4105";
+  const output = process.env.LOOM_SCREENSHOTS || "/tmp/loom-timeline";
+  const errors = [];
+  try {
+    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    page.on("pageerror", error => errors.push(error.message));
+    const visit = async url => {await page.goto(url); await page.waitForSelector(".phx-connected");};
+    await visit(base + "/loom");
+    await page.getByRole("link", {name: /^Product brief/}).click();
+    await page.waitForSelector("#workflow-graph:not([hidden])");
+    const graphWidth = (await page.locator("#workflow-graph").boundingBox()).width;
+    assert(graphWidth > 1000);
+    await page.getByRole("button", {name: "Zoom in", exact: true}).click();
+    await page.locator("#execution-view-timeline").click();
+    await page.waitForSelector("#execution-timeline");
+    assert(await page.locator("#workflow-graph").isHidden());
+    assert(await page.locator(".loom-timing-span.is-execution").count() > 0);
+    const attempt = page.locator("[data-timing-attempt]").first();
+    const id = await attempt.getAttribute("data-timing-attempt");
+    await page.locator("a.loom-timing-track").first().click();
+    await page.waitForURL(url => url.searchParams.get("attempt") === id);
+    assert.equal(await page.locator("#run-detail").getAttribute("data-selected-attempt"), id);
+    await page.getByRole("link", {name: "4×", exact: true}).click();
+    await page.waitForURL(url => url.searchParams.get("timeline_zoom") === "4");
+    await page.locator(".loom-timing-scroll").evaluate(el => el.scrollLeft = 160);
+    await page.waitForTimeout(1200);
+    assert(await page.locator(".loom-timing-scroll").evaluate(el => el.scrollLeft) >= 150);
+    for (const tab of ["logs", "output", "decisions", "usage", "execution"]) {
+      await page.locator(`#run-tab-${tab}`).click();
+      await page.waitForURL(url => url.searchParams.get("tab") === tab);
+      assert.equal(new URL(page.url()).searchParams.get("attempt"), id);
+      assert.equal(new URL(page.url()).searchParams.get("timeline_zoom"), "4");
+    }
+    await page.reload(); await page.waitForSelector(".phx-connected #execution-timeline");
+    assert.equal(await page.locator("#run-detail").getAttribute("data-selected-attempt"), id);
+    await page.getByRole("link", {name: "1×", exact: true}).click();
+    await page.waitForFunction(() => document.querySelector('.loom-timing-grid').style.width === '100%');
+    await page.locator("#execution-timeline").scrollIntoViewIfNeeded();
+    await page.screenshot({path: output + "-timeline-desktop.png", fullPage: true});
+    const panes = await page.locator('.loom-detail-grid').evaluate(el => [...el.children].map(e => e.getBoundingClientRect().y));
+    assert(Math.abs(panes[0] - panes[1]) < 1);
+    await page.locator("#execution-view-graph").click();
+    await page.waitForSelector("#workflow-graph:not([hidden])");
+    assert((await page.locator("#workflow-graph").boundingBox()).width > 1000);
+    // Fresh mount may fit the graph; in-place switches preserve manual zoom.
+    await page.getByRole("button", {name: "Zoom in", exact: true}).click();
+    const retainedZoom = await page.locator("[data-zoom-label]").textContent();
+    await page.locator("#execution-view-timeline").click();
+    await page.waitForSelector("#execution-timeline");
+    await page.locator("#execution-view-graph").click();
+    await page.waitForSelector("#workflow-graph:not([hidden])");
+    assert.equal(await page.locator("[data-zoom-label]").textContent(), retainedZoom);
+    await page.locator("#execution-view-timeline").click();
+    await page.waitForSelector("#execution-timeline");
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator("#back-to-graph").click();
+    await page.waitForSelector('#run-detail[data-pane="graph"]');
+    await page.locator(`[data-timing-attempt="${id}"]`).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('#run-detail[data-pane="inspector"]');
+    await page.waitForFunction(() => document.activeElement.id === "step-inspector-title");
+    await page.locator("#back-to-graph").click();
+    await page.waitForSelector('#run-detail[data-pane="graph"]');
+    await page.waitForFunction(id => document.activeElement.dataset.timingAttempt === id, id);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({path: output + "-timeline-mobile.png", fullPage: true});
+    await page.evaluate(() => window.liveSocket.disconnect());
+    await page.evaluate(() => window.liveSocket.connect());
+    await page.waitForSelector(".phx-connected #execution-timeline");
+    assert.equal(new URL(page.url()).searchParams.get("attempt"), id);
+    assert.deepEqual(errors, []);
+    const result = {result: "passed", checks: ["graph default and preserved zoom", "recorded intervals", "exact attempt across five tabs and reload", "bounded zoom and scroll on polling", "shared desktop inspector/history", "mobile keyboard selection and focus return", "no page overflow", "reconnect"], errors};
+    fs.writeFileSync(output + "-timeline-browser.json", JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exit(1); });

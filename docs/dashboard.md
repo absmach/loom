@@ -86,6 +86,21 @@ normal page scrolling, without a fixed-height inner pane. At narrow widths,
 selecting a graph step opens the inspector; **Back to graph** returns focus to it.
 Graph pan/zoom and disclosures survive tab changes and live refreshes.
 
+The Execution panel also offers an optional **Timeline**. Graph remains the default.
+Timeline places recorded queue and engine-execution intervals on a shared UTC axis.
+Click an attempt label or bar to open that exact attempt in the same inspector;
+untimed gate rows open the gate. Use 1×–8× zoom and scroll the chart to inspect
+short intervals. The mode, zoom and snapshot page survive links and reloads.
+On mobile, **Back to timeline** returns to the selected row.
+
+This view contains the latest five attempts per step from the run snapshot, in
+step/attempt order, with 40 rows per page. An omission count identifies older
+attempts that these pages cannot discover. Event-retention warnings stay separate.
+Approval/dependency waits and model/tool/child-run spans have no timing bars.
+Missing endpoints stay unmeasured, clock-order errors are explicit, and an
+uncertain external effect may outlive the recorded engine interval. The graph
+remains the source for dependency relationships; timestamp overlap is not causality.
+
 **Run history** is visible beside the inspector in Execution, containing durable
 events and command receipts. It stacks below the inspector on narrow screens. **New run updates**, failure evidence links and older History
 bookmarks lead to this section. It is supporting audit information, not a separate

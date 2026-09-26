@@ -157,10 +157,15 @@ export const LoomRun = {
             current.id !== "back-to-graph")
         )
           return;
+        const timelineTarget = [...this.el.querySelectorAll("[data-timing-step]")].find(
+          (node) => node.dataset.timingStep === this.el.dataset.selectedStep &&
+            (!node.dataset.timingAttempt || node.dataset.timingAttempt === this.el.dataset.selectedAttempt));
         const target =
           this.el.dataset.pane === "inspector"
             ? this.el.querySelector("#step-inspector-title")
-            : [...this.el.querySelectorAll("[data-step].loom-node")].find(
+            : this.el.dataset.executionView === "timeline"
+              ? timelineTarget || this.el.querySelector("#execution-view-timeline")
+              : [...this.el.querySelectorAll("[data-step].loom-node")].find(
                 (node) => node.dataset.step === this.el.dataset.selectedStep,
               );
         target?.focus({ preventScroll: true });

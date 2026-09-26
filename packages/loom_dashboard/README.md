@@ -177,7 +177,8 @@ Tailwind configuration or package asset rebuild is needed for release deployment
 The graph uses SVG plus small JS hooks; all reads and page rendering remain LiveView.
 `LoomActivity` follows the bottom of the activity window while following is enabled.
 Register all four hooks when upgrading. `LoomRun` handles mobile pane focus, preserved activity scroll positions, unread run updates and legacy evidence
-fragments. Run navigation and evidence remain server-rendered.
+fragments. It also returns mobile focus to the selected timeline row. Run navigation
+and evidence remain server-rendered.
 
 ### Runs preferences
 

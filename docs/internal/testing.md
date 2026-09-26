@@ -77,6 +77,13 @@ CHROMIUM_PATH=/path/to/chrome \
 python3 scripts/check_postgres_dashboard.py --output /tmp/loom-dashboard-check
 ```
 
+The gate runs the existing dashboard journeys plus `check_dashboard_timeline.cjs`.
+On an already migrated **disposable** dashboard fixture with its PostgreSQL test
+environment configured, `python3 scripts/dashboard_postgres_browser.py /tmp/timing-check --timeline-only`
+starts a seeded host and runs only the timeline journeys. Create the output
+directory first. The timeline runner checks graph preservation, exact-attempt
+navigation, zoom, reload/reconnect and mobile focus without submitting operations.
+
 The browser command above is a substantial host gate, not a quick CSS check. For
 manual inspection use the separately owned preview from [Getting started](../getting-started.md).
 Never point a destructive qualification script at that preview or a product database.

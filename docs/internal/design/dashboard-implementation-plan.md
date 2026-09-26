@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–04 complete; UX-05 timing-contract audit is next
+**Status:** UX-01–04 complete; UX-05 timing audit and optional snapshot timeline delivered, full-history contract remains open
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -56,7 +56,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
 | UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
-| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Contract audit required |
+| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md) and optional snapshot timeline; complete-history paging remains open |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
 | UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
@@ -211,6 +211,18 @@ prevent navigation or copying a view link. See the [user guide](../../dashboard.
 
 ## UX-05 — Timeline and timing contract
 
+**First increment delivered:** [timing coverage audit](dashboard-timing-contract.md)
+and an opt-in recorded-attempt timeline. Graph stays the default. Queue/execution
+bars require ordered endpoints; missing or reversed times stay unmeasured. Rows
+share exact inspector selection with the graph, with bounded local pages and
+1×–8× zoom. Coverage shows omitted older attempts and event-history truncation.
+The approved full-width upper panel and lower inspector/history pair are retained.
+
+**Still open:** snapshots expose only five attempts per step. Full retained-attempt
+discovery needs a public authorized paging contract; wait spans, model/tool spans
+and child-run causality need additional instrumentation. This increment does not
+complete UX-05 or justify switching the default to Timeline.
+
 First write a coverage table for existing operation/attempt timestamps, queue and
 wait boundaries, event identity, causality, clock source, retention and pagination.
 Start with engine-backed operations and attempts. Do not pair arbitrary log lines
@@ -355,7 +367,8 @@ button to retain list density. Saved configurations exclude receipts, page curso
 commands and authority; detail/back links still retain the originating page.
 The approved UX-03 graph and inspector/history layout is unchanged.
 
-The next slice is **UX-05**, beginning with its timing/identity coverage audit.
+The next **UX-05** increment is the retained-attempt discovery/paging contract.
+The timing audit and optional snapshot timeline are implemented.
 Arbitrary custom metadata, shared team views and additional sorting need public
 contracts; UX-04 does not invent these or require an engine/service migration.
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Browser qualification on the PostgreSQL runner's disposable dashboard database."""
+import argparse
 import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -17,7 +17,11 @@ HOST = ROOT / 'examples/dashboard_host'
 
 def main():
     assert os.environ.get('LOOM_PG_DASHBOARD_TEST') == '1'
-    output = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--timeline-only', action='store_true')
+    args = parser.parse_args()
+    output = args.output
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
@@ -47,13 +51,16 @@ def main():
                 time.sleep(0.1)
             browser_env = dict(env, LOOM_DASHBOARD_URL=base, LOOM_CHECK_BUDGET='1',
                                LOOM_SCREENSHOTS=str(output / 'dashboard'))
-            browser = subprocess.Popen(['node', 'scripts/check_dashboard_browser.cjs'],
-                                       cwd=ROOT, env=browser_env, start_new_session=True)
-            try:
-                if browser.wait(timeout=300):
-                    raise RuntimeError('Dashboard browser checks failed')
-            finally:
-                stop(browser)
+            checks = ['check_dashboard_timeline.cjs'] if args.timeline_only else [
+                'check_dashboard_browser.cjs', 'check_dashboard_timeline.cjs']
+            for check in checks:
+                browser = subprocess.Popen(['node', 'scripts/' + check],
+                                           cwd=ROOT, env=browser_env, start_new_session=True)
+                try:
+                    if browser.wait(timeout=300):
+                        raise RuntimeError('Dashboard browser checks failed: ' + check)
+                finally:
+                    stop(browser)
         finally:
             stop(host)
 

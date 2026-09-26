@@ -1,5 +1,51 @@
 # Validation history
 
+## 2026-09-26 — UX-05 first increment: Recorded-attempt timeline
+
+Completed the [timing coverage audit](design/dashboard-timing-contract.md) and
+added an optional `execution_view=timeline` beside the default Graph. The timeline
+uses only the existing authorized snapshot: recorded queue/start/finish boundaries,
+latest five attempts per step, separate retry rows and current untimed step states.
+There are no per-row evidence reads or engine/storage changes. Omitted older
+attempts and expired event history are explicit. Missing/open intervals have no
+invented duration; reversed timestamps produce an unavailable interval warning.
+
+Labels and bars select exact step/attempt targets in the existing lower inspector;
+Run history stays on the right. Presentation links retain timeline mode, bounded
+1×/2×/4×/8× zoom and local 40-row page, without replacing action targets. Graph
+pan/zoom survives an in-place view switch. Mobile return focus follows the selected
+timeline row. Recorded-boundary tooltips expose ISO timestamps with milliseconds.
+
+Validation used disposable PostgreSQL fixture `loom-ux05-17d817fd9b`:
+
+- Dashboard package suite: **83 passed**, including overlapping intervals, retries,
+  uncertainty without a finish, approval/dependency waits, missing timestamps,
+  zero-length real intervals, reversed clocks, omitted attempts, event truncation,
+  a 1,024-step snapshot, bounded pages/zoom and navigation context.
+- Affected host suites (`execution_timeline`, `run_tabs`, `approvals`, `navigation`):
+  **25 passed, 1 excluded** by the existing retention fixture gate. Tested exact
+  selection across tabs, preserved view/zoom, malformed query values, revoked reads,
+  existing approval/confirmation behavior and workspace navigation.
+- Focused Chromium timeline suite: **passed**, including label/bar drill-down,
+  graph default and retained zoom, shared inspector/history, exact selection across
+  five tabs/reload/reconnect, chart scroll on polling, 390 px keyboard focus return
+  and no page overflow. Desktop and mobile screenshots were captured; desktop
+  timeline visually inspected.
+- The standard PostgreSQL browser harness now also runs the timeline suite;
+  `--timeline-only` selects the focused check. Final focused run used this entry
+  point. No new full dashboard/storage/release qualification is claimed.
+- Assets rebuilt; architecture boundaries, script syntax, formatting and whitespace
+  checks passed. Persistent preview testing remained read-only.
+
+Evidence: `/tmp/loom-ux05-validation/dashboard-timeline-browser.json`,
+`dashboard-timeline-desktop.png`, and `dashboard-timeline-mobile.png` in the same
+directory. Preview: `http://localhost:4115/loom`.
+
+**UX-05 remains in progress.** This is a snapshot attempt view, not full-history
+tracing. Discovering omitted attempts needs an authorized public paging contract;
+wait spans, model/tool spans and child-run relationships need further producer
+contracts. The default remains Graph until the complete coverage criteria are met.
+
 ## 2026-09-26 — UX-04: Columns, saved views and stable Runs
 
 Implemented a bounded optional column catalog with the host `run_columns/1`

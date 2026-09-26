@@ -1151,6 +1151,7 @@ defmodule Loom.Dashboard.Components do
       phx-hook="LoomRun"
       data-run={@run.workflow_id}
       data-tab={@tab}
+      data-execution-view={Loom.Dashboard.ExecutionTimeline.view(@params["execution_view"])}
       data-pane={@params["pane"]}
       data-selected-step={@selected.id}
       data-selected-attempt={@params["attempt"]}
@@ -1241,7 +1242,25 @@ defmodule Loom.Dashboard.Components do
         <div id="run-execution-layout" class="loom-execution-layout">
           <section class="loom-panel loom-graph-panel loom-graph-pane">
             <div class="loom-panel-title">
-              <h2>Workflow graph <span class="loom-count">{length(@run.steps)}</span></h2>
+              <h2>
+                {if @params["execution_view"] == "timeline",
+                  do: "Attempt timeline",
+                  else: "Workflow graph"} <span class="loom-count">{length(@run.steps)} steps</span>
+              </h2>
+              <nav class="loom-execution-switch" aria-label="Execution view">
+                <.link
+                  :for={{mode, name} <- [{"graph", "Graph"}, {"timeline", "Timeline"}]}
+                  id={"execution-view-#{mode}"}
+                  patch={
+                    Live.run_path(@base, @run.workflow_id, Map.put(@params, "execution_view", mode))
+                  }
+                  aria-current={
+                    if Loom.Dashboard.ExecutionTimeline.view(@params["execution_view"]) == mode,
+                      do: "true"
+                  }
+                  class="loom-button"
+                >{name}</.link>
+              </nav>
               <.link
                 class="loom-button loom-mobile-pane"
                 patch={Live.run_path(@base, @run.workflow_id, Map.put(@params, "pane", "inspector"))}
@@ -1249,6 +1268,7 @@ defmodule Loom.Dashboard.Components do
             </div>
             <div
               id="workflow-graph"
+              hidden={@params["execution_view"] == "timeline"}
               class="loom-graph"
               phx-hook="LoomGraph"
               data-run={@run.workflow_id}
@@ -1307,6 +1327,13 @@ defmodule Loom.Dashboard.Components do
               </div>
               <span class="loom-graph-hint">Drag to pan · use + / − to zoom</span>
             </div>
+            <Loom.Dashboard.ExecutionTimeline.panel
+              :if={@params["execution_view"] == "timeline"}
+              run={@run}
+              selected={@selected}
+              params={@params}
+              base={@base}
+            />
           </section>
 
           <div class="loom-detail-grid">
@@ -1322,7 +1349,7 @@ defmodule Loom.Dashboard.Components do
                   class="loom-button loom-mobile-pane"
                   id="back-to-graph"
                   patch={Live.run_path(@base, @run.workflow_id, Map.put(@params, "pane", "graph"))}
-                >← Back to graph</.link>
+                >← Back to {if @params["execution_view"] == "timeline", do: "timeline", else: "graph"}</.link>
                 <p class="loom-step-reason">{step_reason(@selected)}</p>
                 <.run_continuation run={@run} />
                 <section
