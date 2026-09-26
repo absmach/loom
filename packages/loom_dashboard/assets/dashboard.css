@@ -1368,6 +1368,14 @@
 .loom-dashboard .loom-step-pane #execution-evidence > h3 { margin-top: 8px; }
 .loom-dashboard .loom-step-pane .loom-attempt-list { margin-bottom: 12px; }
 .loom-dashboard .loom-detail-grid > * { min-width: 0; }
+.loom-dashboard .loom-gate-summary { display: grid; justify-items: start; gap: 12px; margin-top: 16px; }
+.loom-dashboard .loom-gate-summary h3 { margin: 0; }
+.loom-dashboard .loom-gate-summary p { margin: 0; color: var(--loom-muted); font-size: 12px; line-height: 1.6; }
+.loom-dashboard #run-decisions { display: grid; gap: 16px; }
+.loom-dashboard #run-decisions > .loom-approvals { margin: 0; }
+.loom-dashboard #run-decisions .loom-approvals > details > summary { padding: 18px 20px; }
+.loom-dashboard #run-decisions .loom-approvals-body { padding: 0 20px 20px; }
+
 @media (max-width: 1100px) {
   .loom-dashboard .loom-mobile-pane { display: inline-flex; margin-bottom: 10px; }
   .loom-dashboard [data-pane="graph"] .loom-step-pane, .loom-dashboard [data-pane="inspector"] .loom-graph-pane { display: none; }
@@ -1380,7 +1388,35 @@
   .loom-dashboard .loom-run-header .loom-run-meta { gap: 12px 20px; }
   .loom-dashboard .loom-run-header .loom-action-buttons { justify-content: flex-start; flex-wrap: wrap; }
   .loom-dashboard .loom-tab-content { padding: 14px; }
+  .loom-dashboard #run-decisions .loom-approvals > details > summary { padding: 16px 14px; }
+  .loom-dashboard #run-decisions .loom-approvals-body { padding: 0 14px 14px; }
+
   .loom-dashboard .loom-run-navigation { display: block; }
   .loom-dashboard #run-updates:not([hidden]) { display: inline-block; margin-bottom: 12px; }
   .loom-dashboard #run-tabs { gap: 20px; }
 }
+
+/* Collection preferences stay compact; the run inspector layout is independent. */
+.loom-dashboard .loom-runs-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.loom-dashboard .loom-view-options { position: relative; }
+.loom-dashboard .loom-view-options > summary { cursor: pointer; list-style: none; }
+.loom-dashboard .loom-view-options > summary::-webkit-details-marker { display: none; }
+.loom-dashboard .loom-view-options-body { position: absolute; right: 0; top: calc(100% + 8px); width: 350px; max-width: calc(100vw - 48px); z-index: 30; padding: 18px; border: 1px solid var(--loom-border); border-radius: 10px; background: var(--loom-panel); box-shadow: 0 12px 32px #0005; }
+.loom-dashboard #run-columns fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.loom-dashboard #run-columns legend { font-weight: 600; margin-bottom: 8px; }
+.loom-dashboard #run-columns p { grid-column: 1 / -1; margin-bottom: 4px; }
+.loom-dashboard #run-columns label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.loom-dashboard #run-saved-views { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--loom-border); }
+.loom-dashboard #run-saved-views label { display: grid; gap: 6px; margin: 12px 0 8px; font-size: 12px; }
+.loom-dashboard #run-saved-views :is(input, select) { width: 100%; max-width: 100%; min-width: 0; background: var(--loom-bg); border: 1px solid var(--loom-border); border-radius: 5px; padding: 8px; color: var(--loom-text); }
+.loom-dashboard #run-saved-views p { font-size: 11px; margin-top: 10px; }
+.loom-dashboard .loom-run-reason { display: block; font-size: 10px; color: var(--loom-muted); margin-top: 4px; min-height: 12px; line-height: 12px; }
+@media (max-width: 720px) {
+  .loom-dashboard .loom-runs-heading { flex-wrap: wrap; gap: 12px; }
+  .loom-dashboard .loom-view-options-body { right: auto; left: 0; top: 100%; }
+  .loom-dashboard .loom-view-options { position: static; }
+  .loom-dashboard .loom-runs-heading { position: relative; }
+}
+.loom-dashboard #runs-table tbody tr { height: 60px; }
+.loom-dashboard .loom-run-placeholder { height: 60px; color: var(--loom-muted); font-size: 11px; }
+.loom-dashboard #refresh-runs { min-width: 160px; }

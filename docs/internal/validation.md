@@ -1,5 +1,57 @@
 # Validation history
 
+## 2026-09-26 — UX-04: Columns, saved views and stable Runs
+
+Implemented a bounded optional column catalog with the host `run_columns/1`
+allowlist; required run identity/status remain visible. Named views are local to
+the browser and namespaced by host/base, instance, authorized scope and actor.
+Only collection view, search/status, fixed UTC range and columns are stored.
+Copied links add the current workspace but exclude receipts, commands, authority
+and page cursors. Detail/back navigation retains the originating page and columns.
+
+All-runs polling retains row identity and position, updates matching summaries,
+and replaces rows missing from the current bounded page with content-free
+placeholders. The existing Refresh button indicates changed membership; refresh
+adopts the current rows and cursor. Totals remain current. Unconfirmed bulk targets
+with changed revisions or lost eligibility are visibly removed; prepared commands
+remain frozen. The full-width UX-03 graph and inspector/history pair are unchanged.
+
+Validation used disposable PostgreSQL fixture `loom-ux04-2274fac3f4`; no mutation tests ran
+against the persistent preview.
+
+- `mix test` in `packages/loom_dashboard`: **76 passed**.
+- Initial affected host suites (`run_collection`, `runs_views`, `bulk`, `run_tabs`):
+  **27 passed**, including new-arrival holding, safe placeholders, stale selection,
+  portable-field/scope validation, no-optional-column links and bounded pagination.
+- Expanded host suites added `dashboard` and `navigation`: **75 passed**, one old
+  exact-URL assertion failed because column choices now travel with the link, and
+  one retention test was excluded by its existing fixture gate. Updated that
+  expectation and reran `navigation_test.exs`: **13 passed**. No remaining failure.
+- Full `scripts/dashboard_postgres_browser.py` / `check_dashboard_browser.cjs`:
+  **passed**, Chromium 152.0.7977.82. Covers saved-view reload/apply/copy, workspace
+  isolation, malformed local storage, desktop/mobile layout, a real new run while
+  keyboard focus and row position stay fixed, and existing action/receipt,
+  artifact, run-tab, graph, history and reconnect journeys.
+- The first browser pass caught excess vertical space from a new-results banner.
+  Moved the notice into Refresh and restored compact rows; the corrected suite
+  passes the first-five-rows-at-1440×900 check and 390 px layouts.
+- Read-only managed preview check: **passed**. Graph width 1,138 px; lower panes
+  621 px and 497 px with aligned tops. Run history remains visible on the right;
+  no separate History tab or browser errors. Desktop chooser and mobile screenshots
+  visually inspected. Final CSS keeps live rows and placeholders at 60 px minimum.
+- Assets rebuilt; formatting, browser script syntax, `git diff --check` and
+  `scripts/check_architecture.py` passed. Source hooks, packaged hooks and host
+  hook registration include `LoomRuns`. No new storage/release qualification claimed.
+
+Evidence: `/tmp/loom-ux04-validation/dashboard-browser.json`, browser screenshots
+in that directory, `/tmp/loom-ux04-preview-options.png` and
+`/tmp/loom-ux04-preview-detail.png`. Managed preview remains
+`http://localhost:4115/loom`, backed by its retained PostgreSQL database.
+
+Limits: creation ranges are fixed (Latest 24 hours advances them); metadata is the
+public summary catalog, not arbitrary payload fields; saved views are browser-local,
+not shared/team-owned; search/sort remain those of the public query contract.
+
 ## 2026-09-26 — UX-03 correction: Graph above inspector and history
 
 Latest user feedback supersedes the full-width inspector/collapsed-history trial.

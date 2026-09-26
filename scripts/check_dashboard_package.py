@@ -126,7 +126,7 @@ def main():
                 assert ".loom-dashboard" in get(base + "/loom-assets/v1/dashboard.css")
                 hooks = get(base + "/loom-assets/v1/hooks.js")
                 host_js = get(base + "/assets/app.js")
-                for hook in ("LoomGraph", "LoomActivity", "LoomRun"):
+                for hook in ("LoomGraph", "LoomActivity", "LoomRun", "LoomRuns"):
                     assert "export const " + hook in hooks
                     assert hook in host_js
                 print(json.dumps({"result": "passed", "snapshot": revision,

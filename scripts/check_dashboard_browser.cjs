@@ -55,6 +55,47 @@ const crypto = require("node:crypto");
     await page.waitForFunction(
       () => window.liveSocket && document.querySelector(".phx-connected"),
     );
+    // UX-04: local views restore only allowlisted collection configuration.
+    await page.locator("#run-view-options summary").click();
+    await page.locator('input[name="columns[revision]"]').check();
+    await page.waitForSelector('#runs-table th[data-column="revision"]');
+    await page.locator("#run-view-name").fill("My review view");
+    await page.locator("#save-run-view").click();
+    await page.waitForFunction(() => document.querySelector("#run-view-notice").textContent === "View saved.");
+    const savedConfig = await page.locator("#runs-collection").getAttribute("data-view-config");
+    const savedScope = await page.locator("#runs-collection").getAttribute("data-scope");
+    const stored = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("loom:runs:v1:")));
+    assert.equal(stored.length, 1);
+    assert.deepEqual(JSON.parse(stored[0][1])[0].params, JSON.parse(savedConfig));
+    for (const key of Object.keys(JSON.parse(savedConfig))) assert(["view", "q", "status", "from", "to", "columns"].includes(key));
+    await reload();
+    await page.locator("#run-view-options summary").click();
+    assert.equal(await page.locator("#saved-run-view option").count(), 2);
+    await page.locator('input[name="columns[revision]"]').uncheck();
+    await page.waitForFunction(() => !document.querySelector('#runs-table th[data-column="revision"]'));
+    await page.locator("#saved-run-view").selectOption("0");
+    await page.locator("#apply-run-view").click();
+    await page.waitForSelector('#runs-table th[data-column="revision"]');
+    const portable = new URL(await page.locator("#runs-collection").getAttribute("data-view-url"), base);
+    assert.equal(portable.searchParams.get("columns"), JSON.parse(savedConfig).columns);
+    await page.locator("#copy-run-view").click();
+    await page.waitForFunction(() => /copied|Copy this/.test(document.querySelector("#run-view-notice").textContent));
+    await page.getByLabel("Workspace", {exact: true}).selectOption("sandbox");
+    await page.waitForURL(url => url.searchParams.get("workspace") === "sandbox");
+    await page.waitForFunction(scope => document.querySelector("#runs-collection").dataset.scope !== scope, savedScope);
+    assert.equal(await page.locator("#saved-run-view option").count(), 1);
+    assert.equal(await page.locator("#run-view-name").inputValue(), "");
+    await page.getByLabel("Workspace", {exact: true}).selectOption("studio");
+    await page.waitForURL(url => url.searchParams.get("workspace") === "studio");
+    assert.equal(await page.locator("#saved-run-view option").count(), 2);
+    // Corrupted browser storage cannot inject markup or stop the dashboard.
+    await page.evaluate(([key]) => localStorage.setItem(key, "not json"), stored[0]);
+    await reload();
+    await page.locator("#run-view-options summary").click();
+    assert.equal(await page.locator("#saved-run-view option").count(), 1);
+    assert((await page.locator("#run-view-notice").textContent()).includes("could not be loaded"));
+    await page.evaluate(([key]) => localStorage.removeItem(key), stored[0]);
+    await visit(base + "/loom");
     // Host-scoped navigation across two resources and a separate instance.
     assert.equal(await page.locator("#workspace-select option").count(), 3);
     await page.getByLabel("Workspace", {exact: true}).selectOption("review");
@@ -1203,12 +1244,38 @@ const crypto = require("node:crypto");
     await page.waitForSelector("#schedules-empty");
     assert.equal(await page.locator("#schedule-detail").count(), 0);
     assert.equal(await page.locator("#schedule-receipt").count(), 0);
+    // A real new run must not move a focused row or silently enter the page.
+    await page.setViewportSize({width: 1440, height: 900});
+    const range = new URLSearchParams({from: new Date(Date.now() - 86400000).toISOString().slice(0, 19), to: new Date(Date.now() + 3600000).toISOString().slice(0, 19)});
+    await visit(base + "/loom?" + range);
+    const stableRow = page.locator("#runs-table tbody tr").first();
+    const stableID = await stableRow.getAttribute("id");
+    const initialIDs = await page.locator("#runs-table tbody tr").evaluateAll(rows => rows.map(row => row.id));
+    await stableRow.locator("a.loom-run-name").focus();
+    const beforeBox = await stableRow.boundingBox();
+    const csrf = await page.locator('meta[name="csrf-token"]').getAttribute("content");
+    const submitted = await context.request.post(base + "/demo/runs", {form: {_csrf_token: csrf}, maxRedirects: 0});
+    assert.equal(submitted.status(), 302);
+    const newID = submitted.headers().location.split("/").pop();
+    await page.waitForSelector("#runs-new-results");
+    assert.deepEqual(await page.locator("#runs-table tbody tr").evaluateAll(rows => rows.map(row => row.id)), initialIDs);
+    assert.equal(await page.evaluate(() => document.activeElement.closest("tr")?.id), stableID);
+    const afterBox = await page.locator(`#${stableID}`).boundingBox();
+    assert(Math.abs(beforeBox.y - afterBox.y) < 1, "new-result notice moved the focused row");
+    await page.locator("#refresh-runs").click();
+    await page.waitForSelector(`#run-${newID}`);
+    assert.equal(await page.locator("#runs-table tbody tr").first().getAttribute("id"), `run-${newID}`);
+    await page.locator("#run-view-options summary").click();
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "view menu overflows mobile viewport");
+    await page.screenshot({path: output + "-saved-views-mobile.png", fullPage: true});
     assert.deepEqual(errors, []);
     const result = {
       result: "passed",
       browser: await browser.version(),
       budget_check: process.env.LOOM_CHECK_BUDGET === "1",
       checks: [
+        "scoped browser-local saved views, portable columns, malformed storage, mobile chooser, and focused row stability under new arrivals",
         "approval-only pagination, exact decision bookmarks, current gate and candidate evidence links, passive reload/reconnect, keyboard disclosure and mobile layout",
         "bound product evidence, explicit unknown evaluation, keyboard disclosure preserved across refresh, escaped text and mobile layout",
         "recorded evaluator version, candidate fingerprint and original source attempt with keyboard disclosure and mobile layout",

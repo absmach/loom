@@ -15,6 +15,8 @@ defmodule Loom.Dashboard.Live do
     Inspection,
     OutstandingCapacity,
     RunsView,
+    RunPreferences,
+    RunListing,
     RunNavigation,
     Schedules
   }
@@ -44,6 +46,11 @@ defmodule Loom.Dashboard.Live do
        bulk_enabled: false,
        bulk_selectable: [],
        runs: [],
+       collection_key: nil,
+       pending_results: 0,
+       available_columns: [],
+       columns: [],
+       preference_scope: nil,
        aggregate: nil,
        cohort_error: nil,
        history: nil,
@@ -137,6 +144,7 @@ defmodule Loom.Dashboard.Live do
         ),
       "workspace" => workspace_param(params),
       "view" => if(socket.assigns.live_action == :index, do: RunsView.resolve(params)),
+      "columns" => Map.get(params, "columns"),
       "batch" => text(params["batch"], 256),
       "capacity" => text(params["capacity"], 256),
       "outstanding" => text(params["outstanding"], 256),
@@ -236,10 +244,46 @@ defmodule Loom.Dashboard.Live do
     end
   end
 
+  def handle_event("refresh_runs", _, socket) do
+    {:noreply, socket |> assign(collection_key: nil) |> refresh()}
+  end
+
+  def handle_event(
+        "run_columns",
+        %{"columns" => selected},
+        %{assigns: %{live_action: :index, error: nil}} = socket
+      ) do
+    selected = if is_map(selected), do: Map.keys(selected), else: []
+
+    columns =
+      RunPreferences.columns(
+        Enum.join(Enum.filter(selected, &is_binary/1), ","),
+        socket.assigns.available_columns
+      )
+
+    params = Map.put(socket.assigns.params, "columns", RunPreferences.encode(columns))
+    {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
+  end
+
+  def handle_event("apply_run_view", %{"scope" => scope, "params" => saved}, socket)
+      when is_map(saved) do
+    if socket.assigns.live_action == :index and is_nil(socket.assigns.error) and
+         scope == socket.assigns.preference_scope do
+      params =
+        RunPreferences.portable(saved, socket.assigns.available_columns)
+        |> Map.merge(Map.take(socket.assigns.params, ["workspace"]))
+
+      {:noreply, push_patch(socket, to: path(socket.assigns.base_path, params))}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_event("filter", %{"filters" => filters}, socket) when is_map(filters) do
     params = %{
       "workspace" => socket.assigns.params["workspace"],
       "view" => socket.assigns.params["view"],
+      "columns" => socket.assigns.params["columns"],
       "batch" => socket.assigns.params["batch"],
       "capacity" => socket.assigns.params["capacity"],
       "outstanding" => socket.assigns.params["outstanding"],
@@ -301,6 +345,7 @@ defmodule Loom.Dashboard.Live do
       |> Map.take([
         "workspace",
         "view",
+        "columns",
         "batch",
         "capacity",
         "outstanding",
@@ -672,6 +717,17 @@ defmodule Loom.Dashboard.Live do
           Schedules.load(socket, access)
 
         :index ->
+          available = RunPreferences.allowed(socket.assigns.resolver, access)
+          columns = RunPreferences.columns(socket.assigns.params["columns"], available)
+
+          socket =
+            assign(socket,
+              available_columns: available,
+              columns: columns,
+              preference_scope: RunPreferences.namespace(socket.assigns.base_path, access),
+              params: Map.put(socket.assigns.params, "columns", RunPreferences.encode(columns))
+            )
+
           socket = load_runs(socket, access)
 
           if socket.assigns.error,
@@ -788,13 +844,22 @@ defmodule Loom.Dashboard.Live do
     socket =
       case result do
         {:ok, page} ->
+          key = RunListing.key(p)
+
+          {rows, pending} =
+            if view == "all" and socket.assigns.collection_key == key,
+              do: RunListing.reconcile(socket.assigns.runs, page.workflows),
+              else: {page.workflows, 0}
+
           assign(socket,
             error: nil,
-            runs: page.workflows,
+            collection_key: key,
+            pending_results: pending,
+            runs: rows,
             aggregate: page.aggregate,
             cohort_error: nil,
-            next_cursor: page.next_cursor,
-            has_more: page.has_more
+            next_cursor: if(pending > 0, do: socket.assigns.next_cursor, else: page.next_cursor),
+            has_more: if(pending > 0, do: socket.assigns.has_more, else: page.has_more)
           )
 
         {:error, %{code: code}}
@@ -804,6 +869,8 @@ defmodule Loom.Dashboard.Live do
             runs: [],
             aggregate: nil,
             cohort_error: code,
+            collection_key: nil,
+            pending_results: 0,
             next_cursor: "",
             has_more: false
           )
@@ -1136,6 +1203,11 @@ defmodule Loom.Dashboard.Live do
       run: nil,
       failure_event: nil,
       runs: [],
+      collection_key: nil,
+      pending_results: 0,
+      preference_scope: nil,
+      available_columns: [],
+      columns: [],
       aggregate: nil,
       cohort_error: nil,
       history: nil,
@@ -1321,6 +1393,10 @@ defmodule Loom.Dashboard.Live do
             bulk_enabled={@bulk_enabled}
             bulk_selectable={@bulk_selectable}
             runs={@runs}
+            columns={@columns}
+            available_columns={@available_columns}
+            preference_scope={@preference_scope}
+            pending_results={@pending_results}
             aggregate={@aggregate}
             cohort_error={@cohort_error}
             history={@history}

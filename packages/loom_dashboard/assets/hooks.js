@@ -196,3 +196,108 @@ export const LoomRun = {
     this.el.removeEventListener("click", this.click);
   },
 };
+
+// Saved views contain only bounded presentation/query values. Applying a view
+// always goes through the server's current workspace and authorization checks.
+export const LoomRuns = {
+  mounted() {
+    this.click = (event) => {
+      const id = event.target.closest("button")?.id;
+      if (!["save-run-view", "apply-run-view", "delete-run-view", "copy-run-view"].includes(id)) return;
+      event.preventDefault();
+      this.act(id);
+    };
+    this.el.addEventListener("click", this.click);
+    this.syncScope();
+  },
+  updated() { this.syncScope(); },
+  destroyed() { this.el.removeEventListener("click", this.click); },
+  field(id) { return this.el.querySelector(`#${id}`); },
+  notice(message) { this.field("run-view-notice").textContent = message; },
+  config(value) {
+    const clean = {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) return clean;
+    for (const key of ["view", "q", "status", "from", "to", "columns"]) {
+      if (typeof value[key] === "string" && value[key].length <= (key === "q" ? 256 : 128)) clean[key] = value[key];
+    }
+    return clean;
+  },
+  syncScope() {
+    if (this.scope === this.el.dataset.scope) return;
+    this.scope = this.el.dataset.scope;
+    this.key = `loom:runs:v1:${location.origin}:${this.el.dataset.base}:${this.scope}`;
+    this.views = [];
+    this.field("run-view-name").value = "";
+    this.field("run-view-link").value = "";
+    this.field("run-view-link").hidden = true;
+    this.notice("");
+    try {
+      const raw = localStorage.getItem(this.key);
+      if (raw && raw.length > 20000) throw new Error("oversized");
+      const data = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(data)) throw new Error("invalid");
+      this.views = data.slice(0, 10).filter((view) => view && typeof view.name === "string" && view.name.trim() && view.name.length <= 64 && view.params && typeof view.params === "object" && !Array.isArray(view.params))
+        .map((view) => ({name: view.name, params: this.config(view.params)}));
+    } catch (_) { this.notice("Saved views could not be loaded in this browser."); }
+    this.renderViews();
+  },
+  renderViews(selected = "") {
+    const select = this.field("saved-run-view");
+    select.replaceChildren(new Option("Choose a saved view", ""));
+    this.views.forEach((view, index) => select.add(new Option(view.name, String(index))));
+    select.value = selected;
+  },
+  persist(next, selected) {
+    try {
+      localStorage.setItem(this.key, JSON.stringify(next));
+      this.views = next;
+      this.renderViews(selected);
+      return true;
+    } catch (_) {
+      this.notice("This browser could not save the view. You can still copy its link.");
+      return false;
+    }
+  },
+  async act(id) {
+    this.syncScope();
+    if (!this.scope) return;
+    const scope = this.scope;
+    if (id === "copy-run-view") {
+      const url = new URL(this.el.dataset.viewUrl, location.origin);
+      if (url.origin !== location.origin) return;
+      try {
+        await navigator.clipboard.writeText(url.href);
+        if (this.scope === scope) this.notice("View link copied.");
+      } catch (_) {
+        if (this.scope !== scope) return;
+        const input = this.field("run-view-link");
+        input.value = url.href;
+        input.hidden = false;
+        input.focus();
+        input.select();
+        this.notice("Copy this view link.");
+      }
+      return;
+    }
+    if (id === "save-run-view") {
+      const name = this.field("run-view-name").value.trim().slice(0, 64);
+      if (!name) return this.notice("Enter a name for this view.");
+      const next = [...this.views];
+      const existing = next.findIndex((view) => view.name === name);
+      if (existing < 0 && next.length >= 10) return this.notice("You can save 10 views. Delete one or reuse its name.");
+      const view = {name, params: this.config(JSON.parse(this.el.dataset.viewConfig))};
+      const index = existing < 0 ? next.length : existing;
+      next[index] = view;
+      if (this.persist(next, String(index))) this.notice(existing < 0 ? "View saved." : "View updated.");
+      return;
+    }
+    const selected = this.field("saved-run-view").value;
+    if (selected === "" || !this.views[Number(selected)]) return this.notice("Choose a saved view first.");
+    if (id === "apply-run-view") {
+      this.pushEvent("apply_run_view", {scope, params: this.config(this.views[Number(selected)].params)});
+      this.notice("View applied.");
+    } else if (this.persist(this.views.filter((_, index) => index !== Number(selected)), "")) {
+      this.notice("View deleted.");
+    }
+  },
+};

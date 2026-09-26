@@ -174,7 +174,11 @@ defmodule Loom.Dashboard do
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}
               | {:error, term()}
 
-  @optional_callbacks attempt_inspection: 2,
+  @doc "Optional public summary columns offered by the Runs column chooser; unknown IDs are ignored."
+  @callback run_columns(access :: map()) :: [String.t()]
+
+  @optional_callbacks run_columns: 1,
+                      attempt_inspection: 2,
                       schedule_actions: 1,
                       schedule_templates: 1,
                       budget_actions: 1,

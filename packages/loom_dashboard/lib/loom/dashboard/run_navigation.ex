@@ -2,10 +2,11 @@ defmodule Loom.Dashboard.RunNavigation do
   @moduledoc false
 
   # Return destinations are always constructed from the configured local base.
-  # There are no layout fields yet, and command/receipt parameters never travel.
+  # Layout fields are allowlisted; command/receipt parameters never travel.
   @collection %{
     "workspace" => 64,
     "view" => 16,
+    "columns" => 128,
     "from" => 32,
     "to" => 32,
     "q" => 256,

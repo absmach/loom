@@ -48,6 +48,8 @@ defmodule Loom.Dashboard.Bulk do
       readable_attempt?(access, run.workflow_id, run.continuation.retry)
   end
 
+  defp candidate(_, _, %{outside_page: true}, _), do: nil
+
   defp candidate(resolver, access, run, :retry) do
     with true <- run.status == :suspended,
          {:ok, current} <- Loom.get(access.instance, access.context, run.workflow_id),
@@ -87,7 +89,8 @@ defmodule Loom.Dashboard.Bulk do
     bulk =
       if not bulk.confirmed and
            (bulk.operation not in offered or
-              not readable_selection?(resolver, access, bulk.selection, bulk.operation)),
+              (not is_nil(bulk.command) and
+                 not readable_selection?(resolver, access, bulk.selection, bulk.operation))),
          do: %{empty() | operation: List.first(offered) || :cancel},
          else: bulk
 
@@ -133,6 +136,34 @@ defmodule Loom.Dashboard.Bulk do
           bulk
       end
 
+    bulk =
+      if is_nil(bulk.command) and map_size(bulk.selection) > 0 do
+        kept =
+          Map.filter(bulk.selection, fn {id, selected} ->
+            case Loom.get(access.instance, access.context, id) do
+              {:ok, run} ->
+                run.revision == selected.revision and
+                  eligible?(resolver, access, run, bulk.operation)
+
+              _ ->
+                false
+            end
+          end)
+
+        removed = map_size(bulk.selection) - map_size(kept)
+
+        if removed > 0,
+          do: %{
+            bulk
+            | selection: kept,
+              notice:
+                "Removed #{removed} selected runs because their state or permissions changed. Review the remaining selection."
+          },
+          else: bulk
+      else
+        bulk
+      end
+
     bulk = %{bulk | operations: offered}
     enabled = bulk.operation in offered
 
@@ -141,6 +172,7 @@ defmodule Loom.Dashboard.Bulk do
         do:
           for(
             run <- socket.assigns.runs,
+            not Map.get(run, :outside_page, false),
             candidate(resolver, access, run, bulk.operation) != nil,
             do: run.workflow_id
           ),
@@ -173,6 +205,7 @@ defmodule Loom.Dashboard.Bulk do
          {:ok, access} <- current_access(socket),
          true <- enabled?(socket.assigns.resolver, access, bulk.operation),
          run when not is_nil(run) <- Enum.find(socket.assigns.runs, &(&1.workflow_id == id)),
+         false <- Map.get(run, :outside_page, false),
          true <- to_string(run.revision) == revision,
          selected when not is_nil(selected) <-
            candidate(socket.assigns.resolver, access, run, bulk.operation) do

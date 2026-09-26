@@ -160,10 +160,10 @@ Register the graph hook in the host's existing LiveSocket client. A browser modu
 can import the served hook directly:
 
 ```javascript
-import { LoomGraph, LoomActivity, LoomRun } from "/loom-assets/v1/hooks.js";
+import { LoomGraph, LoomActivity, LoomRun, LoomRuns } from "/loom-assets/v1/hooks.js";
 const liveSocket = new LiveSocket("/live", Socket, {
   params: { _csrf_token: csrfToken },
-  hooks: { ...existingHooks, LoomGraph, LoomActivity, LoomRun }
+  hooks: { ...existingHooks, LoomGraph, LoomActivity, LoomRun, LoomRuns }
 });
 liveSocket.connect();
 ```
@@ -176,8 +176,39 @@ and contains no global reset. The host can override its CSS variables. No host
 Tailwind configuration or package asset rebuild is needed for release deployment.
 The graph uses SVG plus small JS hooks; all reads and page rendering remain LiveView.
 `LoomActivity` follows the bottom of the activity window while following is enabled.
-Register all three hooks when upgrading. `LoomRun` handles mobile pane focus, preserved activity scroll positions, unread run updates and legacy evidence
+Register all four hooks when upgrading. `LoomRun` handles mobile pane focus, preserved activity scroll positions, unread run updates and legacy evidence
 fragments. Run navigation and evidence remain server-rendered.
+
+### Runs preferences
+
+Register `LoomRuns` along with the other three hooks. It provides up to ten named
+browser-local views and a copy-link action. Only `view`, `q`, `status`, `from`, `to`
+and `columns` are stored. The storage namespace includes origin/base path and an
+opaque digest of instance, authorized scope and actor ID; authority references,
+commands, receipts and run data are excluded. Applying a preference re-enters
+normal server validation and does not grant access. Views are never auto-applied.
+
+The optional `run_columns(access)` resolver callback can narrow the public summary
+column chooser. Return a list of string IDs from `version`, `elapsed`, `created`,
+`updated`, `finished`, `policy`, `revision`, `deadline`. No callback offers all of
+these; invalid values or callback failures offer none. Workflow/run identity and
+status remain visible. This is a presentation policy, not field-level SDK access
+control. Arbitrary host metadata needs a separate public projection contract.
+
+```elixir
+@impl true
+def run_columns(_access), do: ["version", "elapsed", "created", "updated"]
+```
+
+The `columns` URL field uses a canonical comma-separated list; `none` means no
+optional columns. Saved/copied configurations omit page cursors and receipts.
+Normal detail/back navigation retains the originating page and columns.
+
+All-runs polling keeps existing positions and updates matching summaries. Runs
+outside the latest bounded page become content-free placeholders; new page
+membership and its cursor are adopted on explicit refresh. Fixed UTC ranges stay
+fixed. Unconfirmed bulk selections recheck public reads, revision and eligibility;
+prepared commands retain their frozen targets. No new engine query is required.
 
 ## 4. Opt into operator actions
 

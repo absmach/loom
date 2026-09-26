@@ -175,7 +175,12 @@ defmodule DashboardHost.NavigationTest do
 
     assert URI.decode_query(URI.parse(assert_patch(view)).query)["workspace"] == "review"
     view |> element("a", "Latest 24 hours") |> render_click()
-    assert_patch(view, "/loom?view=all&workspace=review")
+
+    assert query(assert_patch(view)) == %{
+             "view" => "all",
+             "workspace" => "review",
+             "columns" => "version,elapsed,created"
+           }
   end
 
   defp assigns(view), do: :sys.get_state(view.pid).socket.assigns

@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–03 complete; UX-04 is next
+**Status:** UX-01–04 complete; UX-05 timing-contract audit is next
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -55,7 +55,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-01 | Compact Runs views and selective loading | Existing projections and controls | Complete; [validation](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading) |
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
 | UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
-| UX-04 | Better discovery and stable live updates | UX-01–03 | Ready next |
+| UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
 | UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Contract audit required |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
@@ -200,6 +200,15 @@ selection by run identity and visibly remove ineligible bulk targets.
 cross-scope leakage. Live updates do not move the focused row or change an action's
 target. Selection and bounded pagination remain correct as runs change state.
 
+**Delivered scope:** columns use the public list summary; hosts may narrow the
+catalog via `run_columns/1`. Saved views are explicit browser-local selections,
+limited to ten names per host/instance/scope/actor namespace. Creation ranges remain
+fixed and copied links omit page cursors. Polls update retained rows; missing rows
+become placeholders without links/actions and the prior page boundary is held until
+refresh. Aggregate counts continue to describe the current authorized cohort.
+Column toggles and saved views remain optional; missing browser storage does not
+prevent navigation or copying a view link. See the [user guide](../../dashboard.md#columns-saved-views-and-live-updates).
+
 ## UX-05 — Timeline and timing contract
 
 First write a coverage table for existing operation/attempt timestamps, queue and
@@ -338,9 +347,17 @@ slice does not add selective loading for detail tabs or a whole-run log stream.
 The initial candidate passed the milestone host gate. User review then corrected
 the layout and History placement; see the [correction validation](../validation.md#2026-09-26--ux-03-correction-graph-above-inspector-and-history).
 
-The next implementation change is **UX-04**: discovery, configurable columns and
-saved views, with stable collection updates. Contract-dependent later slices
-remain separate; this milestone requires no service migration or engine feature.
+**UX-04 is complete:** optional public summary columns with a host allowlist,
+browser-local named views and portable filter/layout links, stable All-runs row
+positions, explicit refresh for changed membership, and visible pruning of changed
+unconfirmed bulk targets. The new-results indicator uses the existing Refresh
+button to retain list density. Saved configurations exclude receipts, page cursors,
+commands and authority; detail/back links still retain the originating page.
+The approved UX-03 graph and inspector/history layout is unchanged.
+
+The next slice is **UX-05**, beginning with its timing/identity coverage audit.
+Arbitrary custom metadata, shared team views and additional sorting need public
+contracts; UX-04 does not invent these or require an engine/service migration.
 
 On completion of each slice, update its status and link the implementation and
 validation evidence. Amend this plan if an audit changes a dependency; do not mark

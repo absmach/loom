@@ -32,6 +32,37 @@ submits a command. Inactive panels are not routinely queried, except when needed
 to recheck a retained selection, draft, command or receipt. The current **Needs
 attention** shortcut covers approvals only within the selected creation range.
 
+## Columns, saved views and live updates
+
+**Columns & saved views** lets you choose optional public summary fields while
+keeping workflow/run identity and status visible. The default columns are
+Definition, Elapsed and Created. Hosts can narrow the chooser. Other supported
+columns are Updated, Finished, Policy, Revision and Deadline; missing values show
+**—**. Column selection does not add sorting or search fields. New pages are
+ordered by newest creation; old workflow-ID pagination links remain compatible.
+Search matches workflow names and run IDs.
+
+Name a view and choose **Save current view** to save its collection tab, search,
+status, fixed UTC range and columns in this browser. Up to ten views are stored
+for the current host, instance, authorized scope and account. Reusing a name
+updates it. Choose a saved view and **Apply view** explicitly; opening the page
+never overrides a bookmark with local preferences. **Copy view link** carries
+these filters and the current workspace, with no page cursor or action receipt.
+Recipients still need host authorization. Saved views are local, not shared with
+a team. They never contain run payloads, commands or authority references.
+
+Visible runs update in place while you read. When membership of the current
+bounded page changes, **Results changed · Refresh** replaces the Refresh label.
+Click it to adopt the latest rows and page boundary. A row outside the latest
+results becomes a placeholder without stale data, links or actions. Totals remain
+current for the selected cohort. The chosen creation range stays fixed: use
+**Latest 24 hours** to include runs created after its upper bound. Reloading or
+changing filters also loads the current page.
+
+Bulk selection stays attached to run IDs across filters and pages. A changed
+revision or lost eligibility removes an unconfirmed target with a visible notice.
+A prepared command retains its original targets and revision checks.
+
 ## Inspect a run and attempt
 
 Open a run to see its identity, current state and permitted actions above five views:
@@ -65,7 +96,7 @@ merged whole-run stream. These detail views reuse bounded SDK reads; switching
 tabs does not currently suppress the other detail evidence queries.
 
 Run links preserve the originating list's workspace, view, fixed creation range,
-search, status and page. **Back to runs** and the Runs breadcrumb restore that
+search, status, columns and page. **Back to runs** and the Runs breadcrumb restore that
 cohort, including after reloading a copied detail link. A cursor that no longer
 matches the cohort produces a visible error; **First page** clears the cursor
 while retaining the filters. Switching workspaces discards the old context.
