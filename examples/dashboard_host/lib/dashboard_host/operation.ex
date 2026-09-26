@@ -24,6 +24,10 @@ defmodule DashboardHost.Operation do
     end
 
     if input["mode"] == "stream" and envelope.operation == "fixture.draft", do: stream(options)
+
+    if input["mode"] in ["spans", "stream"] and envelope.operation == "fixture.draft",
+      do: spans(options)
+
     Process.sleep(input["delay_ms"] || 0)
 
     result =
@@ -103,6 +107,22 @@ defmodule DashboardHost.Operation do
     if input["mode"] == "usage_late" and envelope.operation == "fixture.effect",
       do: result,
       else: with_usage(envelope, result)
+  end
+
+  # Instrumented local fixture; no provider, tool process or billed call runs.
+  defp spans(options) do
+    {:ok, model} = Loom.Span.start(options, :model, "Synthetic model turn · no LLM")
+    {:ok, first} = Loom.Span.start(options, :tool, "Synthetic source check", parent: model)
+    Process.sleep(20)
+    {:ok, second} = Loom.Span.start(options, :tool, "Synthetic reference check", parent: model)
+    Process.sleep(20)
+    {:ok, _} = Loom.Span.finish(options, first, :failed)
+    Process.sleep(20)
+    {:ok, _} = Loom.Span.finish(options, second)
+    {:ok, _} = Loom.Span.finish(options, model)
+    # Missing final observation remains visible without fabricating a finish.
+    {:ok, _} = Loom.Span.start(options, :model, "Synthetic missing finish · no LLM")
+    :ok
   end
 
   defp evaluation(

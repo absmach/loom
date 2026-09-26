@@ -1,5 +1,33 @@
 # Validation history
 
+## 2026-09-27 — Explicit model/tool span recording and inspection
+
+UX-05 now supports explicit model/tool snapshots via the owning worker's redacted
+activity callback, with independent bounded retention, immutable identities,
+parent/depth checks and scope-authorized `Loom.spans/6` reads. The SDK exposes
+`Loom.Span.start/4`, `finish/3` and raw snapshot reporting. The dashboard loads one
+selected attempt's spans, preserves exact selection through tabs/reload, and shows
+producer clocks with millisecond precision. Missing or reversed endpoints are not
+invented. Ordinary CLI events and child-run relationships remain unsupported.
+
+Validation: **27 native protocol/query/telemetry tests**, **32 SDK span/activity/
+measurement/telemetry tests**, **4 PostgreSQL span tests**, **93 dashboard component
+tests**, and **21 PostgreSQL host timeline/navigation tests** passed. The four
+span component tests passed again after the final timestamp refinement. Native
+and SDK telemetry cardinality assertions now include the fixed `spans` query.
+PostgreSQL fixtures use unique workflow IDs so repeated VM runs cannot replay old
+submissions.
+
+Chromium passed overlapping synthetic calls, missing end, exact immediate selection,
+tabs, reload/reconnect, mobile focus/overflow and clearing span selection on a graph
+step change. A fresh host VM read the same PostgreSQL span IDs and timestamps.
+`/tmp/loom-ux05-spans-validation/` contains logs, screenshots and restart evidence;
+`scripts/check_dashboard_spans.cjs` retains the browser regression. Architecture,
+syntax and whitespace checks passed. Assets rebuilt. The persistent preview was
+restarted with no migration, seed or reset; read-only navigation verified legacy
+empty span coverage. No paid providers were invoked. Task-owned disposable database
+volumes and credentials were removed after verification.
+
 ## 2026-09-26 — Preserve selection across execution views
 
 Graph/Timeline switches now preserve explicit step, attempt and wait selection

@@ -12,9 +12,9 @@ defmodule DashboardHost.ExecutionTimelineTest do
     )
   )
 
-  defp fixture do
+  defp fixture(mode \\ "wait") do
     {:ok, %{workflow_id: id}} =
-      DashboardHost.Demo.submit("Timing #{System.unique_integer([:positive])}")
+      DashboardHost.Demo.submit("Timing #{System.unique_integer([:positive])}", mode)
 
     {:ok, run} =
       Loom.Testing.await_status(
@@ -25,6 +25,53 @@ defmodule DashboardHost.ExecutionTimelineTest do
       )
 
     run
+  end
+
+  test "instrumented model/tool spans stay bound to the selected attempt" do
+    run = fixture("spans")
+    draft = Enum.find(run.steps, &(&1.id == "draft"))
+    attempt = List.last(draft.attempts).attempt_id
+
+    {:ok, page} =
+      Loom.spans(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        run.workflow_id,
+        "draft",
+        attempt
+      )
+
+    assert page.total_spans == 4
+    [model, tool, _, open] = page.spans
+    assert tool.parent_span_id == model.span_id
+    assert open.finished_at_unix_ms == :null
+
+    {:ok, view, _} =
+      live(
+        build_conn(),
+        "/loom/runs/#{run.workflow_id}?execution_view=timeline&step=draft&attempt=#{attempt}"
+      )
+
+    assert has_element?(view, "[data-span-record='#{tool.span_id}']")
+    assert has_element?(view, "[data-span-record='#{open.span_id}']", "End not reported")
+    view |> element("[data-timing-span='#{tool.span_id}']") |> render_click()
+    assert has_element?(view, "[data-timing-span='#{tool.span_id}'][aria-current='true']")
+    assert has_element?(view, "#selected-span-evidence", tool.name)
+
+    for tab <- ~w(logs execution) do
+      view |> element("#run-tab-#{tab}") |> render_click()
+      assert :sys.get_state(view.pid).socket.assigns.params["span"] == tool.span_id
+    end
+
+    view
+    |> element("[data-timing-attempt='#{attempt}']:not([data-timing-span])")
+    |> render_click()
+
+    refute has_element?(view, "#selected-span-evidence")
+    view |> element("#execution-view-graph") |> render_click()
+    view |> element(".loom-node[data-step='review']") |> render_click()
+    view |> element("#execution-view-timeline") |> render_click()
+    refute has_element?(view, "[data-span-record]")
   end
 
   test "timeline opens exact attempts and preserves view, zoom, and target across tabs and reload" do
@@ -80,9 +127,19 @@ defmodule DashboardHost.ExecutionTimelineTest do
       run = fixture()
       context = DashboardHost.Demo.context()
       {:ok, view, _} = live(build_conn(), "/loom/runs/#{run.workflow_id}?execution_view=timeline")
-      assert has_element?(view, ".loom-timing-note", "Waiting for approval · end not recorded")
+
+      assert has_element?(
+               view,
+               ".loom-timing-detail .loom-timing-label",
+               "Waiting for approval · end not recorded"
+             )
+
       refute has_element?(view, ".loom-timing-span.is-approval")
-      view |> element("[data-timing-step='accept'][data-timing-wait]", "Approval wait") |> render_click()
+
+      view
+      |> element("[data-timing-step='accept'][data-timing-wait]", "Approval wait")
+      |> render_click()
+
       assert has_element?(view, "#step-inspector-title", "accept")
       assert :sys.get_state(view.pid).socket.assigns.params["attempt"] == ""
 
@@ -105,7 +162,7 @@ defmodule DashboardHost.ExecutionTimelineTest do
       send(view.pid, :refresh)
       render(view)
       assert has_element?(view, ".loom-timing-span.is-approval")
-      assert has_element?(view, ".loom-timing-note", label)
+      assert has_element?(view, ".loom-timing-detail .loom-timing-label", label)
 
       assert has_element?(
                view,
@@ -127,11 +184,22 @@ defmodule DashboardHost.ExecutionTimelineTest do
     assert has_element?(view, "[data-timing-group]")
     assert has_element?(view, "#execution-timeline .is-dependency")
     assert has_element?(view, "[data-timing-step='review'][data-timing-wait]")
-    wait_row = Enum.find(:sys.get_state(view.pid).socket.assigns.timeline.rows, &(&1.step == "review" and is_map(&1[:wait])))
+
+    wait_row =
+      Enum.find(
+        :sys.get_state(view.pid).socket.assigns.timeline.rows,
+        &(&1.step == "review" and is_map(&1[:wait]))
+      )
+
     assert wait_row.wait.attempt_id == attempt.attempt_id
     view |> element("[data-timing-wait='#{wait_row.wait.wait_id}']") |> render_click()
     assert :sys.get_state(view.pid).socket.assigns.params["wait"] == wait_row.wait.wait_id
-    assert has_element?(view, "#step-inspector [data-wait-id='#{wait_row.wait.wait_id}'].loom-selected-wait")
+
+    assert has_element?(
+             view,
+             "#step-inspector [data-wait-id='#{wait_row.wait.wait_id}'].loom-selected-wait"
+           )
+
     assert has_element?(view, "#execution-evidence .loom-attempt-list")
     refute has_element?(view, "#attempt-evidence")
     refute has_element?(view, "#execution-evidence .is-selected")

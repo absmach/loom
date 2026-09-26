@@ -71,6 +71,7 @@ defmodule Loom.Dashboard.Live do
        approvals: nil,
        measurements: nil,
        timeline: nil,
+       spans: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -174,6 +175,7 @@ defmodule Loom.Dashboard.Live do
       "decision" => decision_param(params["decision"]),
       "step" => selection_param(params["step"]),
       "attempt" => selection_param(params["attempt"]),
+      "span" => selection_param(params["span"]),
       "compare_step" => selection_param(params["compare_step"]),
       "compare_attempt" => selection_param(params["compare_attempt"]),
       "log_q" => text(params["log_q"], 128),
@@ -950,6 +952,7 @@ defmodule Loom.Dashboard.Live do
           approvals: approvals,
           measurements: measurements,
           timeline: timeline,
+          spans: nil,
           actions: Actions.available(socket.assigns.resolver, access, run, step),
           selected: step,
           graph: Graph.layout(run.steps),
@@ -1070,6 +1073,7 @@ defmodule Loom.Dashboard.Live do
                 actions: Actions.available(socket.assigns.resolver, access, run, step, evidence)
               )
               |> load_activity(access, run, step, evidence)
+              |> load_spans(access, run, step, evidence)
 
             {:error, error} ->
               clear(socket, error)
@@ -1107,6 +1111,16 @@ defmodule Loom.Dashboard.Live do
         artifacts: nil,
         inspection: nil
       )
+
+  defp load_spans(%{assigns: %{error: error}} = socket, _, _, _, _) when not is_nil(error),
+    do: socket
+
+  defp load_spans(socket, access, run, step, evidence) do
+    case Loom.Dashboard.SpanTimeline.load(access, run, step, evidence, socket.assigns.params) do
+      {:ok, spans} -> assign(socket, spans: spans)
+      {:error, error} -> clear(socket, error)
+    end
+  end
 
   defp load_activity(socket, access, run, step, evidence) do
     identity = {Actions.identity(access), run.workflow_id, step.id, evidence.attempt_id}
@@ -1447,6 +1461,7 @@ defmodule Loom.Dashboard.Live do
             approvals={@approvals}
             measurements={@measurements}
             timeline={@timeline}
+            spans={@spans}
             artifacts={@artifacts}
           />
         </section>

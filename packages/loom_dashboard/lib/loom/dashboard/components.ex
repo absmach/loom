@@ -1136,6 +1136,7 @@ defmodule Loom.Dashboard.Components do
   attr(:approvals, :any, default: nil)
   attr(:measurements, :any, default: nil)
   attr(:timeline, :any, default: nil)
+  attr(:spans, :any, default: nil)
 
   attr(:failure_event, :any, default: nil)
 
@@ -1163,6 +1164,7 @@ defmodule Loom.Dashboard.Components do
       data-selected-step={@selected.id}
       data-selected-attempt={@selection_params["attempt"]}
       data-selected-wait={@params["wait"]}
+      data-selected-span={@selection_params["span"]}
       data-revision={@run.revision}
     >
       <header class="loom-run-header">
@@ -1345,6 +1347,7 @@ defmodule Loom.Dashboard.Components do
             <Loom.Dashboard.ExecutionTimeline.panel
               :if={@params["execution_view"] == "timeline"}
               history={@timeline}
+              spans={@spans}
               run={@run}
               selected={@selected}
               params={@selection_params}
@@ -1432,6 +1435,11 @@ defmodule Loom.Dashboard.Components do
                     }
                   >Review approval →</.link>
                 </div>
+                <Loom.Dashboard.SpanTimeline.inspector
+                  :if={@spans}
+                  page={@spans}
+                  params={@selection_params}
+                />
                 <.execution_evidence
                   :if={@selected.kind == :operation}
                   step={@selected}

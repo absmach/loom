@@ -1,9 +1,10 @@
 # UX-05 retained timing contract
 
-Updated 2026-09-26. The optional timeline presents recorded engine attempts and
+Updated 2026-09-27. The optional timeline presents recorded engine attempts and
 retained dependency/approval wait occurrences. Graph remains the default. It is
-not a complete execution trace: model/tool span identity and child-run relationships
-still require explicit producer contracts.
+not a complete execution trace. Explicit instrumented model/tool reports follow
+the [attempt span contract](attempt-spans.md); provider adapters and child-run
+relationships remain outside this slice.
 
 ## Evidence and recording
 
@@ -16,6 +17,7 @@ still require explicit producer contracts.
 | Retry | Separate execution identity and ordinal | Separate attempt row; no repeated inherited dependency wait |
 | Gaps | Difference between independently recorded phase boundaries | Preserved; not filled with guessed dependency or queue time |
 | Concurrency | Overlap on the recorded axis | Does not establish causality or CPU utilization |
+| Model/tool calls | Explicit IDs, parent IDs and producer wall-clock endpoints | Nested rows under the selected attempt; reported timing, no inferred end |
 | Logs / events | Independent retained audit history | Never paired to synthesize spans |
 
 Boundaries share the authoritative status transition's timestamp, revision and
@@ -121,5 +123,8 @@ without assuming that all step waits belong to the current attempt. Off-page or
 evicted selection is disclosed rather than replaced by the latest interval.
 
 The full-width graph/timeline remains above the inspector/history pair. No new
-History tab is introduced. Model/tool/child-run expansion is deferred until actual
-span/parent evidence exists; it is not inferred from log text or bar overlap.
+History tab is introduced. Selecting an attempt reads at most 64 explicit spans
+with one additional bounded query. A `span` link selects its exact evidence;
+step/attempt/wait changes clear it. Producer reports outside engine axis bounds
+remain unplotted and retain raw endpoints in the inspector. Child-run links remain
+unsupported; no span or parent is inferred from log text or bar overlap.

@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–04 complete; UX-05 retained timing history and expandable steps delivered; producer span contracts remain open
+**Status:** UX-01–04 complete; UX-05 retained timing history and expandable steps delivered; explicit model/tool spans delivered; provider adapters and child-run causality remain open
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -56,7 +56,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
 | UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
-| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md), paged attempts and retained wait occurrences; producer span contracts remain open |
+| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md), paged attempts and retained wait occurrences; explicit model/tool spans delivered; provider adapters and child-run causality remain open |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
 | UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
@@ -230,8 +230,15 @@ preserve intervals and gaps; expanding reveals waits and attempts. Retries and
 repeated waits default open, with Expand all / Collapse all and local disclosure
 state preserved through polling. The inspector selects exact wait occurrences;
 off-page evidence remains unavailable. Root steps have no dependency wait.
-Model/tool spans and child-run causality still need explicit producer
-instrumentation. This increment does not complete UX-05 or change the default view.
+The [explicit span contract](attempt-spans.md) now retains up to 64 model/tool
+snapshots per attempt through the owning worker's redacted activity callback.
+`Loom.Span` records IDs, explicit parents, producer endpoints and outcomes;
+`Loom.spans/6` reads them with fresh scope/read authorization. The selected attempt
+can disclose nested calls and exact span evidence. Missing ends stay unknown,
+including after attempt completion. The synthetic sample covers overlapping tools
+and an unfinished model span without provider calls. Existing CLI activity is not
+converted into spans. Provider-specific mappings and child-run causality remain
+open; this increment does not complete UX-05 or change the default view.
 
 First write a coverage table for existing operation/attempt timestamps, queue and
 wait boundaries, event identity, causality, clock source, retention and pagination.
@@ -378,8 +385,9 @@ commands and authority; detail/back links still retain the originating page.
 The approved UX-03 graph and inspector/history layout is unchanged.
 
 The **UX-05** timing audit, optional timeline and retained-attempt paging contract
-are implemented. The next dependency is explicit model/tool span and child-run causality instrumentation;
-model/tool spans and child-run links remain unsupported.
+are implemented, including explicit instrumented model/tool spans for a selected
+attempt. Next are verified producer/provider adapters and child-run causality
+contracts; arbitrary CLI activity is not converted into spans.
 Arbitrary custom metadata, shared team views and additional sorting need public
 contracts; UX-04 does not invent these or require an engine/service migration.
 

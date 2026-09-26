@@ -168,6 +168,7 @@ export const LoomRun = {
       step: url.searchParams.get("step"),
       attempt: url.searchParams.get("attempt"),
       wait: url.searchParams.get("wait"),
+      span: url.searchParams.get("span"),
     };
     this.syncTimingSelection();
   },
@@ -176,11 +177,13 @@ export const LoomRun = {
       step: this.el.dataset.selectedStep,
       attempt: this.el.dataset.selectedAttempt,
       wait: this.el.dataset.selectedWait,
+      span: this.el.dataset.selectedSpan,
     };
     this.el.querySelectorAll(".loom-timing-grid [data-timing-step]").forEach(node => {
       const selected = node.dataset.timingStep === selection.step &&
-        (selection.wait ? node.dataset.timingWait === selection.wait
-          : selection.attempt ? node.dataset.timingAttempt === selection.attempt
+        (selection.span ? node.dataset.timingSpan === selection.span
+          : selection.wait ? node.dataset.timingWait === selection.wait
+          : selection.attempt ? node.dataset.timingAttempt === selection.attempt && !node.dataset.timingSpan
             : node.matches("summary"));
       if (selected) node.setAttribute("aria-current", "true");
       else node.removeAttribute("aria-current");
@@ -238,10 +241,12 @@ export const LoomRun = {
           return;
         const timelineTarget = [...this.el.querySelectorAll("[data-timing-step]")].find(
           (node) => node.dataset.timingStep === this.el.dataset.selectedStep &&
-            (this.el.dataset.selectedWait
+            (this.el.dataset.selectedSpan
+              ? node.dataset.timingSpan === this.el.dataset.selectedSpan
+              : this.el.dataset.selectedWait
               ? node.dataset.timingWait === this.el.dataset.selectedWait
               : this.el.dataset.selectedAttempt
-                ? node.dataset.timingAttempt === this.el.dataset.selectedAttempt
+                ? node.dataset.timingAttempt === this.el.dataset.selectedAttempt && !node.dataset.timingSpan
                 : true));
         const target =
           this.el.dataset.pane === "inspector"

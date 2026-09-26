@@ -76,11 +76,20 @@ save(Envelope, Safe, Redaction, Options, _) ->
         case Sequence > ?MAX_RECORDS of
             true -> loom_workflow:error_result(capture_limit_reached);
             false ->
-                Event = Safe#{sequence => Sequence, at_unix_ms => erlang:system_time(millisecond), redaction => Redaction},
-                Entries = lists:sublist([Event | maps:get(entries, History)], ?RETAINED),
-                Next = History#{entries => Entries, next_sequence => Sequence + 1},
-                ok = loom_store:put(Store, activity, #activity{id = maps:get(attempt_id, Envelope), data = Next}),
-                {ok, #{schema_version => 1, sequence => Sequence}}
+                At = erlang:system_time(millisecond),
+                case loom_spans:record(History, Safe, At) of
+                    {ok, WithSpans} ->
+                        Event = Safe#{sequence => Sequence, at_unix_ms => At, redaction => Redaction},
+                        Entries = lists:sublist([Event | maps:get(entries, History)], ?RETAINED),
+                        Next = WithSpans#{entries => Entries, next_sequence => Sequence + 1},
+                        ok = loom_store:put(Store, activity, #activity{id = maps:get(attempt_id, Envelope), data = Next}),
+                        Receipt = #{schema_version => 1, sequence => Sequence},
+                        {ok, case Safe of
+                            #{metadata := #{<<"loom_span">> := _}} -> Receipt#{span_recorded => true};
+                            _ -> Receipt
+                        end};
+                    Error -> Error
+                end
         end
     end),
     ok = loom_store:sync(Store),

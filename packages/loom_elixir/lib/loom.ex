@@ -447,6 +447,37 @@ defmodule Loom do
     end)
   end
 
+  @doc """
+  Reads explicit model/tool spans for an exact retained attempt.
+
+  Options: `:after_sequence` (insertion ordinal, default 0), `:limit` (1–64,
+  default 64). Parents precede children in insertion order. Each page rechecks
+  read authority and exact workflow/step/attempt ownership. Completion updates
+  do not change ordinals; refresh from 0 to observe them. The integer cursor is
+  scoped by the request identities, grants no authority, and is not a snapshot.
+
+  At most 64 spans are retained with the attempt independently of rolling logs.
+  Coverage is instrumented-only; limits, disabled capture and an ahead cursor
+  are explicit. Empty results do not mean no model/tool calls occurred. Producer
+  wall-clock timestamps and outcomes are unverified; reversed clocks yield no
+  duration and open spans have no estimated end.
+  """
+  def spans(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
+    query = Map.merge(%{schema_version: 1, after_sequence: 0, limit: 64}, Map.new(options))
+
+    call(fn ->
+      :loom_query.spans(
+        instance,
+        context,
+        Map.merge(query, %{
+          workflow_id: workflow_id,
+          step_id: step_id,
+          attempt_id: attempt_id
+        })
+      )
+    end)
+  end
+
   @doc "Reads a bounded, authorized page of activity for an exact attempt."
   def activity(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
     query = Map.merge(%{schema_version: 1, after_sequence: 0, limit: 64}, Map.new(options))

@@ -10,7 +10,7 @@ new(true) ->
     #{table => Table, started_at_unix_ms => erlang:system_time(millisecond)}.
 
 keys() -> [submission, gate_decision, cancel, reconcile, cancel_effect, resume, retry,
-    schedule_retry, cancel_retry, correct_usage, workflow_get, attempt_get, activity_query,
+    schedule_retry, cancel_retry, correct_usage, workflow_get, attempt_get, activity_query, span_query,
     query, workflow_list, workflow_aggregate, workflow_history, executor_list].
 bounds() -> [100, 500, 1000, 5000, 10000, 50000, 100000, 500000, 1000000, 5000000].
 
@@ -81,6 +81,7 @@ label(gate_decision) -> {control, decide_gate};
 label(workflow_get) -> {query, get};
 label(attempt_get) -> {query, attempt};
 label(activity_query) -> {query, activity};
+label(span_query) -> {query, spans};
 label(query) -> {query, events};
 label(workflow_list) -> {query, list};
 label(workflow_aggregate) -> {query, aggregate};

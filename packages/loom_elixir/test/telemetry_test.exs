@@ -52,7 +52,7 @@ defmodule Loom.TelemetryTest do
     assert {:ok, ^receipt} = Loom.submit(i, c, command)
     assert {:ok, view} = Loom.telemetry(i, c)
     assert Enum.find(view.series, &(&1.operation == :submit)).ok_count == 2
-    assert length(view.series) == 18
+    assert length(view.series) == 19
     assert {:ok, text} = Loom.Telemetry.prometheus(i, c)
 
     assert text =~
@@ -69,7 +69,7 @@ defmodule Loom.TelemetryTest do
     samples = text |> String.split("\n", trim: true) |> Enum.reject(&String.starts_with?(&1, "#"))
     keys = Enum.map(samples, &(String.split(&1, " ") |> hd()))
     assert length(keys) == length(Enum.uniq(keys))
-    assert length(samples) == 1 + 18 * 16
+    assert length(samples) == 1 + 19 * 16
     assert byte_size(text) < 65536
     assert Loom.Telemetry.content_type() == "text/plain; version=0.0.4; charset=utf-8"
     assert {:ok, after_scrape} = Loom.telemetry(i, c)

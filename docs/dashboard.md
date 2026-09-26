@@ -117,7 +117,13 @@ Retention is bounded to 64 occurrences per step/kind and 256 archived occurrence
 per workflow, plus each current wait. Coverage notices disclose earlier missing
 records, including intervals overwritten before this change. Root steps have no
 dependency wait. Dependency duration includes engine readiness processing delay.
-Model/tool/child-run spans are not plotted.
+Selecting an attempt in Timeline reveals any explicitly instrumented model/tool
+calls beneath it. Select a call to inspect its reported outcome, endpoints and
+parent. These records cover only instrumented calls, with a limit of 64 per
+attempt. Missing finishes remain unknown after the attempt ends; reports outside
+the engine's timing range show a notice instead of a bar. Ordinary CLI activity
+and child runs are not converted into spans. The demo's **Start a sample run**
+button records synthetic calls; existing runs are not backfilled.
 Missing endpoints stay unmeasured, clock-order errors are explicit, and an
 uncertain external effect may outlive the recorded engine interval. The graph
 remains the source for dependency relationships; timestamp overlap is not causality.

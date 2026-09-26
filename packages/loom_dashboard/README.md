@@ -370,8 +370,12 @@ catalogs and can link full artifacts stored under their own policies.
   off-page selection and earlier omitted/unknown history stay explicit. Retention
   is bounded to 64 occurrences per step/kind and 256 archived waits per workflow,
   plus each current wait. Legacy latest-only data remains readable. Open or missing
-  boundaries never become estimated durations. Model/tool and child-run spans
-  remain outside the current timing contract.
+  boundaries never become estimated durations. Selecting an attempt in Timeline
+  additionally reads `Loom.spans/6`: up to 64 explicit instrumented model/tool
+  snapshots, nested by recorded parent IDs. Exact `span` links select reported
+  endpoints/outcomes; missing finishes stay unknown, and producer times outside
+  the engine axis remain unplotted. Ordinary activity and child-run relationships
+  are not reconstructed into spans. See the [span contract](../../docs/internal/design/attempt-spans.md).
   Selecting an attempt reads `Loom.attempt/5` with fresh native authorization.
   Inputs and outputs each have a 16 KiB inline limit; omitted values show a digest.
   Input is the persisted dispatch envelope's input, never reconstructed from the

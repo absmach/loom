@@ -1465,3 +1465,9 @@
 .loom-dashboard .loom-timing-track a:focus-visible { outline: 2px solid var(--loom-text); outline-offset: 2px; z-index: 2; }
 .loom-dashboard .loom-wait-history { justify-items: stretch; }
 .loom-dashboard .loom-wait-record { min-width: 0; }
+
+.loom-dashboard .loom-execution-timeline .is-model { background: #79a7e5; }
+.loom-dashboard .loom-execution-timeline .is-tool { background: #dc986a; }
+.loom-dashboard .loom-timing-point.is-model-point { color: #79a7e5; }
+.loom-dashboard .loom-timing-point.is-tool-point { color: #dc986a; }
+.loom-dashboard .loom-span-inspector { justify-items: stretch; }

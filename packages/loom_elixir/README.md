@@ -515,6 +515,30 @@ for agent/model/tool events and individual reported token counts. These stay
 host-owned JSON and pass through the same redactor. Activity retention is not a
 durable usage ledger; missing usage stays unknown and reports never settle charges.
 
+For explicitly instrumented calls, `Loom.Span` records complete snapshots with
+stable IDs and parent relationships in reserved `metadata["loom_span"]`:
+
+```elixir
+{:ok, model} = Loom.Span.start(options, :model, "Draft response")
+{:ok, tool} = Loom.Span.start(options, :tool, "Search documents", parent: model)
+# Run the instrumented work; report the observed outcome explicitly.
+{:ok, _} = Loom.Span.finish(options, tool)
+{:ok, _} = Loom.Span.finish(options, model)
+
+{:ok, page} = Loom.spans(instance, context, workflow_id, step_id, attempt_id)
+```
+
+Handle capture failures according to your host policy; these reports do not change
+engine outcomes or settle charges. The owning worker must emit them while active.
+The host redactor must approve the complete snapshot; removing it returns
+`:span_withheld`. Up to 64 spans and eight parent levels are retained independently
+of rolling logs, within the shared 1024-activity-record capture budget. Parents
+must already exist in the same attempt. Only running-to-terminal updates and
+identical snapshot replays are accepted; conflicting identities/outcomes fail.
+Missing finishes remain unknown. `Loom.spans/6` uses fresh scope/read authorization;
+`after_sequence` pages insertion ordinals, so refresh from zero to see updated
+endpoints. See the [explicit span contract](../../docs/internal/design/attempt-spans.md).
+
 For counters that must survive the rolling window, use `Loom.Measurements.report/2`
 during the local operation and `Loom.measurements/5` to inspect all retained attempts
 of a workflow. `Loom.attempt/5` includes the retained report. This optional

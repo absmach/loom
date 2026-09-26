@@ -28,7 +28,7 @@ defmodule Loom.Dashboard.RunNavigation do
   def selected(params, step, evidence) do
     keep(
       params,
-      ~w(step attempt decision approval_after event_after compare_step compare_attempt)
+      ~w(step attempt span decision approval_after event_after compare_step compare_attempt)
     )
     |> Map.put("step", step.id)
     |> Map.put(

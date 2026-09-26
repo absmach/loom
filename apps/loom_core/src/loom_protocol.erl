@@ -191,6 +191,7 @@ schema(measurement_report) -> object(#{schema_version => version,
 schema(measurement_query) -> object(#{schema_version => version, workflow_id => id,
     metrics => {list, object(#{name => metric_name, unit => metric_name}), 1, 16},
     attempt_scan_limit => {optional, {integer, 1, 10000}}});
+schema(span_query) -> schema(activity_query);
 schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
     step_id => id, attempt_id => id, after_sequence => revision, limit => {integer, 1, 64}});
 schema(activity) -> object(#{schema_version => version, kind => {enum, [log, event]},
