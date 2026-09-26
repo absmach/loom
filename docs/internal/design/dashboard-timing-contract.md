@@ -3,21 +3,21 @@
 Audited 2026-09-26. The first increment used `Loom.get/3` snapshot attempts;
 the second adds authorized retained-attempt discovery through `Loom.attempts/4`.
 The third records the latest approval wait per gate in the same transition commit.
-The fourth records latest dependency waits and groups the timeline by step, with
-attempts and waits available as expandable children.
+The fourth records latest dependency waits. The timeline uses flat attempt rows;
+independent step-wait details are available in the inspector.
 Graph remains the default.
 
 | Evidence | Existing public contract | Timeline treatment |
 | --- | --- | --- |
 | Run identity and creation | `workflow_id`, `created_at_unix_ms`, current revision | Absolute UTC origin, scoped to this run |
-| Operation attempt identity | Step ID + `attempt_id`; per-step attempt `number` | Exact inspector links; retries remain separate children within a step |
+| Operation attempt identity | Step ID + `attempt_id`; per-step attempt `number` | Exact inspector links; retries remain separate flat rows |
 | Queue boundary | `queued_at_unix_ms` written at scheduler admission | Queue span only when a valid start is also recorded |
 | Start boundary | `started_at_unix_ms` written at scheduler launch | Recorded engine start, not remote-provider start |
 | Finish boundary | `finished_at_unix_ms` written at scheduler settlement | Recorded engine interval, not proof an external effect ceased |
 | Duration | Scheduler `max(0, finish - start)` in wall-clock milliseconds | Draw from ordered endpoints; reversed endpoints show clock-order error rather than a zero span |
 | Running/uncertain attempt | Finish may be null; recovery can mark uncertain without filling timestamps | Show recorded points; never extend to browser now or invent an end |
 | Approval wait | Latest recorded entry/exit of `waiting_gate`, revisions and exit status | Closed ordered interval or known boundary points; earlier coverage explicit |
-| Dependency wait | Latest recorded entry/exit of `waiting_dependencies` for steps with prerequisites | Step summary segment and expandable wait child; no invented attempt or causal attribution |
+| Dependency wait | Latest recorded entry/exit of `waiting_dependencies` for steps with prerequisites | Inspector boundary evidence; no invented attempt or causal attribution |
 | Retry scheduling / repair | Separate continuation, schedule and repair projections | Inspector remains source; no synthesized wait spans |
 | Concurrency | Overlapping engine timestamp intervals | Shared UTC axis; overlap is not a causal relationship or worker-utilization measure |
 | Causality | Definition dependency IDs; attempt numbers local to each step | Rows in definition/attempt order; graph remains dependency view; no time-derived edges |
@@ -134,29 +134,30 @@ The duration includes the engine's readiness notification/processing delay. It i
 not a measurement of a particular predecessor's work or exclusively blocked time.
 No dependency edges, critical path, or child-run causality are inferred from it.
 
-The default timeline has one collapsed summary row per step on the current page.
-Colored segments combine recorded queue, execution and wait intervals on the same
-axis. Expanding a step shows each attempt and each latest wait as distinct children.
-A partial retry group explicitly states how many retained attempts are on the page.
-The summary does not invent a total duration from overlapping or missing intervals.
+The timeline renders each retained attempt directly, with colored queue/execution
+segments and no grouping. Gates retain their approval-wait row. Independent
+latest dependency/approval wait details appear under **Latest step waits** in the
+selected step inspector while Timeline is active. A labeled dependency-wait
+segment shares the queue/execution track and height in the first visible row for
+each step on a page. It has its own step-only link and boundary markers; unknown
+duration stays explicit in the label and inspector. The segment is a display
+position for step evidence, not attribution to that row's attempt: execution
+spans and durations remain unchanged. It is not repeated on every retry and adds
+no extra rows or grouping. Each page containing the step has its latest wait.
+Alignment does not assert that a latest step wait belongs to the displayed retry.
+Where records overlap, attempt marks stay in front and remain clickable; the
+independent wait is still available through its keyboard link and inspector.
+
+Inspector evidence uses `step_timings` from the current page. A selected step may
+remain pinned while browsing another page; if its timing metadata is absent, the
+inspector explicitly reports unavailable evidence rather than retaining stale
+values or fabricating a zero duration. Root steps have no dependency wait.
 
 Reentry replaces the latest wait and increments its occurrence count, disclosing
 omitted prior waits. It implies no association with an attempt. Reentry and boundary
 updates do not change page membership. Missing old evidence stays unavailable;
-event history is never backfilled into waits.
-
-Attempt segments/children open exact attempt evidence; wait segments/children open
-the current step inspector without an attempt ID. Expansion survives polling, tabs
-and paging within the mounted run; reload starts collapsed. Mobile focus returns
-to a visible attempt label when expanded or the step summary when collapsed. The
-existing step/attempt URL remains sufficient; there is no wait-row URL marker.
-
-This follows the compact summary plus detailed expansion pattern documented in
-[Inngest traces](https://www.inngest.com/docs/platform/monitor/traces), while keeping
-Loom's latest-only wait coverage explicit. Trigger.dev's
-[run timeline](https://trigger.dev/changelog/run-page-timeline) also distinguishes
-run, attempt and wait timing. These references inform presentation, not Loom's
-measurement semantics.
+event history is never backfilled into waits. The existing exact step/attempt URL
+selection and mobile focus behavior remain unchanged.
 
 ## Delivery boundary
 

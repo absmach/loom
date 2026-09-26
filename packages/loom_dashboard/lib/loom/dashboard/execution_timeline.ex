@@ -40,16 +40,20 @@ defmodule Loom.Dashboard.ExecutionTimeline do
 
     metadata = Map.new(history[:step_timings] || [], &{&1.step, &1})
 
-    groups =
-      rows
-      |> Enum.chunk_by(& &1.step)
-      |> Enum.map(fn entries ->
-        group(entries, Map.get(metadata, hd(entries).step, hd(entries)), first, last)
+    {rows, _seen} =
+      Enum.map_reduce(rows, MapSet.new(), fn row, seen ->
+        info = metadata[row.step]
+        wait = info && info[:dependency_wait]
+        # Display step evidence once on each page, independently of attempt timing.
+        step_wait =
+          if is_map(wait) and not MapSet.member?(seen, row.step),
+            do: wait_item(info, wait, :dependency, "Latest step dependency wait", first, last)
+
+        {Map.put(row, :step_wait, step_wait), MapSet.put(seen, row.step)}
       end)
 
     %{
       rows: rows,
-      groups: groups,
       first: first,
       last: last,
       has_time: has_time,
@@ -215,53 +219,6 @@ defmodule Loom.Dashboard.ExecutionTimeline do
     })
   end
 
-  defp group(rows, info, first, last) do
-    attempts =
-      for row <- rows,
-          row.attempt != nil,
-          do: Map.put(row, :label, "Attempt #{row.attempt.number}")
-
-    waits =
-      for {field, kind, label} <- [
-            {:dependency_wait, :dependency, "Dependency wait"},
-            {:approval_wait, :approval, "Approval wait"}
-          ],
-          wait = info[field],
-          is_map(wait),
-          do: wait_item(info, wait, kind, label, first, last)
-
-    children = waits ++ attempts
-    children = if children == [], do: [Map.put(hd(rows), :label, "Step timing")], else: children
-    total = info[:retained_attempt_count] || length(attempts)
-
-    %{
-      step: info.step,
-      kind: info.kind,
-      status: info.status,
-      attempt: nil,
-      children: children,
-      shown_attempts: length(attempts),
-      total_attempts: total,
-      partial: length(attempts) < total,
-      spans: for(item <- children, span <- item.spans, do: Map.put(span, :item, item)),
-      points: for(item <- children, point <- item.points, do: Map.put(point, :item, item)),
-      note:
-        cond do
-          length(attempts) < total ->
-            "Showing #{length(attempts)} of #{total} attempts · use paging for more"
-
-          Enum.any?(
-            children,
-            &(&1.note != nil and &1.note not in ["Approved", "Dependencies released"])
-          ) ->
-            "Expand for timing details"
-
-          true ->
-            nil
-        end
-    }
-  end
-
   defp wait_item(info, wait, kind, label, first, last) do
     row = %{
       step: info.step,
@@ -300,16 +257,6 @@ defmodule Loom.Dashboard.ExecutionTimeline do
       else:
         Components.duration(row.duration) <> if(row[:wait_kind], do: " wait", else: " execution")
   end
-
-  defp selected?(row, selected, params) do
-    selected.id == row.step and
-      (is_nil(row.attempt) or params["attempt"] == row.attempt.attempt_id)
-  end
-
-  defp group_id(step), do: "timing-step-" <> Base.url_encode64(step, padding: false)
-
-  defp item_title(item, kind, duration),
-    do: item.label <> " · " <> Components.label(kind) <> ": " <> Components.duration(duration)
 
   defp valid?(value), do: is_integer(value) and value >= 0
   defp position(value, first, last), do: (value - first) * 100 / max(1, last - first)
@@ -351,7 +298,7 @@ defmodule Loom.Dashboard.ExecutionTimeline do
       </div>
       <p class="loom-muted loom-timing-explanation">
         Queue and execution intervals use recorded endpoints. Open or missing intervals stay unmeasured.
-        Expand a step to inspect its attempts and latest waits separately. Model/tool spans and child runs are not timed here.
+        Gate rows show approval timing. Dependency waits share the same track, once per step on this page. Details are in the inspector. Model/tool spans and child runs are not timed here.
         Uncertain effects may outlive recorded engine execution.
       </p>
       <div :if={!@data} id="timeline-error" class="loom-action-notice" role="status">
@@ -370,9 +317,14 @@ defmodule Loom.Dashboard.ExecutionTimeline do
         Earlier workflow events have expired. Attempt and wait timing is retained independently of these events.
       </p>
       <div :if={@data} class="loom-timing-legend">
-        <span><i class="is-queue"></i>Queue</span><span><i class="is-execution"></i>Engine execution</span><span><i class="is-approval"></i>Approval wait</span><span><i class="is-dependency"></i>Dependency wait</span><span>● Recorded boundary</span>
+        <span><i class="is-queue"></i>Queue</span><span><i class="is-execution"></i>Engine execution</span><span><i class="is-approval"></i>Approval wait</span><span><i class="is-dependency"></i>Step dependency wait (latest)</span><span>● Recorded boundary</span>
       </div>
-      <div :if={@data} class="loom-timing-scroll" tabindex="0" aria-label="Execution timing chart">
+      <div
+        :if={@data}
+        class="loom-timing-scroll"
+        tabindex="0"
+        aria-label="Execution timing chart"
+      >
         <div class="loom-timing-grid" style={"width: #{@zoom * 100}%"}>
           <div class="loom-timing-row loom-timing-axis">
             <span>{if @data.has_time,
@@ -384,106 +336,96 @@ defmodule Loom.Dashboard.ExecutionTimeline do
               )}</span>
             </div>
           </div>
-          <details
-            :for={group <- @data.groups}
-            id={group_id(group.step)}
-            class="loom-timing-group"
-            data-timing-group={group.step}
+          <div
+            :for={row <- @data.rows}
+            id={"timing-row-" <> Base.url_encode64(:erlang.term_to_binary({row.step, row.attempt && row.attempt.attempt_id}), padding: false)}
+            class={["loom-timing-row", row.step_wait && "has-step-wait"]}
           >
-            <summary
-              class="loom-timing-row loom-timing-summary"
-              aria-label={"Expand attempts and waits for " <> group.step}
+            <.link
+              class={[
+                "loom-timing-label",
+                @selected.id == row.step &&
+                  (is_nil(row.attempt) || @params["attempt"] == row.attempt.attempt_id) &&
+                  "is-selected"
+              ]}
+              data-timing-step={row.step}
+              data-timing-attempt={if row.attempt, do: row.attempt.attempt_id}
+              aria-current={
+                if @selected.id == row.step &&
+                     (is_nil(row.attempt) || @params["attempt"] == row.attempt.attempt_id),
+                   do: "true"
+              }
+              patch={target_path(@base, @run.workflow_id, @params, row)}
             >
-              <div class={["loom-timing-label", @selected.id == group.step && "is-selected"]}>
-                <div class="loom-timing-step-name">
-                  <span class="loom-timing-chevron" aria-hidden="true">▸</span>
-                  <.link
-                    patch={target_path(@base, @run.workflow_id, @params, group)}
-                    data-timing-step={group.step}
-                    aria-current={if @selected.id == group.step, do: "true"}
-                  ><strong>{group.step}</strong></.link>
-                </div>
-                <span>{Components.label(group.status)}<span :if={group.total_attempts > 0}> · {group.total_attempts} {if group.total_attempts ==
-                                                                                                                           1,
-                                                                                                                         do:
-                                                                                                                           "attempt",
-                                                                                                                         else:
-                                                                                                                           "attempts"}</span></span>
-                <small :if={group.partial}>{group.shown_attempts} attempts on this page</small>
-              </div>
-              <div class="loom-timing-track">
-                <.link
-                  :for={span <- group.spans}
-                  class={"loom-timing-span is-#{span.kind}"}
-                  data-summary-attempt={span.item.attempt && span.item.attempt.attempt_id}
-                  data-summary-wait={span.item[:wait_kind]}
-                  patch={target_path(@base, @run.workflow_id, @params, span.item)}
-                  title={item_title(span.item, span.kind, span.duration)}
-                  aria-label={group.step <> " · " <> item_title(span.item, span.kind, span.duration)}
-                  style={"left: #{span.left}%; width: #{span.width}%"}
-                ><span class="loom-sr-only">{span.item.label}</span></.link>
-                <.link
-                  :for={point <- group.points}
-                  class="loom-timing-point"
-                  tabindex="-1"
-                  patch={target_path(@base, @run.workflow_id, @params, point.item)}
-                  style={"left: #{point.left}%"}
-                  title={point.item.label <> " · " <> point.name <> ": " <> Components.iso(point.at)}
-                  aria-label={group.step <> " · " <> point.item.label <> " · " <> point.name}
-                >●</.link>
-                <span :if={group.note} class="loom-timing-note">{group.note}</span>
-              </div>
-            </summary>
-            <div class="loom-timing-children">
-              <div
-                :for={row <- group.children}
-                class="loom-timing-row loom-timing-detail"
-                data-timing-detail={row[:wait_kind] || "attempt"}
+              <strong>{row.step}</strong>
+              <span>{if row.attempt,
+                do: "Attempt #{row.attempt.number}",
+                else: Components.label(row.kind)} · {Components.label(row.status)}</span>
+              <small>{if row.duration != nil,
+                do:
+                  Components.duration(row.duration) <>
+                    if(row.kind == :gate, do: " approval wait", else: " engine execution"),
+                else: "Duration —"}</small>
+              <small :if={row.step_wait} class="loom-step-wait-label">Step dependency wait · {if row.step_wait.duration !=
+                                                                                                   nil,
+                                                                                                 do:
+                                                                                                   Components.duration(
+                                                                                                     row.step_wait.duration
+                                                                                                   ),
+                                                                                                 else:
+                                                                                                   "—"}</small>
+              <small :if={coverage(row[:approval_wait])}>{coverage(row[:approval_wait])}</small>
+            </.link>
+            <div class="loom-timing-track">
+              <.link
+                class="loom-timing-attempt-hit"
+                tabindex="-1"
+                aria-label={"Inspect " <> row.step <> if(row.attempt, do: " attempt #{row.attempt.number}", else: "")}
+                patch={target_path(@base, @run.workflow_id, @params, row)}
               >
-                <.link
-                  class={["loom-timing-label", selected?(row, @selected, @params) && "is-selected"]}
-                  data-timing-step={row.step}
-                  data-timing-attempt={row.attempt && row.attempt.attempt_id}
-                  aria-current={if selected?(row, @selected, @params), do: "true"}
-                  patch={target_path(@base, @run.workflow_id, @params, row)}
-                >
-                  <strong>{row.label}</strong>
-                  <span>{if row[:wait_kind],
-                    do:
-                      if(row.wait.state == :not_recorded,
-                        do: "Step wait",
-                        else: "Latest recorded step wait"
-                      ),
-                    else: Components.label(row.status)}</span>
-                  <small>{item_duration(row)}</small>
-                  <small :if={row[:wait] && coverage(row.wait)}>{coverage(row.wait)}</small>
-                </.link>
-                <.link
-                  class="loom-timing-track"
-                  tabindex="-1"
-                  aria-label={"Inspect " <> row.step <> " · " <> row.label}
-                  patch={target_path(@base, @run.workflow_id, @params, row)}
-                >
-                  <span
-                    :for={span <- row.spans}
-                    class={"loom-timing-span is-#{span.kind}"}
-                    title={item_title(row, span.kind, span.duration)}
-                    style={"left: #{span.left}%; width: #{span.width}%"}
-                  />
-                  <span
-                    :for={point <- row.points}
-                    class="loom-timing-point"
-                    style={"left: #{point.left}%"}
-                    title={point.name <> ": " <> Components.iso(point.at)}
-                  >●</span>
-                  <span :if={row.note} class="loom-timing-note">{row.note}</span>
-                  <span :for={point <- row.points} class="loom-sr-only">{point.name}: {Components.iso(
-                    point.at
-                  )}. </span>
-                </.link>
-              </div>
+                <span
+                  :for={span <- row.spans}
+                  class={"loom-timing-span is-#{span.kind}"}
+                  title={"#{Components.label(span.kind)}: #{Components.duration(span.duration)}"}
+                  style={"left: #{span.left}%; width: #{span.width}%"}
+                ></span>
+                <span
+                  :for={point <- row.points}
+                  class="loom-timing-point"
+                  style={"left: #{point.left}%"}
+                  title={point.name <> ": " <> Components.iso(point.at)}
+                >●</span>
+                <span :if={row.note} class="loom-timing-note">{row.note}</span>
+                <span :for={point <- row.points} class="loom-sr-only">{point.name}: {Components.iso(
+                  point.at
+                )}. </span>
+              </.link>
+              <.link
+                :if={row.step_wait}
+                class="loom-timing-step-wait"
+                data-timing-wait={row.step}
+                patch={target_path(@base, @run.workflow_id, @params, row.step_wait)}
+                aria-label={"Inspect latest step dependency wait for " <> row.step}
+                title={"Latest step dependency wait; independent of the attempt. " <> row.step_wait.note <> ". " <> (coverage(row.step_wait.wait) || "")}
+              >
+                <span
+                  :for={span <- row.step_wait.spans}
+                  class="loom-timing-span is-dependency"
+                  title={"Latest step dependency wait: " <> Components.duration(span.duration)}
+                  style={"left: #{span.left}%; width: #{span.width}%"}
+                />
+                <span
+                  :for={point <- row.step_wait.points}
+                  class="loom-timing-point"
+                  style={"left: #{point.left}%"}
+                  title={point.name <> ": " <> Components.iso(point.at)}
+                >●</span>
+                <span class="loom-sr-only">Latest step dependency wait. {row.step_wait.note}. {coverage(
+                  row.step_wait.wait
+                )}</span>
+              </.link>
             </div>
-          </details>
+          </div>
         </div>
       </div>
       <div :if={@data} class="loom-pagination">
@@ -516,6 +458,51 @@ defmodule Loom.Dashboard.ExecutionTimeline do
         </div>
       </div>
     </div>
+    """
+  end
+
+  def waits(history, step) when is_map(history) do
+    case Enum.find(history[:step_timings] || [], &(&1.step == step)) do
+      nil ->
+        nil
+
+      info ->
+        for {field, kind, label} <- [
+              {:dependency_wait, :dependency, "Dependency wait"},
+              {:approval_wait, :approval, "Approval wait"}
+            ],
+            wait = info[field],
+            is_map(wait),
+            do: wait_item(info, wait, kind, label, 0, 1)
+    end
+  end
+
+  def waits(_, _), do: nil
+
+  attr(:history, :any, default: nil)
+  attr(:step, :map, required: true)
+
+  def inspector_waits(assigns) do
+    assigns = assign(assigns, :waits, waits(assigns.history, assigns.step.id))
+
+    ~H"""
+    <section :if={@waits != []} id="step-wait-timing" class="loom-gate-summary">
+      <h3>Latest step waits</h3>
+      <p class="loom-muted">These waits belong to the step, independently of the selected attempt.</p>
+      <p :if={is_nil(@waits)} class="loom-muted">
+        Step wait evidence is unavailable on this history page.
+      </p>
+      <div :for={row <- @waits || []} data-step-wait={row.wait_kind}>
+        <h4>{row.label}</h4>
+        <dl>
+          <dt>Duration</dt><dd>{item_duration(row)}</dd>
+          <dt>Started</dt><dd>{Components.timestamp(row.wait.started_at_unix_ms)}</dd>
+          <dt>Ended</dt><dd>{Components.timestamp(row.wait.finished_at_unix_ms)}</dd>
+        </dl>
+        <p class="loom-muted">{row.note}</p>
+        <p :if={coverage(row.wait)} class="loom-muted">{coverage(row.wait)}</p>
+      </div>
+    </section>
     """
   end
 

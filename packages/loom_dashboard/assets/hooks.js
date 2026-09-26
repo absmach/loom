@@ -99,7 +99,6 @@ export const LoomRun = {
   mounted() {
     this.run = this.el.dataset.run;
     this.scroll = new Map();
-    this.timelineOpen = new Map();
     this.seen = Number(this.el.dataset.revision);
     this.previousPane = this.el.dataset.pane;
     this.previousStep = this.el.dataset.selectedStep;
@@ -123,7 +122,6 @@ export const LoomRun = {
     return `${this.el.dataset.selectedStep}:${this.el.dataset.selectedAttempt}:${el.dataset.scroll}`;
   },
   beforeUpdate() {
-    this.el.querySelectorAll("details[data-timing-group]").forEach(el => this.timelineOpen.set(el.dataset.timingGroup, el.open));
     this.el.querySelectorAll("[data-scroll]").forEach((el) => {
       if (el.getClientRects().length)
         this.scroll.set(this.scrollKey(el), el.scrollTop);
@@ -133,12 +131,8 @@ export const LoomRun = {
     if (this.run !== this.el.dataset.run) {
       this.run = this.el.dataset.run;
       this.scroll.clear();
-      this.timelineOpen.clear();
       this.seen = Number(this.el.dataset.revision);
     }
-    this.el.querySelectorAll("details[data-timing-group]").forEach(el => {
-      if (this.timelineOpen.has(el.dataset.timingGroup)) el.open = this.timelineOpen.get(el.dataset.timingGroup);
-    });
     this.el.querySelectorAll("[data-scroll]").forEach((el) => {
       if (el.getClientRects().length)
         el.scrollTop = this.scroll.get(this.scrollKey(el)) || 0;
@@ -163,11 +157,9 @@ export const LoomRun = {
             current.id !== "back-to-graph")
         )
           return;
-        const timelineNodes = [...this.el.querySelectorAll("[data-timing-step]")].filter(
-          node => node.dataset.timingStep === this.el.dataset.selectedStep && node.getClientRects().length &&
-            (!node.closest("details:not([open])") || !!node.closest("summary")));
-        const timelineTarget = timelineNodes.find(node => node.dataset.timingAttempt === this.el.dataset.selectedAttempt) ||
-          timelineNodes.find(node => !node.dataset.timingAttempt);
+        const timelineTarget = [...this.el.querySelectorAll("[data-timing-step]")].find(
+          (node) => node.dataset.timingStep === this.el.dataset.selectedStep &&
+            (!node.dataset.timingAttempt || node.dataset.timingAttempt === this.el.dataset.selectedAttempt));
         const target =
           this.el.dataset.pane === "inspector"
             ? this.el.querySelector("#step-inspector-title")

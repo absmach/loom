@@ -226,10 +226,12 @@ Gate rows show recorded intervals, distinct exit outcomes and explicit coverage
 for repeated or legacy waits. Open waits remain unmeasured.
 
 Latest dependency waits now have recorded entry/exit boundaries and explicit
-coverage. The timeline defaults to compact step summaries with colored segments;
-expansion reveals individual attempts and independent latest waits. Retry groups
-split by paging disclose shown/retained attempt counts. Wait links select a step,
-while attempt segments retain exact identities. Root steps have no dependency wait.
+coverage. The timeline uses flat attempt rows with colored queue/execution segments;
+retries are immediately visible. A dependency-wait segment on the same track is shown
+once per step per page without changing attempt timing. Independent latest waits
+also appear in the selected
+step inspector, using current-page timing metadata. Off-page wait evidence is
+explicitly unavailable. Root steps have no dependency wait.
 Model/tool spans and child-run causality still need explicit producer
 instrumentation. This increment does not complete UX-05 or change the default view.
 

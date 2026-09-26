@@ -1,5 +1,61 @@
 # Validation history
 
+## 2026-09-26 — Align dependency waits with the main timing track
+
+Dependency-wait segments and boundary dots now align vertically with queue,
+execution and approval timing at the same height. Removed the lower band and
+its reserved row height. Waits retain their step-level label and independent link;
+actual attempt marks take precedence where timing records overlap. Unknown waits
+remain unmeasured, with details in the inspector. No timing ownership is inferred
+from visual alignment.
+
+Validation: **89 component tests** and focused Chromium desktop/mobile checks
+passed. Browser assertions compare wait/execution vertical coordinates and bar
+heights, click both segments to verify distinct targets, and retain existing
+zoom, paging navigation, reload, mobile focus and geometry coverage. No JavaScript
+errors or overflow. Assets built; syntax and whitespace checks passed. Evidence:
+`/tmp/loom-ux05j-validation/`. No backend changes or paid providers. The refreshed
+persistent preview passed read-only inspection (`/tmp/loom-ux05j-preview.json`);
+its data was preserved. Only disposable validation resources were removed.
+
+## 2026-09-26 — Visible dependency waits in the flat timeline
+
+Added a labeled thin dependency-wait band within the first visible row for each
+step on a page. It has its own step-only inspector link and remains independent
+of attempt bars, exact attempt links and execution duration. There are no extra
+rows or groups. The latest wait is shown once per step on each page, never copied
+onto every retry; open/missing/reversed intervals remain unmeasured. Inspector
+coverage and boundary details remain available.
+
+Validation: **89 component tests**, **19 PostgreSQL host tests** and focused
+Chromium desktop/mobile checks passed. Coverage includes unchanged retry durations,
+a single wait band per step/page, known-only boundaries, step-only wait links, exact
+attempt navigation, reload, zoom/scroll, mobile focus and inspector/history layout.
+No JavaScript errors or overflow. Assets, architecture, syntax and whitespace
+checks passed. Evidence: `/tmp/loom-ux05h-validation/`. No backend changes or
+paid provider calls. The persistent preview passed a separate read-only check
+(`/tmp/loom-ux05h-preview.json`); its data was preserved. Only the disposable
+qualification database and credentials were removed.
+
+## 2026-09-26 — Restore flat execution timeline
+
+Presentation revision on `c15fb1e`: removed step grouping and restored immediate
+flat attempt/retry rows with queue/execution segments and the existing gate
+approval-wait row. The inspector shows independent latest step waits from the
+current page, with boundaries, duration, outcome and incomplete-coverage labels.
+Off-page wait evidence is explicitly unavailable. Recording and paging contracts
+are unchanged; the graph remains default above the inspector/history pair.
+
+Validation: **88 dashboard component tests** and **19 PostgreSQL host tests**
+passed. Focused Chromium checks passed flat visibility, exact attempt selection
+through all tabs/reload, inspector wait evidence, zoom/scroll, mobile focus,
+reconnect and geometry, with no JavaScript errors or page overflow. Assets built;
+architecture, syntax and whitespace checks passed. Evidence:
+`/tmp/loom-ux05g-validation/`. No paid provider calls or backend changes.
+The refreshed persistent preview passed read-only Chromium inspection
+(`/tmp/loom-ux05g-preview.json`); its database was preserved. Only the disposable
+qualification database and credentials were removed.
+
 ## 2026-09-26 — UX-05 dependency waits and compact step groups
 
 Worktree based on `66f992f`. Dependent steps retain their latest entry/exit of

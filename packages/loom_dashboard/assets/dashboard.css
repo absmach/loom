@@ -1452,14 +1452,11 @@
 .loom-dashboard .loom-timing-point { position: absolute; top: 19px; transform: translateX(-50%); color: #d3caff; font-size: 10px; }
 .loom-dashboard .loom-timing-note { position: absolute; top: 44px; left: 8px; font-size: 10px; color: var(--loom-muted); }
 
+.loom-dashboard .loom-timing-attempt-hit { position: absolute; inset: 0; }
 .loom-dashboard .loom-execution-timeline .is-dependency { background: #8d9dad; }
+.loom-dashboard .loom-timing-step-wait { position: absolute; inset: 22px 0 auto; height: 12px; pointer-events: none; }
+.loom-dashboard .loom-timing-step-wait .loom-timing-span { top: 0; pointer-events: auto; }
+.loom-dashboard .loom-timing-step-wait .loom-timing-point { top: -3px; pointer-events: auto; }
+.loom-dashboard .loom-timing-step-wait:focus-visible { outline: 2px solid var(--loom-accent); outline-offset: 2px; }
 
-.loom-dashboard .loom-timing-summary { list-style: none; cursor: pointer; min-height: 64px; }
-.loom-dashboard .loom-timing-summary::-webkit-details-marker { display: none; }
-.loom-dashboard .loom-timing-summary:focus-visible { outline: 2px solid var(--loom-accent); outline-offset: -2px; }
-.loom-dashboard .loom-timing-step-name { display: flex; align-items: center; gap: 8px; }
-.loom-dashboard .loom-timing-chevron { transition: transform 120ms; }
-.loom-dashboard .loom-timing-group[open] > summary .loom-timing-chevron { transform: rotate(90deg); }
-.loom-dashboard .loom-timing-detail .loom-timing-label { padding-left: 40px; }
-.loom-dashboard .loom-timing-children { background: #00000016; }
-.loom-dashboard .loom-timing-track a:focus-visible { outline: 2px solid var(--loom-text); outline-offset: 2px; z-index: 2; }
+.loom-dashboard .loom-timing-attempt-hit :is(.loom-timing-span, .loom-timing-point) { z-index: 1; }

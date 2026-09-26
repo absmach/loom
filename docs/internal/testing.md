@@ -95,9 +95,9 @@ approval, rejection and cancellation; command replay must preserve boundaries.
 `loom_dependency_timing_tests` adds root exclusion, independent step timing metadata,
 unchanged cursors across wait reentry, rollback and retention coverage. SDK tests
 exercise actual dependency release, cancellation and recovery; host/browser
-fixtures check compact groups, independent wait children, exact attempt/graph
-selection, disclosure persistence, reload and mobile focus for expanded/collapsed
-steps.
+fixtures check flat attempts, a single step-wait band across retries per page,
+independent inspector wait evidence, exact
+attempt/graph selection, reload and mobile focus.
 
 The browser command above is a substantial host gate, not a quick CSS check. For
 manual inspection use the separately owned preview from [Getting started](../getting-started.md).

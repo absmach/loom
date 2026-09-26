@@ -1421,6 +1421,11 @@ defmodule Loom.Dashboard.Components do
                   base={@base}
                   params={@params}
                 />
+                <Loom.Dashboard.ExecutionTimeline.inspector_waits
+                  :if={@params["execution_view"] == "timeline"}
+                  history={@timeline}
+                  step={@selected}
+                />
               </div>
             </section>
             <section id="run-history" class="loom-panel" aria-label="Run history">

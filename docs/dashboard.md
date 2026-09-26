@@ -88,16 +88,14 @@ Graph pan/zoom and disclosures survive tab changes and live refreshes.
 
 The Execution panel also offers an optional **Timeline**. Graph remains the default.
 Timeline places recorded queue and engine-execution intervals on a shared UTC axis.
-Each step has one compact row with colored timing segments. Expand it to see
-individual attempts and latest waits. Attempt labels or segments open the exact
-attempt; waits open the current step inspector. Use 1×–8× zoom and scroll the chart to inspect
-short intervals. The mode, zoom and retained-history page survive links and reloads.
-Expansion survives polling and tab changes; reload starts collapsed. On mobile,
-**Back to timeline** returns to the visible attempt label or step summary.
+Each retained attempt appears immediately as a flat row, including retries.
+Attempt labels and bars open exact evidence in the inspector; gates keep their
+existing approval-wait row. Use 1×–8× zoom and scroll for short intervals. Mode,
+zoom and retained-history page survive links and reloads. On mobile, **Back to
+timeline** returns to the selected row.
 
 This view pages through retained attempts in definition/attempt order, with 40
 rows per page, including older retries outside the snapshot's latest five.
-A step split across pages shows how many of its attempts are on the current page.
 Unattempted steps remain selectable. All pages share timing bounds
 from the retained history. If retries or retention change page membership, use
 **Refresh history** to start again; status updates alone keep the page valid.
@@ -108,10 +106,16 @@ Gate rows show the latest recorded approval wait. A closed wait shows its durati
 and outcome; an open wait shows its recorded start without an estimated end.
 Repeated waits disclose earlier intervals omitted from this view. Runs created
 before timing capture show unavailable boundaries or unknown earlier coverage.
-Steps with prerequisites show their latest **Dependency wait** as a colored
-summary segment and a child on expansion. Its duration covers the engine's recorded
-waiting state, including readiness processing. It belongs to the step and is never
-assigned to a particular retry. Root steps have no dependency wait.
+Select a step in Timeline to see **Latest step waits** in the inspector, with
+recorded duration, start/end boundaries, outcome and coverage. Dependency waits
+measure the engine's recorded waiting state, including readiness processing; they
+are independent of the selected attempt. The latest dependency wait is also
+visible as a gray segment on the same horizontal track in the first visible row for that step on each page,
+with its own label and step-inspector link. It does not alter attempt durations
+or repeat on every retry. Open waits show known boundaries without an estimated
+end. Root
+steps have no dependency wait. Wait evidence comes from the current history page;
+if the selected step is off-page, its wait evidence is explicitly unavailable.
 Model/tool/child-run spans are not plotted.
 Missing endpoints stay unmeasured, clock-order errors are explicit, and an
 uncertain external effect may outlive the recorded engine interval. The graph

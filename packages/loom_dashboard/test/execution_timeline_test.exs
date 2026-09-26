@@ -302,7 +302,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
     end
   end
 
-  test "step summaries group independent waits and attempts without assigning wait ownership" do
+  test "flat attempt rows keep step waits in independent inspector evidence" do
     step = step("review", [attempt("review-1", 1300, 1400, 1500)])
     run = run([step])
     page = history(run)
@@ -341,8 +341,8 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
       page = Map.put(page, :step_timings, [info])
       data = ExecutionTimeline.from_page(page)
       [timing] = data.rows
-      [group] = data.groups
-      [wait_row, attempt_row] = group.children
+      [wait_row] = ExecutionTimeline.waits(page, "review")
+      attempt_row = timing
       assert timing.duration == 100
       assert attempt_row.duration == 100
       assert Enum.map(attempt_row.spans, & &1.kind) == [:queue, :execution]
@@ -351,11 +351,7 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
       assert wait_row.note == note
       assert length(wait_row.points) == points
 
-      assert Enum.map(group.spans, & &1.kind) ==
-               if(measured && measured > 0,
-                 do: [:dependency, :queue, :execution],
-                 else: [:queue, :execution]
-               )
+      assert Enum.map(timing.spans, & &1.kind) == [:queue, :execution]
 
       html =
         render_component(&ExecutionTimeline.panel/1,
@@ -366,44 +362,87 @@ defmodule Loom.Dashboard.ExecutionTimelineTest do
           history: page
         )
 
-      refute html =~ "Latest dependency wait"
-      refute html =~ "timeline_row="
-      assert length(Regex.scan(~r/data-timing-group="review"/, html)) == 1
-      refute html =~ " open"
-      assert html =~ "Dependency wait"
-      assert html =~ "data-summary-attempt=\"review-1\""
+      refute html =~ "data-timing-group"
+      assert timing.step_wait.duration == measured
+      assert length(timing.step_wait.points) == points
+      assert html =~ "data-timing-wait=\"review\""
+      assert html =~ "Step dependency wait"
+      if measured && measured > 0, do: assert(html =~ "loom-timing-span is-dependency")
       assert html =~ "attempt=review-1"
+      assert length(Regex.scan(~r/data-timing-attempt="review-1"/, html)) == 1
+
+      inspector =
+        render_component(&ExecutionTimeline.inspector_waits/1, history: page, step: step)
+
+      assert inspector =~ "Dependency wait"
+      assert inspector =~ "independently of the selected attempt"
 
       if wait.state == :closed and not wait.earlier_history_unknown,
-        do: assert(html =~ "Latest of 2 recorded waits")
+        do: assert(inspector =~ "Latest of 2 recorded waits")
     end
   end
 
-  test "partial retry groups expose page coverage and keep latest waits independent" do
+  test "retries render as flat rows and off-page waits remain explicitly unavailable" do
     step =
       step("review", [
         attempt("one", 1000, 1100, 1200),
         %{attempt("two", 1300, 1400, 1500) | number: 2}
       ])
 
-    page =
-      Map.put(history(run([step])), :step_timings, [
-        %{
-          step: "review",
-          kind: :operation,
-          status: :completed,
-          retained_attempt_count: 44,
-          dependency_wait: %{state: :not_recorded}
-        }
+    run = run([step])
+    page = Map.put(history(run), :step_timings, [])
+
+    html =
+      render_component(&ExecutionTimeline.panel/1,
+        run: run,
+        history: page,
+        selected: step,
+        params: %{},
+        base: "/loom"
+      )
+
+    refute html =~ "<details"
+    assert html =~ "data-timing-attempt=\"one\""
+    assert html =~ "data-timing-attempt=\"two\""
+    inspector = render_component(&ExecutionTimeline.inspector_waits/1, history: page, step: step)
+    assert inspector =~ "unavailable on this history page"
+    refute inspector =~ "0 ms"
+  end
+
+  test "latest step wait is shown once per page without changing either retry duration" do
+    step =
+      step("review", [
+        attempt("old", 1000, 1100, 1200),
+        %{attempt("new", 1300, 1400, 1500) | number: 2}
       ])
 
-    [group] = ExecutionTimeline.from_page(page).groups
-    assert group.partial
-    assert group.total_attempts == 44
-    assert group.shown_attempts == 2
-    assert group.note == "Showing 2 of 44 attempts · use paging for more"
-    assert Enum.map(group.children, & &1.label) == ["Dependency wait", "Attempt 1", "Attempt 2"]
-    assert Enum.map(tl(group.children), & &1.duration) == [100, 100]
+    wait = %{
+      state: :closed,
+      started_at_unix_ms: 1200,
+      finished_at_unix_ms: 1300,
+      exit_status: :ready,
+      occurrence: 2,
+      omitted_occurrences: 1,
+      earlier_history_unknown: false
+    }
+
+    info = %{
+      step: "review",
+      kind: :operation,
+      status: :completed,
+      retained_attempt_count: 2,
+      dependency_wait: wait
+    }
+
+    page = Map.put(history(run([step])), :step_timings, [info])
+    [older, newer] = ExecutionTimeline.from_page(page).rows
+    assert older.step_wait.attempt == nil
+    assert older.step_wait.duration == 100
+    assert newer.step_wait == nil
+    assert Enum.map([older, newer], & &1.duration) == [100, 100]
+    assert Enum.map(older.spans, & &1.kind) == [:queue, :execution]
+    [second_page] = ExecutionTimeline.from_page(%{page | rows: [List.last(page.rows)]}).rows
+    assert second_page.step_wait.wait == wait
   end
 
   test "view state retains exact-target navigation without commands" do
