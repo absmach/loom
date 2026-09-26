@@ -30,9 +30,16 @@ def main():
             deadline = time.monotonic() + 60
             while True:
                 try:
-                    with urllib.request.urlopen(base + '/loom', timeout=2) as response:
-                        if 'Product brief' in response.read().decode():
-                            break
+                    # Endpoint starts before all scopes finish seeding. Wait for
+                    # each fixture before the browser freezes its creation range.
+                    ready = True
+                    for route, title in [('/loom', 'Product brief'),
+                                         ('/loom?workspace=review', 'Review queue'),
+                                         ('/loom?workspace=sandbox', 'Sandbox draft')]:
+                        with urllib.request.urlopen(base + route, timeout=2) as response:
+                            ready = ready and title in response.read().decode()
+                    if ready:
+                        break
                 except (OSError, urllib.error.URLError):
                     pass
                 if host.poll() is not None or time.monotonic() > deadline:

@@ -1,6 +1,6 @@
 defmodule Loom.Dashboard.Components do
   use Phoenix.Component
-  alias Loom.Dashboard.Live
+  alias Loom.Dashboard.{Live, RunNavigation}
   alias Phoenix.LiveView.JS
 
   def mark(assigns) do
@@ -207,7 +207,7 @@ defmodule Loom.Dashboard.Components do
           <thead>
             <tr>
               <th :if={@bulk_enabled}><span class="loom-sr-only">Select for batch action</span></th>
-              <th>Workflow / run</th><th>Status</th><th>Version</th><th>Duration</th><th>Created</th><th>
+              <th>Workflow / run</th><th>Status</th><th>Version</th><th>Elapsed</th><th>Created</th><th>
                 <span class="loom-sr-only">Inspect</span>
               </th>
             </tr>
@@ -229,7 +229,7 @@ defmodule Loom.Dashboard.Components do
               </td>
               <td>
                 <.link
-                  navigate={Live.run_path(@base, run.workflow_id, Map.take(@params, ["workspace"]))}
+                  navigate={Live.run_path(@base, run.workflow_id, RunNavigation.from_list(@params))}
                   class="loom-run-name"
                 ><span class="loom-run-icon"><.icon name="runs" /></span><span><strong>{run.name}</strong><small>{run.host_run_id}</small></span></.link>
               </td>
@@ -239,7 +239,7 @@ defmodule Loom.Dashboard.Components do
                 <time datetime={iso(run.created_at_unix_ms)}>{timestamp(run.created_at_unix_ms)}</time>
               </td><td>
                 <.link
-                  navigate={Live.run_path(@base, run.workflow_id, Map.take(@params, ["workspace"]))}
+                  navigate={Live.run_path(@base, run.workflow_id, RunNavigation.from_list(@params))}
                   class="loom-row-arrow"
                   aria-label={"Inspect #{run.name}"}
                 >↗</.link>
@@ -1008,9 +1008,11 @@ defmodule Loom.Dashboard.Components do
   attr(:approvals, :any, default: nil)
   attr(:measurements, :any, default: nil)
 
+  attr(:failure_event, :any, default: nil)
+
   def detail(assigns) do
     ~H"""
-    <.link navigate={Live.path(@base, Map.take(@params, ["workspace"]))} class="loom-back">← All runs</.link>
+    <.link navigate={Live.path(@base, RunNavigation.to_list(@params))} class="loom-back">← Back to runs</.link>
     <div class="loom-heading">
       <div>
         <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">
@@ -1019,20 +1021,30 @@ defmodule Loom.Dashboard.Components do
       </div><.badge status={@run.status} />
     </div>
     <div class="loom-run-meta">
-      <div><span>Started</span><strong>{timestamp(@run.created_at_unix_ms)}</strong></div><div>
-        <span>Duration</span><strong>{duration(@run.duration_ms)}</strong>
+      <div><span>Created</span><strong>{timestamp(@run.created_at_unix_ms)}</strong></div><div>
+        <span>Total elapsed</span><strong>{duration(@run.duration_ms)}</strong>
       </div><div>
         <span>Progress</span><strong>{count(@run.steps, [:completed])}<span> / {length(@run.steps)} steps</span></strong>
       </div><div><span>Definition</span><strong>v{@run.definition_version}</strong></div><div>
         <span>Policy</span><strong>v{@run.policy_version}</strong>
       </div>
     </div>
+    <p class="loom-muted" id="run-timing-scope">
+      Elapsed includes queueing, execution and waiting since creation; — means unavailable. Attempt timings are shown with their evidence.
+    </p>
     <div
       :if={@run.status in [:waiting_for_approval, :suspended, :failed]}
       class={"loom-callout status-#{@run.status}"}
     >
       <.icon name="attention" /><div>
-        <strong>{label(@run.status)}</strong><p>{run_reason(@run.status)}</p>
+        <strong>{label(@run.status)}</strong><p>{run_reason(@run.status, @failure_event)}</p>
+        <.link
+          :if={@run.status == :failed}
+          patch={Live.run_path(@base, @run.workflow_id,
+          RunNavigation.keep(@params, ["step", "attempt"]) |> Map.put("tab", "history") |>
+          Map.put("event_after", if(@failure_event, do: @failure_event.sequence - 1, else: 0))
+        ) <> if(@failure_event, do: "#event-#{@failure_event.sequence}", else: "#event-history")}
+        >Inspect recorded history</.link>
       </div>
     </div>
     <section class="loom-panel loom-graph-panel">
@@ -1068,7 +1080,7 @@ defmodule Loom.Dashboard.Components do
               Live.run_path(
                 @base,
                 @run.workflow_id,
-                Map.put(Map.take(@params, ["workspace", "event_after"]), "step", node.id)
+                Map.put(RunNavigation.keep(@params, ["event_after"]), "step", node.id)
               )
             }
             class={["loom-node", "status-#{node.status}", @selected.id == node.id && "is-selected"]}
@@ -1125,7 +1137,7 @@ defmodule Loom.Dashboard.Components do
                   Live.run_path(
                     @base,
                     @run.workflow_id,
-                    Map.put(Map.take(@params, ["workspace"]), "step", @selected.repair.evidence_step)
+                    Map.put(RunNavigation.keep(@params, []), "step", @selected.repair.evidence_step)
                   )
                 }>
                   {@selected.repair.evidence_step}
@@ -1159,7 +1171,7 @@ defmodule Loom.Dashboard.Components do
                   Live.run_path(
                     @base,
                     @run.workflow_id,
-                    Map.merge(Map.take(@params, ["workspace"]), %{
+                    Map.merge(RunNavigation.keep(@params, []), %{
                       "step" => target.step,
                       "attempt" => target.attempt
                     })
@@ -1313,7 +1325,7 @@ defmodule Loom.Dashboard.Components do
               Live.run_path(
                 @base,
                 @run.workflow_id,
-                Map.merge(Map.take(@params, ["workspace", "event_after", "log_q"]), %{
+                Map.merge(RunNavigation.keep(@params, ["event_after"]), %{
                   "step" => @step.id,
                   "attempt" => attempt.attempt_id
                 })
@@ -1398,6 +1410,8 @@ defmodule Loom.Dashboard.Components do
               @evidence.finished_at_unix_ms
             )}</time>
           </dd>
+          <dt>Execution duration</dt><dd>{duration(@evidence.duration_ms)}</dd>
+          <dt>Queue wait</dt><dd>{duration(queue_wait(@evidence))}</dd>
           <dt>Attempt ID</dt><dd class="loom-digest">{@evidence.attempt_id}</dd>
         </dl>
         <div
@@ -2133,6 +2147,12 @@ defmodule Loom.Dashboard.Components do
   def label(:waiting_dependencies), do: "Waiting for dependencies"
   def label(status), do: status |> to_string() |> String.replace("_", " ") |> String.capitalize()
   def count(rows, statuses), do: Enum.count(rows, &(&1.status in statuses))
+
+  def queue_wait(%{queued_at_unix_ms: queued, started_at_unix_ms: started})
+      when is_integer(queued) and is_integer(started) and started >= queued, do: started - queued
+
+  def queue_wait(_), do: nil
+
   def duration(value) when is_integer(value) and value < 1000, do: "#{value} ms"
 
   def duration(value) when is_integer(value) and value < 60_000,
@@ -2226,15 +2246,22 @@ defmodule Loom.Dashboard.Components do
   def event_description(%{data: %{"reason" => reason}}), do: label(reason)
   def event_description(_), do: "Workflow accepted by Loom"
 
-  def run_reason(:waiting_for_approval),
+  def run_reason(status, event \\ nil)
+
+  def run_reason(:waiting_for_approval, _),
     do: "Execution has reached a host approval gate. Inspect the candidate and evidence below."
 
-  def run_reason(:suspended),
+  def run_reason(:suspended, _),
     do:
       "Execution is paused for recovery. Review the outcome evidence below. Confirming an outcome does not resume work."
 
-  def run_reason(:failed),
-    do: "An operation failed. Dependent work has stopped; inspect the step for details."
+  def run_reason(:failed, %{type: "workflow_stopping", data: %{"reason" => reason}})
+      when is_binary(reason) and reason != "",
+      do: "Recorded stop reason: " <> reason
+
+  def run_reason(:failed, _),
+    do:
+      "The cause of this run’s failure is unavailable in the retained summary evidence. Inspect recorded history and attempt evidence."
 
   defp repair_status(%{status: :blocked, reason: reason}),
     do: Loom.Dashboard.Actions.error(reason)

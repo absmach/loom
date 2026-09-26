@@ -462,7 +462,7 @@ defmodule DashboardHostTest do
       {:ok, reloaded, _} = live(build_conn(), path(id) <> "?step=repair-2")
       assert has_element?(reloaded, "#repair-policy", text)
       reloaded |> element("#repair-policy a") |> render_click()
-      assert_patch(reloaded, path(id) <> "?step=assess-2")
+      assert_patch(reloaded, path(id) <> "?step=assess-2&tab=execution")
     end
   end
 
@@ -742,7 +742,7 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#step-inspector", "Host approval")
     assert has_element?(view, "#step-inspector", "Evidence digest")
     view |> element("[data-step='draft']") |> render_click()
-    assert_patch(view, path(id) <> "?step=draft")
+    assert_patch(view, path(id) <> "?step=draft&tab=execution")
     assert has_element?(view, "#step-inspector", "Attempt 1")
     assert has_element?(view, "#step-inspector", "draft-v1")
     assert has_element?(view, "#event-history #event-1")
@@ -787,9 +787,9 @@ defmodule DashboardHostTest do
     assert has_element?(view, ".loom-evidence-input", "Attempt evidence")
     assert has_element?(view, "#captured-logs", "No captured logs for this attempt")
     view |> element(".loom-attempt-link") |> render_click()
-    assert_patch(view, path(id) <> "?attempt=#{attempt.attempt_id}&step=draft")
+    assert_patch(view, path(id) <> "?attempt=#{attempt.attempt_id}&step=draft&tab=execution")
     view |> form("#log-filters", logs: %{q: "missing"}) |> render_change()
-    bookmark = path(id) <> "?attempt=#{attempt.attempt_id}&log_q=missing&step=draft"
+    bookmark = path(id) <> "?attempt=#{attempt.attempt_id}&log_q=missing&step=draft&tab=execution"
     assert_patch(view, bookmark)
     send(view.pid, :refresh)
     assert has_element?(view, "#log-filters input[value='missing']")
@@ -801,7 +801,8 @@ defmodule DashboardHostTest do
     assert has_element?(reconnected, "#execution-evidence", "unavailable for the selected step")
     refute has_element?(reconnected, "#attempt-evidence")
     render_patch(reconnected, path(id) <> "?step=draft&attempt[x]=bad&log_q[x]=bad")
-    assert has_element?(reconnected, "#attempt-evidence", attempt.attempt_id)
+    refute has_element?(reconnected, "#attempt-evidence")
+    assert has_element?(reconnected, "#execution-evidence", "unavailable for the selected step")
     Application.put_env(:dashboard_host, :allow_reads, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_reads) end)
     send(reconnected.pid, :refresh)

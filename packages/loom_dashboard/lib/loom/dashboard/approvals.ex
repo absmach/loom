@@ -78,7 +78,8 @@ defmodule Loom.Dashboard.Approvals do
         base,
         run.workflow_id,
         Map.put(
-          Map.take(params, ["workspace", "step", "attempt", "approval_after"]),
+          Loom.Dashboard.RunNavigation.keep(params, ["step", "attempt", "approval_after"])
+          |> Map.put("tab", "decisions"),
           "decision",
           sequence
         )
@@ -141,7 +142,7 @@ defmodule Loom.Dashboard.Approvals do
                 Live.run_path(
                   @base,
                   @run.workflow_id,
-                  Map.take(@params, ["workspace", "step", "attempt"])
+                  Loom.Dashboard.RunNavigation.keep(@params, ["step", "attempt"])
                 )
               }
             >First decisions</.link>
@@ -153,7 +154,7 @@ defmodule Loom.Dashboard.Approvals do
                   @base,
                   @run.workflow_id,
                   Map.put(
-                    Map.take(@params, ["workspace", "step", "attempt"]),
+                    Loom.Dashboard.RunNavigation.keep(@params, ["step", "attempt"]),
                     "approval_after",
                     @state.page.next_cursor
                   )
@@ -207,7 +208,8 @@ defmodule Loom.Dashboard.Approvals do
           Live.run_path(
             @base,
             @run.workflow_id,
-            Map.merge(Map.take(@params, ["workspace", "decision", "approval_after"]), %{
+            Map.merge(Loom.Dashboard.RunNavigation.keep(@params, ["decision", "approval_after"]), %{
+              "tab" => "decisions",
               "step" => @gate_step.id
             })
           ) <> "#step-inspector"
@@ -219,7 +221,8 @@ defmodule Loom.Dashboard.Approvals do
           Live.run_path(
             @base,
             @run.workflow_id,
-            Map.merge(Map.take(@params, ["workspace", "step", "attempt"]), %{
+            Map.merge(Loom.Dashboard.RunNavigation.keep(@params, ["step", "attempt"]), %{
+              "tab" => "history",
               "event_after" => @event.sequence - 1
             })
           ) <> "#event-#{@event.sequence}"

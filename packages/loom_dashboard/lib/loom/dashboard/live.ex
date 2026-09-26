@@ -15,6 +15,7 @@ defmodule Loom.Dashboard.Live do
     Inspection,
     OutstandingCapacity,
     RunsView,
+    RunNavigation,
     Schedules
   }
 
@@ -50,6 +51,7 @@ defmodule Loom.Dashboard.Live do
        executor_inventory: nil,
        telemetry: nil,
        run: nil,
+       failure_event: nil,
        events: [],
        subscription: nil,
        params: %{},
@@ -114,7 +116,10 @@ defmodule Loom.Dashboard.Live do
 
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
+    context = RunNavigation.context(Map.put(params, "workspace", workspace_param(params)))
+
     params = %{
+      "tab" => if(socket.assigns.live_action == :show, do: RunNavigation.tab(params)),
       "workspace" => workspace_param(params),
       "view" => if(socket.assigns.live_action == :index, do: RunsView.resolve(params)),
       "batch" => text(params["batch"], 256),
@@ -138,10 +143,10 @@ defmodule Loom.Dashboard.Live do
       "event_after" => cursor(params["event_after"]),
       "approval_after" => cursor(params["approval_after"]),
       "decision" => decision_param(params["decision"]),
-      "step" => text(params["step"], 256),
-      "attempt" => text(params["attempt"], 256),
-      "compare_step" => text(params["compare_step"], 256),
-      "compare_attempt" => text(params["compare_attempt"], 256),
+      "step" => selection_param(params["step"]),
+      "attempt" => selection_param(params["attempt"]),
+      "compare_step" => selection_param(params["compare_step"]),
+      "compare_attempt" => selection_param(params["compare_attempt"]),
       "log_q" => text(params["log_q"], 128),
       "activity_q" => text(params["activity_q"], 128),
       "activity_level" => activity_level(params["activity_level"]),
@@ -151,9 +156,25 @@ defmodule Loom.Dashboard.Live do
 
     {:noreply,
      socket
-     |> assign(params: params, pending_action: nil, action_notice: nil)
+     |> assign(
+       params: Map.merge(params, context),
+       action_notice:
+         if(socket.assigns.params["id"] == params["id"], do: socket.assigns.action_notice)
+     )
      |> refresh()
+     |> retain_confirmation()
      |> subscribe()}
+  end
+
+  # Presentation navigation may retain a reviewed command, but never rebind it.
+  # Submission still resolves authority and validates the recorded revision.
+  defp retain_confirmation(%{assigns: %{pending_action: nil}} = socket), do: socket
+
+  defp retain_confirmation(socket) do
+    if socket.assigns.live_action == :show and
+         RunNavigation.same_target?(socket.assigns.pending_action, socket.assigns),
+       do: socket,
+       else: assign(socket, pending_action: nil, action_notice: nil)
   end
 
   @impl true
@@ -787,26 +808,53 @@ defmodule Loom.Dashboard.Live do
           Enum.find(run.steps, &(&1.status in [:waiting_gate, :failed, :uncertain, :running])) ||
           List.first(run.steps)
 
-      assign(socket,
-        error: nil,
-        run: run,
-        approvals: approvals,
-        measurements: measurements,
-        actions: Actions.available(socket.assigns.resolver, access, run, step),
-        selected: step,
-        graph: Graph.layout(run.steps),
-        events: page.events,
-        event_cursor: page.next_cursor,
-        event_more: page.has_more,
-        event_history: page.event_history,
-        event_cursor_reset: Map.get(page, :cursor_reset, false),
-        page_title: "Loom · #{run.name}"
-      )
-      |> load_evidence(access, run, step)
+      if p["step"] != "" and not Enum.any?(run.steps, &(&1.id == p["step"])) do
+        clear(socket, %{code: :not_found})
+      else
+        assign(socket,
+          error: nil,
+          run: run,
+          failure_event: failure_event(access, run),
+          approvals: approvals,
+          measurements: measurements,
+          actions: Actions.available(socket.assigns.resolver, access, run, step),
+          selected: step,
+          graph: Graph.layout(run.steps),
+          events: page.events,
+          event_cursor: page.next_cursor,
+          event_more: page.has_more,
+          event_history: page.event_history,
+          event_cursor_reset: Map.get(page, :cursor_reset, false),
+          page_title: "Loom · #{run.name}"
+        )
+        |> load_evidence(access, run, step)
+      end
     else
       {:error, error} -> clear(socket, error)
     end
   end
+
+  # A bounded tail read makes the summary independent of the user's history page.
+  # An absent/expired reason is unknown, never inferred from a failed step.
+  defp failure_event(access, %{status: :failed} = run) do
+    after_sequence = max(run.event_history.oldest_cursor, run.event_history.latest_cursor - 50)
+
+    case Loom.events(access.instance, access.context, run.workflow_id,
+           after_sequence: after_sequence,
+           limit: 50
+         ) do
+      {:ok, page} ->
+        Enum.find(Enum.reverse(page.events), fn event ->
+          event.type == "workflow_stopping" and is_binary(event.data["reason"]) and
+            event.data["reason"] != ""
+        end)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp failure_event(_, _), do: nil
 
   defp event_page(access, id, cursor) do
     case Loom.events(access.instance, access.context, id, after_sequence: cursor, limit: 12) do
@@ -1028,6 +1076,7 @@ defmodule Loom.Dashboard.Live do
       pending_action: nil,
       action_notice: nil,
       run: nil,
+      failure_event: nil,
       runs: [],
       aggregate: nil,
       cohort_error: nil,
@@ -1060,6 +1109,10 @@ defmodule Loom.Dashboard.Live do
       _ -> "invalid!"
     end
   end
+
+  defp selection_param(value) when value in [nil, ""], do: ""
+  defp selection_param(value) when is_binary(value) and byte_size(value) <= 256, do: value
+  defp selection_param(_), do: "invalid!"
 
   defp valid_status(s) when s in @statuses, do: s
   defp valid_status(_), do: ""
@@ -1102,7 +1155,7 @@ defmodule Loom.Dashboard.Live do
     ~H"""
     <div class="loom-dashboard" id="loom-dashboard">
       <aside class="loom-sidebar">
-        <.link navigate={path(@base_path, Map.take(@params, ["workspace"]))} class="loom-brand"><.mark />
+        <.link navigate={path(@base_path, RunNavigation.to_list(@params))} class="loom-brand"><.mark />
         <span>loom<span class="loom-brand-dot">.</span></span></.link>
         <div class="loom-workspace">
           <span class="loom-avatar">L</span><div>
@@ -1138,7 +1191,7 @@ defmodule Loom.Dashboard.Live do
         <p class="loom-nav-label">OBSERVE</p>
         <nav aria-label="Dashboard navigation">
           <.link
-            navigate={path(@base_path, Map.take(@params, ["workspace"]))}
+            navigate={path(@base_path, RunNavigation.to_list(@params))}
             class={[
               "loom-nav-item",
               @live_action != :schedules && @params["status"] != "waiting_for_approval" && "is-active"
@@ -1175,7 +1228,7 @@ defmodule Loom.Dashboard.Live do
             <.link navigate={
               if @live_action == :schedules,
                 do: Schedules.path(@base_path, Map.take(@params, ["workspace"])),
-                else: path(@base_path, Map.take(@params, ["workspace"]))
+                else: path(@base_path, RunNavigation.to_list(@params))
             }>{if @live_action ==
                     :schedules,
                   do: "Schedules",
@@ -1189,7 +1242,9 @@ defmodule Loom.Dashboard.Live do
                 do: "Schedule data unavailable",
                 else: "Run data unavailable"}
             </h1><p>{error_text(@error)}</p><.link
-              navigate={path(@base_path, Map.take(@params, ["workspace"]))}
+              navigate={
+                path(@base_path, Map.drop(RunNavigation.to_list(@params), ["cursor", "after"]))
+              }
               class="loom-button"
             >Return to runs</.link>
           </div>
@@ -1238,6 +1293,7 @@ defmodule Loom.Dashboard.Live do
           <.detail
             :if={is_nil(@error) && @run}
             run={@run}
+            failure_event={@failure_event}
             selected={@selected}
             graph={@graph}
             events={@events}

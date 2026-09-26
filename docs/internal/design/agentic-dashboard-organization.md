@@ -1,7 +1,7 @@
 # Dashboard organization for agentic AI infrastructure
 
 **Date:** 2026-09-25
-**Status:** Design direction accepted on 2026-09-26; UX-01 implemented, later slices planned
+**Status:** Design direction accepted on 2026-09-26; UX-01–02 implemented, UX-03 next
 **Related:** [Competition and product direction](agentic-infrastructure-competition.md),
 [service architecture](loom-airlock-atomic.md), [dashboard roadmap](dashboard-roadmap.md)
 

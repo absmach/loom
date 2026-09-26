@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01 implemented and validated on 2026-09-26; UX-02 is next
+**Status:** UX-01–02 implemented; UX-03 is next
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -53,8 +53,8 @@ service architecture. Statuses below are planning states, not qualification clai
 | Slice | Result | Depends on | Initial status |
 | --- | --- | --- | --- |
 | UX-01 | Compact Runs views and selective loading | Existing projections and controls | Complete; [validation](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading) |
-| UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Ready next |
-| UX-03 | Run tabs and graph beside evidence | UX-02 selection/context model | Planned |
+| UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
+| UX-03 | Run tabs and graph beside evidence | UX-02 selection/context model | Ready next |
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Planned |
 | UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Contract audit required |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
@@ -130,7 +130,13 @@ additional visualizations.
 - Label the current Needs attention filter as approvals only and show its time
   window until UX-06 replaces the discovery contract.
 
-**Acceptance:** Opening a filtered/paged list row, changing detail tabs, reloading,
+**Slice boundary:** UX-02 establishes and tests normalized `tab` URL state and
+same-target command retention through LiveView patches. The six visible tabs,
+panel partitioning, keyboard traversal and split layout ship in UX-03. Existing
+panels remain visible during this foundation slice; a `tab` parameter alone does
+not yet hide them. No layout fields are currently supported in return context.
+
+**Acceptance:** Opening a filtered/paged list row, changing detail tab state, reloading,
 and returning restores the intended collection. Copied bookmarks resolve the same
 attempt under current authorization. Stale cursors fail visibly or reset with an
 explanation. Tests cover scope changes, stale confirmations, lost replies and
@@ -308,15 +314,23 @@ retain authority checks. Browser checks cover the first five rows at 1440 × 900
 and all four views at 390 px. The repository audit found no existing documented
 fragment-only panel links requiring a client compatibility hook.
 
-The next implementation change is **UX-02**: preserve list context through run
-detail, refine timing/reason summaries and verify exact evidence navigation.
-The Created column label and approvals-only coverage notice were brought forward
-into UX-01. UX-03 then completes the first milestone. No service migration or new
-engine feature is a prerequisite for that milestone.
+**UX-02 is complete:** bounded `list_` context survives evidence navigation and
+reload; explicit `tab` state is normalized independently of collection `view`.
+Same-target presentation patches retain the exact reviewed/prepared command;
+changed targets clear it. Invalid evidence identities fail visibly. Created/elapsed
+labels and attempt queue/execution timing distinguish available measurements.
+Failure summaries use a retained stop event from the last 50 workflow events or
+explicitly say the cause is unavailable; they do not infer an operation failure.
+
+The next implementation change is **UX-03**: render the six run tabs and place the
+graph beside the inspector. The URL/confirmation foundation is tested, but visible
+tab navigation and panel partitioning are not yet implemented. UX-03 completes the
+first milestone; no service migration or new engine feature is a prerequisite.
 
 On completion of each slice, update its status and link the implementation and
 validation evidence. Amend this plan if an audit changes a dependency; do not mark
 a contract-dependent feature complete merely because its tab or empty state exists.
 
-**Validation:** See the [dated UX-01 evidence](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading).
-Later slices remain plans; UX-01 completion does not qualify their target behavior.
+**Validation:** See [UX-01](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading)
+and [UX-02](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries).
+Later slices remain plans; their target behavior is not yet qualified.

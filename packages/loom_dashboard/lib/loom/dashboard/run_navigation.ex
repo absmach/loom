@@ -1,0 +1,109 @@
+defmodule Loom.Dashboard.RunNavigation do
+  @moduledoc false
+
+  # Return destinations are always constructed from the configured local base.
+  # There are no layout fields yet, and command/receipt parameters never travel.
+  @collection %{
+    "workspace" => 64,
+    "view" => 16,
+    "from" => 32,
+    "to" => 32,
+    "q" => 256,
+    "status" => 32,
+    "after" => 256,
+    "cursor" => 1024
+  }
+  @presentation ~w(tab log_q activity_q activity_level activity_paused)
+
+  def from_list(params) do
+    params
+    |> bounded_collection()
+    |> Map.new(fn {key, value} -> {"list_" <> key, value} end)
+    |> Map.merge(Map.take(params, ["workspace"]))
+  end
+
+  def context(params) do
+    saved =
+      for key <- Map.keys(@collection),
+          Map.has_key?(params, "list_" <> key),
+          into: %{},
+          do: {key, params["list_" <> key]}
+
+    # A copied context must never restore a cohort under a different workspace.
+    if Map.get(saved, "workspace") == Map.get(params, "workspace") do
+      saved |> bounded_collection() |> Map.new(fn {key, value} -> {"list_" <> key, value} end)
+    else
+      %{}
+    end
+  end
+
+  def to_list(params) do
+    params
+    |> context()
+    |> Map.new(fn {"list_" <> key, value} -> {key, value} end)
+    |> Map.merge(Map.take(params, ["workspace"]))
+  end
+
+  def keep(params, selection) do
+    Map.merge(
+      context(params),
+      Map.take(params, Enum.uniq(["workspace" | @presentation ++ selection]))
+    )
+  end
+
+  def tab(params) do
+    case Map.fetch(params, "tab") do
+      {:ok, value} when value in ~w(execution logs output decisions usage history) ->
+        value
+
+      {:ok, _} ->
+        "execution"
+
+      :error ->
+        cond do
+          present?(params["decision"]) ->
+            "decisions"
+
+          present?(params["log_q"]) or present?(params["activity_q"]) or
+            present?(params["activity_level"]) or params["activity_paused"] == "1" ->
+            "logs"
+
+          true ->
+            "execution"
+        end
+    end
+  end
+
+  def same_target?(pending, assigns) do
+    run = assigns.run
+    step = assigns.selected
+    evidence = assigns.evidence
+
+    not is_nil(run) and not is_nil(step) and not is_nil(assigns.access) and
+      Loom.Dashboard.Actions.identity(assigns.access) == pending.binding and
+      run.workflow_id == pending.command.workflow_id and step.id == pending.step_id and
+      (not Map.has_key?(pending.command, :attempt_id) or
+         (not is_nil(evidence) and evidence.attempt_id == pending.command.attempt_id))
+  end
+
+  defp bounded_collection(params) do
+    Enum.reduce(@collection, %{}, fn {key, limit}, acc ->
+      case Map.fetch(params, key) do
+        {:ok, nil} when key == "workspace" ->
+          acc
+
+        {:ok, value} when is_binary(value) and byte_size(value) <= limit ->
+          Map.put(acc, key, value)
+
+        # Do not turn a truncated opaque cursor or selector into another identity.
+        {:ok, _} when key in ["workspace", "cursor", "after"] ->
+          Map.put(acc, key, "invalid!")
+
+        _ ->
+          acc
+      end
+    end)
+  end
+
+  defp present?(value), do: is_binary(value) and value != ""
+end

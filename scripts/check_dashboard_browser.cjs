@@ -125,6 +125,33 @@ const crypto = require("node:crypto");
     assert.equal(await page.locator("#aggregate-total strong").innerText(), "1");
     assert.equal(Date.parse((await page.getByLabel("Range from (UTC)").inputValue()) + "Z"), Date.parse(cohortFrom + "Z"));
     assert.equal(Date.parse((await page.getByLabel("Range before (UTC)").inputValue()) + "Z"), Date.parse(cohortTo + "Z"));
+    // UX-02: preserve the cohort and exact evidence through drill-down and reload.
+    const savedCohort = new URL(page.url()).search;
+    await page.locator(".loom-run-name").click();
+    await page.waitForSelector("#workflow-graph");
+    assert.equal(new URL(page.url()).searchParams.get("list_q"), "Product brief");
+    await page.locator('[data-step="draft"]').click();
+    await page.waitForSelector("#attempt-evidence");
+    await page.locator(".loom-attempt-link").last().click();
+    await page.waitForURL(url => !!url.searchParams.get("attempt"));
+    const savedAttempt = new URL(page.url()).searchParams.get("attempt");
+    await page.getByLabel("Search captured logs").fill("draft");
+    await page.waitForURL(url => url.searchParams.get("log_q") === "draft");
+    await reload();
+    assert.equal(new URL(page.url()).searchParams.get("attempt"), savedAttempt);
+    assert.equal(await page.getByLabel("Search captured logs").inputValue(), "draft");
+    assert((await page.locator(".loom-run-meta").innerText()).includes("Created"));
+    assert((await page.locator(".loom-run-meta").innerText()).includes("Total elapsed"));
+    await page.screenshot({path: output + "-run-context.png", fullPage: true});
+    await page.locator(".loom-back").click();
+    await page.waitForSelector("#runs-table tbody tr");
+    assert.equal(new URL(page.url()).search, savedCohort);
+    assert.equal(await page.locator("#runs-table tbody tr").count(), 1);
+    await page.goBack();
+    await page.waitForSelector(".phx-connected #attempt-evidence");
+    assert.equal(new URL(page.url()).searchParams.get("attempt"), savedAttempt);
+    await page.locator(".loom-back").click();
+    await page.waitForSelector("#runs-table tbody tr");
     await switchView("execution");
     assert.equal(await page.locator("#executor-gates strong").innerText(), "1");
     assert.equal(await page.locator("#reservations-held strong").innerText(), "0");
@@ -187,14 +214,14 @@ const crypto = require("node:crypto");
       '#workflow-graph [data-step="accept"][aria-current="step"]',
     );
     await page.locator('[data-step="draft"]').click();
-    await page.waitForURL("**?step=draft");
+    await page.waitForURL(url => url.searchParams.get("step") === "draft");
     await page.waitForSelector("#attempt-evidence > pre");
     assert(
       (await page.locator("#step-inspector").innerText()).includes("draft-v1"),
     );
     await page.locator(".loom-attempt-link").focus();
     await page.keyboard.press("Enter");
-    await page.waitForURL("**?attempt=*&step=draft");
+    await page.waitForURL(url => !!url.searchParams.get("attempt") && url.searchParams.get("step") === "draft");
     await page.waitForSelector("#attempt-inspection details");
     assert((await page.locator("#attempt-inspection").textContent()).includes("Unknown"));
     const productText = page.locator('#attempt-inspection details').filter({has: page.locator('summary', {hasText: 'Draft text'})});
@@ -302,7 +329,7 @@ const crypto = require("node:crypto");
     assert(!(await identity.evaluate(el => el.open)), "closed run identity reopened on refresh");
     assert(!(await input.evaluate(el => el.open)), "closed attempt input reopened on refresh");
     await page.getByLabel("Search captured logs").fill("fixture");
-    await page.waitForURL("**&log_q=fixture&step=draft");
+    await page.waitForURL(url => url.searchParams.get("log_q") === "fixture" && url.searchParams.get("step") === "draft");
     const evidenceURL = page.url();
     await reload();
     assert.equal(await page.getByLabel("Search captured logs").inputValue(), "fixture");
@@ -341,7 +368,7 @@ const crypto = require("node:crypto");
     );
     await page.getByRole("button", { name: "Fit graph" }).click();
     await page.locator('[data-step="accept"]').click();
-    await page.waitForURL("**?step=accept");
+    await page.waitForURL(url => url.searchParams.get("step") === "accept");
     await page.screenshot({ path: output + "-detail.png", fullPage: true });
     const awaitingURL = page.url();
     // The host owns this demo action. The dashboard only observes the new run.
@@ -566,7 +593,7 @@ const crypto = require("node:crypto");
     assert((await page.locator("#repair-policy").innerText()).includes("candidate was already considered"));
     await page.locator("#repair-policy a").focus();
     await page.keyboard.press("Enter");
-    await page.waitForURL("**?step=assess-2");
+    await page.waitForURL(url => url.searchParams.get("step") === "assess-2");
     await visit(base + "/loom?q=Repair+guard");
     await page.getByRole("link", {name: /^Repair guard · Already satisfied/}).click();
     await page.locator('[data-step="repair-2"]').click();
@@ -1099,6 +1126,7 @@ const crypto = require("node:crypto");
         "Runs tabs, selective panels, first five rows visible at 1440x900, mobile layouts at 390px",
         "list",
         "bookmarked UTC cohort filters, authorized totals, mobile layout",
+        "filtered list context, exact attempt and log filter survive detail reload, return and browser Back",
         "scope-wide executor inventory, stale health and capacity, mobile scrolling",
         "instance API telemetry, Prometheus export, keyboard disclosure persistence and mobile scrolling",
         "step selection",

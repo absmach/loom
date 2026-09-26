@@ -1,5 +1,54 @@
 # Validation history
 
+## 2026-09-26 — UX-02: Investigation context and truthful summaries
+
+Implemented the navigation/timing slice of the [dashboard UX plan](design/dashboard-implementation-plan.md).
+Run links carry bounded, allowlisted `list_` context (workspace, view, creation
+range, search, status and pagination), without commands or arbitrary return URLs.
+Back links restore the cohort after exact-attempt selection, filtering and reload.
+Cross-workspace context is discarded; malformed step/attempt identities no longer
+silently fall back to another selection. Cursor errors remain visible and First
+page preserves the cohort.
+
+Presentation-only LiveView patches retain the exact reviewed/prepared command for
+the same authority/run/step/bound attempt. Changed targets clear it; submit still
+rechecks authority and revision. Tests cover stale review, workspace revocation,
+and a simulated lost acknowledgement followed by an idempotent replay with one
+decision event. A reload does not persist an unsubmitted confirmation.
+
+Created and total elapsed are distinguished from selected-attempt execution and
+queue wait; missing measurements remain unknown. Failed-run summaries read at
+most the latest 50 authorized workflow events for a recorded stop reason, or
+explicitly report unavailable evidence. A deadline fixture verifies that this
+reason is independent of the selected history page. No engine/schema changes.
+
+The normalized `tab` URL and command-retention foundation is implemented and
+covered. **The six visible run tabs and split inspector remain UX-03**; current
+panels are not partitioned yet. This slice does not qualify that later layout.
+
+Validation used a uniquely named disposable PostgreSQL Compose fixture, synthetic
+operations and no model providers. Evidence is under `/tmp/loom-ux02-validation/`.
+
+- Package navigation/context/actions/approvals/evidence tests: **24 passed**,
+  including bounded/malformed context, UTF-8 search preservation, explicit tab
+  normalization, exact action targets, unknown timing and failure wording.
+- Scoped host suite (`navigation`, `dashboard`, `approvals`, `inspection`,
+  `runs_views`): **66 passed, 2 retention-specific tests excluded**. Final focused
+  navigation suite, including the added deadline fixture: **13 passed**.
+- Full browser suite: **passed**, Chrome **152.0.7977.82**, including filtered
+  list → exact attempt → log filter → reload → return → browser Back, existing
+  approvals/recovery/retry/admin controls, keyboard flows and mobile checks.
+  `dashboard-run-context.png` was visually inspected.
+- Browser harness now waits for all three seeded workspaces before freezing the
+  initial creation range; this fixes a fixture startup race found during validation.
+  URL assertions were updated to allow the deliberate context/tab parameters.
+- Architectural boundaries, Elixir formatting, JavaScript/Python syntax and
+  `git diff --check`: passed. No asset source changed and no rebuild was needed.
+
+The existing preview at `http://localhost:4115/loom` was refreshed with the working
+tree after validation, retaining its PostgreSQL database and disabling seeding.
+No release/scale qualification or push to main is claimed for this slice.
+
 ## 2026-09-26 — UX-01: Runs views and selective loading
 
 Implemented the first slice of the [dashboard UX plan](design/dashboard-implementation-plan.md):

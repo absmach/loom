@@ -39,6 +39,25 @@ an operation step, then an attempt to inspect its input, dependency output, resu
 failure reason, activity, retained reports and available artifacts. Earlier attempts
 remain evidence after a verified retry; the newest attempt does not replace them.
 
+Run links preserve the originating list's workspace, view, fixed creation range,
+search, status and page. **Back to runs** and the Runs breadcrumb restore that
+cohort, including after reloading a copied detail link. A cursor that no longer
+matches the cohort produces a visible error; **First page** clears the cursor
+while retaining the filters. Switching workspaces discards the old context.
+
+Step, attempt, approval and log/activity bookmarks remain exact and authorized.
+Unavailable or malformed evidence selections do not substitute another attempt.
+Presentation-only navigation keeps a reviewed confirmation bound to its original
+command; selecting another run, step or bound attempt clears that confirmation.
+A full reload does not persist an unsubmitted confirmation.
+
+**Created** is the workflow creation timestamp. **Total elapsed** includes waiting
+since creation, rather than just execution. Selected-attempt evidence shows its
+recorded execution duration and queue wait when both queue/start timestamps exist;
+unknown timing remains **—**. A failed workflow does not establish that an operation
+failed. The summary shows a recorded workflow stop reason from the latest bounded
+history when available, or an explicit unavailable explanation with a history link.
+
 Use the event history to understand transitions. Activity can be truncated or
 expire under its own bounds. Retained attribution/report history is distinct from
 that rolling log. Model labels and token measurements are reported observations;
