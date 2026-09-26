@@ -1,7 +1,7 @@
 # Dashboard organization for agentic AI infrastructure
 
 **Date:** 2026-09-25
-**Status:** Design direction accepted on 2026-09-26; UX-01–02 implemented, UX-03 next
+**Status:** Design direction accepted on 2026-09-26; UX-01–03 complete, UX-04 next
 **Related:** [Competition and product direction](agentic-infrastructure-competition.md),
 [service architecture](loom-airlock-atomic.md), [dashboard roadmap](dashboard-roadmap.md)
 
@@ -208,17 +208,17 @@ Atomic / Production / Generate app / run-123              [Request cancellation]
 Suspended · Outcome unknown · publish attempt 2          Updated 3 seconds ago
 App: Storefront   Definition: v4   Policy: v2   Session: request-72
 
-[Execution]  [Logs]  [Output]  [Decisions]  [Usage]  [History]
+[Execution]  [Logs]  [Output]  [Decisions]  [Usage]
 
-[Timeline | Graph]                      Selected: publish / attempt 2
-                                        Status: outcome unknown
- restore source       completed         Reason: reply lost after submission
- generate candidate   completed         Current authority: verification required
- verify candidate     completed
- approve candidate    approved          [Input] [Result] [Evidence] → Logs
- publish              uncertain         Candidate digest, evaluation, receipt
-   attempt 1          rejected
-   attempt 2          reply lost        [Inspect outcome]
+Horizontal workflow graph (full content width)
+restore source → generate candidate → verify → approve → publish
+
+Selected: publish / attempt 2             Run history
+Status: outcome unknown · Reason: reply lost after submission
+[Input] [Result] [Evidence] → Logs
+Candidate digest, evaluation, receipt               [Inspect outcome]
+
+History remains visible to the right of the selected-step inspector.
 ```
 
 This is an illustrative wireframe, not real run data. The header shows the stored
@@ -226,7 +226,7 @@ workflow status and a separate attention reason; it does not invent a new engine
 status. Action availability comes from current public contracts, not the drawing.
 
 These tabs belong to **one selected run** and replace the Runs collection tab row
-while it is open. Breadcrumbs and Back restore the collection view. Use six stable
+while it is open. Breadcrumbs and Back restore the collection view. Use five stable
 run-detail tabs:
 
 | Tab | Purpose |
@@ -236,15 +236,19 @@ run-detail tabs:
 | Output | Final/candidate artifacts, structured results and relevant evaluations |
 | Decisions | Pending approvals and retained decisions, exact bindings and actor history |
 | Usage | Attempt/run measurements, reservations, budgets and cost evidence |
-| History | Durable workflow events and command receipts; distinguish diagnostic log entries |
 
-Initially Execution retains the existing graph beside the inspector. Introduce the
+
+Execution retains the horizontal graph above a selected-step/history pair. Introduce the
 Timeline/Graph switch only after timing and identity coverage are verified. Logs
 reuses the current activity renderer and filters; an inspector link opens that tab
 with the same attempt selected. A whole-run merged log stream needs a separate
 bounded ordering/pagination contract and is not implied by the tab name.
 
-On desktop, the execution view uses a resizable two-column layout. Selecting a
+The initial two-column layout was rejected in user review on 2026-09-26 because
+it reduced useful inspection space. Subsequent review preferred the original
+arrangement: a full-width horizontal graph, with the selected-step inspector below
+on the left and visible run history on the right. Use normal page scrolling for
+the inspector; event links lead directly to the right-hand history. Selecting a
 step, attempt or observed tool call updates the inspector without navigation away
 from the run. On narrow screens use a full-width inspector with an explicit Back
 to execution action. Keyboard selection, focus restoration and non-color status
@@ -349,7 +353,7 @@ adds a dashboard-owned scheduler, billing ledger or provider parser.
 
 The [dashboard implementation plan](dashboard-implementation-plan.md) owns delivery
 order, code boundaries, dependencies and acceptance checks. Its first milestone is
-UX-01 through UX-03: Runs organization, navigation integrity and split run detail.
+UX-01 through UX-03: Runs organization, navigation integrity and full-width run detail.
 These slices use existing contracts and preserve the working graph and controls.
 
 Discovery, the timeline, the broader attention inbox, agent evidence/accounting,

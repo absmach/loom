@@ -54,12 +54,14 @@ defmodule Loom.Dashboard.EvidenceTest do
   test "activity makes pause, retention and capture limits visible and escapes metadata" do
     activity = %{
       paused: true,
+      cursor: 1024,
       gap: true,
       page: %{
         workflow_id: "workflow-1",
         attempt_id: "attempt-1",
         gap: true,
         capture_enabled: true,
+        last_sequence: 1025,
         retained_limit: 64,
         capture_limit: 1024,
         capture_limit_reached: true,
@@ -79,6 +81,7 @@ defmodule Loom.Dashboard.EvidenceTest do
 
     html = render_component(&Components.live_activity/1, activity: activity, params: %{})
     assert html =~ "Resume following"
+    assert html =~ "New activity is available"
     assert html =~ "no longer retained"
     assert html =~ "Capture stopped"
     assert html =~ "Host redaction applied"
@@ -167,16 +170,17 @@ defmodule Loom.Dashboard.EvidenceTest do
       params: %{"log_q" => ""}
     ]
 
-    html = render_component(&Components.execution_evidence/1, assigns)
+    html = render_component(&Components.attempt_logs/1, assigns)
     assert html =~ "Showing only the end"
     assert html =~ "redaction status is unknown"
     refute html =~ "<script>"
     assert html =~ "&lt;script&gt;log&lt;/script&gt;"
-    assert html =~ "&lt;script&gt;failure&lt;/script&gt;"
+    execution = render_component(&Components.execution_evidence/1, assigns)
+    assert execution =~ "&lt;script&gt;failure&lt;/script&gt;"
 
     html =
       render_component(
-        &Components.execution_evidence/1,
+        &Components.attempt_logs/1,
         Keyword.put(assigns, :params, %{"log_q" => "absent"})
       )
 

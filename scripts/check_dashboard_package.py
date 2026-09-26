@@ -124,8 +124,11 @@ def main():
                     assert not list(consumer.rglob('Mnesia*'))
                 assert "loom-dashboard" in html
                 assert ".loom-dashboard" in get(base + "/loom-assets/v1/dashboard.css")
-                assert "export const LoomGraph" in get(base + "/loom-assets/v1/hooks.js")
-                assert "LoomGraph" in get(base + "/assets/app.js")
+                hooks = get(base + "/loom-assets/v1/hooks.js")
+                host_js = get(base + "/assets/app.js")
+                for hook in ("LoomGraph", "LoomActivity", "LoomRun"):
+                    assert "export const " + hook in hooks
+                    assert hook in host_js
                 print(json.dumps({"result": "passed", "snapshot": revision,
                                   "consumer": "git-pinned", "release": "PostgreSQL, Mnesia absent" + " + packaged CSS/hooks/host JS",
                                   "asset_sources": "removed before build", "coding_applications": []}), flush=True)

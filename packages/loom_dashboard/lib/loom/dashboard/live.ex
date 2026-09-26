@@ -120,6 +120,21 @@ defmodule Loom.Dashboard.Live do
 
     params = %{
       "tab" => if(socket.assigns.live_action == :show, do: RunNavigation.tab(params)),
+      "history" =>
+        if(
+          params["history"] == "1" or params["tab"] == "history" or
+            cursor(params["event_after"]) > 0,
+          do: "1",
+          else: ""
+        ),
+      "pane" =>
+        if(socket.assigns.live_action == :show,
+          do:
+            if(params["pane"] in ["graph", "inspector"],
+              do: params["pane"],
+              else: if(params["step"] in [nil, ""], do: "graph", else: "inspector")
+            )
+        ),
       "workspace" => workspace_param(params),
       "view" => if(socket.assigns.live_action == :index, do: RunsView.resolve(params)),
       "batch" => text(params["batch"], 256),
@@ -178,6 +193,49 @@ defmodule Loom.Dashboard.Live do
   end
 
   @impl true
+  def handle_event("reveal_fragment", %{"fragment" => fragment}, socket)
+      when not is_nil(socket.assigns.run) do
+    case RunNavigation.fragment_tab(fragment) do
+      nil ->
+        {:noreply, socket}
+
+      tab ->
+        params =
+          RunNavigation.selected(
+            socket.assigns.params,
+            socket.assigns.selected,
+            socket.assigns.evidence
+          )
+          |> Map.put("tab", tab)
+          |> Map.put(
+            "history",
+            if(String.starts_with?(fragment, "#event-"),
+              do: "1",
+              else: socket.assigns.params["history"]
+            )
+          )
+          |> Map.put("pane", if(fragment == "#workflow-graph", do: "graph", else: "inspector"))
+
+        params =
+          case Regex.run(~r/^#event-([0-9]{1,15})$/, fragment) do
+            [_, sequence] ->
+              Map.put(params, "event_after", max(0, String.to_integer(sequence) - 1))
+
+            _ ->
+              params
+          end
+
+        {:noreply,
+         push_patch(socket,
+           to:
+             run_path(socket.assigns.base_path, socket.assigns.run.workflow_id, params) <>
+               "#" <>
+               URI.encode(String.trim_leading(fragment, "#"), &URI.char_unreserved?/1),
+           replace: true
+         )}
+    end
+  end
+
   def handle_event("filter", %{"filters" => filters}, socket) when is_map(filters) do
     params = %{
       "workspace" => socket.assigns.params["workspace"],
@@ -1282,17 +1340,11 @@ defmodule Loom.Dashboard.Live do
           >
             {@action_notice}
           </p>
-          <.operator_actions
-            :if={is_nil(@error) && @run}
-            run={@run}
-            selected={@selected}
-            actions={@actions}
-            evidence={@evidence}
-            pending={@pending_action}
-          />
           <.detail
             :if={is_nil(@error) && @run}
             run={@run}
+            actions={@actions}
+            pending={@pending_action}
             failure_event={@failure_event}
             selected={@selected}
             graph={@graph}

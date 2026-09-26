@@ -1,5 +1,117 @@
 # Validation history
 
+## 2026-09-26 — UX-03 correction: Graph above inspector and history
+
+Latest user feedback supersedes the full-width inspector/collapsed-history trial.
+Restored the original horizontal graph proportions and width-based fit (100% for
+the three-step desktop fixture). Below the graph, the selected step/attempt is on
+the left and visible Run history is on the right, using the prior 1.25:1 grid.
+There is no separate History tab or collapsed history wrapper. The lower panes
+stack on narrow screens. Graph selection changes the left pane's step.
+
+- Dashboard package suite: **73 passed**.
+- Read-only managed-preview browser check: **passed**, with a 1,140 px graph,
+  621 px inspector and 497 px history at a 1,440 px viewport. Checked aligned lower
+  panes, graph scale, draft/accept selection, legacy History links, 390 px layout
+  and keyboard focus restoration. No browser errors.
+- Screenshot `/tmp/loom-restored-graph-history.png` visually inspected.
+- Source assets rebuilt; formatting, browser-script syntax and whitespace checked.
+  No new full milestone qualification is claimed for this presentation correction.
+- Preview restarted through `loom-dashboard-preview-4115.service`, retaining its
+  PostgreSQL database. Current ownership recorded in
+  `/tmp/loom-dashboard-current-preview.json`.
+
+## 2026-09-26 — UX-03 correction: Inspection space and secondary history
+
+User review rejected the forced graph/inspector split: it reduced useful evidence
+space despite passing the original layout checks. Restored the horizontal graph
+above a full-width inspector with normal document scrolling. Removed the divider
+and fixed-height inner pane. History is now a collapsed **Run history** section
+under Execution, leaving five top-level tabs. New-update and failure links open
+that section; old `tab=history` and numbered event bookmarks remain supported.
+
+Updated the design direction, implementation plan, user guide, hook instructions
+and existing browser assertions to this corrected acceptance scope. The prior
+milestone report below qualifies the original candidate, not this revised layout.
+
+- Dashboard package tests: **73 passed**.
+- Host tab/navigation/confirmation suite: **18 passed**, isolated PostgreSQL fixture
+  under `/tmp/loom-ux03-correction-validation/`.
+- Read-only preview browser check: **passed** for five tabs, full-width graph and
+  inspector (both 1,140 px at a 1,440 px viewport), history disclosure persistence,
+  legacy History bookmarks and no page overflow at 390 px. Screenshot:
+  `/tmp/loom-corrected-inspector.png`, visually inspected.
+- The broader browser rerun passed the revised detail, history, approval, recovery,
+  retry and usage journeys, then timed out reconnecting during bulk actions after
+  the fixture server received SIGTERM. The preview received SIGTERM at the same
+  timestamp. This rerun is **not** recorded as a full browser pass.
+
+## 2026-09-26 — UX-03: Run tabs and split investigation
+
+Implemented the first milestone's final layout slice in the
+[dashboard UX plan](design/dashboard-implementation-plan.md). Run identity and
+permitted actions share a compact header above Execution, Logs, Output, Decisions,
+Usage and History. Execution has a vertical dependency graph beside the exact
+selected step/attempt inspector. The divider supports pointer dragging and
+keyboard resizing; mobile uses one pane with explicit return and focus restoration.
+
+The existing activity renderer lives only in Logs. Exact attempts and list context
+survive tab links, while input/recovery evidence, output/evaluation/artifacts,
+approval reviews, accounting and event history retain their existing contracts.
+Read-only hosts and unavailable selections have specific empty states. Known
+legacy evidence fragments resolve to their owning tab; numbered event fragments
+also select the containing history page. Evaluation quality is not workflow status.
+
+Mounted panels preserve disclosures, graph pan/zoom, split width and inspector
+scroll through tab changes and polling. New workflow revisions link to History;
+paused activity stays frozen with a separate unread indication. These are local
+presentation affordances, not a durable read-state or whole-run activity query.
+Detail reads remain the existing bounded SDK reads; selective loading of inactive
+**detail** panels is not part of this slice. Hosts must register the new `LoomRun`
+hook alongside `LoomGraph` and `LoomActivity`; packaged assets and the example host
+were rebuilt together.
+
+Validation uses synthetic operations and isolated PostgreSQL, with no model
+providers or mutations to the persistent user preview. Scoped fixture:
+`loom-ux03-86e49ca6af`; evidence directory `/tmp/loom-ux03-validation/`.
+
+- Complete dashboard package suite: **73 passed**.
+- Scoped host navigation/dashboard/approvals/inspection/reports/artifacts/tab suite:
+  **74 passed, 2 retention-specific tests excluded**. Final focused tab suite,
+  including numbered legacy event links: **5 passed**.
+- Full browser suite: **passed**, Chrome **152.0.7977.82**, including desktop
+  split/scroll/zoom persistence, mobile focus and overflow, legacy artifact links,
+  unread workflow/activity updates, approvals/recovery/retries and administrative
+  controls. `dashboard-execution-split.png` (1440 × 900) and
+  `dashboard-execution-mobile.png` (390 px) were visually inspected.
+- Required first-milestone gate:
+  `CHROMIUM_PATH=/opt/google/chrome/chrome ERL_FLAGS='+S 4:4' python3 scripts/check_postgres_dashboard.py --output /tmp/loom-ux03-milestone`
+  **passed all 36 stages**, including lifecycle, recovery, retries, repair,
+  recurring schedules, production release boot, fresh-database browser run and
+  independent Git consumer with packaged CSS and all three hooks. Full host suite:
+  **154 passed, 2 retention-specific tests excluded**; retention suite:
+  **2 passed, 154 excluded**. The gate removed its disposable database project.
+  Candidate source SHA-256:
+  `f34f075cafd60f7ef9174998fb9aae07f98ac56c5a8636f81e52422e45458f70`.
+  Report: `/tmp/loom-ux03-milestone/report.json`.
+- Architecture boundaries, packaged asset build, formatting and patch whitespace:
+  **passed**.
+
+Browser iteration caught excessive split height at 1440 × 900; the split and
+vertical graph were compacted. The browser harness now waits for acknowledged
+mobile pane transitions before focusing a disclosure. Delayed navigation focus
+also respects subsequent user interaction. Existing tests navigate the owning
+view before using its controls and explicitly select the new attempt after retry,
+verifying that a pinned older attempt is not silently replaced.
+Assertions for authorization, exact artifact identity, recovery, retries,
+confirmation, disclosure persistence and mobile overflow remain in place.
+
+The scoped fixture was removed and its temporary credentials deleted. The owned
+preview at `http://localhost:4115/loom` was restarted with its existing persistent
+PostgreSQL database and seeding disabled. Read-only browser navigation verified
+all six tabs and a connected LiveView with no browser errors. Source fingerprint
+still matched the passing milestone report after documentation updates.
+
 ## 2026-09-26 — UX-02: Investigation context and truthful summaries
 
 Implemented the navigation/timing slice of the [dashboard UX plan](design/dashboard-implementation-plan.md).

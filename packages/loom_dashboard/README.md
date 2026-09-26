@@ -160,10 +160,10 @@ Register the graph hook in the host's existing LiveSocket client. A browser modu
 can import the served hook directly:
 
 ```javascript
-import { LoomGraph, LoomActivity } from "/loom-assets/v1/hooks.js";
+import { LoomGraph, LoomActivity, LoomRun } from "/loom-assets/v1/hooks.js";
 const liveSocket = new LiveSocket("/live", Socket, {
   params: { _csrf_token: csrfToken },
-  hooks: { ...existingHooks, LoomGraph, LoomActivity }
+  hooks: { ...existingHooks, LoomGraph, LoomActivity, LoomRun }
 });
 liveSocket.connect();
 ```
@@ -176,7 +176,8 @@ and contains no global reset. The host can override its CSS variables. No host
 Tailwind configuration or package asset rebuild is needed for release deployment.
 The graph uses SVG plus small JS hooks; all reads and page rendering remain LiveView.
 `LoomActivity` follows the bottom of the activity window while following is enabled.
-Register both hooks when upgrading a host from the earlier graph-only package.
+Register all three hooks when upgrading. `LoomRun` handles mobile pane focus, preserved activity scroll positions, unread run updates and legacy evidence
+fragments. Run navigation and evidence remain server-rendered.
 
 ## 4. Opt into operator actions
 

@@ -34,10 +34,35 @@ attention** shortcut covers approvals only within the selected creation range.
 
 ## Inspect a run and attempt
 
-Open a run to see its dependency graph, current state and approval gates. Select
-an operation step, then an attempt to inspect its input, dependency output, result,
-failure reason, activity, retained reports and available artifacts. Earlier attempts
-remain evidence after a verified retry; the newest attempt does not replace them.
+Open a run to see its identity, current state and permitted actions above five views:
+
+| View | Contents |
+| --- | --- |
+| Execution | Horizontal dependency graph above the selected step/attempt inspector and run history |
+| Logs | Selected-attempt activity, pause/follow, filters and captured logs |
+| Output | Result, product inspection, evaluation comparison and authorized artifacts |
+| Decisions | Current approval candidates and retained decisions |
+| Usage | Run/attempt token coverage, reports and operation accounting evidence |
+
+Select an operation step, then an attempt. Tab links retain that exact selection;
+earlier attempts remain evidence after a verified retry. Evaluation quality in
+Output is separate from workflow completion. Missing evidence is described in its
+own view. Older evidence bookmarks without a tab open the corresponding view.
+
+On desktop, the horizontal graph spans the content width. Below it, the selected
+step/attempt inspector is on the left and run history is on the right. Evidence uses
+normal page scrolling, without a fixed-height inner pane. At narrow widths,
+selecting a graph step opens the inspector; **Back to graph** returns focus to it.
+Graph pan/zoom and disclosures survive tab changes and live refreshes.
+
+**Run history** is visible beside the inspector in Execution, containing durable
+events and command receipts. It stacks below the inspector on narrow screens. **New run updates**, failure evidence links and older History
+bookmarks lead to this section. It is supporting audit information, not a separate
+top-level tab. Paused Logs
+stay frozen and indicate new activity separately; **Resume following** reads the
+available retained window. Logs always belong to the selected attempt, not a
+merged whole-run stream. These detail views reuse bounded SDK reads; switching
+tabs does not currently suppress the other detail evidence queries.
 
 Run links preserve the originating list's workspace, view, fixed creation range,
 search, status and page. **Back to runs** and the Runs breadcrumb restore that

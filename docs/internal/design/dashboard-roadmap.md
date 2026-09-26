@@ -19,8 +19,8 @@ are the primary dashboard references. The [accepted dashboard design](agentic-da
 and [implementation plan](dashboard-implementation-plan.md) define the next UX
 milestones, starting with Runs organization and execution investigation. The
 [competitive review](dashboard-competitive-review-2026-09-26.md) records sources
-and local findings. UX-01 (Runs tabs and selective loading) is implemented and
-validated; UX-02 is next. The completed D-series
+and local findings. UX-01–03 (Runs organization, investigation context and split run detail) are
+implemented and validated; UX-04 is next. The completed D-series
 milestones below retain their recorded scope and evidence.
 
 ## Product principles

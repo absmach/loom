@@ -1328,3 +1328,59 @@
 .loom-dashboard .loom-run-summary:not(.loom-stats) strong { margin: 0; letter-spacing: normal; }
 .loom-dashboard #runs-table td { padding-top: 10px; padding-bottom: 10px; }
 .loom-dashboard #runs-table .loom-run-icon { padding: 7px; }
+
+/* Run detail: retained panels preserve investigation state across tab switches. */
+.loom-dashboard [hidden] { display: none !important; }
+.loom-dashboard .loom-run-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+.loom-dashboard .loom-run-header > :is(.loom-back, .loom-run-meta, #run-timing-scope, .loom-callout) { grid-column: 1 / -1; }
+.loom-dashboard .loom-run-header .loom-back { margin-bottom: 12px; }
+.loom-dashboard .loom-run-heading { margin-bottom: 12px; gap: 12px; }
+.loom-dashboard .loom-run-heading h1 { font-size: 22px; }
+.loom-dashboard .loom-run-heading .loom-eyebrow { display: none; }
+.loom-dashboard .loom-run-heading .loom-mono { font-size: 10px; margin-top: 4px; }
+.loom-dashboard .loom-run-header .loom-operator-actions { align-self: center; margin-bottom: 12px; }
+.loom-dashboard .loom-run-header:has(#action-confirmation) .loom-operator-actions { grid-column: 1 / -1; }
+.loom-dashboard .loom-run-header .loom-run-meta { padding-bottom: 10px; gap: 28px; }
+.loom-dashboard #run-timing-scope { margin-bottom: 12px; font-size: 11px; }
+.loom-dashboard .loom-run-header .loom-callout { margin-bottom: 12px; padding: 10px 14px; }
+.loom-dashboard .loom-run-navigation { display: flex; align-items: baseline; gap: 16px; min-width: 0; }
+.loom-dashboard #run-tabs { flex: 1; min-width: 0; }
+.loom-dashboard #run-updates { flex-shrink: 0; font-size: 11px; }
+.loom-dashboard .loom-execution-layout { display: grid; gap: 20px; min-width: 0; }
+.loom-dashboard .loom-graph-pane { margin: 0; display: flex; flex-direction: column; min-width: 0; }
+.loom-dashboard .loom-graph-pane .loom-graph { flex: none; height: 280px; }
+.loom-dashboard .loom-step-pane { overflow: visible; min-width: 0; }
+.loom-dashboard .loom-step-pane > .loom-panel-title { background: var(--loom-panel, #111722); padding: 14px; }
+.loom-dashboard .loom-step-pane .loom-inspector { padding: 22px; }
+.loom-dashboard .loom-step-reason { margin-bottom: 12px; }
+.loom-dashboard .loom-mobile-pane { display: none; }
+.loom-dashboard .loom-attempt-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; font-size: 12px; margin: 12px 0; }
+.loom-dashboard .loom-attempt-summary dt { color: var(--loom-muted); }
+.loom-dashboard .loom-attempt-summary dd { overflow-wrap: anywhere; }
+.loom-dashboard .loom-evidence-shortcuts { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; margin: 12px 0; }
+.loom-dashboard .loom-tab-content { padding: 20px; min-width: 0; }
+.loom-dashboard .loom-tab-content > h2 { margin-bottom: 8px; font-size: 15px; }
+.loom-dashboard .loom-evidence-selection { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; color: var(--loom-muted); font-size: 12px; }
+.loom-dashboard .loom-evidence-selection strong { color: var(--loom-text); }
+.loom-dashboard .loom-empty-evidence { padding: 28px 0; color: var(--loom-muted); }
+.loom-dashboard .loom-step-pane :is(#workflow-continuation, #retry-schedule) { padding: 12px; margin-bottom: 12px; }
+.loom-dashboard .loom-step-pane h3 { margin-top: 16px; }
+.loom-dashboard .loom-step-pane #execution-evidence > h3 { margin-top: 8px; }
+.loom-dashboard .loom-step-pane .loom-attempt-list { margin-bottom: 12px; }
+.loom-dashboard .loom-detail-grid > * { min-width: 0; }
+@media (max-width: 1100px) {
+  .loom-dashboard .loom-mobile-pane { display: inline-flex; margin-bottom: 10px; }
+  .loom-dashboard [data-pane="graph"] .loom-step-pane, .loom-dashboard [data-pane="inspector"] .loom-graph-pane { display: none; }
+  .loom-dashboard .loom-graph-pane .loom-graph { flex: none; height: 280px; }
+  .loom-dashboard .loom-step-pane { max-height: none; overflow: visible; }
+}
+@media (max-width: 720px) {
+  .loom-dashboard .loom-run-header { display: block; }
+  .loom-dashboard .loom-run-heading { align-items: flex-start; flex-wrap: wrap; }
+  .loom-dashboard .loom-run-header .loom-run-meta { gap: 12px 20px; }
+  .loom-dashboard .loom-run-header .loom-action-buttons { justify-content: flex-start; flex-wrap: wrap; }
+  .loom-dashboard .loom-tab-content { padding: 14px; }
+  .loom-dashboard .loom-run-navigation { display: block; }
+  .loom-dashboard #run-updates:not([hidden]) { display: inline-block; margin-bottom: 12px; }
+  .loom-dashboard #run-tabs { gap: 20px; }
+}

@@ -462,7 +462,7 @@ defmodule DashboardHostTest do
       {:ok, reloaded, _} = live(build_conn(), path(id) <> "?step=repair-2")
       assert has_element?(reloaded, "#repair-policy", text)
       reloaded |> element("#repair-policy a") |> render_click()
-      assert_patch(reloaded, path(id) <> "?step=assess-2&tab=execution")
+      assert_patch(reloaded, path(id) <> "?pane=inspector&step=assess-2&tab=output")
     end
   end
 
@@ -739,10 +739,10 @@ defmodule DashboardHostTest do
     {:ok, _} = ready(id)
     {:ok, view, _} = live(build_conn(), path(id))
     assert has_element?(view, "#workflow-graph [data-step='accept'][aria-current='step']")
-    assert has_element?(view, "#step-inspector", "Host approval")
-    assert has_element?(view, "#step-inspector", "Evidence digest")
+    assert has_element?(view, "#step-inspector", "Approval gate")
+    assert has_element?(view, "#run-decisions", "Evidence digest")
     view |> element("[data-step='draft']") |> render_click()
-    assert_patch(view, path(id) <> "?step=draft&tab=execution")
+    assert_patch(view, path(id) <> "?pane=inspector&step=draft&tab=execution")
     assert has_element?(view, "#step-inspector", "Attempt 1")
     assert has_element?(view, "#step-inspector", "draft-v1")
     assert has_element?(view, "#event-history #event-1")
@@ -773,7 +773,7 @@ defmodule DashboardHostTest do
     GenServer.stop(view.pid, :normal)
     {:ok, _} = ready(id)
     {:ok, reconnected, _} = live(build_conn(), path(id))
-    assert has_element?(reconnected, "#step-inspector", "Host approval")
+    assert has_element?(reconnected, "#step-inspector", "Approval gate")
     assert has_element?(reconnected, "#event-history #event-1")
   end
 
@@ -787,9 +787,18 @@ defmodule DashboardHostTest do
     assert has_element?(view, ".loom-evidence-input", "Attempt evidence")
     assert has_element?(view, "#captured-logs", "No captured logs for this attempt")
     view |> element(".loom-attempt-link") |> render_click()
-    assert_patch(view, path(id) <> "?attempt=#{attempt.attempt_id}&step=draft&tab=execution")
+
+    assert_patch(
+      view,
+      path(id) <> "?attempt=#{attempt.attempt_id}&pane=inspector&step=draft&tab=execution"
+    )
+
     view |> form("#log-filters", logs: %{q: "missing"}) |> render_change()
-    bookmark = path(id) <> "?attempt=#{attempt.attempt_id}&log_q=missing&step=draft&tab=execution"
+
+    bookmark =
+      path(id) <>
+        "?attempt=#{attempt.attempt_id}&log_q=missing&pane=inspector&step=draft&tab=execution"
+
     assert_patch(view, bookmark)
     send(view.pid, :refresh)
     assert has_element?(view, "#log-filters input[value='missing']")
@@ -1069,7 +1078,7 @@ defmodule DashboardHostTest do
     {:ok, _} = ready(id)
     {:ok, view, _} = live(build_conn(), path(id))
     render_click(view, "filter_activity", %{"activity" => %{"q" => "forged"}})
-    assert has_element?(view, "#step-inspector", "Host approval")
+    assert has_element?(view, "#step-inspector", "Approval gate")
   end
 
   test "the UI retains a bounded activity window and reports the retention gap" do

@@ -1010,153 +1010,409 @@ defmodule Loom.Dashboard.Components do
 
   attr(:failure_event, :any, default: nil)
 
+  attr(:actions, :list, default: [])
+  attr(:pending, :any, default: nil)
+
   def detail(assigns) do
+    params = RunNavigation.selected(assigns.params, assigns.selected, assigns.evidence)
+    assigns = assign(assigns, params: params, tab: RunNavigation.tab(params))
+
     ~H"""
-    <.link navigate={Live.path(@base, RunNavigation.to_list(@params))} class="loom-back">← Back to runs</.link>
-    <div class="loom-heading">
-      <div>
-        <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">
-          {@run.host_run_id}
-        </p>
-      </div><.badge status={@run.status} />
-    </div>
-    <div class="loom-run-meta">
-      <div><span>Created</span><strong>{timestamp(@run.created_at_unix_ms)}</strong></div><div>
-        <span>Total elapsed</span><strong>{duration(@run.duration_ms)}</strong>
-      </div><div>
-        <span>Progress</span><strong>{count(@run.steps, [:completed])}<span> / {length(@run.steps)} steps</span></strong>
-      </div><div><span>Definition</span><strong>v{@run.definition_version}</strong></div><div>
-        <span>Policy</span><strong>v{@run.policy_version}</strong>
-      </div>
-    </div>
-    <p class="loom-muted" id="run-timing-scope">
-      Elapsed includes queueing, execution and waiting since creation; — means unavailable. Attempt timings are shown with their evidence.
-    </p>
     <div
-      :if={@run.status in [:waiting_for_approval, :suspended, :failed]}
-      class={"loom-callout status-#{@run.status}"}
+      id="run-detail"
+      phx-hook="LoomRun"
+      data-run={@run.workflow_id}
+      data-tab={@tab}
+      data-pane={@params["pane"]}
+      data-selected-step={@selected.id}
+      data-selected-attempt={@params["attempt"]}
+      data-revision={@run.revision}
     >
-      <.icon name="attention" /><div>
-        <strong>{label(@run.status)}</strong><p>{run_reason(@run.status, @failure_event)}</p>
-        <.link
-          :if={@run.status == :failed}
-          patch={Live.run_path(@base, @run.workflow_id,
-          RunNavigation.keep(@params, ["step", "attempt"]) |> Map.put("tab", "history") |>
+      <header class="loom-run-header">
+        <.link navigate={Live.path(@base, RunNavigation.to_list(@params))} class="loom-back">← Back to runs</.link>
+        <div class="loom-heading loom-run-heading">
+          <div>
+            <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">
+              {@run.host_run_id}
+            </p>
+          </div><.badge status={@run.status} />
+        </div>
+        <.operator_actions
+          run={@run}
+          selected={@selected}
+          actions={@actions}
+          evidence={@evidence}
+          pending={@pending}
+        />
+        <div class="loom-run-meta">
+          <div><span>Created</span><strong>{timestamp(@run.created_at_unix_ms)}</strong></div><div>
+            <span>Total elapsed</span><strong>{duration(@run.duration_ms)}</strong>
+          </div><div>
+            <span>Progress</span><strong>{count(@run.steps, [:completed])}<span> / {length(@run.steps)} steps</span></strong>
+          </div><div><span>Definition</span><strong>v{@run.definition_version}</strong></div><div>
+            <span>Policy</span><strong>v{@run.policy_version}</strong>
+          </div>
+        </div>
+        <p class="loom-muted" id="run-timing-scope">
+          Elapsed includes queueing, execution and waiting since creation; — means unavailable. Attempt timings are shown with their evidence.
+        </p>
+        <div
+          :if={@run.status in [:waiting_for_approval, :suspended, :failed]}
+          class={"loom-callout status-#{@run.status}"}
+        >
+          <.icon name="attention" /><div>
+            <strong>{label(@run.status)}</strong><p>{run_reason(@run.status, @failure_event)}</p>
+            <.link
+              :if={@run.status in [:waiting_for_approval, :suspended]}
+              patch={
+                Live.run_path(
+                  @base,
+                  @run.workflow_id,
+                  @params
+                  |> Map.put(
+                    "tab",
+                    if(@run.status == :waiting_for_approval, do: "decisions", else: "execution")
+                  )
+                  |> Map.put("pane", "inspector")
+                )
+              }
+            >
+              {if @run.status == :waiting_for_approval,
+                do: "Review approvals",
+                else: "Inspect execution"}
+            </.link>
+            <.link
+              :if={@run.status == :failed}
+              patch={Live.run_path(@base, @run.workflow_id,
+          RunNavigation.keep(@params, ["step", "attempt"]) |> Map.put("tab", "execution") |> Map.put("history", "1") |>
           Map.put("event_after", if(@failure_event, do: @failure_event.sequence - 1, else: 0))
         ) <> if(@failure_event, do: "#event-#{@failure_event.sequence}", else: "#event-history")}
-        >Inspect recorded history</.link>
-      </div>
-    </div>
-    <section class="loom-panel loom-graph-panel">
-      <div class="loom-panel-title">
-        <h2>Workflow graph <span class="loom-count">{length(@run.steps)}</span></h2><span>Select a step to inspect its result</span>
-      </div>
-      <div
-        id="workflow-graph"
-        class="loom-graph"
-        phx-hook="LoomGraph"
-        data-width={@graph.width}
-        data-height={@graph.height}
-      >
-        <div class="loom-graph-controls" role="group" aria-label="Graph view">
-          <button type="button" data-zoom="out" aria-label="Zoom out">−</button><span data-zoom-label>100%</span><button
-            type="button"
-            data-zoom="in"
-            aria-label="Zoom in"
-          >+</button><button type="button" data-zoom="reset" aria-label="Fit graph">Fit</button>
+            >Inspect recorded history</.link>
+          </div>
         </div>
-        <div
-          class="loom-graph-viewport"
-          data-viewport
-          style={"width: #{@graph.width}px; height: #{@graph.height}px"}
-        >
-          <svg class="loom-graph-edges" width={@graph.width} height={@graph.height} aria-hidden="true"><path
-            :for={edge <- @graph.edges}
-            d={edge.path}
-          /></svg>
+      </header>
+      <div class="loom-run-navigation">
+        <nav id="run-tabs" class="loom-view-tabs" aria-label="Run views">
           <.link
-            :for={node <- @graph.nodes}
-            patch={
-              Live.run_path(
-                @base,
-                @run.workflow_id,
-                Map.put(RunNavigation.keep(@params, ["event_after"]), "step", node.id)
-              )
-            }
-            class={["loom-node", "status-#{node.status}", @selected.id == node.id && "is-selected"]}
-            style={"left: #{node.x}px; top: #{node.y}px"}
-            aria-current={if @selected.id == node.id, do: "step", else: "false"}
-            data-step={node.id}
-          >
-            <span class="loom-node-icon"><.icon name={to_string(node.kind)} /></span><div>
-              <strong>{node.id}</strong><span>{label(node.status)}</span>
-            </div><span class="loom-node-state">{if node.status == :completed, do: "✓", else: "•"}</span>
-          </.link>
-        </div>
-        <span class="loom-graph-hint">Drag to pan · use + / − to zoom</span>
+            :for={{tab, name} <- RunNavigation.tabs()}
+            id={"run-tab-#{tab}"}
+            patch={Live.run_path(@base, @run.workflow_id, Map.put(@params, "tab", tab))}
+            aria-current={if @tab == tab, do: "page"}
+            class={[@tab == tab && "is-active"]}
+          >{name}</.link>
+        </nav>
+        <.link
+          id="run-updates"
+          class="loom-text-link"
+          hidden
+          phx-mounted={JS.ignore_attributes("hidden")}
+          patch={Live.run_path(@base, @run.workflow_id, @params |> Map.put("tab", "execution") |> Map.put("history", "1")) <> "#event-history"}
+        >New run updates</.link>
       </div>
-    </section>
-    <Loom.Dashboard.Approvals.panel
-      :if={@approvals}
-      state={@approvals}
-      run={@run}
-      base={@base}
-      params={@params}
-    />
-    <Loom.Dashboard.TokenUsage.workflow
-      :if={@measurements}
-      usage={@measurements}
-      workflow_id={@run.workflow_id}
-    />
-    <div class="loom-detail-grid">
-      <section class="loom-panel" id="step-inspector">
-        <div class="loom-panel-title">
-          <h2><.icon name={to_string(@selected.kind)} /> {@selected.id}</h2><.badge status={
-            @selected.status
-          } />
-        </div><div class="loom-inspector">
-          <p class="loom-step-reason">{step_reason(@selected)}</p>
-          <section
-            :if={Map.has_key?(@selected, :repair)}
-            id="repair-policy"
-            class="loom-panel loom-reconciliation"
-          >
-            <h3>Repair policy</h3>
-            <p>{repair_status(@selected.repair)}</p>
-            <dl>
-              <dt>Repair admissions</dt><dd>
-                {@selected.repair.repairs_used} of {@selected.repair.max_repairs}
-              </dd>
-              <dt>Consecutive unchanged assessments</dt><dd>
-                {if is_integer(@selected.repair.no_progress),
-                  do: "#{@selected.repair.no_progress} of #{@selected.repair.max_no_progress}",
-                  else: "Not assessed"}
-              </dd>
-              <dt>Evidence step</dt><dd>
-                <.link patch={
-                  Live.run_path(
-                    @base,
-                    @run.workflow_id,
-                    Map.put(RunNavigation.keep(@params, []), "step", @selected.repair.evidence_step)
-                  )
-                }>
-                  {@selected.repair.evidence_step}
-                </.link>
-              </dd>
-            </dl>
-            <p class="loom-muted">Original attempt limits, deadline and costs still apply.</p>
-            <details
-              :if={Map.has_key?(@selected.repair, :candidate_digest)}
-              id={"repair-progress-#{@run.workflow_id}-#{@selected.id}"}
-              phx-mounted={JS.ignore_attributes("open")}
+      <section id="run-execution" hidden={@tab != "execution"} aria-labelledby="run-tab-execution">
+        <div id="run-execution-layout" class="loom-execution-layout">
+          <section class="loom-panel loom-graph-panel loom-graph-pane">
+            <div class="loom-panel-title">
+              <h2>Workflow graph <span class="loom-count">{length(@run.steps)}</span></h2>
+              <.link
+                class="loom-button loom-mobile-pane"
+                patch={Live.run_path(@base, @run.workflow_id, Map.put(@params, "pane", "inspector"))}
+              >Inspect {@selected.id} →</.link>
+            </div>
+            <div
+              id="workflow-graph"
+              class="loom-graph"
+              phx-hook="LoomGraph"
+              data-run={@run.workflow_id}
+              data-width={@graph.width}
+              data-height={@graph.height}
             >
-              <summary>Progress fingerprints</summary>
-              <dl>
-                <dt>Candidate</dt><dd class="loom-digest">{@selected.repair.candidate_digest}</dd>
-                <dt>Progress</dt><dd class="loom-digest">{@selected.repair.progress_digest}</dd>
-              </dl>
-            </details>
+              <div class="loom-graph-controls" role="group" aria-label="Graph view">
+                <button type="button" data-zoom="out" aria-label="Zoom out">−</button><span data-zoom-label>100%</span><button
+                  type="button"
+                  data-zoom="in"
+                  aria-label="Zoom in"
+                >+</button><button type="button" data-zoom="reset" aria-label="Fit graph">Fit</button>
+              </div>
+              <div
+                class="loom-graph-viewport"
+                data-viewport
+                style={"width: #{@graph.width}px; height: #{@graph.height}px"}
+              >
+                <svg
+                  class="loom-graph-edges"
+                  width={@graph.width}
+                  height={@graph.height}
+                  aria-hidden="true"
+                ><path
+                  :for={edge <- @graph.edges}
+                  d={edge.path}
+                /></svg>
+                <.link
+                  :for={node <- @graph.nodes}
+                  patch={
+                    Live.run_path(
+                      @base,
+                      @run.workflow_id,
+                      Map.merge(RunNavigation.keep(@params, ["event_after"]), %{
+                        "step" => node.id,
+                        "tab" => "execution",
+                        "pane" => "inspector"
+                      })
+                    )
+                  }
+                  class={[
+                    "loom-node",
+                    "status-#{node.status}",
+                    @selected.id == node.id && "is-selected"
+                  ]}
+                  style={"left: #{node.x}px; top: #{node.y}px"}
+                  aria-current={if @selected.id == node.id, do: "step", else: "false"}
+                  data-step={node.id}
+                >
+                  <span class="loom-node-icon"><.icon name={to_string(node.kind)} /></span><div>
+                    <strong>{node.id}</strong><span>{label(node.status)}</span>
+                  </div><span class="loom-node-state">{if node.status == :completed,
+                    do: "✓",
+                    else: "•"}</span>
+                </.link>
+              </div>
+              <span class="loom-graph-hint">Drag to pan · use + / − to zoom</span>
+            </div>
           </section>
+
+          <div class="loom-detail-grid">
+            <section class="loom-panel loom-step-pane" id="step-inspector" data-scroll="inspector">
+              <div class="loom-panel-title">
+                <h2 id="step-inspector-title" tabindex="-1">
+                  <.icon name={to_string(@selected.kind)} /> {@selected.id}
+                </h2>
+                <.badge status={@selected.status} />
+              </div>
+              <div class="loom-inspector">
+                <.link
+                  class="loom-button loom-mobile-pane"
+                  id="back-to-graph"
+                  patch={Live.run_path(@base, @run.workflow_id, Map.put(@params, "pane", "graph"))}
+                >← Back to graph</.link>
+                <p class="loom-step-reason">{step_reason(@selected)}</p>
+                <.run_continuation run={@run} />
+                <section
+                  :if={Map.has_key?(@selected, :repair)}
+                  id="repair-policy"
+                  class="loom-panel loom-reconciliation"
+                >
+                  <h3>Repair policy</h3>
+                  <p>{repair_status(@selected.repair)}</p>
+                  <dl>
+                    <dt>Repair admissions</dt><dd>
+                      {@selected.repair.repairs_used} of {@selected.repair.max_repairs}
+                    </dd>
+                    <dt>Consecutive unchanged assessments</dt><dd>
+                      {if is_integer(@selected.repair.no_progress),
+                        do: "#{@selected.repair.no_progress} of #{@selected.repair.max_no_progress}",
+                        else: "Not assessed"}
+                    </dd>
+                    <dt>Evidence step</dt><dd>
+                      <.link patch={
+                        Live.run_path(
+                          @base,
+                          @run.workflow_id,
+                          Map.merge(RunNavigation.keep(@params, []), %{
+                            "step" => @selected.repair.evidence_step,
+                            "tab" => "output"
+                          })
+                        )
+                      }>
+                        {@selected.repair.evidence_step}
+                      </.link>
+                    </dd>
+                  </dl>
+                  <p class="loom-muted">Original attempt limits, deadline and costs still apply.</p>
+                  <details
+                    :if={Map.has_key?(@selected.repair, :candidate_digest)}
+                    id={"repair-progress-#{@run.workflow_id}-#{@selected.id}"}
+                    phx-mounted={JS.ignore_attributes("open")}
+                  >
+                    <summary>Progress fingerprints</summary>
+                    <dl>
+                      <dt>Candidate</dt><dd class="loom-digest">
+                        {@selected.repair.candidate_digest}
+                      </dd>
+                      <dt>Progress</dt><dd class="loom-digest">{@selected.repair.progress_digest}</dd>
+                    </dl>
+                  </details>
+                </section>
+
+                <div :if={@selected.kind == :gate} class="loom-gate-summary">
+                  <h3>Approval gate</h3><p>
+                    Review the exact candidate and policy evidence before deciding.
+                  </p>
+                  <.link
+                    class="loom-button"
+                    patch={
+                      Live.run_path(@base, @run.workflow_id, Map.put(@params, "tab", "decisions"))
+                    }
+                  >Review approval →</.link>
+                </div>
+                <.execution_evidence
+                  :if={@selected.kind == :operation}
+                  step={@selected}
+                  evidence={@evidence}
+                  error={@evidence_error}
+                  run={@run}
+                  base={@base}
+                  params={@params}
+                />
+              </div>
+            </section>
+            <section id="run-history" class="loom-panel" aria-label="Run history">
+              <div class="loom-panel-title">
+                <h2>Run history</h2><span>Revision {@run.revision}</span>
+              </div>
+              <div id="event-history">
+                <p :if={@event_history.truncated} id="event-retention-notice" role="status">
+                  Earlier events have expired. Available history starts at event
+                  #{@event_history.first_available_sequence}. Run state and recovery records are retained.
+                </p>
+                <p :if={@event_cursor_reset} id="event-cursor-notice" role="status">
+                  The saved position is ahead of stored history. Showing available events.
+                </p>
+                <ol class="loom-timeline" tabindex="0" aria-label="Workflow events">
+                  <li :for={event <- @events} id={"event-#{event.sequence}"}>
+                    <span class="loom-timeline-dot"></span><div>
+                      <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p>
+                      <.link
+                        :if={event.type == "workflow_gate_decided"}
+                        phx-click={JS.set_attribute({"open", ""}, to: "#approval-history > details")}
+                        patch={
+                          Loom.Dashboard.Approvals.decision_path(@base, @run, @params, event.sequence)
+                        }
+                      >
+                        View approval record
+                      </.link>
+                      <details
+                        :if={event.data["command_id"]}
+                        id={"decision-details-#{@run.workflow_id}-#{event.sequence}"}
+                        phx-mounted={JS.ignore_attributes("open")}
+                        class="loom-audit-details"
+                      >
+                        <summary>Decision record</summary><pre>{json(event.data)}</pre>
+                      </details><time datetime={iso(event.at_unix_ms)}>{timestamp(event.at_unix_ms)}
+                      <span>· #{event.sequence}</span></time>
+                    </div>
+                  </li>
+                </ol><div class="loom-pagination">
+                  <span>Ordered by sequence</span><div>
+                    <.link
+                      :if={@params["event_after"] > 0}
+                      patch={
+                        Live.run_path(
+                          @base,
+                          @run.workflow_id,
+                          Map.delete(
+                            Map.drop(@params, ["id", "q", "status", "after", "cursor", "from", "to"]),
+                            "event_after"
+                          )
+                        )
+                      }
+                      class="loom-button"
+                    >First</.link><.link
+                      :if={@event_more}
+                      patch={
+                        Live.run_path(
+                          @base,
+                          @run.workflow_id,
+                          Map.put(
+                            Map.drop(@params, ["id", "q", "status", "after", "cursor", "from", "to"]),
+                            "event_after",
+                            @event_cursor
+                          )
+                        )
+                      }
+                      class="loom-button"
+                    >Next →</.link>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+      <div :if={@tab in ["logs", "output", "usage"]} class="loom-evidence-selection">
+        <span>Selected step:
+        <strong>{@selected.id}</strong><span :if={@evidence}> · Attempt {@evidence.number}</span></span>
+        <.link
+          class="loom-button"
+          patch={
+            Live.run_path(
+              @base,
+              @run.workflow_id,
+              @params |> Map.put("tab", "execution") |> Map.put("pane", "graph")
+            )
+          }
+        >Change step or attempt</.link>
+      </div>
+      <section
+        id="run-logs"
+        class="loom-panel loom-tab-content"
+        hidden={@tab != "logs"}
+        aria-labelledby="run-tab-logs"
+      >
+        <h2>Attempt logs</h2><p class="loom-muted">
+          Activity and captured logs for the selected attempt only.
+        </p>
+        <.attempt_empty :if={!@evidence} tab="logs" error={@evidence_error} />
+        <.attempt_logs :if={@evidence} evidence={@evidence} activity={@activity} params={@params} />
+      </section>
+      <section
+        id="run-output"
+        class="loom-panel loom-tab-content"
+        hidden={@tab != "output"}
+        aria-labelledby="run-tab-output"
+      >
+        <h2>Output and evidence</h2><p class="loom-muted">
+          Recorded attempt output and host-supplied evaluation. Evaluation quality is separate from workflow completion.
+        </p>
+        <.attempt_empty :if={!@evidence} tab="output" error={@evidence_error} />
+        <div :if={@evidence}>
+          <h3>Output</h3><.evidence_value evidence={@evidence} field={:output} />
+          <Loom.Dashboard.Inspection.panel :if={@inspection} inspection={@inspection} />
+          <Loom.Dashboard.EvaluationComparison.panel
+            :if={@inspection && @inspection.report}
+            report={@inspection.report}
+            run={@run}
+            comparison={Map.get(@inspection, :comparison)}
+          />
+          <.artifact_links :if={@artifacts} artifacts={@artifacts} />
+        </div>
+      </section>
+      <section id="run-decisions" hidden={@tab != "decisions"} aria-labelledby="run-tab-decisions">
+        <section class="loom-panel loom-tab-content">
+          <h2>Approval review</h2>
+          <p :if={@selected.kind != :gate} class="loom-muted">
+            Select an approval gate to review its current candidate. Historical decisions remain available below.
+          </p>
+          <nav class="loom-candidate-links" aria-label="Approval gates">
+            <.link
+              :for={step <- @run.steps}
+              :if={step.kind == :gate}
+              class="loom-button"
+              patch={
+                Live.run_path(
+                  @base,
+                  @run.workflow_id,
+                  Map.merge(RunNavigation.keep(@params, ["decision", "approval_after"]), %{
+                    "tab" => "decisions",
+                    "step" => step.id
+                  })
+                )
+              }
+            >{step.id}</.link>
+          </nav>
+          <p :if={!Enum.any?(@run.steps, &(&1.kind == :gate))} class="loom-muted">
+            This workflow has no approval gates.
+          </p>
           <div :if={Map.has_key?(@selected, :gate)} class="loom-gate-evidence">
             <nav
               class="loom-candidate-links"
@@ -1172,10 +1428,11 @@ defmodule Loom.Dashboard.Components do
                     @base,
                     @run.workflow_id,
                     Map.merge(RunNavigation.keep(@params, []), %{
+                      "tab" => "output",
                       "step" => target.step,
                       "attempt" => target.attempt
                     })
-                  ) <> "#attempt-evidence"
+                  ) <> "#attempt-inspection"
                 }
               >
                 Inspect {target.step} · recorded attempt
@@ -1194,114 +1451,84 @@ defmodule Loom.Dashboard.Components do
               Candidate exceeds the inline display limit. Its digest identifies the full value.
             </p><h3>Evidence</h3><pre>{json(@selected.gate.evidence)}</pre>
           </div>
-          <.execution_evidence
-            :if={@selected.kind == :operation}
-            step={@selected}
-            evidence={@evidence}
-            error={@evidence_error}
-            run={@run}
-            base={@base}
-            params={@params}
-            activity={@activity}
-            inspection={@inspection}
-            artifacts={@artifacts}
-          />
-        </div>
+
+          <p :if={@selected.kind == :gate && !Map.has_key?(@selected, :gate)} class="loom-muted">
+            Current candidate evidence is unavailable for this gate. Inspect its retained decisions below.
+          </p>
+        </section>
+        <Loom.Dashboard.Approvals.panel
+          :if={@approvals}
+          state={@approvals}
+          run={@run}
+          base={@base}
+          params={@params}
+        />
       </section>
-      <section class="loom-panel" id="event-history">
-        <div class="loom-panel-title">
-          <h2>Event history</h2><span>Revision {@run.revision}</span>
-        </div>
-        <p :if={@event_history.truncated} id="event-retention-notice" role="status">
-          Earlier events have expired. Available history starts at event
-          #{@event_history.first_available_sequence}. Run state and recovery records are retained.
-        </p>
-        <p :if={@event_cursor_reset} id="event-cursor-notice" role="status">
-          The saved position is ahead of stored history. Showing available events.
-        </p>
-        <ol class="loom-timeline" tabindex="0" aria-label="Workflow events">
-          <li :for={event <- @events} id={"event-#{event.sequence}"}>
-            <span class="loom-timeline-dot"></span><div>
-              <strong>{event_name(event.type)}</strong><p>{event_description(event)}</p>
-              <.link
-                :if={event.type == "workflow_gate_decided"}
-                phx-click={JS.set_attribute({"open", ""}, to: "#approval-history > details")}
-                patch={Loom.Dashboard.Approvals.decision_path(@base, @run, @params, event.sequence)}
-              >
-                View approval record
-              </.link>
-              <details
-                :if={event.data["command_id"]}
-                id={"decision-details-#{@run.workflow_id}-#{event.sequence}"}
-                phx-mounted={JS.ignore_attributes("open")}
-                class="loom-audit-details"
-              >
-                <summary>Decision record</summary><pre>{json(event.data)}</pre>
-              </details><time datetime={iso(event.at_unix_ms)}>{timestamp(event.at_unix_ms)}
-              <span>· #{event.sequence}</span></time>
-            </div>
-          </li>
-        </ol><div class="loom-pagination">
-          <span>Ordered by sequence</span><div>
-            <.link
-              :if={@params["event_after"] > 0}
-              patch={
-                Live.run_path(
-                  @base,
-                  @run.workflow_id,
-                  Map.delete(
-                    Map.drop(@params, ["id", "q", "status", "after", "cursor", "from", "to"]),
-                    "event_after"
-                  )
-                )
+      <section id="run-usage" hidden={@tab != "usage"} aria-labelledby="run-tab-usage">
+        <Loom.Dashboard.TokenUsage.workflow
+          :if={@measurements}
+          usage={@measurements}
+          workflow_id={@run.workflow_id}
+        />
+        <section class="loom-panel loom-tab-content">
+          <h2>Selected-attempt usage</h2>
+          <.attempt_empty :if={!@evidence} tab="usage" error={@evidence_error} />
+          <div :if={@evidence}>
+            <Loom.Dashboard.TokenUsage.attempt
+              :if={Map.has_key?(@evidence, :measurements)}
+              report={@evidence.measurements}
+            />
+            <Loom.Dashboard.AttemptReport.panel
+              :if={Map.has_key?(@evidence, :attempt_report)}
+              report={@evidence.attempt_report}
+              attempt_id={@evidence.attempt_id}
+            />
+            <Loom.Dashboard.ModelActivity.panel :if={@activity} activity={@activity} />
+            <.operation_budget
+              :if={
+                Map.get(Map.get(@evidence, :budget, %{}), :status, :not_configured) != :not_configured
               }
-              class="loom-button"
-            >First</.link><.link
-              :if={@event_more}
-              patch={
-                Live.run_path(
-                  @base,
-                  @run.workflow_id,
-                  Map.put(
-                    Map.drop(@params, ["id", "q", "status", "after", "cursor", "from", "to"]),
-                    "event_after",
-                    @event_cursor
-                  )
-                )
-              }
-              class="loom-button"
-            >Next →</.link>
+              budget={@evidence.budget}
+            />
           </div>
-        </div>
+        </section>
       </section>
+      <details
+        id={"run-identity-#{@run.workflow_id}"}
+        phx-mounted={JS.ignore_attributes("open")}
+        class="loom-run-identity"
+      >
+        <summary>Run identity</summary><dl>
+          <dt>Workflow</dt><dd>{@run.workflow_id}</dd><dt>Instance</dt><dd>{@run.instance_id}</dd><dt>
+            Resource
+          </dt><dd>{@run.scope.resource}</dd>
+        </dl>
+      </details>
     </div>
-    <details
-      id={"run-identity-#{@run.workflow_id}"}
-      phx-mounted={JS.ignore_attributes("open")}
-      class="loom-run-identity"
-    >
-      <summary>Run identity</summary><dl>
-        <dt>Workflow</dt><dd>{@run.workflow_id}</dd><dt>Instance</dt><dd>{@run.instance_id}</dd><dt>
-          Resource
-        </dt><dd>{@run.scope.resource}</dd>
-      </dl>
-    </details>
+    """
+  end
+
+  attr(:tab, :string, required: true)
+  attr(:error, :any, default: nil)
+
+  def attempt_empty(assigns) do
+    ~H"""
+    <p class="loom-empty-evidence" role="status">
+      {if @error,
+        do: "The bookmarked attempt is unavailable. Choose an available attempt in Execution.",
+        else: "No attempt #{@tab} to show. Choose an operation with a recorded attempt in Execution."}
+    </p>
     """
   end
 
   attr(:step, :map, required: true)
   attr(:evidence, :any, default: nil)
   attr(:error, :any, default: nil)
-  attr(:activity, :any, default: nil)
-  attr(:artifacts, :any, default: nil)
-  attr(:inspection, :any, default: nil)
   attr(:run, :map, required: true)
   attr(:base, :string, required: true)
   attr(:params, :map, required: true)
 
   def execution_evidence(assigns) do
-    assigns = assign(assigns, :log_lines, log_lines(assigns.evidence, assigns.params["log_q"]))
-
     ~H"""
     <div id="execution-evidence">
       <h3>
@@ -1347,73 +1574,22 @@ defmodule Loom.Dashboard.Components do
       <p :if={@error} role="status" class="loom-muted">
         This attempt is unavailable for the selected step. Select an attempt from the timeline.
       </p>
+
       <div :if={@evidence} id="attempt-evidence">
-        <section
-          :if={get_in(@evidence, [:retry, :status]) in [:retry, :superseded]}
-          id="attempt-retry"
-          class="loom-panel"
-        >
-          <h3>Retry history</h3>
-          <p :if={@evidence.retry.status == :superseded}>
-            This attempt was superseded by an authorized retry. Its outcome evidence and costs are retained.
-          </p>
-          <p :if={@evidence.retry.status == :retry}>
-            This attempt retries <span class="loom-digest">{Map.get(@evidence.retry, :previous_attempt_id)}</span>.
-          </p>
-        </section>
-        <Loom.Dashboard.TokenUsage.attempt
-          :if={Map.has_key?(@evidence, :measurements)}
-          report={@evidence.measurements}
-        />
-        <Loom.Dashboard.AttemptReport.panel
-          :if={Map.has_key?(@evidence, :attempt_report)}
-          report={@evidence.attempt_report}
-          attempt_id={@evidence.attempt_id}
-        />
-        <Loom.Dashboard.ModelActivity.panel :if={@activity} activity={@activity} />
-        <.live_activity :if={@activity} activity={@activity} params={@params} />
-        <.operation_budget
-          :if={Map.get(Map.get(@evidence, :budget, %{}), :status, :not_configured) != :not_configured}
-          budget={@evidence.budget}
-        />
-        <.operation_capacity :if={Map.has_key?(@evidence, :capacity)} capacity={@evidence.capacity} />
-        <.remote_submission
-          :if={Map.get(Map.get(@evidence, :submission, %{}), :dispatch) == :submit}
-          submission={@evidence.submission}
-        />
-        <.recovery_evidence
-          :if={
-            Map.has_key?(@evidence, :reconciliation) and
-              (@evidence.status == :uncertain or @evidence.reconciliation.status != :not_checked)
-          }
-          check={Map.get(@evidence, :reconciliation)}
-        />
-        <dl class="loom-evidence-meta">
-          <dt>Operation</dt><dd>
-            {if @evidence.operation == :null, do: "—", else: @evidence.operation}<span :if={
-              @evidence.operation_version != :null
-            }> · v{@evidence.operation_version}</span>
-          </dd>
-          <dt>Effect</dt><dd>
-            {if @evidence.effect == :null, do: "—", else: label(@evidence.effect)}
-          </dd>
-          <dt>Queued</dt><dd>
-            <time datetime={iso(@evidence.queued_at_unix_ms)}>{timestamp(@evidence.queued_at_unix_ms)}</time>
-          </dd>
-          <dt>Started</dt><dd>
-            <time datetime={iso(@evidence.started_at_unix_ms)}>{timestamp(
-              @evidence.started_at_unix_ms
-            )}</time>
-          </dd>
-          <dt>Finished</dt><dd>
-            <time datetime={iso(@evidence.finished_at_unix_ms)}>{timestamp(
-              @evidence.finished_at_unix_ms
-            )}</time>
-          </dd>
-          <dt>Execution duration</dt><dd>{duration(@evidence.duration_ms)}</dd>
+        <dl class="loom-attempt-summary">
+          <dt>Operation</dt><dd>{@evidence.operation}</dd>
+          <dt>Execution</dt><dd>{duration(@evidence.duration_ms)}</dd>
           <dt>Queue wait</dt><dd>{duration(queue_wait(@evidence))}</dd>
-          <dt>Attempt ID</dt><dd class="loom-digest">{@evidence.attempt_id}</dd>
         </dl>
+        <nav class="loom-evidence-shortcuts" aria-label="Selected attempt evidence">
+          <.link
+            :for={
+              {tab, name} <- [{"logs", "Logs"}, {"output", "Output & evaluation"}, {"usage", "Usage"}]
+            }
+            class="loom-text-link"
+            patch={Live.run_path(@base, @run.workflow_id, Map.put(@params, "tab", tab))}
+          >{name} →</.link>
+        </nav>
         <div
           :if={@evidence.status in [:failed, :uncertain, :denied]}
           class="loom-evidence-failure"
@@ -1432,69 +1608,133 @@ defmodule Loom.Dashboard.Components do
         </details>
         <h3>Output</h3>
         <.evidence_value evidence={@evidence} field={:output} />
-        <Loom.Dashboard.Inspection.panel :if={@inspection} inspection={@inspection} />
-        <Loom.Dashboard.EvaluationComparison.panel
-          :if={@inspection && @inspection.report}
-          report={@inspection.report}
-          run={@run}
-          comparison={Map.get(@inspection, :comparison)}
-        />
-        <.artifact_links :if={@artifacts} artifacts={@artifacts} />
-        <div
-          :if={is_nil(@activity) || @activity.entries == [] || @evidence.log_captured_bytes > 0}
-          id="captured-logs"
+        <section
+          :if={get_in(@evidence, [:retry, :status]) in [:retry, :superseded]}
+          id="attempt-retry"
+          class="loom-panel"
         >
-          <h3>Captured logs</h3>
-          <p class="loom-muted loom-log-scope">
-            {if @evidence.log_truncated,
-              do: "Showing only the end of the captured log.",
-              else: "Showing the available captured excerpt."}
-            {@evidence.log_excerpt_bytes} of {@evidence.log_captured_bytes} bytes · up to 16 KiB.
-            Capture and redaction are supplied by the host; redaction status is unknown.
+          <h3>Retry history</h3>
+          <p :if={@evidence.retry.status == :superseded}>
+            This attempt was superseded by an authorized retry. Its outcome evidence and costs are retained.
           </p>
-          <form
-            id="log-filters"
-            phx-change="filter_logs"
-            phx-submit="filter_logs"
-            class="loom-filters loom-log-filters"
-          >
-            <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search captured logs</span><input
-              type="search"
-              name="logs[q]"
-              value={@params["log_q"]}
-              placeholder="Search this excerpt…"
-              phx-debounce="250"
-              maxlength="128"
-            /></label>
-          </form>
-          <p :if={@evidence.log_captured_bytes == 0} class="loom-muted">
-            No captured logs for this attempt.
+          <p :if={@evidence.retry.status == :retry}>
+            This attempt retries <span class="loom-digest">{Map.get(@evidence.retry, :previous_attempt_id)}</span>.
           </p>
-          <p :if={!@evidence.log_text_available} class="loom-muted">
-            Captured bytes are not valid UTF-8. Log text is unavailable.
-          </p>
-          <p
-            :if={@evidence.log_captured_bytes > 0 && @evidence.log_text_available && @log_lines == []}
-            class="loom-muted"
-          >
-            No matching lines in this excerpt.
-          </p>
-          <div
-            :if={@log_lines != []}
-            class="loom-log-lines"
-            tabindex="0"
-            role="region"
-            aria-label="Captured log excerpt"
-          >
-            <div :for={{line, number} <- @log_lines} class="loom-log-line">
-              <span aria-label={"Excerpt line #{number}"}>{number}</span><code>{line}</code>
-            </div>
-          </div>
-          <p :if={@params["log_q"] != "" && @log_lines != []} class="loom-muted">
-            {length(@log_lines)} matching lines in this excerpt.
-          </p>
+        </section>
+        <.operation_capacity :if={Map.has_key?(@evidence, :capacity)} capacity={@evidence.capacity} />
+        <.remote_submission
+          :if={Map.get(Map.get(@evidence, :submission, %{}), :dispatch) == :submit}
+          submission={@evidence.submission}
+        />
+        <.recovery_evidence
+          :if={
+            Map.has_key?(@evidence, :reconciliation) and
+              (@evidence.status == :uncertain or @evidence.reconciliation.status != :not_checked)
+          }
+          check={Map.get(@evidence, :reconciliation)}
+        />
+
+        <details
+          id={"attempt-metadata-#{@evidence.attempt_id}"}
+          phx-mounted={JS.ignore_attributes("open")}
+        >
+          <summary>Attempt identity and timing</summary>
+          <dl class="loom-evidence-meta">
+            <dt>Operation</dt><dd>
+              {if @evidence.operation == :null, do: "—", else: @evidence.operation}<span :if={
+                @evidence.operation_version != :null
+              }> · v{@evidence.operation_version}</span>
+            </dd>
+            <dt>Effect</dt><dd>
+              {if @evidence.effect == :null, do: "—", else: label(@evidence.effect)}
+            </dd>
+            <dt>Queued</dt><dd>
+              <time datetime={iso(@evidence.queued_at_unix_ms)}>{timestamp(
+                @evidence.queued_at_unix_ms
+              )}</time>
+            </dd>
+            <dt>Started</dt><dd>
+              <time datetime={iso(@evidence.started_at_unix_ms)}>{timestamp(
+                @evidence.started_at_unix_ms
+              )}</time>
+            </dd>
+            <dt>Finished</dt><dd>
+              <time datetime={iso(@evidence.finished_at_unix_ms)}>{timestamp(
+                @evidence.finished_at_unix_ms
+              )}</time>
+            </dd>
+            <dt>Execution duration</dt><dd>{duration(@evidence.duration_ms)}</dd>
+            <dt>Queue wait</dt><dd>{duration(queue_wait(@evidence))}</dd>
+            <dt>Attempt ID</dt><dd class="loom-digest">{@evidence.attempt_id}</dd>
+          </dl>
+        </details>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:evidence, :map, required: true)
+  attr(:activity, :any, default: nil)
+  attr(:params, :map, required: true)
+
+  def attempt_logs(assigns) do
+    assigns = assign(assigns, :log_lines, log_lines(assigns.evidence, assigns.params["log_q"]))
+
+    ~H"""
+    <.live_activity :if={@activity} activity={@activity} params={@params} />
+    <div
+      :if={is_nil(@activity) || @activity.entries == [] || @evidence.log_captured_bytes > 0}
+      id="captured-logs"
+    >
+      <h3>Captured logs</h3>
+      <p class="loom-muted loom-log-scope">
+        {if @evidence.log_truncated,
+          do: "Showing only the end of the captured log.",
+          else: "Showing the available captured excerpt."}
+        {@evidence.log_excerpt_bytes} of {@evidence.log_captured_bytes} bytes · up to 16 KiB.
+        Capture and redaction are supplied by the host; redaction status is unknown.
+      </p>
+      <form
+        id="log-filters"
+        phx-change="filter_logs"
+        phx-submit="filter_logs"
+        class="loom-filters loom-log-filters"
+      >
+        <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search captured logs</span><input
+          type="search"
+          name="logs[q]"
+          value={@params["log_q"]}
+          placeholder="Search this excerpt…"
+          phx-debounce="250"
+          maxlength="128"
+        /></label>
+      </form>
+      <p :if={@evidence.log_captured_bytes == 0} class="loom-muted">
+        No captured logs for this attempt.
+      </p>
+      <p :if={!@evidence.log_text_available} class="loom-muted">
+        Captured bytes are not valid UTF-8. Log text is unavailable.
+      </p>
+      <p
+        :if={@evidence.log_captured_bytes > 0 && @evidence.log_text_available && @log_lines == []}
+        class="loom-muted"
+      >
+        No matching lines in this excerpt.
+      </p>
+      <div
+        :if={@log_lines != []}
+        class="loom-log-lines"
+        tabindex="0"
+        role="region"
+        aria-label="Captured log excerpt"
+      >
+        <div :for={{line, number} <- @log_lines} class="loom-log-line">
+          <span aria-label={"Excerpt line #{number}"}>{number}</span><code>{line}</code>
         </div>
       </div>
+      <p :if={@params["log_q"] != "" && @log_lines != []} class="loom-muted">
+        {length(@log_lines)} matching lines in this excerpt.
+      </p>
     </div>
     """
   end
@@ -1620,7 +1860,21 @@ defmodule Loom.Dashboard.Components do
           {String.capitalize(level)}
         </option></select></label>
       </form>
-      <div class="loom-activity-entries" tabindex="0" role="region" aria-label="Retained activity">
+      <p
+        :if={@activity.paused && @activity.page.last_sequence > @activity.cursor}
+        id="activity-unread"
+        role="status"
+        class="loom-activity-warning"
+      >
+        New activity is available. Resume following to read it.
+      </p>
+      <div
+        class="loom-activity-entries"
+        data-scroll="activity"
+        tabindex="0"
+        role="region"
+        aria-label="Retained activity"
+      >
         <article
           :for={entry <- @rows}
           id={"activity-#{entry.sequence}"}
@@ -1902,12 +2156,8 @@ defmodule Loom.Dashboard.Components do
     do: "No outcome check has been recorded. An authorized operator can request one."
 
   attr(:run, :map, required: true)
-  attr(:selected, :map, required: true)
-  attr(:actions, :list, required: true)
-  attr(:evidence, :any, default: nil)
-  attr(:pending, :any, default: nil)
 
-  def operator_actions(assigns) do
+  def run_continuation(assigns) do
     ~H"""
     <div
       :if={@run.status == :suspended && Map.has_key?(@run, :continuation)}
@@ -1948,6 +2198,17 @@ defmodule Loom.Dashboard.Components do
         {Loom.Dashboard.Actions.error(@run.continuation.retry_schedule.reason)}
       </p>
     </div>
+    """
+  end
+
+  attr(:run, :map, required: true)
+  attr(:selected, :map, required: true)
+  attr(:actions, :list, required: true)
+  attr(:evidence, :any, default: nil)
+  attr(:pending, :any, default: nil)
+
+  def operator_actions(assigns) do
+    ~H"""
     <section :if={@actions != [] || @pending} class="loom-operator-actions" aria-label="Run actions">
       <div :if={is_nil(@pending)} class="loom-action-buttons">
         <button
@@ -2249,11 +2510,12 @@ defmodule Loom.Dashboard.Components do
   def run_reason(status, event \\ nil)
 
   def run_reason(:waiting_for_approval, _),
-    do: "Execution has reached a host approval gate. Inspect the candidate and evidence below."
+    do:
+      "Execution has reached a host approval gate. Open Decisions to inspect the candidate and evidence."
 
   def run_reason(:suspended, _),
     do:
-      "Execution is paused for recovery. Review the outcome evidence below. Confirming an outcome does not resume work."
+      "Execution is paused for recovery. Open Execution to review the outcome evidence. Confirming an outcome does not resume work."
 
   def run_reason(:failed, %{type: "workflow_stopping", data: %{"reason" => reason}})
       when is_binary(reason) and reason != "",

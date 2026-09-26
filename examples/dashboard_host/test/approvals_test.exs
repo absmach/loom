@@ -44,7 +44,7 @@ defmodule DashboardHost.ApprovalsTest do
     {:ok, view, _} = live(build_conn(), path(id))
     assert has_element?(view, "#approval-empty")
     view |> element("#candidate-evidence-links a") |> render_click()
-    assert_patch(view, path(id) <> "?attempt=#{attempt}&step=review&tab=execution")
+    assert_patch(view, path(id) <> "?attempt=#{attempt}&pane=graph&step=review&tab=output")
     assert has_element?(view, "#attempt-inspection", "Recorded review")
     assert has_element?(view, "#attempt-inspection [data-status='unknown']", "Editorial quality")
     assert {:ok, after_read} = Loom.get(DashboardHost.Loom, context(), id)
@@ -67,8 +67,10 @@ defmodule DashboardHost.ApprovalsTest do
       {:ok, view, _} = live(build_conn(), path(id))
       assert has_element?(view, "#approval-#{event.sequence}", "#{label} · accept")
       view |> element("#approval-#{event.sequence} a") |> render_click()
-      url = path(id) <> "?decision=#{event.sequence}&tab=decisions"
-      assert_patch(view, url)
+      url = assert_patch(view)
+      query = URI.decode_query(URI.parse(url).query)
+      assert query["decision"] == to_string(event.sequence)
+      assert query["tab"] == "decisions"
       assert has_element?(view, "#approval-record", command.candidate_digest)
       assert has_element?(view, "#approval-record", command.evidence_digest)
       assert has_element?(view, "#approval-record", "demo-operator")

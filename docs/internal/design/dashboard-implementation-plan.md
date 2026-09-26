@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–02 implemented; UX-03 is next
+**Status:** UX-01–03 complete; UX-04 is next
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -30,7 +30,7 @@ slice lands, not when a target feature is merely designed.
 
 - Runs is the default landing page, with **All runs | Metrics | Usage | Execution**.
   Status chips filter the list; they are not another navigation hierarchy.
-- One run has **Execution | Logs | Output | Decisions | Usage | History**. Begin
+- One run has **Execution | Logs | Output | Decisions | Usage**. Begin
   with the working graph beside an inspector; introduce Timeline/Graph later.
 - Keep run identity, stored status, evidence-backed reason, freshness and permitted
   actions together in a compact header. Label creation time as Created. Display
@@ -54,8 +54,8 @@ service architecture. Statuses below are planning states, not qualification clai
 | --- | --- | --- | --- |
 | UX-01 | Compact Runs views and selective loading | Existing projections and controls | Complete; [validation](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading) |
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
-| UX-03 | Run tabs and graph beside evidence | UX-02 selection/context model | Ready next |
-| UX-04 | Better discovery and stable live updates | UX-01–03 | Planned |
+| UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
+| UX-04 | Better discovery and stable live updates | UX-01–03 | Ready next |
 | UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Contract audit required |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
@@ -131,8 +131,8 @@ additional visualizations.
   window until UX-06 replaces the discovery contract.
 
 **Slice boundary:** UX-02 establishes and tests normalized `tab` URL state and
-same-target command retention through LiveView patches. The six visible tabs,
-panel partitioning, keyboard traversal and split layout ship in UX-03. Existing
+same-target command retention through LiveView patches. The five visible tabs,
+panel partitioning, keyboard traversal and full-width inspection ship in UX-03. Existing
 panels remain visible during this foundation slice; a `tab` parameter alone does
 not yet hide them. No layout fields are currently supported in return context.
 
@@ -142,33 +142,39 @@ attempt under current authorization. Stale cursors fail visibly or reset with an
 explanation. Tests cover scope changes, stale confirmations, lost replies and
 unchanged command identity through presentation-only navigation.
 
-## UX-03 — Run tabs and split investigation
+## UX-03 — Run tabs and full-width investigation
 
 Put run identity and permitted actions in the same header. Move existing panels
-into the six run tabs without losing retained evidence or action capabilities.
+into five run tabs with Run history beside the inspector without losing retained evidence or action capabilities.
 
 | Destination | Initial content |
 | --- | --- |
-| Execution | Existing graph, attempt selection and adjacent Input/Result/Evidence inspector |
+| Execution | Full-width horizontal graph above an inspector/history pair |
 | Logs | Current bounded selected-attempt activity stream, filters, pause/follow and explicit scope |
 | Output | Existing result/artifact/product inspection and evaluation comparison components |
 | Decisions | Bound approval review, retained decisions and policy/evidence references |
 | Usage | Existing run/attempt token, reporting, reservation and accounting evidence |
-| History | Durable workflow history and command receipts, with existing pagination |
+| Run history (Execution right pane) | Durable events and command receipts, with existing pagination |
 
 Reuse the activity renderer; the inspector's Logs link opens the same selected
 attempt in Logs. Do not create a second independently maintained stream or imply
 a whole-run merged log query exists. Evaluation success remains distinct from
 workflow completion. Missing evidence gets a specific empty state.
 
-Use a resizable graph/inspector split on desktop, with practical minimum widths.
+**User correction, 2026-09-26:** the initial split reduced useful inspection space
+and was rejected. The follow-up full-width inspector/collapsed history was also
+rejected. Restore the original full-width horizontal graph and its scale, then
+split the area below into the selected step/attempt on the left and visible Run
+history on the right. Keep normal page scrolling for the inspector. History has
+no top-level tab; it stacks below the inspector at narrow widths.
 At narrow widths show one pane at a time with an explicit return action and
 restored focus. Keep graph pan/zoom, keyboard operation and selection stable.
 Fetch bounded evidence on selection; live refresh must not reset the pane, selected
 attempt, scroll position or paused activity state. Highlight unread updates.
 
-**Acceptance:** At 1440 × 900, the execution structure and selected attempt's key
-evidence are visible together. The three primary tasks can be completed without
+**Acceptance:** At 1440 × 900, the horizontal graph uses the full content width
+and the prior width-based scale. Below it, inspector and history are aligned side
+by side in the original proportions. The inspector has no fixed-height scrollbar. The three primary tasks can be completed without
 hunting through unrelated panels. Read-only and action-enabled hosts work; approval
 bindings, artifact authorization, recovery receipts and stale-command handling
 remain intact. Tabs and pane controls work by keyboard; 390 px layouts avoid page
@@ -322,15 +328,25 @@ labels and attempt queue/execution timing distinguish available measurements.
 Failure summaries use a retained stop event from the last 50 workflow events or
 explicitly say the cause is unavailable; they do not infer an operation failure.
 
-The next implementation change is **UX-03**: render the six run tabs and place the
-graph beside the inspector. The URL/confirmation foundation is tested, but visible
-tab navigation and panel partitioning are not yet implemented. UX-03 completes the
-first milestone; no service migration or new engine feature is a prerequisite.
+**UX-03 is complete:** five visible run tabs, a compact identity/action header,
+full-width horizontal graph above the inspector/history pair, mobile navigation with focus restoration,
+and exact-attempt links to Logs/Output/Usage. Mounted panels retain disclosures,
+graph transforms and activity scroll. Known legacy evidence fragments select
+the owning view; workflow revision and paused activity updates have separate
+indicators. Detail queries remain bounded and reuse the existing SDK reads; this
+slice does not add selective loading for detail tabs or a whole-run log stream.
+The initial candidate passed the milestone host gate. User review then corrected
+the layout and History placement; see the [correction validation](../validation.md#2026-09-26--ux-03-correction-graph-above-inspector-and-history).
+
+The next implementation change is **UX-04**: discovery, configurable columns and
+saved views, with stable collection updates. Contract-dependent later slices
+remain separate; this milestone requires no service migration or engine feature.
 
 On completion of each slice, update its status and link the implementation and
 validation evidence. Amend this plan if an audit changes a dependency; do not mark
 a contract-dependent feature complete merely because its tab or empty state exists.
 
 **Validation:** See [UX-01](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading)
-and [UX-02](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries).
+[UX-02](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries),
+and [UX-03](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation).
 Later slices remain plans; their target behavior is not yet qualified.

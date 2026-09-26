@@ -360,7 +360,8 @@ defmodule DashboardHost.NavigationTest do
     refute has_element?(view, ".loom-callout", "An operation failed")
     view |> element(".loom-callout a", "Inspect recorded history") |> render_click()
     bookmark = assert_patch(view)
-    assert query(bookmark)["tab"] == "history"
+    assert query(bookmark)["tab"] == "execution"
+    assert query(bookmark)["history"] == "1"
     assert has_element?(view, "#event-history", "Deadline exceeded")
   end
 end

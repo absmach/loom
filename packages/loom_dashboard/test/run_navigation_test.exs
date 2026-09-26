@@ -74,9 +74,10 @@ defmodule Loom.Dashboard.RunNavigationTest do
   end
 
   test "detail tab namespace normalizes explicit and legacy evidence bookmarks" do
-    for tab <- ~w(execution logs output decisions usage history),
+    for tab <- ~w(execution logs output decisions usage),
         do: assert(RunNavigation.tab(%{"tab" => tab}) == tab)
 
+    assert RunNavigation.tab(%{"tab" => "history"}) == "execution"
     assert RunNavigation.tab(%{}) == "execution"
     assert RunNavigation.tab(%{"tab" => %{}, "decision" => "12"}) == "execution"
     assert RunNavigation.tab(%{"view" => "usage"}) == "execution"
@@ -130,5 +131,28 @@ defmodule Loom.Dashboard.RunNavigationTest do
           %{current | access: %{access | context: %{scope: "studio"}}}
         ],
         do: refute(RunNavigation.same_target?(pending, changed))
+  end
+
+  test "legacy evidence fragments only select bounded local panel names" do
+    for {fragment, tab} <- [
+          {"#captured-logs", "logs"},
+          {"#attempt-artifacts", "output"},
+          {"#evaluation-comparison-a", "output"},
+          {"#approval-record", "decisions"},
+          {"#operation-budget", "usage"},
+          {"#event-12", "execution"},
+          {"#workflow-graph", "execution"}
+        ] do
+      assert RunNavigation.fragment_tab(fragment) == tab
+    end
+
+    for fragment <- [
+          "https://example.com",
+          "//elsewhere",
+          %{},
+          "#event-" <> String.duplicate("x", 257)
+        ] do
+      assert RunNavigation.fragment_tab(fragment) == nil
+    end
   end
 end

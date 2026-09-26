@@ -13,7 +13,71 @@ defmodule Loom.Dashboard.RunNavigation do
     "after" => 256,
     "cursor" => 1024
   }
-  @presentation ~w(tab log_q activity_q activity_level activity_paused)
+  @presentation ~w(tab pane history log_q activity_q activity_level activity_paused)
+
+  def tabs,
+    do: [
+      {"execution", "Execution"},
+      {"logs", "Logs"},
+      {"output", "Output"},
+      {"decisions", "Decisions"},
+      {"usage", "Usage"}
+    ]
+
+  def selected(params, step, evidence) do
+    keep(
+      params,
+      ~w(step attempt decision approval_after event_after compare_step compare_attempt)
+    )
+    |> Map.put("step", step.id)
+    |> Map.put("attempt", if(evidence, do: evidence.attempt_id, else: params["attempt"]))
+  end
+
+  # Fragments never choose a route or identity, only a known local evidence panel.
+  def fragment_tab(fragment) when is_binary(fragment) and byte_size(fragment) <= 256 do
+    cond do
+      String.starts_with?(fragment, [
+        "#attempt-inspection",
+        "#attempt-artifacts",
+        "#inspection-",
+        "#evaluation-",
+        "#comparison-"
+      ]) ->
+        "output"
+
+      String.starts_with?(fragment, ["#live-activity", "#captured-logs", "#activity-"]) ->
+        "logs"
+
+      String.starts_with?(fragment, [
+        "#workflow-token-usage",
+        "#attempt-token-report",
+        "#attempt-host-report",
+        "#model-activity",
+        "#token-usage",
+        "#operation-budget"
+      ]) ->
+        "usage"
+
+      String.starts_with?(fragment, ["#approval-", "#candidate-evidence"]) ->
+        "decisions"
+
+      String.starts_with?(fragment, "#event-") ->
+        "execution"
+
+      String.starts_with?(fragment, [
+        "#attempt-evidence",
+        "#step-inspector",
+        "#workflow-graph",
+        "#repair-policy"
+      ]) ->
+        "execution"
+
+      true ->
+        nil
+    end
+  end
+
+  def fragment_tab(_), do: nil
 
   def from_list(params) do
     params
@@ -53,7 +117,7 @@ defmodule Loom.Dashboard.RunNavigation do
 
   def tab(params) do
     case Map.fetch(params, "tab") do
-      {:ok, value} when value in ~w(execution logs output decisions usage history) ->
+      {:ok, value} when value in ~w(execution logs output decisions usage) ->
         value
 
       {:ok, _} ->
@@ -61,12 +125,18 @@ defmodule Loom.Dashboard.RunNavigation do
 
       :error ->
         cond do
-          present?(params["decision"]) ->
+          present?(params["decision"]) or present?(params["approval_after"]) ->
             "decisions"
 
           present?(params["log_q"]) or present?(params["activity_q"]) or
             present?(params["activity_level"]) or params["activity_paused"] == "1" ->
             "logs"
+
+          present?(params["compare_attempt"]) ->
+            "output"
+
+          present?(params["event_after"]) ->
+            "execution"
 
           true ->
             "execution"
