@@ -111,4 +111,19 @@ defmodule Loom.Dashboard.SpanTimelineTest do
              "attempt" => ""
            }) == {:ok, nil}
   end
+
+  test "adapter observation clocks are distinguished from provider execution" do
+    record = %{span("observed") | clock: "adapter_observed_unix_ms"}
+
+    html =
+      render_component(&SpanTimeline.inspector/1,
+        page: page([record]),
+        params: %{"span" => "observed"}
+      )
+
+    assert html =~ "Observed CLI interval"
+    assert html =~ "Loom adapter wall clock"
+    assert html =~ "not provider execution time"
+    refute html =~ "Producer wall clock"
+  end
 end

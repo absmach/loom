@@ -535,7 +535,9 @@ The host redactor must approve the complete snapshot; removing it returns
 of rolling logs, within the shared 1024-activity-record capture budget. Parents
 must already exist in the same attempt. Only running-to-terminal updates and
 identical snapshot replays are accepted; conflicting identities/outcomes fail.
-Missing finishes remain unknown. `Loom.spans/6` uses fresh scope/read authorization;
+Missing finishes remain unknown. Raw reports distinguish `producer_unix_ms` from
+`adapter_observed_unix_ms`; observed intervals include event buffering/delivery.
+`Loom.spans/6` uses fresh scope/read authorization;
 `after_sequence` pages insertion ordinals, so refresh from zero to see updated
 endpoints. See the [explicit span contract](../../docs/internal/design/attempt-spans.md).
 
@@ -1027,3 +1029,12 @@ The query rechecks scope and current read authority on every page. Retry inserti
 or retention changes return `:stale_cursor`; restart with an empty cursor.
 `:query_limit_exceeded` means the bounded scan could not establish a complete
 retained set. See the [paging and clock contract](../../docs/internal/design/dashboard-timing-contract.md#retained-attempt-paging-contract).
+
+Submit an independent child workflow with
+`Loom.submit_child(instance, context, submission, %{workflow_id: parent_id,
+step_id: step_id, attempt_id: attempt_id})`; optionally include `span_id`. The
+parent must be a running attempt in the same scope and instance. Creation and the
+immutable relationship commit together. `Loom.child_runs/6` pages up to 64 retained
+children per attempt; `Loom.get/3` includes the authorized `parent_run` backlink.
+Parent cancellation, retry and costs do not propagate. See
+[child-run semantics](../../docs/internal/design/child-runs.md).

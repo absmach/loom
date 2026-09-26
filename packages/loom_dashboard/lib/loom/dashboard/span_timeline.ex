@@ -6,7 +6,24 @@ defmodule Loom.Dashboard.SpanTimeline do
   def load(access, run, step, evidence, params) do
     if RunNavigation.tab(params) == "execution" and params["execution_view"] == "timeline" and
          params["attempt"] not in [nil, ""] and params["wait"] in [nil, ""] do
-      Loom.spans(access.instance, access.context, run.workflow_id, step.id, evidence.attempt_id)
+      with {:ok, spans} <-
+             Loom.spans(
+               access.instance,
+               access.context,
+               run.workflow_id,
+               step.id,
+               evidence.attempt_id
+             ),
+           {:ok, children} <-
+             Loom.child_runs(
+               access.instance,
+               access.context,
+               run.workflow_id,
+               step.id,
+               evidence.attempt_id
+             ) do
+        {:ok, Map.put(spans, :children, children)}
+      end
     else
       {:ok, nil}
     end
@@ -99,7 +116,9 @@ defmodule Loom.Dashboard.SpanTimeline do
         <span>{String.capitalize(span.kind)} · {if span.status == "running",
           do: "End not reported",
           else: String.capitalize(span.status)}</span>
-        <small>{Components.duration(span.duration_ms)} reported</small>
+        <small>{Components.duration(span.duration_ms)} {if span.clock == "adapter_observed_unix_ms",
+          do: "observed",
+          else: "reported"}</small>
       </.link>
       <.link
         class="loom-timing-track"
@@ -125,6 +144,13 @@ defmodule Loom.Dashboard.SpanTimeline do
         <span :if={timing.note} class="loom-timing-note">{timing.note}</span>
       </.link>
     </div>
+    <Loom.Dashboard.ChildRuns.rows
+      :if={@page[:children]}
+      page={@page.children}
+      base={@base}
+      spans={@page.spans}
+      params={@params}
+    />
     """
   end
 
@@ -148,7 +174,7 @@ defmodule Loom.Dashboard.SpanTimeline do
     <section id="attempt-spans" class="loom-gate-summary loom-span-inspector">
       <h3>Instrumented calls <span class="loom-count">{@page.total_spans}</span></h3>
       <p>
-        Producer-reported timing for this attempt. Only instrumented calls are covered; these reports do not establish engine outcomes or charges.
+        Reported call timing for this attempt. Only instrumented calls are covered; these reports do not establish engine outcomes or charges.
       </p>
       <p :if={@page.spans == []}>No model/tool spans reported for this attempt.</p>
       <p :if={@page.spans != [] and @params["span"] in [nil, ""]}>
@@ -172,16 +198,33 @@ defmodule Loom.Dashboard.SpanTimeline do
               do: "End not reported",
               else: String.capitalize(@span.status)}
           </dd>
-          <dt>Duration</dt><dd>{Components.duration(@span.duration_ms)}</dd>
+          <dt>
+            {if @span.clock == "adapter_observed_unix_ms", do: "Observed interval", else: "Duration"}
+          </dt><dd>{Components.duration(@span.duration_ms)}</dd>
           <dt>Started</dt><dd>{timestamp(@span.started_at_unix_ms)}</dd>
           <dt>Ended</dt><dd>{timestamp(@span.finished_at_unix_ms)}</dd>
-          <dt>Clock</dt><dd>Producer wall clock · milliseconds</dd>
+          <dt>Clock</dt><dd>
+            {if @span.clock == "adapter_observed_unix_ms",
+              do: "Loom adapter wall clock · milliseconds",
+              else: "Producer wall clock · milliseconds"}
+          </dd>
+          <dt :if={@span.clock == "adapter_observed_unix_ms"}>Timing basis</dt>
+          <dd :if={@span.clock == "adapter_observed_unix_ms"}>
+            Observed CLI interval. Includes stream delivery and buffering; not provider execution time.
+          </dd>
           <dt>Span ID</dt><dd>{@span.span_id}</dd>
           <dt>Parent span</dt><dd>
             {if @span.parent_span_id == :null, do: "None reported", else: @span.parent_span_id}
           </dd>
         </dl>
       </div>
+      <p :if={@page[:children]} id="child-run-coverage">
+        {@page.children.total_child_runs} declared child runs for this attempt.
+        Child runs execute independently; open a child row to inspect its own timeline.
+      </p>
+      <p :if={@page[:children] && @page.children.total_child_runs == @page.children.retained_limit}>
+        This attempt reached its child-run limit.
+      </p>
     </section>
     """
   end

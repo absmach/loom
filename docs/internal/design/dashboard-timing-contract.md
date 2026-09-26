@@ -3,8 +3,9 @@
 Updated 2026-09-27. The optional timeline presents recorded engine attempts and
 retained dependency/approval wait occurrences. Graph remains the default. It is
 not a complete execution trace. Explicit instrumented model/tool reports follow
-the [attempt span contract](attempt-spans.md); provider adapters and child-run
-relationships remain outside this slice.
+the [attempt span contract](attempt-spans.md), including [selected CLI mappings](provider-spans.md).
+Declared [child-run relationships](child-runs.md) now provide exact parent/attempt links.
+Unqualified provider formats remain explicitly unreported.
 
 ## Evidence and recording
 
@@ -126,5 +127,6 @@ The full-width graph/timeline remains above the inspector/history pair. No new
 History tab is introduced. Selecting an attempt reads at most 64 explicit spans
 with one additional bounded query. A `span` link selects its exact evidence;
 step/attempt/wait changes clear it. Producer reports outside engine axis bounds
-remain unplotted and retain raw endpoints in the inspector. Child-run links remain
-unsupported; no span or parent is inferred from log text or bar overlap.
+remain unplotted and retain raw endpoints in the inspector. Declared child-run links
+use [immutable submission references](child-runs.md) and a separate bounded query
+for the selected attempt. No span or parent is inferred from log text or bar overlap.

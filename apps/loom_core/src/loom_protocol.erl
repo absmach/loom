@@ -191,6 +191,7 @@ schema(measurement_report) -> object(#{schema_version => version,
 schema(measurement_query) -> object(#{schema_version => version, workflow_id => id,
     metrics => {list, object(#{name => metric_name, unit => metric_name}), 1, 16},
     attempt_scan_limit => {optional, {integer, 1, 10000}}});
+schema(child_run_query) -> schema(activity_query);
 schema(span_query) -> schema(activity_query);
 schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
     step_id => id, attempt_id => id, after_sequence => revision, limit => {integer, 1, 64}});
@@ -241,7 +242,9 @@ schema(definition) -> object(#{schema_version => version, name => id,
     definition_version => id, policy_version => id,
     limits => limits_schema(), steps => {list, step, 1, 256}});
 schema(submission) -> object(#{schema_version => version, command_id => id,
-    host_run_id => id, definition => schema(definition), input => json});
+    host_run_id => id, definition => schema(definition), input => json,
+    parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
+        span_id => {optional, id}})}});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, question_id => id,
     question_revision => revision, answer => json});

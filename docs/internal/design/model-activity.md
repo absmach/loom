@@ -74,6 +74,10 @@ separately validated parser is implemented. Reports are captured
 as they arrive, including if the CLI later exits unsuccessfully. No model calls,
 account credentials or API billing are required by the qualification fixtures.
 
+Selected CLI events with exact identity now separately feed the
+[retained span contract](provider-spans.md). This does not change the activity
+summary's event-count semantics or reconstruct spans from its retained log tail.
+
 ## Coverage and accounting boundaries
 
 The view groups retained events by provider, configured model, reported model set,

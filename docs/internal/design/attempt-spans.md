@@ -1,15 +1,17 @@
 # Explicit attempt spans — UX-05 first slice
 
-2026-09-27. This slice adds instrumented model/tool observations for one exact
-attempt. Child-run relationships and automatic CLI/provider instrumentation remain
-separate work. No existing logs are reconstructed and no provider calls are needed.
+2026-09-27. This contract supports instrumented model/tool observations for one exact
+attempt. [Qualified CLI mappings](provider-spans.md) now cover Codex/Claude tools,
+optional Claude model messages and OpenCode tool snapshots. [Child-run relationships](child-runs.md)
+use a separate immutable submission contract; other producer formats are unreported. No existing logs are reconstructed
+and no provider calls are needed.
 
 ## Producer audit
 
 | Path | Existing evidence | Span readiness |
 | --- | --- | --- |
 | Native operation activity | Owner-bound synchronous callback, host redaction, exact attempt identity | Suitable transport for explicit reports |
-| Loom Code CLI adapters | Allowlisted lifecycle labels and numeric usage; some messages contain multiple tool blocks | Not sufficient for unique call identity/parentage; unchanged |
+| Loom Code CLI adapters | Explicit item/tool IDs and qualified lifecycle boundaries | Selected mappings in [provider spans](provider-spans.md); arbitrary event labels remain insufficient |
 | Provider model attribution | Invocation-level reported identities, sometimes including subagents | Not individual call timing; unchanged |
 | Dashboard synthetic operation | Host owns both boundaries and explicit nested calls | First instrumented producer and offline qualification fixture |
 | Remote completion/reporting | Outcome and accounting evidence | No span ingestion outside the executing worker in this slice |
@@ -24,14 +26,16 @@ The reserved `metadata.loom_span` object contains exactly:
 
 - `schema_version: 1`, `span_id` (UTF-8, 1–128 bytes), `parent_span_id` (ID or null).
 - `kind: model | tool`, `name` (UTF-8, 1–160 bytes).
-- `clock: producer_unix_ms`, `started_at_unix_ms` and `finished_at_unix_ms`.
+- `clock: producer_unix_ms | adapter_observed_unix_ms`, `started_at_unix_ms` and `finished_at_unix_ms`.
 - `status: running | completed | failed | cancelled`.
 
 Running requires a null finish; terminal outcomes require an integer finish.
 Unix millisecond integers are bounded to the JSON-safe nonnegative range.
 Reversed clock values remain evidence but yield no duration or plotted interval.
 A missing finish remains unknown after the attempt ends; browser time never fills it.
-Engine receipt time is separate from producer time. These are reported observations,
+Engine receipt time is separate from producer time. Adapter-observed clocks measure
+receipt of CLI lifecycle events, including stream buffering and delivery; they are
+not provider execution measurements. These are reported observations,
 not authoritative operation outcomes, utilization, financial usage or call-count totals.
 
 Identity, kind, name, start and parent are immutable. Only running→terminal or an
@@ -70,7 +74,7 @@ Empty legacy results mean no spans reported, not that no calls occurred.
 ## Dashboard
 
 Only Execution → Timeline with an explicitly selected attempt loads spans: one
-bounded public SDK read, never one query per timeline row. That attempt's spans
+bounded span read and one bounded child-run page, never one query per timeline row. That attempt's spans
 appear below it, nested by explicit parent ID. The existing engine axis is retained;
 producer timestamps outside it remain unplotted with a visible explanation. They
 are not clipped or used to stretch unrelated engine timing. Missing endpoints show
@@ -84,6 +88,6 @@ is cleared on target change or authority loss. The original graph remains defaul
 
 The manually launched synthetic sample includes overlapping tool observations,
 a failed tool and a deliberately missing model finish. All labels declare synthetic
-work; existing persisted runs are never backfilled. This slice does not provide
-provider-specific spans, child-run linkage, cross-attempt tracing or complete-call
-coverage. Those remain on the UX-05 backlog.
+work; existing persisted runs are never backfilled. The [CLI extension](provider-spans.md)
+supplies selected provider-specific spans. Child-run linkage, cross-attempt tracing
+and complete-call coverage remain unavailable. Those remain on the UX-05 backlog.

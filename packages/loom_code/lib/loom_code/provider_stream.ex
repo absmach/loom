@@ -66,7 +66,7 @@ defmodule Loom.Code.ProviderStream do
        when subtype in ["success", "error_max_turns", "error_max_budget_usd"] do
     models = doc["modelUsage"]
 
-    if doc["parent_tool_use_id"] == nil and is_map(models) and map_size(models) in 1..64 and
+    if doc["parent_tool_use_id"] in [nil, :null] and is_map(models) and map_size(models) in 1..64 and
          Enum.all?(Map.values(models), &is_map/1) do
       fields = [
         {"input_tokens", ["inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"]},
@@ -137,7 +137,7 @@ defmodule Loom.Code.ProviderStream do
       when subtype in ["success", "error_max_turns", "error_max_budget_usd"] do
     models = doc["modelUsage"]
 
-    if doc["parent_tool_use_id"] == nil and is_map(models) and map_size(models) in 1..8 and
+    if doc["parent_tool_use_id"] in [nil, :null] and is_map(models) and map_size(models) in 1..8 and
          Enum.all?(models, fn {name, usage} -> model_name?(name) and is_map(usage) end) do
       attribution = %{
         "schema_version" => 1,

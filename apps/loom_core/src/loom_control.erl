@@ -105,11 +105,15 @@ start_with(Options, Context, Command, Start) ->
     case loom_store:get(Store, projects, Project#project.id) of
         {ok, Existing} -> submitted(Existing, Project);
         {error, not_found} ->
-            case Start(Project) of
-                {ok, _} -> submitted(Project, Project);
-                {error, {already_started, _}} ->
-                    {ok, Existing} = loom_store:get(Store, projects, Project#project.id), submitted(Existing, Project);
-                _ -> loom_workflow:error_result(unavailable)
+            case loom_child_runs:authorize(Options, Context, Project) of
+                ok ->
+                    case Start(Project) of
+                        {ok, _} -> submitted(Project, Project);
+                        {error, {already_started, _}} ->
+                            {ok, Existing} = loom_store:get(Store, projects, Project#project.id), submitted(Existing, Project);
+                        _ -> loom_workflow:error_result(unavailable)
+                    end;
+                Error -> Error
             end
     end.
 submitted(Existing, Project) ->

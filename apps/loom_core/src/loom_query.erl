@@ -2,7 +2,7 @@
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([schedule/3, schedules/3, schedule_history/3, schedule_result/3]).
--export([measurements/3, attempts/3, spans/3]).
+-export([measurements/3, attempts/3, spans/3, child_runs/3]).
 -export([budget/3, budget_result/3, outstanding_capacity/3, outstanding_capacity_result/3, capacity/3, capacity_result/3, bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
 
 schedule_call(Instance, Context, Query) -> loom_schedule:query(schedule_get, Instance, Context, Query).
@@ -38,6 +38,10 @@ executors_call(Instance, Context, Query) ->
 get_call(Instance, Context, Query) ->
     with_workflow(workflow_get, Instance, Context, Query, fun(Project, Options) ->
         bounded(loom_workflow:snapshot(Project, Options))
+    end, fun
+        ({ok, Run}, Options) -> bounded(Run#{parent_run => loom_child_runs:parent(
+            Options, Context, maps:get(workflow_id, Query))});
+        (Error, _) -> Error
     end).
 attempts_call(Instance, Context, Query) ->
     with_workflow(attempt_list, Instance, Context, Query, fun(Project, Options) ->
@@ -73,7 +77,17 @@ spans_call(Instance, Context, Query) ->
             workflow_id => E#execution.project_id, step_id => maps:get(step_id, Query),
             capture_enabled => maps:get(activity, Options, undefined) =/= undefined})
     end).
+child_runs_call(Instance, Context, Query) ->
+    with_attempt(child_run_query, Instance, Context, Query, fun(E, Options) ->
+        bounded((loom_child_runs:page(loom_services:store(Options), E#execution.id, Query))#{
+            workflow_id => E#execution.project_id, step_id => maps:get(step_id, Query)})
+    end, fun
+        ({ok, Page}, Options) -> bounded(loom_child_runs:resolve(Options, Context, Page));
+        (Error, _) -> Error
+    end).
 with_attempt(Type, Instance, Context, Query, Fun) ->
+    with_attempt(Type, Instance, Context, Query, Fun, fun(Result, _) -> Result end).
+with_attempt(Type, Instance, Context, Query, Fun, After) ->
     with_workflow(Type, Instance, Context, Query, fun(Project, Options) ->
         W = loom_workflow:metadata(Project),
         TaskId = maps:get(maps:get(step_id, Query), maps:get(task_ids, W), undefined),
@@ -82,7 +96,7 @@ with_attempt(Type, Instance, Context, Query, Fun) ->
                 Fun(E, Options);
             _ -> loom_workflow:error_result(not_found)
         end
-    end).
+    end, After).
 events_call(Instance, Context, Query) ->
     with_workflow(query, Instance, Context, Query, fun(Project, Options) ->
         W = loom_workflow:metadata(Project), After = maps:get(after_sequence, Query), Limit = maps:get(limit, Query),
@@ -262,11 +276,13 @@ aggregate_projection(Summaries, Query, AsOf) ->
             max_ms => case Known of 0 -> null; _ -> lists:max(Durations) end}}.
 
 with_workflow(Type, Instance, Context, Query, Fun) ->
+    with_workflow(Type, Instance, Context, Query, Fun, fun(Result, _) -> Result end).
+with_workflow(Type, Instance, Context, Query, Fun, After) ->
     case loom_workflow:boundary(Type, Context, Query) of
         ok ->
             Options = loom_instance:options(Instance),
             loom_telemetry:span(Options, Type, fun() ->
-                case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Query)) of
+                Result = case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Query)) of
                     {ok, Project} ->
                         case loom_authorization:check(Options, read, Context, #{workflow_id => Project#project.id}) of
                             ok ->
@@ -282,7 +298,10 @@ with_workflow(Type, Instance, Context, Query, Fun) ->
                             Error -> Error
                         end;
                     Error -> Error
-                end
+                end,
+                %% Related-target policies run outside the coherent source read,
+                %% but still inside this API's telemetry/result boundary.
+                After(Result, Options)
             end);
         Error -> Error
     end.
@@ -351,6 +370,9 @@ attempts(Instance, Context, Value) ->
 
 attempt(Instance, Context, Value) ->
     loom_api:call(fun() -> attempt_call(Instance, Context, Value) end).
+
+child_runs(Instance, Context, Value) ->
+    loom_api:call(fun() -> child_runs_call(Instance, Context, Value) end).
 
 spans(Instance, Context, Value) ->
     loom_api:call(fun() -> spans_call(Instance, Context, Value) end).

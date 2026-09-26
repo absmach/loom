@@ -62,7 +62,13 @@ defmodule Loom.Span do
     end
   end
 
-  @doc "Reports an explicit version 1 JSON span snapshot from an instrumented producer."
+  @doc """
+  Reports an explicit version 1 JSON span snapshot from an instrumented producer.
+
+  `clock` is `producer_unix_ms` for producer timestamps, or
+  `adapter_observed_unix_ms` for adapter observation of lifecycle events. The latter
+  includes delivery/buffering and must not be presented as provider execution time.
+  """
   def report(options, snapshot) do
     if :loom_spans.valid(snapshot) do
       result =

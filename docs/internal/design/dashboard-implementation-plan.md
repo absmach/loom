@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–04 complete; UX-05 retained timing history and expandable steps delivered; explicit model/tool spans delivered; provider adapters and child-run causality remain open
+**Status:** UX-01–05 complete. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 is next.
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -56,7 +56,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
 | UX-03 | Run tabs and full-width investigation | UX-02 selection/context model | Complete; [validation](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation) |
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
-| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | In progress: [audit](dashboard-timing-contract.md), paged attempts and retained wait occurrences; explicit model/tool spans delivered; provider adapters and child-run causality remain open |
+| UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Complete: [timing contract](dashboard-timing-contract.md), paged attempts/waits, explicit model/tool spans, selected CLI mappings and [declared child runs](child-runs.md) |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Contract audit required |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
 | UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
@@ -236,19 +236,33 @@ snapshots per attempt through the owning worker's redacted activity callback.
 `Loom.spans/6` reads them with fresh scope/read authorization. The selected attempt
 can disclose nested calls and exact span evidence. Missing ends stay unknown,
 including after attempt completion. The synthetic sample covers overlapping tools
-and an unfinished model span without provider calls. Existing CLI activity is not
-converted into spans. Provider-specific mappings and child-run causality remain
-open; this increment does not complete UX-05 or change the default view.
+and an unfinished model span without provider calls. Selected [CLI mappings](provider-spans.md)
+now record Codex/Claude tool lifecycles,
+optional Claude model messages and complete OpenCode tool snapshots. Observed
+intervals are distinct from producer timestamps.
 
-First write a coverage table for existing operation/attempt timestamps, queue and
-wait boundaries, event identity, causality, clock source, retention and pagination.
-Start with engine-backed operations and attempts. Do not pair arbitrary log lines
-into spans or treat reported model-event counts as unique model calls.
+[Declared child runs](child-runs.md) now bind a new submission to an exact running
+parent step/attempt and optional retained span. The child and parent index commit
+atomically. The selected attempt shows child links with current authorized status;
+each child header restores the exact parent evidence. Links survive restart,
+retain workspace/list context, and do not imply nested timing, automatic joins,
+cancellation propagation or cost rollups. The synthetic sample covers nested and
+failed children. Graph remains the default.
 
-Introduce `execution_view=graph|timeline` only when both are usable; make Timeline
-the default after it explains the supported fixtures at least as faithfully as the
-graph. Keep missing durations and truncated history visible. A selected timeline
-item and graph item share the same operation/attempt inspector when applicable.
+**Completion boundary:** UX-05 is complete for the documented engine and reporting
+contracts. Unknown CLI formats, live qualification of additional provider versions,
+remote/post-execution span ingestion, cross-instance child links, recursive joins
+and cost aggregation are separate extensions. Unsupported evidence stays explicit;
+no guessed spans or historical backfill is presented as complete instrumentation.
+
+The [coverage audit](dashboard-timing-contract.md) records operation/attempt timestamps,
+queue and wait boundaries, event identity, causality, clock source, retention and
+pagination. Arbitrary log lines are not paired into spans; reported model-event
+counts are not treated as unique model calls.
+
+`execution_view=graph|timeline` preserves the approved Graph default. Missing
+durations and truncated history remain visible. Both views share the same
+operation/attempt inspector and preserve exact evidence selection.
 
 Model/tool spans and child-run links require explicit producer identity and parent
 relationships. Show unavailable instrumentation as not reported. Preserve the
@@ -386,8 +400,10 @@ The approved UX-03 graph and inspector/history layout is unchanged.
 
 The **UX-05** timing audit, optional timeline and retained-attempt paging contract
 are implemented, including explicit instrumented model/tool spans for a selected
-attempt. Next are verified producer/provider adapters and child-run causality
-contracts; arbitrary CLI activity is not converted into spans.
+attempt. Selected CLI mappings are implemented with offline format/native-worker tests.
+Declared child-run submission and navigation are also complete. The next planned
+slice is UX-06; broader provider formats and orchestration extensions remain
+outside the supported UX-05 profile. See [completion validation](../validation.md#2026-09-27--ux-05-completion-declared-child-runs-and-integrated-checks).
 Arbitrary custom metadata, shared team views and additional sorting need public
 contracts; UX-04 does not invent these or require an engine/service migration.
 

@@ -161,6 +161,19 @@ defmodule Loom do
   def submit(instance, context, command),
     do: call(fn -> :loom_control.submit(instance, context, command) end)
 
+  @doc """
+  Submits an independent child run with an immutable host-declared parent.
+
+  `parent` requires `:workflow_id`, `:step_id`, `:attempt_id`, and optionally a
+  retained `:span_id`. The parent must be a running attempt in the same instance
+  and scope, and the caller must be allowed to read it and submit the child.
+  Link and child creation commit together. A retry uses a new command ID and its
+  own attempt reference. Up to 64 children per attempt are retained; no implicit
+  waiting, cancellation propagation or accounting aggregation is introduced.
+  """
+  def submit_child(instance, context, command, parent) when is_map(command),
+    do: submit(instance, context, Map.put(command, :parent_run, parent))
+
   @spec decide_gate(instance(), context(), map()) :: result()
   def decide_gate(instance, context, command),
     do: call(fn -> :loom_control.decide_gate(instance, context, command) end)
@@ -459,7 +472,8 @@ defmodule Loom do
   At most 64 spans are retained with the attempt independently of rolling logs.
   Coverage is instrumented-only; limits, disabled capture and an ahead cursor
   are explicit. Empty results do not mean no model/tool calls occurred. Producer
-  wall-clock timestamps and outcomes are unverified; reversed clocks yield no
+  wall-clock timestamps or adapter-observed event intervals are distinguished by
+  `clock`; both are unverified. Reversed clocks yield no
   duration and open spans have no estimated end.
   """
   def spans(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
@@ -467,6 +481,32 @@ defmodule Loom do
 
     call(fn ->
       :loom_query.spans(
+        instance,
+        context,
+        Map.merge(query, %{
+          workflow_id: workflow_id,
+          step_id: step_id,
+          attempt_id: attempt_id
+        })
+      )
+    end)
+  end
+
+  @doc """
+  Reads declared child runs for an exact parent attempt, including current status.
+
+  `:limit` is 1–64 (default 64), `:after_sequence` is an insertion ordinal
+  (default 0). Each target rechecks read authority. Unavailable targets retain
+  only their ordinal and `availability: :unavailable`; IDs and names are withheld.
+  Refresh from zero to observe status updates. Empty means none declared, not
+  proof that no external or uninstrumented work happened. `Loom.get/3` includes
+  the authorized `parent_run` backlink, or `:null` when none was declared.
+  """
+  def child_runs(instance, context, workflow_id, step_id, attempt_id, options \\ []) do
+    query = Map.merge(%{schema_version: 1, after_sequence: 0, limit: 64}, Map.new(options))
+
+    call(fn ->
+      :loom_query.child_runs(
         instance,
         context,
         Map.merge(query, %{

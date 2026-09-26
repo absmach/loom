@@ -374,8 +374,9 @@ catalogs and can link full artifacts stored under their own policies.
   additionally reads `Loom.spans/6`: up to 64 explicit instrumented model/tool
   snapshots, nested by recorded parent IDs. Exact `span` links select reported
   endpoints/outcomes; missing finishes stay unknown, and producer times outside
-  the engine axis remain unplotted. Ordinary activity and child-run relationships
-  are not reconstructed into spans. See the [span contract](../../docs/internal/design/attempt-spans.md).
+  the engine axis remain unplotted. Adapter-observed CLI intervals are labeled separately from producer-reported
+  timestamps. Ordinary activity and child-run relationships are not reconstructed
+  into spans. See the [span contract](../../docs/internal/design/attempt-spans.md).
   Selecting an attempt reads `Loom.attempt/5` with fresh native authorization.
   Inputs and outputs each have a 16 KiB inline limit; omitted values show a digest.
   Input is the persisted dispatch envelope's input, never reconstructed from the
@@ -857,3 +858,9 @@ Loom Code hosts may call `Loom.Code.Inspection.fetch/4` inside their authorized
 callback with their trusted repository catalog. The dashboard has no dependency on
 Loom Code. See [the product inspection contract](../../docs/internal/design/product-inspection.md)
 for exact limits, Git behavior, qualification and deferred scope.
+
+Declared children use `Loom.child_runs/6` for the explicitly selected timeline
+attempt only (maximum 64 targets, each with fresh read authorization). Child rows
+navigate to independent run pages; the header backlink restores exact parent
+step/attempt/span selection. No child durations are squeezed into the parent
+attempt axis. See [child runs](../../docs/internal/design/child-runs.md).

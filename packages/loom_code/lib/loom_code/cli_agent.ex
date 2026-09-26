@@ -6,12 +6,20 @@ defmodule Loom.Code.CLIAgent do
   return a JSON object. Provider permissions remain host-owned configuration.
   """
   @behaviour Loom.Code.Agent
-  alias Loom.Code.ProviderStream
+  alias Loom.Code.{ProviderStream, ProviderSpans}
 
   @impl true
   def execute(stage, request, options) do
     key = make_ref()
-    Process.put(key, %{turns: 0, reports: 0, report: nil, invalid: false, capture_failed: false})
+
+    Process.put(key, %{
+      turns: 0,
+      reports: 0,
+      report: nil,
+      invalid: false,
+      capture_failed: false,
+      spans: ProviderSpans.new()
+    })
 
     try do
       execute_cli(stage, request, Map.put(options, :measurement_state, key))
@@ -66,8 +74,10 @@ defmodule Loom.Code.CLIAgent do
   # Publish only explicitly recognized public lifecycle labels. Never forward raw
   # provider JSON/text: it may contain private reasoning, prompts or tool secrets.
   defp activity(line, options) do
+    observed_at = System.system_time(:millisecond)
     document = json(line)
     measure(document, line, options)
+    spans(document, line, observed_at, options)
 
     state = Process.get(options.measurement_state)
 
@@ -84,6 +94,25 @@ defmodule Loom.Code.CLIAgent do
 
     # Activity can reach its cap or be disabled. Continue parsing numeric reports.
     :ok
+  end
+
+  defp spans(document, line, at, options) do
+    state = Process.get(options.measurement_state)
+
+    spans =
+      if String.starts_with?(line, "[output line withheld:") do
+        ProviderSpans.discontinue(state.spans)
+      else
+        ProviderSpans.consume(
+          state.spans,
+          options.provider,
+          document,
+          at,
+          &Loom.Span.report(options, &1)
+        )
+      end
+
+    Process.put(options.measurement_state, %{state | spans: spans})
   end
 
   defp measure(document, line, options) do
@@ -107,7 +136,7 @@ defmodule Loom.Code.CLIAgent do
           %{state | turns: state.turns + 1}
 
         {:claude, %{"type" => "result"} = result} ->
-          if result["parent_tool_use_id"] == nil,
+          if result["parent_tool_use_id"] in [nil, :null],
             do: terminal_measurements(state, :claude, document),
             else: state
 

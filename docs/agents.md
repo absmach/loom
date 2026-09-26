@@ -48,6 +48,16 @@ live Codex check in the [Loom Code reference](../packages/loom_code/README.md#ag
 That evidence does not establish live compatibility with all later CLI versions.
 Do not invoke a paid/live agent as part of ordinary documentation or unit checks.
 
+## Timeline instrumentation
+
+With activity capture configured, Codex and Claude tool lifecycles and complete
+OpenCode tool snapshots can populate the selected attempt's timeline. Claude model
+messages additionally require `extra_args: ["--include-partial-messages"]`.
+These extra messages count toward the normal process-output limit. Codex/Claude
+rows measure event observation, including delivery and buffering; OpenCode rows
+use producer-reported timestamps. Missing evidence stays unknown. See the
+[supported mappings and qualification boundary](internal/design/provider-spans.md).
+
 ## Implement a custom agent
 
 ```elixir

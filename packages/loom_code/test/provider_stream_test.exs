@@ -594,6 +594,14 @@ defmodule Loom.Code.ProviderStreamTest do
     refute Map.has_key?(claude_usage(overflow), "output_tokens")
   end
 
+  test "Claude JSON null identifies root usage and attribution" do
+    root = Map.put(claude_result(), "parent_tool_use_id", :null)
+    assert claude_usage(root) == claude_usage(claude_result())
+
+    assert ProviderStream.attribution(:claude, root) ==
+             ProviderStream.attribution(:claude, claude_result())
+  end
+
   test "Claude rejects missing, malformed, nested, crash and unsupported reports" do
     for models <- [nil, %{}, [], %{"m" => nil}, Map.new(1..65, &{to_string(&1), %{}})] do
       refute claude_usage(%{claude_result() | "modelUsage" => models})
@@ -614,7 +622,7 @@ defmodule Loom.Code.ProviderStreamTest do
     @exit_status exit_status
     test "Claude #{@subtype} reports before exit with unavailable activity", fixture do
       owner = self()
-      result = %{claude_result() | "subtype" => @subtype}
+      result = %{claude_result() | "subtype" => @subtype} |> Map.put("parent_tool_use_id", :null)
       documents = List.replace_at(docs(:claude), -1, result)
 
       options = %{

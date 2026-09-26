@@ -38,7 +38,7 @@ Telemetry configuration enables collection, never read authority. Local code in
 the same BEAM remains trusted, as with the rest of the embedded engine.
 
 Available results contain `schema_version`, `status: available`,
-`started_at_unix_ms`, `as_of_unix_ms`, and 19 fixed `series` rows. Disabled telemetry
+`started_at_unix_ms`, `as_of_unix_ms`, and 20 fixed `series` rows. Disabled telemetry
 returns `status: not_configured`; missing observation state returns `unavailable`;
 overflow returns `counter_limit_exceeded`. These states have null startup time and
 no series, never a fabricated array of zero counters. Denied reads return the
@@ -50,9 +50,9 @@ The fixed operation labels are:
 
 - Control: submit, decide_gate, cancel, reconcile, cancel_effect, resume, retry,
   schedule_retry, cancel_retry, correct_usage.
-- Query: get, attempt, activity, spans, events, list, aggregate, history, executors.
+- Query: get, attempt, activity, spans, child_runs, events, list, aggregate, history, executors.
 
-The explicit span query adds one fixed query series. D5 bulk cancellation adds no series: each dispatched single-run cancel
+The span and child-run queries each add one fixed query series. D5 bulk cancellation adds no series: each dispatched single-run cancel
 is instrumented normally. Batch command envelopes and batch-result reads do not
 add series, and API counts do not represent the number of completed batches.
 
@@ -92,7 +92,7 @@ and approximate histogram quantiles using successive observations.
 
 ## Isolation, bounds and lifetime
 
-The table preallocates 18 rows. One atomic `ets:update_counter` updates the call's
+The table preallocates 20 rows. One atomic `ets:update_counter` updates the call's
 count, outcome, duration sum and one disjoint internal bucket. A public row is
 therefore internally consistent even during concurrent writes. Rows are read
 independently; the complete response is not one globally atomic fleet snapshot.
@@ -141,7 +141,7 @@ a final newline. It emits `loom_api_requests_total` with category/operation/outc
 `loom_api_duration_seconds` with category/operation, and the
 `loom_telemetry_started_at_seconds` gauge. Integer-to-decimal conversion preserves
 microsecond precision without converting counters through floating-point arithmetic.
-This is 305 samples in three metric families; it does not claim OpenMetrics or OTLP
+This is 321 samples in three metric families; it does not claim OpenMetrics or OTLP
 support. No Prometheus server is required to use Loom.
 
 The local dashboard host exposes `/demo/metrics`. Like its other demo routes it

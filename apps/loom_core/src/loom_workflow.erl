@@ -96,8 +96,12 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     Retained = loom_event_history:advance(Store, Project#project.id, loom_wait_timing:retain(Linked), Revision),
     Updated = Project#project{planning_context = #{workflow => Retained#{revision => Revision,
         statuses => Statuses, updated_at => Now}}},
+    ChildWrites = case {Type, Expected} of
+        {workflow_submitted, {error, not_found}} -> loom_child_runs:submission_writes(Options, Project);
+        _ -> []
+    end,
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],
-        [{projects, Updated} | Writes], [#event{project_id = Project#project.id, type = Type,
+        [{projects, Updated} | Writes ++ ChildWrites], [#event{project_id = Project#project.id, type = Type,
             payload = #{workflow_revision => Revision, data => Data}, at = Now}]),
     Updated.
 

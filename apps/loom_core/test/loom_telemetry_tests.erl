@@ -7,6 +7,7 @@ native_facades_test() -> with_instance(true, fun(I, _) ->
     A = W#{step_id => <<"private-step">>, attempt_id => <<"private-attempt">>},
     Queries = [{get, W}, {attempt, A}, {activity, A#{after_sequence => 0, limit => 1}},
         {spans, A#{after_sequence => 0, limit => 1}},
+        {child_runs, A#{after_sequence => 0, limit => 1}},
         {events, W#{after_sequence => 0, limit => 1}}, {list, Q#{after_id => <<>>, limit => 1}},
         {aggregate, Q#{created_from_unix_ms => 0, created_before_unix_ms => 1000}},
         {history, Q#{from_unix_ms => 0, before_unix_ms => 1000, bucket_ms => 1000}}, {executors, Q}],
@@ -27,7 +28,7 @@ native_facades_test() -> with_instance(true, fun(I, _) ->
             reason => <<"private-reason">>, receipt_ref => <<"private-receipt">>}}],
     [?assertMatch({error, _}, apply(loom_control, Operation, [I, C, Command])) || {Operation, Command} <- Controls],
     {ok, View} = query(I), Rows = maps:get(series, View),
-    ?assertEqual(19, length(Rows)),
+    ?assertEqual(20, length(Rows)),
     [?assertEqual(1, maps:get(count, Row)) || Row <- Rows],
     [valid_row(Row) || Row <- Rows],
     {ok, Again} = query(I), ?assertEqual(Rows, maps:get(series, Again)),
@@ -84,7 +85,7 @@ concurrency_and_cardinality_test_() -> {timeout, 15, fun() -> with_instance(true
     [receive done -> ok after 0 -> error(missing_done) end || _ <- Workers],
     {ok, #{series := Final}} = query(I), ?assertMatch(#{count := 8000}, find(list, Final)),
     [loom_query:get(I, context(), #{schema_version => 1, workflow_id => integer_to_binary(N)}) || N <- lists:seq(1, 100)],
-    ?assertEqual(19, ets:info(maps:get(table, maps:get(telemetry, O)), size)),
+    ?assertEqual(20, ets:info(maps:get(table, maps:get(telemetry, O)), size)),
     with_instance(true, fun(Other, _) ->
         {ok, #{series := Empty}} = query(Other), ?assert(lists:all(fun(R) -> maps:get(count, R) =:= 0 end, Empty))
     end)

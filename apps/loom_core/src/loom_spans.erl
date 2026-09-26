@@ -17,7 +17,7 @@ valid_fields(S, Keys) ->
     (maps:get(<<"parent_span_id">>, S) =:= null orelse text(maps:get(<<"parent_span_id">>, S), 128)) andalso
     lists:member(maps:get(<<"kind">>, S), [<<"model">>, <<"tool">>]) andalso
     text(maps:get(<<"name">>, S), 160) andalso
-    maps:get(<<"clock">>, S) =:= <<"producer_unix_ms">> andalso
+    lists:member(maps:get(<<"clock">>, S), [<<"producer_unix_ms">>, <<"adapter_observed_unix_ms">>]) andalso
     timestamp(maps:get(<<"started_at_unix_ms">>, S)) andalso
     case maps:get(<<"status">>, S) of
         <<"running">> -> maps:get(<<"finished_at_unix_ms">>, S) =:= null;

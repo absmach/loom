@@ -21,6 +21,17 @@ stderr. Provider JSON uses separately bounded framing (up to 64 KiB) before safe
 field selection; plain validation logs remain limited to 2048 bytes per line.
 The process output cap remains 64 KiB total, and native activity limits are unchanged.
 
+Qualified [CLI span mappings](../../docs/internal/design/provider-spans.md) additionally
+retain Codex/Claude tool calls and OpenCode tool snapshots through `Loom.Span`.
+Claude model-message intervals are available with trusted
+`extra_args: ["--include-partial-messages"]`; this optional output consumes the
+existing process-output budget. Codex/Claude timings are labeled **Observed CLI
+interval** and include delivery/buffering. OpenCode timings use explicit producer
+endpoints. Missing starts/finishes are never inferred from process completion.
+Opaque invocation-local IDs and fixed labels keep provider IDs and payloads out
+of spans. Capture remains host-redacted, bounded and independent of verified usage.
+Mistral, Antigravity and custom commands have no automatic span mapping.
+
 Classified events also carry the dashboard's optional
 [structured activity metadata](../../docs/internal/design/model-activity.md).
 Codex CLI completion reports allowlist bounded input, cached-input, output and

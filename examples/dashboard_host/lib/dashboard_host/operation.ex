@@ -26,7 +26,10 @@ defmodule DashboardHost.Operation do
     if input["mode"] == "stream" and envelope.operation == "fixture.draft", do: stream(options)
 
     if input["mode"] in ["spans", "stream"] and envelope.operation == "fixture.draft",
-      do: spans(options)
+      do: spans(options, envelope)
+
+    if input["mode"] == "child_branch" and envelope.operation == "fixture.draft",
+      do: child(envelope, "Synthetic grandchild · no LLM", "complete")
 
     Process.sleep(input["delay_ms"] || 0)
 
@@ -110,7 +113,7 @@ defmodule DashboardHost.Operation do
   end
 
   # Instrumented local fixture; no provider, tool process or billed call runs.
-  defp spans(options) do
+  defp spans(options, envelope) do
     {:ok, model} = Loom.Span.start(options, :model, "Synthetic model turn · no LLM")
     {:ok, first} = Loom.Span.start(options, :tool, "Synthetic source check", parent: model)
     Process.sleep(20)
@@ -119,10 +122,34 @@ defmodule DashboardHost.Operation do
     {:ok, _} = Loom.Span.finish(options, first, :failed)
     Process.sleep(20)
     {:ok, _} = Loom.Span.finish(options, second)
+
+    if envelope.instance_id == "dashboard-demo" do
+      child(envelope, "Synthetic child · nested", "child_branch", Loom.Span.id(second))
+      child(envelope, "Synthetic child · failed", "fail", Loom.Span.id(first))
+    end
+
     {:ok, _} = Loom.Span.finish(options, model)
     # Missing final observation remains visible without fabricating a finish.
     {:ok, _} = Loom.Span.start(options, :model, "Synthetic missing finish · no LLM")
     :ok
+  end
+
+  # Manual sample lineage only. Each child is a separate real Loom run.
+  defp child(envelope, title, mode, span_id \\ nil) do
+    definition = Loom.Testing.fixture()
+    definition = %{definition | name: title, steps: [hd(definition.steps)]}
+    id = envelope.attempt_id <> "-" <> mode
+    command = Loom.Workflow.submission(definition, id, id, %{"title" => title, "mode" => mode})
+
+    parent = %{
+      workflow_id: envelope.workflow_id,
+      step_id: "draft",
+      attempt_id: envelope.attempt_id
+    }
+
+    parent = if span_id, do: Map.put(parent, :span_id, span_id), else: parent
+    context = %{DashboardHost.Demo.context() | scope: envelope.scope}
+    {:ok, _} = Loom.submit_child(DashboardHost.Loom, context, command, parent)
   end
 
   defp evaluation(

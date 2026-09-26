@@ -121,8 +121,10 @@ Selecting an attempt in Timeline reveals any explicitly instrumented model/tool
 calls beneath it. Select a call to inspect its reported outcome, endpoints and
 parent. These records cover only instrumented calls, with a limit of 64 per
 attempt. Missing finishes remain unknown after the attempt ends; reports outside
-the engine's timing range show a notice instead of a bar. Ordinary CLI activity
-and child runs are not converted into spans. The demo's **Start a sample run**
+the engine's timing range show a notice instead of a bar. Selected [CLI adapters](internal/design/provider-spans.md) supply explicit spans.
+Codex/Claude intervals are labeled observed and include event buffering/delivery;
+OpenCode uses reported tool endpoints. Arbitrary activity and child runs are not
+converted into spans. The demo's **Start a sample run**
 button records synthetic calls; existing runs are not backfilled.
 Missing endpoints stay unmeasured, clock-order errors are explicit, and an
 uncertain external effect may outlive the recorded engine interval. The graph
@@ -220,3 +222,11 @@ assuming data was lost. For an unavailable panel, inspect the host/database logs
 
 Developers mount the views and enable individual controls using the
 [dashboard integration reference](../packages/loom_dashboard/README.md).
+
+Declared child runs appear beneath the selected timeline attempt with their own
+status and an **Open child run** link. Each child header links back to the exact
+parent step, attempt and optional model/tool span. Child timelines stay in their
+own run, because they can continue after the parent finishes. The sample includes
+nested and failed child runs. Links require explicit host submission references;
+legacy runs and arbitrary CLI subagents are not backfilled. See the
+[child-run contract](internal/design/child-runs.md).

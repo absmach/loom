@@ -1167,6 +1167,7 @@ defmodule Loom.Dashboard.Components do
       data-selected-span={@selection_params["span"]}
       data-revision={@run.revision}
     >
+      <Loom.Dashboard.ChildRuns.parent parent={@run[:parent_run]} base={@base} params={@params} />
       <header class="loom-run-header">
         <.link navigate={Live.path(@base, RunNavigation.to_list(@params))} class="loom-back">← Back to runs</.link>
         <div class="loom-heading loom-run-heading">

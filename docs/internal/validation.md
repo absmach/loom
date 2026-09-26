@@ -1,5 +1,74 @@
 # Validation history
 
+## 2026-09-27 — UX-05 completion: declared child runs and integrated checks
+
+Completed the remaining [child-run contract](design/child-runs.md), including
+atomic submission/indexing, immutable exact parent step/attempt/span references,
+64-child retention, fresh target authorization, bounded paging, current child
+status and dashboard navigation in both directions. Query policy callbacks remain
+outside database transactions. API telemetry includes the complete related-read
+result and adds one fixed child-run series (20 series / 321 Prometheus samples).
+
+The manual sample adds nested, failed and completed children. Child links preserve
+workspace and originating list context while clearing unrelated child/parent
+selection, timeline cursors and action parameters. Child status is authoritative;
+no child interval is fabricated within a parent's execution bar. Existing retained
+waits, expandable summaries, immediate selection, graph default and the lower
+inspector/history arrangement are preserved.
+
+Validation on the final implementation:
+
+- Native protocol, attempt history, approval/dependency timing and telemetry:
+  **28 passed**.
+- SDK suite: **49 passed, 2 skipped** (existing opt-in cases); final child contract
+  includes rollback when the parent completes between preflight and commit.
+- Dashboard package: **96 passed**; Loom Code package: **77 passed, 1 excluded**.
+- Disposable PostgreSQL: **4 span contracts and 5 child contracts passed**;
+  dashboard host timeline/navigation tests: **21 passed**. Child tests cover
+  replay after completion, conflicting references, denied/cross-scope access,
+  independent cancellation, nested runs, log eviction, bounded paging and the
+  64-child ceiling. Test instances use random identities across invocations.
+- Chromium: full graph/timeline regression, exact attempt/wait/span selection,
+  overlap, missing finishes, tabs, zoom, mobile focus, polling/reconnect, child
+  and grandchild links, failed-child status, exact parent restoration, workspace
+  preservation, and fresh-host-VM persistence passed on disposable PostgreSQL.
+- Architecture boundary and `git diff --check` passed. No live or paid provider
+  calls were used. CLI coverage remains the documented offline protocol profile.
+
+Artifacts/logs: `/tmp/loom-ux05-spans-validation/`. The full timeline runner used a
+fresh seeded disposable database: the earlier span sample database correctly
+refused reseeding because it already contained runs. An initial native telemetry
+expectation was updated to exercise the additional query. Reusing SDK test IDs
+across VMs was corrected in the new child tests; a fresh run then passed.
+The persistent preview was refreshed without seeding, migration or data reset.
+
+UX-05 is closed for its documented supported profile. Additional provider formats,
+remote span ingestion and recursive workflow control remain separate extensions.
+
+## 2026-09-27 — Qualified CLI span adapters
+
+Loom Code now records Codex/Claude tool lifecycles, optional Claude main-session
+model-message intervals and complete OpenCode tool snapshots through the public
+span SDK. Correlation uses explicit provider identities in a fresh opaque namespace;
+provider payloads and raw IDs are excluded. New `adapter_observed_unix_ms` reports
+are labeled as observed CLI intervals in the dashboard, distinct from producer
+execution timestamps. Missing boundaries, ambiguous model streams, withheld lines,
+redaction failures and provider exit do not synthesize finishes. Claude JSON null
+parents are also handled correctly by existing usage/attribution parsing.
+
+Validation: **44 focused coding-package tests**, including **8 span mapping tests**
+and **4 executable CLI/native-worker integration tests**, passed. They cover exact
+identity, overlapping calls, parent links, duplicates, bounds, privacy, redaction,
+failed CLI exit, fragmented/oversized lines and independent numeric usage. **4 SDK
+span tests** and **5 dashboard span component tests** passed. Architecture and
+whitespace checks passed. Protocol references and scope are in
+[provider spans](design/provider-spans.md). No paid/live provider was invoked;
+these are offline protocol fixtures, not new live-provider qualification. Native
+storage/query contracts are unchanged except for the additive clock value; the
+PostgreSQL suites from the preceding slice were not repeated. The persistent
+preview was refreshed without migration, seeding or data reset; read-only Chromium
+verified existing-run Graph/Timeline navigation and empty legacy span coverage.
+
 ## 2026-09-27 — Explicit model/tool span recording and inspection
 
 UX-05 now supports explicit model/tool snapshots via the owning worker's redacted
