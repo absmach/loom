@@ -2,14 +2,15 @@
 %% attempts. This is not a receipt-time ledger or instance budget headroom.
 -module(loom_usage_view).
 -include_lib("loom_store/include/loom_store.hrl").
--export([project/4]).
+-export([project/5]).
 
-project(Projects, Options, Context, Query) ->
+project(Projects, Candidates, Options, Context, Query) ->
     Store = loom_services:store(Options), Ids = [P#project.id || P <- Projects],
     Snapshot = loom_store:read_transaction(Store, fun() ->
         case loom_store:workflow_query_executions(Store, Ids, maps:get(attempt_scan_limit, Query, 10000)) of
             {ok, Attempts} ->
-                case loom_store:workflow_scope_matches(Store, maps:get(scope, Context), Ids) of
+                case unchanged(Store, Candidates, Context, Query) andalso
+                        loom_store:workflow_scope_matches(Store, maps:get(scope, Context), Ids) of
                     true -> {ok, Attempts, erlang:system_time(millisecond)};
                     false -> {error, cohort_changed}
                 end;
@@ -17,9 +18,34 @@ project(Projects, Options, Context, Query) ->
         end
     end),
     case Snapshot of
-        {ok, Attempts, AsOf} -> project_attempts(Attempts, AsOf);
+        {ok, Attempts, AsOf} ->
+            Aggregate = project_attempts(Attempts, AsOf),
+            case {maps:get(status, Aggregate), maps:get(include_contributors, Query, false)} of
+                {available, true} ->
+                    Steps = maps:from_list([{{P#project.id, Task}, Step} || P <- Projects,
+                        {Step, Task} <- maps:to_list(maps:get(task_ids, loom_workflow:metadata(P)))]),
+                    Rows = [#{workflow_id => E#execution.project_id,
+                        step_id => maps:get({E#execution.project_id, E#execution.task_id}, Steps),
+                        attempt_id => E#execution.id, number => E#execution.attempt,
+                        status => E#execution.status, budget => loom_budget:projection(E)} || E <- Attempts],
+                    Binding = {maps:get(instance_id, Options), Context,
+                        maps:with([created_from_unix_ms, created_before_unix_ms, search, status], Query)},
+                    loom_contributors:page(Rows, Binding, Query, Aggregate, true);
+                _ -> Aggregate
+            end;
         {error, Reason} -> #{status => Reason}
     end.
+
+%% Selection and amounts must describe the same database observation. Host policy
+%% was checked outside this transaction; re-read the bounded candidate revisions.
+unchanged(Store, Candidates, Context, Query) ->
+    case loom_store:workflow_query_range(Store, maps:get(scope, Context),
+            maps:get(created_from_unix_ms, Query, 0), maps:get(created_before_unix_ms, Query, 9007199254740991),
+            maps:get(scan_limit, Query, 10000)) of
+        {ok, Current} -> revisions(Current) =:= revisions(Candidates);
+        _ -> false
+    end.
+revisions(Projects) -> lists:sort([{P#project.id, maps:get(revision, loom_workflow:metadata(P))} || P <- Projects]).
 
 project_attempts(Attempts, AsOf) ->
     Initial = #{verified_count => 0, reserved_count => 0, unaccounted_count => 0,

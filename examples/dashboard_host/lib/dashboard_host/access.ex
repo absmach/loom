@@ -39,6 +39,10 @@ defmodule DashboardHost.Access do
   end
 
   @impl true
+  def usage_receipt_links(access, target),
+    do: DashboardHost.Artifacts.usage_catalog(access, target)
+
+  @impl true
   def actions(_, _) do
     if Application.get_env(:dashboard_host, :allow_actions, true),
       do: [

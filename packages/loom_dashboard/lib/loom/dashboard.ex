@@ -151,6 +151,18 @@ defmodule Loom.Dashboard do
             ) :: {:ok, [map()]} | {:error, term()}
 
   @doc """
+  Optional accounting documents for an exact attempt, with the same bounded link,
+  authorization, redaction and local delivery contract as `artifact_links/2`.
+  Native `usage_history` exposes receipt SHA-256 fingerprints, never private
+  receipt references or free-form correction reasons. Hosts may link authorized
+  receipt bodies or redacted accounting exports and must label their scope honestly.
+  Recheck native attempt access and document policy at download time; links grant
+  no authority. This callback must not perform settlement or correction commands.
+  """
+  @callback usage_receipt_links(access :: map(), target :: map()) ::
+              {:ok, [map()]} | {:error, term()}
+
+  @doc """
   Optional host-authorized workspace catalog, refreshed on every dashboard read
   and action. Implement together with `resolve_target/2`. Return 1–50 unique
   opaque IDs (1–64 ASCII letters, digits, `_` or `-`) with UTF-8 labels (1–160
@@ -188,6 +200,7 @@ defmodule Loom.Dashboard do
                       actions: 2,
                       authorize_action: 3,
                       artifact_links: 2,
+                      usage_receipt_links: 2,
                       navigation: 1,
                       resolve_target: 2
 end

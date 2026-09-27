@@ -71,6 +71,50 @@ const fs = require('node:fs');
     assert.equal(page.url(), selectedURL);
     await page.setViewportSize({width: 1440, height: 1080});
     await page.locator('#run-output').screenshot({path: output + '-output.png'});
+    // Follow a cohort amount through its exact contributor to durable settlement history.
+    await visit(base + '/loom?workspace=review&view=usage');
+    await page.waitForSelector('#usage-contributors tbody tr');
+    assert.equal((await page.locator('#usage-total strong').innerText()).trim(), '3');
+    const values = await page.locator('#usage-contributors tbody tr').evaluateAll(rows => rows.map(row => Number(row.cells[3].textContent.trim())));
+    assert.equal(values.reduce((sum, n) => sum + n, 0), 3);
+    await page.locator('#cohort-usage').screenshot({path: output + '-usage-contributors.png'});
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'contributor table overflows document');
+    await page.locator('#cohort-usage').screenshot({path: output + '-usage-contributors-mobile.png'});
+    await page.locator('#usage-contributors tbody a').filter({hasText: 'draft'}).click();
+    await page.waitForSelector('#usage-settlements');
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'usage');
+    assert.equal(new URL(page.url()).searchParams.get('step'), 'draft');
+    const history = page.locator('#usage-settlements');
+    assert((await history.innerText()).includes('0 → 3 microunits'));
+    const correction = history.locator('details[id^="usage-correction-"]');
+    await correction.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    assert((await correction.innerText()).includes('Receipt SHA-256'));
+    await page.waitForTimeout(1200);
+    assert(await correction.evaluate(el => el.open), 'correction disclosure collapsed on refresh');
+    const tokenDetails = page.locator('#workflow-token-usage > details');
+    await tokenDetails.locator('summary').first().click();
+    await page.waitForSelector('#measurement-contributors tbody tr');
+    const doc = history.getByRole('link', {name: /redacted JSON/});
+    const downloadWait = page.waitForEvent('download');
+    await doc.click();
+    const download = await downloadWait;
+    const bytes = fs.readFileSync(await download.path(), 'utf8');
+    const record = JSON.parse(bytes);
+    assert.equal(record.attempt_id, new URL(page.url()).searchParams.get('attempt'));
+    assert.equal(record.usage_history.original_usage_microunits, 0);
+    assert.equal(record.usage_history.effective_usage_microunits, 3);
+    assert.equal(record.usage_history.corrections.length, 1);
+    for (const privateValue of ['private-ux07-correction-proof', 'receipt_ref', 'authority_ref']) assert(!bytes.includes(privateValue));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'settlement evidence overflows mobile');
+    await history.screenshot({path: output + '-settlements-mobile.png'});
+    await page.setViewportSize({width: 1440, height: 1080});
+    await history.screenshot({path: output + '-settlements.png'});
+    await page.locator('.loom-back').click();
+    await page.waitForSelector('#cohort-usage');
+    assert.equal(new URL(page.url()).searchParams.get('workspace'), 'review');
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'usage');
     await visit(decisionURL);
     assert(await page.locator('#decision-target').isVisible());
     assert.equal(await page.locator('#action-confirmation').count(), 0);
@@ -78,7 +122,7 @@ const fs = require('node:fs');
     fs.writeFileSync(output + '-evidence.json', JSON.stringify({passed: true, checks: [
       'decision scope and consequences', 'exact candidate attempt link', 'result before raw output',
       'keyboard disclosure and refresh preservation', 'desktop/mobile overflow', 'reload and reconnect',
-      'selected-attempt budget scope', 'no command dispatched', 'no browser errors'
+      'selected-attempt budget scope', 'cohort sum and exact contributor links', 'durable correction evidence and redacted download', 'no command dispatched by browser', 'no browser errors'
     ]}, null, 2));
     console.log('UX-07 evidence browser checks passed');
   } finally { await browser.close(); }

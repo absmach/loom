@@ -4,8 +4,8 @@ defmodule DashboardHost.Artifacts do
   the public attempt query; it is not an artifact store or full-output export.
   """
 
-  def path(target) do
-    segments = [target.workflow_id, target.step_id, target.attempt_id, "report.json"]
+  def path(target, kind \\ "report.json") do
+    segments = [target.workflow_id, target.step_id, target.attempt_id, kind]
 
     "/demo/artifacts/" <>
       Enum.map_join(segments, "/", &URI.encode(&1, fn c -> URI.char_unreserved?(c) end))
@@ -41,8 +41,33 @@ defmodule DashboardHost.Artifacts do
     end
   end
 
-  def download(access, target) do
-    with {:ok, report} <- fetch(access, target) do
+  def usage_catalog(access, target) do
+    case download(access, target, "accounting.json") do
+      {:ok, artifact} ->
+        {:ok,
+         [
+           %{
+             label: "Current accounting record · redacted JSON",
+             status: :available,
+             path:
+               Loom.Dashboard.Live.path(path(target, "accounting.json"), %{
+                 "workspace" => Map.get(access, :workspace)
+               }),
+             byte_size: artifact.byte_size,
+             sha256: artifact.sha256
+           }
+         ]}
+
+      error ->
+        error
+    end
+  end
+
+  def download(access, target, kind \\ "report.json") do
+    report =
+      if kind == "accounting.json", do: accounting(access, target), else: fetch(access, target)
+
+    with {:ok, report} <- report do
       bytes = report |> :json.encode(&encode/2) |> IO.iodata_to_binary()
 
       {:ok,
@@ -102,6 +127,29 @@ defmodule DashboardHost.Artifacts do
         true ->
           {:error, :not_found}
       end
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  # A redacted native accounting record, not a provider invoice or signed receipt body.
+  defp accounting(access, target) do
+    with true <- Application.get_env(:dashboard_host, :allow_artifacts, true),
+         {:ok, evidence} <-
+           Loom.attempt(
+             access.instance,
+             access.context,
+             target.workflow_id,
+             target.step_id,
+             target.attempt_id
+           ) do
+      {:ok,
+       Map.merge(target, %{
+         schema_version: 1,
+         kind: "redacted_accounting_record",
+         budget: evidence.budget,
+         usage_history: evidence.usage_history
+       })}
     else
       _ -> {:error, :unavailable}
     end

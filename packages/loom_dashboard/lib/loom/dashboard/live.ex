@@ -133,6 +133,8 @@ defmodule Loom.Dashboard.Live do
       "tab" => if(socket.assigns.live_action == :show, do: RunNavigation.tab(params)),
       "execution_view" => if(params["execution_view"] == "timeline", do: "timeline"),
       "timeline_cursor" => text(params["timeline_cursor"], 1024),
+      "measurement_cursor" => text(params["measurement_cursor"], 1024),
+      "usage_cursor" => text(params["usage_cursor"], 1024),
       "wait" => text(params["wait"], 256),
       "timeline_zoom" =>
         if(params["timeline_zoom"] in ["2", "4", "8"], do: params["timeline_zoom"]),
@@ -815,7 +817,9 @@ defmodule Loom.Dashboard.Live do
           search: p["q"],
           limit: socket.assigns.collection_options.page_size,
           include_execution: view == "execution",
-          include_usage: view == "usage"
+          include_usage: view == "usage",
+          include_contributors: view == "usage",
+          contributor_cursor: p["usage_cursor"]
         ]
 
     opts =
@@ -945,7 +949,9 @@ defmodule Loom.Dashboard.Live do
              access.instance,
              access.context,
              run.workflow_id,
-             Loom.Dashboard.TokenUsage.metrics()
+             Loom.Dashboard.TokenUsage.metrics(),
+             include_contributors: p["tab"] == "usage",
+             contributor_cursor: p["measurement_cursor"]
            ) do
       step =
         Enum.find(run.steps, &(&1.id == p["step"])) ||
@@ -1040,6 +1046,20 @@ defmodule Loom.Dashboard.Live do
               attempt_id: evidence.attempt_id
             })
 
+          receipts =
+            if socket.assigns.params["tab"] == "usage",
+              do:
+                Artifacts.list(
+                  socket.assigns.resolver,
+                  access,
+                  %{
+                    workflow_id: run.workflow_id,
+                    step_id: step.id,
+                    attempt_id: evidence.attempt_id
+                  },
+                  :usage_receipt_links
+                )
+
           inspection =
             Inspection.load(socket.assigns.resolver, access, %{
               workflow_id: run.workflow_id,
@@ -1073,11 +1093,11 @@ defmodule Loom.Dashboard.Live do
                  step.id,
                  evidence.attempt_id
                ) do
-            {:ok, _} ->
+            {:ok, current_evidence} ->
               socket
               |> assign(
                 inspection: inspection,
-                evidence: evidence,
+                evidence: Map.put(current_evidence, :usage_receipts, receipts),
                 evidence_error: nil,
                 artifacts: artifacts,
                 actions: Actions.available(socket.assigns.resolver, access, run, step, evidence)

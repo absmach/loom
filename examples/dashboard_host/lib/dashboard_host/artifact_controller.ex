@@ -5,7 +5,7 @@ defmodule DashboardHost.ArtifactController do
     # Resolve the opaque selector through the current host catalog and session.
     conn = put_resp_header(conn, "cache-control", "private, no-store")
 
-    with "report.json" <- params["artifact"],
+    with kind when kind in ["report.json", "accounting.json"] <- params["artifact"],
          {_, {:ok, access}} <-
            Loom.Dashboard.Access.load(
              DashboardHost.Access,
@@ -17,11 +17,15 @@ defmodule DashboardHost.ArtifactController do
            step_id: params["step_id"],
            attempt_id: params["attempt_id"]
          },
-         {:ok, artifact} <- DashboardHost.Artifacts.download(access, target) do
+         {:ok, artifact} <- DashboardHost.Artifacts.download(access, target, kind) do
       conn = put_resp_header(conn, "x-content-sha256", artifact.sha256)
 
       send_download(conn, {:binary, artifact.bytes},
-        filename: "execution-report.json",
+        filename:
+          if(kind == "accounting.json",
+            do: "accounting-record.json",
+            else: "execution-report.json"
+          ),
         content_type: "application/json"
       )
     else

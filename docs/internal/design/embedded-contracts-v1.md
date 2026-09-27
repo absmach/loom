@@ -783,3 +783,27 @@ Changing limits never auto-resumes work. Existing revision-bound `resume` and
 `cancel` commands resolve holds, with fresh admission, compatible registrations,
 original limits and current authority; unresolved parallel effects cannot be hidden
 by cancellation. See the [complete lifecycle contract](dashboard-attention-inbox.md).
+
+### Bounded accounting contributors and settlement evidence
+
+`workflow_aggregate` and workflow `measurements` accept optional
+`include_contributors`, `contributor_limit` (1–100, default 25) and
+`contributor_cursor`. Contributor entries carry exact workflow/step/attempt identity
+and the accounting projection or retained measurement report used by that total.
+Existing scan bounds still apply; no partial aggregate is presented as complete.
+
+The cursor binds the coherent contributor snapshot, query, instance and caller.
+Authorization is rechecked for each read; a cursor grants no access. Changed data,
+filters or authority yield `contributors.status = snapshot_changed` without stale
+entries, alongside the current aggregate. Restart preserves cursor validity when
+the underlying evidence and binding are unchanged. A creation-cohort revision
+change during selection yields `usage.status = cohort_changed`.
+
+Exact-attempt reads expose `usage_history`: original/effective usage, the original
+receipt-reference SHA-256 fingerprint and up to 32 durable corrections with actor,
+command, timestamp, previous/replacement usage and receipt-reference fingerprint.
+Unavailable legacy metadata is null. Private receipt references, authority and
+free-form correction reasons are not public evidence. Fingerprints are identifiers,
+not receipt bodies or proof of provider billing. The optional dashboard host
+`usage_receipt_links/2` callback supplies separately authorized document links under
+the existing artifact validation and delivery contract.

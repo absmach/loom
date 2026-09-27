@@ -184,4 +184,40 @@ defmodule DashboardHost.ArtifactTest do
       assert has_element?(view, "#attempt-artifacts a")
     end
   end
+
+  test "accounting documents bind exact attempts, exclude private receipts and recheck permission" do
+    {target, _} = fixture()
+    path = DashboardHost.Artifacts.path(target, "accounting.json") <> "?workspace=studio"
+
+    {:ok, view, _} =
+      live(
+        build_conn(),
+        "/loom/runs/#{target.workflow_id}?tab=usage&step=draft&attempt=#{target.attempt_id}"
+      )
+
+    assert has_element?(view, "#usage-settlements a[href='#{path}']", "redacted JSON")
+    conn = get(build_conn(), path)
+    report = conn |> response(200) |> Jason.decode!()
+    assert report["kind"] == "redacted_accounting_record"
+    assert report["attempt_id"] == target.attempt_id
+    assert Map.has_key?(report, "usage_history")
+    refute response(conn, 200) =~ "receipt_ref"
+    refute response(conn, 200) =~ "authority_ref"
+    assert get_resp_header(conn, "cache-control") == ["private, no-store"]
+
+    assert get(build_conn(), String.replace(path, "workspace=studio", "workspace=review"))
+           |> response(404)
+
+    for flag <- [:allow_artifacts, :allow_reads] do
+      Application.put_env(:dashboard_host, flag, false)
+
+      try do
+        assert get(build_conn(), path) |> response(404)
+        send(view.pid, :refresh)
+        refute render(view) =~ "href=\"#{path}\""
+      after
+        Application.delete_env(:dashboard_host, flag)
+      end
+    end
+  end
 end

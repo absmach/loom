@@ -195,7 +195,10 @@ schema(measurement_report) -> object(#{schema_version => version,
     counters => {list, object(#{name => metric_name, unit => metric_name, value => {integer, 0, ?MAX_INTEGER}}), 0, 16}});
 schema(measurement_query) -> object(#{schema_version => version, workflow_id => id,
     metrics => {list, object(#{name => metric_name, unit => metric_name}), 1, 16},
-    attempt_scan_limit => {optional, {integer, 1, 10000}}});
+    attempt_scan_limit => {optional, {integer, 1, 10000}},
+    include_contributors => {optional, {enum, [true, false]}},
+    contributor_cursor => {optional, {text, 1024}},
+    contributor_limit => {optional, {integer, 1, 100}}});
 schema(child_run_query) -> schema(activity_query);
 schema(span_query) -> schema(activity_query);
 schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
@@ -207,6 +210,9 @@ schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 
     include_execution => {optional, {enum, [true, false]}},
     execution_scan_limit => {optional, {integer, 1, 200000}},
     include_usage => {optional, {enum, [true, false]}},
+    include_contributors => {optional, {enum, [true, false]}},
+    contributor_cursor => {optional, {text, 1024}},
+    contributor_limit => {optional, {integer, 1, 100}},
     attempt_scan_limit => {optional, {integer, 1, 200000}},
     order => {optional, {enum, [workflow_id, created_desc]}}, cursor => {optional, {text, 1024}},
     scan_limit => {optional, {integer, 1, 200000}},

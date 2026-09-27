@@ -33,6 +33,10 @@ def main():
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, PHX_SERVER='true', PORT=str(port), MIX_ENV='dev', LOOM_DEMO_SEED='true')
     command = ['mix', 'run', '--no-halt']
+    if args.evidence_only:
+        (output / 'usage-ready').unlink(missing_ok=True)
+        env.update(LOOM_USAGE_READY=str(output / 'usage-ready'))
+        command = ['mix', 'run', '-r', str(ROOT / 'scripts/dashboard_usage_fixture.exs'), '--no-halt']
     if args.attention_only:
         (output / 'admission-ready').unlink(missing_ok=True)
         env.update(LOOM_ADMISSION_READY=str(output / 'admission-ready'),
@@ -50,7 +54,7 @@ def main():
                 try:
                     # Endpoint starts before all scopes finish seeding. Wait for
                     # each fixture before the browser freezes its creation range.
-                    ready = not args.attention_only or (output / 'admission-ready').exists()
+                    ready = (not args.attention_only or (output / 'admission-ready').exists()) and (not args.evidence_only or (output / 'usage-ready').exists())
                     for route, title in [('/loom', 'Product brief'),
                                          ('/loom?workspace=review', 'Review queue'),
                                          ('/loom?workspace=sandbox', 'Sandbox draft')]:

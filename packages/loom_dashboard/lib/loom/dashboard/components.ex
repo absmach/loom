@@ -424,7 +424,7 @@ defmodule Loom.Dashboard.Components do
         <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
       </section>
       <section :if={@view == "usage"} id="runs-usage" aria-label="Run usage">
-        <.usage :if={@aggregate && Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} />
+        <.usage :if={@aggregate && Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} base={@base} params={@params} />
         <p class="loom-muted loom-view-description">
           Budget controls apply to the entire instance; run filters do not narrow their scope.
         </p>
@@ -658,6 +658,8 @@ defmodule Loom.Dashboard.Components do
   defp telemetry_status(_), do: "API telemetry is unavailable."
 
   attr(:usage, :map, required: true)
+  attr(:base, :string, default: "/loom")
+  attr(:params, :map, default: %{})
 
   def usage(assigns) do
     ~H"""
@@ -694,6 +696,7 @@ defmodule Loom.Dashboard.Components do
           Includes failed, cancelled and superseded attempts of matching runs, regardless of when charges were recorded.
           Late receipts and corrections can change these totals.
         </p>
+        <Loom.Dashboard.UsageEvidence.contributors :if={Map.has_key?(@usage, :contributors)} page={@usage.contributors} base={@base} params={@params} />
       </div>
       <p class="loom-muted">
         Microunits use the host's denomination. Missing usage stays unknown; reservations are not charges.
@@ -1678,8 +1681,9 @@ defmodule Loom.Dashboard.Components do
           :if={@measurements}
           usage={@measurements}
           workflow_id={@run.workflow_id}
+          base={@base} params={@params}
         />
-        <section class="loom-panel loom-tab-content">
+        <section id="selected-usage" class="loom-panel loom-tab-content">
           <h2>Selected-attempt usage</h2>
           <.attempt_empty :if={!@evidence} tab="usage" error={@evidence_error} />
           <div :if={@evidence}>
@@ -1699,6 +1703,7 @@ defmodule Loom.Dashboard.Components do
               }
               budget={@evidence.budget}
             />
+            <Loom.Dashboard.UsageEvidence.history :if={Map.has_key?(@evidence, :usage_history)} evidence={@evidence} />
           </div>
         </section>
       </section>

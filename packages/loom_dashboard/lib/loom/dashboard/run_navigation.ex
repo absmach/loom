@@ -12,9 +12,10 @@ defmodule Loom.Dashboard.RunNavigation do
     "q" => 256,
     "status" => 32,
     "after" => 256,
-    "cursor" => 1024
+    "cursor" => 1024,
+    "usage_cursor" => 1024
   }
-  @presentation ~w(return_inbox issue_kind attention_cursor tab pane wait history execution_view timeline_cursor timeline_zoom log_q activity_q activity_level activity_paused)
+  @presentation ~w(measurement_cursor return_inbox issue_kind attention_cursor tab pane wait history execution_view timeline_cursor timeline_zoom log_q activity_q activity_level activity_paused)
 
   def tabs,
     do: [
@@ -61,7 +62,10 @@ defmodule Loom.Dashboard.RunNavigation do
         "#attempt-host-report",
         "#model-activity",
         "#token-usage",
-        "#operation-budget"
+        "#operation-budget",
+        "#usage-settlements",
+        "#selected-usage",
+        "#measurement-contributors"
       ]) ->
         "usage"
 

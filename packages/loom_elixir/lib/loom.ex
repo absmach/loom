@@ -307,6 +307,16 @@ defmodule Loom do
   Accounting has a separate read timestamp. Creation time selects workflows,
   not charge dates. No instance headroom, currency conversion or legacy costs
   are included; existing list/read authority controls access.
+
+  With `include_contributors: true`, usage also includes `contributors`: a bounded
+  page of exact workflow/step/attempt identities and budget projections from the
+  same accounting observation. `contributor_limit` is 1..100 (default 25);
+  `contributor_cursor` is opaque. Pages are bound to instance, full caller context,
+  creation/search/status filters and the contribution snapshot. Corrections,
+  settlement, new attempts or changed readable membership invalidate old pages:
+  current totals remain visible and `contributors.status` becomes `:snapshot_changed`
+  with no stale rows. Restart at an empty cursor. Scan/response bounds still apply;
+  a changed candidate cohort during the read returns `usage.status: :cohort_changed`.
   """
   @spec list(instance(), context(), keyword()) :: result()
   def list(instance, context, options \\ []) do
@@ -402,6 +412,11 @@ defmodule Loom do
   outputs are limited to 16 KiB each (omitted values retain their digest); logs
   contain at most the last 16 KiB. Every call rechecks current read authority.
   This reads captured evidence; it is not a process-output subscription.
+  `usage_history` contains the original/effective verified charge and up to 32
+  durable correction records: sequence, actor, command, recorded time, previous/new
+  amounts and receipt SHA-256 fingerprints. Private receipt references, receipt
+  bodies and free-form correction reasons are never projected. Unsettled usage
+  stays unknown, including completed attempts without verified receipts.
   """
   @spec attempt(instance(), context(), binary(), binary(), binary()) :: result()
   def attempt(instance, context, workflow_id, step_id, attempt_id) do
@@ -561,6 +576,11 @@ defmodule Loom do
   Includes failed, uncertain and superseded attempts, independently of the latest
   five attempts shown in snapshots. `:attempt_scan_limit` defaults to 10,000.
   These reports are unverified and separate from financial budget accounting.
+
+  `include_contributors`, `contributor_cursor` and `contributor_limit` expose the
+  exact retained attempt reports behind the totals, using the same coherent read.
+  Limits and snapshot-change behavior match the accounting contributor contract
+  in `list/3`. Child workflows and activity-level nested counters are not added.
   """
   def measurements(instance, context, workflow_id, metrics, options \\ []) do
     query =

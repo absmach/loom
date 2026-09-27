@@ -6145,3 +6145,52 @@ Validation:
 
 No engine/schema changes or new aggregate totals in this slice. Original/correction
 receipt history and aggregate contributor drill-downs remain explicit UX-07 work.
+
+## 2026-09-27 — UX-07 completion: accounting contributors and settlement evidence
+
+UX-07 is complete. Cohort charges and workflow token totals now expose bounded
+contributor pages linked to exact attempts. Pages bind the caller, query and data
+snapshot and recheck access; changes invalidate stale rows without losing the
+current aggregate. Attempt Usage exposes original/effective charges, durable
+corrections and receipt-reference fingerprints. Hosts may supply authorized
+accounting documents through the optional evidence callback. The example delivers
+a redacted current accounting record, explicitly distinct from a provider invoice.
+Runs Usage remains the creation-cohort surface. No schema migration was needed.
+
+Validation:
+
+- SDK suite: **64 passed, 4 skipped**. Isolated PostgreSQL contributor/measurement
+  suites: **7 passed**, including the separately enabled restart case. Checks cover
+  contributor sums, verified zero versus unknown usage, reservations, bounds,
+  correction invalidation, scope/caller/filter binding, read revocation, concurrent
+  cohort changes, immutable originals and private receipt exclusion. Restart
+  preserves correction evidence, contributor identity and totals.
+- Native protocol, query projection, measurement and budget-control regressions:
+  **39 passed** against disposable PostgreSQL, including restart/restore.
+- Dashboard package: **105 passed**. PostgreSQL host Usage, artifacts, run tabs
+  and navigation: **25 passed** on a fresh fixture database.
+- Focused Chromium evidence scenario: **passed**, desktop/mobile, contributor
+  sums, exact attempt and return context, corrected verified zero, token contributors,
+  redacted document download, disclosure persistence, reload/reconnect, keyboard
+  and no overflow/browser errors. Reproduce with
+  `scripts/dashboard_postgres_browser.py OUTPUT --evidence-only` in the disposable
+  PostgreSQL environment. The fixture correction is synthetic; no paid provider runs.
+- Full dashboard browser scenario: **passed**. The chained timeline lookup initially
+  missed its fixture after new runs pushed it off the first list page. It now filters
+  by fixture name; the independent timeline scenario **passed**, including graph
+  selection, immediate row highlighting, expansion, wait/attempt inspection, zoom,
+  reconnect and mobile keyboard focus. Legacy telemetry/activity assertions were
+  updated to match the existing 20 API keys and 19 retained activity observations.
+- Host compile with warnings as errors, asset build, architecture boundaries,
+  format, JavaScript/Python syntax and diff whitespace checks passed. Logs and
+  screenshots are retained under `/tmp/loom-ux07-complete-validation`. Native
+  qualification uses only current application paths; an obsolete cached application
+  initially shadowed the public API. Repeat-run fixture key collisions were cleared
+  only in the owned disposable test database.
+- Persistent preview refreshed at **http://localhost:4115/loom**. Retained Output,
+  settlements, cohort contributors, mobile layout and reload passed read-only.
+  No seed, reset or migration of the persistent preview database.
+
+Receipt fingerprints identify host evidence; Loom does not infer invoice validity,
+currency conversion or provider billing. Missing legacy correction metadata stays
+unknown. These boundaries are part of the [completed UX-07 contract](design/dashboard-output-decisions-usage.md).

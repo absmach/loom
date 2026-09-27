@@ -55,6 +55,16 @@ defmodule Loom.MeasurementsTest do
 
     metrics = [%{name: "input_tokens", unit: "tokens"}, %{name: "output_tokens", unit: "tokens"}]
     assert {:ok, %{metrics: [known, unknown]}} = Loom.measurements(instance, context, id, metrics)
+
+    assert {:ok, first_page} =
+             Loom.measurements(instance, context, id, metrics,
+               include_contributors: true,
+               contributor_limit: 1
+             )
+
+    assert [%{workflow_id: ^id, step_id: "draft", measurements: %{counters: [%{value: 0}]}}] =
+             first_page.contributors.entries
+
     assert known.total_value == 0
     assert known.complete
     assert unknown.total_value == :null
@@ -93,6 +103,20 @@ defmodule Loom.MeasurementsTest do
               attempt_report: %{revision: 1, history: [%{reason: "Final usage after completion"}]}
             }} =
              Loom.attempt(instance, context, id, "draft", command.attempt_id)
+
+    assert {:ok, changed} =
+             Loom.measurements(instance, context, id, metrics,
+               include_contributors: true,
+               contributor_cursor: first_page.contributors.next_cursor
+             )
+
+    assert changed.contributors.status == :snapshot_changed
+    assert hd(changed.metrics).total_value == 5
+
+    assert {:ok, current} =
+             Loom.measurements(instance, context, id, metrics, include_contributors: true)
+
+    assert hd(hd(current.contributors.entries).measurements.counters).value == 5
 
     :ets.insert(table, {:report_attempt})
     assert {:error, %{code: :forbidden}} = Loom.report_attempt(instance, context, command)

@@ -84,24 +84,38 @@ workflow(Project, Options, Context, Query) ->
     Store = loom_services:store(Options), Id = Project#project.id,
     loom_store:read_transaction(Store, fun() ->
         case loom_workflow:lookup(Options, Context, Id) of
-            {ok, _} ->
+            {ok, Current} ->
                 case loom_store:workflow_executions(Store, [Id], maps:get(attempt_scan_limit, Query, 10000)) of
-                    {ok, Attempts} -> aggregate(Store, Attempts, maps:get(metrics, Query));
+                    {ok, Attempts} -> aggregate(Store, Current, Attempts, Options, Context, Query);
                     {error, Reason} -> #{schema_version => 1, status => Reason}
                 end;
             _ -> #{schema_version => 1, status => workflow_changed}
         end
     end).
 
-aggregate(Store, Attempts, Metrics) ->
+aggregate(Store, Project, Attempts, Options, Context, Query) ->
+    Metrics = maps:get(metrics, Query),
     Reports = [{E, projection(Store, E#execution.id)} || E <- Attempts],
     Rows = [metric(M, Reports) || M <- Metrics],
     case lists:any(fun(R) -> maps:get(reported_value, R) > 9007199254740991 end,
             [R || R <- Rows, is_integer(maps:get(reported_value, R))]) of
         true -> #{schema_version => 1, status => amount_limit_exceeded};
-        false -> #{schema_version => 1, status => available, total_attempts => length(Attempts),
-            as_of_unix_ms => erlang:system_time(millisecond), metrics => Rows}
+        false ->
+            Aggregate = #{schema_version => 1, status => available, total_attempts => length(Attempts),
+                as_of_unix_ms => erlang:system_time(millisecond), metrics => Rows},
+            case maps:get(include_contributors, Query, false) of
+                false -> Aggregate;
+                true -> contributors(Project, Reports, Options, Context, Query, Aggregate)
+            end
     end.
+
+contributors(Project, Reports, Options, Context, Query, Aggregate) ->
+    Steps = maps:from_list([{Task, Step} || {Step, Task} <- maps:to_list(maps:get(task_ids, loom_workflow:metadata(Project)))]),
+    Contributors = [#{workflow_id => E#execution.project_id, step_id => maps:get(E#execution.task_id, Steps),
+        attempt_id => E#execution.id, number => E#execution.attempt, status => E#execution.status,
+        measurements => Report} || {E, Report} <- Reports],
+    Binding = {maps:get(instance_id, Options), Context, Project#project.id, maps:get(metrics, Query)},
+    loom_contributors:page(Contributors, Binding, Query, Aggregate, true).
 
 metric(#{name := Name, unit := Unit} = Metric, Reports) ->
     Initial = #{reported_count => 0, unknown_count => 0, not_applicable_count => 0,

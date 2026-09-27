@@ -1,9 +1,9 @@
 defmodule Loom.Dashboard.Artifacts do
   @moduledoc false
 
-  def list(resolver, access, target) do
-    if function_exported?(resolver, :artifact_links, 2) do
-      case resolver.artifact_links(access, target) do
+  def list(resolver, access, target, callback \\ :artifact_links) do
+    if function_exported?(resolver, callback, 2) do
+      case apply(resolver, callback, [access, target]) do
         {:ok, entries} when is_list(entries) ->
           # Inspect no more than the contract limit plus one, even for a large catalog.
           entries = Enum.take(entries, 21)

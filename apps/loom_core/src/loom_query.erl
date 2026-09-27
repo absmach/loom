@@ -57,7 +57,7 @@ attempts_call(Instance, Context, Query) ->
     end).
 attempt_call(Instance, Context, Query) ->
     with_attempt(attempt_get, Instance, Context, Query, fun(E, Options) ->
-        bounded((loom_workflow:attempt_evidence(E))#{measurements =>
+        bounded((loom_workflow:attempt_evidence(E))#{usage_history => loom_usage_history:projection(E), measurements =>
             loom_measurements:projection(loom_services:store(Options), E#execution.id),
             attempt_report => loom_attempt_reports:projection(loom_services:store(Options), E#execution.id)})
     end).
@@ -232,7 +232,7 @@ collection(Type, Instance, Context, Query, Fun) ->
                                     {error, _} = Error -> Error;
                                     Value ->
                                         Usage = case maps:get(include_usage, Query, false) of
-                                            true -> loom_usage_view:project([P || {_, P} <- Visible], Options, Context, Query);
+                                            true -> loom_usage_view:project([P || {_, P} <- Visible], [P || {_, P} <- Candidates], Options, Context, Query);
                                             false -> undefined
                                         end,
                                         bounded(with_usage(Type, Value, Usage))

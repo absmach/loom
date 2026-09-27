@@ -142,7 +142,12 @@ replay; receipt references are not proof by themselves.
 Each attempt permits at most 32 corrections; the engine does not prune earlier
 entries or reset that bound. Budget projections expose effective `usage_microunits`,
 `original_usage_microunits`, `correction_count` and `correction_limit`. The dashboard
-uses the effective amount; this checkpoint adds no dashboard correction action.
+uses the effective amount and adds no dashboard correction action. The separate
+public exact-attempt `usage_history` exposes original/effective amounts and at most
+32 correction records (sequence, actor, command, time, previous/new amount and
+receipt SHA-256 fingerprint). Private receipt references and free-form reasons
+remain excluded. Optional host-authorized accounting documents use the dashboard's
+bounded `usage_receipt_links/2` extension and recheck access at download time.
 These are accounting adjustments, not provider refund requests or a billing service.
 
 ## Recovery and qualification limits
