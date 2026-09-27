@@ -6061,3 +6061,50 @@ UX-06 remains in progress: capacity/budget active blocker identity and resolutio
 need durable engine contracts. Historical admission denials and ordinary queued
 attempts are not classified as unresolved blockers. Cleanup coverage is the
 recorded unresolved external cancellation, not independent resource-cleanup proof.
+
+
+## 2026-09-27 — UX-06 complete: admission holds and resolution
+
+The six-category all-age inbox is complete. Capacity and budget denials now have
+an explicit durable lifecycle via immutable `admission_policy: :suspend`. The denied
+attempt, exact hold identity/age and scheduler stop boundary commit before dispatch.
+Legacy/default `:fail` behavior is unchanged. Current admission probes do not reserve
+capacity or restart work. Explicit revision-bound resume rechecks current conditions
+and then performs fresh atomic admission; guarded cancellation closes settled holds
+without hiding unresolved parallel effects. The dashboard shows exact hold evidence,
+current readiness, limit links, and existing authorized confirmation actions. Newly
+launched interactive samples opt in. No graph/timeline layout change or migration.
+
+Validation on the final implementation:
+
+- Native protocol and attempt-history EUnit: **14 passed**. Strict admission-policy
+  validation accepts only the declared enum; legacy definitions remain valid.
+- Full SDK suite: **60 passed, 3 skipped** (including the PostgreSQL-only restart
+  case, run separately below). Capacity/budget lifecycle cases check no dispatch,
+  limit changes after review, denied resume without attempt consumption, replay,
+  current authority, immutable workflow budgets, safe cancellation, scope/read
+  isolation, pagination and unresolved parallel side effects.
+- Isolated PostgreSQL SDK inbox/hold suites: **12 passed**, including instance
+  restart preserving issue identity/age and explicit continuation after recovery.
+- Dashboard suite: **97 passed**. Host attention integration: **6 passed**, covering
+  exact targets, permission revocation at confirmation, capacity resume, budget
+  cancellation, live resolution, scope changes, fail-closed query bounds, legacy
+  URLs and interactive sample opt-in. Existing navigation/timeline checks: **21 passed**.
+- Chromium desktop/mobile: inbox navigation, exact held attempts, limit links,
+  readiness/action availability, preserved workspace/filter context, reload,
+  reconnect, no document overflow and no browser errors. Cold VM repeated against
+  the same PostgreSQL records with seeding disabled; IDs and recorded ages compared
+  exactly before browsing. Reproducible via `scripts/dashboard_postgres_browser.py
+  OUTPUT --attention-only`, then `--attention-only --cold-attention`, using the
+  disposable PostgreSQL fixture environment. The fixture never touches the preview.
+- Host compile with warnings as errors, architecture boundary and diff whitespace
+  checks passed. Final browser output and screenshots are retained under
+  `/tmp/loom-ux06-complete-validation`; disposable credentials removed at cleanup.
+- Persistent preview service refreshed on **http://localhost:4115/loom** and checked
+  read-only: retained inbox issues, review/return, filter and reload. No reset,
+  seed or migration of the persistent preview database.
+
+Boundaries: holds require explicit policy opt-in; ordinary worker queueing remains
+queueing. Cleanup continues to mean recorded unresolved external cancellation, not
+independent proof of resource cleanup. These boundaries are part of the completed
+[UX-06 contract](design/dashboard-attention-inbox.md).

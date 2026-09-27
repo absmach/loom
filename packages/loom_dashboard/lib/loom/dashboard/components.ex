@@ -1208,7 +1208,12 @@ defmodule Loom.Dashboard.Components do
           class={"loom-callout status-#{@run.status}"}
         >
           <.icon name="attention" /><div>
-            <strong>{label(@run.status)}</strong><p>{run_reason(@run.status, @failure_event)}</p>
+            <strong>{label(@run.status)}</strong><p>
+              {if admission_held?(@run),
+                do:
+                  "Admission is paused. Review the held operation and current limits before resuming.",
+                else: run_reason(@run.status, @failure_event)}
+            </p>
             <.link
               :if={@run.status in [:waiting_for_approval, :suspended]}
               patch={
@@ -1383,8 +1388,13 @@ defmodule Loom.Dashboard.Components do
                     )
                   }
                 >← Back to {if @params["execution_view"] == "timeline", do: "timeline", else: "graph"}</.link>
-                <p class="loom-step-reason">{step_reason(@selected)}</p>
-                <.run_continuation run={@run} />
+                <p class="loom-step-reason">
+                  {if admission_hold_for(@run, @selected),
+                    do: "Admission paused before this operation was dispatched.",
+                    else: step_reason(@selected)}
+                </p>
+                <.admission_hold run={@run} selected={@selected} base={@base} params={@params} />
+                <.run_continuation run={@run} hold={admission_hold_for(@run, @selected)} />
                 <section
                   :if={Map.has_key?(@selected, :repair)}
                   id="repair-policy"
@@ -1798,7 +1808,9 @@ defmodule Loom.Dashboard.Components do
           Inspecting retained attempt {@evidence.number} · <.badge status={@evidence.status} />
         </p>
         <dl class="loom-attempt-summary">
-          <dt>Operation</dt><dd>{@evidence.operation}</dd>
+          <dt>Operation</dt><dd>
+            {if @evidence.operation == :null, do: "—", else: @evidence.operation}
+          </dd>
           <dt>Execution</dt><dd>{duration(@evidence.duration_ms)}</dd>
           <dt>Queue wait</dt><dd>{duration(queue_wait(@evidence))}</dd>
         </dl>
@@ -2171,6 +2183,12 @@ defmodule Loom.Dashboard.Components do
   defp failure_reason(%{output_available: true, output: %{"reason" => reason}})
        when is_binary(reason), do: reason
 
+  defp failure_reason(%{status: :denied, budget: %{status: :denied, reason: reason}}),
+    do: "Not dispatched. " <> Loom.Dashboard.Actions.error(reason)
+
+  defp failure_reason(%{status: :denied, capacity: %{reason: :outstanding_limit_reached}}),
+    do: "Not dispatched: the outstanding operation limit was reached."
+
   defp failure_reason(%{status: :uncertain}),
     do: "This attempt did not confirm completion. Review the latest recovery evidence."
 
@@ -2376,7 +2394,72 @@ defmodule Loom.Dashboard.Components do
   defp reconciliation_message(_),
     do: "No outcome check has been recorded. An authorized operator can request one."
 
+  defp admission_held?(run), do: get_in(run, [:admission_hold, :holds]) not in [nil, []]
+
+  defp admission_hold_for(run, selected),
+    do: Enum.find(get_in(run, [:admission_hold, :holds]) || [], &(&1.step_id == selected.id))
+
+  defp hold_limit_view(%{current_reason: :outstanding_limit_reached}), do: "execution"
+
+  defp hold_limit_view(%{current_reason: reason})
+       when reason in [
+              :instance_budget_exhausted,
+              :workflow_budget_exhausted,
+              :budget_history_unknown,
+              :reservation_not_configured
+            ],
+       do: "usage"
+
+  defp hold_limit_view(%{kind: :capacity_blocked}), do: "execution"
+  defp hold_limit_view(_), do: "usage"
+
   attr(:run, :map, required: true)
+  attr(:selected, :map, required: true)
+  attr(:base, :string, required: true)
+  attr(:params, :map, required: true)
+
+  def admission_hold(assigns) do
+    hold = admission_hold_for(assigns.run, assigns.selected)
+
+    assigns = assign(assigns, :hold, hold)
+
+    ~H"""
+    <section :if={@hold} id="admission-hold" class="loom-panel loom-reconciliation">
+      <h3>{Loom.Dashboard.Attention.label(@hold.kind)}</h3>
+      <p>
+        This operation was held before dispatch. Changing a limit does not resume work automatically.
+      </p>
+      <dl>
+        <dt>Held since</dt><dd>{timestamp(@hold.since_unix_ms)}</dd>
+        <dt>Attempt</dt><dd class="loom-digest">{@hold.attempt_id}</dd>
+        <dt>Admission reason</dt><dd>{Loom.Dashboard.Actions.error(@hold.reason)}</dd>
+      </dl>
+      <p :if={@hold.current_reason == :ready}>
+        Current limits allow admission. Choose Resume when available; admission is checked again before dispatch.
+      </p>
+      <p :if={@hold.current_reason != :ready and @hold.current_reason != @hold.reason}>
+        Current blocker: {Loom.Dashboard.Actions.error(@hold.current_reason)}
+      </p>
+      <.link
+        id="admission-hold-limits"
+        navigate={
+          Live.path(
+            @base,
+            Map.put(
+              Map.take(@params, ["workspace"]),
+              "view",
+              hold_limit_view(@hold)
+            )
+          )
+        }
+        class="loom-button"
+      >Review limits →</.link>
+    </section>
+    """
+  end
+
+  attr(:run, :map, required: true)
+  attr(:hold, :any, default: nil)
 
   def run_continuation(assigns) do
     ~H"""
@@ -2393,7 +2476,8 @@ defmodule Loom.Dashboard.Components do
         One operation has verified retry-safe evidence. Select that attempt to review a retry.
       </p>
       <p :if={
-        not @run.continuation.eligible and get_in(@run, [:continuation, :retry, :eligible]) != true
+        not @run.continuation.eligible and get_in(@run, [:continuation, :retry, :eligible]) != true and
+          not (is_map(@hold) and @run.continuation.reason in [@hold.reason, @hold.current_reason])
       }>
         {Loom.Dashboard.Actions.error(@run.continuation.reason)}
       </p>

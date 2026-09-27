@@ -54,6 +54,13 @@ handle_call({workflow_command, Type, Context, Command}, _, State = #state{option
                         {error, stale_revision} -> {reply, loom_workflow:error_result(stale_revision), State};
                         _ -> {reply, loom_workflow:error_result(gate_not_waiting), State}
                     end;
+                cancel_admission ->
+                    Audit = (command_audit(Context, Command))#{<<"reason">> => maps:get(reason, Command)},
+                    case loom_admission_hold:cancel(Project, State#state.options, Audit) of
+                        {ok, Saved} -> {reply, {ok, Reply}, State#state{project = Saved,
+                            task_status = maps:get(statuses, loom_workflow:metadata(Saved))}};
+                        Error -> {reply, Error, State}
+                    end;
                 stop ->
                     try stop_workflow(State#state{project = Project}, cancelled, maps:get(reason, Command), command_audit(Context, Command)) of
                         Next -> {reply, {ok, Reply}, Next}

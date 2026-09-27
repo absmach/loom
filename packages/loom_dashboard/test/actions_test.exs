@@ -117,6 +117,33 @@ defmodule Loom.Dashboard.ActionsTest do
            ) == []
   end
 
+  defmodule HoldHost do
+    def actions(_, _), do: [:cancel, :resume]
+    def authorize_action(_, _, _), do: :ok
+  end
+
+  test "only safely cancellable admission holds offer suspended cancellation" do
+    Code.ensure_loaded!(HoldHost)
+
+    run = %{
+      status: :suspended,
+      continuation: %{eligible: false},
+      admission_hold: %{cancellable: true}
+    }
+
+    step = %{id: "draft", status: :failed}
+    assert Actions.available(HoldHost, %{}, run, step) == [:cancel]
+    assert Actions.available(ReadOnlyHost, %{}, run, step) == []
+
+    assert Actions.available(HoldHost, %{}, put_in(run.admission_hold.cancellable, false), step) ==
+             []
+
+    assert Actions.available(HoldHost, %{}, put_in(run.continuation.eligible, true), step) == [
+             :cancel,
+             :resume
+           ]
+  end
+
   test "existing read-only resolvers do not implicitly gain operator actions" do
     Code.ensure_loaded!(ReadOnlyHost)
 

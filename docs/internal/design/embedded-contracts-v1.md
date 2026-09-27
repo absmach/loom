@@ -54,7 +54,7 @@ All rows include `schema_version`.
 | Type | Additional fields |
 | --- | --- |
 | `context` | `scope`, `actor` as described above |
-| `definition` | `name`, `definition_version`, `policy_version`, `limits`, `steps` |
+| `definition` | `name`, `definition_version`, `policy_version`, `limits`, `steps`; optional `admission_policy` (`fail` default / `suspend`) |
 | `submission` | `command_id`, `host_run_id`, `definition`, `input` |
 | `question_answer` | `command_id`, `workflow_id`, `expected_revision`, `question_id`, `question_revision`, `answer` |
 | `gate_decision` | `command_id`, `workflow_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision` (`approve`/`reject`), `receipt_ref` |
@@ -80,6 +80,7 @@ All rows include `schema_version`.
 | `bulk_result` | `command_id` of the current actor's batch in the current scope |
 | `reconcile` | `command_id`, `workflow_id`, `expected_revision`, `step_id`, `attempt_id` |
 | `cancel_effect` | `command_id`, `workflow_id`, `expected_revision`, `step_id`, `attempt_id` |
+| `attention_query` | `limit` (1..100); optional kind, cursor, scan/attempt bounds; all-age scoped unresolved issues ([contract](dashboard-attention-inbox.md)) |
 | `workflow_get` | `workflow_id` |
 | `workflow_list` | `after_id` (empty binary for first page), `limit` (1–100), optional `search` (UTF-8, ≤256 bytes) and `status` |
 | `payload` | `value` (bounded JSON, for binding inputs/outputs to digests) |
@@ -377,7 +378,8 @@ its authenticated request; accepting an untrusted client-supplied actor is unsaf
 | `loom_query:bulk_result(Instance, Context, Query)` | `bulk_result` | Read-only batch progress, with currently unreadable workflow outcomes withheld |
 | `loom_control:cancel_effect(Instance, Context, Command)` | `cancel_effect` | Same receipt shape; request external cancellation of an uncertain attempt, without resuming |
 | `loom_control:reconcile(Instance, Context, Command)` | `reconcile` | Same receipt shape; inspect an uncertain attempt in a suspended workflow asynchronously |
-| `loom_query:get(Instance, Context, Query)` | `workflow_get` | Workflow snapshot |
+| `loom_query:get(Instance, Context, Query)` | `attention_query` | `limit` (1..100); optional kind, cursor, scan/attempt bounds; all-age scoped unresolved issues ([contract](dashboard-attention-inbox.md)) |
+| `workflow_get` | Workflow snapshot |
 | `loom_query:attempt(Instance, Context, Query)` | `attempt_get` | Bounded evidence for an exact workflow/step/attempt |
 | `loom_query:activity(Instance, Context, Query)` | `activity_query` | Bounded, sequenced activity and retention metadata |
 | `loom_query:list(Instance, Context, Query)` | `workflow_list` | Version, `workflows`, `next_cursor`, `has_more` |
@@ -768,3 +770,16 @@ command receipt under the documented transactional durability profile.
 Current store schema 9 additionally fences older readers/writers that ignore
 [host attempt-report revisions](attempt-reports.md). Existing logical records and
 index versions are preserved; stop older writers before upgrading.
+
+### Admission hold policy
+
+An immutable definition with `admission_policy => suspend` records capacity/budget
+admission denial as a durable hold before dispatch, then suspends under the existing
+quiescence rules. Omitted or `fail` preserves terminal denial. Snapshot
+`admission_hold` reports policy, exact holds, current admission reasons, and guarded
+cancellation eligibility. `loom_query:attention/3` includes the two hold kinds;
+ordinary worker queueing and historical terminal denials are not unresolved holds.
+Changing limits never auto-resumes work. Existing revision-bound `resume` and
+`cancel` commands resolve holds, with fresh admission, compatible registrations,
+original limits and current authority; unresolved parallel effects cannot be hidden
+by cancellation. See the [complete lifecycle contract](dashboard-attention-inbox.md).

@@ -188,7 +188,7 @@ defmodule Loom.AttentionTest do
     assert {:error, %{code: :query_limit_exceeded}} =
              Loom.attention(t.i, t.c, attempt_scan_limit: 1)
 
-    for options <- [[limit: 0], [scan_limit: 10_001], [kind: :capacity_blocked]] do
+    for options <- [[limit: 0], [scan_limit: 10_001], [kind: :unknown_kind]] do
       assert {:error, %{code: :invalid_input}} = Loom.attention(t.i, t.c, options)
     end
   end

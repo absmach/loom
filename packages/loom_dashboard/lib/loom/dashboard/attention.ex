@@ -8,7 +8,9 @@ defmodule Loom.Dashboard.Attention do
     {"approval_needed", :approval_needed, "Approvals"},
     {"outcome_unknown", :outcome_unknown, "Unknown outcomes"},
     {"recovery_required", :recovery_required, "Recovery"},
-    {"cleanup_unconfirmed", :cleanup_unconfirmed, "Cleanup"}
+    {"cleanup_unconfirmed", :cleanup_unconfirmed, "Cleanup"},
+    {"capacity_blocked", :capacity_blocked, "Capacity"},
+    {"budget_blocked", :budget_blocked, "Budget"}
   ]
 
   def path(base, params),
@@ -73,6 +75,10 @@ defmodule Loom.Dashboard.Attention do
   def label(:outcome_unknown), do: "Outcome unknown"
   def label(:recovery_required), do: "Recovery required"
   def label(:cleanup_unconfirmed), do: "Cleanup unconfirmed"
+  def label(:capacity_blocked), do: "Capacity hold"
+  def label(:budget_blocked), do: "Budget hold"
+  def action(:capacity_blocked), do: "Review capacity"
+  def action(:budget_blocked), do: "Review budget"
   def action(:approval_needed), do: "Review approval"
   def action(:outcome_unknown), do: "Inspect outcome"
   def action(:recovery_required), do: "Review recovery"
@@ -143,6 +149,12 @@ defmodule Loom.Dashboard.Attention do
               >
                 <td>
                   <span class={"loom-attention-kind kind-#{issue.kind}"}>{label(issue.kind)}</span>
+                  <small
+                    :if={Map.get(issue, :current_reason) == :ready}
+                    class="loom-attention-context"
+                  >
+                    Limits allow admission · resume required
+                  </small>
                 </td>
                 <td>
                   <.link navigate={issue_path(@base, @params, issue)} class="loom-run-name">{issue.name}</.link>
@@ -173,7 +185,7 @@ defmodule Loom.Dashboard.Attention do
           </h2>
           <p class="loom-muted">
             {if @params["attention_cursor"] in [nil, ""],
-              do: "New approvals and recovery issues will appear here automatically.",
+              do: "New unresolved issues will appear here automatically.",
               else: "Issues may have been resolved. Refresh the inbox to see the current first page."}
           </p>
         </div>

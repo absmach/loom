@@ -174,7 +174,7 @@ schema(schedule_result) -> object(#{schema_version => version, command_id => id}
 schema(payload) -> object(#{schema_version => version, value => json});
 schema(workflow_get) -> object(#{schema_version => version, workflow_id => id});
 schema(attention_query) -> object(#{schema_version => version,
-    kind => {optional, {enum, [all, approval_needed, outcome_unknown, recovery_required, cleanup_unconfirmed]}},
+    kind => {optional, {enum, [all, approval_needed, outcome_unknown, recovery_required, cleanup_unconfirmed, capacity_blocked, budget_blocked]}},
     limit => {integer, 1, 100}, cursor => {optional, {text, 1024}},
     scan_limit => {optional, {integer, 1, 10000}},
     attempt_scan_limit => {optional, {integer, 1, 10000}}});
@@ -244,6 +244,7 @@ schema(workflow_history) ->
 schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
 schema(definition) -> object(#{schema_version => version, name => id,
+    admission_policy => {optional, {enum, [fail, suspend]}},
     definition_version => id, policy_version => id,
     limits => limits_schema(), steps => {list, step, 1, 256}});
 schema(submission) -> object(#{schema_version => version, command_id => id,

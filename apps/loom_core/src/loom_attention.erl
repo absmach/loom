@@ -31,7 +31,7 @@ discover(Options, Context, Query) ->
                     {ok, Attempts} ->
                         ByRun = lists:foldl(fun(E, Acc) -> maps:update_with(E#execution.project_id,
                             fun(Rows) -> [E | Rows] end, [E], Acc) end, #{}, Attempts),
-                        {ok, [{P#project.id, issues(P, maps:get(P#project.id, ByRun, []))} || P <- Projects],
+                        {ok, [{P#project.id, issues(P, maps:get(P#project.id, ByRun, []), Options)} || P <- Projects],
                             erlang:system_time(millisecond)};
                     Error -> Error
                 end
@@ -53,7 +53,7 @@ discover(Options, Context, Query) ->
 readable(Options, Context, Id) ->
     ok =:= loom_authorization:check(Options, read, Context, #{workflow_id => Id}).
 
-issues(P, Attempts) ->
+issues(P, Attempts, Options) ->
     W = loom_workflow:metadata(P),
     Summary = loom_workflow:summary(P),
     Base = maps:with([workflow_id, name, host_run_id, status, revision, created_at_unix_ms], Summary),
@@ -68,11 +68,14 @@ issues(P, Attempts) ->
     end,
     Uncertain = [attempt_issue(Base, Step, E) || E <- Attempts, E#execution.status =:= uncertain,
         {Step, Task} <- maps:to_list(Steps), Task =:= E#execution.task_id],
-    Recovery = case {P#project.status, Uncertain} of
-        {suspended, []} -> [issue(Base, recovery_required, null, null, maps:get(suspended_at, W, null), null)];
+    Holds = [(issue(Base, maps:get(kind, H), maps:get(step_id, H), maps:get(attempt_id, H),
+        maps:get(since_unix_ms, H), null))#{admission_reason => maps:get(reason, H),
+            current_reason => maps:get(current_reason, H)} || H <- loom_admission_hold:holds(P, Options)],
+    Recovery = case {P#project.status, Uncertain, Holds} of
+        {suspended, [], []} -> [issue(Base, recovery_required, null, null, maps:get(suspended_at, W, null), null)];
         _ -> []
     end,
-    Approvals ++ Uncertain ++ Recovery.
+    Approvals ++ Uncertain ++ Holds ++ Recovery.
 
 attempt_issue(Base, Step, E) ->
     R = loom_reconciler:projection(E),
@@ -105,7 +108,7 @@ page(Issues, Options, Context, Query, AsOf) ->
     case decode(maps:get(cursor, Query, <<>>), Binding) of
         {ok, Boundary} ->
             Counts = maps:from_list([{K, length([I || I <- Issues, maps:get(kind, I) =:= K])} ||
-                K <- [approval_needed, outcome_unknown, recovery_required, cleanup_unconfirmed]]),
+                K <- [approval_needed, outcome_unknown, recovery_required, cleanup_unconfirmed, capacity_blocked, budget_blocked]]),
             Matching = [I || I <- Issues, Kind =:= all orelse maps:get(kind, I) =:= Kind],
             Remaining = lists:sort(fun(A, B) -> key(A) < key(B) end,
                 [I || I <- Matching, Boundary =:= first orelse key(I) > Boundary]),

@@ -1,0 +1,86 @@
+%% Explicit, durable admission holds. No dispatch or automatic retry. Old/default
+%% definitions retain fail-on-denial semantics; only admission_policy=suspend opts in.
+-module(loom_admission_hold).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([record/2, projection/3, holds/2, check/2, cancellable/2, cancel/3]).
+
+record(P, E) ->
+    W = loom_workflow:metadata(P),
+    case maps:get(admission_policy, maps:get(definition, W), fail) of
+        fail -> {P, E};
+        suspend ->
+            {Kind, Reason} = case maps:find(budget, E#execution.result) of
+                {ok, B} -> {budget_blocked, maps:get(reason, B)};
+                error -> {capacity_blocked, outstanding_limit_reached}
+            end,
+            Hold = #{attempt_id => E#execution.id, kind => Kind, reason => Reason,
+                since_unix_ms => E#execution.queued_at},
+            Holds = (maps:get(admission_holds, W, #{}))#{E#execution.task_id => Hold},
+            %% This transaction closes further scheduler dispatch before the task
+            %% notification quiesces the rest of the workflow. The denied attempt
+            %% is already settled; a crash cannot turn it into uncertain dispatch.
+            {P#project{planning_context = #{workflow => W#{admission_holds => Holds, stop_target => suspended}}},
+                E#execution{status = denied, finished_at = E#execution.queued_at}}
+    end.
+
+holds(P, Options) ->
+    W = loom_workflow:metadata(P),
+    case lists:member(P#project.status, [active, cancelling, suspended]) of
+        false -> [];
+        true -> [H#{step_id => Step, current_reason => probe(P, Task, Options)} ||
+            {Step, Task} <- maps:to_list(maps:get(task_ids, W)),
+            {ok, H} <- [maps:find(Task, maps:get(admission_holds, W, #{}))]]
+    end.
+
+check(P, Options) ->
+    case [maps:get(current_reason, H) || H <- holds(P, Options), maps:get(current_reason, H) =/= ready] of
+        [] -> ready;
+        [Reason | _] -> Reason
+    end.
+
+probe(P, TaskId, Options) ->
+    Store = loom_services:store(Options),
+    S = loom_workflow:step(P, TaskId),
+    Key = {maps:get(operation, S), maps:get(operation_version, S)},
+    case maps:is_key(Key, maps:get(operations, Options)) of
+        false -> incompatible_resume_contract;
+        true ->
+            case loom_operation_capacity:admit(Store, loom_outstanding_control:limit(Options)) of
+                #{reserved := false} -> outstanding_limit_reached;
+                _ ->
+                    {ok, Task} = loom_store:get(Store, tasks, TaskId),
+                    case loom_budget:admit(Store, P, Task, Options) of
+                        {true, _} -> ready;
+                        {false, #{budget := #{reason := Reason}}} -> Reason
+                    end
+            end
+    end.
+
+projection(P, Options, Attempts) ->
+    #{policy => maps:get(admission_policy, maps:get(definition, loom_workflow:metadata(P)), fail),
+        holds => holds(P, Options), cancellable => cancellable(P, Attempts)}.
+
+cancellable(P, Attempts) ->
+    P#project.status =:= suspended andalso
+        map_size(maps:get(admission_holds, loom_workflow:metadata(P), #{})) > 0 andalso
+        lists:all(fun(E) -> not lists:member(E#execution.status, [queued, running, uncertain]) end, Attempts).
+
+cancel(Project, Options, Audit) ->
+    Store = loom_services:store(Options),
+    loom_store:transaction(Store, fun() ->
+        {ok, Current} = loom_store:get(Store, projects, Project#project.id),
+        case maps:get(revision, loom_workflow:metadata(Current)) =:= maps:get(<<"expected_revision">>, Audit) of
+            false -> loom_workflow:error_result(stale_revision);
+            true ->
+                Attempts = loom_store:workflow_records(Store, executions, Project#project.id),
+                case cancellable(Current, Attempts) of
+                    false -> loom_workflow:error_result(incomplete_operation);
+                    true ->
+                        Tasks = loom_store:workflow_records(Store, tasks, Project#project.id),
+                        Next = [case T#task.status of completed -> T; _ -> T#task{status = cancelled} end || T <- Tasks],
+                        Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Next]),
+                        {ok, loom_workflow:save(Project#project{status = cancelled}, Statuses, Options,
+                            workflow_cancelled, Audit, [{tasks, T} || T <- Next])}
+                end
+        end
+    end).

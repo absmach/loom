@@ -104,8 +104,11 @@ enqueue_admitted(P, T, Number, Repair, S) ->
         {false, true} -> operation_budget_denied;
         _ -> operation_capacity_denied
     end,
-    loom_workflow:save(P, maps:get(statuses, W), S#state.options, Event,
-        #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, E}]),
+    {AdmissionP, AdmissionE} = case Granted of
+        true -> {P, E}; false -> loom_admission_hold:record(P, E)
+    end,
+    loom_workflow:save(AdmissionP, maps:get(statuses, W), S#state.options, Event,
+        #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, AdmissionE}]),
     case Granted of true -> {ok, EId}; false -> {denied, EId} end.
 dispatch(Id, Entry, S) ->
     Next = S#state{pending = maps:remove(Id, S#state.pending)},
@@ -213,7 +216,10 @@ envelope(T, EId, S) ->
         _ -> {error, input_limit_exceeded}
     end.
 active(S) ->
-    case loom_store:get(store(S), projects, (S#state.project)#project.id) of {ok, #project{status = active}} -> true; _ -> false end.
+    case loom_store:get(store(S), projects, (S#state.project)#project.id) of
+        {ok, P = #project{status = active}} -> not maps:is_key(stop_target, loom_workflow:metadata(P));
+        _ -> false
+    end.
 store(S) -> loom_services:store(S#state.options).
 capacity(S, Method, Args) -> loom_services:capacity_call(maps:get(capacity_manager, S#state.options), Method, Args).
 sibling(S, Name) -> {Name, Pid, _, _} = lists:keyfind(Name, 1, supervisor:which_children(S#state.project_sup)), Pid.

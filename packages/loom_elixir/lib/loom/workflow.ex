@@ -2,7 +2,9 @@ defmodule Loom.Workflow do
   @moduledoc """
   Builders for the versioned native workflow maps. Builders do not authorize work.
 
-  Pass explicit versions, finite limits and command IDs. `validate/1` uses the
+  Pass explicit versions, finite limits and command IDs. Definitions may choose
+  `admission_policy: :suspend` to hold denied admission for explicit continuation;
+  omitted or `:fail` keeps terminal denial. `validate/1` uses the
   engine's graph validator; submission also checks the instance operation registry.
   """
 

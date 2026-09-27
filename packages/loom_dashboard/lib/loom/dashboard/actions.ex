@@ -34,6 +34,10 @@ defmodule Loom.Dashboard.Actions do
         Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1))) ++
           retry_actions ++
           cancel_schedule ++
+          if(:cancel in offered and get_in(run, [:admission_hold, :cancellable]) == true,
+            do: [:cancel],
+            else: []
+          ) ++
           if(:resume in offered and get_in(run, [:continuation, :eligible]) == true,
             do: [:resume],
             else: []
@@ -254,6 +258,25 @@ defmodule Loom.Dashboard.Actions do
 
   def error(:incomplete_operation),
     do: "Previously dispatched work must have verified successful completion."
+
+  def error(:outstanding_limit_reached),
+    do:
+      "Outstanding operation capacity is full. Review capacity or wait for existing work to settle before resuming."
+
+  def error(:instance_budget_exhausted),
+    do:
+      "The instance budget cannot admit this operation. Review its budget and reservations before resuming."
+
+  def error(:workflow_budget_exhausted),
+    do:
+      "The original workflow budget cannot admit this operation. This limit is fixed; cancel this hold and submit a separately reviewed workflow if needed."
+
+  def error(:budget_history_unknown),
+    do:
+      "Budget history is incomplete. The host must restore accounting evidence before admission."
+
+  def error(:reservation_not_configured),
+    do: "The host must configure an operation budget reservation before admission."
 
   def error(:deadline_exceeded), do: "The original workflow deadline has expired."
 

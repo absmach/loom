@@ -887,6 +887,37 @@ previews, required reasons and passive receipt links. See the
 for transaction ordering, schema-9 upgrade/restore and recovery boundaries.
 
 
+## Admission holds and the attention inbox
+
+To pause for an operator when outstanding capacity or budget denies admission, set
+`admission_policy: :suspend` on the workflow definition (or pass it to
+`Loom.Workflow.new/2`). Omitted or `:fail` preserves terminal denial.
+
+```elixir
+definition = Map.put(definition, :admission_policy, :suspend)
+{:ok, page} = Loom.attention(instance, context, kind: :capacity_blocked, limit: 20)
+# After reviewing the exact workflow and current limits:
+{:ok, run} = Loom.get(instance, context, workflow_id)
+{:ok, receipt} = Loom.resume(instance, context,
+  Loom.Workflow.resumption(run, "reviewed-admission-resume"))
+```
+
+The all-age, authorized inbox supports `:all`, `:approval_needed`, `:outcome_unknown`,
+`:recovery_required`, `:cleanup_unconfirmed`, `:capacity_blocked`, and `:budget_blocked`.
+Rows carry stable issue IDs, exact step/attempt targets, recorded issue/run ages and
+bounded keyset pagination. Counts exclude unauthorized workflows. Query-bound errors
+never return partial totals. See the [issue contract](../../docs/internal/design/dashboard-attention-inbox.md).
+
+A denied attempt has not dispatched. `run.admission_hold` supplies the recorded hold
+and current limit probe; `run.continuation` supplies actual resume eligibility.
+Changing limits does not resume a hold. Explicit resume checks current authority,
+revision, original limits and all prior outcomes, then performs fresh admission.
+Denied attempts consume the original attempt allowance; rejected resume checks do
+not. A suspended hold may also be cancelled through `Loom.cancel/3` when its
+projection says `cancellable`; unresolved external effects must first be reconciled.
+Workflow budget ceilings remain immutable, and ordinary worker queueing creates no
+attention issue. No database migration is required.
+
 ## Runtime instance budget administration
 
 ```elixir

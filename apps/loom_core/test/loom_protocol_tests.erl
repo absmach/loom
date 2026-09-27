@@ -41,6 +41,12 @@ topology_test() ->
         ?assertMatch({error, _}, loom_protocol:validate(submission, Submission))
     end, BadGraphs).
 
+admission_policy_test() ->
+    D = definition(),
+    ?assertMatch({ok, _}, loom_protocol:validate(definition, D)),
+    [?assertMatch({ok, _}, loom_protocol:validate(definition, D#{admission_policy => Policy})) || Policy <- [fail, suspend]],
+    [?assertMatch({error, _}, loom_protocol:validate(definition, D#{admission_policy => Policy})) || Policy <- [retry, true, <<"suspend">>]].
+
 strict_context_test() ->
     Context = #{schema_version => 1, scope => scope(),
         actor => #{id => <<"actor">>, authority_ref => <<"grant">>}},

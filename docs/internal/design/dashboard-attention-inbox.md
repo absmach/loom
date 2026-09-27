@@ -1,6 +1,6 @@
 # Needs attention: unresolved issue contract
 
-UX-06 first slice. `Loom.attention/3` / `loom_query:attention/3` serves the independent
+UX-06 complete. `Loom.attention/3` / `loom_query:attention/3` serves the independent
 `/attention` dashboard route. Run creation filters do not apply. Existing
 `?status=waiting_for_approval` URLs remain ordinary run-list filters.
 
@@ -28,7 +28,9 @@ revision and authority before presenting or accepting actions.
 | Outcome unknown | Uncertain attempt, no pending cleanup and no current checked safely-retryable certificate | Exact step/attempt; execution finish boundary when recorded | Authoritative terminal outcome, supersession, or replacement by cleanup/recovery classification |
 | Cleanup unconfirmed | Uncertain attempt with cancellation request | Exact step/attempt; cancellation request time | Authoritative terminal outcome or supersession |
 | Recovery required (attempt) | Uncertain attempt with checked `safely_retryable` result and no cleanup request | Exact step/attempt; check completion time | Retry/supersession, changed recovery evidence, or terminal outcome |
-| Recovery required (run) | Suspended workflow without unresolved attempt issues | Workflow; recorded suspension entry | Workflow leaves suspended state |
+| Recovery required (run) | Suspended workflow without unresolved attempt issues or admission holds | Workflow; recorded suspension entry | Workflow leaves suspended state |
+| Capacity hold | Explicit admission suspension after outstanding-operation denial | Exact step/denied attempt; atomic admission time | Authorized resume or guarded cancellation |
+| Budget hold | Explicit admission suspension after budget denial | Exact step/denied attempt; atomic admission time | Authorized resume or guarded cancellation |
 
 Issue IDs hash workflow, kind, step, attempt and approval occurrence. They identify
 an unresolved slot, not an event or immutable incident ledger. Repeated events,
@@ -40,7 +42,7 @@ suspended records without this field retain unknown age rather than using their
 last update or historical finish as an invented boundary.
 
 Cleanup takes precedence over unknown outcome for the same attempt. Attempt-level
-issues suppress the generic run recovery issue. Suspended gates are represented by
+issues and admission holds suppress the generic run recovery issue. Suspended gates are represented by
 recovery rather than an approval invitation that cannot yet be acted on. Resolving
 an external outcome does not itself resume the workflow: the run recovery issue
 remains until an explicit authorized continuation or other lifecycle transition.
@@ -60,13 +62,44 @@ issues before the cursor are discovered with Refresh inbox / First page. Dashboa
 polling rechecks access and removes resolved or revoked rows and counts. Errors
 remove stale data and never display a false zero.
 
-## Remaining UX-06 work
+## Admission holds and resolution
 
-Capacity and budget **active blocker** semantics still require an explicit durable
-contract. Current admission denials are failed attempts/runs, not unresolved waits;
-queue membership alone does not prove a capacity blocker. This slice does not
-misclassify those historical failures or usage reservations as active incidents.
-Audit the operator action/resolution model before adding those inbox categories.
-The inbox currently covers approvals, uncertain outcomes, recovery and unresolved
-external cancellation. Cleanup classification concerns that recorded cancellation
-outcome only; there is no independent resource-cleanup evidence to infer from it.
+Definitions may explicitly choose `admission_policy: :suspend`; omitted or `:fail`
+retains the existing terminal-denial behavior. This immutable policy applies to
+outstanding-operation and budget admission, not ordinary local worker queueing.
+Legacy failed runs are not reclassified as unresolved incidents.
+
+At denial, the denied attempt and hold (kind, reason, step, attempt, admission time)
+commit atomically, before any intent or adapter dispatch. The scheduler closes
+further admission, quiesces parallel work under existing effect rules, and suspends
+the workflow. An unresolved parallel effect remains a separate unknown-outcome or
+cleanup issue; the hold never certifies external work as stopped.
+
+Holds persist across restart. Their original reason, issue ID and age remain stable
+when limits change. `current_reason` is a fresh admission probe, not a reservation:
+`ready` means the current limits permit admission, while the issue remains open
+until explicit continuation. The UI says **Capacity hold / Budget hold**, shows
+when limits now allow admission, and links to the exact denied attempt and existing
+Execution/Usage controls. It does not expose other workflows' identities or counts.
+
+`resume` uses the existing revision, command ID, current host authority, compatible
+operation registration, deadline, attempt bounds, and verified-outcome checks. It
+also rechecks current admission conditions. A failed check consumes no attempt.
+An accepted continuation clears the old hold atomically and schedules a fresh
+attempt with another atomic admission check. A concurrent limit change or competing
+reservation may create a new hold; it cannot bypass admission or dispatch the old
+denied attempt. Raising a limit, polling, reconnecting and restarting never resume
+work automatically. Existing charges and the immutable workflow budget survive.
+While budget admission is enabled, an exhausted workflow budget requires cancellation and a separately reviewed new
+workflow rather than silently increasing the original allowance.
+
+`cancel` can close a suspended admission hold only when every attempt is settled
+(no queued, running or uncertain attempt). It rechecks revision and eligibility in
+the commit transaction, records the existing command receipt/audit, cancels pending
+steps and clears holds without invoking an adapter. Repeated commands return the
+same receipt. Unknown effects must be reconciled first; their evidence is never
+cleared by held-run cancellation. Action availability remains host-controlled.
+
+Cleanup classification concerns the recorded external cancellation outcome only;
+there is no independent resource-cleanup evidence to infer from it. This is the
+explicit boundary of the six-category inbox, not an inferred cleanup guarantee.

@@ -69,6 +69,161 @@ defmodule DashboardHost.AttentionTest do
     refute has_element?(old, "#attention-nav.is-active")
   end
 
+  test "a ready capacity hold stays visible until explicit resume through the inspector" do
+    {:ok, access} = DashboardHost.Access.resolve_target(%{"demo_user" => "operator"}, "sandbox")
+
+    change = fn value ->
+      {:ok, current} = Loom.outstanding_capacity(access.instance, access.context)
+
+      command = %{
+        schema_version: 1,
+        command_id: "hold-control-#{System.unique_integer([:positive])}",
+        expected_revision: current.revision,
+        max_outstanding: value,
+        reason: "Test admission hold"
+      }
+
+      Loom.set_outstanding_capacity(access.instance, access.context, command)
+    end
+
+    {:ok, initial} = Loom.outstanding_capacity(access.instance, access.context)
+    on_exit(fn -> change.(initial.max_outstanding) end)
+    {:ok, _} = change.(0)
+    d = Loom.Testing.fixture()
+    d = %{d | steps: [hd(d.steps)]} |> Map.put(:admission_policy, :suspend)
+    id = "capacity-hold-#{System.unique_integer([:positive])}"
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(access.instance, access.context, Loom.Workflow.submission(d, id, id, %{}))
+
+    {:ok, run} = Loom.Testing.await_status(access.instance, access.context, id, :suspended)
+    [hold] = run.admission_hold.holds
+    {:ok, _} = change.(10)
+
+    {:ok, inbox, _} =
+      live(build_conn(), "/loom/attention?workspace=sandbox&issue_kind=capacity_blocked")
+
+    assert has_element?(inbox, "#attention-table tr[data-workflow='#{id}']", "resume required")
+
+    href =
+      Loom.Dashboard.Attention.issue_path(
+        "/loom",
+        %{"workspace" => "sandbox", "issue_kind" => "capacity_blocked"},
+        %{workflow_id: id, kind: :capacity_blocked, step_id: "draft", attempt_id: hold.attempt_id}
+      )
+
+    {:ok, view, _} = live(build_conn(), href)
+    assert has_element?(view, "#admission-hold", "Current limits allow admission")
+
+    assert has_element?(
+             view,
+             "#admission-hold-limits[href='/loom?view=execution&workspace=sandbox']"
+           )
+
+    view |> element("#action-resume") |> render_click()
+    assert {:ok, %{status: :suspended}} = Loom.get(access.instance, access.context, id)
+    render_submit(view, "confirm_action", %{})
+    assert {:ok, _} = Loom.Testing.await_status(access.instance, access.context, id, :completed)
+    send(inbox.pid, :refresh)
+    refute has_element?(inbox, "#attention-table tr[data-workflow='#{id}']")
+  end
+
+  test "interactive samples opt into admission holds" do
+    instance = DashboardHost.Loom
+    context = DashboardHost.Demo.context()
+
+    change = fn value ->
+      {:ok, current} = Loom.outstanding_capacity(instance, context)
+
+      Loom.set_outstanding_capacity(instance, context, %{
+        schema_version: 1,
+        command_id: "sample-hold-#{System.unique_integer([:positive])}",
+        expected_revision: current.revision,
+        max_outstanding: value,
+        reason: "Validate interactive admission policy"
+      })
+    end
+
+    {:ok, initial} = Loom.outstanding_capacity(instance, context)
+    on_exit(fn -> change.(initial.max_outstanding) end)
+    {:ok, _} = change.(0)
+    id = DashboardHost.Demo.launch("Interactive hold", "wait", 0)
+    {:ok, run} = Loom.Testing.await_status(instance, context, id, :suspended)
+    assert run.admission_hold.policy == :suspend
+    assert [%{kind: :capacity_blocked}] = run.admission_hold.holds
+
+    assert {:ok, _} =
+             Loom.cancel(
+               instance,
+               context,
+               Loom.Workflow.cancellation(run, "close-sample-hold", "Fixture complete")
+             )
+  end
+
+  @tag :budget
+  test "budget hold reviews the exact denied operation and cancels through current authority" do
+    {:ok, access} = DashboardHost.Access.resolve_target(%{"demo_user" => "operator"}, "review")
+    d = Loom.Testing.fixture()
+
+    d =
+      %{
+        d
+        | steps: [%{hd(d.steps) | operation: "fixture.effect"}],
+          limits: %{d.limits | max_cost_microunits: 0}
+      }
+      |> Map.put(:admission_policy, :suspend)
+
+    id = "budget-hold-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(access.instance, access.context, Loom.Workflow.submission(d, id, id, %{}))
+
+    {:ok, run} = Loom.Testing.await_status(access.instance, access.context, id, :suspended)
+    [hold] = run.admission_hold.holds
+
+    {:ok, inbox, _} =
+      live(build_conn(), "/loom/attention?workspace=review&issue_kind=budget_blocked")
+
+    selector = "#attention-table tr[data-workflow='#{id}'] a.loom-button"
+    assert has_element?(inbox, selector, "Review budget")
+
+    [href] =
+      inbox
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("a")
+      |> LazyHTML.attribute("href")
+
+    params = URI.decode_query(URI.parse(href).query)
+    assert params["attempt"] == hold.attempt_id
+    assert params["step"] == "draft"
+    {:ok, view, _} = live(build_conn(), href)
+    assert has_element?(view, "#admission-hold", "This limit is fixed")
+    assert has_element?(view, "#attempt-evidence", "Not dispatched")
+    refute has_element?(view, "#attempt-evidence", "No structured failure reason")
+    assert has_element?(view, "#admission-hold-limits[href='/loom?view=usage&workspace=review']")
+
+    assert has_element?(
+             view,
+             ".loom-back[href='/loom/attention?issue_kind=budget_blocked&workspace=review']"
+           )
+
+    refute has_element?(view, "#action-resume")
+    view |> element("#action-cancel") |> render_click()
+    Application.put_env(:dashboard_host, :allow_actions, false)
+    on_exit(fn -> Application.delete_env(:dashboard_host, :allow_actions) end)
+    render_submit(view, "confirm_action", %{"action" => %{"reason" => "No longer needed"}})
+    assert {:ok, %{status: :suspended}} = Loom.get(access.instance, access.context, id)
+    Application.delete_env(:dashboard_host, :allow_actions)
+    {:ok, next, _} = live(build_conn(), href)
+    next |> element("#action-cancel") |> render_click()
+    render_submit(next, "confirm_action", %{"action" => %{"reason" => "No longer needed"}})
+    assert {:ok, _} = Loom.Testing.await_status(access.instance, access.context, id, :cancelled)
+    send(inbox.pid, :refresh)
+    refute has_element?(inbox, "#attention-table tr[data-workflow='#{id}']")
+  end
+
   test "workspace changes retain the inbox and revocation clears its rows and counts" do
     {_, run} = fixture("review")
 

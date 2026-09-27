@@ -7,7 +7,7 @@ defmodule DashboardHost.Demo do
     }
   end
 
-  def submit(title, mode \\ "wait", delay \\ 0) do
+  def submit(title, mode \\ "wait", delay \\ 0, admission_policy \\ :fail) do
     definition =
       Loom.Testing.fixture()
       |> Map.put(:name, title)
@@ -41,6 +41,8 @@ defmodule DashboardHost.Demo do
         do: DashboardHost.RepairOperation.definition(title),
         else: definition
 
+    definition = Map.put(definition, :admission_policy, admission_policy)
+
     id =
       "demo-" <>
         Integer.to_string(System.system_time(:microsecond)) <>
@@ -57,7 +59,8 @@ defmodule DashboardHost.Demo do
   end
 
   def launch(title, mode, delay) do
-    {:ok, %{workflow_id: id}} = submit(title, mode, delay)
+    # Interactive samples pause for operator review if admission is denied.
+    {:ok, %{workflow_id: id}} = submit(title, mode, delay, :suspend)
 
     Task.Supervisor.start_child(DashboardHost.Fixtures, fn ->
       if mode == "stream", do: report_sample(id)
