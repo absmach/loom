@@ -5,6 +5,9 @@ defmodule Loom.Authorization do
   Resolve current authority from the host's trusted context. Approval must verify
   its receipt against the exact gate, candidate, evidence and policy version.
   Only `:allow` grants access. Missing policy, exceptions and other returns deny.
+  `:correlate_session` additionally authorizes an optional submission session
+  namespace/ID against the host-built full command, including replay. Membership
+  grants no authority; session queries require `:list` and `:read` on each member.
   For `:correct_usage`, verify the correction receipt against `resource.command`,
   `resource.envelope`, `resource.original_usage_microunits` and
   `resource.original_receipt_ref`, as well as the current actor and scope. This

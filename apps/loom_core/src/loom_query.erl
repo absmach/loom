@@ -2,7 +2,7 @@
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([schedule/3, schedules/3, schedule_history/3, schedule_result/3]).
--export([attention/3, measurements/3, attempts/3, spans/3, child_runs/3]).
+-export([sessions/3, attention/3, measurements/3, attempts/3, spans/3, child_runs/3]).
 -export([budget/3, budget_result/3, outstanding_capacity/3, outstanding_capacity_result/3, capacity/3, capacity_result/3, bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
 
 schedule_call(Instance, Context, Query) -> loom_schedule:query(schedule_get, Instance, Context, Query).
@@ -406,3 +406,7 @@ collection_call(Instance,Fun) ->
         {loom_store_pg,_}->loom_query_worker:call(Fun);
         _->Fun()
     end.
+
+sessions(Instance, Context, Value) ->
+    loom_api:call(fun() -> collection_call(Instance,
+        fun() -> loom_sessions:query(Instance, Context, Value) end) end).

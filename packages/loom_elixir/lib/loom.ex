@@ -157,6 +157,14 @@ defmodule Loom do
         })
       end)
 
+  @doc """
+  Submit a host-built workflow. Optional `session: %{namespace: ..., id: ...}`
+  declares immutable conversation/request membership within this instance and
+  exact scope. It additionally requires `:correlate_session` authorization of the
+  full command, including on replay. Hosts must derive and validate this identity;
+  never copy arbitrary model output or untrusted request fields into it. Membership
+  grants no read/command authority and is not inherited by child or scheduled runs.
+  """
   @spec submit(instance(), context(), map()) :: result()
   def submit(instance, context, command),
     do: call(fn -> :loom_control.submit(instance, context, command) end)
@@ -322,6 +330,25 @@ defmodule Loom do
   def list(instance, context, options \\ []) do
     query = Map.merge(%{schema_version: 1, after_id: "", limit: 50}, Map.new(options))
     call(fn -> :loom_query.list(instance, context, query) end)
+  end
+
+  @doc """
+  List host-declared sessions across all run dates in the exact current scope.
+  Supply `session: %{namespace: ..., id: ...}` to read its runs in creation order.
+  Uses current `:list` and per-run `:read` authority before grouping/counting.
+  No cost, token or duration aggregates are inferred across related/child runs.
+
+  Options: `:limit` (1–100, default 20), `:cursor` and `:scan_limit` (1–10,000).
+  The scan covers the scope, including uncorrelated runs; exceeding it fails closed.
+  Cursors bind instance, caller, session and retained revisions; changed evidence
+  or visibility returns `:stale_cursor`. Restart from an empty cursor. A session
+  without readable members returns `:not_found`, including after read revocation.
+  `as_of_unix_ms` records observation freshness, not external conversation activity.
+  """
+  @spec sessions(instance(), context(), keyword()) :: result()
+  def sessions(instance, context, options \\ []) do
+    query = Map.merge(%{schema_version: 1, cursor: "", limit: 20}, Map.new(options))
+    call(fn -> :loom_query.sessions(instance, context, query) end)
   end
 
   @doc """

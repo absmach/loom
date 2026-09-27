@@ -6194,3 +6194,50 @@ Validation:
 Receipt fingerprints identify host evidence; Loom does not infer invoice validity,
 currency conversion or provider billing. Missing legacy correction metadata stays
 unknown. These boundaries are part of the [completed UX-07 contract](design/dashboard-output-decisions-usage.md).
+
+## 2026-09-27 — UX-08: sessions and related runs
+
+UX-08 is complete. Host-declared session namespace/ID is durable, immutable and
+separately authorized by `correlate_session`. Bounded native/SDK queries group only
+currently readable runs in the exact instance/application/tenant/resource scope.
+Sessions catalog/detail pages expose run counts, states and observation freshness;
+run headers link to membership and preserve session/page return context through
+tabs and reload. There is no inferred child membership or cross-run accounting.
+
+Validation:
+
+- Native protocol and compact projection suites: **22 passed**. Session-bearing
+  records round-trip with summary parity using the existing native compact format;
+  legacy positional p1/p2 formats remain supported. No schema migration or backfill.
+- SDK suite: **70 passed, 5 skipped**. Isolated PostgreSQL session/child-run suites:
+  **12 passed**, including the separately enabled restart case. Tests cover
+  correlation authorization and replay, immutable membership, namespace and full
+  scope/instance separation, catalog/member pagination, malformed/stale cursors,
+  caller binding, bounds, read/list revocation and explicit child membership without
+  duplicate counting. Restart preserves identity and unchanged cursor validity.
+- Dashboard package: **108 passed**. PostgreSQL host session, navigation and run-tab
+  integration: **21 passed**, including exact return context, copied bookmarks,
+  stale-page recovery, read revocation and workspace selection reset.
+- Focused Chromium session scenario: **passed**, desktop/mobile, keyboard links,
+  both declared members, all five run tabs, return-to-session, reload/reconnect,
+  local table scrolling, no document overflow, workspace isolation and invalid
+  cursor recovery. Reproduce with `scripts/dashboard_postgres_browser.py OUTPUT
+  --sessions-only` in the disposable PostgreSQL fixture environment.
+- Full dashboard browser scenario and the chained timeline scenario: **passed**,
+  including existing commands, receipts, graph/inspector layout, selection and
+  expansion. Session checks dispatch no commands. Fresh demo fixtures explicitly
+  link two synthetic runs under `demo.conversation / september-launch`; no paid
+  provider calls. Desktop/mobile screenshots were visually inspected.
+- Asset build, host compile with warnings as errors, architecture boundaries,
+  Elixir formatting, script syntax and diff whitespace checks passed. Evidence
+  is retained in `/tmp/loom-ux08-validation`; disposable database and credentials
+  removed after qualification.
+- Persistent preview refreshed at **http://localhost:4115/loom**. Sessions, mobile
+  reload and retained run detail passed read-only. Existing records are ungrouped
+  because they lack declarations; the empty state explains this. No preview seed,
+  reset, schema migration or retroactive correlation was performed.
+
+The all-age discovery query deliberately fails closed above 10,000 scoped runs; it
+does not pretend a partial scan is a complete session catalog. External conversation
+activity, shared session controls and billing aggregation are outside this contract.
+See [the completed session design](design/dashboard-sessions.md).

@@ -9,7 +9,7 @@ compact(P=#project{planning_context=#{workflow:=W}}) ->
     Definition=maps:get(definition,W,#{}),
     Steps=[maps:with([id,kind,operation,operation_version],S)||S<-maps:get(steps,Definition,[])],
     Small=Base#{context=>maps:with([scope],maps:get(context,W,#{})),
-        submission=>maps:with([host_run_id],maps:get(submission,W,#{})),
+        submission=>maps:with([host_run_id,session],maps:get(submission,W,#{})),
         definition=>(maps:with([name,definition_version,policy_version],Definition))#{steps=>Steps}},
     P#project{requested_by=undefined,planning_context=#{workflow=>Small}};
 compact(E=#execution{result=R}) ->
@@ -27,6 +27,10 @@ compact(Record) -> Record.
 %% this format; binary identifiers remain lossless base64 and atoms never intern.
 encode(Record) -> encode(Record,2).
 
+%% Session-bearing summaries use the existing native compact format. Positional
+%% p1/p2 rows remain byte-compatible; legacy rows have no inferred correlation.
+encode(P=#project{planning_context=#{workflow:=#{submission:=#{session:=_}}}},_) ->
+    loom_pg_records:encode(compact(P));
 encode(P=#project{planning_context=#{workflow:=W}},Version) ->
     B=fun(V)->b(V,Version) end, OptionalB=fun(V)->optional_b(V,Version) end,
     case W of

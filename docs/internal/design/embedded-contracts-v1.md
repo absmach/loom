@@ -807,3 +807,20 @@ free-form correction reasons are not public evidence. Fingerprints are identifie
 not receipt bodies or proof of provider billing. The optional dashboard host
 `usage_receipt_links/2` callback supplies separately authorized document links under
 the existing artifact validation and delivery contract.
+
+### Host-declared sessions
+
+Optional submission `session: #{namespace => ID, id => ID}` records immutable
+conversation/request membership in the exact instance and native scope. In addition
+to `submit`, `correlate_session` authorizes the full command on every submission and
+replay. The host derives and verifies membership. It grants no execution/read
+authority, is not inherited by children/schedules, and cannot be changed on replay.
+
+`loom_query:sessions/3` (`Loom.sessions/3`) lists session summaries; optional `session`
+selects chronological member summaries. Current `list` and per-run `read` checks
+precede counts and paging. Default page size is 20 (1–100); default/max scope scan
+is 10,000. Exceeding the scan or 1 MiB output bounds fails closed. Cursors bind caller,
+scope, instance, selection and retained evidence; changed visibility/revisions
+return `stale_cursor`. No readable member yields `not_found` on detail. No amounts
+or durations are summed. Public workflow summaries add `session` (or `null`).
+See [UX-08](dashboard-sessions.md) for freshness, compatibility and UI semantics.

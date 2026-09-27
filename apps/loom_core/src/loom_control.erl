@@ -17,7 +17,7 @@ trigger_schedule_call(Instance, Context, Command) -> loom_schedule:call(trigger_
 submit_scheduled(Registry, Options, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
         ok -> case loom_protocol:validate_definition(maps:get(definition, Command), maps:keys(maps:get(operations, Options))) of
-            {ok, _} -> case loom_authorization:check(Options, submit, Context, Command) of
+            {ok, _} -> case authorize_submission(Options, Context, Command) of
                 ok -> start_with(Options, Context, Command, fun(Project) ->
                     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
                     loom_project_sup_sup:start_project(Manager, Project, loom_workflow:tasks(Project), Options)
@@ -86,10 +86,20 @@ admit(Instance, Options, Context, Command) ->
     Registry = maps:get(operations, Options, #{}),
     case loom_protocol:validate_definition(Definition, maps:keys(Registry)) of
         {ok, _} ->
-            case loom_authorization:check(Options, submit, Context, Command) of
+            case authorize_submission(Options, Context, Command) of
                 ok -> start(Instance, Options, Context, Command);
                 Error -> Error
             end;
+        Error -> Error
+    end.
+%% Correlation must be derived and approved by the host, not inferred from input.
+%% Replayed submissions still recheck current authority for the full command.
+authorize_submission(Options, Context, Command) ->
+    case loom_authorization:check(Options, submit, Context, Command) of
+        ok -> case maps:is_key(session, Command) of
+            true -> loom_authorization:check(Options, correlate_session, Context, Command);
+            false -> ok
+        end;
         Error -> Error
     end.
 start(Instance, Options, Context, Command) ->

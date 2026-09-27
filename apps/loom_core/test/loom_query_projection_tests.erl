@@ -18,7 +18,13 @@ summary_parity_test() ->
     SW=loom_workflow:metadata(Small),
     ?assertNot(maps:is_key(commands,SW)),
     ?assertNot(maps:is_key(input,maps:get(submission,SW))),
-    ?assertEqual(maps:get(statuses,W),maps:get(statuses,SW)).
+    ?assertEqual(maps:get(statuses,W),maps:get(statuses,SW)),
+    Session=#{namespace=><<"support">>,id=><<"conversation">>},
+    Linked=W#{submission=>(maps:get(submission,W))#{session=>Session}},
+    LP=P#project{planning_context=#{workflow=>Linked}},
+    LSmall=loom_store_query:decode(loom_store_query:encode(LP)),
+    ?assertEqual(loom_workflow:summary(LP),loom_workflow:summary(LSmall)),
+    ?assertEqual(Session,maps:get(session,maps:get(submission,loom_workflow:metadata(LSmall)))).
 
 accounting_parity_test() ->
     lists:foreach(fun({Original,_,_})->

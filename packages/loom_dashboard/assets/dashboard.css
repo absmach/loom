@@ -1519,3 +1519,11 @@
 .loom-dashboard .loom-usage-history details { border: 1px solid var(--loom-border); border-radius: 8px; padding: 14px; margin: 10px 0; }
 .loom-dashboard .loom-usage-history summary { cursor: pointer; }
 .loom-dashboard .loom-usage-history .loom-digest { overflow-wrap: anywhere; }
+
+/* Session identity wraps without taking inspection space from the run. */
+.loom-session-membership, #sessions-page h1 { overflow-wrap: anywhere; }
+.loom-session-membership { margin: 0 0 12px; color: var(--loom-muted); }
+.loom-session-statuses { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0; }
+#sessions-page td { max-width: 380px; overflow-wrap: anywhere; }
+#sessions-page td small { display: block; margin-top: 4px; }
+#sessions-page .loom-table { min-width: 660px; }

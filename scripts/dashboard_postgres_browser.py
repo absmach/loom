@@ -19,6 +19,7 @@ def main():
     assert os.environ.get('LOOM_PG_DASHBOARD_TEST') == '1'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--sessions-only', action='store_true')
     parser.add_argument('--evidence-only', action='store_true')
     parser.add_argument('--timeline-only', action='store_true')
     parser.add_argument('--attention-only', action='store_true')
@@ -73,6 +74,8 @@ def main():
                                LOOM_SCREENSHOTS=str(output / 'dashboard'))
             checks = ['check_dashboard_timeline.cjs'] if args.timeline_only else [
                 'check_dashboard_browser.cjs', 'check_dashboard_timeline.cjs']
+            if args.sessions_only:
+                checks = ['check_dashboard_sessions.cjs']
             if args.evidence_only:
                 checks = ['check_dashboard_evidence.cjs']
             if args.attention_only:

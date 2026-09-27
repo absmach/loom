@@ -214,6 +214,7 @@ summary(Project) ->
     #{schema_version => 1, instance_id => maps:get(instance_id, W),
         scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
         host_run_id => maps:get(host_run_id, maps:get(submission, W)), name => maps:get(name, Definition),
+        session => maps:get(session, maps:get(submission, W), null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
         created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),

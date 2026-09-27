@@ -1069,3 +1069,29 @@ immutable relationship commit together. `Loom.child_runs/6` pages up to 64 retai
 children per attempt; `Loom.get/3` includes the authorized `parent_run` backlink.
 Parent cancellation, retry and costs do not propagate. See
 [child-run semantics](../../docs/internal/design/child-runs.md).
+
+## Conversation and request sessions
+
+Hosts can attach trusted, immutable correlation when submitting a workflow:
+
+```elixir
+command =
+  Loom.Workflow.submission(definition, command_id, host_run_id, input)
+  |> Map.put(:session, %{namespace: "support.conversation", id: conversation.id})
+
+{:ok, run} = Loom.submit(instance, context, command)
+{:ok, catalog} = Loom.sessions(instance, context, limit: 20)
+{:ok, members} = Loom.sessions(instance, context, session: command.session, limit: 20)
+```
+
+Derive `conversation.id` from an authenticated host record. In addition to `:submit`,
+your policy must authorize `:correlate_session` against the full command, on every
+submission/replay. Membership is immutable and scoped to the instance plus
+application/tenant/resource. It does not grant reads or actions and is not inherited
+by children or schedules.
+
+Queries require `:list` and current `:read` on each member before counts/pagination.
+Default/max discovery scan is 10,000 scoped workflows; pages contain 1–100 entries.
+Use `next_cursor` only while `has_more`; `:stale_cursor` requires an empty-cursor
+refresh. Unknown/inaccessible sessions return `:not_found`. No amounts or durations
+are summed. See the [complete contract](../../docs/internal/design/dashboard-sessions.md).

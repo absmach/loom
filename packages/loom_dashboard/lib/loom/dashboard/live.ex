@@ -19,6 +19,7 @@ defmodule Loom.Dashboard.Live do
     RunPreferences,
     RunListing,
     RunNavigation,
+    Sessions,
     Schedules
   }
 
@@ -34,6 +35,7 @@ defmodule Loom.Dashboard.Live do
        collection_options: Loom.Dashboard.QueryOptions.read(),
        access: nil,
        attention: nil,
+       sessions: nil,
        navigation: nil,
        error: nil,
        actions: [],
@@ -153,6 +155,11 @@ defmodule Loom.Dashboard.Live do
               else: if(params["step"] in [nil, ""], do: "graph", else: "inspector")
             )
         ),
+      "return_session" => if(params["return_session"] == "1", do: "1", else: ""),
+      "session_namespace" => text(params["session_namespace"], 256),
+      "session_id" => text(params["session_id"], 256),
+      "session_cursor" => text(params["session_cursor"], 1024),
+      "sessions_cursor" => text(params["sessions_cursor"], 1024),
       "return_inbox" => if(params["return_inbox"] == "1", do: "1", else: ""),
       "issue_kind" => text(params["issue_kind"], 32),
       "attention_cursor" => text(params["attention_cursor"], 1024),
@@ -348,6 +355,7 @@ defmodule Loom.Dashboard.Live do
 
     destination =
       case socket.assigns.live_action do
+        :sessions -> Sessions.path(socket.assigns.base_path, %{"workspace" => target})
         :schedules -> Schedules.path(socket.assigns.base_path, %{"workspace" => target})
         :attention -> Attention.path(socket.assigns.base_path, %{"workspace" => target})
         _ -> path(socket.assigns.base_path, %{"workspace" => target})
@@ -730,6 +738,9 @@ defmodule Loom.Dashboard.Live do
         )
 
       case socket.assigns.live_action do
+        :sessions ->
+          Sessions.load(socket, access)
+
         :attention ->
           Attention.load(socket, access)
 
@@ -1254,6 +1265,7 @@ defmodule Loom.Dashboard.Live do
       action_notice: nil,
       run: nil,
       attention: nil,
+      sessions: nil,
       failure_event: nil,
       runs: [],
       collection_key: nil,
@@ -1381,6 +1393,9 @@ defmodule Loom.Dashboard.Live do
               @live_action in [:index, :show] && "is-active"
             ]}
           ><.icon name="runs" /> Runs <span>↗</span></.link>
+          <.link id="sessions-nav" navigate={Sessions.path(@base_path, Map.take(@params, ["workspace"]))}
+            class={["loom-nav-item", @live_action == :sessions && "is-active"]}
+          ><.icon name="runs" /> Sessions</.link>
           <.link
             id="attention-nav"
             navigate={Attention.path(@base_path, Map.take(@params, ["workspace"]))}
@@ -1404,11 +1419,13 @@ defmodule Loom.Dashboard.Live do
             Workspace <span>/</span>
             <.link navigate={
               case @live_action do
+                :sessions -> Sessions.path(@base_path, Map.take(@params, ["workspace"]))
                 :schedules -> Schedules.path(@base_path, Map.take(@params, ["workspace"]))
                 :attention -> Attention.path(@base_path, Map.take(@params, ["workspace"]))
                 _ -> path(@base_path, RunNavigation.to_list(@params))
               end
             }>{case @live_action do
+              :sessions -> "Sessions"
               :schedules -> "Schedules"
               :attention -> "Needs attention"
               _ -> "Runs"
@@ -1419,6 +1436,7 @@ defmodule Loom.Dashboard.Live do
           <div :if={@error} role="alert" class="loom-error">
             <.icon name="attention" /><h1>
               {case @live_action do
+                :sessions -> "Session data unavailable"
                 :schedules -> "Schedule data unavailable"
                 :attention -> "Attention inbox unavailable"
                 _ -> "Run data unavailable"
@@ -1439,6 +1457,8 @@ defmodule Loom.Dashboard.Live do
               class="loom-button"
             >Return to runs</.link>
           </div>
+          <Sessions.page :if={is_nil(@error) && @live_action == :sessions && @sessions}
+            page={@sessions} params={@params} base={@base_path} />
           <Attention.page
             :if={is_nil(@error) && @live_action == :attention && @attention}
             page={@attention}

@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–07 complete. UX-07 includes result/decision presentation, coherent accounting contributors and durable settlement/correction evidence. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 adds the all-age attention inbox, including durable capacity/budget holds and explicit resolution.
+**Status:** UX-01–08 complete. UX-08 adds host-authorized sessions and scoped related-run navigation. UX-07 includes result/decision presentation, coherent accounting contributors and durable settlement/correction evidence. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 adds the all-age attention inbox, including durable capacity/budget holds and explicit resolution.
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -59,7 +59,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Complete: [timing contract](dashboard-timing-contract.md), paged attempts/waits, explicit model/tool spans, selected CLI mappings and [declared child runs](child-runs.md) |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Complete: six categories, durable admission holds and explicit resolution |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Complete: result/decision evidence, bounded contributors and settlement/correction drill-downs |
-| UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
+| UX-08 | Related runs and sessions | Trusted correlation query | Complete: trusted correlation, bounded queries and scoped navigation |
 | UX-09 | Workflow registry and service execution resources | Service scope, registry and worker/Airlock contracts | Contract-dependent |
 
 **First milestone: UX-01–03.** Finish it before broadening the resource model.
@@ -334,11 +334,16 @@ Every total declares its scope, basis and coverage and supports a bounded drill-
 Promote standalone Usage only when its cross-run query is ready; retain Runs Usage
 as a cohort view backed by the same components and accounting semantics.
 
-## UX-08–09 — Sessions and service resources
+## UX-08 — Sessions and related runs
 
-UX-08 needs a trusted, namespaced correlation key and an authorized related-run
-query. A session groups a conversation/request; it is neither an Airlock sandbox
-session nor a scheduler. Show freshness and prevent aggregate double counting.
+**Complete.** Host-authorized immutable session
+membership, bounded authorized catalog/member queries, scoped session pages and
+run-header links are implemented. Run navigation preserves session/page context;
+current read permissions determine every row and count. No inferred cost/duration
+rollup or child membership. Existing runs remain ungrouped; no schema migration or
+backfill. See the [session contract and design](dashboard-sessions.md).
+
+## UX-09 — Service resources
 
 UX-09 needs service application/environment identity, a read-only workflow/version
 registry, worker liveness and capabilities, and Airlock resource mappings. Show
@@ -438,4 +443,4 @@ a contract-dependent feature complete merely because its tab or empty state exis
 **Validation:** See [UX-01](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading)
 [UX-02](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries),
 and [UX-03](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation).
-UX-06 and UX-07 are complete as described above; UX-08 onward remain plans.
+UX-06–08 are complete as described above; UX-09 onward remain plans.

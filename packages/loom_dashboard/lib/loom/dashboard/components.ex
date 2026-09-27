@@ -1174,12 +1174,18 @@ defmodule Loom.Dashboard.Components do
       <header class="loom-run-header">
         <.link
           navigate={
-            if @params["return_inbox"] == "1",
-              do: Loom.Dashboard.Attention.path(@base, @params),
-              else: Live.path(@base, RunNavigation.to_list(@params))
+            cond do
+              @params["return_session"] == "1" -> Loom.Dashboard.Sessions.path(@base, @params)
+              @params["return_inbox"] == "1" -> Loom.Dashboard.Attention.path(@base, @params)
+              true -> Live.path(@base, RunNavigation.to_list(@params))
+            end
           }
           class="loom-back"
-        >{if @params["return_inbox"] == "1", do: "← Back to inbox", else: "← Back to runs"}</.link>
+        >{cond do
+            @params["return_session"] == "1" -> "← Back to session"
+            @params["return_inbox"] == "1" -> "← Back to inbox"
+            true -> "← Back to runs"
+          end}</.link>
         <div class="loom-heading loom-run-heading">
           <div>
             <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">
@@ -1187,6 +1193,7 @@ defmodule Loom.Dashboard.Components do
             </p>
           </div><.badge status={@run.status} />
         </div>
+        <Loom.Dashboard.Sessions.membership session={@run[:session]} base={@base} params={@params} />
         <.operator_actions
           run={@run}
           selected={@selected}

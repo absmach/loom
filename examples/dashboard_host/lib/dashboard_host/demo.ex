@@ -7,7 +7,7 @@ defmodule DashboardHost.Demo do
     }
   end
 
-  def submit(title, mode \\ "wait", delay \\ 0, admission_policy \\ :fail) do
+  def submit(title, mode \\ "wait", delay \\ 0, admission_policy \\ :fail, session \\ nil) do
     definition =
       Loom.Testing.fixture()
       |> Map.put(:name, title)
@@ -55,12 +55,13 @@ defmodule DashboardHost.Demo do
         "delay_ms" => delay
       })
 
+    command = if session, do: Map.put(command, :session, session), else: command
     Loom.submit(DashboardHost.Loom, context(), command)
   end
 
-  def launch(title, mode, delay) do
+  def launch(title, mode, delay, session \\ nil) do
     # Interactive samples pause for operator review if admission is denied.
-    {:ok, %{workflow_id: id}} = submit(title, mode, delay, :suspend)
+    {:ok, %{workflow_id: id}} = submit(title, mode, delay, :suspend, session)
 
     Task.Supervisor.start_child(DashboardHost.Fixtures, fn ->
       if mode == "stream", do: report_sample(id)
@@ -169,8 +170,9 @@ defmodule DashboardHost.Demo do
   def seed do
     case Loom.list(DashboardHost.Loom, context(), limit: 1) do
       {:ok, %{workflows: []}} ->
-        launch("Release notes · September", "complete", 0)
-        launch("Product brief · Studio", "wait", 500)
+        session = %{namespace: "demo.conversation", id: "september-launch"}
+        launch("Release notes · September", "complete", 0, session)
+        launch("Product brief · Studio", "wait", 500, session)
         launch("Technical guide · Getting started", "wait", 1500)
         launch("Campaign draft · Autumn launch", "fail", 500)
         launch("Research summary · Agent workflows", "complete", 3000)

@@ -247,6 +247,9 @@ schema(workflow_history) ->
     object((maps:with([schema_version, search, status, scan_limit], Fields))#{
         from_unix_ms => revision, before_unix_ms => revision,
         bucket_ms => {integer, 1, 9007199254740991}});
+schema(session_query) -> object(#{schema_version => version,
+    session => {optional, session_schema()}, cursor => {text, 1024},
+    limit => {integer, 1, 100}, scan_limit => {optional, {integer, 1, 10000}}});
 schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
 schema(definition) -> object(#{schema_version => version, name => id,
@@ -255,6 +258,7 @@ schema(definition) -> object(#{schema_version => version, name => id,
     limits => limits_schema(), steps => {list, step, 1, 256}});
 schema(submission) -> object(#{schema_version => version, command_id => id,
     host_run_id => id, definition => schema(definition), input => json,
+    session => {optional, session_schema()},
     parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
         span_id => {optional, id}})}});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,
@@ -313,6 +317,7 @@ schema(event) -> object(#{schema_version => version, instance_id => id,
     at_unix_ms => {integer, 1, ?MAX_INTEGER}, data => json});
 schema(_) -> invalid([], unknown_contract).
 
+session_schema() -> object(#{namespace => id, id => id}).
 scope_schema() -> object(#{application => id, tenant => id, resource => id}).
 limits_schema() -> object(#{max_steps => {integer, 1, 1024},
     max_attempts => {integer, 1, 100}, max_duration_ms => {integer, 1, 604800000},

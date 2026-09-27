@@ -10,6 +10,9 @@ defmodule DashboardHost.Policy do
         _
       ) do
     cond do
+      action == :correlate_session ->
+        if resource.session.namespace == "demo.conversation", do: :allow, else: :deny
+
       action == :observe_telemetry and
           not Application.get_env(:dashboard_host, :allow_telemetry, true) ->
         :deny

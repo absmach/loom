@@ -4,13 +4,24 @@ An optional Phoenix LiveView workflow explorer, embedded in the product that own
 its Loom instance. All engine reads go through the Elixir SDK. The dashboard owns
 no scheduler, worker pool, database, endpoint or authentication system.
 
-The dashboard supplies **Runs**, **Run detail** and an opt-in **Schedules** page: URL filters, page cursors,
+The dashboard supplies **Runs**, **Run detail**, **Needs attention**, **Sessions** and an opt-in **Schedules** page: URL filters, page cursors,
 step graph with pan/zoom, selectable attempt timeline, input/output inspection,
 failure details, searchable captured log excerpts, opt-in artifact links, approval candidate/evidence and
 ordered event history. Hosts can opt into
 approval, cancellation, verified retry/continuation, bulk actions, runtime limits
 and recurring schedule controls through the Control API. Existing integrations
 remain read-only until they supply the corresponding callbacks described below.
+
+**Sessions** groups conversations/requests only when the host attaches a trusted
+`session: %{namespace: ..., id: ...}` to submission and grants native
+`:correlate_session` authority. Session identity includes the instance and full
+application/tenant/resource scope. Current per-run read permission determines
+member rows and counts. Catalog and member pages are bounded, show observation
+freshness, and clear stale cursors with a refresh link. Run headers link to their
+session, with return context preserved through tabs and reload. No shared execution
+state, inherited child membership or cross-run cost totals are inferred. Existing
+runs without a declaration stay ungrouped. See the [session contract](../../docs/internal/design/dashboard-sessions.md)
+and `Loom.sessions/3`. No additional dashboard callback is required.
 
 Runs shows totals across all matching authorized pages and terminal-duration
 coverage for an explicit UTC creation range. The initial range is the preceding
