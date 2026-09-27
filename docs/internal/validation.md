@@ -6108,3 +6108,40 @@ Boundaries: holds require explicit policy opt-in; ordinary worker queueing remai
 queueing. Cleanup continues to mean recorded unresolved external cancellation, not
 independent proof of resource cleanup. These boundaries are part of the completed
 [UX-06 contract](design/dashboard-attention-inbox.md).
+
+## 2026-09-27 — UX-07 first slice: result and decision reading
+
+Output now opens the primary host-normalized result before raw recorded output,
+with artifacts and explicit reported-check observations. Completion and acceptance
+remain separate. Decisions explains target, policy and approve/reject consequences
+before bound fingerprints. Attempt Usage exposes the existing original/effective
+charge and correction count. The accounting contract audit and remaining bounded
+contributor/receipt work are in
+[the UX-07 design](design/dashboard-output-decisions-usage.md). UX-07 remains in progress.
+
+Validation:
+
+- Dashboard package: **102 passed**, including completed-but-failed checks, unknown
+  and unavailable reports, partial/escaped previews, expired artifacts, fallback
+  recorded output, decision scope, and corrected usage with an original verified zero.
+- PostgreSQL host RunTabs and dashboard integration: **41 passed, 1 excluded**
+  (retention-specific configuration). Exact candidate attempt navigation and fresh
+  bookmarks preserve result visibility. Updated a renamed fingerprint expectation
+  and the old stream count to include its seven explicit span observations.
+- Focused Chromium check: **passed**, desktop/mobile, keyboard disclosures,
+  disclosure state across refresh/tab changes, exact attempt/workspace links,
+  reload/reconnect, scoped budget copy, no document overflow or browser errors.
+  Reproduce using `scripts/dashboard_postgres_browser.py OUTPUT --evidence-only`
+  against the disposable PostgreSQL fixture environment. No commands are dispatched
+  by the focused check. Screenshots and logs: `/tmp/loom-ux07-validation`.
+- A broader browser run stopped before the evidence screens at the pre-existing
+  telemetry row-count expectation (18 expected, 20 rendered after the API additions).
+  It is not counted as a passing full browser qualification; the focused evidence
+  scenario above was run independently on fresh fixtures.
+- Host compile with warnings as errors, asset build, architecture boundaries,
+  JavaScript/Python syntax and diff whitespace checks passed.
+- Persistent preview refreshed at **http://localhost:4115/loom**. Read-only retained
+  Output, mobile and reload checks passed; no reset, seed or migration of preview data.
+
+No engine/schema changes or new aggregate totals in this slice. Original/correction
+receipt history and aggregate contributor drill-downs remain explicit UX-07 work.

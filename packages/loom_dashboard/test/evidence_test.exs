@@ -187,4 +187,34 @@ defmodule Loom.Dashboard.EvidenceTest do
     assert html =~ "No matching lines in this excerpt"
     refute html =~ "&lt;script&gt;log&lt;/script&gt;"
   end
+
+  test "corrected charges distinguish effective usage from the original verified zero" do
+    budget = %{
+      status: :settled,
+      reason: :admitted,
+      reserved_microunits: 60,
+      usage_microunits: 25,
+      original_usage_microunits: 0,
+      correction_count: 2,
+      limit_at_admission: 100,
+      workflow_limit: 100
+    }
+
+    html = render_component(&Components.operation_budget/1, budget: budget)
+    assert html =~ "25 microunits"
+    assert html =~ "Initial verified usage"
+    assert html =~ "0 microunits"
+    assert html =~ "2 · effective charge shown above"
+    assert html =~ "Selected attempt"
+    assert html =~ "Token reports and reservations are separate"
+    refute html =~ "Unknown"
+
+    html =
+      render_component(&Components.operation_budget/1,
+        budget: Map.delete(budget, :original_usage_microunits)
+      )
+
+    assert html =~ "Unknown"
+    refute html =~ "0 microunits"
+  end
 end

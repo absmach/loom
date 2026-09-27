@@ -740,7 +740,7 @@ defmodule DashboardHostTest do
     {:ok, view, _} = live(build_conn(), path(id))
     assert has_element?(view, "#workflow-graph [data-step='accept'][aria-current='step']")
     assert has_element?(view, "#step-inspector", "Approval gate")
-    assert has_element?(view, "#run-decisions", "Evidence digest")
+    assert has_element?(view, "#run-decisions", "Evidence fingerprint")
     view |> element("[data-step='draft']") |> render_click()
     assert_patch(view, path(id) <> "?pane=inspector&step=draft&tab=execution")
     assert has_element?(view, "#step-inspector", "Attempt 1")
@@ -1052,7 +1052,8 @@ defmodule DashboardHostTest do
     for sequence <- 1..12, do: assert(has_element?(reconnected, "#activity-#{sequence}"))
     assert reconnected |> element("#model-activity") |> render() == summary
     assert has_element?(reconnected, "#attempt-token-report", "123")
-    assert length(Regex.scan(~r/id="activity-\d+"/, render(reconnected))) == 12
+    # Twelve progress logs plus seven model/tool span observations.
+    assert length(Regex.scan(~r/\sid="activity-\d+"/, render(reconnected))) == 19
     render_patch(reconnected, path(id) <> "?step=review")
     assert has_element?(reconnected, "#token-usage-unknown")
     assert has_element?(reconnected, "#attempt-token-report", "not applicable")
@@ -1090,11 +1091,11 @@ defmodule DashboardHostTest do
     assert has_element?(view, "#activity-17", "burst 17")
     assert has_element?(view, "#activity-80", "burst 80")
     refute has_element?(view, "#activity-1")
-    assert length(Regex.scan(~r/id="activity-\d+"/, render(view))) == 64
+    assert length(Regex.scan(~r/\sid="activity-\d+"/, render(view))) == 64
 
     for _ <- 1..3 do
       send(view.pid, :refresh)
-      assert length(Regex.scan(~r/id="activity-\d+"/, render(view))) == 64
+      assert length(Regex.scan(~r/\sid="activity-\d+"/, render(view))) == 64
     end
 
     view |> form("#activity-filters", activity: %{q: "missing", level: ""}) |> render_change()

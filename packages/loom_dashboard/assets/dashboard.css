@@ -1482,3 +1482,30 @@
 .loom-dashboard .kind-outcome_unknown::before, .loom-dashboard .kind-cleanup_unconfirmed::before { background: #e89292; }
 .loom-dashboard .kind-recovery_required::before { background: var(--loom-accent); }
 .loom-dashboard .loom-attention-empty { padding: 40px 24px; text-align: center; }
+
+/* UX-07: result and decision evidence, within the existing run tabs. */
+.loom-dashboard .loom-output-summary,
+.loom-dashboard .loom-decision-consequences {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px;
+  margin: 18px 0; padding: 18px; border: 1px solid var(--loom-border); border-radius: 10px;
+}
+.loom-dashboard .loom-output-summary h3,
+.loom-dashboard .loom-decision-consequences h4 { margin: 0 0 10px; font-size: 13px; }
+.loom-dashboard .loom-output-summary p,
+.loom-dashboard .loom-decision-consequences p { margin: 8px 0 0; font-size: 13px; line-height: 1.6; }
+.loom-dashboard .loom-check-counts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.loom-dashboard .loom-recorded-output,
+.loom-dashboard .loom-decision-evidence { margin-top: 20px; border-top: 1px solid var(--loom-border); padding-top: 16px; }
+.loom-dashboard .loom-recorded-output > summary,
+.loom-dashboard .loom-decision-evidence > summary { cursor: pointer; font-weight: 600; margin-bottom: 12px; }
+.loom-dashboard .loom-decision-scope { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 10px 16px; margin: 14px 0; }
+.loom-dashboard .loom-decision-scope dt { color: var(--loom-muted); }
+.loom-dashboard .loom-decision-scope dd { margin: 0; overflow-wrap: anywhere; }
+.loom-dashboard .loom-recorded-output pre,
+.loom-dashboard .loom-decision-evidence pre { max-height: 420px; overflow: auto; }
+@media (max-width: 700px) {
+  .loom-dashboard .loom-output-summary,
+  .loom-dashboard .loom-decision-consequences { grid-template-columns: minmax(0, 1fr); padding: 14px; gap: 16px; }
+  .loom-dashboard .loom-decision-scope { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .loom-dashboard .loom-decision-scope dd { margin-bottom: 8px; }
+}

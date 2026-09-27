@@ -132,8 +132,19 @@ defmodule Loom.Dashboard.Inspection do
   defp unavailable, do: %{report: nil, error: true}
 
   attr(:inspection, :map, required: true)
+  attr(:result_first, :boolean, default: false)
 
   def panel(assigns) do
+    panels = if assigns.inspection.report, do: assigns.inspection.report.panels, else: []
+
+    panels =
+      if assigns.result_first,
+        do: Enum.sort_by(panels, &if(&1.kind in [:text, :diff], do: 0, else: 1)),
+        else: panels
+
+    primary = if assigns.result_first, do: Enum.find(panels, &(&1.kind in [:text, :diff]))
+    assigns = assign(assigns, panels: panels, primary_id: primary && primary.id)
+
     ~H"""
     <section
       id="attempt-inspection"
@@ -152,10 +163,10 @@ defmodule Loom.Dashboard.Inspection do
           No product evidence available for this attempt.
         </p>
         <details
-          :for={panel <- @inspection.report.panels}
+          :for={panel <- @panels}
           id={"inspection-#{@inspection.report.target.attempt_id}-#{panel.id}"}
           class="loom-inspection-panel"
-          open={panel.kind in [:facts, :checks]}
+          open={panel.kind in [:facts, :checks] or panel.id == @primary_id}
           phx-mounted={JS.ignore_attributes("open")}
         >
           <summary>{panel.title}</summary>

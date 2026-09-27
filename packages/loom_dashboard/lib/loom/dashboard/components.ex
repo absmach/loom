@@ -1582,24 +1582,20 @@ defmodule Loom.Dashboard.Components do
         hidden={@tab != "output"}
         aria-labelledby="run-tab-output"
       >
-        <h2>Output and evidence</h2><p class="loom-muted">
-          Recorded attempt output and host-supplied evaluation. Evaluation quality is separate from workflow completion.
+        <h2>Result and verification</h2><p class="loom-muted">
+          Artifacts and host-supplied evidence for the selected attempt.
         </p>
         <.attempt_empty :if={!@evidence} tab="output" error={@evidence_error} />
-        <div :if={@evidence}>
-          <h3>Output</h3><.evidence_value evidence={@evidence} field={:output} />
-          <Loom.Dashboard.Inspection.panel :if={@inspection} inspection={@inspection} />
-          <Loom.Dashboard.EvaluationComparison.panel
-            :if={@inspection && @inspection.report}
-            report={@inspection.report}
-            run={@run}
-            comparison={Map.get(@inspection, :comparison)}
-          />
-          <.artifact_links :if={@artifacts} artifacts={@artifacts} />
-        </div>
+        <Loom.Dashboard.Output.panel
+          :if={@evidence}
+          evidence={@evidence}
+          run={@run}
+          inspection={@inspection}
+          artifacts={@artifacts}
+        />
       </section>
       <section id="run-decisions" hidden={@tab != "decisions"} aria-labelledby="run-tab-decisions">
-        <section class="loom-panel loom-tab-content">
+        <section id="approval-review" class="loom-panel loom-tab-content">
           <h2>Approval review</h2>
           <p :if={@selected.kind != :gate} class="loom-muted">
             Select an approval gate to review its current candidate. Historical decisions remain available below.
@@ -1625,6 +1621,7 @@ defmodule Loom.Dashboard.Components do
             This workflow has no approval gates.
           </p>
           <div :if={Map.has_key?(@selected, :gate)} class="loom-gate-evidence">
+            <Loom.Dashboard.Approvals.target run={@run} step={@selected} />
             <nav
               class="loom-candidate-links"
               aria-label="Candidate evidence"
@@ -1649,18 +1646,19 @@ defmodule Loom.Dashboard.Components do
                 Inspect {target.step} · recorded attempt
               </.link>
             </nav>
-            <h3>Host approval</h3><dl>
-              <dt>Policy</dt><dd>{@selected.gate.policy}</dd><dt>Candidate digest</dt><dd class="loom-digest">
-                {@selected.gate.candidate_digest}
-              </dd><dt>Evidence digest</dt><dd class="loom-digest">
-                {@selected.gate.evidence_digest}
-              </dd>
-            </dl><h3>Candidate</h3><pre>{json(@selected.gate.candidate)}</pre><p
-              :if={Map.get(@selected.gate, :candidate_omitted, false)}
-              class="loom-muted"
-            >
-              Candidate exceeds the inline display limit. Its digest identifies the full value.
-            </p><h3>Evidence</h3><pre>{json(@selected.gate.evidence)}</pre>
+            <details id={"gate-evidence-#{@selected.gate.gate_id}"} class="loom-decision-evidence"
+              phx-mounted={JS.ignore_attributes("open")}>
+              <summary>Bound candidate and policy evidence</summary>
+              <dl>
+                <dt>Candidate fingerprint</dt><dd class="loom-digest">{@selected.gate.candidate_digest}</dd>
+                <dt>Evidence fingerprint</dt><dd class="loom-digest">{@selected.gate.evidence_digest}</dd>
+              </dl>
+              <h3>Candidate</h3><pre>{json(@selected.gate.candidate)}</pre>
+              <p :if={Map.get(@selected.gate, :candidate_omitted, false)} class="loom-muted">
+                Candidate exceeds the inline display limit. Its digest identifies the full value.
+              </p>
+              <h3>Evidence</h3><pre>{json(@selected.gate.evidence)}</pre>
+            </details>
           </div>
 
           <p :if={@selected.kind == :gate && !Map.has_key?(@selected, :gate)} class="loom-muted">
@@ -2205,6 +2203,7 @@ defmodule Loom.Dashboard.Components do
       aria-label="Operation budget"
     >
       <h3>Operation budget</h3>
+      <p class="loom-muted">Selected attempt · host budget microunits. Token reports and reservations are separate from verified charges.</p>
       <p role="status">{budget_message(@budget)}</p>
       <dl>
         <dt>Reservation at admission</dt><dd>
@@ -2217,6 +2216,12 @@ defmodule Loom.Dashboard.Components do
             do: "Unknown",
             else: "#{@budget.usage_microunits} microunits"}
         </dd>
+        <dt :if={Map.get(@budget, :correction_count, 0) > 0}>Initial verified usage</dt>
+        <dd :if={Map.get(@budget, :correction_count, 0) > 0}>
+          {if Map.get(@budget, :original_usage_microunits, :null) == :null, do: "Unknown", else: "#{@budget.original_usage_microunits} microunits"}
+        </dd>
+        <dt :if={Map.get(@budget, :correction_count, 0) > 0}>Accepted corrections</dt>
+        <dd :if={Map.get(@budget, :correction_count, 0) > 0}>{@budget.correction_count} · effective charge shown above</dd>
         <dt>Instance limit at admission</dt><dd>{@budget.limit_at_admission}</dd>
         <dt>Workflow limit</dt><dd>{@budget.workflow_limit}</dd>
       </dl>
@@ -2673,6 +2678,9 @@ defmodule Loom.Dashboard.Components do
 
   defp action_explanation(:cancel),
     do: "Stop admitting new work for this run. An active external effect may remain uncertain."
+
+  defp action_explanation(action) when action in [:approve, :reject],
+    do: Loom.Dashboard.Approvals.consequence(action)
 
   defp action_explanation(_),
     do: "This decision applies only to the candidate and evidence you reviewed."

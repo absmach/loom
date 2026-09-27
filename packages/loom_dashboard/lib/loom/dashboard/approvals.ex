@@ -85,6 +85,42 @@ defmodule Loom.Dashboard.Approvals do
         )
       ) <> "#approval-record"
 
+  def consequence(:approve),
+    do:
+      "Approves this candidate at this gate. Downstream steps may then become eligible; their execution and results still need to be checked."
+
+  def consequence(:reject),
+    do:
+      "Rejects this workflow and stops further admission. Work already dispatched may still need outcome review."
+
+  attr(:run, :map, required: true)
+  attr(:step, :map, required: true)
+
+  def target(assigns) do
+    downstream =
+      for step <- assigns.run.steps,
+          assigns.step.id in Map.get(step, :dependencies, []),
+          do: step.id
+
+    assigns = assign(assigns, :downstream, downstream)
+
+    ~H"""
+    <section id="decision-target" class="loom-decision-target">
+      <h3>Decision for {@step.id}</h3>
+      <dl class="loom-decision-scope">
+        <dt>Policy</dt><dd>{@step.gate.policy} · version {@step.gate.policy_version}</dd>
+        <dt>Candidate from</dt><dd>{if @step.dependencies == [], do: "No upstream steps", else: Enum.join(@step.dependencies, ", ")}</dd>
+        <dt>Directly downstream</dt><dd>{if @downstream == [], do: "No downstream steps", else: Enum.join(@downstream, ", ")}</dd>
+      </dl>
+      <div class="loom-decision-consequences">
+        <div><h4>If approved</h4><p>{consequence(:approve)}</p></div>
+        <div><h4>If rejected</h4><p>{consequence(:reject)}</p></div>
+      </div>
+      <p class="loom-muted">The command binds this candidate, policy evidence and run revision. A changed run requires a fresh review.</p>
+    </section>
+    """
+  end
+
   attr(:state, :map, required: true)
   attr(:run, :map, required: true)
   attr(:base, :string, required: true)
@@ -192,6 +228,12 @@ defmodule Loom.Dashboard.Approvals do
       <p class="loom-muted">
         Historical record. Current step results may differ from the evidence reviewed at this decision.
       </p>
+      <p :if={@event.data["decision"] == "approve"}>
+        This decision approved the recorded candidate at this gate. It does not establish the outcome of downstream work.
+      </p>
+      <p :if={@event.data["decision"] == "reject"}>
+        This decision rejected the workflow. Review execution for the outcome of any work already dispatched.
+      </p>
       <dl>
         <dt>Actor</dt><dd>{@event.data["actor_id"] || "Unknown"}</dd>
         <dt>Recorded at</dt><dd>{Components.timestamp(@event.at_unix_ms)}</dd>
@@ -212,7 +254,7 @@ defmodule Loom.Dashboard.Approvals do
               "tab" => "decisions",
               "step" => @gate_step.id
             })
-          ) <> "#step-inspector"
+          ) <> "#approval-review"
         }
       >View current gate</.link>
       <.link
@@ -222,7 +264,8 @@ defmodule Loom.Dashboard.Approvals do
             @base,
             @run.workflow_id,
             Map.merge(Loom.Dashboard.RunNavigation.keep(@params, ["step", "attempt"]), %{
-              "tab" => "history",
+              "tab" => "execution",
+              "history" => "1",
               "event_after" => @event.sequence - 1
             })
           ) <> "#event-#{@event.sequence}"

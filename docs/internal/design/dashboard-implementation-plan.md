@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–06 complete. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 adds the all-age attention inbox, including durable capacity/budget holds and explicit resolution.
+**Status:** UX-01–06 complete. UX-07 in progress: result/decision presentation and accounting audit implemented; contributor and receipt drill-downs remain. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 adds the all-age attention inbox, including durable capacity/budget holds and explicit resolution.
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -58,7 +58,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-04 | Better discovery and stable live updates | UX-01–03 | Complete; [validation](../validation.md#2026-09-26--ux-04-columns-saved-views-and-stable-runs) |
 | UX-05 | Execution timeline with explicit timing coverage | UX-03; timing/identity audit | Complete: [timing contract](dashboard-timing-contract.md), paged attempts/waits, explicit model/tool spans, selected CLI mappings and [declared child runs](child-runs.md) |
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Complete: six categories, durable admission holds and explicit resolution |
-| UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Planned in bounded increments |
+| UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | In progress: result/decision reading and accounting audit; bounded usage drill-downs remain |
 | UX-08 | Related runs and sessions | Trusted correlation query | Contract-dependent |
 | UX-09 | Workflow registry and service execution resources | Service scope, registry and worker/Airlock contracts | Contract-dependent |
 
@@ -303,6 +303,13 @@ exact evidence and command bindings. The UI owns no second workflow state machin
 
 ## UX-07 — Output, decisions and accounting depth
 
+**First slice implemented:** Output opens the primary artifact preview, distinguishes
+execution from host-reported checks and keeps recorded output accessible. Decisions
+explains target, policy and consequences before fingerprints. Attempt Usage shows
+original/effective verified charges and correction counts. No new aggregate is added.
+See the [contract audit and remaining work](dashboard-output-decisions-usage.md).
+
+
 Improve the components reorganized in UX-03: put the resulting artifact and its
 verification evidence first; explain decision target, consequence and policy;
 link reported/estimated/settled usage to contributing attempts and receipts.
@@ -423,4 +430,4 @@ a contract-dependent feature complete merely because its tab or empty state exis
 **Validation:** See [UX-01](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading)
 [UX-02](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries),
 and [UX-03](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation).
-UX-06 is complete as described above; UX-07 onward remain plans.
+UX-06 is complete as described above. UX-07 is in progress; UX-08 onward remain plans.

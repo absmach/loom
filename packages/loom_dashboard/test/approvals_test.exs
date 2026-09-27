@@ -59,4 +59,30 @@ defmodule Loom.Dashboard.ApprovalsTest do
              dependencies: ["review", "retrying", "gate", "empty", "missing"]
            }) == [%{step: "review", attempt: "second"}]
   end
+
+  test "decision target names policy and direct consequences without claiming execution" do
+    step = %{
+      id: "accept",
+      dependencies: ["review"],
+      gate: %{policy: "<b>Editorial</b>", policy_version: "2"}
+    }
+
+    run = %{
+      steps: [
+        step,
+        %{id: "publish", dependencies: ["accept"]},
+        %{id: "unrelated", dependencies: []}
+      ]
+    }
+
+    html = render_component(&Approvals.target/1, run: run, step: step)
+    assert html =~ "Decision for accept"
+    assert html =~ "&lt;b&gt;Editorial&lt;/b&gt;"
+    assert html =~ "version 2"
+    assert html =~ "publish"
+    refute html =~ "unrelated"
+    assert html =~ "may then become eligible"
+    assert html =~ "Rejects this workflow"
+    assert html =~ "already dispatched"
+  end
 end

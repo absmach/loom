@@ -90,6 +90,9 @@ defmodule DashboardHost.RunTabsTest do
     {_, run} = fixture()
     {:ok, view, _} = live(build_conn(), url(run))
     tab(view, "decisions")
+    assert has_element?(view, "#decision-target", "If approved")
+    assert has_element?(view, "#decision-target", "Rejects this workflow")
+    assert has_element?(view, "details.loom-decision-evidence:not([open])")
     view |> element("#candidate-evidence-links a") |> render_click()
     bookmark = assert_patch(view)
     query = URI.decode_query(URI.parse(bookmark).query)
@@ -100,6 +103,9 @@ defmodule DashboardHost.RunTabsTest do
              List.last(Enum.find(run.steps, &(&1.id == "review")).attempts).attempt_id
 
     assert has_element?(view, "#run-output:not([hidden]) #attempt-inspection")
+    assert has_element?(view, "#output-verification", "Completion does not establish")
+    assert has_element?(view, ".loom-inspection-panel[open] .loom-inspection-text")
+    assert has_element?(view, ".loom-recorded-output:not([open])")
     {:ok, reopened, _} = live(build_conn(), bookmark)
     assert has_element?(reopened, "#run-output:not([hidden])")
   end
