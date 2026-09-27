@@ -20,7 +20,7 @@ inform execution investigation, trace/inspector layout and discovery. Agent
 observability references inform evidence and accounting. This plan adopts selected
 patterns, not a promise of feature parity or a wholesale copy of a console.
 
-This is the current dashboard delivery backlog. The [D-series roadmap](dashboard-roadmap.md)
+This is the completed dashboard delivery and acceptance record. The [D-series roadmap](dashboard-roadmap.md)
 and completed PostgreSQL qualifications remain historical completion records.
 Do not reopen those milestones or require a full engine rewrite for layout work.
 User documentation continues to describe shipped behavior; update it when each
@@ -31,15 +31,16 @@ slice lands, not when a target feature is merely designed.
 - Runs is the default landing page, with **All runs | Metrics | Usage** and an
   **Execution** link to the standalone service page (UX-09).
   Status chips filter the list; they are not another navigation hierarchy.
-- One run has **Execution | Logs | Output | Decisions | Usage**. Begin
-  with the working graph beside an inspector; introduce Timeline/Graph later.
+- One run has **Execution | Logs | Output | Decisions | Usage**. Execution has
+  Graph/Timeline above the selected-step inspector and Run history pair. Graph
+  remains the default.
 - Keep run identity, stored status, evidence-backed reason, freshness and permitted
   actions together in a compact header. Label creation time as Created. Display
   Started only when an actual execution-start timestamp exists.
 - Preserve collection context, selected attempt and evidence bookmarks through
   drill-down, refresh, browser Back and direct links.
-- Needs attention initially declares its approvals-only coverage. Expand it into
-  an unresolved-issue inbox only with a bounded, authorized query contract.
+- Needs attention is the independent all-age, six-category unresolved-issue inbox
+  delivered in UX-06, backed by a bounded, authorized query contract.
 - Separate execution completion from evaluation quality. Separate reported tokens,
   estimated cost, settled charges, unknown usage and held reservations.
 - Add Sessions, Workflows and service Execution only when backed by real identities
@@ -48,10 +49,11 @@ slice lands, not when a target feature is merely designed.
 
 ## Delivery order
 
-Each slice should be reviewable and deployable without waiting for the later
-service architecture. Statuses below are planning states, not qualification claims.
+All nine slices are complete within their documented contracts and qualification
+bounds. The sections below retain the delivery sequence and acceptance criteria;
+later delivered changes supersede the explicitly marked earlier slice boundaries.
 
-| Slice | Result | Depends on | Initial status |
+| Slice | Result | Depends on | Completion status |
 | --- | --- | --- | --- |
 | UX-01 | Compact Runs views and selective loading | Existing projections and controls | Complete; [validation](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading) |
 | UX-02 | Persistent investigation context and truthful summaries | UX-01 route conventions | Complete; [validation](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries) |
@@ -63,12 +65,16 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-08 | Related runs and sessions | Trusted correlation query | Complete: trusted correlation, bounded queries and scoped navigation |
 | UX-09 | Workflow registry and service execution resources | Service scope, registry and worker/Airlock contracts | Complete: bounded host observations, verified registry/run links and canonical Execution |
 
-**First milestone: UX-01–03.** Finish it before broadening the resource model.
-Next improve discovery, then implement the timeline and inbox after their audits.
-A later contract-dependent slice need not prevent independent presentation work.
-No calendar estimate is asserted before the contract audits.
+**Delivery sequence (completed):** UX-01–03 established Runs organization and
+investigation before discovery, timing, the inbox and contract-backed resources.
+No further UX milestone is scheduled in this plan. Shared-service deployment and
+production Airlock collection remain separate integration work.
 
 ## UX-01 — Runs views and selective loading
+
+**Historical slice boundary:** UX-01 introduced four collection tabs. UX-09
+subsequently moved Execution to its canonical standalone page and retained a
+scope-preserving Runs link and legacy URL/receipt redirects.
 
 Move the table into the first viewport and stop querying every summary for every
 list refresh. Keep existing controls reachable and their scope explicit.
@@ -131,11 +137,11 @@ additional visualizations.
 - Label the current Needs attention filter as approvals only and show its time
   window until UX-06 replaces the discovery contract.
 
-**Slice boundary:** UX-02 establishes and tests normalized `tab` URL state and
-same-target command retention through LiveView patches. The five visible tabs,
-panel partitioning, keyboard traversal and full-width inspection ship in UX-03. Existing
-panels remain visible during this foundation slice; a `tab` parameter alone does
-not yet hide them. No layout fields are currently supported in return context.
+**Historical slice boundary:** UX-02 established normalized `tab` URL state and
+same-target command retention through LiveView patches. UX-03 subsequently shipped
+the five visible tabs, panel partitioning, keyboard traversal and full-width
+inspection, keeping Run history beside the inspector. UX-04 added supported
+column/layout context. The approvals-only discovery above was replaced by UX-06.
 
 **Acceptance:** Opening a filtered/paged list row, changing detail tab state, reloading,
 and returning restores the intended collection. Copied bookmarks resolve the same
@@ -346,7 +352,7 @@ backfill. See the [session contract and design](dashboard-sessions.md).
 
 ## UX-09 — Service resources
 
-UX-09 needs service application/environment identity, a read-only workflow/version
+UX-09 delivers service application/environment identity, a read-only workflow/version
 registry, worker liveness and capabilities, and Airlock resource mappings. Show
 Workers, Sandboxes and Capacity only with real authorized observations. Distinguish
 connectivity, placement eligibility, admission limits and observed cleanup.
@@ -409,7 +415,7 @@ Record commands, fixture identity, outcomes and remaining limits in the
 [validation history](../validation.md) when work lands. A passing screenshot does
 not establish authority, accounting or recovery correctness.
 
-## Start here and maintain the plan
+## Completion record and plan maintenance
 
 **UX-01 is complete:** collection view state, selective loaders, compact Runs
 layout and existing panels behind tabs are implemented. Receipt-only bookmarks
@@ -459,4 +465,5 @@ a contract-dependent feature complete merely because its tab or empty state exis
 **Validation:** See [UX-01](../validation.md#2026-09-26--ux-01-runs-views-and-selective-loading)
 [UX-02](../validation.md#2026-09-26--ux-02-investigation-context-and-truthful-summaries),
 and [UX-03](../validation.md#2026-09-26--ux-03-run-tabs-and-split-investigation).
-UX-06–08 are complete as described above; UX-09 onward remain plans.
+UX-06–09 are complete as described above. See [UX-09 validation](../validation.md#2026-09-27--ux-09-service-resources)
+for the final resource/navigation slice. No further UX slice is scheduled here.

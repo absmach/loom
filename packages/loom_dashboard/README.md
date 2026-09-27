@@ -56,8 +56,11 @@ ahead of storage also show a reset notice. Subscription expiry refreshes the run
 without removing its approval controls. Retention does not erase command receipts
 or accounting evidence. See the [event contract](../../docs/internal/design/event-history.md).
 
-The [dashboard and engine roadmap](../../docs/internal/design/dashboard-roadmap.md)
-tracks the remaining deliveries and dated Oban Pro/Web and Hatchet comparisons.
+The [dashboard implementation plan](../../docs/internal/design/dashboard-implementation-plan.md)
+records completed UX-01–09 scope and validation. The
+[dashboard and engine roadmap](../../docs/internal/design/dashboard-roadmap.md)
+preserves D-series completion records, dated competitive comparisons and the
+separate planned shared-service track.
 
 Try the [runnable host](../../examples/dashboard_host/README.md). Current qualification:
 Elixir 1.20.2 / OTP 29, Phoenix 1.8.14 and LiveView 1.2.12.
@@ -879,12 +882,17 @@ attempt axis. See [child runs](../../docs/internal/design/child-runs.md).
 ### Needs attention
 
 The sidebar opens `/attention`, an independent inbox across all run creation dates.
-It shows approvals, uncertain outcomes, recovery and unconfirmed cleanup from the
-native `Loom.attention/3` query, with issue age separate from run age. Type counts and
-rows include only readable workflows; polling removes resolved or revoked issues.
+It shows approvals, uncertain outcomes, recovery, unconfirmed cleanup, capacity
+holds and budget holds from the native `Loom.attention/3` query, with issue age
+separate from run age. Type counts and rows include only readable workflows;
+polling removes resolved or revoked issues.
 Review links retain the workspace and exact step/attempt. Existing approval status
-URLs remain run-list filters. Capacity/budget admission failures are not yet active
-blocker categories. Discovery and attempt bounds each cap at 10,000; bound failures
+URLs remain run-list filters. Definitions opting into `admission_policy: :suspend`
+retain capacity/budget admission holds until explicit authorized resume or guarded
+cancellation; raising limits does not resume work. Legacy terminal admission
+failures are not reclassified as open issues. See the
+[attention contract](../../docs/internal/design/dashboard-attention-inbox.md).
+Discovery and attempt bounds each cap at 10,000; bound failures
 show unavailable data rather than partial totals. Later pages are live keyset
 observations; Refresh inbox returns to the first page for newly arriving issues.
 

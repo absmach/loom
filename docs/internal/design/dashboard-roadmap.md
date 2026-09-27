@@ -3,7 +3,7 @@
 **Direction accepted:** 2026-09-17. Preserve the current visual language and make
 Loom an excellent operational interface for agentic systems. Deliver working
 vertical slices through the dashboard, SDK and generic Erlang engine together.
-**Current milestone:** D1 and D2 implemented and validated. D2 includes bounded
+**D-series completion record:** D1 and D2 implemented and validated. D2 includes bounded
 attempt inspection, live activity, scoped artifact links and provider qualification
 with a live Codex CLI workflow plus offline contracts for the other profiles.
 **D3 atomic transitions and recovery: complete for the qualified supported profile.**
@@ -16,12 +16,12 @@ the agreed three-item follow-up is also implemented and qualified.** See the [D6
 
 **Dashboard UX direction accepted, 2026-09-26:** Hatchet, Trigger.dev and Inngest
 are the primary dashboard references. The [accepted dashboard design](agentic-dashboard-organization.md)
-and [implementation plan](dashboard-implementation-plan.md) define the next UX
-milestones, starting with Runs organization and execution investigation. The
-[competitive review](dashboard-competitive-review-2026-09-26.md) records sources
-and local findings. UX-01–03 (Runs organization, investigation context and split run detail) are
-implemented and validated; UX-04 is next. The completed D-series
-milestones below retain their recorded scope and evidence.
+and [implementation plan](dashboard-implementation-plan.md) record the delivered
+UX-01–09 scope, completed on 2026-09-27: run discovery and investigation, retained
+timing, the attention inbox, evidence/accounting, sessions and service resources.
+The [competitive review](dashboard-competitive-review-2026-09-26.md) records sources
+and local findings. The completed D-series milestones below retain their recorded
+scope and evidence; shared-service and Airlock integration remain separate tracks.
 
 ## Product principles
 
@@ -408,7 +408,8 @@ Pin the release and edition when performing that analysis; the documentation rev
 does not establish tested parity or superiority. Compare a deterministic artifact →
 validation → approval → publication workflow, including loss of the completion
 response after publication, duplicate delivery, recovery effort and accounting.
-This research is deferred to the service track; continue the current D6 implementation.
+This research is deferred to the service track; it does not reopen completed D6
+or UX-01–09 work.
 
 ## Continuous comparison and release discipline
 

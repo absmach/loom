@@ -1,11 +1,13 @@
 # Dashboard organization for agentic AI infrastructure
 
 **Date:** 2026-09-25
-**Status:** Design direction accepted on 2026-09-26; UX-01–03 complete, UX-04 next
+**Status:** Design direction accepted on 2026-09-26; UX-01–09 complete as of 2026-09-27
 **Related:** [Competition and product direction](agentic-infrastructure-competition.md),
 [service architecture](loom-airlock-atomic.md), [dashboard roadmap](dashboard-roadmap.md)
 
-**Accepted update, 2026-09-26:** This design incorporates the [expanded competitive review and local UI findings](dashboard-competitive-review-2026-09-26.md), including a dedicated Logs tab and explicit mixed scopes within Runs → Execution. The [dashboard implementation plan](dashboard-implementation-plan.md) is the delivery backlog and acceptance record. Acceptance of the direction does not imply that the target pages already exist.
+**Accepted update, 2026-09-26:** This design incorporates the [expanded competitive review and local UI findings](dashboard-competitive-review-2026-09-26.md), including a dedicated Logs tab and explicit mixed scopes within Runs → Execution.
+
+**Completion update, 2026-09-27:** The [dashboard implementation plan](dashboard-implementation-plan.md) records completed scope and acceptance. The historical baseline and initial navigation below describe the starting design; broader target ideas are not additional delivery commitments. UX-09 made Workflows and service Execution canonical, with Runs linking to Execution.
 
 ## Recommendation
 
@@ -47,19 +49,24 @@ These products set expectations for operational usefulness. Our potential advant
 is connecting execution evidence to approvals, current authority and settled
 business effects in the same investigation.
 
-## Where Loom is today
+## Historical baseline — 2026-09-25
 
-The current [router](../../../packages/loom_dashboard/lib/loom/dashboard/router.ex)
-provides the run list, run detail and schedules. The
-[navigation](../../../packages/loom_dashboard/lib/loom/dashboard/live.ex) includes
-Runs, Needs attention and optional Schedules. **Needs attention currently means
+Before UX-01–09, the [router](../../../packages/loom_dashboard/lib/loom/dashboard/router.ex)
+provided the run list, run detail and schedules. The
+[navigation](../../../packages/loom_dashboard/lib/loom/dashboard/live.ex) included
+Runs, Needs attention and optional Schedules. **Needs attention then meant
 `waiting_for_approval` only**, not a general incident inbox.
 
-Run detail is graph-first, followed by approval/usage panels and an attempt
-inspector with activity, results and retained evidence. Capacity and usage already
-have bounded views, but there is no shipped service-wide worker fleet, sandbox
-catalog, conversation-session index or workflow deployment catalog. The
-[user guide](../../dashboard.md) records the actual data and action limits.
+Run detail was graph-first, followed by approval/usage panels and an attempt
+inspector with activity, results and retained evidence. Capacity and usage had
+bounded views; sessions and service-resource catalogs were not yet shipped.
+
+UX-01–09 have since delivered run tabs and Graph/Timeline investigation, the
+six-category attention inbox, evidence/accounting drill-downs, trusted sessions,
+a read-only workflow/version registry and canonical Execution resource views.
+Production resource observations remain host-supplied; workflow deployment and
+sandbox provisioning are not dashboard capabilities. The
+[user guide](../../dashboard.md) records current data and action limits.
 
 The design below names target pages. Do not publish empty navigation items or
 relocate current controls behind an unimplemented API.
@@ -111,6 +118,11 @@ that explains them; global catalogs can follow demonstrated search needs.
 ## Runs: the daily entry point
 
 ### Horizontal navigation within Runs
+
+**Initial design, superseded in UX-09:** the four-tab layout below was delivered
+in UX-01. Runs now has All runs, Metrics and Usage, plus a link to canonical
+Execution carrying workspace and cohort context. Legacy Execution/receipt URLs
+redirect there; capacity controls have one owning surface.
 
 Use a second navigation level beneath the Runs heading to separate the content
 currently stacked above the table. Start with **All runs, Metrics, Usage and
@@ -271,9 +283,10 @@ reasoning. Large artifacts remain references fetched through authorized access.
 
 ## Needs attention: a working inbox
 
-Keep the existing name while broadening its meaning through a real query contract.
-Until then, visibly label its coverage as approvals only and show the creation-time
-window; do not imply that the current filter finds every unresolved issue.
+UX-06 delivered the independent all-age inbox through the
+[bounded attention query](dashboard-attention-inbox.md). It includes all six
+categories below (capacity and budget are separate kinds). Legacy approval-status
+URLs retain their run-list filter meaning; they are not the inbox.
 Group items by what a person can do, with the age of the unresolved issue and a
 plain-language explanation.
 
@@ -351,16 +364,15 @@ adds a dashboard-owned scheduler, billing ledger or provider parser.
 
 ## Implementation sequence and prerequisites
 
-The [dashboard implementation plan](dashboard-implementation-plan.md) owns delivery
-order, code boundaries, dependencies and acceptance checks. Its first milestone is
-UX-01 through UX-03: Runs organization, navigation integrity and full-width run detail.
-These slices use existing contracts and preserve the working graph and controls.
+The [dashboard implementation plan](dashboard-implementation-plan.md) records
+completed UX-01–09 delivery, code boundaries, dependencies and acceptance checks.
+UX-01–03 established Runs organization, navigation integrity and full-width run
+detail; UX-04–09 delivered discovery, timing, the attention inbox, evidence/accounting,
+sessions and service resources.
 
-Discovery, the timeline, the broader attention inbox, agent evidence/accounting,
-sessions and service resources follow as independently reviewable slices. Audit
-existing query coverage before adding engine changes. New service resources need
-real identities and authorized data; never fill target navigation with fake workers,
-empty sessions or estimates disguised as settled charges.
+Production integrations supply real identities and authorized observations through
+those contracts. Broader service architecture and target navigation ideas outside
+the completed plan remain separate work, not unfinished UX milestones.
 
 Validate three primary tasks: diagnose a failed run, approve the correct candidate,
 and reconcile a lost effect reply. Preserve the existing supported dashboard
