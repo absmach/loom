@@ -236,11 +236,27 @@ schema(capacity_result) -> object(#{schema_version => version, command_id => id}
 schema(set_capacity) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, max_workers => {integer, 0, 1024}, reason => {text, 4096}});
 schema(telemetry_query) -> object(#{schema_version => version});
+schema(service_resources) -> object(#{schema_version => version});
+schema(resource_snapshot) -> object(#{schema_version => version, observed_at_unix_ms => revision,
+    services => {list, object(#{scope => scope_schema(), application_name => id, environment => id}), 0, 64},
+    workflows => {list, object(#{scope => scope_schema(), registry_id => id, name => id,
+        definition_version => id, policy_version => id, definition_digest => digest,
+        observed_at_unix_ms => {optional, revision}, input_schema => {optional, json},
+        operations => {list, object(#{name => id, version => id}), 0, 256},
+        policy_refs => {list, id, 0, 32}, run_ids => {list, id, 0, 16}}), 0, 64},
+    sandboxes => {list, object(#{scope => scope_schema(), sandbox_id => id, provider => id,
+        workflow_id => id, step_id => id, attempt_id => id,
+        observed_at_unix_ms => {optional, revision},
+        state => {enum, [pending, running, stopped, failed, unknown]},
+        cleanup => {enum, [not_requested, requested, confirmed, unknown]}}), 0, 64}});
 schema(executor_list) -> object(#{schema_version => version});
 schema(executor_snapshot) -> object(#{schema_version => version, observed_at_unix_ms => revision,
     executors => {list, object(#{executor_id => id, name => id, scope => scope_schema(),
         health => {enum, [healthy, degraded, unhealthy, unknown]},
         observed_at_unix_ms => {optional, revision},
+        connectivity => {optional, {enum, [connected, disconnected, unknown]}},
+        eligible_operations => {optional, {list, object(#{name => id, version => id}), 0, 64}},
+        capabilities => {optional, {list, id, 0, 32}},
         active => {optional, revision}, max_concurrency => {optional, revision}}), 0, 128}});
 schema(workflow_history) ->
     {object, Fields} = schema(workflow_list),

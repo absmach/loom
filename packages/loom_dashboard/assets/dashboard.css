@@ -1527,3 +1527,24 @@
 #sessions-page td { max-width: 380px; overflow-wrap: anywhere; }
 #sessions-page td small { display: block; margin-top: 4px; }
 #sessions-page .loom-table { min-width: 660px; }
+
+/* Scoped service catalogs reuse the dashboard's compact inspection surfaces. */
+.loom-dashboard .loom-resource-identity { margin-bottom: 1.5rem; }
+.loom-dashboard .loom-resource-identity p { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.loom-dashboard .loom-registry-entry { margin: 1rem 0; }
+.loom-dashboard .loom-resource-body { padding: 1.25rem; min-width: 0; }
+.loom-dashboard .loom-resource-facts { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .5rem 1rem; }
+.loom-dashboard .loom-resource-facts dt { color: var(--loom-muted, #8895aa); }
+.loom-dashboard .loom-resource-facts dd { margin: 0; overflow-wrap: anywhere; }
+.loom-dashboard .loom-resource-schema { margin: 1rem 0; }
+.loom-dashboard .loom-resource-schema summary { cursor: pointer; }
+.loom-dashboard .loom-resource-schema[open] summary { margin-bottom: .75rem; }
+.loom-dashboard .loom-resource-schema code { overflow-wrap: anywhere; }
+.loom-dashboard .loom-resource-schema pre { overflow: auto; max-height: 20rem; }
+.loom-dashboard .loom-resource-runs p { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.loom-dashboard .loom-resource-runs a { overflow-wrap: anywhere; }
+.loom-dashboard .loom-resource-cohort { margin-top: 2rem; }
+@media (max-width: 600px) {
+  .loom-dashboard .loom-resource-facts { grid-template-columns: 1fr; gap: .25rem; }
+  .loom-dashboard .loom-resource-facts dd { margin-bottom: .65rem; }
+}

@@ -8,6 +8,25 @@ defmodule DashboardHost.Demo do
   end
 
   def submit(title, mode \\ "wait", delay \\ 0, admission_policy \\ :fail, session \\ nil) do
+    definition = definition(title, mode, admission_policy)
+
+    id =
+      "demo-" <>
+        Integer.to_string(System.system_time(:microsecond)) <>
+        "-" <> Integer.to_string(System.unique_integer([:positive]))
+
+    command =
+      Loom.Workflow.submission(definition, id, id, %{
+        "title" => title,
+        "mode" => mode,
+        "delay_ms" => delay
+      })
+
+    command = if session, do: Map.put(command, :session, session), else: command
+    Loom.submit(DashboardHost.Loom, context(), command)
+  end
+
+  def definition(title, mode, admission_policy) do
     definition =
       Loom.Testing.fixture()
       |> Map.put(:name, title)
@@ -43,20 +62,7 @@ defmodule DashboardHost.Demo do
 
     definition = Map.put(definition, :admission_policy, admission_policy)
 
-    id =
-      "demo-" <>
-        Integer.to_string(System.system_time(:microsecond)) <>
-        "-" <> Integer.to_string(System.unique_integer([:positive]))
-
-    command =
-      Loom.Workflow.submission(definition, id, id, %{
-        "title" => title,
-        "mode" => mode,
-        "delay_ms" => delay
-      })
-
-    command = if session, do: Map.put(command, :session, session), else: command
-    Loom.submit(DashboardHost.Loom, context(), command)
+    definition
   end
 
   def launch(title, mode, delay, session \\ nil) do

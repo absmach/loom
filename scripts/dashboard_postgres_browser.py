@@ -20,6 +20,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--sessions-only', action='store_true')
+    parser.add_argument('--resources-only', action='store_true')
     parser.add_argument('--evidence-only', action='store_true')
     parser.add_argument('--timeline-only', action='store_true')
     parser.add_argument('--attention-only', action='store_true')
@@ -34,6 +35,10 @@ def main():
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, PHX_SERVER='true', PORT=str(port), MIX_ENV='dev', LOOM_DEMO_SEED='true')
     command = ['mix', 'run', '--no-halt']
+    if args.resources_only:
+        (output / 'resources-ready').unlink(missing_ok=True)
+        env.update(LOOM_RESOURCES_READY=str(output / 'resources-ready'))
+        command = ['mix', 'run', '-r', str(ROOT / 'scripts/dashboard_resources_fixture.exs'), '--no-halt']
     if args.evidence_only:
         (output / 'usage-ready').unlink(missing_ok=True)
         env.update(LOOM_USAGE_READY=str(output / 'usage-ready'))
@@ -55,7 +60,7 @@ def main():
                 try:
                     # Endpoint starts before all scopes finish seeding. Wait for
                     # each fixture before the browser freezes its creation range.
-                    ready = (not args.attention_only or (output / 'admission-ready').exists()) and (not args.evidence_only or (output / 'usage-ready').exists())
+                    ready = (not args.resources_only or (output / 'resources-ready').exists()) and (not args.attention_only or (output / 'admission-ready').exists()) and (not args.evidence_only or (output / 'usage-ready').exists())
                     for route, title in [('/loom', 'Product brief'),
                                          ('/loom?workspace=review', 'Review queue'),
                                          ('/loom?workspace=sandbox', 'Sandbox draft')]:
@@ -74,6 +79,8 @@ def main():
                                LOOM_SCREENSHOTS=str(output / 'dashboard'))
             checks = ['check_dashboard_timeline.cjs'] if args.timeline_only else [
                 'check_dashboard_browser.cjs', 'check_dashboard_timeline.cjs']
+            if args.resources_only:
+                checks = ['check_dashboard_resources.cjs']
             if args.sessions_only:
                 checks = ['check_dashboard_sessions.cjs']
             if args.evidence_only:

@@ -1,7 +1,7 @@
 %% Host-reported inventory. No scheduling, probing, durable health or inference
 %% from attempts. The host owns observation collection and executor identity.
 -module(loom_executor_view).
--export([query/2]).
+-export([query/2, observe/3, freshness/3]).
 -callback snapshot(map(), map()) -> {ok, map()} | {error, term()}.
 
 query(Options, Context) ->
@@ -10,7 +10,7 @@ query(Options, Context) ->
         ok ->
             Result = case maps:get(executor_inventory, Options, undefined) of
                 undefined -> empty(not_configured);
-                Config -> project(observe(Config, Context), Config, Options, Context)
+                Config -> project(observe(Config, Context, fun validate/1), Config, Options, Context)
             end,
             %% Recheck collection authority after a potentially slow host callback.
             case loom_authorization:check(Options, observe_executors, Context, Resource) of
@@ -44,6 +44,9 @@ row(E, Now, Age, CollectionFresh) ->
         reported_health => Reported, health => case Current of true -> Reported; false -> unknown end,
         freshness => Fresh, observed_at_unix_ms => At,
         active => case Current of true -> maps:get(active, E, null); false -> null end,
+        connectivity => case Current of true -> maps:get(connectivity, E, unknown); false -> unknown end,
+        eligible_operations => case Current of true -> maps:get(eligible_operations, E, null); false -> null end,
+        capabilities => case Current of true -> maps:get(capabilities, E, null); false -> null end,
         max_concurrency => case Current of true -> maps:get(max_concurrency, E, null); false -> null end}.
 
 freshness(null, _, _) -> unknown;
@@ -54,12 +57,12 @@ freshness(_, _, _) -> fresh.
 %% Each read has one short-lived guardian and one callback worker. The guardian
 %% bounds callback lifetime even if the querying process exits. Aliases discard
 %% late replies; callback failures never restart an instance or its workflows.
-observe(#{module := Module, options := ProviderOptions}, Context) ->
+observe(#{module := Module, options := ProviderOptions}, Context, Validate) ->
     Caller = self(), Alias = alias(),
     {Guardian, Monitor} = spawn_monitor(fun() ->
         process_flag(trap_exit, true), Owner = monitor(process, Caller), Me = self(),
         Worker = spawn_opt(fun() ->
-            Reply = try validate(Module:snapshot(Context, ProviderOptions)) catch _:_ -> {error, unavailable} end,
+            Reply = try Validate(Module:snapshot(Context, ProviderOptions)) catch _:_ -> {error, unavailable} end,
             Me ! {observation, self(), Reply}
         end, [link, {max_heap_size, #{size => 1048576, kill => true, error_logger => false}}]),
         Reply = receive

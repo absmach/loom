@@ -31,8 +31,12 @@ const crypto = require("node:crypto");
       await page.waitForSelector(".phx-connected");
     };
     const switchView = async view => {
+      if (new URL(page.url()).pathname.endsWith("/execution")) {
+        await page.locator("#execution-back-runs").click();
+        await page.waitForSelector("#runs-view-all[aria-current='page']");
+      }
       await page.locator(`#runs-view-${view}`).click();
-      await page.waitForSelector(`#runs-view-${view}[aria-current="page"]`);
+      await page.waitForSelector(view === "execution" ? "#execution-tab-capacity[aria-current='page']" : `#runs-view-${view}[aria-current="page"]`);
     };
     const runTab = async (tab, pane) => {
       const link = page.locator(`#run-tab-${tab}`);
@@ -271,11 +275,15 @@ const crypto = require("node:crypto");
     await switchView("execution");
     assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
     assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
+    await page.locator("#execution-tab-workers").click();
+    await page.waitForSelector("#executor-inventory-table");
     assert.equal(await page.locator("#executor-inventory-table tbody tr").count(), 4);
     assert.equal(await page.locator('[data-executor="demo-healthy"] .health-healthy').innerText(), "Healthy");
     assert.equal(await page.locator('[data-executor="demo-stale"] .health-unknown').innerText(), "Unknown");
-    assert.equal(await page.locator('[data-executor="demo-stale"] td').nth(4).innerText(), "—");
+    assert.equal(await page.locator('[data-executor="demo-stale"] td').nth(6).innerText(), "—");
     assert((await page.locator("#executor-inventory-boundary").innerText()).includes("time range do not filter this inventory"));
+    await page.locator("#execution-tab-capacity").click();
+    await page.waitForSelector("#api-telemetry-details");
     const telemetry = page.locator("#api-telemetry-details");
     await telemetry.locator("summary").focus();
     await page.keyboard.press("Enter");

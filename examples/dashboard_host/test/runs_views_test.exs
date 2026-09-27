@@ -39,7 +39,7 @@ defmodule DashboardHost.RunsViewsTest do
       assert has_element?(view, "#cohort-usage")
       refute has_element?(view, "#finish-history")
       view |> element("#runs-view-execution") |> render_click()
-      assert_receive {:trace, ^pid, :call, {Loom, :executors, _}}
+      assert_receive {:trace, ^pid, :call, {Loom, :telemetry, _}}
       assert has_element?(view, "#execution-capacity")
       assert has_element?(view, "#capacity-control")
       refute has_element?(view, "#budget-control")
@@ -52,18 +52,22 @@ defmodule DashboardHost.RunsViewsTest do
   end
 
   test "old receipt bookmarks reveal their owning view and explicit selection wins" do
-    for {key, tab} <- [
-          {"batch", "all"},
-          {"budget", "usage"},
-          {"capacity", "execution"},
-          {"outstanding", "execution"}
-        ] do
+    for {key, tab} <- [{"batch", "all"}, {"budget", "usage"}] do
       {:ok, view, _} = live(build_conn(), "/loom?#{key}=unknown-receipt")
       assert has_element?(view, "#runs-view-#{tab}[aria-current='page']")
       view |> element("#runs-view-metrics") |> render_click()
-      params = :sys.get_state(view.pid).socket.assigns.params
-      assert params[key] == "unknown-receipt"
-      assert params["view"] == "metrics"
+      assert :sys.get_state(view.pid).socket.assigns.params[key] == "unknown-receipt"
+    end
+
+    for key <- ["capacity", "outstanding"] do
+      assert {:error, {:live_redirect, %{to: path}}} =
+               live(build_conn(), "/loom?#{key}=unknown-receipt&workspace=studio")
+
+      assert path =~ "/loom/execution?"
+      assert path =~ "#{key}=unknown-receipt"
+      assert path =~ "workspace=studio"
+      {:ok, view, _} = live(build_conn(), path)
+      assert has_element?(view, "#execution-tab-capacity[aria-current='page']")
     end
 
     {:ok, invalid, _} = live(build_conn(), "/loom?view=unknown&budget=receipt")
@@ -71,7 +75,7 @@ defmodule DashboardHost.RunsViewsTest do
   end
 
   test "reviewed control stays bound across tabs without submitting, then clears on scope change" do
-    {:ok, view, _} = live(build_conn(), "/loom?view=execution")
+    {:ok, view, _} = live(build_conn(), "/loom/execution?resource_tab=capacity")
     view |> element("#capacity-edit") |> render_click()
 
     view
@@ -80,7 +84,7 @@ defmodule DashboardHost.RunsViewsTest do
 
     command = :sys.get_state(view.pid).socket.assigns.capacity.command
     assert command
-    view |> element("#runs-view-all") |> render_click()
+    view |> element("#execution-tab-workers") |> render_click()
     send(view.pid, :refresh)
     render(view)
     state = :sys.get_state(view.pid).socket.assigns.capacity
@@ -88,10 +92,10 @@ defmodule DashboardHost.RunsViewsTest do
     refute state.confirmed
     refute state.busy
     refute has_element?(view, "#capacity-control")
-    view |> element("#runs-view-execution") |> render_click()
+    view |> element("#execution-tab-capacity") |> render_click()
     assert has_element?(view, "#capacity-preview-panel")
     assert :sys.get_state(view.pid).socket.assigns.capacity.command == command
-    render_patch(view, "/loom?view=execution&workspace=sandbox")
+    render_patch(view, "/loom/execution?resource_tab=capacity&workspace=sandbox")
     assert :sys.get_state(view.pid).socket.assigns.capacity.command == nil
   end
 

@@ -36,6 +36,7 @@ defmodule DashboardHost.Application do
           authorization: %{module: DashboardHost.Policy, options: %{}},
           activity: %{module: DashboardHost.Redactor, options: %{}},
           telemetry: true,
+          service_resources: %{module: DashboardHost.ServiceResources, options: %{}},
           executor_inventory: %{module: DashboardHost.ExecutorInventory, options: %{}},
           operations: %{
             {"fixture.repair_assess", "1"} => %{entry | module: DashboardHost.RepairOperation},

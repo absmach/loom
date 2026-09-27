@@ -4,7 +4,7 @@ An optional Phoenix LiveView workflow explorer, embedded in the product that own
 its Loom instance. All engine reads go through the Elixir SDK. The dashboard owns
 no scheduler, worker pool, database, endpoint or authentication system.
 
-The dashboard supplies **Runs**, **Run detail**, **Needs attention**, **Sessions** and an opt-in **Schedules** page: URL filters, page cursors,
+The dashboard supplies **Runs**, **Run detail**, **Needs attention**, **Sessions**, **Workflows**, **Execution** and an opt-in **Schedules** page: URL filters, page cursors,
 step graph with pan/zoom, selectable attempt timeline, input/output inspection,
 failure details, searchable captured log excerpts, opt-in artifact links, approval candidate/evidence and
 ordered event history. Hosts can opt into
@@ -32,7 +32,7 @@ show a request to narrow the time range, never partial totals; controls remain u
 current outcomes of the creation cohort, not completions during the interval.
 See the [aggregate contract and measured scan costs](../../docs/internal/design/workflow-aggregates.md).
 
-Runs also shows **Execution and local capacity** for the entire matching cohort:
+Execution → Capacity shows **Execution and local capacity** for the entire matching cohort:
 operation/version step states, active local workers, queued local work and waiting
 gates. The instance-wide worker limit requires separate native `:observe_capacity`
 permission; denial hides that limit while preserving authorized counts. Local
@@ -520,7 +520,7 @@ reservations and local worker observations. See the
 
 ## Remote executor observations
 
-The Runs page now includes **Remote executors**, an independently authorized view
+Execution → Workers is an independently authorized view
 of the host's `Loom.ExecutorInventory` provider. It shows current and last-reported
 health, freshness, observation time and optional reported activity/limit. Workflow
 search/status/time filters do not filter inventory. Stale or missing evidence shows
@@ -546,7 +546,7 @@ for coverage, integer limits, recovery and measurements.
 
 ## Instance API telemetry
 
-Runs shows **API telemetry** when reading the instance's telemetry status. Hosts
+Execution → Capacity shows **API telemetry** when reading the instance's telemetry status. Hosts
 opt in with `telemetry: true` and grant the separate native `:observe_telemetry`
 permission only to identities allowed to see instance-wide counters across scopes.
 The expandable table shows call outcomes and mean API latency since startup,
@@ -887,3 +887,29 @@ URLs remain run-list filters. Capacity/budget admission failures are not yet act
 blocker categories. Discovery and attempt bounds each cap at 10,000; bound failures
 show unavailable data rather than partial totals. Later pages are live keyset
 observations; Refresh inbox returns to the first page for newly arriving issues.
+
+
+## Service resources
+
+Configure the native instance's optional `service_resources` provider to expose
+trusted application/environment mappings, a read-only workflow/version registry
+and exact Airlock or other sandbox-to-attempt mappings. Implement
+`Loom.ServiceResources.snapshot/2` and read it through `Loom.resources/2`.
+The [service-resource contract](../../docs/internal/design/dashboard-service-resources.md)
+describes the bounded schemas, per-resource authorization and timestamp rules.
+Use `Loom.Workflow.digest/1` for registry definitions: only currently readable runs
+with the exact content digest become links. No definitions or sandbox identities
+are inferred from names or existing run history.
+
+Workflows lives at `/workflows`; Execution lives at
+`/execution?resource_tab=workers|sandboxes|capacity`. Old Runs Execution/receipt
+bookmarks redirect with the workspace and cohort intact. Capacity/outstanding
+forms exist only on Execution; budgets remain in Runs → Usage. Host visibility
+and control permissions remain independent, and receipt reads never submit work.
+
+Worker inventory can also report `connectivity`, `eligible_operations` (name/version
+maps) and `capabilities`. Missing or stale evidence yields unknown current values.
+Neither connectivity nor a capability label establishes available slots, sandbox
+isolation, egress enforcement or completed cleanup. Production hosts supply their
+own cached Airlock/worker observations; the example host has no sandbox mappings
+unless the disposable test harness explicitly installs synthetic reports.

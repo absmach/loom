@@ -1095,3 +1095,20 @@ Default/max discovery scan is 10,000 scoped workflows; pages contain 1–100 ent
 Use `next_cursor` only while `has_more`; `:stale_cursor` requires an empty-cursor
 refresh. Unknown/inaccessible sessions return `:not_found`. No amounts or durations
 are summed. See the [complete contract](../../docs/internal/design/dashboard-sessions.md).
+
+
+### Service resource catalogs
+
+`Loom.resources(instance, context)` reads an optional host `service_resources`
+provider. `Loom.ServiceResources` documents its bounded, scoped callback schema.
+It covers trusted application/environment identity, registered workflow versions
+and sandbox mappings to exact readable attempts. `Loom.Workflow.digest(definition)`
+returns the content digest used to verify registry-to-run links. Run snapshots now
+include `definition_digest`; compact list summaries remain unchanged.
+
+Collection permission is `:observe_resources`; row permissions are
+`:observe_service`, `:observe_workflow_definition`, and `:observe_sandbox`. Run and
+attempt reads still enforce native scope and current `:read` authority. Provider
+failures, invalid reports, stale timestamps and unconfigured catalogs are explicit.
+This is a read-only observation API, with no resource creation or cleanup commands.
+See the [full contract](../../docs/internal/design/dashboard-service-resources.md).

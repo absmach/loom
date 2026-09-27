@@ -420,6 +420,10 @@ defmodule Loom do
     call(fn -> :loom_query.executors(instance, context, %{schema_version: 1}) end)
   end
 
+  @doc "Read authorized host service identity, workflow registry and sandbox observations. See `Loom.ServiceResources`."
+  def resources(instance, context),
+    do: call(fn -> :loom_query.resources(instance, context, %{schema_version: 1}) end)
+
   @doc """
   Submit retained, host-reported attempt evidence, including late usage or corrections.
   Requires `:report_attempt` authority, an exact target, `command_id`, `expected_revision`

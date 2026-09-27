@@ -6241,3 +6241,46 @@ The all-age discovery query deliberately fails closed above 10,000 scoped runs; 
 does not pretend a partial scan is a complete session catalog. External conversation
 activity, shared session controls and billing aggregation are outside this contract.
 See [the completed session design](design/dashboard-sessions.md).
+
+
+## 2026-09-27 — UX-09 service resources
+
+Completed the [service-resource contract](design/dashboard-service-resources.md)
+and Workflows/Execution pages. Optional host catalogs carry explicit service
+identity, registered definition/version metadata and exact sandbox-to-attempt
+mappings. Native scope and per-resource authorization filter all rows; run links
+require the exact full definition digest and current run authority. Stale, missing
+or future sandbox/worker reports cannot establish current state or eligibility.
+
+Execution owns Workers, Sandboxes and Capacity. Legacy Runs Execution/receipt
+links redirect with scope and cohort intact. Reviewed capacity/outstanding/budget
+state and passive receipts survive the relevant tab/filter journeys; scope changes
+clear them. No duplicate capacity forms, deployment/sandbox mutation controls,
+schema migrations or inferred resource mappings were added.
+
+Validation:
+
+- Native executor callback/observation tests: **6 passed**, including new current
+  connectivity/eligibility fields and stale masking.
+- SDK suite: **77 passed, 5 skipped** (existing opt-in tests). New resource tests
+  also passed on disposable PostgreSQL: **7 passed**. Cases cover application,
+  tenant, resource and instance isolation; exact definition/attempt links; denied
+  rows/targets; clock skew and missing timestamps; malformed/oversized/duplicate
+  reports; provider failure/timeout and authorization revocation during callback.
+- Dashboard package: **108 passed**.
+- PostgreSQL host regression: **105 passed, 1 excluded**, covering resource pages,
+  navigation, Runs views, capacity/outstanding/budget review and receipts,
+  attention and run tabs. Final explicit demo catalog names were rechecked with
+  **3 resource tests passed**.
+- Chromium focused resource suite passed desktop/mobile, keyboard disclosure
+  persistence, verified links, synthetic stale/unknown sandbox observations,
+  workspace isolation, reconnect and legacy receipts. Full dashboard and timeline
+  suites passed with the existing control/evidence assertions on their owning
+  routes. Resource styling was inspected in desktop and mobile screenshots.
+- Asset build, architecture boundary check (**91 native modules / 16 product
+  modules**) and whitespace checks passed.
+
+All mutating browser/host fixtures used an owned disposable PostgreSQL project.
+The persistent preview is refreshed separately without seeding, reset, migration,
+retagging or synthetic sandbox reports. Production hosts must supply their own
+cached resource observations; the read-only API does not collect Airlock state.

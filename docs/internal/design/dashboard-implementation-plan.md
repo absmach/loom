@@ -2,7 +2,7 @@
 
 **Accepted:** 2026-09-26
 
-**Status:** UX-01–08 complete. UX-08 adds host-authorized sessions and scoped related-run navigation. UX-07 includes result/decision presentation, coherent accounting contributors and durable settlement/correction evidence. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 adds the all-age attention inbox, including durable capacity/budget holds and explicit resolution.
+**Status:** UX-01–09 complete. UX-09 adds authorized host service catalogs and canonical Workflows/Execution pages. UX-08 adds host-authorized sessions and scoped related-run navigation. UX-07 includes result/decision presentation, coherent accounting contributors and durable settlement/correction evidence. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 adds the all-age attention inbox, including durable capacity/budget holds and explicit resolution.
 
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
@@ -28,7 +28,8 @@ slice lands, not when a target feature is merely designed.
 
 ## Accepted design decisions
 
-- Runs is the default landing page, with **All runs | Metrics | Usage | Execution**.
+- Runs is the default landing page, with **All runs | Metrics | Usage** and an
+  **Execution** link to the standalone service page (UX-09).
   Status chips filter the list; they are not another navigation hierarchy.
 - One run has **Execution | Logs | Output | Decisions | Usage**. Begin
   with the working graph beside an inspector; introduce Timeline/Graph later.
@@ -60,7 +61,7 @@ service architecture. Statuses below are planning states, not qualification clai
 | UX-06 | Actionable attention inbox | UX-02–03; unresolved-issue query | Complete: six categories, durable admission holds and explicit resolution |
 | UX-07 | Deeper output, decisions and usage investigation | UX-03; evidence/aggregation audit | Complete: result/decision evidence, bounded contributors and settlement/correction drill-downs |
 | UX-08 | Related runs and sessions | Trusted correlation query | Complete: trusted correlation, bounded queries and scoped navigation |
-| UX-09 | Workflow registry and service execution resources | Service scope, registry and worker/Airlock contracts | Contract-dependent |
+| UX-09 | Workflow registry and service execution resources | Service scope, registry and worker/Airlock contracts | Complete: bounded host observations, verified registry/run links and canonical Execution |
 
 **First milestone: UX-01–03.** Finish it before broadening the resource model.
 Next improve discovery, then implement the timeline and inbox after their audits.
@@ -355,6 +356,21 @@ observations are explicit; registry versions link to actual runs. When standalon
 Execution becomes canonical, replace the temporary Runs Execution surface with a
 scope-preserving link. Do not maintain duplicate independent control surfaces.
 Schedules remains a distinct resource, with its existing occurrence semantics.
+
+**Delivered:** Optional native/SDK service-resource provider with explicit service
+identity, read-only version metadata and exact-definition run links, and sandbox
+to readable-attempt mappings. Worker reports now separate connectivity and
+operation eligibility. Stale/unknown resource evidence is explicit. Workflows and
+Execution have standalone routes; legacy Runs Execution and receipt bookmarks
+preserve scope, cohort and passive receipt behavior. Capacity controls have one
+owning surface; reviewed commands remain independent of tab/filter changes.
+
+The [service-resource contract](dashboard-service-resources.md) documents bounds,
+permissions and host integration. Production Airlock collection remains the host's
+responsibility; no probe, sandbox provisioning or cleanup control is implied.
+The demo registers explicit templates and has no sandbox mappings by default.
+See [UX-09 validation](../validation.md#2026-09-27--ux-09-service-resources).
+
 
 ## Code boundaries and verification
 

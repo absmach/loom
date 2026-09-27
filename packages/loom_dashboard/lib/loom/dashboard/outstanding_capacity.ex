@@ -2,7 +2,7 @@ defmodule Loom.Dashboard.OutstandingCapacity do
   @moduledoc false
   use Phoenix.Component
   import Phoenix.LiveView, only: [start_async: 3, cancel_async: 2, push_patch: 2]
-  alias Loom.Dashboard.{Access, Actions, Live}
+  alias Loom.Dashboard.{Access, Actions, Resources}
 
   def empty do
     %{
@@ -212,7 +212,7 @@ defmodule Loom.Dashboard.OutstandingCapacity do
       |> reset()
       |> push_patch(
         to:
-          Live.path(
+          Resources.execution_path(
             socket.assigns.base_path,
             Map.drop(socket.assigns.params, ["outstanding", "id"])
           )
@@ -245,7 +245,7 @@ defmodule Loom.Dashboard.OutstandingCapacity do
 
       socket
       |> assign(outstanding: state)
-      |> push_patch(to: Live.path(socket.assigns.base_path, params))
+      |> push_patch(to: Resources.execution_path(socket.assigns.base_path, params))
       |> start_async({:outstanding, command.command_id}, fn ->
         with {_, {:ok, fresh}} <- Access.load(resolver, session, workspace),
              true <- Actions.identity(fresh) == binding,

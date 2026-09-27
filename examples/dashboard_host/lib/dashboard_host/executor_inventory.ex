@@ -13,6 +13,12 @@ defmodule DashboardHost.ExecutorInventory do
       scope: scope,
       health: :healthy,
       observed_at_unix_ms: now,
+      connectivity: :connected,
+      eligible_operations: [
+        %{name: "fixture.draft", version: "1"},
+        %{name: "fixture.review", version: "1"}
+      ],
+      capabilities: ["synthetic demo worker"],
       active: 1,
       max_concurrency: 4
     }

@@ -54,6 +54,7 @@ init_store(Options) ->
                 operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
                 activity => maps:get(activity, Options, undefined),
                 executor_inventory => maps:get(executor_inventory, Options, undefined),
+                service_resources => maps:get(service_resources, Options, undefined),
                 telemetry => loom_telemetry:new(maps:get(telemetry, Options, false)),
                 authorization => maps:get(authorization, Options, undefined)}),
             Children = [
@@ -111,7 +112,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, telemetry, budget_microunits, event_history_limit],
+    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, service_resources, telemetry, budget_microunits, event_history_limit],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -128,6 +129,7 @@ validate(Options) when is_map(Options) ->
         andalso valid_operations(maps:get(operations, Options, #{}))
         andalso valid_authorization(maps:get(activity, Options, undefined))
         andalso valid_inventory(maps:get(executor_inventory, Options, undefined))
+        andalso valid_inventory(maps:get(service_resources, Options, undefined))
         andalso valid_authorization(maps:get(authorization, Options, undefined)),
     case Valid of true -> ok; false -> {error, invalid_instance_options} end;
 validate(_) -> {error, invalid_instance_options}.

@@ -154,7 +154,7 @@ defmodule Loom.Dashboard.Components do
         <.link
           :for={{view, name} <- Loom.Dashboard.RunsView.tabs()}
           id={"runs-view-#{view}"}
-          patch={Live.path(@base, @params |> Map.delete("id") |> Map.put("view", view))}
+          patch={if view == "execution", do: Loom.Dashboard.Resources.execution_path(@base, Map.put(@params, "resource_tab", "capacity")), else: Live.path(@base, @params |> Map.delete("id") |> Map.put("view", view))}
           aria-current={if @view == view, do: "page"}
           class={[@view == view && "is-active"]}
         >{name}</.link>
@@ -430,26 +430,8 @@ defmodule Loom.Dashboard.Components do
         </p>
         <Loom.Dashboard.Budget.panel :if={@budget} state={@budget} receipt_id={@params["budget"]} />
       </section>
-      <section :if={@view == "execution"} id="runs-execution" aria-label="Execution">
-        <p class="loom-muted loom-view-description">
-          Operation and reservation observations cover the selected run cohort. Controls apply to the entire instance; executor reports use the host's visible scope.
-        </p>
-        <.execution
-          :if={@aggregate && Map.has_key?(@aggregate, :execution)}
-          execution={@aggregate.execution}
-        />
-        <Loom.Dashboard.Capacity.panel
-          :if={@capacity}
-          state={@capacity}
-          receipt_id={@params["capacity"]}
-        />
-        <Loom.Dashboard.OutstandingCapacity.panel
-          :if={@outstanding}
-          state={@outstanding}
-          receipt_id={@params["outstanding"]}
-        />
-        <.executors :if={@executor_inventory} inventory={@executor_inventory} />
-        <.api_telemetry :if={@telemetry} telemetry={@telemetry} />
+      <section :if={@view == "execution"} id="runs-execution">
+        <.link navigate={Loom.Dashboard.Resources.execution_path(@base, Map.put(@params, "resource_tab", "capacity"))}>Open Execution →</.link>
       </section>
       <div class="loom-note">
         <span class="loom-note-symbol">i</span><p>
@@ -724,7 +706,7 @@ defmodule Loom.Dashboard.Components do
       aria-label="Remote executor inventory"
     >
       <div class="loom-panel-title">
-        <h2>Remote executors</h2><span>Authorized scope · current observations</span>
+        <h2>Workers</h2><span>Authorized scope · current observations</span>
       </div>
       <p
         :if={@inventory.status != :available}
@@ -762,7 +744,7 @@ defmodule Loom.Dashboard.Components do
             </caption>
             <thead>
               <tr>
-                <th>Executor</th><th>Current health</th><th>Observation</th><th>Reported at (UTC)</th><th>
+                <th>Worker</th><th>Current health</th><th>Connectivity</th><th>Placement eligibility</th><th>Observation</th><th>Reported at (UTC)</th><th>
                   Reported active
                 </th><th>Reported limit</th>
               </tr>
@@ -775,6 +757,13 @@ defmodule Loom.Dashboard.Components do
                   <small :if={executor.freshness != :fresh}>Last report: {label(
                     executor.reported_health
                   )}</small>
+                </td>
+                <td>{label(Map.get(executor, :connectivity, :unknown))}</td>
+                <td>
+                  <span :if={Map.get(executor, :eligible_operations) in [nil, :null]}>Unknown</span>
+                  <span :if={Map.get(executor, :eligible_operations) == []}>No reported operations</span>
+                  <small :for={op <- if(is_list(Map.get(executor, :eligible_operations)), do: executor.eligible_operations, else: [])}>{op.name} · {op.version}</small>
+                  <small :if={is_list(Map.get(executor, :capabilities)) && executor.capabilities != []}>Capabilities: {Enum.join(executor.capabilities, ", ")}</small>
                 </td>
                 <td>{label(executor.freshness)}</td>
                 <td>
@@ -791,6 +780,7 @@ defmodule Loom.Dashboard.Components do
       <p class="loom-muted" id="executor-inventory-boundary">
         Host-reported health is separate from run outcomes and reservations. Workflow search, status and time range do not filter this inventory.
         Stale, future-dated or missing observations have unknown current health and capacity.
+        Connectivity does not establish placement eligibility. Capabilities are host declarations, not proof of isolation or egress enforcement.
         Reported limits and activity may be shared with other scopes; they do not establish available slots or prove jobs have stopped.
       </p>
     </section>
@@ -2459,16 +2449,9 @@ defmodule Loom.Dashboard.Components do
       </p>
       <.link
         id="admission-hold-limits"
-        navigate={
-          Live.path(
-            @base,
-            Map.put(
-              Map.take(@params, ["workspace"]),
-              "view",
-              hold_limit_view(@hold)
-            )
-          )
-        }
+        navigate={if hold_limit_view(@hold) == "execution",
+          do: Loom.Dashboard.Resources.execution_path(@base, Map.put(Map.take(@params, ["workspace"]), "resource_tab", "capacity")),
+          else: Live.path(@base, Map.put(Map.take(@params, ["workspace"]), "view", "usage"))}
         class="loom-button"
       >Review limits →</.link>
     </section>

@@ -181,3 +181,16 @@ modules are not shipped in the current embedded workspace. Use current SDK,
 operation and coding-agent tests for supported behavior. Historical live results
 remain dated evidence, not an instruction to run providers or a present-day claim
 that the removed interfaces exist.
+
+
+## UX-09 resource qualification
+
+Run `mix test test/resources_test.exs` in `packages/loom_elixir` on ETS and the
+existing disposable SDK PostgreSQL fixture. Run the dashboard host resource,
+capacity, outstanding-capacity, budget, Runs-view and navigation tests against the
+owned PostgreSQL host fixture. `python3 scripts/dashboard_postgres_browser.py
+OUTPUT --resources-only` adds the resource browser journeys. It requires the same
+disposable, migrated PostgreSQL environment as the other browser runners; it
+installs synthetic sandbox observations only in that process. Always use a fresh
+browser database so recovery of a previously interrupted fixture does not change
+its expected approval state. Never run this seeding fixture against user previews.

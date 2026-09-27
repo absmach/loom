@@ -72,7 +72,7 @@ defmodule DashboardHost.CapacityTest do
   end
 
   defp open do
-    {:ok, view, _} = live(build_conn(), "/loom?view=execution")
+    {:ok, view, _} = live(build_conn(), "/loom/execution?resource_tab=capacity")
     view
   end
 
@@ -105,6 +105,12 @@ defmodule DashboardHost.CapacityTest do
     :sys.replace_state(view.pid, fn s -> put_in(s.socket.assigns.resolver, BlockingHost) end)
   end
 
+  defp filter_cohort(view, query) do
+    view |> element("#execution-back-runs") |> render_click()
+    view |> form("#run-filters", filters: %{q: query}) |> render_change()
+    view |> element("#runs-view-execution") |> render_click()
+  end
+
   test "reservation panel observes runtime outstanding limit independently of worker controls" do
     context = DashboardHost.Demo.context()
     {:ok, initial} = Loom.outstanding_capacity(DashboardHost.Loom, context)
@@ -135,12 +141,12 @@ defmodule DashboardHost.CapacityTest do
       )
 
     assert {:ok, _} = Loom.set_outstanding_capacity(DashboardHost.Loom, context, command)
-    render_patch(view, "/loom?view=execution&q=outstanding-limit")
+    render_patch(view, "/loom/execution?resource_tab=capacity&q=outstanding-limit")
     assert view |> element("#reservations-limit strong") |> render() =~ "1000000"
     assert state(view).snapshot == workers
-    render_patch(view, "/loom?view=execution&workspace=review")
+    render_patch(view, "/loom/execution?resource_tab=capacity&workspace=review")
     assert view |> element("#reservations-limit strong") |> render() =~ "1000000"
-    render_patch(view, "/loom?view=execution&workspace=sandbox")
+    render_patch(view, "/loom/execution?resource_tab=capacity&workspace=sandbox")
     assert view |> element("#reservations-limit strong") |> render() =~ "Unlimited"
   end
 
@@ -165,21 +171,21 @@ defmodule DashboardHost.CapacityTest do
     confirm(view)
     eventually(fn -> state(view).receipt != nil and not state(view).busy end)
     resumed = snapshot()
-    render_patch(view, "/loom?capacity=" <> id)
+    render_patch(view, "/loom/execution?capacity=" <> id)
     assert state(view).receipt == receipt
     assert state(view).snapshot == resumed
     refute has_element?(view, "#capacity-retry")
     render_click(view, "capacity_retry", %{})
     assert snapshot() == resumed
-    {:ok, reloaded, _} = live(build_conn(), "/loom?capacity=" <> id)
+    {:ok, reloaded, _} = live(build_conn(), "/loom/execution?capacity=" <> id)
     assert state(reloaded).receipt == receipt
     assert snapshot() == resumed
     Application.put_env(:dashboard_host, :allow_capacity_actions, false)
-    render_patch(reloaded, "/loom?capacity=" <> id <> "&q=read-only")
+    render_patch(reloaded, "/loom/execution?capacity=" <> id <> "&q=read-only")
     assert state(reloaded).receipt == receipt
     refute state(reloaded).enabled
     Application.put_env(:dashboard_host, :allow_capacity, false)
-    render_patch(reloaded, "/loom?capacity=" <> id <> "&q=revoked")
+    render_patch(reloaded, "/loom/execution?capacity=" <> id <> "&q=revoked")
     assert state(reloaded).receipt == nil
     assert state(reloaded).snapshot == nil
   end
@@ -192,7 +198,7 @@ defmodule DashboardHost.CapacityTest do
     preview(view, 0)
     command = state(view).command
     assert command.expected_revision == frozen.revision
-    view |> form("#run-filters", filters: %{q: "unknown"}) |> render_change()
+    filter_cohort(view, "unknown")
     assert state(view).command == command
     assert state(view).snapshot.revision == external.revision
     confirm(view)
@@ -217,7 +223,7 @@ defmodule DashboardHost.CapacityTest do
     |> form("#capacity-form", capacity: %{max_workers: "0", reason: "Drain for maintenance"})
     |> render_change()
 
-    render_patch(view, "/loom?view=execution&q=filter-with-draft")
+    render_patch(view, "/loom/execution?resource_tab=capacity&q=filter-with-draft")
     assert state(view).fields == %{max_workers: "0", reason: "Drain for maintenance"}
     assert has_element?(view, "#capacity-workers[value='0']")
     assert view |> element("#capacity-reason") |> render() =~ "Drain for maintenance"
@@ -269,7 +275,7 @@ defmodule DashboardHost.CapacityTest do
     render_click(view, "capacity_edit", %{"revision" => to_string(snapshot().revision)})
     assert state(view).draft == nil
     Application.delete_env(:dashboard_host, :allow_capacity_actions)
-    render_patch(view, "/loom?view=execution&q=permission")
+    render_patch(view, "/loom/execution?resource_tab=capacity&q=permission")
     edit(view)
     preview(view, 0)
     before = snapshot()
@@ -282,7 +288,7 @@ defmodule DashboardHost.CapacityTest do
     edit(view)
     preview(view, 0)
     Application.put_env(:dashboard_host, :allow_capacity, false)
-    render_patch(view, "/loom?view=execution&q=revoked")
+    render_patch(view, "/loom/execution?resource_tab=capacity&q=revoked")
     assert state(view).snapshot == nil
     assert state(view).draft == nil
     assert state(view).command == nil
@@ -296,13 +302,13 @@ defmodule DashboardHost.CapacityTest do
     preview(view, 0)
     confirm(view)
     eventually(fn -> state(view).receipt != nil and not state(view).busy end)
-    render_patch(view, "/loom?view=execution&workspace=review")
+    render_patch(view, "/loom/execution?resource_tab=capacity&workspace=review")
     assert state(view).snapshot.paused
     assert state(view).receipt == nil
     assert snapshot(DashboardHost.Sandbox) == sandbox
     edit(view)
     preview(view, 3)
-    render_patch(view, "/loom?view=execution&workspace=sandbox")
+    render_patch(view, "/loom/execution?resource_tab=capacity&workspace=sandbox")
     assert state(view).draft == nil
     assert state(view).command == nil
     assert state(view).snapshot == sandbox
@@ -310,7 +316,7 @@ defmodule DashboardHost.CapacityTest do
 
   test "unknown receipt bookmarks and remounts never recover unconfirmed commands" do
     before = snapshot()
-    {:ok, view, _} = live(build_conn(), "/loom?capacity=unknown")
+    {:ok, view, _} = live(build_conn(), "/loom/execution?capacity=unknown")
     assert render(view) =~ "Receipt not available"
     refute has_element?(view, "#capacity-confirm")
     refute has_element?(view, "#capacity-retry")
@@ -320,7 +326,7 @@ defmodule DashboardHost.CapacityTest do
     close(view)
     edit(view)
     preview(view, 0)
-    {:ok, reloaded, _} = live(build_conn(), "/loom?view=execution")
+    {:ok, reloaded, _} = live(build_conn(), "/loom/execution?resource_tab=capacity")
     assert state(reloaded).command == nil
     assert snapshot() == before
   end
@@ -336,7 +342,7 @@ defmodule DashboardHost.CapacityTest do
     render_click(view, "capacity_confirm", %{})
     render_click(view, "capacity_retry", %{})
     refute_receive {:capacity_worker, _, _}, 50
-    view |> form("#run-filters", filters: %{q: "still responsive"}) |> render_change()
+    filter_cohort(view, "still responsive")
     assert state(view).busy
     assert state(view).command == command
     Application.put_env(:dashboard_host, :allow_capacity_actions, false)
@@ -379,7 +385,7 @@ defmodule DashboardHost.CapacityTest do
     block(view)
     confirm(view)
     assert_receive {:capacity_worker, worker, command}, 1000
-    render_patch(view, "/loom?view=execution&workspace=sandbox")
+    render_patch(view, "/loom/execution?resource_tab=capacity&workspace=sandbox")
     send(worker, :continue)
     assert state(view).command == nil
     assert state(view).snapshot.instance_id != before.instance_id

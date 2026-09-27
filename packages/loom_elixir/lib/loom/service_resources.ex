@@ -1,0 +1,35 @@
+defmodule Loom.ServiceResources do
+  @moduledoc """
+  Optional read-only host service catalogs. Configure `service_resources:` on a
+  Loom instance with `%{module: Provider, options: %{}, stale_after_ms: 30_000}`.
+  Query through `Loom.resources/2`. This does not register or deploy workflows.
+
+  Return `{:ok, %{schema_version: 1, observed_at_unix_ms: ms, services: [],
+  workflows: [], sandboxes: []}}`. Every row requires the exact native `scope`.
+
+  * Services: `application_name`, `environment`. One trusted mapping per scope;
+    environment is not inferred from the tenant, workspace or instance name.
+  * Workflows: `registry_id`, `name`, `definition_version`, `policy_version`,
+    `definition_digest` (the native `Loom.Workflow.digest/1`
+    SHA-256), `operations` (name/version maps), `policy_refs` (opaque strings),
+    `run_ids`; optional `input_schema` and `observed_at_unix_ms`.
+    Linked runs must be readable and match the exact digest. A host-supplied list
+    is a bounded sample, not complete run discovery. Metadata is host reported.
+  * Sandboxes: `sandbox_id`, `provider`, exact `workflow_id`, `step_id`, `attempt_id`,
+    `state` (`:pending`, `:running`, `:stopped`, `:failed`, `:unknown`), `cleanup`
+    (`:not_requested`, `:requested`, `:confirmed`, `:unknown`); optional timestamp.
+    The native attempt must be readable. State and cleanup remain separate;
+    missing/stale/future observations produce unknown current values.
+
+  The collection requires `:observe_resources`; rows require `:observe_service`,
+  `:observe_workflow_definition` or `:observe_sandbox`. Native scope isolation and
+  run/attempt read policies still apply. Collection and row authority is rechecked
+  after callbacks/link verification. No endpoints, secrets or opaque handles.
+
+  Reports are limited to 64 KiB, 64 rows per kind and 32 combined run references
+  and sandbox rows. Extra fields and duplicate identities invalidate the report.
+  Callbacks use the executor inventory's 250 ms deadline and heap bound; serve
+  cached observations rather than probing resources during a dashboard request.
+  """
+  @callback snapshot(context :: map(), options :: map()) :: {:ok, map()} | {:error, term()}
+end

@@ -117,7 +117,7 @@ defmodule DashboardHost.AttentionTest do
 
     assert has_element?(
              view,
-             "#admission-hold-limits[href='/loom?view=execution&workspace=sandbox']"
+             "#admission-hold-limits[href='/loom/execution?resource_tab=capacity&workspace=sandbox']"
            )
 
     view |> element("#action-resume") |> render_click()

@@ -10,6 +10,15 @@ defmodule DashboardHost.Policy do
         _
       ) do
     cond do
+      action in [
+        :observe_resources,
+        :observe_service,
+        :observe_workflow_definition,
+        :observe_sandbox
+      ] and
+          not Application.get_env(:dashboard_host, :allow_resources, true) ->
+        :deny
+
       action == :correlate_session ->
         if resource.session.namespace == "demo.conversation", do: :allow, else: :deny
 

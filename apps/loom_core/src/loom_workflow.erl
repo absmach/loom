@@ -201,7 +201,8 @@ snapshot(Project, Options) ->
             _ -> Projected
         end
     end || S <- maps:get(steps, Definition)],
-    (summary(Project))#{steps => Steps, continuation => loom_continuation:projection(Project, Options, Executions, Tasks),
+    {ok, DefinitionDigest} = loom_protocol:digest(definition, Definition),
+    (summary(Project))#{definition_digest => DefinitionDigest, steps => Steps, continuation => loom_continuation:projection(Project, Options, Executions, Tasks),
         admission_hold => loom_admission_hold:projection(Project, Options, Executions),
         event_history => loom_event_history:projection(W)}.
 

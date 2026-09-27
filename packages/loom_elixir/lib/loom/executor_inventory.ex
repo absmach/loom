@@ -7,7 +7,12 @@ defmodule Loom.ExecutorInventory do
   `{:ok, %{schema_version: 1, observed_at_unix_ms: ms, executors: [...]}}`.
   Each row requires `executor_id`, `name`, exact `scope` and `health` (`:healthy`,
   `:degraded`, `:unhealthy`, `:unknown`). Optional `observed_at_unix_ms`, `active`
-  and finite `max_concurrency` omit unknown values. Times/counts are nonnegative
+  and finite `max_concurrency` omit unknown values. Optional `connectivity` is
+  `:connected`, `:disconnected` or `:unknown`; `eligible_operations` is a list of
+  name/version maps (at most 64), and `capabilities` contains up to 32 host-declared
+  labels. Missing or stale reports have unknown current connectivity, placement
+  eligibility and capabilities. Connectivity does not imply placement eligibility;
+  capability labels do not establish isolation or network enforcement. Times/counts are nonnegative
   JSON-safe integers. At most 128 rows / 64 KiB; duplicate scope/ID or extra fields
   invalidate the whole response. Do not include endpoints, credentials or handles.
 

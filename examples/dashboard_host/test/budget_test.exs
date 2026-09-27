@@ -316,7 +316,7 @@ defmodule DashboardHost.BudgetTest do
     |> render_submit()
 
     admission = :sys.get_state(view.pid).socket.assigns.outstanding
-    view |> element("#runs-view-usage") |> render_click()
+    render_patch(view, "/loom?view=usage")
     edit(view)
     preview(view, 20)
     confirm(view)

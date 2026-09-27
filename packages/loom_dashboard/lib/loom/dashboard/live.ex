@@ -15,6 +15,7 @@ defmodule Loom.Dashboard.Live do
     EvaluationComparison,
     Inspection,
     OutstandingCapacity,
+    Resources,
     RunsView,
     RunPreferences,
     RunListing,
@@ -59,6 +60,7 @@ defmodule Loom.Dashboard.Live do
        cohort_error: nil,
        history: nil,
        history_error: nil,
+       resources: nil,
        executor_inventory: nil,
        telemetry: nil,
        run: nil,
@@ -88,6 +90,21 @@ defmodule Loom.Dashboard.Live do
 
   @impl true
   def handle_params(params, _, socket) do
+    if socket.assigns.live_action == :index and RunsView.resolve(params) == "execution" do
+      {:noreply,
+       push_navigate(socket,
+         to:
+           Resources.execution_path(
+             socket.assigns.base_path,
+             Map.put(params, "resource_tab", "capacity")
+           )
+       )}
+    else
+      apply_params(params, socket)
+    end
+  end
+
+  defp apply_params(params, socket) do
     socket =
       if socket.assigns.params["workspace"] != params["workspace"],
         do: clear(socket, %{code: :forbidden}),
@@ -102,7 +119,7 @@ defmodule Loom.Dashboard.Live do
          else: socket
 
     socket =
-      if socket.assigns.live_action != :index or
+      if socket.assigns.live_action not in [:index, :execution] or
            ((socket.assigns.params["capacity"] || "") != text(params["capacity"], 256) and
               (is_nil(socket.assigns.capacity.command) or
                  socket.assigns.capacity.command.command_id != text(params["capacity"], 256))),
@@ -110,7 +127,7 @@ defmodule Loom.Dashboard.Live do
          else: socket
 
     socket =
-      if socket.assigns.live_action != :index or
+      if socket.assigns.live_action not in [:index, :execution] or
            ((socket.assigns.params["outstanding"] || "") != text(params["outstanding"], 256) and
               (is_nil(socket.assigns.outstanding.command) or
                  socket.assigns.outstanding.command.command_id != text(params["outstanding"], 256))),
@@ -118,7 +135,7 @@ defmodule Loom.Dashboard.Live do
          else: socket
 
     socket =
-      if socket.assigns.live_action != :index or
+      if socket.assigns.live_action not in [:index, :execution] or
            ((socket.assigns.params["budget"] || "") != text(params["budget"], 256) and
               (is_nil(socket.assigns.budget.command) or
                  socket.assigns.budget.command.command_id != text(params["budget"], 256))),
@@ -165,6 +182,7 @@ defmodule Loom.Dashboard.Live do
       "attention_cursor" => text(params["attention_cursor"], 1024),
       "workspace" => workspace_param(params),
       "view" => if(socket.assigns.live_action == :index, do: RunsView.resolve(params)),
+      "resource_tab" => if(socket.assigns.live_action == :execution, do: Resources.tab(params)),
       "columns" => Map.get(params, "columns"),
       "batch" => text(params["batch"], 256),
       "capacity" => text(params["capacity"], 256),
@@ -355,6 +373,8 @@ defmodule Loom.Dashboard.Live do
 
     destination =
       case socket.assigns.live_action do
+        :workflows -> Resources.workflow_path(socket.assigns.base_path, %{"workspace" => target})
+        :execution -> Resources.execution_path(socket.assigns.base_path, %{"workspace" => target})
         :sessions -> Sessions.path(socket.assigns.base_path, %{"workspace" => target})
         :schedules -> Schedules.path(socket.assigns.base_path, %{"workspace" => target})
         :attention -> Attention.path(socket.assigns.base_path, %{"workspace" => target})
@@ -593,7 +613,7 @@ defmodule Loom.Dashboard.Live do
              "outstanding_retry",
              "outstanding_clear"
            ] do
-    if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
+    if socket.assigns.live_action == :execution and is_nil(socket.assigns.error),
       do: {:noreply, OutstandingCapacity.event(event, params, socket)},
       else: {:noreply, socket}
   end
@@ -621,7 +641,7 @@ defmodule Loom.Dashboard.Live do
              "capacity_retry",
              "capacity_clear"
            ] do
-    if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
+    if socket.assigns.live_action == :execution and is_nil(socket.assigns.error),
       do: {:noreply, Capacity.event(event, params, socket)},
       else: {:noreply, socket}
   end
@@ -738,6 +758,9 @@ defmodule Loom.Dashboard.Live do
         )
 
       case socket.assigns.live_action do
+        action when action in [:workflows, :execution] ->
+          Resources.load(socket, access)
+
         :sessions ->
           Sessions.load(socket, access)
 
@@ -929,7 +952,7 @@ defmodule Loom.Dashboard.Live do
         socket
 
       view != "execution" ->
-        assign(socket, executor_inventory: nil, telemetry: nil)
+        assign(socket, resources: nil, executor_inventory: nil, telemetry: nil)
 
       true ->
         inventory =
@@ -1277,6 +1300,7 @@ defmodule Loom.Dashboard.Live do
       cohort_error: nil,
       history: nil,
       history_error: nil,
+      resources: nil,
       executor_inventory: nil,
       telemetry: nil,
       selected: nil,
@@ -1401,6 +1425,10 @@ defmodule Loom.Dashboard.Live do
             navigate={Attention.path(@base_path, Map.take(@params, ["workspace"]))}
             class={["loom-nav-item", @live_action == :attention && "is-active"]}
           ><.icon name="attention" /> Needs attention</.link>
+          <.link id="workflows-nav" navigate={Resources.workflow_path(@base_path, Map.take(@params, ["workspace"]))}
+            class={["loom-nav-item", @live_action == :workflows && "is-active"]}><.icon name="runs" /> Workflows</.link>
+          <.link id="execution-nav" navigate={Resources.execution_path(@base_path, Map.take(@params, ["workspace"]))}
+            class={["loom-nav-item", @live_action == :execution && "is-active"]}><.icon name="runs" /> Execution</.link>
           <.link
             :if={:read in @schedule_capabilities}
             id="schedules-nav"
@@ -1419,12 +1447,16 @@ defmodule Loom.Dashboard.Live do
             Workspace <span>/</span>
             <.link navigate={
               case @live_action do
+                :workflows -> Resources.workflow_path(@base_path, Map.take(@params, ["workspace"]))
+                :execution -> Resources.execution_path(@base_path, Map.take(@params, ["workspace"]))
                 :sessions -> Sessions.path(@base_path, Map.take(@params, ["workspace"]))
                 :schedules -> Schedules.path(@base_path, Map.take(@params, ["workspace"]))
                 :attention -> Attention.path(@base_path, Map.take(@params, ["workspace"]))
                 _ -> path(@base_path, RunNavigation.to_list(@params))
               end
             }>{case @live_action do
+              :workflows -> "Workflows"
+              :execution -> "Execution"
               :sessions -> "Sessions"
               :schedules -> "Schedules"
               :attention -> "Needs attention"
@@ -1436,6 +1468,7 @@ defmodule Loom.Dashboard.Live do
           <div :if={@error} role="alert" class="loom-error">
             <.icon name="attention" /><h1>
               {case @live_action do
+                action when action in [:workflows, :execution] -> "Resource data unavailable"
                 :sessions -> "Session data unavailable"
                 :schedules -> "Schedule data unavailable"
                 :attention -> "Attention inbox unavailable"
@@ -1457,6 +1490,10 @@ defmodule Loom.Dashboard.Live do
               class="loom-button"
             >Return to runs</.link>
           </div>
+          <Resources.page :if={is_nil(@error) && @live_action in [:workflows, :execution] && @resources}
+            action={@live_action} resources={@resources} inventory={@executor_inventory} telemetry={@telemetry}
+            aggregate={@aggregate} cohort_error={@cohort_error} capacity={@capacity} outstanding={@outstanding}
+            params={@params} base={@base_path} />
           <Sessions.page :if={is_nil(@error) && @live_action == :sessions && @sessions}
             page={@sessions} params={@params} base={@base_path} />
           <Attention.page

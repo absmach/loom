@@ -11,10 +11,10 @@ projection_test() -> with_instance(fun(I, Table) ->
     set(Table, Now, Rows), ets:insert(Table, {{deny, <<"hidden">>}, true}),
     {ok, View} = query(I), ?assertEqual(available, maps:get(status, View)),
     [Fresh, Future, Missing, Stale] = maps:get(executors, View),
-    ?assertMatch(#{executor_id := <<"fresh">>, health := healthy, freshness := fresh, active := 0, max_concurrency := 8}, Fresh),
+    ?assertMatch(#{executor_id := <<"fresh">>, connectivity := connected, eligible_operations := [#{name := <<"op">>}], health := healthy, freshness := fresh, active := 0, max_concurrency := 8}, Fresh),
     ?assertMatch(#{health := unknown, freshness := clock_skew, max_concurrency := null}, Future),
     ?assertMatch(#{health := unknown, freshness := unknown, observed_at_unix_ms := null}, Missing),
-    ?assertMatch(#{health := unknown, reported_health := healthy, freshness := stale, active := null}, Stale),
+    ?assertMatch(#{health := unknown, reported_health := healthy, connectivity := unknown, eligible_operations := null, capabilities := null, freshness := stale, active := null}, Stale),
     ?assertEqual(nomatch, binary:match(term_to_binary(View), <<"private-provider-secret">>)),
     set(Table, Now - 60000, [row(<<"recent-row-in-old-snapshot">>, Now)]),
     ?assertMatch({ok, #{freshness := stale, executors := [#{health := unknown, freshness := stale}]}}, query(I)),
@@ -81,7 +81,8 @@ instance_boundaries_test() ->
 query(I) -> loom_query:executors(I, context(), #{schema_version => 1}).
 context() -> #{schema_version => 1, scope => #{application => <<"fixture">>, tenant => <<"tenant">>, resource => <<"executors">>},
     actor => #{id => <<"operator">>, authority_ref => <<"grant">>}}.
-row(Id, At) -> #{executor_id => Id, name => Id, scope => maps:get(scope, context()), health => healthy, observed_at_unix_ms => At}.
+row(Id, At) -> #{executor_id => Id, name => Id, scope => maps:get(scope, context()), health => healthy, observed_at_unix_ms => At, connectivity => connected,
+    eligible_operations => [#{name => <<"op">>, version => <<"1">>}], capabilities => [<<"host-declared">>]}.
 set(Table, At, Rows) -> ets:insert(Table, {reply, {ok, #{schema_version => 1, observed_at_unix_ms => At, executors => Rows}}}).
 with_instance(Fun) ->
     Table = ets:new(inventory_fixture, [public, set]), set(Table, erlang:system_time(millisecond), []),

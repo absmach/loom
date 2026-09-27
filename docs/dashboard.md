@@ -18,19 +18,32 @@ that finished during it. If a cohort exceeds configured scan bounds, narrow its
 range or filters; Loom reports a limit rather than silently showing partial totals.
 A host can increase trusted bounds, but doing so is not a capacity qualification.
 
-Runs has four views. **All runs** opens by default and keeps the run table close
-to the top. **Metrics** contains cohort outcomes and finish-time history. **Usage**
-contains cohort accounting and authorized instance budget controls. **Execution**
-contains cohort execution/reservation observations, instance capacity controls,
-host executor inventory and API diagnostics. Each panel states its scope; run
-filters do not narrow instance-wide commands or host-wide observations.
+Runs opens **All runs** by default. **Metrics** contains cohort outcomes and
+finish-time history; **Usage** contains cohort accounting and authorized instance
+budget controls. The **Execution** link opens the standalone Execution page,
+carrying the selected workspace and cohort to its Capacity tab.
 
-The selected view is bookmarked with `view=all|metrics|usage|execution`. Switching
-views preserves collection filters and in-progress control reviews. Existing
-receipt links without a view open the owning panel; reopening a receipt never
-submits a command. Inactive panels are not routinely queried, except when needed
-to recheck a retained selection, draft, command or receipt. The current **Needs
-attention** shortcut covers approvals only within the selected creation range.
+Execution has **Workers | Sandboxes | Capacity**. Workers separates reported health,
+connectivity and operation eligibility. Sandboxes links host-reported resources to
+exact readable attempts, with separate lifecycle and cleanup observations. Stale
+or missing observations have unknown current state; a cleanup request is not proof
+of removal. Capacity owns instance admission controls and separately labels the
+selected run cohort. Run filters do not narrow instance-wide commands or resource
+reports. Use **Back to runs** to change the cohort while retaining a reviewed control.
+
+**Workflows** shows the host's registered versions, operation/policy references,
+input schema and verified run links. Linked runs are a host-supplied sample matching
+the exact definition, not the complete run history. Definitions are authored in
+code. Application/environment labels come from the host's explicit mapping; they
+are distinct from workspace and instance identity. Unconfigured or unavailable
+resource catalogs are stated explicitly.
+
+Runs views use `view=all|metrics|usage`; Execution uses
+`/execution?resource_tab=workers|sandboxes|capacity`. Old `view=execution` and
+capacity/outstanding receipt links still open the owning page. Reopening a receipt
+never submits a command. Inactive panels are not routinely queried except to
+recheck a retained selection, draft, command or receipt. **Needs attention** is a
+separate all-age inbox for unresolved issues, independent of the Runs date filter.
 
 ## Columns, saved views and live updates
 

@@ -32,6 +32,9 @@ defmodule Loom.Workflow do
     Map.update!(workflow, :steps, &(&1 ++ [step]))
   end
 
+  @doc "Returns the canonical content digest used to match a registered definition to runs."
+  def digest(workflow), do: :loom_protocol.digest(:definition, workflow)
+
   def validate(workflow), do: :loom_protocol.validate(:definition, workflow)
 
   def submission(workflow, command_id, host_run_id, input) do
