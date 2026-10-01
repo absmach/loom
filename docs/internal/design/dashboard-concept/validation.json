@@ -1,0 +1,13 @@
+{
+  "checks": [
+    "All 22 desktop routes rendered without page overflow",
+    "Complete story: inbox → graph selection → evidence → confirmation → approval → separate host acceptance → retained history",
+    "Request-changes note requires input and leaves candidate unapproved; reload resets state",
+    "Uncertain outcome inspection never enables blind retry; run filters, empty state and attempt log search work",
+    "Schedule confirmation, webhook preview toggle, downloaded fixture JSON and keyboard search work",
+    "All 22 routes fit 390px; mobile navigation opens, navigates and closes",
+    "25 PNG mockups, responsive gallery and 26-page landscape PDF generated; images and print footer bounds checked"
+  ],
+  "browserErrors": [],
+  "externalRequests": []
+}

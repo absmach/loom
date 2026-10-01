@@ -1,0 +1,177 @@
+[
+  {
+    "id": "overview",
+    "label": "Overview",
+    "title": "The operating picture",
+    "caption": "See throughput, service health and the three decisions that need a human.",
+    "file": "screenshots/01-overview.png"
+  },
+  {
+    "id": "attention",
+    "label": "Needs attention",
+    "title": "An inbox with a next action",
+    "caption": "Separate candidate approvals, uncertain outcomes and capacity waits.",
+    "file": "screenshots/02-attention.png"
+  },
+  {
+    "id": "runs",
+    "label": "Runs",
+    "title": "Find the exact run",
+    "caption": "Search a fixed creation cohort while keeping workflow version and state visible.",
+    "file": "screenshots/03-runs.png"
+  },
+  {
+    "id": "run",
+    "label": "Run execution",
+    "title": "The whole execution in context",
+    "caption": "A horizontal graph sits above selected-step evidence and durable run history.",
+    "file": "screenshots/04-run.png"
+  },
+  {
+    "id": "timeline",
+    "label": "Run timeline",
+    "title": "See where time went",
+    "caption": "Distinguish execution, observed tool calls and an open approval wait.",
+    "file": "screenshots/05-timeline.png"
+  },
+  {
+    "id": "logs",
+    "label": "Run logs",
+    "title": "Evidence at the right scope",
+    "caption": "Read the retained log window for one explicitly selected attempt.",
+    "file": "screenshots/06-logs.png"
+  },
+  {
+    "id": "output",
+    "label": "Run output",
+    "title": "Inspect the candidate",
+    "caption": "Review twelve fixture checks, source requirements and the exact candidate artifact.",
+    "file": "screenshots/07-output.png"
+  },
+  {
+    "id": "decisions",
+    "label": "Run decisions",
+    "title": "Make an exact decision",
+    "caption": "Approve a bound candidate and revision; host acceptance remains a separate step.",
+    "file": "screenshots/08-decisions.png"
+  },
+  {
+    "id": "recovery",
+    "label": "Outcome recovery",
+    "title": "Resolve uncertainty before retrying",
+    "caption": "Inspect a host receipt for an uncertain effect without blindly repeating it.",
+    "file": "screenshots/09-recovery.png"
+  },
+  {
+    "id": "sessions",
+    "label": "Sessions",
+    "title": "Follow the larger piece of work",
+    "caption": "Keep related runs together while preserving each run’s independent outcome.",
+    "file": "screenshots/10-sessions.png"
+  },
+  {
+    "id": "events",
+    "label": "Events",
+    "title": "A readable audit trail",
+    "caption": "Discover durable transitions and decisions, then open their run context.",
+    "file": "screenshots/11-events.png"
+  },
+  {
+    "id": "workflows",
+    "label": "Workflows",
+    "title": "An approachable workflow library",
+    "caption": "Browse code-owned definitions, pinned versions and input contracts.",
+    "file": "screenshots/12-workflows.png"
+  },
+  {
+    "id": "schedules",
+    "label": "Cron jobs",
+    "title": "Understand recurring work",
+    "caption": "Proposed cron expressions alongside a readable schedule; current Loom supports fixed UTC intervals.",
+    "file": "screenshots/13-schedules.png"
+  },
+  {
+    "id": "scheduled",
+    "label": "Scheduled runs",
+    "title": "Separate one-time work",
+    "caption": "Inspect exact delayed retry targets and their not-before times.",
+    "file": "screenshots/14-scheduled.png"
+  },
+  {
+    "id": "webhooks",
+    "label": "Webhooks",
+    "title": "A clear integration boundary",
+    "caption": "Preview host-owned triggers, delivery history and masked signing credentials.",
+    "file": "screenshots/15-webhooks.png"
+  },
+  {
+    "id": "workers",
+    "label": "Workers",
+    "title": "Understand execution health",
+    "caption": "Keep host-reported health, capacity and fresh observations visible.",
+    "file": "screenshots/16-workers.png"
+  },
+  {
+    "id": "sandboxes",
+    "label": "Sandboxes",
+    "title": "Connect resources to work",
+    "caption": "Follow the exact run and attempt attached to a host-managed sandbox.",
+    "file": "screenshots/17-sandboxes.png"
+  },
+  {
+    "id": "limits",
+    "label": "Capacity and limits",
+    "title": "Explain why work is waiting",
+    "caption": "Separate local execution slots, outstanding operations and proposed rate policies.",
+    "file": "screenshots/18-limits.png"
+  },
+  {
+    "id": "usage",
+    "label": "Usage",
+    "title": "Account for what you know",
+    "caption": "Separate verified charges, reported tokens and unresolved reservations.",
+    "file": "screenshots/19-usage.png"
+  },
+  {
+    "id": "settings",
+    "label": "General settings",
+    "title": "A calm configuration surface",
+    "caption": "Preview instance settings with clear host ownership and observation boundaries.",
+    "file": "screenshots/20-settings.png"
+  },
+  {
+    "id": "organization",
+    "label": "Organization",
+    "title": "Make access understandable",
+    "caption": "Preview a role-scoped team directory without granting real authority.",
+    "file": "screenshots/21-organization.png"
+  },
+  {
+    "id": "story",
+    "label": "User story",
+    "title": "One operator, one complete journey",
+    "caption": "Follow Maya from a blocked workflow to a recorded decision and host acceptance.",
+    "file": "screenshots/22-story.png"
+  },
+  {
+    "id": "confirmation",
+    "label": "Approval confirmation",
+    "title": "Review the command before committing",
+    "caption": "The confirmation preserves run, candidate, requirements and revision identity.",
+    "file": "screenshots/23-approval-confirmation.png"
+  },
+  {
+    "id": "accepted",
+    "label": "Verified host acceptance",
+    "title": "Close the loop with a separate receipt",
+    "caption": "The fixture host accepts the approved candidate. Approval alone never claimed completion.",
+    "file": "screenshots/24-accepted.png"
+  },
+  {
+    "id": "mobile",
+    "label": "Mobile runs",
+    "title": "Investigation on a smaller screen",
+    "caption": "Navigation becomes a drawer. Dense tables scroll within their panel without widening the page.",
+    "file": "screenshots/25-mobile-runs.png"
+  }
+]

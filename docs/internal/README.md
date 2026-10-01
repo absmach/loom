@@ -14,6 +14,8 @@ the current guides for commands and runtime setup.
 
 | Document | Purpose |
 | --- | --- |
+| [Hatchet and agentic AI coverage — October 1](design/hatchet-agentic-coverage-2026-10-01.md) | Public feature comparison, implemented versus mocked coverage, agent-runtime gaps and proposed UI priorities |
+| [Dashboard concept and mockups — October 1](design/dashboard-concept/README.md) | Proposed complete UI, one operator story, interactive mockups and a screenshot/PDF review pack |
 | [Dashboard implementation plan](design/dashboard-implementation-plan.md) | Accepted delivery slices, dependencies, acceptance checks and first execution milestone |
 | [Dashboard competitive review — September 26](design/dashboard-competitive-review-2026-09-26.md) | Expanded public UI research, measured local layout issues and prioritized improvements |
 | [Agentic dashboard organization](design/agentic-dashboard-organization.md) | Accepted target navigation, run inspector layout, scope semantics and action principles |
