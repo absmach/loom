@@ -32,6 +32,12 @@ defmodule Loom.Dashboard.Components do
       stroke-linejoin="round"
       aria-hidden="true"
     >
+      <path :if={@name == "sidebar"} d="M3 4h18v16H3zM9 4v16m7-12-4 4 4 4" />
+      <path :if={@name == "menu"} d="M4 6h16M4 12h16M4 18h16" />
+      <path :if={@name == "sessions"} d="M4 4h12v11H8l-4 3V4zM9 19h7l4 3V9" />
+      <path :if={@name == "workflows"} d="M9 3h6v6H9zM3 15h6v6H3zM15 15h6v6h-6zM12 9v3M6 15v-3h12v3" />
+      <path :if={@name == "execution"} d="M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01M11 7h6M11 17h6" />
+      <path :if={@name == "schedules"} d="M5 5h14v16H5zM8 3v4M16 3v4M5 10h14M9 14h2M13 17h2" />
       <path :if={@name == "runs"} d="M4 5h16v14H4zM8 9h8M8 13h5" />
       <path :if={@name == "attention"} d="M12 3L2 21h20L12 3zM12 9v5m0 3v.2" />
       <path :if={@name == "search"} d="M21 21l-5-5M18 10a8 8 0 1 1-16 0a8 8 0 0 1 16 0" />
@@ -96,7 +102,9 @@ defmodule Loom.Dashboard.Components do
     >
       <div class="loom-heading loom-runs-heading">
         <div>
+          <p class="loom-eyebrow">Workspace overview</p>
           <h1>Runs<span :if={@aggregate} class="loom-count">{@aggregate.total}</span></h1>
+          <p>Follow your workflows, inspect results, and keep work moving.</p>
         </div>
         <div class="loom-runs-tools">
           <button id="refresh-runs" class="loom-button" phx-click="refresh_runs">
@@ -154,7 +162,15 @@ defmodule Loom.Dashboard.Components do
         <.link
           :for={{view, name} <- Loom.Dashboard.RunsView.tabs()}
           id={"runs-view-#{view}"}
-          patch={if view == "execution", do: Loom.Dashboard.Resources.execution_path(@base, Map.put(@params, "resource_tab", "capacity")), else: Live.path(@base, @params |> Map.delete("id") |> Map.put("view", view))}
+          patch={
+            if view == "execution",
+              do:
+                Loom.Dashboard.Resources.execution_path(
+                  @base,
+                  Map.put(@params, "resource_tab", "capacity")
+                ),
+              else: Live.path(@base, @params |> Map.delete("id") |> Map.put("view", view))
+          }
           aria-current={if @view == view, do: "page"}
           class={[@view == view && "is-active"]}
         >{name}</.link>
@@ -424,14 +440,21 @@ defmodule Loom.Dashboard.Components do
         <.finish_history :if={@history || @history_error} history={@history} error={@history_error} />
       </section>
       <section :if={@view == "usage"} id="runs-usage" aria-label="Run usage">
-        <.usage :if={@aggregate && Map.has_key?(@aggregate, :usage)} usage={@aggregate.usage} base={@base} params={@params} />
+        <.usage
+          :if={@aggregate && Map.has_key?(@aggregate, :usage)}
+          usage={@aggregate.usage}
+          base={@base}
+          params={@params}
+        />
         <p class="loom-muted loom-view-description">
           Budget controls apply to the entire instance; run filters do not narrow their scope.
         </p>
         <Loom.Dashboard.Budget.panel :if={@budget} state={@budget} receipt_id={@params["budget"]} />
       </section>
       <section :if={@view == "execution"} id="runs-execution">
-        <.link navigate={Loom.Dashboard.Resources.execution_path(@base, Map.put(@params, "resource_tab", "capacity"))}>Open Execution →</.link>
+        <.link navigate={
+          Loom.Dashboard.Resources.execution_path(@base, Map.put(@params, "resource_tab", "capacity"))
+        }>Open Execution →</.link>
       </section>
       <div class="loom-note">
         <span class="loom-note-symbol">i</span><p>
@@ -678,7 +701,12 @@ defmodule Loom.Dashboard.Components do
           Includes failed, cancelled and superseded attempts of matching runs, regardless of when charges were recorded.
           Late receipts and corrections can change these totals.
         </p>
-        <Loom.Dashboard.UsageEvidence.contributors :if={Map.has_key?(@usage, :contributors)} page={@usage.contributors} base={@base} params={@params} />
+        <Loom.Dashboard.UsageEvidence.contributors
+          :if={Map.has_key?(@usage, :contributors)}
+          page={@usage.contributors}
+          base={@base}
+          params={@params}
+        />
       </div>
       <p class="loom-muted">
         Microunits use the host's denomination. Missing usage stays unknown; reservations are not charges.
@@ -744,7 +772,9 @@ defmodule Loom.Dashboard.Components do
             </caption>
             <thead>
               <tr>
-                <th>Worker</th><th>Current health</th><th>Connectivity</th><th>Placement eligibility</th><th>Observation</th><th>Reported at (UTC)</th><th>
+                <th>Worker</th><th>Current health</th><th>Connectivity</th><th>
+                  Placement eligibility
+                </th><th>Observation</th><th>Reported at (UTC)</th><th>
                   Reported active
                 </th><th>Reported limit</th>
               </tr>
@@ -762,8 +792,16 @@ defmodule Loom.Dashboard.Components do
                 <td>
                   <span :if={Map.get(executor, :eligible_operations) in [nil, :null]}>Unknown</span>
                   <span :if={Map.get(executor, :eligible_operations) == []}>No reported operations</span>
-                  <small :for={op <- if(is_list(Map.get(executor, :eligible_operations)), do: executor.eligible_operations, else: [])}>{op.name} · {op.version}</small>
-                  <small :if={is_list(Map.get(executor, :capabilities)) && executor.capabilities != []}>Capabilities: {Enum.join(executor.capabilities, ", ")}</small>
+                  <small :for={
+                    op <-
+                      if(is_list(Map.get(executor, :eligible_operations)),
+                        do: executor.eligible_operations,
+                        else: []
+                      )
+                  }>{op.name} · {op.version}</small>
+                  <small :if={
+                    is_list(Map.get(executor, :capabilities)) && executor.capabilities != []
+                  }>Capabilities: {Enum.join(executor.capabilities, ", ")}</small>
                 </td>
                 <td>{label(executor.freshness)}</td>
                 <td>
@@ -1172,10 +1210,10 @@ defmodule Loom.Dashboard.Components do
           }
           class="loom-back"
         >{cond do
-            @params["return_session"] == "1" -> "← Back to session"
-            @params["return_inbox"] == "1" -> "← Back to inbox"
-            true -> "← Back to runs"
-          end}</.link>
+          @params["return_session"] == "1" -> "← Back to session"
+          @params["return_inbox"] == "1" -> "← Back to inbox"
+          true -> "← Back to runs"
+        end}</.link>
         <div class="loom-heading loom-run-heading">
           <div>
             <p class="loom-eyebrow">RUN DETAIL</p><h1>{@run.name}</h1><p class="loom-mono">
@@ -1646,12 +1684,19 @@ defmodule Loom.Dashboard.Components do
                 Inspect {target.step} · recorded attempt
               </.link>
             </nav>
-            <details id={"gate-evidence-#{@selected.gate.gate_id}"} class="loom-decision-evidence"
-              phx-mounted={JS.ignore_attributes("open")}>
+            <details
+              id={"gate-evidence-#{@selected.gate.gate_id}"}
+              class="loom-decision-evidence"
+              phx-mounted={JS.ignore_attributes("open")}
+            >
               <summary>Bound candidate and policy evidence</summary>
               <dl>
-                <dt>Candidate fingerprint</dt><dd class="loom-digest">{@selected.gate.candidate_digest}</dd>
-                <dt>Evidence fingerprint</dt><dd class="loom-digest">{@selected.gate.evidence_digest}</dd>
+                <dt>Candidate fingerprint</dt><dd class="loom-digest">
+                  {@selected.gate.candidate_digest}
+                </dd>
+                <dt>Evidence fingerprint</dt><dd class="loom-digest">
+                  {@selected.gate.evidence_digest}
+                </dd>
               </dl>
               <h3>Candidate</h3><pre>{json(@selected.gate.candidate)}</pre>
               <p :if={Map.get(@selected.gate, :candidate_omitted, false)} class="loom-muted">
@@ -1678,7 +1723,8 @@ defmodule Loom.Dashboard.Components do
           :if={@measurements}
           usage={@measurements}
           workflow_id={@run.workflow_id}
-          base={@base} params={@params}
+          base={@base}
+          params={@params}
         />
         <section id="selected-usage" class="loom-panel loom-tab-content">
           <h2>Selected-attempt usage</h2>
@@ -1700,7 +1746,10 @@ defmodule Loom.Dashboard.Components do
               }
               budget={@evidence.budget}
             />
-            <Loom.Dashboard.UsageEvidence.history :if={Map.has_key?(@evidence, :usage_history)} evidence={@evidence} />
+            <Loom.Dashboard.UsageEvidence.history
+              :if={Map.has_key?(@evidence, :usage_history)}
+              evidence={@evidence}
+            />
           </div>
         </section>
       </section>
@@ -2205,7 +2254,9 @@ defmodule Loom.Dashboard.Components do
       aria-label="Operation budget"
     >
       <h3>Operation budget</h3>
-      <p class="loom-muted">Selected attempt · host budget microunits. Token reports and reservations are separate from verified charges.</p>
+      <p class="loom-muted">
+        Selected attempt · host budget microunits. Token reports and reservations are separate from verified charges.
+      </p>
       <p role="status">{budget_message(@budget)}</p>
       <dl>
         <dt>Reservation at admission</dt><dd>
@@ -2220,10 +2271,14 @@ defmodule Loom.Dashboard.Components do
         </dd>
         <dt :if={Map.get(@budget, :correction_count, 0) > 0}>Initial verified usage</dt>
         <dd :if={Map.get(@budget, :correction_count, 0) > 0}>
-          {if Map.get(@budget, :original_usage_microunits, :null) == :null, do: "Unknown", else: "#{@budget.original_usage_microunits} microunits"}
+          {if Map.get(@budget, :original_usage_microunits, :null) == :null,
+            do: "Unknown",
+            else: "#{@budget.original_usage_microunits} microunits"}
         </dd>
         <dt :if={Map.get(@budget, :correction_count, 0) > 0}>Accepted corrections</dt>
-        <dd :if={Map.get(@budget, :correction_count, 0) > 0}>{@budget.correction_count} · effective charge shown above</dd>
+        <dd :if={Map.get(@budget, :correction_count, 0) > 0}>
+          {@budget.correction_count} · effective charge shown above
+        </dd>
         <dt>Instance limit at admission</dt><dd>{@budget.limit_at_admission}</dd>
         <dt>Workflow limit</dt><dd>{@budget.workflow_limit}</dd>
       </dl>
@@ -2449,9 +2504,15 @@ defmodule Loom.Dashboard.Components do
       </p>
       <.link
         id="admission-hold-limits"
-        navigate={if hold_limit_view(@hold) == "execution",
-          do: Loom.Dashboard.Resources.execution_path(@base, Map.put(Map.take(@params, ["workspace"]), "resource_tab", "capacity")),
-          else: Live.path(@base, Map.put(Map.take(@params, ["workspace"]), "view", "usage"))}
+        navigate={
+          if hold_limit_view(@hold) == "execution",
+            do:
+              Loom.Dashboard.Resources.execution_path(
+                @base,
+                Map.put(Map.take(@params, ["workspace"]), "resource_tab", "capacity")
+              ),
+            else: Live.path(@base, Map.put(Map.take(@params, ["workspace"]), "view", "usage"))
+        }
         class="loom-button"
       >Review limits →</.link>
     </section>

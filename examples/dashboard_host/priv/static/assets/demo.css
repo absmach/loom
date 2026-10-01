@@ -1,4 +1,10 @@
-body { margin: 0; background: #0b0e15; }
-.demo-banner { font: 11px system-ui; background: #242137; color: #d2cafa; padding: 8px 20px; display: flex; align-items: center; gap: 16px; }
-.demo-banner form { margin-left: auto; }
-.demo-banner button { background: none; border: 1px solid #796ea3; color: #e8e1ff; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+body { --demo-bg: #f7f8fc; --demo-banner: #e8e3fc; --demo-text: #5846b3; --demo-border: #d5cdef; --demo-button: #6d5bd0; --demo-hover: #5846b3; margin: 0; background: var(--demo-bg); }
+body:has(.loom-dashboard[data-theme="dark"]) { --demo-bg: #0b0e15; --demo-banner: #242137; --demo-text: #d2cafa; --demo-border: #796ea3; --demo-button: #6253ab; --demo-hover: #7767c4; }
+.demo-banner { font: 13px/1.5 system-ui; background: var(--demo-banner); color: var(--demo-text); padding: 10px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--demo-border); }
+.demo-banner form { margin-left: auto; flex-shrink: 0; }
+.demo-banner button { font: inherit; background: var(--demo-button); border: 1px solid var(--demo-button); color: #ffffff; padding: 9px 14px; border-radius: 6px; cursor: pointer; }
+.demo-banner button:hover { background: var(--demo-hover); }
+.demo-banner button:focus-visible { outline: 2px solid var(--demo-button); outline-offset: 3px; }
+@media (max-width: 760px) {
+  .demo-banner { padding: 10px 16px; font-size: 12px; flex-wrap: wrap; gap: 8px; }
+}

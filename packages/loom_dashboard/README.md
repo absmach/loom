@@ -170,14 +170,14 @@ Include the compiled stylesheet in the host root layout:
 <link rel="stylesheet" href="/loom-assets/v1/dashboard.css" />
 ```
 
-Register the graph hook in the host's existing LiveSocket client. A browser module
+Register the dashboard hooks in the host's existing LiveSocket client. A browser module
 can import the served hook directly:
 
 ```javascript
-import { LoomGraph, LoomActivity, LoomRun, LoomRuns } from "/loom-assets/v1/hooks.js";
+import { LoomGraph, LoomActivity, LoomRun, LoomRuns, LoomShell } from "/loom-assets/v1/hooks.js";
 const liveSocket = new LiveSocket("/live", Socket, {
   params: { _csrf_token: csrfToken },
-  hooks: { ...existingHooks, LoomGraph, LoomActivity, LoomRun, LoomRuns }
+  hooks: { ...existingHooks, LoomGraph, LoomActivity, LoomRun, LoomRuns, LoomShell }
 });
 liveSocket.connect();
 ```
@@ -190,14 +190,21 @@ and contains no global reset. The host can override its CSS variables. No host
 Tailwind configuration or package asset rebuild is needed for release deployment.
 The graph uses SVG plus small JS hooks; all reads and page rendering remain LiveView.
 `LoomActivity` follows the bottom of the activity window while following is enabled.
-Register all four hooks when upgrading. `LoomRun` handles mobile pane focus, preserved activity scroll positions, unread run updates and legacy evidence
+Register all five hooks when upgrading. `LoomRun` handles mobile pane focus, preserved activity scroll positions, unread run updates and legacy evidence
 fragments. It also returns mobile focus to the selected timeline row. Run navigation
 and evidence remain server-rendered.
 
+`LoomShell` provides persistent sidebar collapse, a scrollable navigation region,
+keyboard-accessible mobile navigation, and a light/dark theme switch in the top bar.
+The default dark theme retains the original charcoal and lavender palette; light
+mode pairs cool surfaces with Loom's lavender accents. The selected theme stays in
+browser storage (`loom:theme`) across navigation and reloads. With unavailable
+storage, switching still works for the current page. Shell preferences do not
+change workspace access or host document styles.
+
 ### Runs preferences
 
-Register `LoomRuns` along with the other three hooks. It provides up to ten named
-browser-local views and a copy-link action. Only `view`, `q`, `status`, `from`, `to`
+`LoomRuns` provides up to ten named browser-local views and a copy-link action. Only `view`, `q`, `status`, `from`, `to`
 and `columns` are stored. The storage namespace includes origin/base path and an
 opaque digest of instance, authorized scope and actor ID; authority references,
 commands, receipts and run data are excluded. Applying a preference re-enters

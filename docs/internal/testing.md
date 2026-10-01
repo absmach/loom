@@ -104,6 +104,18 @@ The browser command above is a substantial host gate, not a quick CSS check. For
 manual inspection use the separately owned preview from [Getting started](../getting-started.md).
 Never point a destructive qualification script at that preview or a product database.
 
+For shell and styling changes, use the read-only responsive browser check against
+a running preview. It covers sidebar persistence, mobile navigation, keyboard focus,
+main-page overflow and restricted preference storage, and saves screenshots:
+
+```sh
+LOOM_DASHBOARD_URL=http://127.0.0.1:4116 \
+CHROMIUM_PATH=/path/to/chrome node scripts/check_dashboard_shell.cjs
+```
+
+Omit `CHROMIUM_PATH` when the matching Playwright browser is installed. Set
+`LOOM_SCREENSHOTS` to change the default `/tmp/loom-dashboard-shell` output directory.
+
 ## Small end-to-end smoke
 
 When a compact overall sanity check is warranted, the existing persistent probe

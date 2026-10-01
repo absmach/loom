@@ -1373,10 +1373,40 @@ defmodule Loom.Dashboard.Live do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="loom-dashboard" id="loom-dashboard">
-      <aside class="loom-sidebar">
-        <.link navigate={path(@base_path, RunNavigation.to_list(@params))} class="loom-brand"><.mark />
-        <span>loom<span class="loom-brand-dot">.</span></span></.link>
+    <div class="loom-dashboard" id="loom-dashboard" phx-hook="LoomShell" data-theme="dark">
+      <a href="#loom-content" class="loom-skip">Skip to content</a>
+      <button class="loom-nav-overlay" data-sidebar-close aria-label="Close navigation" tabindex="-1"></button>
+      <aside class="loom-sidebar" id="loom-sidebar" aria-label="Workspace navigation">
+        <div
+          class="loom-sidebar-resize"
+          data-sidebar-resize
+          role="separator"
+          tabindex="0"
+          aria-label="Resize navigation"
+          aria-controls="loom-sidebar"
+          aria-orientation="vertical"
+          aria-valuemin="240"
+          aria-valuemax="420"
+          aria-valuenow="260"
+          title="Drag to resize. Use arrow keys to adjust; double-click to reset."
+        ></div>
+        <div class="loom-sidebar-header">
+          <.link
+            navigate={path(@base_path, RunNavigation.to_list(@params))}
+            class="loom-brand"
+            aria-label="Loom home"
+            title="Loom home"
+          ><.mark />
+          <span class="loom-brand-wordmark">loom<span class="loom-brand-dot">.</span></span></.link>
+          <button
+            class="loom-sidebar-toggle"
+            data-sidebar-toggle
+            aria-controls="loom-sidebar"
+            aria-expanded="true"
+            aria-label="Collapse navigation"
+            title="Collapse navigation"
+          ><.icon name="sidebar" /></button>
+        </div>
         <div class="loom-workspace">
           <span class="loom-avatar">L</span><div>
             <strong>{if @access, do: @access.title, else: "Workspace"}</strong><small>Agent orchestration</small>
@@ -1408,42 +1438,77 @@ defmodule Loom.Dashboard.Live do
             </option>
           </select>
         </form>
-        <p class="loom-nav-label">OBSERVE</p>
-        <nav aria-label="Dashboard navigation">
-          <.link
-            navigate={path(@base_path, RunNavigation.to_list(@params))}
-            class={[
-              "loom-nav-item",
-              @live_action in [:index, :show] && "is-active"
-            ]}
-          ><.icon name="runs" /> Runs <span>↗</span></.link>
-          <.link id="sessions-nav" navigate={Sessions.path(@base_path, Map.take(@params, ["workspace"]))}
-            class={["loom-nav-item", @live_action == :sessions && "is-active"]}
-          ><.icon name="runs" /> Sessions</.link>
-          <.link
-            id="attention-nav"
-            navigate={Attention.path(@base_path, Map.take(@params, ["workspace"]))}
-            class={["loom-nav-item", @live_action == :attention && "is-active"]}
-          ><.icon name="attention" /> Needs attention</.link>
-          <.link id="workflows-nav" navigate={Resources.workflow_path(@base_path, Map.take(@params, ["workspace"]))}
-            class={["loom-nav-item", @live_action == :workflows && "is-active"]}><.icon name="runs" /> Workflows</.link>
-          <.link id="execution-nav" navigate={Resources.execution_path(@base_path, Map.take(@params, ["workspace"]))}
-            class={["loom-nav-item", @live_action == :execution && "is-active"]}><.icon name="runs" /> Execution</.link>
-          <.link
-            :if={:read in @schedule_capabilities}
-            id="schedules-nav"
-            navigate={Schedules.path(@base_path, Map.take(@params, ["workspace"]))}
-            class={["loom-nav-item", @live_action == :schedules && "is-active"]}
-          ><.icon name="runs" /> Schedules</.link>
-        </nav>
+        <div class="loom-sidebar-scroll">
+          <p class="loom-nav-label">Workspace</p>
+          <nav aria-label="Dashboard navigation">
+            <.link
+              navigate={path(@base_path, RunNavigation.to_list(@params))}
+              class={[
+                "loom-nav-item",
+                @live_action in [:index, :show] && "is-active"
+              ]}
+              aria-label="Runs"
+              title="Runs"
+              aria-current={if @live_action in [:index, :show], do: "page"}
+            ><.icon name="runs" /><span class="loom-nav-text">Runs</span></.link>
+            <.link
+              id="sessions-nav"
+              navigate={Sessions.path(@base_path, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :sessions && "is-active"]}
+              aria-label="Sessions"
+              title="Sessions"
+              aria-current={if @live_action == :sessions, do: "page"}
+            ><.icon name="sessions" /><span class="loom-nav-text">Sessions</span></.link>
+            <.link
+              id="attention-nav"
+              navigate={Attention.path(@base_path, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :attention && "is-active"]}
+              aria-label="Needs attention"
+              title="Needs attention"
+              aria-current={if @live_action == :attention, do: "page"}
+            ><.icon name="attention" /><span class="loom-nav-text">Needs attention</span></.link>
+            <.link
+              id="workflows-nav"
+              navigate={Resources.workflow_path(@base_path, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :workflows && "is-active"]}
+              aria-label="Workflows"
+              title="Workflows"
+              aria-current={if @live_action == :workflows, do: "page"}
+            ><.icon name="workflows" /><span class="loom-nav-text">Workflows</span></.link>
+            <.link
+              id="execution-nav"
+              navigate={Resources.execution_path(@base_path, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :execution && "is-active"]}
+              aria-label="Execution"
+              title="Execution"
+              aria-current={if @live_action == :execution, do: "page"}
+            ><.icon name="execution" /><span class="loom-nav-text">Execution</span></.link>
+            <.link
+              :if={:read in @schedule_capabilities}
+              id="schedules-nav"
+              navigate={Schedules.path(@base_path, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :schedules && "is-active"]}
+              aria-label="Schedules"
+              title="Schedules"
+              aria-current={if @live_action == :schedules, do: "page"}
+            ><.icon name="schedules" /><span class="loom-nav-text">Schedules</span></.link>
+          </nav>
+        </div>
         <div class="loom-sidebar-bottom">
           <span class="loom-live-dot"></span>
-          Embedded in your product<p>Workflow operations</p>
+          <span class="loom-sidebar-caption">Workflow operations<small>Powered by Loom</small></span>
         </div>
       </aside>
       <main class="loom-main">
         <header class="loom-topbar">
-          <div>
+          <button
+            class="loom-mobile-menu"
+            data-sidebar-open
+            aria-controls="loom-sidebar"
+            aria-expanded="false"
+            aria-label="Open navigation"
+          ><.icon name="menu" /></button>
+          <div class="loom-breadcrumb">
             Workspace <span>/</span>
             <.link navigate={
               case @live_action do
@@ -1463,8 +1528,32 @@ defmodule Loom.Dashboard.Live do
               _ -> "Runs"
             end}</.link><span :if={@live_action == :show}>/ Run detail</span>
           </div><span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
+          <button
+            type="button"
+            class="loom-theme-toggle"
+            data-theme-toggle
+            aria-label="Switch to light theme"
+            title="Switch to light theme"
+          >
+            <svg
+              class="loom-theme-moon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            ><path d="M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13Z" /></svg>
+            <svg
+              class="loom-theme-sun"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            ><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></svg>
+          </button>
         </header>
-        <section class="loom-content">
+        <section class="loom-content" id="loom-content" tabindex="-1">
           <div :if={@error} role="alert" class="loom-error">
             <.icon name="attention" /><h1>
               {case @live_action do
@@ -1490,12 +1579,25 @@ defmodule Loom.Dashboard.Live do
               class="loom-button"
             >Return to runs</.link>
           </div>
-          <Resources.page :if={is_nil(@error) && @live_action in [:workflows, :execution] && @resources}
-            action={@live_action} resources={@resources} inventory={@executor_inventory} telemetry={@telemetry}
-            aggregate={@aggregate} cohort_error={@cohort_error} capacity={@capacity} outstanding={@outstanding}
-            params={@params} base={@base_path} />
-          <Sessions.page :if={is_nil(@error) && @live_action == :sessions && @sessions}
-            page={@sessions} params={@params} base={@base_path} />
+          <Resources.page
+            :if={is_nil(@error) && @live_action in [:workflows, :execution] && @resources}
+            action={@live_action}
+            resources={@resources}
+            inventory={@executor_inventory}
+            telemetry={@telemetry}
+            aggregate={@aggregate}
+            cohort_error={@cohort_error}
+            capacity={@capacity}
+            outstanding={@outstanding}
+            params={@params}
+            base={@base_path}
+          />
+          <Sessions.page
+            :if={is_nil(@error) && @live_action == :sessions && @sessions}
+            page={@sessions}
+            params={@params}
+            base={@base_path}
+          />
           <Attention.page
             :if={is_nil(@error) && @live_action == :attention && @attention}
             page={@attention}

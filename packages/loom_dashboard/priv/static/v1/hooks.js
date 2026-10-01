@@ -401,3 +401,154 @@ export const LoomRuns = {
     }
   },
 };
+
+// Shell preferences stay local to this dashboard; never modify the host document.
+export const LoomShell = {
+  mounted() {
+    this.mobile = window.matchMedia("(max-width: 760px)");
+    this.collapsed = false;
+    this.open = false;
+    this.theme = "dark";
+    this.sidebarWidth = 260;
+    this.widthLimit = () => Math.max(240, Math.min(420, Math.floor(this.el.clientWidth * .45)));
+    this.syncWidth = () => {
+      const width = Math.max(240, Math.min(this.sidebarWidth, this.widthLimit()));
+      this.el.style.setProperty("--loom-sidebar-expanded-width", `${width}px`);
+      const handle = this.el.querySelector("[data-sidebar-resize]");
+      handle.setAttribute("aria-valuenow", String(width));
+      handle.setAttribute("aria-valuemax", String(this.widthLimit()));
+    };
+    this.saveWidth = () => {
+      try { localStorage.setItem("loom:sidebar:width", String(this.sidebarWidth)); } catch (_) {}
+    };
+    try { if (localStorage.getItem("loom:theme") === "light") this.theme = "light"; } catch (_) {}
+    try { this.collapsed = localStorage.getItem("loom:sidebar:collapsed") === "true"; } catch (_) {}
+    try {
+      const width = Number(localStorage.getItem("loom:sidebar:width"));
+      if (Number.isFinite(width) && width >= 240) this.sidebarWidth = Math.min(420, width);
+    } catch (_) {}
+    this.sync = () => {
+      this.syncWidth();
+      this.el.dataset.theme = this.theme;
+      const themeToggle = this.el.querySelector("[data-theme-toggle]");
+      const themeLabel = this.theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+      themeToggle.setAttribute("aria-label", themeLabel);
+      themeToggle.setAttribute("title", themeLabel);
+      this.el.dataset.sidebarCollapsed = String(this.collapsed);
+      this.el.dataset.navOpen = String(this.open);
+      const toggle = this.el.querySelector("[data-sidebar-toggle]");
+      const label = this.mobile.matches ? "Close navigation" : this.collapsed ? "Expand navigation" : "Collapse navigation";
+      toggle.setAttribute("aria-label", label);
+      toggle.setAttribute("title", label);
+      toggle.setAttribute("aria-expanded", String(this.mobile.matches ? this.open : !this.collapsed));
+      this.el.querySelector("[data-sidebar-open]").setAttribute("aria-expanded", String(this.open));
+      this.el.querySelector(".loom-main").inert = this.mobile.matches && this.open;
+      this.el.querySelector(".loom-sidebar").inert = this.mobile.matches && !this.open;
+    };
+    this.close = (restore = false) => {
+      this.open = false;
+      this.sync();
+      if (restore) this.el.querySelector("[data-sidebar-open]").focus();
+    };
+    this.onClick = (event) => {
+      if (event.target.closest("[data-theme-toggle]")) {
+        this.theme = this.theme === "dark" ? "light" : "dark";
+        try { localStorage.setItem("loom:theme", this.theme); } catch (_) {}
+        this.sync();
+      } else if (event.target.closest("[data-sidebar-open]")) {
+        this.open = true;
+        this.sync();
+        this.el.querySelector("[data-sidebar-toggle]").focus();
+      } else if (event.target.closest("[data-sidebar-close]")) {
+        this.close(true);
+      } else if (event.target.closest("[data-sidebar-toggle]")) {
+        if (this.mobile.matches) return this.close(true);
+        this.collapsed = !this.collapsed;
+        try { localStorage.setItem("loom:sidebar:collapsed", String(this.collapsed)); } catch (_) {}
+        this.sync();
+      } else if (event.target.closest(".loom-sidebar a") && this.mobile.matches) {
+        this.close(true);
+      }
+    };
+    this.onKey = (event) => {
+      if (event.target.closest("[data-sidebar-resize]") && !this.mobile.matches && !this.collapsed) {
+        const width = parseInt(this.el.style.getPropertyValue("--loom-sidebar-expanded-width"), 10);
+        const step = event.shiftKey ? 40 : 10;
+        const widths = {ArrowLeft: width - step, ArrowRight: width + step, Home: 240, End: this.widthLimit(), Enter: 260};
+        if (Object.hasOwn(widths, event.key)) {
+          event.preventDefault();
+          this.sidebarWidth = Math.max(240, Math.min(widths[event.key], this.widthLimit()));
+          this.syncWidth();
+          this.saveWidth();
+        }
+      }
+      if (!this.mobile.matches || !this.open) return;
+      if (event.key === "Escape") { event.preventDefault(); this.close(true); }
+      if (event.key === "Tab") {
+        const focusable = [...this.el.querySelectorAll('.loom-sidebar a[href], .loom-sidebar button, .loom-sidebar select')].filter(el => el.getClientRects().length && !el.disabled);
+        const first = focusable[0], last = focusable.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    };
+    this.endDrag = () => {
+      if (!this.drag) return;
+      const {handle, pointerId} = this.drag;
+      this.drag = null;
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      delete this.el.dataset.sidebarResizing;
+      this.saveWidth();
+    };
+    this.onPointerDown = (event) => {
+      const handle = event.target.closest("[data-sidebar-resize]");
+      if (!handle || event.button !== 0 || this.mobile.matches || this.collapsed || this.drag) return;
+      event.preventDefault();
+      handle.focus();
+      this.drag = {handle, pointerId: event.pointerId, startX: event.clientX, width: this.el.querySelector(".loom-sidebar").getBoundingClientRect().width};
+      handle.setPointerCapture(event.pointerId);
+      this.el.dataset.sidebarResizing = "true";
+    };
+    this.onPointerMove = (event) => {
+      if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+      this.sidebarWidth = Math.round(Math.max(240, Math.min(this.drag.width + event.clientX - this.drag.startX, this.widthLimit())));
+      this.syncWidth();
+    };
+    this.onPointerEnd = (event) => {
+      if (this.drag?.pointerId === event.pointerId) this.endDrag();
+    };
+    this.onDoubleClick = (event) => {
+      if (!event.target.closest("[data-sidebar-resize]") || this.mobile.matches || this.collapsed) return;
+      this.sidebarWidth = 260;
+      this.syncWidth();
+      this.saveWidth();
+    };
+    this.onResize = () => { this.endDrag(); this.close(); };
+    this.el.addEventListener("click", this.onClick);
+    this.el.addEventListener("keydown", this.onKey);
+    this.el.addEventListener("pointerdown", this.onPointerDown);
+    this.el.addEventListener("pointermove", this.onPointerMove);
+    this.el.addEventListener("pointerup", this.onPointerEnd);
+    this.el.addEventListener("pointercancel", this.onPointerEnd);
+    this.el.addEventListener("lostpointercapture", this.onPointerEnd);
+    this.el.addEventListener("dblclick", this.onDoubleClick);
+    window.addEventListener("resize", this.syncWidth);
+    window.addEventListener("blur", this.endDrag);
+    this.mobile.addEventListener("change", this.onResize);
+    this.sync();
+  },
+  updated() { this.sync(); },
+  destroyed() {
+    this.endDrag();
+    this.el.removeEventListener("click", this.onClick);
+    this.el.removeEventListener("keydown", this.onKey);
+    this.el.removeEventListener("pointerdown", this.onPointerDown);
+    this.el.removeEventListener("pointermove", this.onPointerMove);
+    this.el.removeEventListener("pointerup", this.onPointerEnd);
+    this.el.removeEventListener("pointercancel", this.onPointerEnd);
+    this.el.removeEventListener("lostpointercapture", this.onPointerEnd);
+    this.el.removeEventListener("dblclick", this.onDoubleClick);
+    window.removeEventListener("resize", this.syncWidth);
+    window.removeEventListener("blur", this.endDrag);
+    this.mobile.removeEventListener("change", this.onResize);
+  },
+};
