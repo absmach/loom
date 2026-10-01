@@ -150,6 +150,47 @@ is not conversational memory; Sandboxes is not provisioning; worker health is no
 proof of eligibility; reported tokens are not verified charges. Add full input and
 metadata inspection even if it stays within Execution rather than a new sidebar item.
 
+## Navigation naming recommendation
+
+Keep **Needs attention** as the sidebar label and page title. It describes the
+current mix of approvals, uncertain outcomes, blocked work and recovery decisions.
+**Inbox** is a useful internal description, but as a product label it can imply
+messages, unread counts, assignment and dismissal that Loom has not established.
+
+Recommended presentation for the next design iteration:
+
+- Sidebar: **Needs attention**, with a count of unresolved items in the authorized
+  scope. Opening an item does not resolve it or decrement the count.
+- Overview action: **View needs attention**, matching the destination label.
+- Proposed filter groups: **All**, **Approvals**, **Recovery** and **Blocked**.
+  Preserve all six existing attention reasons and their details; these groups
+  must not silently exclude an existing category.
+- Add **Questions** only when a supported human-clarification contract exists.
+- Empty state: **Nothing needs your attention.** Show it only after a successful
+  query; loading, unavailable data and restricted access need distinct states.
+
+The page remains independent of the Runs creation-date filter so old unresolved
+work stays discoverable. This recommendation adds no read/unread, dismissal or
+assignment semantics. It does not change the current preview interactions.
+
+## Recommended next UI increments
+
+| Order | Addition | Placement and dependency |
+| --- | --- | --- |
+| First | Launch an agent with validated input, pinned version, tools and budget | **Run** action under Workflows; connect the submission flow to authorized host/service contracts |
+| First | Inspect model/tool calls, usage and child-agent activity | **Calls** and **Children** tabs inside a run; use existing evidence and lineage reads |
+| First | Cancel, retry safely and compare evaluations | Run actions and an evaluation view; expose existing bounded contracts |
+| Next | Recover dynamic agent loops from checkpoints | Checkpoint and recovery details inside a run; requires a continuation/framework contract |
+| Next | Wait for human input or external events, with deadlines | Run waiting state; actionable human requests appear in Needs attention; generic waits require backend work |
+| Next | Coordinate child agents and bound aggregate work | Child-agent tree and execution policy; joins, cancellation propagation and shared limits require backend work |
+| Next | Explain provider throttling and queue admission | Capacity & limits; provider rate enforcement and distributed policies require backend work |
+
+The shared service and qualified sandbox execution path remain prerequisites for
+the corresponding remote workloads. Add webhook delivery inspection, calendar
+scheduling and alerts after the core agent journey, according to actual workload
+needs. Prefer existing screens and run tabs over adding a sidebar item for every
+capability. These are recommendations, not claims that the features are shipped.
+
 ## Delivery order and acceptance examples
 
 1. **Complete the interaction specification using existing contracts.** Add agent
