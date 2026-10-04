@@ -1,6 +1,7 @@
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([event_feed/3, scheduled_runs/3]).
 -export([schedule/3, schedules/3, schedule_history/3, schedule_result/3]).
 -export([resources/3, sessions/3, attention/3, measurements/3, attempts/3, spans/3, child_runs/3]).
 -export([budget/3, budget_result/3, outstanding_capacity/3, outstanding_capacity_result/3, capacity/3, capacity_result/3, bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
@@ -418,3 +419,10 @@ resources(Instance, Context, Query) ->
             Error -> Error
         end
     end).
+
+event_feed(Instance, Context, Value) ->
+    loom_api:call(fun() -> collection_call(Instance,
+        fun() -> loom_discovery:query(events, Instance, Context, Value) end) end).
+scheduled_runs(Instance, Context, Value) ->
+    loom_api:call(fun() -> collection_call(Instance,
+        fun() -> loom_discovery:query(scheduled, Instance, Context, Value) end) end).

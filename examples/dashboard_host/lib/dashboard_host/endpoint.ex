@@ -25,6 +25,7 @@ defmodule DashboardHost.Endpoint do
   plug(Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
+    body_reader: {DashboardHost.WebhookBody, :read_body, []},
     json_decoder: Jason
   )
 

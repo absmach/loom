@@ -15,11 +15,12 @@ const crypto = require("node:crypto");
   const base = process.env.LOOM_DASHBOARD_URL || "http://127.0.0.1:4105";
   const output = process.env.LOOM_SCREENSHOTS || "/tmp/loom-dashboard";
   const errors = [];
+  let page;
   try {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 1080 },
     });
-    const page = await context.newPage();
+    page = await context.newPage();
     // Static HTML can render before LiveView reconnects, especially with SQL reads.
     // Wait for the live session before sending interactions after full navigation.
     const visit = async url => {
@@ -30,6 +31,11 @@ const crypto = require("node:crypto");
       await page.reload();
       await page.waitForSelector(".phx-connected");
     };
+    const switchWorkspace = async target => {
+      const selector = page.getByLabel("Workspace", {exact: true});
+      if (!await selector.isVisible()) await page.getByRole("button", {name: "Open navigation", exact: true}).click();
+      await selector.selectOption(target);
+    };
     const switchView = async view => {
       if (new URL(page.url()).pathname.endsWith("/execution")) {
         await page.locator("#execution-back-runs").click();
@@ -37,6 +43,10 @@ const crypto = require("node:crypto");
       }
       await page.locator(`#runs-view-${view}`).click();
       await page.waitForSelector(view === "execution" ? "#execution-tab-capacity[aria-current='page']" : `#runs-view-${view}[aria-current="page"]`);
+    };
+    const selectStep = async step => {
+      await page.locator(`[data-step="${step}"]`).click();
+      await page.waitForFunction(step => document.querySelector('#run-detail')?.dataset.selectedStep === step, step);
     };
     const runTab = async (tab, pane) => {
       const link = page.locator(`#run-tab-${tab}`);
@@ -84,12 +94,12 @@ const crypto = require("node:crypto");
     assert.equal(portable.searchParams.get("columns"), JSON.parse(savedConfig).columns);
     await page.locator("#copy-run-view").click();
     await page.waitForFunction(() => /copied|Copy this/.test(document.querySelector("#run-view-notice").textContent));
-    await page.getByLabel("Workspace", {exact: true}).selectOption("sandbox");
+    await switchWorkspace("sandbox");
     await page.waitForURL(url => url.searchParams.get("workspace") === "sandbox");
     await page.waitForFunction(scope => document.querySelector("#runs-collection").dataset.scope !== scope, savedScope);
     assert.equal(await page.locator("#saved-run-view option").count(), 1);
     assert.equal(await page.locator("#run-view-name").inputValue(), "");
-    await page.getByLabel("Workspace", {exact: true}).selectOption("studio");
+    await switchWorkspace("studio");
     await page.waitForURL(url => url.searchParams.get("workspace") === "studio");
     assert.equal(await page.locator("#saved-run-view option").count(), 2);
     // Corrupted browser storage cannot inject markup or stop the dashboard.
@@ -102,7 +112,7 @@ const crypto = require("node:crypto");
     await visit(base + "/loom");
     // Host-scoped navigation across two resources and a separate instance.
     assert.equal(await page.locator("#workspace-select option").count(), 3);
-    await page.getByLabel("Workspace", {exact: true}).selectOption("review");
+    await switchWorkspace("review");
     await page.waitForURL(url => url.searchParams.get("workspace") === "review");
     await page.getByRole("link", {name: /^Review queue/}).click();
     await page.waitForSelector("#action-approve");
@@ -110,14 +120,14 @@ const crypto = require("node:crypto");
     assert.equal(new URL(reviewURL).searchParams.get("workspace"), "review");
     await page.locator("#action-approve").click();
     await page.waitForSelector("#action-confirmation");
-    await page.getByLabel("Workspace", {exact: true}).selectOption("sandbox");
+    await switchWorkspace("sandbox");
     await page.waitForURL(url => url.pathname === "/loom" && url.searchParams.get("workspace") === "sandbox");
     assert.equal(await page.locator("#action-confirmation").count(), 0);
     assert.equal(await page.locator("#runs-table tbody tr").count(), 1);
     await page.getByRole("link", {name: /^Sandbox draft/}).click();
     await page.waitForSelector("#workflow-graph");
     assert((await page.locator(".loom-run-identity").textContent()).includes("dashboard-sandbox"));
-    await page.locator('[data-step="draft"]').click();
+    await selectStep("draft");
     await runTab("output");
     await page.waitForSelector("#attempt-artifacts a");
     assert.equal(new URL(page.url()).searchParams.get("workspace"), "sandbox");
@@ -138,7 +148,7 @@ const crypto = require("node:crypto");
     assert.equal(new URL(page.url()).searchParams.get("step"), "draft");
     assert.equal(await page.locator("#attempt-evidence").count(), 1);
     await page.setViewportSize({width: 390, height: 844});
-    await page.getByLabel("Workspace", {exact: true}).selectOption("review");
+    await switchWorkspace("review");
     await page.waitForURL(url => url.pathname === "/loom" && url.searchParams.get("workspace") === "review");
     await page.screenshot({path: output + "-navigation-mobile.png", fullPage: true});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "workspace selector overflows mobile");
@@ -152,7 +162,7 @@ const crypto = require("node:crypto");
     await visit(base + "/loom?workspace=missing");
     await page.waitForSelector(".loom-error");
     assert.equal(await page.locator("#runs-table").count(), 0);
-    await page.getByLabel("Workspace", {exact: true}).selectOption("studio");
+    await switchWorkspace("studio");
     await page.waitForSelector("#runs-table tbody tr");
     await page.setViewportSize({width: 1440, height: 1080});
     await page.screenshot({path: output + "-navigation.png", fullPage: true});
@@ -166,7 +176,11 @@ const crypto = require("node:crypto");
     const firstRows = await page.locator("#runs-table tbody tr").evaluateAll(rows =>
       rows.slice(0, 5).map(row => ({top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom})));
     assert.equal(firstRows.length, 5);
-    assert(firstRows.every(row => row.top >= 0 && row.bottom <= 900), "first five runs are below the fold: " + JSON.stringify(firstRows));
+    // The approved layout includes summary cards above the collection.
+    assert(firstRows[0].top >= 0 && firstRows[0].bottom <= 900, "first run is below the fold: " + JSON.stringify(firstRows));
+    await page.locator("#runs-table tbody tr").nth(4).scrollIntoViewIfNeeded();
+    assert(await page.locator("#runs-table tbody tr").nth(4).isVisible());
+    await page.evaluate(() => window.scrollTo(0, 0));
     assert.equal(await page.locator("#execution-capacity, #cohort-usage, #finish-history").count(), 0);
     await page.screenshot({ path: output + "-runs.png", fullPage: true });
     await page.setViewportSize({width: 390, height: 844});
@@ -191,7 +205,7 @@ const crypto = require("node:crypto");
     await page.locator(".loom-run-name").click();
     await page.waitForSelector("#workflow-graph");
     assert.equal(new URL(page.url()).searchParams.get("list_q"), "Product brief");
-    await page.locator('[data-step="draft"]').click();
+    await selectStep("draft");
     await page.waitForSelector("#attempt-evidence");
     await page.locator(".loom-attempt-link").last().click();
     await page.waitForURL(url => !!url.searchParams.get("attempt"));
@@ -322,7 +336,7 @@ const crypto = require("node:crypto");
     await page.waitForSelector(
       '#workflow-graph [data-step="accept"][aria-current="step"]',
     );
-    await page.locator('[data-step="draft"]').click();
+    await selectStep("draft");
     await page.waitForURL(url => url.searchParams.get("step") === "draft");
     await page.waitForSelector("#attempt-evidence > pre");
     assert(
@@ -487,7 +501,7 @@ const crypto = require("node:crypto");
       beforePan,
     );
     await page.getByRole("button", { name: "Fit graph" }).click();
-    await page.locator('[data-step="accept"]').click();
+    await selectStep("accept");
     await page.waitForURL(url => url.searchParams.get("step") === "accept");
     await page.screenshot({ path: output + "-detail.png", fullPage: true });
     const awaitingURL = page.url();
@@ -499,7 +513,7 @@ const crypto = require("node:crypto");
       () => window.liveSocket && document.querySelector(".phx-connected"),
     );
     const runURL = page.url();
-    await page.locator('[data-step="draft"]').click();
+    await selectStep("draft");
     await runTab("logs");
     await page.waitForSelector("#activity-1");
     assert((await page.locator("#activity-1").innerText()).includes("[REDACTED]"));
@@ -729,7 +743,7 @@ const crypto = require("node:crypto");
     await page.setViewportSize({width: 1440, height: 1080});
     await visit(base + "/loom?q=Repair+guard");
     await page.getByRole("link", {name: /^Repair guard · Repeated candidate/}).click();
-    await page.locator('[data-step="repair-2"]').click();
+    await selectStep("repair-2");
     await page.waitForURL(url => url.searchParams.get("step") === "repair-2" && url.searchParams.get("pane") === "inspector");
     await page.waitForSelector("#repair-policy");
     assert((await page.locator("#repair-policy").innerText()).includes("candidate was already considered"));
@@ -751,7 +765,7 @@ const crypto = require("node:crypto");
     await page.waitForURL(url => url.searchParams.get("step") === "assess-2");
     await visit(base + "/loom?q=Repair+guard");
     await page.getByRole("link", {name: /^Repair guard · Already satisfied/}).click();
-    await page.locator('[data-step="repair-2"]').click();
+    await selectStep("repair-2");
     await page.waitForURL(url => url.searchParams.get("step") === "repair-2" && url.searchParams.get("pane") === "inspector");
     await page.waitForSelector("#repair-policy");
     assert((await page.locator("#execution-evidence").innerText()).includes("No executor call was needed"));
@@ -855,7 +869,7 @@ const crypto = require("node:crypto");
       await page.setViewportSize({width: 1440, height: 1080});
       await visit(base + "/loom?q=Usage+report");
       await page.getByRole("link", {name: /^Usage report/}).click();
-      await page.locator('[data-step="draft"]').click();
+      await selectStep("draft");
       await page.waitForURL(url => url.searchParams.get("step") === "draft");
       await runTab("usage");
       await page.waitForSelector("#operation-budget");
@@ -1268,7 +1282,7 @@ const crypto = require("node:crypto");
     await visit(createdScheduleURL);
     await page.waitForSelector('.phx-connected #schedule-receipt[data-revision="1"]');
     assert.equal(await page.locator("#schedule-detail").getAttribute("data-revision"), "3");
-    await page.getByLabel("Workspace", {exact: true}).selectOption("review");
+    await switchWorkspace("review");
     await page.waitForURL(url => url.pathname === "/loom/schedules" && url.searchParams.get("workspace") === "review");
     await page.waitForSelector("#schedules-empty");
     assert.equal(await page.locator("#schedule-detail").count(), 0);
@@ -1358,6 +1372,15 @@ const crypto = require("node:crypto");
     };
     fs.writeFileSync(output + "-browser.json", JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      await page.screenshot({path: output + "-failure.png", fullPage: true}).catch(() => {});
+      fs.writeFileSync(output + "-failure.json", JSON.stringify({
+        url: page.url(), errors,
+        body: await page.locator('body').innerText().catch(() => ''),
+      }, null, 2));
+    }
+    throw error;
   } finally {
     await browser.close();
   }

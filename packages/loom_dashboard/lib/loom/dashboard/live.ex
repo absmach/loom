@@ -4,17 +4,20 @@ defmodule Loom.Dashboard.Live do
 
   alias Loom.Dashboard.{
     Access,
+    Administration,
     Actions,
     Approvals,
     Artifacts,
     Attention,
     Budget,
+    Discovery,
     Bulk,
     Capacity,
     Graph,
     EvaluationComparison,
     Inspection,
     OutstandingCapacity,
+    Overview,
     Resources,
     RunsView,
     RunPreferences,
@@ -36,6 +39,12 @@ defmodule Loom.Dashboard.Live do
        collection_options: Loom.Dashboard.QueryOptions.read(),
        access: nil,
        attention: nil,
+       discovery: nil,
+       administration: nil,
+       admin_pending: nil,
+       admin_notice: nil,
+       overview_attention_error: nil,
+       overview_health: nil,
        sessions: nil,
        navigation: nil,
        error: nil,
@@ -105,6 +114,17 @@ defmodule Loom.Dashboard.Live do
   end
 
   defp apply_params(params, socket) do
+    socket =
+      if socket.assigns.admin_pending &&
+           socket.assigns.admin_pending.section != socket.assigns.live_action,
+         do: assign(socket, admin_pending: nil, admin_notice: nil),
+         else: socket
+
+    params =
+      if socket.assigns.live_action == :overview,
+        do: Map.take(params, ~w(workspace from to)),
+        else: params
+
     socket =
       if socket.assigns.params["workspace"] != params["workspace"],
         do: clear(socket, %{code: :forbidden}),
@@ -180,8 +200,15 @@ defmodule Loom.Dashboard.Live do
       "return_inbox" => if(params["return_inbox"] == "1", do: "1", else: ""),
       "issue_kind" => text(params["issue_kind"], 32),
       "attention_cursor" => text(params["attention_cursor"], 1024),
+      "discovery_cursor" => text(params["discovery_cursor"], 1024),
+      "discovery_q" => text(params["discovery_q"], 256),
+      "discovery_type" => text(params["discovery_type"], 256),
       "workspace" => workspace_param(params),
-      "view" => if(socket.assigns.live_action == :index, do: RunsView.resolve(params)),
+      "view" =>
+        if(socket.assigns.live_action == :overview,
+          do: "metrics",
+          else: if(socket.assigns.live_action == :index, do: RunsView.resolve(params))
+        ),
       "resource_tab" => if(socket.assigns.live_action == :execution, do: Resources.tab(params)),
       "columns" => Map.get(params, "columns"),
       "batch" => text(params["batch"], 256),
@@ -366,6 +393,30 @@ defmodule Loom.Dashboard.Live do
     end
   end
 
+  def handle_event("discovery_filter", %{"filters" => fields}, socket) do
+    if socket.assigns.live_action in [:events, :scheduled] do
+      params =
+        socket.assigns.params
+        |> Map.take(~w(workspace))
+        |> Map.put("discovery_q", text(fields["q"], 256))
+        |> Map.put("discovery_type", text(fields["type"], 256))
+
+      {:noreply,
+       push_patch(socket,
+         to: Discovery.path(socket.assigns.base_path, socket.assigns.live_action, params)
+       )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("admin_preview", %{"admin" => fields}, socket) do
+    {:noreply, Administration.preview(socket, fields)}
+  end
+
+  def handle_event("admin_confirm", _, socket), do: {:noreply, Administration.confirm(socket)}
+  def handle_event("admin_cancel", _, socket), do: {:noreply, assign(socket, admin_pending: nil)}
+
   def handle_event("switch_workspace", %{"workspace" => target}, socket) do
     # URL processing rechecks the current catalog and discards old run selections.
     target = if is_binary(target) and byte_size(target) in 1..64, do: target, else: "invalid!"
@@ -373,12 +424,32 @@ defmodule Loom.Dashboard.Live do
 
     destination =
       case socket.assigns.live_action do
-        :workflows -> Resources.workflow_path(socket.assigns.base_path, %{"workspace" => target})
-        :execution -> Resources.execution_path(socket.assigns.base_path, %{"workspace" => target})
-        :sessions -> Sessions.path(socket.assigns.base_path, %{"workspace" => target})
-        :schedules -> Schedules.path(socket.assigns.base_path, %{"workspace" => target})
-        :attention -> Attention.path(socket.assigns.base_path, %{"workspace" => target})
-        _ -> path(socket.assigns.base_path, %{"workspace" => target})
+        action when action in [:settings, :organization, :webhooks] ->
+          Administration.path(socket.assigns.base_path, action, %{"workspace" => target})
+
+        action when action in [:events, :scheduled] ->
+          Discovery.path(socket.assigns.base_path, action, %{"workspace" => target})
+
+        :overview ->
+          Overview.path(socket.assigns.base_path, %{"workspace" => target})
+
+        :workflows ->
+          Resources.workflow_path(socket.assigns.base_path, %{"workspace" => target})
+
+        :execution ->
+          Resources.execution_path(socket.assigns.base_path, %{"workspace" => target})
+
+        :sessions ->
+          Sessions.path(socket.assigns.base_path, %{"workspace" => target})
+
+        :schedules ->
+          Schedules.path(socket.assigns.base_path, %{"workspace" => target})
+
+        :attention ->
+          Attention.path(socket.assigns.base_path, %{"workspace" => target})
+
+        _ ->
+          path(socket.assigns.base_path, %{"workspace" => target})
       end
 
     {:noreply, push_patch(socket, to: destination)}
@@ -758,6 +829,30 @@ defmodule Loom.Dashboard.Live do
         )
 
       case socket.assigns.live_action do
+        action when action in [:settings, :organization, :webhooks] ->
+          assign(socket,
+            administration: Administration.read(socket.assigns.resolver, access, action),
+            run: nil,
+            error: nil,
+            page_title: "Loom · #{Administration.title(action)}"
+          )
+
+        action when action in [:events, :scheduled] ->
+          Discovery.load(socket, access)
+
+        :overview ->
+          # The inbox has an independent all-dates scope and can fail separately.
+          inbox = Attention.load(socket, access)
+
+          socket
+          |> load_runs(access)
+          |> assign(
+            attention: inbox.assigns.attention,
+            overview_attention_error: inbox.assigns.error,
+            overview_health: Overview.health(access),
+            page_title: "Loom · Overview"
+          )
+
         action when action in [:workflows, :execution] ->
           Resources.load(socket, access)
 
@@ -850,8 +945,8 @@ defmodule Loom.Dashboard.Live do
         [
           search: p["q"],
           limit: socket.assigns.collection_options.page_size,
-          include_execution: view == "execution",
-          include_usage: view == "usage",
+          include_execution: view == "execution" or socket.assigns.live_action == :overview,
+          include_usage: view == "usage" or socket.assigns.live_action == :overview,
           include_contributors: view == "usage",
           contributor_cursor: p["usage_cursor"]
         ]
@@ -1288,6 +1383,11 @@ defmodule Loom.Dashboard.Live do
       action_notice: nil,
       run: nil,
       attention: nil,
+      overview_health: nil,
+      discovery: nil,
+      administration: nil,
+      admin_pending: nil,
+      admin_notice: nil,
       sessions: nil,
       failure_event: nil,
       runs: [],
@@ -1385,14 +1485,15 @@ defmodule Loom.Dashboard.Live do
           aria-label="Resize navigation"
           aria-controls="loom-sidebar"
           aria-orientation="vertical"
-          aria-valuemin="240"
+          aria-valuemin="226"
           aria-valuemax="420"
-          aria-valuenow="260"
+          aria-valuenow="226"
           title="Drag to resize. Use arrow keys to adjust; double-click to reset."
-        ></div>
+        >
+        </div>
         <div class="loom-sidebar-header">
           <.link
-            navigate={path(@base_path, RunNavigation.to_list(@params))}
+            navigate={Overview.path(@base_path, @params)}
             class="loom-brand"
             aria-label="Loom home"
             title="Loom home"
@@ -1439,26 +1540,28 @@ defmodule Loom.Dashboard.Live do
           </select>
         </form>
         <div class="loom-sidebar-scroll">
-          <p class="loom-nav-label">Workspace</p>
           <nav aria-label="Dashboard navigation">
+            <.link
+              id="overview-nav"
+              navigate={Overview.path(@base_path, @params)}
+              class={["loom-nav-item", @live_action == :overview && "is-active"]}
+              aria-label="Overview"
+              title="Overview"
+              aria-current={if @live_action == :overview, do: "page"}
+            ><.icon name="overview" /><span class="loom-nav-text">Overview</span></.link>
+            <p class="loom-nav-label">Activity</p>
             <.link
               navigate={path(@base_path, RunNavigation.to_list(@params))}
               class={[
                 "loom-nav-item",
-                @live_action in [:index, :show] && "is-active"
+                @live_action in [:index, :show] && @params["view"] != "usage" && "is-active"
               ]}
               aria-label="Runs"
               title="Runs"
-              aria-current={if @live_action in [:index, :show], do: "page"}
+              aria-current={
+                if @live_action in [:index, :show] && @params["view"] != "usage", do: "page"
+              }
             ><.icon name="runs" /><span class="loom-nav-text">Runs</span></.link>
-            <.link
-              id="sessions-nav"
-              navigate={Sessions.path(@base_path, Map.take(@params, ["workspace"]))}
-              class={["loom-nav-item", @live_action == :sessions && "is-active"]}
-              aria-label="Sessions"
-              title="Sessions"
-              aria-current={if @live_action == :sessions, do: "page"}
-            ><.icon name="sessions" /><span class="loom-nav-text">Sessions</span></.link>
             <.link
               id="attention-nav"
               navigate={Attention.path(@base_path, Map.take(@params, ["workspace"]))}
@@ -1468,6 +1571,49 @@ defmodule Loom.Dashboard.Live do
               aria-current={if @live_action == :attention, do: "page"}
             ><.icon name="attention" /><span class="loom-nav-text">Needs attention</span></.link>
             <.link
+              id="sessions-nav"
+              navigate={Sessions.path(@base_path, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :sessions && "is-active"]}
+              aria-label="Sessions"
+              title="Sessions"
+              aria-current={if @live_action == :sessions, do: "page"}
+            ><.icon name="sessions" /><span class="loom-nav-text">Sessions</span></.link>
+            <.link
+              id="events-nav"
+              navigate={Discovery.path(@base_path, :events, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :events && "is-active"]}
+              aria-label="Events"
+              title="Events"
+              aria-current={if @live_action == :events, do: "page"}
+            ><.icon name="usage" /><span class="loom-nav-text">Events</span></.link>
+            <p class="loom-nav-label">Triggers</p>
+            <.link
+              id="scheduled-nav"
+              navigate={Discovery.path(@base_path, :scheduled, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :scheduled && "is-active"]}
+              aria-label="Scheduled runs"
+              title="Scheduled runs"
+              aria-current={if @live_action == :scheduled, do: "page"}
+            ><.icon name="schedules" /><span class="loom-nav-text">Scheduled runs</span></.link>
+            <.link
+              :if={:read in @schedule_capabilities}
+              id="schedules-nav"
+              navigate={Schedules.path(@base_path, Map.take(@params, ["workspace"]))}
+              class={["loom-nav-item", @live_action == :schedules && "is-active"]}
+              aria-label="Cron jobs"
+              title="Cron jobs"
+              aria-current={if @live_action == :schedules, do: "page"}
+            ><.icon name="schedules" /><span class="loom-nav-text">Cron jobs</span></.link>
+            <.link
+              id="webhooks-nav"
+              navigate={Administration.path(@base_path, :webhooks, @params)}
+              class={["loom-nav-item", @live_action == :webhooks && "is-active"]}
+              aria-label="Webhooks"
+              title="Webhooks"
+              aria-current={if @live_action == :webhooks, do: "page"}
+            ><.icon name="webhooks" /><span class="loom-nav-text">Webhooks</span></.link>
+            <p class="loom-nav-label">Resources</p>
+            <.link
               id="workflows-nav"
               navigate={Resources.workflow_path(@base_path, Map.take(@params, ["workspace"]))}
               class={["loom-nav-item", @live_action == :workflows && "is-active"]}
@@ -1476,22 +1622,53 @@ defmodule Loom.Dashboard.Live do
               aria-current={if @live_action == :workflows, do: "page"}
             ><.icon name="workflows" /><span class="loom-nav-text">Workflows</span></.link>
             <.link
-              id="execution-nav"
-              navigate={Resources.execution_path(@base_path, Map.take(@params, ["workspace"]))}
-              class={["loom-nav-item", @live_action == :execution && "is-active"]}
-              aria-label="Execution"
-              title="Execution"
-              aria-current={if @live_action == :execution, do: "page"}
-            ><.icon name="execution" /><span class="loom-nav-text">Execution</span></.link>
+              :for={
+                {tab, label, icon} <- [
+                  {"workers", "Workers", "execution"},
+                  {"sandboxes", "Sandboxes", "sandbox"},
+                  {"capacity", "Capacity and limits", "limits"}
+                ]
+              }
+              id={if tab == "workers", do: "execution-nav", else: tab <> "-nav"}
+              navigate={
+                Resources.execution_path(
+                  @base_path,
+                  Map.put(Map.take(@params, ["workspace"]), "resource_tab", tab)
+                )
+              }
+              class={[
+                "loom-nav-item",
+                @live_action == :execution && @params["resource_tab"] == tab && "is-active"
+              ]}
+              aria-label={label}
+              title={label}
+              aria-current={
+                if @live_action == :execution && @params["resource_tab"] == tab, do: "page"
+              }
+            ><.icon name={icon} /><span class="loom-nav-text">{label}</span></.link>
             <.link
-              :if={:read in @schedule_capabilities}
-              id="schedules-nav"
-              navigate={Schedules.path(@base_path, Map.take(@params, ["workspace"]))}
-              class={["loom-nav-item", @live_action == :schedules && "is-active"]}
-              aria-label="Schedules"
-              title="Schedules"
-              aria-current={if @live_action == :schedules, do: "page"}
-            ><.icon name="schedules" /><span class="loom-nav-text">Schedules</span></.link>
+              id="usage-nav"
+              navigate={path(@base_path, Map.put(Map.take(@params, ["workspace"]), "view", "usage"))}
+              class={[
+                "loom-nav-item",
+                @live_action == :index && @params["view"] == "usage" && "is-active"
+              ]}
+              aria-label="Usage"
+              title="Usage"
+              aria-current={if @live_action == :index && @params["view"] == "usage", do: "page"}
+            ><.icon name="usage" /><span class="loom-nav-text">Usage</span></.link>
+            <p class="loom-nav-label">Manage</p>
+            <.link
+              :for={section <- [:settings, :organization]}
+              id={"#{section}-nav"}
+              navigate={Administration.path(@base_path, section, @params)}
+              class={["loom-nav-item", @live_action == section && "is-active"]}
+              aria-label={Administration.title(section)}
+              title={Administration.title(section)}
+              aria-current={if @live_action == section, do: "page"}
+            ><.icon name={to_string(section)} /><span class="loom-nav-text">{Administration.title(
+              section
+            )}</span></.link>
           </nav>
         </div>
         <div class="loom-sidebar-bottom">
@@ -1509,25 +1686,76 @@ defmodule Loom.Dashboard.Live do
             aria-label="Open navigation"
           ><.icon name="menu" /></button>
           <div class="loom-breadcrumb">
-            Workspace <span>/</span>
+            {if @access, do: @access.title, else: "Workspace"} <span>/</span>
             <.link navigate={
               case @live_action do
-                :workflows -> Resources.workflow_path(@base_path, Map.take(@params, ["workspace"]))
-                :execution -> Resources.execution_path(@base_path, Map.take(@params, ["workspace"]))
-                :sessions -> Sessions.path(@base_path, Map.take(@params, ["workspace"]))
-                :schedules -> Schedules.path(@base_path, Map.take(@params, ["workspace"]))
-                :attention -> Attention.path(@base_path, Map.take(@params, ["workspace"]))
-                _ -> path(@base_path, RunNavigation.to_list(@params))
+                action when action in [:settings, :organization, :webhooks] ->
+                  Administration.path(@base_path, action, @params)
+
+                action when action in [:events, :scheduled] ->
+                  Discovery.path(@base_path, action, @params)
+
+                :overview ->
+                  Overview.path(@base_path, @params)
+
+                :workflows ->
+                  Resources.workflow_path(@base_path, Map.take(@params, ["workspace"]))
+
+                :execution ->
+                  Resources.execution_path(@base_path, Map.take(@params, ["workspace"]))
+
+                :sessions ->
+                  Sessions.path(@base_path, Map.take(@params, ["workspace"]))
+
+                :schedules ->
+                  Schedules.path(@base_path, Map.take(@params, ["workspace"]))
+
+                :attention ->
+                  Attention.path(@base_path, Map.take(@params, ["workspace"]))
+
+                _ ->
+                  path(@base_path, RunNavigation.to_list(@params))
               end
             }>{case @live_action do
-              :workflows -> "Workflows"
-              :execution -> "Execution"
-              :sessions -> "Sessions"
-              :schedules -> "Schedules"
-              :attention -> "Needs attention"
-              _ -> "Runs"
+              action when action in [:settings, :organization, :webhooks] ->
+                Administration.title(action)
+
+              :events ->
+                "Events"
+
+              :scheduled ->
+                "Scheduled runs"
+
+              :overview ->
+                "Overview"
+
+              :workflows ->
+                "Workflows"
+
+              :execution ->
+                Resources.title(@params["resource_tab"])
+
+              :sessions ->
+                "Sessions"
+
+              :schedules ->
+                "Cron jobs"
+
+              :attention ->
+                "Needs attention"
+
+              _ ->
+                if(@params["view"] == "usage", do: "Usage", else: "Runs")
             end}</.link><span :if={@live_action == :show}>/ Run detail</span>
-          </div><span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
+          </div>
+          <button
+            type="button"
+            class="loom-command-trigger"
+            data-command-open
+            aria-label="Search pages"
+            aria-keyshortcuts="Control+k Meta+k"
+          ><.icon name="search" /><span>Search pages…</span><kbd>⌘ K</kbd></button>
+          <span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
           <button
             type="button"
             class="loom-theme-toggle"
@@ -1553,6 +1781,29 @@ defmodule Loom.Dashboard.Live do
             ><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></svg>
           </button>
         </header>
+        <dialog
+          id="loom-command"
+          class="loom-command"
+          phx-update="ignore"
+          aria-labelledby="loom-command-title"
+        >
+          <header>
+            <h2 id="loom-command-title">Find your next stop</h2><button
+              type="button"
+              data-command-close
+              aria-label="Close search"
+            >Esc</button>
+          </header>
+          <label class="loom-sr-only" for="loom-command-query">Search pages</label>
+          <input
+            id="loom-command-query"
+            type="search"
+            placeholder="Try runs, workers, or settings…"
+            autocomplete="off"
+          />
+          <nav data-command-results aria-label="Search results"></nav>
+          <p data-command-empty hidden>No matching pages.</p>
+        </dialog>
         <section class="loom-content" id="loom-content" tabindex="-1">
           <div :if={@error} role="alert" class="loom-error">
             <.icon name="attention" /><h1>
@@ -1579,6 +1830,39 @@ defmodule Loom.Dashboard.Live do
               class="loom-button"
             >Return to runs</.link>
           </div>
+          <Discovery.page
+            :if={is_nil(@error) && @live_action in [:events, :scheduled] && @discovery}
+            state={@discovery}
+            action={@live_action}
+            params={@params}
+            base={@base_path}
+          />
+          <Administration.page
+            :if={
+              is_nil(@error) && @live_action in [:settings, :organization, :webhooks] &&
+                @administration
+            }
+            state={@administration}
+            section={@live_action}
+            access={@access}
+            base={@base_path}
+            params={@params}
+            pending={@admin_pending}
+            notice={@admin_notice}
+          />
+          <Overview.page
+            :if={is_nil(@error) && @live_action == :overview}
+            runs={@runs}
+            aggregate={@aggregate}
+            cohort_error={@cohort_error}
+            history={@history}
+            history_error={@history_error}
+            attention={@attention}
+            attention_error={@overview_attention_error}
+            health={@overview_health}
+            params={@params}
+            base={@base_path}
+          />
           <Resources.page
             :if={is_nil(@error) && @live_action in [:workflows, :execution] && @resources}
             action={@live_action}

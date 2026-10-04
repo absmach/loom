@@ -4,7 +4,7 @@ An optional Phoenix LiveView workflow explorer, embedded in the product that own
 its Loom instance. All engine reads go through the Elixir SDK. The dashboard owns
 no scheduler, worker pool, database, endpoint or authentication system.
 
-The dashboard supplies **Runs**, **Run detail**, **Needs attention**, **Sessions**, **Workflows**, **Execution** and an opt-in **Schedules** page: URL filters, page cursors,
+The dashboard supplies **Overview**, **Runs**, **Run detail**, **Needs attention**, **Sessions**, **Events**, **Scheduled runs**, **Workflows**, **Workers**, **Sandboxes**, **Capacity and limits**, **Usage**, host administration and an opt-in **Schedules** page: URL filters, page cursors,
 step graph with pan/zoom, selectable attempt timeline, input/output inspection,
 failure details, searchable captured log excerpts, opt-in artifact links, approval candidate/evidence and
 ordered event history. Hosts can opt into
@@ -760,7 +760,7 @@ Worker, admission and budget drafts and receipt links are independent. See the
 
 ## Recurring schedule controls
 
-The optional **Schedules** page at `<mount>/schedules` manages fixed UTC intervals.
+The optional **Schedules** page at `<mount>/schedules` manages numeric five-field UTC cron expressions and fixed intervals.
 It has its own authorization and does not depend on access to the workflow list.
 Legacy hosts neither display its navigation link nor poll schedule APIs.
 
@@ -786,8 +786,8 @@ again against the current host catalog before dispatch. Native schedule-manageme
 manual-trigger, automatic-creator and normal workflow submission permissions still
 apply independently.
 
-**New schedule** asks for an approved template, whole-second interval, first UTC
-slot, skip/coalesce policy and reason. It always creates paused. Grace is visible
+**New schedule** asks for an approved template, cron expression or whole-second interval, first UTC
+slot, skip/coalesce policy and reason. Cron supports numbers, wildcards, ranges, lists and steps through 2199; grace must be less than 60 seconds. It always creates paused. Grace is visible
 only for **Skip if too late**. Timing, template and input are immutable afterward.
 **Resume schedule**, **Pause schedule** and **Trigger now** show exact reviewed
 revisions before asynchronous confirmation. Pausing does not cancel claimed work;
@@ -928,3 +928,47 @@ Neither connectivity nor a capability label establishes available slots, sandbox
 isolation, egress enforcement or completed cleanup. Production hosts supply their
 own cached Airlock/worker observations; the example host has no sandbox mappings
 unless the disposable test harness explicitly installs synthetic reports.
+
+
+## Overview, discovery and administration
+
+The accepted concept is implemented with the graphite/lavender theme, bundled DM
+Sans, grouped navigation, responsive drawer and Ctrl/Cmd+K page search. `/overview`
+combines a fixed creation cohort, independent finish-time throughput and the
+all-dates attention inbox. Health comes from existing host catalogs; verified
+usage uses host microunits, never inferred currency prices. Existing Runs bookmarks
+at the mount root remain compatible. The example host's `/` and Loom logo open
+Overview.
+
+`/events` reads `Loom.event_feed/3`; `/scheduled` reads `Loom.scheduled_runs/3`.
+Search/type filters and cursors are bookmarked. Both calls recheck per-run read
+permission, bound scans to 10,000 runs/records by default and reject changed
+snapshot cursors. Events expose retained audit metadata, not captured log content.
+Scheduled runs link to the exact delayed-retry attempt; occurrence history for
+recurring workflows remains on Schedules.
+
+`/settings`, `/organization` and `/webhooks` use optional host callbacks:
+
+```elixir
+def administration(access, section), do: MyHost.Admin.catalog(access, section)
+def administration_command(access, section, command),
+  do: MyHost.Admin.apply_reviewed(access, section, command)
+```
+
+Catalogs have `entries: [%{id: ..., label: ..., details: [%{label: ..., value: ...}]}]`.
+Optional entry `status` and a same-origin `path` supply status and a host link.
+Editable catalogs also provide `editable: true`, a nonnegative `revision`, and
+`templates: [%{id: ..., label: ..., digest: ...}]` for webhook creation. The digest
+must bind both definition and input. Optional `audit` (latest 20) and `deliveries`
+(latest 20) provide the history shown by the shipped host.
+
+The dashboard reviews the action, fields, workspace and revision, generates a
+command ID, re-resolves access before confirmation and passes `%{command_id: ...,
+expected_revision: ..., fields: ...}` to `administration_command/3`. The host must
+validate fields, current membership, revision and template digest, atomically
+persist the change and its receipt, and deduplicate command IDs. It must return
+`{:ok, receipt}` or `{:error, reason}` without exposing database details. An
+unavailable outcome retains the identical command for explicit retry. Reads never
+perform edits. Omitted callbacks show an unconfigured state; they never fabricate
+members, endpoints or settings. The PostgreSQL example host implements both
+callbacks and a signed incoming webhook endpoint.

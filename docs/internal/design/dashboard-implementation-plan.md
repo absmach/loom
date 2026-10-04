@@ -4,6 +4,8 @@
 
 **Status:** UX-01–09 complete. UX-09 adds authorized host service catalogs and canonical Workflows/Execution pages. UX-08 adds host-authorized sessions and scoped related-run navigation. UX-07 includes result/decision presentation, coherent accounting contributors and durable settlement/correction evidence. UX-05 covers retained engine timing, explicit model/tool spans, the documented CLI formats, and declared child-run navigation. UX-06 adds the all-age attention inbox, including durable capacity/budget holds and explicit resolution.
 
+**October 4 concept delivery:** the accepted dashboard concept now supplies the visual shell, overview, page search, cross-run discovery, UTC cron and PostgreSQL host administration, including signed incoming webhooks and enforced member roles. Existing approval, recovery, usage and capacity contracts remain authoritative. See [Using the dashboard](../../dashboard.md) for current behavior.
+
 **Design:** [Agentic dashboard organization](agentic-dashboard-organization.md)
 
 **Evidence:** [Competitive review and local findings](dashboard-competitive-review-2026-09-26.md)

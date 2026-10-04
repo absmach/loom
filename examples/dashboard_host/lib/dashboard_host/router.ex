@@ -19,6 +19,8 @@ defmodule DashboardHost.Router do
     plug(:put_secure_browser_headers)
   end
 
+  post("/hooks/:id", DashboardHost.WebhookController, :receive_event)
+
   scope "/demo" do
     pipe_through(:metrics)
     get("/metrics", DashboardHost.MetricsController, :show)
@@ -28,6 +30,7 @@ defmodule DashboardHost.Router do
     pipe_through(:browser)
     get("/", DashboardHost.DemoController, :index)
     post("/demo/runs", DashboardHost.DemoController, :create)
+    get("/demo/webhooks/:id/credentials", DashboardHost.WebhookController, :credentials)
 
     get(
       "/demo/artifacts/:workflow_id/:step_id/:attempt_id/:artifact",

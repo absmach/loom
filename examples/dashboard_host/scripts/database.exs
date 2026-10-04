@@ -25,9 +25,10 @@ defmodule DashboardHost.TestDatabase do
       {:ok, connection} = :loom_pg_connection.open(admin)
 
       try do
-        sql = File.read!(Path.expand("../priv/postgres/0001_host_effects.sql", __DIR__))
-        results = :epgsql.squery(connection, sql)
-        true = Enum.all?(results, &match?({:ok, _, _}, &1))
+        for file <- Path.wildcard(Path.expand("../priv/postgres/*.sql", __DIR__)) do
+          results = :epgsql.squery(connection, File.read!(file))
+          true = Enum.all?(results, &match?({:ok, _, _}, &1))
+        end
       after
         :epgsql.close(connection)
       end

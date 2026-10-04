@@ -148,9 +148,9 @@ def prepare(state, config):
                LOOM_PG_TLS='local', LOOM_PG_PREVIEW_STATE=str(state), MIX_ENV='dev',
                PHX_SERVER='false', ERL_FLAGS='+S 4:4')
     output = run(['mix', 'run', '--no-start', 'scripts/prepare_preview_database.exs'], cwd=HOST, env=env)
-    if 'PREVIEW_SCHEMA_READY core=9 host=1 runtime=verified' not in output:
+    if 'PREVIEW_SCHEMA_READY core=9 host=2 runtime=verified' not in output:
         raise RuntimeError('Schema readiness verification did not complete')
-    print('PREVIEW_SCHEMA_READY core=9 host=1 runtime=verified')
+    print('PREVIEW_SCHEMA_READY core=9 host=2 runtime=verified')
 
 
 def main():

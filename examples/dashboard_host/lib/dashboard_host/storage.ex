@@ -44,7 +44,7 @@ defmodule DashboardHost.Storage do
                  :dashboard_host_postgres,
                  config
                ) do
-          if DashboardHost.PostgresEffects.ready?(pool) and
+          if DashboardHost.PostgresEffects.ready?(pool) and admin_ready?(pool) and
                restore_migration_authority(pool) == :ok do
             monitor = Process.monitor(Process.whereis(:dashboard_host_postgres))
             {:ok, %{backend: {:postgres, pool}, monitor: monitor}}
@@ -59,6 +59,19 @@ defmodule DashboardHost.Storage do
       _ ->
         {:stop, :invalid_storage_mode}
     end
+  end
+
+  defp admin_ready?(pool) do
+    :loom_pg_pool.with_connection(pool, fn connection ->
+      match?(
+        {:ok, _, []},
+        :loom_pg_connection.query(
+          connection,
+          "SELECT w.workspace_id FROM public.dashboard_host_workspaces w, public.dashboard_host_admin_commands c, public.dashboard_host_deliveries d WHERE false",
+          []
+        )
+      )
+    end)
   end
 
   defp credentials_ready(config) do

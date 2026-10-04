@@ -946,7 +946,7 @@ choices, exact confirmation and passive historical receipts. See the
 
 ## Recurring workflow schedules
 
-Fixed UTC intervals now have native/SDK creation, pause/resume, manual triggers and
+UTC cron expressions and fixed intervals have native/SDK creation, pause/resume, manual triggers and
 durable occurrence history. Start with a registered workflow and trusted context:
 
 ```elixir
@@ -967,6 +967,15 @@ create = Loom.Schedule.create(definition, "hourly-report", "create-hourly", %{},
 {:ok, receipt} = Loom.schedule_result(instance, context, "test-hourly")
 ```
 
+Use `Loom.Schedule.cron(definition, id, command_id, input, "0 */2 * * *", options)`
+for a numeric five-field UTC calendar. Pass the same start, misfire, grace and reason
+options, without `interval_ms`. Cron supports wildcards, ranges, lists and steps;
+Sunday is 0 or 7. Restricted day-of-month and weekday fields use OR, while wildcard
+fields use AND. Dates are bounded through 2199 and impossible calendars are rejected.
+`Loom.Schedule.next_cron(expression, timestamp_ms)` previews the next matching UTC
+minute, inclusive and rounded up. Cron grace must be less than 60 seconds; missed
+slots coalesce without replaying every minute.
+
 To pause, fetch a fresh snapshot and use `Loom.Schedule.change(current, new_id,
 false, reason)`. Pause preserves already claimed occurrences and workflows. Manual
 triggers work while paused and do not change the automatic cadence. Replaying the
@@ -976,7 +985,7 @@ same command returns its original receipt; reads and receipt replay create no wo
 discards that latest slot if its lateness exceeds `misfire_grace_ms`. Both record
 missed counts and advance the persisted cursor. Grace must be smaller than the
 interval. The supported interval range is 1 second through 365 days; timezone is
-explicitly UTC, without cron or local-calendar/DST rules. Runs may overlap subject
+explicitly UTC, without local-timezone/DST interpretation. Runs may overlap subject
 to normal admission, worker, workflow and budget limits. Definitions/input and
 timing are immutable; pause and create a new schedule to change them.
 
@@ -1112,3 +1121,13 @@ attempt reads still enforce native scope and current `:read` authority. Provider
 failures, invalid reports, stale timestamps and unconfigured catalogs are explicit.
 This is a read-only observation API, with no resource creation or cleanup commands.
 See the [full contract](../../docs/internal/design/dashboard-service-resources.md).
+
+
+## Cross-run discovery
+
+`Loom.event_feed(instance, context, search: "run-id", type: "workflow_completed")`
+returns authorized retained event metadata in newest-first order. `Loom.scheduled_runs/3`
+returns delayed-retry projections in due-time order. Both return `entries`, `total`,
+`as_of_unix_ms`, `has_more` and `next_cursor`; filters and authority bind the cursor.
+Changed evidence returns `:stale_cursor`. `:scan_limit` and `:event_scan_limit` default
+to 10,000 and return `:query_limit_exceeded` instead of partial totals.

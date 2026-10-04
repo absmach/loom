@@ -12,8 +12,8 @@ defmodule Loom.Dashboard.ScheduleComponents do
     <div id="schedules-page" class="loom-schedules">
       <header class="loom-schedule-heading">
         <div>
-          <p class="loom-eyebrow">WORKFLOW OPERATIONS</p><h1>Schedules</h1>
-          <p class="loom-muted">Recurring workflows on fixed UTC intervals.</p>
+          <p class="loom-eyebrow">WORKFLOW OPERATIONS</p><h1>Cron jobs</h1>
+          <p class="loom-muted">Recurring workflows on UTC cron expressions or fixed intervals.</p>
         </div>
         <button
           :if={:create_schedule in @state.capabilities && idle?(@state, @params)}
@@ -44,7 +44,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
             class={["loom-schedule-row", schedule.schedule_id == @params["schedule"] && "is-selected"]}
           >
             <span><strong>{schedule.name}</strong><small>{schedule.schedule_id}</small></span>
-            <span>{enabled(schedule.enabled)} · Every {div(schedule.interval_ms, 1000)}s</span>
+            <span>{enabled(schedule.enabled)} · {cadence(schedule)}</span>
           </.link>
         </div>
         <nav class="loom-action-buttons" aria-label="Schedule pages">
@@ -77,7 +77,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
           <strong id="schedule-status">{enabled(@state.snapshot.enabled)}</strong>
         </header>
         <dl class="loom-schedule-facts">
-          <dt>Interval</dt><dd>Every {div(@state.snapshot.interval_ms, 1000)} seconds · UTC</dd>
+          <dt>Cadence</dt><dd>{cadence(@state.snapshot)} · UTC</dd>
           <dt>Start</dt><dd>{time(@state.snapshot.start_at_unix_ms)}</dd>
           <dt>Next slot</dt><dd>
             {time(@state.snapshot.next_due_unix_ms)}{if !@state.snapshot.enabled, do: " · paused"}
@@ -142,14 +142,36 @@ defmodule Loom.Dashboard.ScheduleComponents do
                 {template.label}
               </option>
             </select></label>
-            <label for="schedule-interval">Interval (seconds)<input
+            <label for="schedule-cadence">Cadence<select
+              id="schedule-cadence"
+              name="schedule[cadence]"
+            >
+              <option value="interval" selected={@state.fields["cadence"] != "cron"}>
+                Fixed interval
+              </option>
+              <option value="cron" selected={@state.fields["cadence"] == "cron"}>
+                Cron expression · UTC
+              </option>
+            </select></label>
+            <label hidden={@state.fields["cadence"] != "cron"} for="schedule-cron">
+              Cron expression<input
+                id="schedule-cron"
+                name="schedule[cron]"
+                required={@state.fields["cadence"] == "cron"}
+                maxlength="256"
+                value={@state.fields["cron"]}
+                placeholder="0 */2 * * *"
+              />
+              <small>Minute, hour, day, month, weekday. Numbers, *, ranges, lists and steps. UTC; dates through 2199.</small>
+            </label>
+            <label hidden={@state.fields["cadence"] == "cron"} for="schedule-interval">Interval (seconds)<input
               id="schedule-interval"
               name="schedule[interval]"
               type="number"
               min="1"
               max="31536000"
               step="1"
-              required
+              required={@state.fields["cadence"] != "cron"}
               value={@state.fields["interval"]}
             /></label>
             <label for="schedule-start">First slot (UTC)<input
@@ -221,7 +243,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
               {@state.command.definition.name}
             </dd>
             <dt>Start (UTC)</dt><dd>{time(@state.command.start_at_unix_ms)}</dd>
-            <dt>Interval</dt><dd>{div(@state.command.interval_ms, 1000)} seconds</dd>
+            <dt>Cadence</dt><dd>{cadence(@state.command)} · UTC</dd>
             <dt>Missed slots</dt><dd>{policy(@state.command)}</dd><dt>Definition version</dt><dd>
               {@state.command.definition.definition_version}
             </dd><dt>Policy version</dt><dd>{@state.command.definition.policy_version}</dd><dt>
@@ -381,6 +403,11 @@ defmodule Loom.Dashboard.ScheduleComponents do
   defp receipt_action(:create_schedule), do: "Create paused schedule"
   defp receipt_action(:trigger_schedule), do: "Trigger occurrence"
   defp receipt_action(:set_schedule), do: "Change enabled state"
+
+  defp cadence(%{cron: expression}) when is_binary(expression), do: expression
+
+  defp cadence(%{interval_ms: interval}) when is_integer(interval),
+    do: "Every #{div(interval, 1000)} seconds"
 
   defp template_label(state),
     do: Enum.find(state.draft.templates, &(&1.id == state.fields["template"])).label

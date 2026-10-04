@@ -22,9 +22,10 @@ defmodule PG6.Database do
     {:ok, %{schema_version: 9}} = Loom.Postgres.migrate(config(:admin))
     :ok = Loom.Postgres.grant_runtime(config(:admin), "loom_runtime")
     {:ok, connection} = :loom_pg_connection.open(config(:admin))
-    host = Path.expand("../examples/dashboard_host/priv/postgres/0001_host_effects.sql", __DIR__)
-    results = :epgsql.squery(connection, File.read!(host))
-    true = Enum.all?(results, &match?({:ok, _, _}, &1))
+    for host <- Path.wildcard(Path.expand("../examples/dashboard_host/priv/postgres/*.sql", __DIR__)) do
+      results = :epgsql.squery(connection, File.read!(host))
+      true = Enum.all?(results, &match?({:ok, _, _}, &1))
+    end
 
     results =
       :epgsql.squery(

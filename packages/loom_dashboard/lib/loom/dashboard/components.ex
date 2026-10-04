@@ -32,6 +32,19 @@ defmodule Loom.Dashboard.Components do
       stroke-linejoin="round"
       aria-hidden="true"
     >
+      <path :if={@name == "overview"} d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+      <path :if={@name == "settings"} d="M4 7h16M4 17h16M8 4v6M16 14v6" />
+      <path
+        :if={@name == "organization"}
+        d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3a4 4 0 0 1 0 8M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"
+      />
+      <path
+        :if={@name == "webhooks"}
+        d="M8 12a4 4 0 1 1-4 4h8M16 12a4 4 0 1 0 4 4M12 8a4 4 0 1 0-4-4l8 12"
+      />
+      <path :if={@name == "sandbox"} d="m12 3 9 5v9l-9 5-9-5V8l9-5zM3 8l9 5 9-5M12 13v9" />
+      <path :if={@name == "limits"} d="M3 7h18M3 17h18M8 4v6M16 14v6" />
+      <path :if={@name == "usage"} d="M3 21h18M6 17V9M12 17V3M18 17v-5" />
       <path :if={@name == "sidebar"} d="M3 4h18v16H3zM9 4v16m7-12-4 4 4 4" />
       <path :if={@name == "menu"} d="M4 6h16M4 12h16M4 18h16" />
       <path :if={@name == "sessions"} d="M4 4h12v11H8l-4 3V4zM9 19h7l4 3V9" />
@@ -103,8 +116,14 @@ defmodule Loom.Dashboard.Components do
       <div class="loom-heading loom-runs-heading">
         <div>
           <p class="loom-eyebrow">Workspace overview</p>
-          <h1>Runs<span :if={@aggregate} class="loom-count">{@aggregate.total}</span></h1>
-          <p>Follow your workflows, inspect results, and keep work moving.</p>
+          <h1>
+            {if @view == "usage", do: "Usage", else: "Runs"}<span :if={@aggregate} class="loom-count">{@aggregate.total}</span>
+          </h1>
+          <p>
+            {if @view == "usage",
+              do: "Consumption, verified charges and what is still unknown.",
+              else: "Follow your workflows, inspect results, and keep work moving."}
+          </p>
         </div>
         <div class="loom-runs-tools">
           <button id="refresh-runs" class="loom-button" phx-click="refresh_runs">
@@ -840,6 +859,8 @@ defmodule Loom.Dashboard.Components do
   attr(:history, :map, required: true)
   attr(:error, :atom, default: nil)
 
+  attr(:compact, :boolean, default: false)
+
   def finish_history(assigns) do
     assigns =
       assign(
@@ -860,7 +881,7 @@ defmodule Loom.Dashboard.Components do
           else: "Finish-time data is unavailable. Check the UTC range and try again."} Totals are unknown. Creation-cohort data is shown separately.
       </p>
       <div :if={@history}>
-        <div class="loom-stats">
+        <div :if={!@compact} class="loom-stats">
           <div class="loom-stat" id="history-total">
             <span>Finished runs</span><strong>{@history.summary.total}</strong><small>Completed, failed, rejected or cancelled</small>
           </div>
@@ -1741,9 +1762,7 @@ defmodule Loom.Dashboard.Components do
             />
             <Loom.Dashboard.ModelActivity.panel :if={@activity} activity={@activity} />
             <.operation_budget
-              :if={
-                Map.get(Map.get(@evidence, :budget, %{}), :status, :not_configured) != :not_configured
-              }
+              :if={Map.has_key?(@evidence, :budget)}
               budget={@evidence.budget}
             />
             <Loom.Dashboard.UsageEvidence.history
@@ -2247,6 +2266,20 @@ defmodule Loom.Dashboard.Components do
   attr(:budget, :map, required: true)
 
   def operation_budget(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :budget,
+        Map.merge(
+          %{
+            reserved_microunits: :null,
+            limit_at_admission: "Not configured",
+            workflow_limit: "Not configured"
+          },
+          assigns.budget
+        )
+      )
+
     ~H"""
     <section
       id="operation-budget"

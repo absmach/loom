@@ -4,6 +4,17 @@ defmodule DashboardHost.AttentionTest do
   import Phoenix.LiveViewTest
   @endpoint DashboardHost.Endpoint
 
+  # Other integration tests deliberately retain workflows. Follow the real oldest-
+  # first pages rather than assuming this test's new issue is on the first page.
+  defp find_issue(view, id, remaining \\ 50) do
+    if !has_element?(view, "#attention-table tr[data-workflow='#{id}']") do
+      assert remaining > 0
+      view |> element(".loom-pagination a", "Next") |> render_click()
+      assert_patch(view)
+      find_issue(view, id, remaining - 1)
+    end
+  end
+
   defp fixture(target) do
     {:ok, access} = DashboardHost.Access.resolve_target(%{"demo_user" => "operator"}, target)
     id = "attention-" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower)
@@ -32,6 +43,7 @@ defmodule DashboardHost.AttentionTest do
       )
 
     selector = "#attention-table tr[data-workflow='#{run.workflow_id}']"
+    find_issue(view, run.workflow_id)
     assert has_element?(view, selector, "Approval needed")
     assert has_element?(view, "#attention-nav.is-active")
     refute has_element?(view, "#runs-collection")
@@ -48,7 +60,7 @@ defmodule DashboardHost.AttentionTest do
 
     assert has_element?(
              detail,
-             ".loom-back[href='/loom/attention?issue_kind=approval_needed&workspace=review']",
+             ".loom-back[href='#{Loom.Dashboard.Attention.path("/loom", params)}']",
              "Back to inbox"
            )
 
@@ -230,6 +242,7 @@ defmodule DashboardHost.AttentionTest do
     {:ok, view, _} =
       live(build_conn(), "/loom/attention?workspace=review&issue_kind=approval_needed")
 
+    find_issue(view, run.workflow_id)
     assert has_element?(view, "#attention-table tr[data-workflow='#{run.workflow_id}']")
     render_change(view, "switch_workspace", %{"workspace" => "sandbox"})
     assert_patch(view, "/loom/attention?workspace=sandbox")

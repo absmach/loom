@@ -183,7 +183,7 @@ defmodule Loom.Dashboard.Schedules do
         inspection: nil,
         approvals: nil,
         graph: nil,
-        page_title: "Loom · Schedules"
+        page_title: "Loom · Cron jobs"
       )
     else
       result ->
@@ -195,7 +195,7 @@ defmodule Loom.Dashboard.Schedules do
 
         socket
         |> reset()
-        |> assign(error: code, run: nil, runs: [], page_title: "Loom · Schedules")
+        |> assign(error: code, run: nil, runs: [], page_title: "Loom · Cron jobs")
     end
   end
 
@@ -262,6 +262,8 @@ defmodule Loom.Dashboard.Schedules do
           fields: %{
             "template" => first.id,
             "interval" => "60",
+            "cadence" => "interval",
+            "cron" => "0 */2 * * *",
             "start" => start,
             "misfire" => "coalesce",
             "grace" => "0",
@@ -336,7 +338,7 @@ defmodule Loom.Dashboard.Schedules do
       _ ->
         notice(
           socket,
-          "Review the approved template, UTC start, whole-second interval (1–31536000), grace shorter than the interval, and a reason up to 4096 bytes. Access and the template must still be current."
+          "Review the template, UTC start and cadence: a numeric five-field cron expression or a whole-second interval (1–31536000). Grace must be shorter than one minute for cron or the interval. A reason is required. Access and the template must still be current."
         )
     end
   end
@@ -383,16 +385,32 @@ defmodule Loom.Dashboard.Schedules do
     do:
       map_size(fields) <= 8 &&
         Enum.all?(fields, fn {key, value} ->
-          key in ~w(template interval start misfire grace reason) and
+          key in ~w(template interval cadence cron start misfire grace reason) and
             is_binary(value) and byte_size(value) <= 4096 and String.valid?(value)
         end)
 
   defp id(prefix), do: prefix <> Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false)
 
+  defp cadence(%{"cadence" => "cron", "cron" => expression}) do
+    case Loom.Schedule.next_cron(expression, 0) do
+      {:ok, _} -> {:ok, expression, 60}
+      _ -> :error
+    end
+  end
+
+  defp cadence(fields) do
+    with true <- fields["cadence"] in [nil, "interval"],
+         {seconds, ""} when seconds in 1..31_536_000 <- Integer.parse(fields["interval"] || "") do
+      {:ok, nil, seconds}
+    else
+      _ -> :error
+    end
+  end
+
   defp build(%{action: :create_schedule, draft: draft}, fields, reason) do
     with template when is_map(template) <-
            Enum.find(draft.templates, &(&1.id == fields["template"])),
-         {seconds, ""} when seconds in 1..31_536_000 <- Integer.parse(fields["interval"] || ""),
+         {:ok, timing, seconds} <- cadence(fields),
          {:ok, start} <- NaiveDateTime.from_iso8601(normalize_start(fields["start"])),
          ms <- start |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond),
          {:ok, policy, grace} <- misfire(fields, seconds) do
@@ -408,6 +426,11 @@ defmodule Loom.Dashboard.Schedules do
           misfire_grace_ms: grace * 1000,
           reason: reason
         )
+
+      command =
+        if timing,
+          do: command |> Map.delete(:interval_ms) |> Map.put(:cron, timing),
+          else: command
 
       with {:ok, _} <- Loom.Schedule.validate(command), do: {:ok, command}
     else

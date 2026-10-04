@@ -17,7 +17,7 @@ python3 scripts/preview_host.py configure
 python3 scripts/preview_host.py run --port 4116
 ```
 
-Open **http://localhost:4116/loom**. Automatic seeding is disabled; the initial
+Open **http://localhost:4116/** for Overview, or **http://localhost:4116/loom** for Runs. Automatic seeding is disabled; the initial
 preview is empty. Compiled CSS and JavaScript are included; this
 requires neither Node nor a Tailwind build. Click **Start a sample run** to watch
 steps progress into the approval gate. That action belongs to this demo host.
@@ -140,9 +140,9 @@ credentials through trusted runtime configuration, never workflow inputs.
 
 Before startup, use the migration role to call `Loom.Postgres.migrate/1` and
 `Loom.Postgres.grant_runtime/2`, then apply the host's
-[business schema](priv/postgres/0001_host_effects.sql) once. That fixture SQL grants
+[business schema](priv/postgres/0001_host_effects.sql) and [administration schema](priv/postgres/0002_administration.sql) in order. These migrations grant
 DML to `loom_runtime`. Startup uses the runtime role, validates Loom's schema and
-checks both host tables; it never creates missing tables or switches backends on
+checks the host tables; it never creates missing tables or switches backends on
 failure. The setup in `scripts/database.exs` is restricted to the disposable
 qualification databases.
 
@@ -329,12 +329,11 @@ Repeated runs reuse the exact smoke workflow; unrelated populated databases are
 rejected. This verifier is for the prepared preview before cutover, not a general
 production health check.
 
-PG-7 step 4 is complete: the selected preview at `http://localhost:4115/loom`
-now uses the persistent PostgreSQL database. Its current process, source and log
-are recorded in `/tmp/loom-dashboard-current-preview.json`; see the
-[rollout checkpoint](../../docs/internal/pg7-fresh-rollout.md) for evidence and
-restart instructions. Recover forward on PostgreSQL; the preserved old Mnesia
-store is not a live fallback.
+The product preview uses the persistent PostgreSQL database; the launcher above
+serves it at `http://localhost:4116/loom/overview` by default. The earlier PG-7
+[rollout checkpoint](../../docs/internal/pg7-fresh-rollout.md) records its migration
+evidence and historical process details. Recover forward on PostgreSQL; the
+preserved old Mnesia store is not a live fallback.
 Existing Mnesia preview state is not imported. Validate independently with
 `python3 scripts/check_preview_postgres.py` and
 `python3 scripts/check_preview_runtime.py`; both use and clean up separate persistent
@@ -467,3 +466,34 @@ independent; the host's `:allow_inspection` fixture flag can revoke product evid
 `python3 scripts/check_code_inspection.py` from the root validates an actual coding
 candidate and a non-coding workflow through the same renderer without adding coding
 application dependencies to this host.
+
+
+## Product administration and signed webhooks
+
+Host schema **2** adds PostgreSQL workspace configuration, command receipts and
+webhook delivery records. On an existing preview, stop the host and run
+`python3 scripts/preview_postgres.py prepare` before restarting it. Preparation
+verifies the existing migration checksum and applies the additive migration; it
+does not reset workflow data. Runtime credentials cannot create tables.
+
+The local fixture account starts as workspace owner. General settings edits its
+persisted display name. Organization adds/removes actor IDs and grants viewer,
+operator or owner roles; the engine rechecks these grants. Viewers may inspect;
+operators may submit and control workflows/schedules; owners also manage members,
+webhooks and instance limits. This example still uses the documented local demo
+session; production hosts must supply their authenticated session pipeline.
+
+Webhooks freeze an approved workflow template and start disabled. An owner-only,
+`Cache-Control: no-store` credentials response describes the signature contract.
+The signing key is derived from the retained host authority and endpoint identity;
+it is never embedded in the dashboard catalog. Signed requests to `/hooks/:id`
+carry `{id, type, input}`, reject timestamps outside five minutes and limit bodies
+to 64 KiB. An immutable event/command binding is stored before engine submission;
+retry after an interrupted request recovers the same submission. Delivery history
+links to the actual workflow. No outgoing message or email is sent.
+
+Run the complete product qualification with
+`python3 scripts/check_dashboard_product.py --output /tmp/loom-product-check`.
+It creates a unique disposable PostgreSQL project, runs native scheduler and
+LiveView tests, and exercises browser search, settings, signed delivery, cron and
+responsive pages. `CHROMIUM_PATH` can select an installed Chromium executable.

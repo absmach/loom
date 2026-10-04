@@ -39,31 +39,39 @@ defmodule DashboardHost.PreviewDatabase do
       )
       """)
 
-      sql = File.read!(Path.expand("../priv/postgres/0001_host_effects.sql", __DIR__))
-      checksum = :crypto.hash(:sha256, sql)
+      files = Path.wildcard(Path.expand("../priv/postgres/*.sql", __DIR__))
 
-      case query(
-             connection,
-             "SELECT version, checksum FROM public.dashboard_host_schema_migrations ORDER BY version"
-           ) do
-        {:ok, _, []} ->
-          # Keep host DDL and its checksum in the same outer transaction.
-          body = sql |> String.replace("BEGIN;", "") |> String.replace("COMMIT;", "")
-          results = :epgsql.squery(connection, body)
-          true = is_list(results) and Enum.all?(results, &match?({:ok, _, _}, &1))
+      {:ok, _, installed} =
+        query(
+          connection,
+          "SELECT version, checksum FROM public.dashboard_host_schema_migrations ORDER BY version"
+        )
 
-          {:ok, 1} =
-            :loom_pg_connection.query(
-              connection,
-              "INSERT INTO public.dashboard_host_schema_migrations VALUES (1, $1)",
-              [checksum]
-            )
+      true = Enum.all?(installed, fn {version, _} -> version in 1..length(files) end)
 
-        {:ok, _, [{1, ^checksum}]} ->
-          :ok
+      for {file, version} <- Enum.with_index(files, 1) do
+        sql = File.read!(file)
+        checksum = :crypto.hash(:sha256, sql)
 
-        _ ->
-          raise "Incompatible preview host schema"
+        case List.keyfind(installed, version, 0) do
+          nil ->
+            body = sql |> String.replace("BEGIN;", "") |> String.replace("COMMIT;", "")
+            results = :epgsql.squery(connection, body)
+            true = is_list(results) and Enum.all?(results, &match?({:ok, _, _}, &1))
+
+            {:ok, 1} =
+              :loom_pg_connection.query(
+                connection,
+                "INSERT INTO public.dashboard_host_schema_migrations VALUES ($1, $2)",
+                [version, checksum]
+              )
+
+          {^version, ^checksum} ->
+            :ok
+
+          _ ->
+            raise "Incompatible preview host schema"
+        end
       end
 
       command(connection, "COMMIT")
@@ -89,7 +97,7 @@ defmodule DashboardHost.PreviewDatabase do
       Loom.Postgres.stop_pool(pool)
     end
 
-    IO.puts("PREVIEW_SCHEMA_READY core=9 host=1 runtime=verified")
+    IO.puts("PREVIEW_SCHEMA_READY core=9 host=2 runtime=verified")
   end
 
   defp query(connection, sql), do: :loom_pg_connection.query(connection, sql, [])

@@ -15,6 +15,28 @@ defmodule Loom do
   defdelegate child_spec(options), to: Loom.Instance
   defdelegate start_link(options), to: Loom.Instance
 
+  @doc "Discover authorized retained events across runs. Cursors expire when visible evidence changes; reads never dispatch work."
+  def event_feed(instance, context, options \\ []),
+    do:
+      call(fn ->
+        :loom_query.event_feed(
+          instance,
+          context,
+          Map.merge(%{schema_version: 1, cursor: "", limit: 20}, Map.new(options))
+        )
+      end)
+
+  @doc "Discover exact delayed-retry schedules across authorized runs, including their durable terminal outcomes."
+  def scheduled_runs(instance, context, options \\ []),
+    do:
+      call(fn ->
+        :loom_query.scheduled_runs(
+          instance,
+          context,
+          Map.merge(%{schema_version: 1, cursor: "", limit: 20}, Map.new(options))
+        )
+      end)
+
   @doc "Create a scoped fixed-interval UTC schedule with an immutable workflow template."
   @spec create_schedule(instance(), context(), map()) :: result()
   def create_schedule(instance, context, command),

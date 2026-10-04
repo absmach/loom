@@ -4,12 +4,16 @@ defmodule DashboardHost.Policy do
         action,
         %{
           scope: %{application: "dashboard-demo", tenant: "demo"},
-          actor: %{authority_ref: "fixture-grant"}
+          actor: %{authority_ref: grant}
         } = context,
         resource,
         _
-      ) do
+      )
+      when grant in ["fixture-grant", "fixture-sandbox-grant"] do
     cond do
+      not member_authorized?(action, context) ->
+        :deny
+
       action in [
         :observe_resources,
         :observe_service,
@@ -169,6 +173,40 @@ defmodule DashboardHost.Policy do
   end
 
   def authorize(_, _, _, _), do: :deny
+
+  defp member_authorized?(action, context) do
+    workspace =
+      cond do
+        context.actor.authority_ref == "fixture-sandbox-grant" -> "sandbox"
+        context.scope.resource == "review" -> "review"
+        true -> "studio"
+      end
+
+    role = DashboardHost.Administration.role(workspace, context.actor.id)
+
+    reads = [
+      :read,
+      :list,
+      :read_bulk,
+      :observe_resources,
+      :observe_service,
+      :observe_workflow_definition,
+      :observe_sandbox,
+      :observe_telemetry,
+      :observe_executors,
+      :observe_executor,
+      :observe_capacity,
+      :observe_budget,
+      :list_schedules,
+      :read_schedule,
+      :correlate_session
+    ]
+
+    owner_actions = [:manage_budget, :manage_capacity, :manage_outstanding_capacity]
+
+    role == "owner" or (role == "operator" and action not in owner_actions) or
+      (role == "viewer" and action in reads)
+  end
 
   # A deterministic fixture receipt bound to actor, scope and every command field.
   # PostgreSQL previews retain this authority in a private signing-key file.

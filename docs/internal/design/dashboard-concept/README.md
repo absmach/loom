@@ -1,9 +1,9 @@
 # Loom dashboard concept
 
-**October 1, 2026 · Design proposal for review.** One connected operator story,
+**October 1, 2026 · Accepted for implementation October 4, 2026.** One connected operator story,
 22 interactive screen compositions, two additional decision states and a mobile
 view. This standalone preview uses fictional data and never calls the Loom engine,
-a host API, a model, or an external service. It does not change the shipped dashboard.
+a host API, a model, or an external service. The fixture remains isolated; the live implementation is described in the [dashboard guide](../../../dashboard.md).
 
 ## Open the design
 
@@ -93,13 +93,12 @@ shipped behavior. This concept reuses its semantics for runs, attempts, attentio
 candidate decisions, outcome inspection, host-owned artifacts, sessions, workflow
 catalogs, schedules, executor observations, capacity and accounting.
 
-The following are **design proposals**, not backend delivery claims:
+The following were **design proposals in this static artifact**. Live delivery now includes overview, grouped navigation, cross-run events, delayed retries, UTC cron and host-backed administration; the static files remain fictional:
 
 - Overview as the default entry point and a broader grouped sidebar.
 - Global cross-run Events discovery and command-palette screen search.
 - A standalone Scheduled runs presentation for exact delayed retries.
-- Cron expressions and calendar schedules. Current Loom schedules accept fixed UTC
-  intervals only; the Cron jobs screen illustrates a future contract.
+- Cron expressions and calendar schedules. The live implementation now supports numeric five-field UTC expressions as well as fixed intervals.
 - Standalone Usage navigation and a broader accounting summary.
 - Webhook administration, organization administration and general configuration.
 - Rate-policy management and additional resource-summary visualizations.

@@ -1,4 +1,11 @@
 @reference "tailwindcss";
+@font-face {
+  font-family: "Loom DM Sans";
+  src: url("./dm-sans.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
 /* No preflight or global selectors: this package must coexist with its host. */
 .loom-dashboard .loom-artifact-list {
   list-style: none;
@@ -36,7 +43,7 @@
 .loom-dashboard .loom-artifact-metadata dd { margin: 0; overflow-wrap: anywhere; }
 .loom-dashboard {
   --spacing: 0.25rem;
-  --loom-sidebar-width: var(--loom-sidebar-expanded-width, 260px);
+  --loom-sidebar-width: var(--loom-sidebar-expanded-width, 226px);
   --loom-bg: #f7f8fc;
   --loom-panel: #ffffff;
   --loom-border: #dfe3ed;
@@ -71,7 +78,7 @@
   background: var(--loom-bg);
   color: var(--loom-text);
   font:
-    16px/1.6 Inter,
+    14px/1.5 "Loom DM Sans", Inter,
     ui-sans-serif,
     system-ui,
     -apple-system,
@@ -83,15 +90,15 @@
 }
 .loom-dashboard[data-theme="dark"] {
   --loom-bg: #0b0e15;
-  --loom-panel: #121620;
+  --loom-panel: #11151e;
   --loom-border: #252c3b;
   --loom-text: #e7ebf4;
-  --loom-muted: #8993a8;
-  --loom-accent: #a398ff;
-  --loom-green: #61d3ab;
-  --loom-amber: #ebc071;
-  --loom-red: #f48792;
-  --loom-sidebar: #0e111a;
+  --loom-muted: #939eb3;
+  --loom-accent: #b3a4ff;
+  --loom-green: #70dfb0;
+  --loom-amber: #f0c57b;
+  --loom-red: #f58d9c;
+  --loom-sidebar: #0e1119;
   --loom-hover: #171b28;
   --loom-active-bg: #242137;
   --loom-active-text: #c7c0ff;
@@ -1705,3 +1712,135 @@
 @media (max-width: 480px) {
   .loom-dashboard .loom-connection { display: none; }
 }
+
+/* Accepted October concept: compact grouped navigation and operational surfaces. */
+.loom-dashboard .loom-sidebar { padding: 20px 12px 16px; }
+.loom-dashboard .loom-brand { font-size: 29px; letter-spacing: -1.5px; gap: 10px; padding: 0 8px; }
+.loom-dashboard .loom-workspace { margin: 20px 2px 12px; padding: 12px; border-radius: 9px; }
+.loom-dashboard .loom-workspace strong { font-size: 13px; }
+.loom-dashboard .loom-workspace small { font-size: 11px; }
+.loom-dashboard .loom-avatar { width: 29px; height: 29px; }
+.loom-dashboard .loom-workspace-switch { padding: 0 3px; margin-bottom: 14px; }
+.loom-dashboard .loom-workspace-switch select { padding: 8px; font-size: 12px; }
+.loom-dashboard .loom-nav-label { margin: 20px 0 9px; padding: 0 12px; font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; }
+.loom-dashboard .loom-nav-item { min-height: 38px; margin-bottom: 3px; padding: 9px 12px; gap: 11px; font-size: 12px; border-radius: 6px; }
+.loom-dashboard .loom-nav-item svg { width: 17px; height: 17px; }
+.loom-dashboard .loom-nav-item.is-active { font-weight: 500; }
+.loom-dashboard .loom-nav-item::before { display: none; }
+.loom-dashboard .loom-sidebar-bottom { margin-top: 14px; padding: 16px 8px 0; font-size: 11px; }
+.loom-dashboard .loom-sidebar-caption small { font-size: 10px; }
+.loom-dashboard .loom-topbar { min-height: 64px; padding: 0 32px; font-size: 12px; }
+.loom-dashboard .loom-connection { font-size: 11px; }
+.loom-dashboard .loom-content { padding: 36px 42px; max-width: 1700px; }
+.loom-dashboard .loom-heading { margin-bottom: 28px; gap: 20px; }
+.loom-dashboard h1 { font-size: 28px; }
+.loom-dashboard .loom-heading h1 { font-weight: 500; letter-spacing: -.8px; }
+.loom-dashboard .loom-heading p:not(.loom-eyebrow) { font-size: 13px; margin-top: 9px; }
+.loom-dashboard .loom-eyebrow { font-size: 10px !important; letter-spacing: 1.5px; margin-bottom: 12px !important; color: var(--loom-accent) !important; }
+.loom-dashboard h2 { font-size: 15px; font-weight: 500; }
+.loom-dashboard .loom-panel { border-radius: 9px; box-shadow: none; }
+.loom-dashboard .loom-panel-title { padding: 18px 21px; }
+.loom-dashboard .loom-panel-title > span { font-size: 11px; }
+.loom-dashboard .loom-stats { gap: 14px; margin-bottom: 22px; }
+.loom-dashboard .loom-stat { padding: 22px; border-radius: 9px; }
+.loom-dashboard .loom-stat > span { font-size: 12px; color: var(--loom-muted); }
+.loom-dashboard .loom-stat strong { font-size: 30px; margin: 8px 0 3px; }
+.loom-dashboard .loom-stat small { font-size: 11px; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) { gap: 14px; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { padding: 18px 22px; gap: 6px; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) strong { font-size: 28px; }
+.loom-dashboard #aggregate-freshness { margin: 12px 0 20px; font-size: 11px; }
+.loom-dashboard .loom-view-tabs { gap: 26px; margin-bottom: 22px; }
+.loom-dashboard .loom-view-tabs a { font-size: 12px; padding: 11px 2px; }
+.loom-dashboard .loom-button { min-height: 36px; padding: 8px 12px; font-size: 12px; border-radius: 6px; }
+.loom-dashboard .loom-search, .loom-dashboard .loom-select { min-height: 36px; }
+.loom-dashboard .loom-search input { font-size: 12px; }
+.loom-dashboard .loom-filters { padding: 12px 20px; }
+.loom-dashboard th { padding: 12px 20px; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; font-weight: 500; }
+.loom-dashboard td { padding: 17px 20px; font-size: 12px; }
+.loom-dashboard .loom-run-name strong { font-size: 13px; }
+.loom-dashboard .loom-run-name small { font-size: 11px; }
+.loom-dashboard .loom-run-icon { padding: 7px; }
+.loom-dashboard .loom-badge { font-size: 11px; padding: 4px 7px; border-radius: 4px; }
+.loom-dashboard .loom-pagination { padding: 14px 20px; font-size: 11px; }
+.loom-dashboard .loom-count { font-size: 12px; padding: 1px 7px; }
+.loom-dashboard .loom-footer { padding: 16px 32px; font-size: 10px; }
+.loom-dashboard .loom-run-meta { gap: 30px; padding-bottom: 22px; }
+.loom-dashboard .loom-run-meta > div > span { font-size: 11px; }
+.loom-dashboard .loom-run-meta strong { font-size: 13px; }
+.loom-dashboard .loom-back { margin-bottom: 18px; font-size: 12px; }
+.loom-dashboard .loom-overview-attention { display: flex; align-items: center; gap: 16px; padding: 18px 20px; margin-bottom: 24px; border: 1px solid color-mix(in srgb, var(--loom-amber) 30%, var(--loom-border)); border-radius: 8px; background: linear-gradient(110deg, color-mix(in srgb, var(--loom-amber) 10%, var(--loom-bg)), var(--loom-panel)); }
+.loom-dashboard .loom-overview-attention > svg { color: var(--loom-amber); flex-shrink: 0; }
+.loom-dashboard .loom-overview-attention > div { flex: 1; min-width: 0; }
+.loom-dashboard .loom-overview-attention strong { font-size: 13px; font-weight: 500; }
+.loom-dashboard .loom-overview-attention p { font-size: 11px; color: var(--loom-muted); margin-top: 4px; }
+.loom-dashboard .loom-overview-range { font-size: 11px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.loom-dashboard .loom-overview-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; margin-bottom: 22px; }
+.loom-dashboard .loom-overview-grid > * { min-width: 0; margin-bottom: 0; }
+.loom-dashboard .loom-overview-grid .loom-history p { font-size: 11px; }
+.loom-dashboard .loom-overview-grid .loom-finish-legend { font-size: 11px; gap: 12px; }
+.loom-dashboard .loom-overview-issue { display: flex; flex-direction: column; gap: 7px; padding: 17px 20px; border-bottom: 1px solid var(--loom-border); overflow-wrap: anywhere; }
+.loom-dashboard .loom-overview-issue:hover { background: var(--loom-hover); }
+.loom-dashboard .loom-overview-issue strong { font-size: 13px; font-weight: 500; }
+.loom-dashboard .loom-overview-issue small { font-size: 11px; color: var(--loom-muted); }
+.loom-dashboard .loom-overview-issue .loom-attention-kind { align-self: flex-start; font-size: 11px; }
+.loom-dashboard .loom-overview-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 22px; }
+.loom-dashboard .loom-overview-shortcuts a { padding: 20px; }
+.loom-dashboard .loom-overview-shortcuts a:hover { border-color: var(--loom-accent); }
+.loom-dashboard .loom-overview-shortcuts strong { font-size: 13px; font-weight: 500; }
+.loom-dashboard .loom-overview-shortcuts small { display: block; margin-top: 8px; font-size: 11px; color: var(--loom-muted); }
+@media (max-width: 1100px) {
+  .loom-dashboard .loom-content { padding: 28px; }
+  .loom-dashboard .loom-overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .loom-dashboard .loom-content { padding: 24px 16px; }
+  .loom-dashboard .loom-topbar { padding: 12px 16px; }
+  .loom-dashboard .loom-nav-item { min-height: 44px; }
+  .loom-dashboard .loom-sidebar { width: 260px; }
+  .loom-dashboard .loom-heading { flex-wrap: wrap; }
+  .loom-dashboard .loom-overview-shortcuts { grid-template-columns: minmax(0, 1fr); }
+  .loom-dashboard .loom-overview-attention { flex-wrap: wrap; }
+  .loom-dashboard .loom-overview-attention .loom-button { margin-left: 34px; }
+  .loom-dashboard .loom-stat, .loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { padding: 16px; }
+  .loom-dashboard .loom-stat strong { font-size: 26px; }
+  .loom-dashboard .loom-search input, .loom-dashboard :is(input, select, textarea) { font-size: 16px; }
+}
+
+.loom-dashboard .loom-command-trigger { display: flex; align-items: center; gap: 9px; padding: 7px 11px; margin-left: auto; border: 1px solid var(--loom-border); border-radius: 6px; color: var(--loom-muted); background: var(--loom-panel); font-size: 11px; }
+.loom-dashboard .loom-command-trigger kbd { margin-left: 26px; font: inherit; }
+.loom-dashboard .loom-command { color: var(--loom-text); background: var(--loom-panel); border: 1px solid var(--loom-border); border-radius: 12px; width: min(560px, calc(100vw - 32px)); max-height: 75dvh; margin: 12dvh auto auto; padding: 22px; box-shadow: 0 30px 100px #0008; }
+.loom-dashboard .loom-command::backdrop { background: #050710b3; backdrop-filter: blur(4px); }
+.loom-dashboard .loom-command header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.loom-dashboard .loom-command header button { color: var(--loom-muted); background: var(--loom-bg); border: 1px solid var(--loom-border); border-radius: 4px; padding: 4px 8px; }
+.loom-dashboard .loom-command input { width: 100%; padding: 12px; border: 1px solid var(--loom-border); border-radius: 6px; margin-bottom: 12px; }
+.loom-dashboard .loom-command-result { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 6px; font-size: 13px; }
+.loom-dashboard .loom-command-result:hover, .loom-dashboard .loom-command-result:focus { background: var(--loom-hover); color: var(--loom-accent); }
+.loom-dashboard .loom-admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px; }
+.loom-dashboard .loom-admin-card { padding: 24px; margin-bottom: 20px; min-width: 0; overflow-wrap: anywhere; }
+.loom-dashboard .loom-admin-card > header { display: flex; gap: 16px; justify-content: space-between; align-items: center; }
+.loom-dashboard .loom-admin-card p { font-size: 12px; margin: 12px 0; line-height: 1.7; }
+.loom-dashboard .loom-admin-facts { margin: 16px 0; }
+.loom-dashboard .loom-admin-facts > div { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--loom-border); font-size: 12px; }
+.loom-dashboard .loom-admin-facts dt { color: var(--loom-muted); }
+.loom-dashboard .loom-admin-form { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; margin-top: 18px; }
+.loom-dashboard .loom-admin-form label { display: grid; gap: 8px; flex: 1 1 180px; color: var(--loom-muted); font-size: 12px; min-width: 0; }
+.loom-dashboard .loom-admin-form input, .loom-dashboard .loom-admin-form select { width: 100%; padding: 9px 12px; border: 1px solid var(--loom-border); border-radius: 6px; min-width: 0; }
+.loom-dashboard .loom-admin-audit { padding: 0; list-style: none; }
+.loom-dashboard .loom-admin-audit li { padding: 14px 0; border-bottom: 1px solid var(--loom-border); font-size: 12px; }
+.loom-dashboard .loom-admin-audit small { display: block; margin-top: 6px; color: var(--loom-muted); }
+@media (max-width: 1000px) {
+  .loom-dashboard .loom-command-trigger span, .loom-dashboard .loom-command-trigger kbd { display: none; }
+}
+.loom-dashboard .loom-success { color: var(--loom-green); }
+.loom-dashboard .loom-overview-throughput svg { width: 100%; min-height: 180px; padding: 18px 16px 0; color: var(--loom-accent); }
+.loom-dashboard .loom-overview-throughput svg text { fill: var(--loom-muted); font-size: 10px; }
+.loom-dashboard .loom-chart-grid { stroke: var(--loom-border); stroke-dasharray: 3 5; }
+.loom-dashboard .loom-overview-throughput .loom-note, .loom-dashboard .loom-overview-health .loom-note { padding: 10px 20px 18px; font-size: 10px; }
+.loom-dashboard .loom-health-row { display: flex; align-items: center; gap: 15px; padding: 22px 20px; border-bottom: 1px solid var(--loom-border); }
+.loom-dashboard .loom-health-row:hover { background: var(--loom-hover); }
+.loom-dashboard .loom-health-row > div { flex: 1; min-width: 0; }
+.loom-dashboard .loom-health-row strong { font-size: 12px; font-weight: 500; }
+.loom-dashboard .loom-health-row small { display: block; color: var(--loom-muted); font-size: 10px; margin-top: 6px; }
+.loom-dashboard .loom-health-icon { padding: 7px; color: var(--loom-accent); background: var(--loom-icon-bg); border: 1px solid var(--loom-border); border-radius: 6px; }
+.loom-dashboard #overview-recent { margin-bottom: 22px; }

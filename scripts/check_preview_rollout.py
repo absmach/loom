@@ -49,8 +49,9 @@ def main():
         host_schema = run(['docker', 'exec', database['container'], 'psql', '-X', '-qAt',
             '-U', database['admin_role'], '-d', database['database'], '-c',
             "SELECT version,encode(checksum,'hex') FROM public.dashboard_host_schema_migrations ORDER BY version"])
-        expected_checksum = hashlib.sha256((HOST / 'priv/postgres/0001_host_effects.sql').read_bytes()).hexdigest()
-        assert host_schema == '1|' + expected_checksum, 'Host schema checksum mismatch'
+        checksums = [hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((HOST / 'priv/postgres').glob('*.sql'))]
+        expected_checksum = '\n'.join(f'{i}|{digest}' for i, digest in enumerate(checksums, 1))
+        assert host_schema == expected_checksum, 'Host schema checksum mismatch'
         env = runtime_environment(state, database, args.port)
         output = args.resume.resolve() if args.resume else Path(tempfile.mkdtemp(prefix='loom-pg7-step3-'))
         if args.resume and not (output / 'replay.term').is_file():
@@ -59,7 +60,7 @@ def main():
         selected_bytes = selected.read_bytes() if selected.exists() else None
         report = dict(result='running', source_sha256=source_digest(),
             revision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-            host_schema=1, host_schema_sha256=expected_checksum,
+            host_schema=len(checksums), host_schema_sha256=checksums,
             database=database, container=container, url=f'http://127.0.0.1:{args.port}/loom',
             selected_preview=json.loads(selected_bytes) if selected_bytes else None,
             output=str(output), phases=[], temporary_hosts_stopped=False)

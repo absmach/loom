@@ -1,6 +1,6 @@
 defmodule DashboardHost.DemoController do
   use Phoenix.Controller, formats: [:html]
-  def index(conn, _), do: redirect(conn, to: "/loom")
+  def index(conn, _), do: redirect(conn, to: "/loom/overview")
 
   def create(conn, _) do
     if get_session(conn, :demo_user) == "operator" do

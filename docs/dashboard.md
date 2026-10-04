@@ -5,6 +5,45 @@ chooses which instances/scopes you can see and which actions are enabled. The
 [runnable demo](getting-started.md) includes sample actions; another integration
 may intentionally expose read-only views.
 
+## Start with Overview
+
+**Overview** brings together recent runs, terminal success, p95 time to finish,
+verified usage, a throughput chart and execution health. Each measurement states
+its basis: creation cohort, finish-time window or current host observation.
+**Open inbox** opens all unresolved issues, regardless of the run date range.
+
+The sidebar groups activity, triggers, resources and workspace management.
+Use **Ctrl/Cmd+K** or **Search pages** to jump to a page; arrows select a result,
+Enter opens it and Escape closes search. The navigation becomes a drawer on small
+screens. Theme, sidebar width and collapsed state remain local to your browser.
+
+**Events** searches retained event metadata across readable runs and links to the
+exact event in run history. **Scheduled runs** lists exact delayed retries with
+state and not-before time. A due time does not guarantee execution. Refresh resets
+an expired discovery cursor when the underlying evidence changes.
+
+## Workspace administration
+
+In the runnable PostgreSQL host, **General settings** saves the workspace display
+name; **Organization** grants viewer, operator or owner access to an authenticated
+actor ID or removes that access. Every change requires review and a reason.
+The final owner cannot be removed. Role changes affect the next authorization
+check, including an already open dashboard. Adding a member grants access; it does
+not send an email or create a host login.
+
+**Webhooks** creates a disabled endpoint from an approved workflow template and
+event type. Inspect its signing credentials through the owner-only host link, then
+review and enable it. Incoming JSON contains `id`, `type` and `input` and uses
+HMAC-SHA256 over `timestamp + "." + raw_body`, with `x-loom-timestamp` and
+`x-loom-signature` headers. Timestamps have a five-minute window. Duplicate event
+IDs retain the same workflow; changed payloads with the same ID are rejected.
+Recent deliveries link to actual runs. Disabling an endpoint prevents subsequent
+deliveries; it does not cancel workflows already submitted.
+
+Other embedding hosts supply these controls through their administration callbacks.
+Instance retention and redaction remain explicit host configuration; the settings
+page reports them without pretending a display-name edit changes execution policy.
+
 ## Find a run
 
 The Runs page shows an authorized creation-time cohort. Its initial UTC range is
@@ -217,7 +256,7 @@ Usage panels separate verified accounting from host-reported measurements. Resol
 unknown reservations through the host's evidence/reconciliation process. Changing
 a displayed token report does not settle a financial charge.
 
-The optional Schedules page manages recurring UTC submissions. Pause a schedule to
+The optional **Cron jobs** page manages recurring UTC submissions using numeric five-field cron expressions or fixed intervals. Every new schedule starts paused. Pause a schedule to
 prevent future occurrences; it does not cancel runs already created. Manual trigger
 and automatic occurrence authority are checked separately. Refreshing a schedule
 or command receipt never triggers another occurrence.

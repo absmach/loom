@@ -1,6 +1,6 @@
 defmodule Loom.Schedule do
   @moduledoc """
-  Commands for scoped, fixed UTC intervals. Definitions and input are immutable.
+  Commands for scoped UTC cron expressions and fixed intervals. Definitions and input are immutable.
   Automatic occurrences execute as the creating actor, with fresh host authority.
   Commands keep explicit IDs and reasons; reads and receipt replay do not create
   another workflow. Accepted triggers indicate a durable request, not success.
@@ -10,7 +10,7 @@ defmodule Loom.Schedule do
   Build a paused schedule by default. Explicitly enable it after reviewing its
   start, interval and misfire policy. `:coalesce` submits only the latest due slot;
   `:skip` also skips that slot when it exceeds the configured grace period.
-  This interval API accepts only UTC; cron and local-calendar/DST rules are separate.
+  This interval builder accepts only UTC. Use `cron/6` for numeric five-field UTC calendars; local timezones and DST rules are not accepted.
   """
   def create(definition, schedule_id, command_id, input, options) do
     %{
@@ -27,6 +27,23 @@ defmodule Loom.Schedule do
       enabled: Keyword.get(options, :enabled, false),
       reason: Keyword.fetch!(options, :reason)
     }
+  end
+
+  @doc "Create a paused numeric five-field UTC cron schedule, using the existing durable occurrence and receipt contracts."
+  def cron(definition, schedule_id, command_id, input, expression, options) do
+    create(definition, schedule_id, command_id, input, Keyword.put(options, :interval_ms, 60_000))
+    |> Map.delete(:interval_ms)
+    |> Map.put(:cron, expression)
+  end
+
+  @doc "Validate a cron expression and return its next UTC minute at or after the supplied instant."
+  def next_cron(expression, at_unix_ms) when is_integer(at_unix_ms) and at_unix_ms >= 0 do
+    with {:ok, parsed} <- :loom_cron.parse(expression) do
+      case :loom_cron.next(parsed, at_unix_ms) do
+        :null -> {:error, :exhausted_cron}
+        time -> {:ok, time}
+      end
+    end
   end
 
   @doc "Validate a create command without authorizing it or dispatching work."

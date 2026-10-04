@@ -4,15 +4,21 @@ defmodule DashboardHost.Access do
   def resolve(session), do: resolve_target(session, "studio")
 
   @impl true
-  def navigation(%{"demo_user" => "operator"}) do
-    targets = [
-      %{id: "studio", label: "Studio demo"},
-      %{id: "review", label: "Review workspace"},
-      %{id: "sandbox", label: "Sandbox · separate instance"}
-    ]
-
+  def navigation(%{"demo_user" => user}) when is_binary(user) do
+    actor = if user == "operator", do: "demo-operator", else: user
     hidden = Application.get_env(:dashboard_host, :hidden_workspaces, [])
-    {:ok, %{default: "studio", targets: Enum.reject(targets, &(&1.id in hidden))}}
+
+    targets =
+      for id <- ~w(studio review sandbox),
+          id not in hidden,
+          {:ok, _, data} <- [DashboardHost.Administration.snapshot(id)],
+          data["members"][actor] in ~w(owner operator viewer),
+          do: %{id: id, label: data["label"]}
+
+    case targets do
+      [] -> {:error, :forbidden}
+      [first | _] -> {:ok, %{default: first.id, targets: targets}}
+    end
   end
 
   def navigation(_), do: {:error, :forbidden}
@@ -22,13 +28,29 @@ defmodule DashboardHost.Access do
     with {:ok, navigation} <- navigation(session),
          %{label: title} <- Enum.find(navigation.targets, &(&1.id == target)) do
       instance = if target == "sandbox", do: DashboardHost.Sandbox, else: DashboardHost.Loom
-      context = DashboardHost.Demo.context()
+
+      actor =
+        if session["demo_user"] == "operator", do: "demo-operator", else: session["demo_user"]
+
+      context = put_in(DashboardHost.Demo.context(), [:actor, :id], actor)
       context = if target == "review", do: put_in(context.scope.resource, "review"), else: context
+
+      context =
+        if target == "sandbox",
+          do: put_in(context.actor.authority_ref, "fixture-sandbox-grant"),
+          else: context
+
       {:ok, %{instance: instance, context: context, title: title, workspace: target}}
     else
       _ -> {:error, :forbidden}
     end
   end
+
+  @impl true
+  def administration(access, section), do: DashboardHost.Administration.catalog(access, section)
+  @impl true
+  def administration_command(access, section, command),
+    do: DashboardHost.Administration.command(access, section, command)
 
   @impl true
   def attempt_inspection(access, target), do: DashboardHost.Inspection.fetch(access, target)

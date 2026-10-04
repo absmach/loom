@@ -81,6 +81,7 @@ automatic_coalescing_and_pause_test_() -> {timeout, 30, fun() -> each(fun(I, _) 
         interval_ms => 60000},
     {ok, _} = loom_control:create_schedule(I, context(), C),
     await(fun() -> length(loom_store:list(store(I), projects)) =:= 1 end),
+    await(fun() -> case history(I, <<"automatic">>) of {ok, #{occurrences := [#{status := accepted}]}} -> true; _ -> false end end),
     {ok, #{occurrences := [#{kind := scheduled, status := accepted, missed_count := 3}]}} = history(I, <<"automatic">>),
     {ok, _} = loom_control:set_schedule(I, context(), change(<<"automatic">>, <<"pause">>, 1, false)),
     Owner = loom_instance:service(I, loom_instance_recovery), Owner ! retry_schedules,
@@ -148,6 +149,20 @@ accepted_workflow_recovers_missing_occurrence_ack_test_() -> {timeout, 30, fun()
     await(fun() -> case history(I, <<"ack">>) of {ok, #{occurrences := [#{status := accepted}]}} -> true; _ -> false end end),
     ?assertEqual(Before, loom_store:list(Store, executions)),
     ?assertEqual(1, length(loom_store:list(Store, projects)))
+end) end}.
+
+cron_calendar_roundtrip_test_() -> {timeout, 30, fun() -> each(fun(I, _) ->
+    C = (maps:remove(interval_ms, create(<<"calendar">>, false)))#{cron => <<"0 */2 * * *">>},
+    {ok, Receipt} = loom_control:create_schedule(I, context(), C),
+    ?assertEqual({ok, Receipt}, loom_control:create_schedule(I, context(), C)),
+    {ok, Snapshot} = get(I, context(), <<"calendar">>),
+    ?assertEqual(<<"0 */2 * * *">>, maps:get(cron, Snapshot)),
+    ?assertEqual(null, maps:get(interval_ms, Snapshot)),
+    ?assertEqual(0, maps:get(next_due_unix_ms, Snapshot) rem 7200000),
+    ?assert(maps:get(next_due_unix_ms, Snapshot) >= maps:get(start_at_unix_ms, C)),
+    {ok, _} = loom_control:trigger_schedule(I, context(), trigger(<<"calendar">>, <<"cron-trigger">>, 1)),
+    await(fun() -> case history(I, <<"calendar">>) of {ok, #{occurrences := [#{status := accepted}]}} -> true; _ -> false end end),
+    ?assertMatch({error, #{code := invalid_input}}, loom_control:create_schedule(I, context(), C#{interval_ms => 60000}))
 end) end}.
 
 %% Deterministic operations, no provider calls.

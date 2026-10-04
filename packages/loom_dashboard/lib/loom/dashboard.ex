@@ -189,7 +189,33 @@ defmodule Loom.Dashboard do
   @doc "Optional public summary columns offered by the Runs column chooser; unknown IDs are ignored."
   @callback run_columns(access :: map()) :: [String.t()]
 
-  @optional_callbacks run_columns: 1,
+  @doc """
+  Optional public administration catalog for `:settings`, `:organization` or
+  `:webhooks`. Recheck the current actor and scope on every read. Return only
+  display-safe metadata, never credentials, signing keys or authority references.
+  Entries have `id`, `label`, and `details` (a list of `%{label: ..., value: ...}`).
+  Optional `status` and a same-origin `path` link to the host's authenticated editor.
+  The optional catalog `manage_path` links to host-owned creation or administration.
+  Up to 100 entries and 16 details per entry are accepted, within 128 KiB.
+  Omitted callbacks render an explicit unconfigured state; failures clear old data.
+  This read callback must return promptly and must not mutate configuration.
+  """
+  @callback administration(access :: map(), section :: :settings | :organization | :webhooks) ::
+              {:ok, map()} | {:error, term()}
+  @doc """
+  Apply a reviewed administration command. Validate current authority, expected
+  revision and every field; atomically persist the mutation and deduplicated
+  command receipt. Webhook creation fields include a server-selected template
+  digest binding both definition and input. Reject a changed template.
+  `{:error, :unavailable}` means the outcome may be unknown; the UI permits an
+  explicit retry of the identical command. Do not return credentials in receipts.
+  """
+  @callback administration_command(access :: map(), section :: atom(), command :: map()) ::
+              {:ok, map()} | {:error, term()}
+
+  @optional_callbacks administration_command: 3,
+                      administration: 2,
+                      run_columns: 1,
                       attempt_inspection: 2,
                       schedule_actions: 1,
                       schedule_templates: 1,

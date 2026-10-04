@@ -405,14 +405,64 @@ export const LoomRuns = {
 // Shell preferences stay local to this dashboard; never modify the host document.
 export const LoomShell = {
   mounted() {
+    this.command = this.el.querySelector("#loom-command");
+    this.commandQuery = this.command.querySelector("input");
+    this.searchPages = () => {
+      const term = this.commandQuery.value.trim().toLocaleLowerCase();
+      const source = [...this.el.querySelectorAll(".loom-sidebar nav a[href]")];
+      const signature = JSON.stringify([term, source.map(link => [link.href, link.textContent])]);
+      if (signature === this.commandSignature) return;
+      this.commandSignature = signature;
+      const results = this.command.querySelector("[data-command-results]");
+      results.replaceChildren();
+      source.forEach(link => {
+        if (!link.textContent.toLocaleLowerCase().includes(term)) return;
+        const copy = link.cloneNode(true);
+        copy.removeAttribute("id");
+        copy.removeAttribute("aria-current");
+        copy.className = "loom-command-result";
+        results.append(copy);
+      });
+      this.command.querySelector("[data-command-empty]").hidden = results.children.length > 0;
+    };
+    this.openCommand = () => {
+      if (this.open) this.close();
+      this.commandQuery.value = "";
+      this.searchPages();
+      if (!this.command.open) this.command.showModal();
+      this.commandQuery.focus();
+    };
+    this.commandInput = () => this.searchPages();
+    this.commandQuery.addEventListener("input", this.commandInput);
+    this.commandKey = event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (this.command.open) this.command.close(); else this.openCommand();
+      }
+      if (!this.command.open) return;
+      if (event.key === "Escape") {
+        event.preventDefault(); this.command.close(); return;
+      }
+      if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+        const links = [...this.command.querySelectorAll("a")];
+        if (!links.length) return;
+        event.preventDefault();
+        const next = links.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : -1);
+        links[(next + links.length) % links.length].focus();
+      }
+      if (event.key === "Enter" && document.activeElement === this.commandQuery) {
+        event.preventDefault(); this.command.querySelector("a")?.click();
+      }
+    };
+    document.addEventListener("keydown", this.commandKey);
     this.mobile = window.matchMedia("(max-width: 760px)");
     this.collapsed = false;
     this.open = false;
     this.theme = "dark";
-    this.sidebarWidth = 260;
-    this.widthLimit = () => Math.max(240, Math.min(420, Math.floor(this.el.clientWidth * .45)));
+    this.sidebarWidth = 226;
+    this.widthLimit = () => Math.max(226, Math.min(420, Math.floor(this.el.clientWidth * .45)));
     this.syncWidth = () => {
-      const width = Math.max(240, Math.min(this.sidebarWidth, this.widthLimit()));
+      const width = Math.max(226, Math.min(this.sidebarWidth, this.widthLimit()));
       this.el.style.setProperty("--loom-sidebar-expanded-width", `${width}px`);
       const handle = this.el.querySelector("[data-sidebar-resize]");
       handle.setAttribute("aria-valuenow", String(width));
@@ -425,7 +475,7 @@ export const LoomShell = {
     try { this.collapsed = localStorage.getItem("loom:sidebar:collapsed") === "true"; } catch (_) {}
     try {
       const width = Number(localStorage.getItem("loom:sidebar:width"));
-      if (Number.isFinite(width) && width >= 240) this.sidebarWidth = Math.min(420, width);
+      if (Number.isFinite(width) && width >= 226) this.sidebarWidth = Math.min(420, width);
     } catch (_) {}
     this.sync = () => {
       this.syncWidth();
@@ -451,7 +501,11 @@ export const LoomShell = {
       if (restore) this.el.querySelector("[data-sidebar-open]").focus();
     };
     this.onClick = (event) => {
-      if (event.target.closest("[data-theme-toggle]")) {
+      if (event.target.closest("[data-command-open]")) {
+        this.openCommand();
+      } else if (event.target.closest("[data-command-close], .loom-command a") || event.target === this.command) {
+        this.command.close();
+      } else if (event.target.closest("[data-theme-toggle]")) {
         this.theme = this.theme === "dark" ? "light" : "dark";
         try { localStorage.setItem("loom:theme", this.theme); } catch (_) {}
         this.sync();
@@ -474,10 +528,10 @@ export const LoomShell = {
       if (event.target.closest("[data-sidebar-resize]") && !this.mobile.matches && !this.collapsed) {
         const width = parseInt(this.el.style.getPropertyValue("--loom-sidebar-expanded-width"), 10);
         const step = event.shiftKey ? 40 : 10;
-        const widths = {ArrowLeft: width - step, ArrowRight: width + step, Home: 240, End: this.widthLimit(), Enter: 260};
+        const widths = {ArrowLeft: width - step, ArrowRight: width + step, Home: 226, End: this.widthLimit(), Enter: 226};
         if (Object.hasOwn(widths, event.key)) {
           event.preventDefault();
-          this.sidebarWidth = Math.max(240, Math.min(widths[event.key], this.widthLimit()));
+          this.sidebarWidth = Math.max(226, Math.min(widths[event.key], this.widthLimit()));
           this.syncWidth();
           this.saveWidth();
         }
@@ -510,7 +564,7 @@ export const LoomShell = {
     };
     this.onPointerMove = (event) => {
       if (!this.drag || this.drag.pointerId !== event.pointerId) return;
-      this.sidebarWidth = Math.round(Math.max(240, Math.min(this.drag.width + event.clientX - this.drag.startX, this.widthLimit())));
+      this.sidebarWidth = Math.round(Math.max(226, Math.min(this.drag.width + event.clientX - this.drag.startX, this.widthLimit())));
       this.syncWidth();
     };
     this.onPointerEnd = (event) => {
@@ -518,11 +572,15 @@ export const LoomShell = {
     };
     this.onDoubleClick = (event) => {
       if (!event.target.closest("[data-sidebar-resize]") || this.mobile.matches || this.collapsed) return;
-      this.sidebarWidth = 260;
+      this.sidebarWidth = 226;
       this.syncWidth();
       this.saveWidth();
     };
     this.onResize = () => { this.endDrag(); this.close(); };
+    this.onWorkspaceChange = event => {
+      if (event.target.id === "workspace-select" && this.mobile.matches) this.close(true);
+    };
+    this.el.addEventListener("change", this.onWorkspaceChange);
     this.el.addEventListener("click", this.onClick);
     this.el.addEventListener("keydown", this.onKey);
     this.el.addEventListener("pointerdown", this.onPointerDown);
@@ -536,8 +594,12 @@ export const LoomShell = {
     this.mobile.addEventListener("change", this.onResize);
     this.sync();
   },
-  updated() { this.sync(); },
+  updated() { this.sync(); if (this.command.open) this.searchPages(); },
   destroyed() {
+    document.removeEventListener("keydown", this.commandKey);
+    this.el.removeEventListener("change", this.onWorkspaceChange);
+    this.commandQuery.removeEventListener("input", this.commandInput);
+    this.command.close();
     this.endDrag();
     this.el.removeEventListener("click", this.onClick);
     this.el.removeEventListener("keydown", this.onKey);

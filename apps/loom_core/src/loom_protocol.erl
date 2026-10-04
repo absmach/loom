@@ -27,8 +27,17 @@ validate(Type, Value) ->
             Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_schedule ->
                 topology(maps:get(definition, Value)),
-                require(maps:get(misfire_grace_ms, Value) < maps:get(interval_ms, Value),
-                    [misfire_grace_ms], invalid_grace),
+                case {maps:find(interval_ms, Value), maps:find(cron, Value)} of
+                    {{ok, Interval}, error} ->
+                        require(maps:get(misfire_grace_ms, Value) < Interval, [misfire_grace_ms], invalid_grace);
+                    {error, {ok, Expression}} ->
+                        Parsed = loom_cron:parse(Expression),
+                        require(element(1, Parsed) =:= ok, [cron], invalid_cron),
+                        require(maps:get(start_at_unix_ms, Value) =< loom_cron:max_time(), [start_at_unix_ms], invalid_cron_start),
+                        require(loom_cron:next(element(2, Parsed), maps:get(start_at_unix_ms, Value)) =/= null, [cron], exhausted_cron),
+                        require(maps:get(misfire_grace_ms, Value) < 60000, [misfire_grace_ms], invalid_grace);
+                    _ -> invalid([cron], choose_one_cadence)
+                end,
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             S when S =:= set_schedule; S =:= trigger_schedule ->
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
@@ -159,7 +168,7 @@ key_binary(Key) when is_binary(Key) -> Key.
 
 schema(create_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
     definition => schema(definition), input => json, reason => {text, 4096},
-    interval_ms => {integer, 1000, 31536000000}, start_at_unix_ms => {integer, 1, ?MAX_INTEGER},
+    interval_ms => {optional, {integer, 1000, 31536000000}}, cron => {optional, {text, 256}}, start_at_unix_ms => {integer, 1, ?MAX_INTEGER},
     timezone => {enum, [<<"UTC">>]}, misfire => {enum, [skip, coalesce]},
     misfire_grace_ms => {integer, 0, 31535999999}, enabled => {enum, [true, false]}});
 schema(set_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
@@ -307,6 +316,9 @@ schema(correct_usage) ->
         usage_microunits => {integer, 0, ?MAX_INTEGER}, receipt_ref => id, reason => {text, 512}});
 schema(reconcile) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, step_id => id, attempt_id => id});
+schema(discovery_query) -> object(#{schema_version => version, cursor => {text, 1024}, limit => {integer, 1, 100},
+    search => {optional, {text, 256}}, type => {optional, {text, 256}},
+    scan_limit => {optional, {integer, 1, 10000}}, event_scan_limit => {optional, {integer, 1, 10000}}});
 schema(query) -> object(#{schema_version => version,
     workflow_id => id, after_sequence => revision, limit => {integer, 1, 500},
     types => {optional, {list, id, 1, 16}}});

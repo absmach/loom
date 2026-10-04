@@ -464,6 +464,20 @@ defmodule DashboardHost.SchedulesTest do
   test "another actor's receipt and a mismatched schedule link cannot be displayed" do
     id = seed()
     other = put_in(context().actor.id, "another-operator")
+    {:ok, access} = DashboardHost.Access.resolve_target(%{"demo_user" => "operator"}, "studio")
+    {:ok, revision, _} = DashboardHost.Administration.snapshot("studio")
+
+    {:ok, _} =
+      DashboardHost.Administration.command(access, :organization, %{
+        command_id: unique(),
+        expected_revision: revision,
+        fields: %{
+          "action" => "organization",
+          "actor" => "another-operator",
+          "role" => "operator",
+          "reason" => "Receipt isolation fixture"
+        }
+      })
 
     {:ok, receipt} =
       Loom.set_schedule(

@@ -72,7 +72,7 @@ apply_command(create_schedule, {error, not_found}, Options, Context, C) ->
     case loom_protocol:validate_definition(maps:get(definition, C), maps:keys(maps:get(operations, Options))) of
         {ok, _} -> case length(schedules(Options)) < 128 of
             true -> {ok, #{version => 1, template => C, context => Context, revision => 1,
-                enabled => maps:get(enabled, C), next_due => maps:get(start_at_unix_ms, C),
+                enabled => maps:get(enabled, C), next_due => loom_schedule_time:first(C),
                 last_sequence => 0, pending => null, created_at_unix_ms => utc_ms()}, #{}};
             false -> err(schedule_limit_reached)
         end;
@@ -174,7 +174,8 @@ projection(Options, S) ->
         schedule_id => maps:get(schedule_id, C), name => maps:get(name, D),
         definition_version => maps:get(definition_version, D), policy_version => maps:get(policy_version, D),
         owner_actor_id => actor(maps:get(context, S)), next_due_unix_ms => maps:get(next_due, S),
-        pending_sequence => maps:get(pending, S), interval_ms => maps:get(interval_ms, C),
+        pending_sequence => maps:get(pending, S), interval_ms => maps:get(interval_ms, C, null),
+        cron => maps:get(cron, C, null),
         start_at_unix_ms => maps:get(start_at_unix_ms, C), timezone => maps:get(timezone, C),
         misfire => maps:get(misfire, C), misfire_grace_ms => maps:get(misfire_grace_ms, C)}.
 
