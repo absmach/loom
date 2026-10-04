@@ -7,15 +7,18 @@ For current implementation work, read [Development](development.md),
 [Architecture](architecture.md), [Extending operations](adapters.md) and
 [Testing](testing.md). [User guides](../README.md) cover setup and product use.
 
-[Loom product architecture](design/loom-product.md) describes the agreed product
-direction, including proposed services and integrations. Dated PG/D-series plans,
+The [platform PRD](design/loom-platform-prd.md) defines the central agent-first
+authoring and operation goal. [Loom product architecture](design/loom-product.md)
+describes the agreed product direction, including proposed services and integrations. Dated PG/D-series plans,
 ADRs and qualification logs below preserve historical decisions and evidence; use
 the current guides for commands and runtime setup.
 
 | Document | Purpose |
 | --- | --- |
-| [Complete implementation programme](design/loom-completion-plan.md) | Current roadmap for the full backbone and older deferred work, with dependencies, release gates and next tasks |
-| [Service API coverage](design/service-api-coverage.md) | All 51 facade functions, eleven implemented HTTP methods, remaining client/server coverage and host/worker boundaries |
+| [Platform PRD](design/loom-platform-prd.md) | Central agent-first product goal, primary users, AF-01–AF-10 requirements and release acceptance |
+| [Agent authoring and operation plan](design/agent-authoring-plan.md) | W19, immediate AF1 slice, A0–A6 deliverables, owners, benchmarks and release gates |
+| [Complete implementation programme](design/loom-completion-plan.md) | Current roadmap for backbone, deferred work and foundational agent authoring, with dependencies, release gates and next tasks |
+| [Service API coverage](design/service-api-coverage.md) | All 51 facade functions, 57 HTTP routes, worker contracts and remaining client/server coverage |
 | [Backbone feature plan](design/backbone-feature-plan.md) | W1–W11 requirements for shared orchestration and Atomic migration |
 | [Hatchet and agentic AI coverage — October 1](design/hatchet-agentic-coverage-2026-10-01.md) | Public feature comparison, implemented versus mocked coverage, agent-runtime gaps and proposed UI priorities |
 | [Dashboard concept and mockups — October 1](design/dashboard-concept/README.md) | Proposed complete UI, one operator story, interactive mockups and a screenshot/PDF review pack |

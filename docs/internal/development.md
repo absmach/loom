@@ -40,10 +40,10 @@ the checkout.
 | `apps/loom_core/src` | Generic command validation/authorization, workflow execution, scheduling, queries and retained evidence. Start at `loom_control`, `loom_query`, `loom_instance`, `loom_project_coordinator`. |
 | `apps/loom_store/src` | Store facade, explicit ETS, PostgreSQL pool/config/migrations/codec/ownership and SQL records. |
 | `apps/loom_store/include` | Shared native record definitions in `loom_store.hrl`. |
-| `apps/loom_store/priv/postgres` | Ordered SQL migrations; current schema 9. |
+| `apps/loom_store/priv/postgres` | Ordered SQL migrations; current schema 10. |
 | `packages/loom_elixir/lib` | `Loom` facade, workflow builders, operation/policy behaviours, subscriptions and host helpers. |
-| `packages/loom_server/lib` | Initial authenticated HTTP application boundary over the SDK; remote-worker service remains pending. |
-| `packages/loom_client/lib` | Engine-independent HTTP client for applications such as Atomic. |
+| `packages/loom_server/lib` | Authenticated application/worker APIs, packaged PostgreSQL host and scoped worker discovery. |
+| `packages/loom_client/lib` | Engine-independent application client and supervised remote worker runtime. |
 | `packages/loom_dashboard/lib` | Phoenix LiveView components, navigation, authorized views and host callback contracts. |
 | `packages/loom_dashboard/assets` | Dashboard CSS and browser hooks. |
 | `packages/loom_code/lib` | Coding configuration, finite workflow, agent adapter, Git/process operations and product evidence. |
@@ -64,6 +64,11 @@ Use [Architecture](architecture.md) to follow a request through the system. A
 product-specific operation, provider integration or UI policy belongs in the host
 or Loom Code, not the engine. Dashboard code uses the SDK; Loom Code may not bypass
 it with native internal calls or store its own workflow lifecycle.
+
+The [platform PRD](design/loom-platform-prd.md) makes agent authoring and operation
+a central requirement. [W19](design/agent-authoring-plan.md) owns the common tool
+experience; each public feature must supply schema/diagnostic/example support in its
+own slice. Mark proposed tooling explicitly and keep agent entry points current.
 
 For an engine/API change:
 

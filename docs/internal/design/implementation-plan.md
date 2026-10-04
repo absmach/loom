@@ -1,10 +1,15 @@
 # Standalone implementation plan
 
-The [embedded implementation backlog](embedded-implementation-plan.md) is the
-current execution plan for the engine, Elixir SDK and dashboard described in
-[Loom product architecture](loom-product.md). This document
-retains standalone coding delivery history and regression requirements. Its phase
-completion statements do not qualify the new embedded contracts.
+The [complete implementation programme](loom-completion-plan.md) is the current
+platform roadmap. It includes W19, the central agent-first authoring and operation
+goal from the [platform PRD](loom-platform-prd.md), with concrete delivery in the
+[agent authoring plan](agent-authoring-plan.md). That track starts alongside S2c;
+it is not deferred until the older coding phases are revisited.
+
+The [embedded backlog](embedded-implementation-plan.md) and this document retain
+historical delivery and regression requirements. The coding-specific
+[PRD](product-requirements.md) inherits the platform's agent-authoring goal. Phase
+completion statements below do not qualify new platform contracts or authoring tools.
 
 Standalone status as of 2026-09-14: a built-in planner and local
 workflow, without a required external control service. Repository-aware planning and

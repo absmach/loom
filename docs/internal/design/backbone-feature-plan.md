@@ -3,7 +3,8 @@
 **Status:** Reviewed implementation plan; application APIs, packaged host, supervised discoverable workers and eligible reattachment implemented; dynamic fleet presence and tracing remain open
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
-sequencing across this W1–W11 plan and the older deferred W12–W18 work.
+sequencing across this W1–W11 plan, older deferred W12–W18 work and central W19
+agent authoring/operation. The [platform PRD](loom-platform-prd.md) owns AF-01–AF-10.
 **API checklist:** [Service API coverage](service-api-coverage.md) — all 51 facade
 functions, supporting modules, new worker contracts and independent client coverage.
 **Related:** [ADR 0009](../decisions/0009-shared-loom-service.md),
@@ -24,6 +25,21 @@ An application keeps only its domain: what a request means, who may do it, what
 same thing, it is Loom's job. Atomic's orchestrator is the first requirements
 source; it is not the design. Where Atomic code is too specific, Loom provides the
 general mechanism and Atomic supplies policy.
+
+### Central product goal: agent authors and operators
+
+Agents are the primary users of Loom's workflow authoring and operational interfaces.
+Making workflows maximally easy for them to create, validate, test, deploy, diagnose
+and evolve is a foundational requirement, alongside reliable execution. Humans own
+intent, product policy and oversight. The common path must work through public code
+and tools without private engine knowledge or a mandatory visual-editor step.
+
+The [platform PRD](loom-platform-prd.md) defines this goal; W19's
+[delivery plan](agent-authoring-plan.md) supplies schemas/catalogues, SDK ergonomics,
+precise diagnostics, fixtures, CLI/MCP tools, deployment contracts and measured agent
+acceptance. W19 starts alongside S2c and informs W3's loop syntax. Every new backbone
+primitive must ship the corresponding authoring and inspection surface. Atomic
+cutover and the second application must exercise that public development cycle.
 
 ## Where Loom stands (source review, 2026-10-04)
 
@@ -65,7 +81,8 @@ adapter. Production migration and Atomic cutover remain separate qualification g
 ## Workstreams
 
 Each lists the deliverable, the first acceptance evidence, and its dependencies.
-Acceptance means a deterministic test, not a model call.
+Execution acceptance requires deterministic tests. Agent-authoring usability additionally
+requires the separate W19 model-based evaluation; neither substitutes for the other.
 
 ### W1. Service contract (Loom Server)
 Authenticated, versioned commands, queries, durable-cursor events, cancel and gate
@@ -193,6 +210,12 @@ existing dashboard onto W1 to W5 data.
 
 ## Sequence
 
+The complete programme adds a central authoring track to these backbone milestones:
+W19 AF1/A0–A3 starts alongside the remaining M1/S2c work; authoring examples guide M2
+semantics; full tools/deployment and applicable agent acceptance gates precede cutover.
+The W19 number is an identifier, not a lower priority or a post-M6 placement.
+
+
 1. **M1, walking skeleton:** W1 and W2 plus W9 identity/isolation foundations.
    Use two independent application credentials from the start, one deterministic
    workflow and one remote worker. PostgreSQL restart, lost replies and uncertain
@@ -242,6 +265,8 @@ existing dashboard onto W1 to W5 data.
   cancellation intent with independent coding/non-coding worker fixtures.
 - [x] Scoped discovery/static operation routing, bounded supervision, opt-in
   reattachment, independent capacity and observed cleanup (S2b).
+- [ ] W19 AF1 authoring baseline alongside S2c: discovery, composition, validation,
+  fixture development tools and measured agent-created coding/non-coding workflows.
 - [ ] Dynamic worker presence and W15 trace propagation (S2c).
 - [ ] Add deployment secret rotation/issuer integration, production ingress and
   retention policy. The fixture's scoped tokens and loopback listener are examples.

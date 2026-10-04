@@ -1,13 +1,22 @@
 # Loom
 
-Loom is an Erlang/OTP library for embedding agent orchestration in your product.
-Your application defines workflows, supplies workers and policies, and owns its
-Loom instance. The engine provides workflow execution, dependencies, approval
-gates, scoped queries and ordered events, with PostgreSQL as its durable store.
+Loom is an Erlang/OTP workflow platform for agentic applications, available through
+a shared service or an embedded library. Your application defines workflows and
+supplies product operations and policies. The engine provides workflow execution,
+dependencies, approval gates, scoped queries and ordered events, with PostgreSQL
+as its durable store.
+
+**Product direction:** agents are the primary workflow authors and operators.
+Making workflows easy for agents to create, validate, test, deploy and diagnose is
+a central goal, alongside reliable execution. Humans retain intent, policy and
+oversight. See the [platform PRD](docs/internal/design/loom-platform-prd.md) and
+[agent authoring plan](docs/internal/design/agent-authoring-plan.md) for requirements,
+current foundations and planned tooling.
 
 ## Start here
 
 - [Try Loom in a browser](docs/getting-started.md): a local PostgreSQL demo with no model account.
+- [Use the shared service](packages/loom_server/README.md): authenticated APIs, an independent client and supervised remote workers.
 - [Embed a workflow](docs/embedding.md): runnable SDK tutorial and durable host integration.
 - [Use Loom Code](docs/coding-workflows.md): agents, Git worktrees, review and gated publication.
 - [Read the user guides](docs/README.md): concepts, dashboard, configuration, operations and troubleshooting.

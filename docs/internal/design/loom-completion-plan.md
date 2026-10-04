@@ -1,18 +1,34 @@
 # Loom complete implementation programme
 
-**Status:** Planned for implementation at the owner's request; only the recorded
-baseline below is complete. **Date:** 2026-10-04. **Baseline:** `0cb142b`.
+**Status:** Active implementation programme; completed slices and evidence are recorded
+below. **Date:** 2026-10-04; updated 2026-10-05 for the central agent-first product goal.
+**Historical baseline:** `0cb142b`. **Latest worker slice:** `8f1ea21`.
 
 This is the execution roadmap for both the shared-service backbone and the older
 deferred engineering work. It owns sequencing and completion status across those
-groups. The [backbone plan](backbone-feature-plan.md) retains detailed W1–W11
-requirements; the [API coverage ledger](service-api-coverage.md) owns the public
+groups, plus agent-first authoring and operation. The
+[backbone plan](backbone-feature-plan.md) retains detailed W1–W11 requirements; the [API coverage ledger](service-api-coverage.md) owns the public
 surface checklist. Historical PG/D/UX documents retain their dated evidence.
 
 The programme is complete only when every workstream below has implementation,
 documentation and acceptance evidence. An Atomic cutover milestone is an earlier
 release gate, not completion of this entire programme. No time estimates are set
 before the relevant design and measured work are available.
+
+## Central product goal: agents are the primary users
+
+**Agent-first authoring and operation is one of Loom's central and most important
+goals.** The [platform PRD](loom-platform-prd.md) defines AF-01–AF-10; the
+[agent authoring plan](agent-authoring-plan.md) makes them deliverable as W19.
+Agents must be able to discover, create, validate, test, deploy, inspect and revise
+workflows through public code/tool contracts without understanding engine internals
+or requiring a visual-editor step. Humans retain objectives, policy and oversight.
+
+This is a first-class delivery and acceptance track alongside execution reliability.
+W19 starts in the next larger batch alongside S2c, establishes the authoring baseline
+before S3's public syntax is fixed, and supplies release gates for S6/S7. Its numerical
+ID preserves the existing plan; it does not mean last priority. API coverage, an MCP
+wrapper or a curated human-written example alone cannot close this goal.
 
 ## Baseline: retain completed work
 
@@ -49,6 +65,8 @@ remote-worker protocol, independent kit and cold-VM qualification. See the
 [service/worker evidence](../service-worker-qualification.md). S2b adds scoped discovery,
 independent worker supervision, bounded remote admission and eligible reattachment.
 Dynamic fleet presence, tracing and future loop/accounting/lease contracts remain open.
+The existing builders, validation, examples and APIs are a foundation for W19; the
+new agent development tools and authoring acceptance gates remain planned.
 
 ## Architectural decisions carried forward
 
@@ -68,8 +86,14 @@ Dynamic fleet presence, tracing and future loop/accounting/lease contracts remai
 6. Start with one active coordinator owner. HA is now explicitly included as later
    W16 work, extending the earlier backbone plan's exclusion; no HA claim precedes
    its design, implementation and partition/failover tests.
-7. Use deterministic workers and provider fixtures for acceptance. Shadow comparison
-   replays recorded inputs/results and cannot duplicate production writes or spend.
+7. Use deterministic workers and provider fixtures for engine/service acceptance.
+   Shadow comparison cannot duplicate production writes or spend. W19 additionally
+   uses separately recorded model-based authoring evaluations; these never replace
+   deterministic correctness and recovery evidence.
+8. Design public features for agent authors and operators. Ship their schema/catalogue,
+   structured diagnostics, composable example and fixture support together. Agent
+   tools consume the same public authority and execution contracts as other callers;
+   generated text cannot create permissions, reset budgets or prove an external effect.
 
 ## Workstreams and acceptance gates
 
@@ -98,12 +122,27 @@ when design work may begin. Owners are code/repository boundaries, not named peo
 | W17 — Planned | Larger-history/load/soak qualification and documented operating envelope | Single-owner service before first gate; W12/W16 for expanded profiles | Same-candidate throughput/latency/fairness, storage/memory bounds, recovery times and cleanup under published test workload; failures remain failures |
 | W18 — Planned | Further product integrations: second independent fixture then Lydian, Synth, Clara and Parallax workflows | W11 shared contracts; each product's prerequisites | Product-specific deterministic acceptance, isolated credentials, one owner per run, removal of duplicated orchestration where migrated |
 
+### W19 — Foundational agent authoring and operation
+
+| ID / state | Deliverable and owner | Dependencies | Required acceptance evidence |
+| --- | --- | --- | --- |
+| W19 — Planned, central priority | Agent quickstart, discoverable schemas/catalogues, composable SDK authoring, precise diagnostics, deterministic development fixtures, platform CLI/MCP tools, versioned deployment and measured authoring quality; owned across core/SDK/server/client/tools/docs | Starts on existing S1/S2b; W1/W9/W11 for tools/deployment; W3/W5/W6 for new semantics | AF-01–AF-10: clean-repository authoring/development cycle, coding and non-coding examples, two agent-client integrations, no private engine access, no unauthorized effects, fixed evaluation thresholds and retained outcomes |
+
+W19 owns the experience and its measurements; the engine workstreams retain execution
+semantics. Its [A0–A6 plan](agent-authoring-plan.md) maps owners, dependencies and
+release gates. No new runtime code-upload route or authorization bypass is implied.
+
 ## Focused designs before implementation
 
 These are engineering deliverables within the authorized programme, not a blanket
 request for another permission round. Resolve routine choices in the design; ask
 only when an unresolved product policy or external constraint changes the contract.
 
+- **Agent authoring contract (W19/A0):** audit the common path before adding tools;
+  pin definition/schema/version semantics, catalogue visibility, local versus runtime
+  validation, structured error paths, tool side effects and deployment boundaries.
+  Define clean-repository benchmarks and measure the existing experience. Choose
+  numeric usability thresholds before release runs; keep failed attempts visible.
 - **Worker state machine:** enumerate claim, dispatch, running, uncertain, terminal
   and cleanup states; define each durable transition, identity, TTL/clock source,
   retry authority, completion receipt and crash window. Never add a second scheduler
@@ -142,14 +181,21 @@ only when an unresolved product policy or external constraint changes the contra
 | --- | --- | --- |
 | S0 — Inventory and contract | This plan, full API ledger, application/operator/worker boundaries and initial error/version conventions | Every existing method and older deferred category has a destination; no ambiguous completion claims |
 | S1 — Complete existing network APIs | W1/W11 adapters and client for discovery/evidence, recovery/bulk, schedules, administration and subscriptions; deployable PostgreSQL host | Ledger coverage and deterministic PostgreSQL HTTP conformance; two independent application clients |
+| AF1 — Agent authoring baseline, starts alongside S2c | W19 A0–A3: discoverable contract, composition/scaffolding, actionable validation, public fixture harness and minimum development commands over fixed workflows | Agent creates, validates, exercises and diagnoses coding/non-coding fixtures without private engine access; baseline metrics recorded before S3 public syntax is fixed |
 | S2 — Remote execution skeleton | W2, worker SDK, W9 worker identities, W15 tracing and separate-process coding/non-coding examples | Dispatch/heartbeat/completion/cancel/restart/lost-reply evidence; previous M1 closes only after its own gates pass |
-| S3 — Agent execution semantics | W3/W5/W6 designs and implementation; Atomic policy fixtures | Bounded restartable loop, spending limits, deduplicated usage and fenced business effect under failure |
+| S3 — Agent execution semantics | W3/W5/W6 designs and implementation; Atomic policy fixtures; W19 A5 authoring surfaces | Bounded restartable loop, spending limits, deduplicated usage and fenced business effect under failure, expressed and tested through the public authoring contract |
 | S4 — Runtime and admission | W4/W7/W8; remote fairness, Airlock capture/cleanup and maintenance | No cross-account starvation in declared test; deterministic Airlock recovery, gateway capture and schedule semantics |
 | S5 — Storage lifecycle and accounting history | W12/W13/W14, W9 quotas/retention and W10 essential operational views | Archive/prune/replay safety, external-effect-aware restore, import reconciliation and bounded growth |
-| S6 — Single-owner service release | W17 first supported workload/soak profile, packaging/upgrades, compatibility, secrets/rotation and runbooks | Reproducible service release with explicit operating limits and all Atomic cutover prerequisites proven |
+| S6 — Single-owner service release | W17 workload/soak profile, packaging/upgrades, compatibility, secrets/rotation and runbooks; W19 A4–A6 tooling/evaluation | Reproducible service release with explicit operating limits, applicable AF-01–AF-10 authoring/deployment gates, two agent clients and all Atomic cutover prerequisites proven |
 | S7 — Atomic migration | W11 offline shadow, selected new requests, generation/publication cutover and legacy drain | One durable owner per request; product invariants, effects/cleanup/usage settled; replaced orchestration deleted |
-| S8 — Other products | W18; second real application first, then remaining named products | Each product passes its own integration gate; no copied scheduler; reusable contracts demonstrated |
+| S8 — Other products | W18; second real application first, then remaining named products; W19 authoring portability | Each product passes its integration gate and public agent development cycle; no copied scheduler; reusable coding/non-coding contracts demonstrated |
 | S9 — HA and expanded scale | W16 and W17 expanded workload/failure profile | Ownership/failover ADR implemented; partition, restore/upgrade and soak gates pass on the target topology |
+
+W19 is a continuing track across the sequence. AF1 is the next larger authoring
+slice, delivered alongside S2c. A4 deployment/tools follow on W1/W11 contracts;
+A5 accompanies S3 semantics; A6 evaluation begins at A0 and closes at the applicable
+release gate. Do not defer agent usability to after Atomic cutover or treat a reliable
+engine as sufficient evidence for it.
 
 S1 families can land together when their contracts and validation fit one batch.
 S1c and schedules were combined, followed by all remaining facade APIs and client
@@ -205,6 +251,11 @@ not merely an empty worker queue.
   independent worker supervision and durable receipt journal, separate remote
   admission, observed cleanup and opt-in coordinator reattachment. See the
   [design and limits](worker-fleet-plan.md).
+- [x] Record the owner-approved central agent-first goal in the platform PRD and
+  W19/A0–A6 delivery plan, including metrics and release gates.
+- [ ] AF1 / W19 A0–A3 (next larger authoring slice): clean-repository baseline,
+  discoverable schemas/catalogues, composition/scaffolding, structured diagnostics,
+  deterministic fixture harness and minimal discover/validate/test/run/inspect tools.
 - [ ] S2c: dynamic worker presence/inventory and W15 trace propagation, including
   authority, bounded retention and cold-worker tracing qualification, before S2 closure.
 
@@ -222,10 +273,13 @@ release matrices merely to validate a documentation update.
 
 ## Programme completion
 
-All W1–W18 acceptance gates must have evidence, all applicable API families must be
+All W1–W19 acceptance gates must have evidence, all applicable API families must be
 complete, and the independent client/worker packages must be usable without private
 engine access. Atomic and the named product integrations must satisfy their recorded
 ownership/removal gates. Archive/import/restore/HA must preserve effects, fences and
 accounting. Publish the supported deployment and workload envelopes with remaining
 limits; a five-method client, one passing demonstration or an Atomic-only cutover
-does not satisfy completion.
+does not satisfy completion. The AF-01–AF-10 agent-authoring gates must also have
+measured evidence: public entry points, working tools/examples, coding and non-coding
+consumer workflows, two agent-client integrations, fixed benchmark thresholds and
+reported failures. Agent-first usability is a product release criterion.

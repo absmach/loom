@@ -15,6 +15,16 @@ bringing the combined HTTP catalogue to 57 operations. `events` supports type fi
 submission supports authorized session correlation. This closes the inventory of
 existing facade methods, not the future worker/loop/accounting/lease contracts below.
 
+## Agent authoring is a separate acceptance requirement
+
+The [platform PRD](loom-platform-prd.md) makes agents the primary authors/operators.
+W19's [implementation plan](agent-authoring-plan.md) builds a small common path over
+this surface: scoped catalogues, versioned schemas, precise validation, composable
+builders, development fixtures and CLI/MCP tools. The 57-route inventory measures
+coverage; it does not qualify agent authoring. Planned discovery/deployment/tool
+contracts must be added to this ledger with current authority, compatibility and
+conformance checks when they are designed and implemented.
+
 ## Existing facade inventory
 
 `Implemented` means an adapter/client exists and passes the application HTTP

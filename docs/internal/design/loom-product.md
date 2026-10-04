@@ -28,6 +28,14 @@ selects Atomic as an API client of Loom plus Airlock. Atomic's replaced orchestr
 is removed after cutover; business authorization and transactional app-mutation
 fences remain in Atomic. See the [integration design and diagrams](loom-airlock-atomic.md).
 
+**Agent-first direction (2026-10-05):** agents are the primary workflow authors and
+operators. Maximally easy authoring, validation, testing, deployment and diagnosis
+is a foundational product requirement. The [platform PRD](loom-platform-prd.md)
+owns AF-01–AF-10; [W19's plan](agent-authoring-plan.md) starts alongside S2c and is a
+release gate. Humans retain intent, authority and oversight. The
+[complete programme](loom-completion-plan.md) records the now-shipped service and
+S2b workers; dated pending-service statements below describe earlier checkpoints.
+
 This is the canonical overview of the agreed architecture, SDK, dashboard and
 product integration direction. [ADR 0004](../decisions/0004-embedded-engine-and-public-interfaces.md)
 records the decision; [embedded integration requirements](embedded-loom.md) specify
@@ -131,6 +139,21 @@ and acceptance environments, not the limits of its design or authorities over it
 The implemented delivery is embedded Erlang/Elixir with PostgreSQL. Broader applicability
 comes from coherent public contracts and independent execution adapters; it does
 not require shipping every language SDK or deployment model at once.
+
+### Agent authoring and operation
+
+Design the common development cycle around coding agents using small source files,
+versioned schemas, public tools and deterministic fixtures. Agents should compose
+product operations, receive precise validation feedback, exercise a development run
+and diagnose its evidence without learning the engine internals. CLI/MCP/SDK surfaces
+must share the same semantics, scope and replay rules. A visual dashboard supports
+review and oversight without becoming a required authoring interface.
+
+Qualify this experience with clean consumer repositories and coding/non-coding
+objectives; measure interventions, completion, repairs and context/tool cost. A large
+API inventory and runtime correctness are necessary foundations but do not establish
+this acceptance. New execution primitives ship their authoring examples, contracts
+and diagnostic affordances in the same slice. See the [platform PRD](loom-platform-prd.md).
 
 ### Engineering principles
 

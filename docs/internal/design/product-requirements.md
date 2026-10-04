@@ -13,6 +13,22 @@ selected agents own code generation and model access.
 This document describes the coding product. The [implementation plan](implementation-plan.md)
 tracks delivery, and [user documentation](../../README.md) describes current behavior.
 
+## Platform requirement inherited by the coding product
+
+The [Loom platform PRD](loom-platform-prd.md) is the canonical statement of the
+owner-approved agent-first goal (2026-10-05). **Agents are the primary workflow authors
+and operators; maximizing their ability to create, validate, test, deploy, inspect
+and revise workflows is a central product requirement.** Coding workflows must expose
+the same small public authoring path and evidence-based operations as non-coding
+consumers. Humans retain objectives, product policy and required approval decisions.
+
+The [complete programme](loom-completion-plan.md), W19, and the
+[agent authoring plan](agent-authoring-plan.md) sequence this work and its measured
+acceptance gates. The standalone descriptions below retain their original product
+scope and historical behavior; use the programme and current guides for shipped
+platform capabilities. A coding demonstration alone does not qualify platform
+agent authoring, deployment, multi-application reuse or recovery.
+
 ## Product boundary
 
 The current coding product is a standalone Erlang/OTP application with a built-in planner, local execution,
