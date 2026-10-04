@@ -10,7 +10,8 @@ defmodule Loom.Server do
 
   Listener options use Bandit's format. Loopback is the default; use TLS or an
   authenticated private ingress before exposing bearer credentials to a network.
-  This package owns no storage, migrations or worker lifecycle.
+  This listener owns no storage or migrations. Use `Loom.Server.Host` to supervise
+  a PostgreSQL runtime, instance and listener together; worker lifecycle lives in the engine.
   """
 
   def child_spec(options) do

@@ -426,3 +426,53 @@ policy details and unknown submitted field names are not reflected in responses.
 For cursor recovery, read the current snapshot and deliberately restart the
 applicable query. Do not silently skip retained-history gaps. An HTTP timeout on a
 command leaves its outcome unknown; replay the identical command and scope.
+
+## Remote worker protocol (S2a)
+
+Worker credentials have exactly `roles: [:worker]`; combining that role with
+application/operator roles is rejected. They can access capabilities and the six
+worker routes only. Application/operator credentials cannot call worker routes.
+Native `worker_pending`, `worker_claim`, `worker_start`, `worker_heartbeat`,
+`worker_complete` and `worker_status` actions remain mandatory, including replay.
+Claim/start/renew also require the original submitting context's current execute,
+retry and repair grants.
+
+All routes below use `POST /v1/worker/<action>`. Unlike workflow administration,
+these requests bind the original attempt and claim rather than a changing workflow
+revision. Worker identity comes from the authenticated actor, never a body field.
+
+| Action | Required JSON fields | Result |
+| --- | --- | --- |
+| `pending` | `workflow_id` | Unclaimed live attempts for this known workflow |
+| `claim` | `workflow_id`, `attempt_id`, `claim_id` | Frozen envelope and lease deadline; exact replay returns original receipt |
+| `start` | Same identity | Permission to start until returned lease deadline; replay does not extend it |
+| `heartbeat` | Same identity, positive `sequence` | Lease deadline and `cancel_requested`; duplicate sequence returns original reply |
+| `complete` | Same identity, `outcome`, `output`, `receipt_ref`; optional `usage_microunits` | Durable evidence receipt; `requires_reconciliation` is true if already interrupted |
+| `status` | Same identity | Current mailbox state, lease deadline, cancellation flag and completion presence |
+
+Outcomes are `completed`, `failed`, `cancelled`, `uncertain`. The service constructs
+the result's correlation fields from its frozen intent; clients cannot override
+operation identity, generation, digest, scope or deadline. Receipt assertions still
+need the application's completion/reconciliation policy before settling an effect
+or accounting. The usual 128 KiB request limit and native output limit both apply.
+JSON nulls are preserved. Unknown fields and invalid enums are rejected without
+creating atoms. `claim_conflict`, `lease_expired`, `stale_sequence` and conflicting
+completion replay return 409. Completing before start returns 422.
+
+Leases last at most 30 seconds and never extend the original operation deadline.
+A lost response means replay the exact claim, start, heartbeat sequence or completion;
+never create another effect. Check the returned deadline even on replay. A completion
+receipt says the evidence was recorded, not that a graph advanced. A later restart,
+cancellation or lease expiry can require reconciliation despite an earlier live
+receipt. New heartbeat sequences report current cancellation; old sequence replay is
+an immutable receipt and must not be treated as a fresh cancellation observation.
+
+There is no automatic reassignment. Expiry and coordinator restart suspend the
+attempt. Late completion remains available to explicit `reconcile`, then `resume`
+when eligible. `cancel_effect` records a worker cancellation request; only a worker
+result, verified by native policy, establishes cleanup. Normal live completion
+advances dependencies automatically. Pending discovery is per workflow; waiting
+remote attempts occupy the existing local worker limit. Global dispatch pools,
+registration, automatic reattachment, fairness, resource fences and OTel propagation
+are not part of this first profile. See the
+[state-machine design](../../docs/internal/design/remote-worker-lifecycle.md).

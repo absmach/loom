@@ -3,7 +3,7 @@ defmodule Loom.Server.Access do
   Additional service role checks for sensitive routes. Roles are supplied only by
   the trusted credential resolver. Native action authorization still applies.
   """
-  @roles [:application, :operator, :accounting, :reporter]
+  @roles [:application, :operator, :accounting, :reporter, :worker]
   @restricted %{
     capacity: :operator,
     set_capacity: :operator,
@@ -21,15 +21,19 @@ defmodule Loom.Server.Access do
 
   def valid?(principal) do
     roles = Map.get(principal, :roles, [:application])
-    is_list(roles) and roles != [] and Enum.all?(roles, &(&1 in @roles))
+
+    is_list(roles) and roles != [] and Enum.all?(roles, &(&1 in @roles)) and
+      (:worker not in roles or roles == [:worker])
   end
 
   def allowed?(principal, method) do
     case @restricted[method] do
-      nil -> true
+      nil -> not worker?(principal)
       role -> role in Map.get(principal, :roles, [:application])
     end
   end
+
+  def worker?(principal), do: Map.get(principal, :roles, []) == [:worker]
 
   def check(principal, method) do
     if allowed?(principal, method), do: :ok, else: {:error, %{code: :forbidden}}
@@ -44,6 +48,8 @@ defmodule Loom.Server.Access do
       schema_version: 1,
       api_version: "1",
       methods: methods,
+      worker_methods:
+        if(worker?(principal), do: ~w(pending claim start heartbeat complete status), else: []),
       features: ["session_correlation", "event_type_filters", "sse_pages", "activity_sse_pages"],
       scope_mode: "credential",
       authorization: "native_policy_required"

@@ -167,7 +167,7 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             is_atom(Module) andalso is_map(Options) andalso
             (not maps:is_key(reserve_microunits, Entry) orelse valid_units(maps:get(reserve_microunits, Entry))) andalso
             lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits]) end, maps:keys(Entry)) andalso
-            lists:member(maps:get(dispatch, Entry, execute), [execute, submit]) andalso
+            lists:member(maps:get(dispatch, Entry, execute), [execute, submit, remote]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false
     end, maps:to_list(Registry));

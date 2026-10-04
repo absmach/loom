@@ -2,7 +2,7 @@
 %% Effect intents are flushed before dispatch. Ambiguous effects suspend the graph.
 -module(loom_operation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([run/2, submission/1, recovered_submission/2]).
+-export([run/2, submission/1, recovered_submission/2, execution_permissions/4]).
 -callback execute(map(), map()) -> map().
 -callback submit(map(), map()) -> map().
 -callback inspect(map(), map()) -> map().
@@ -61,6 +61,8 @@ accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
 
 %% Remote submit is bounded separately from external execution. The job is
 %% supervised and linked to its local worker; killing it proves nothing remotely.
+invoke(remote, _, Envelope, _, Options, _) ->
+    loom_remote:await(Options, Envelope);
 invoke(execute, Module, Envelope, OperationOptions, Options, Context) ->
     loom_measurements:invoke(execute, Module, Envelope, OperationOptions, Options, Context);
 invoke(submit, Module, Envelope, OperationOptions, Options, Context) ->
@@ -89,6 +91,7 @@ invoke(submit, Module, Envelope, OperationOptions, Options, Context) ->
     after Timeout -> throw({submission_error, <<"submission_timeout">>})
     end after unlink(Pid), exit(Pid, kill), demonitor(Monitor, [flush]) end.
 
+validate(remote, Envelope, Result) -> loom_protocol:validate_result(Envelope, Result);
 validate(execute, Envelope, Result) -> loom_protocol:validate_result(Envelope, Result);
 validate(submit, Envelope, Result) ->
     case loom_protocol:validate_result(Envelope, Result) of
@@ -97,6 +100,8 @@ validate(submit, Envelope, Result) ->
         _ -> {error, invalid_submission}
     end.
 
+completion_authority(remote, Options, Context, Envelope, Result) ->
+    loom_authorization:check(Options, complete, Context, Envelope#{result => Result});
 completion_authority(execute, Options, Context, Envelope, Result) ->
     loom_authorization:check(Options, complete, Context, completion_resource(Envelope, Result));
 completion_authority(submit, Options, Context, Envelope, Result) ->
@@ -105,6 +110,7 @@ completion_authority(submit, Options, Context, Envelope, Result) ->
         {ok, ok} -> ok; _ -> denied
     end.
 
+ambiguous_dispatch(remote, Envelope, Reason) -> (failed(Envelope, Reason))#{outcome => uncertain};
 ambiguous_dispatch(execute, Envelope, Reason) -> ambiguous(Envelope, Reason);
 ambiguous_dispatch(submit, Envelope, Reason) -> (failed(Envelope, Reason))#{outcome => uncertain}.
 
@@ -123,7 +129,7 @@ recovered_submission(#execution{result = Stored}, Result) ->
 submission(#execution{result = Stored}) ->
     Remote = maps:get(remote_submission, Stored, #{}),
     Dispatch = maps:get(dispatch, maps:get(adapter, Stored, #{}), execute),
-    #{dispatch => Dispatch, status => maps:get(status, Remote, case Dispatch of submit -> unconfirmed; execute -> not_applicable end),
+    #{dispatch => Dispatch, status => maps:get(status, Remote, case Dispatch of submit -> unconfirmed; remote -> worker_protocol; execute -> not_applicable end),
         outcome => maps:get(outcome, Remote, null), handle_available => maps:is_key(remote_ref, Remote),
         observed_at_unix_ms => maps:get(observed_at, Remote, null)}.
 
@@ -141,8 +147,13 @@ ambiguous(#{effect := read_only} = Envelope, Reason) -> failed(Envelope, Reason)
 ambiguous(Envelope, Reason) -> (failed(Envelope, Reason))#{outcome => uncertain}.
 
 execution_authority(P = #project{status = active}, Options, Context, Envelope) ->
+    execution_permissions(P, Options, Context, Envelope);
+execution_authority(_, _, _, _) -> denied.
+
+%% Worker claim/start/renew use the same retry, repair and execution grants.
+%% Durable receipt replay is independent of the workflow's current lifecycle.
+execution_permissions(P, Options, Context, Envelope) ->
     case {loom_continuation:retry_authority(P, Envelope, Options), loom_progress_guard:execution_authority(P, Envelope, Options)} of
         {ok, ok} -> loom_authorization:check(Options, execute, Context, Envelope);
         _ -> denied
-    end;
-execution_authority(_, _, _, _) -> denied.
+    end.

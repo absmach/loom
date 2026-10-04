@@ -86,7 +86,7 @@ reply(_, D) -> {keep_state, D}.
 persist(T, #{options := O} = D) ->
     Store = loom_services:store(O),
     Writes = [{tasks, T}] ++ case maps:get(execution, D, undefined) of
-        undefined -> []; E -> [{executions, E}]
+        undefined -> []; E -> [{executions, loom_remote:merge(E, Store)}]
     end,
     case loom_store:get(Store, projects, T#task.project_id) of
         {ok, P = #project{planning_context = #{workflow := W}}} ->

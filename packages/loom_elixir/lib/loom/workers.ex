@@ -1,0 +1,19 @@
+defmodule Loom.Workers do
+  @moduledoc """
+  Remote worker mailbox. Every request requires current native worker authority.
+  Identity comes from the trusted context; a claim is never reassigned. Preserve
+  claim IDs and exact completion bodies across lost replies. Restart/lease expiry
+  require explicit reconciliation; a recorded completion is not a resumed graph.
+  """
+  for action <- [:pending, :claim, :start, :heartbeat, :complete, :status] do
+    def unquote(action)(instance, context, command) do
+      try do
+        :loom_remote.request(instance, unquote(action), context, command)
+      rescue
+        _ -> {:error, %{schema_version: 1, code: :unavailable}}
+      catch
+        :exit, _ -> {:error, %{schema_version: 1, code: :unavailable}}
+      end
+    end
+  end
+end

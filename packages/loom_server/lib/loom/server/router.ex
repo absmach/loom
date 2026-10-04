@@ -62,6 +62,7 @@ defmodule Loom.Server.Router do
     conn = put_resp_header(conn, "cache-control", "no-store")
 
     with {:ok, principal} <- authenticate(conn, config),
+         :ok <- route_access(conn, principal),
          :ok <- command_query(conn),
          {:ok, conn, body} <- body(conn) do
       dispatch(conn, config, principal, body)
@@ -69,6 +70,16 @@ defmodule Loom.Server.Router do
       {:error, %{code: code} = detail} -> error(conn, code, detail)
       {:error, code} -> error(conn, code)
     end
+  end
+
+  defp route_access(%{path_info: ["v1", "capabilities"]}, _), do: :ok
+
+  defp route_access(%{path_info: ["v1", "worker" | _]}, p) do
+    if Access.worker?(p), do: :ok, else: {:error, :forbidden}
+  end
+
+  defp route_access(_, p) do
+    if Access.worker?(p), do: {:error, :forbidden}, else: :ok
   end
 
   defp command_query(%{method: "POST"} = conn) do
@@ -121,6 +132,10 @@ defmodule Loom.Server.Router do
   end
 
   defp body(conn), do: {:ok, conn, %{}}
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "worker", action]} = conn, config, p, body) do
+    result(conn, Loom.Server.Workers.request(config.instance, p.context, action, body))
+  end
 
   defp dispatch(%{method: "GET", path_info: ["v1", "capabilities"]} = conn, _, p, _) do
     query(conn, :none, fn _ -> {:ok, Access.capabilities(p)} end)
@@ -556,6 +571,9 @@ defmodule Loom.Server.Router do
 
         code
         when code in [
+               :claim_conflict,
+               :stale_sequence,
+               :lease_expired,
                :idempotency_conflict,
                :command_conflict,
                :stale_revision,

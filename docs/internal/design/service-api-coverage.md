@@ -9,7 +9,9 @@ separate HTTP routes. Subscriptions need client behavior as well as transport;
 builders and transactional helpers must retain their proper execution boundaries.
 All 51 methods now have a network/client counterpart: 49 HTTP adapters and two
 acknowledged SSE consumers. Capability discovery adds one service-only method,
-for 50 HTTP operations and 52 client method names. `events` supports type filtering;
+for 50 application/operator HTTP operations and 52 main client method names.
+S2a adds six worker HTTP operations in `Loom.Client.Worker` / `Loom.Workers`,
+bringing the combined HTTP catalogue to 56 operations. `events` supports type filtering;
 submission supports authorized session correlation. This closes the inventory of
 existing facade methods, not the future worker/loop/accounting/lease contracts below.
 
@@ -48,7 +50,7 @@ every action must retain the native permission and current scope checks.
 | `Loom.ServiceResources`, `Loom.ExecutorInventory` | Trusted publication/observation protocols; stale inventory never grants execution authority |
 | `Loom.Telemetry` | Authorized observations and host export; optional OpenTelemetry added by W15 |
 | `Loom.Testing` | Conformance fixtures and client test helpers; no public service endpoint |
-| New worker authority/completion APIs | W2; distinct worker permissions and fence checks |
+| Worker authority/completion APIs | S2a implemented: six distinct worker methods, durable claim/start/renewal/completion, immutable attempt/generation binding and current authority. Global fleet routing/reattachment and W6 resource fencing remain pending |
 | New loop, signal/wait and child orchestration APIs | W3; durable progress, explicit cancellation and budget semantics |
 | New pool, usage and lease APIs | W4/W5/W6; separate admission/accounting/mutation grants |
 | Archive, restore, import and failover administration | W12/W13/W14/W16; restricted operator workflows with their own receipts and preconditions |
@@ -184,3 +186,24 @@ configuration and separate-process consumer/restart qualification. Then S2 build
 remote-worker ownership, heartbeats, fencing and durable completion. This batch
 does not change storage schemas or qualify fresh-VM/database failover, worker loss,
 Atomic cutover, named capacity pools or provider billing.
+
+
+## S1f and S2a delivery — 2026-10-05
+
+The service now has a packaged PostgreSQL host and release example. Six separately
+permissioned `POST /v1/worker/*` operations cover `pending`, `claim`, `start`,
+`heartbeat`, `complete` and `status`. Native actions use the `worker_` prefix;
+claim/start/renew also check the original application's execute/retry/repair grants.
+Worker-only credentials cannot access application/admin routes. Capabilities expose
+`worker_methods` independently of the existing main-facade `methods` list.
+
+Mailboxes and receipts share the durable attempt record, with no new SQL schema.
+Live completion advances dependencies. Worker expiry/cancellation/coordinator loss
+preserve uncertainty; late completion retains evidence for explicit inspection and
+resume. A recorded result is not proof of cleanup or verified accounting. Current
+host policy remains authoritative. See the [worker HTTP contract](../../../packages/loom_server/API.md#remote-worker-protocol-s2a)
+and [qualification evidence](../service-worker-qualification.md).
+
+Global fleet discovery, routing, automatic reattachment, supervision and trace
+propagation remain S2b work. The supported first profile uses known workflow IDs,
+fixed 30-second leases and the existing local capacity slots while awaiting results.

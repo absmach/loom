@@ -44,8 +44,10 @@ usage correction, visibility and child-submission methods; explicit service role
 acknowledged SSE with bounded reconnects; independent command builders; and an
 OpenAPI 3.1 request/route catalogue. Responses retain extensible native projections.
 See the [API ledger](service-api-coverage.md#s1d-and-s1e-delivery--2026-10-05) for tests
-and precise limits. Existing API coverage does not close S1f deployment packaging,
-M1 remote execution or future worker/loop/accounting/lease contracts.
+and precise limits. S1f now packages the durable service host; S2a adds the first
+remote-worker protocol, independent kit and cold-VM qualification. See the
+[service/worker evidence](../service-worker-qualification.md). Fleet routing, automatic
+reattachment, tracing and future loop/accounting/lease contracts remain open.
 
 ## Architectural decisions carried forward
 
@@ -77,7 +79,7 @@ when design work may begin. Owners are code/repository boundaries, not named peo
 | ID / state | Deliverable and owner | Dependencies | Required acceptance evidence |
 | --- | --- | --- | --- |
 | W1 — Partial | Complete versioned application/operator HTTP contract in `loom_server`; trusted delegation, compatibility and deployable host | Existing SDK | Every ledger family covered, scope/revocation checks, PostgreSQL command replay, bounded errors/cursors and independent consumer |
-| W2 — Planned | Remote-worker SDK/protocol and engine lifecycle: registration/routing, claims, acknowledgements, renewal, generation fencing, completion receipts, inspection and observed cancellation | W1 identity/contract baseline | Worker/server crash, partition, duplicate dispatch, lost completion response and stale result; no duplicate accepted fixture effect, no guessed outcome |
+| W2 — Partial | Remote-worker SDK/protocol and engine lifecycle: registration/routing, claims, acknowledgements, renewal, generation fencing, completion receipts, inspection and observed cancellation | W1 identity/contract baseline | Worker/server crash, partition, duplicate dispatch, lost completion response and stale result; no duplicate accepted fixture effect, no guessed outcome |
 | W3 — Planned | Durable bounded loops, checkpoints, signals/human waits and child orchestration in engine/SDK | W2 authority; W5/W6 before effectful acceptance | Restart mid-iteration/wait; late/duplicate signals; repair bound; child join/failure/cancel and explicit budget conservation |
 | W4 — Planned | Named capacity pools, account/application/global ceilings, weighted fairness, rate limits and retained-resource capacity | W2 | Sustained competing accounts meet documented fairness bound; saturation queues; expiry/reconciliation safely recovers capacity |
 | W5 — Planned | Stable-call usage capture, reservations, settlement, token ceilings, unknown-usage policy and policy-service integration | W1/W2 | Concurrent admission respects ceiling; duplicate/out-of-order reports settle once; capture failure is recoverable; deny/expiry/revocation blocks spending |
@@ -193,8 +195,20 @@ not merely an empty worker queue.
   native permission checks; measurement/reporting, visibility and child-submission APIs.
 - [x] S1e: acknowledged SSE consumers, client command builders, versioned API request
   specification and API-family conformance; independent client packaging verified.
-- [ ] S1f: package the durable service host and run PostgreSQL HTTP restart/replay
-  checks using disposable databases, then proceed to S2 worker lifecycle work.
+- [x] S1f: packaged PostgreSQL service host, OTP release example, ownership/pool
+  shutdown, fresh-VM HTTP command/event replay on disposable PostgreSQL.
+- [x] S2a: durable per-attempt worker claim/start, heartbeat, completion replay,
+  worker-only identity, cancellation intent and explicit inspection/resume; separate
+  coding/non-coding worker VMs; expiry, crash, lost-reply and revocation evidence.
+- [ ] S2b (next larger slice): global worker discovery/registration and routing,
+  bounded worker process supervision, separate execution capacity, observed cleanup,
+  and designed reattachment across coordinator restart. Preserve unknown effects and
+  existing explicit retry safety. Add W15 propagation before closing S2.
+
+The first worker profile discovers pending work per known workflow and holds an
+existing local capacity slot while waiting. It never automatically reassigns an
+expired claim or resumes a restarted graph. These are explicit limits, not full
+W2 closure; see the [state machine](remote-worker-lifecycle.md).
 
 For each implementation batch, record status, commit, tests, supported limits and
 remaining work in the relevant plan/ledger. Keep code, schema, independent client,

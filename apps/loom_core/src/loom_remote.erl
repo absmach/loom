@@ -1,0 +1,158 @@
+%% Durable remote-worker mailbox. Never reassign an uncertain execution.
+-module(loom_remote).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([request/4, initialize/2, await/2, inspect/2, request_cancel/2, merge/2, projection/1]).
+initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
+initialize(_, R) -> R.
+request(Instance, Action, Context, Command) ->
+    case valid(Action, Context, Command) of
+        false -> err(invalid_request);
+        true ->
+            O = loom_instance:options(Instance),
+            case Action of
+                pending -> pending(O, Context, maps:get(workflow_id, Command));
+                _ -> loom_store:authorized_transaction(loom_services:store(O),
+                    fun() -> lookup(O, Context, Command) end,
+                    fun(Snapshot) -> authorize(Action, O, Context, Command, Snapshot) end,
+                    fun({ok, P, E}) -> update(Action, O, Context, Command, P, E) end)
+            end
+    end.
+pending(O, C, Id) ->
+    case loom_workflow:lookup(O, C, Id) of
+        {ok, P} -> case loom_authorization:check(O, worker_pending, C, #{workflow_id => Id}) of
+            ok ->
+                Rows = loom_store:workflow_records(loom_services:store(O), executions, Id),
+                Items = [#{attempt_id => E#execution.id, operation => maps:get(operation, I),
+                    operation_version => maps:get(operation_version, I)} ||
+                    E = #execution{status = running, result = #{intent := I, remote_worker := #{state := queued}}} <- Rows,
+                    P#project.status =:= active, now_ms() < maps:get(deadline_unix_ms, I)],
+                {ok, #{schema_version => 1, workflow_id => Id, attempts => Items}};
+            Error -> Error end;
+        Error -> Error
+    end.
+lookup(O, C, Cmd) ->
+    case loom_workflow:lookup(O, C, maps:get(workflow_id, Cmd)) of
+        {ok, P} -> case loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, Cmd)) of
+            {ok, E = #execution{project_id = Id, result = #{remote_worker := _, intent := _}}} when Id =:= P#project.id -> {ok, P, E};
+            _ -> err(not_found) end;
+        Error -> Error
+    end.
+authorize(_, _, _, _, {error, _} = Error) -> Error;
+authorize(A, O, C, Cmd, {ok, P, E}) ->
+    I = maps:get(intent, E#execution.result),
+    case loom_authorization:check(O, action(A), C, I#{command => Cmd}) of
+        ok when A =:= claim; A =:= start; A =:= heartbeat ->
+            case loom_operation:execution_permissions(P, O, maps:get(context, loom_workflow:metadata(P)), I) of
+                ok -> ok;
+                _ -> err(forbidden)
+            end;
+        Other -> Other
+    end.
+action(claim) -> worker_claim;
+action(start) -> worker_start;
+action(heartbeat) -> worker_heartbeat;
+action(complete) -> worker_complete;
+action(status) -> worker_status.
+update(A, O, C, Cmd, P, E) ->
+    R = maps:get(remote_worker, E#execution.result),
+    Actor = maps:get(id, maps:get(actor, C)), Claim = maps:get(claim_id, Cmd),
+    Owned = maps:get(worker_id, R, none) =:= Actor andalso maps:get(claim_id, R, none) =:= Claim,
+    case {A, maps:get(state, R), Owned} of
+        {claim, queued, _} -> case live(P, E, R) of
+            true ->
+                Expiry = expiry(E),
+                Reply = #{schema_version => 1, claim_id => Claim, lease_until_unix_ms => Expiry, envelope => maps:get(intent, E#execution.result)},
+                save(O, E, R#{state => claimed, worker_id => Actor, claim_id => Claim, lease_until => Expiry, sequence => 0, claim_reply => Reply}), {ok, Reply};
+            false -> err(lease_expired) end;
+        {claim, _, true} -> {ok, maps:get(claim_reply, R)};
+        {_, _, false} -> err(claim_conflict);
+        {status, _, true} -> {ok, (projection(E))#{schema_version => 1}};
+        {start, _, true} -> start(O, P, E, R);
+        {heartbeat, _, true} -> heartbeat(O, Cmd, P, E, R);
+        {complete, _, true} -> complete(O, Cmd, P, E, R)
+    end.
+start(O, P, E, R) ->
+    case maps:find(start_reply, R) of
+        {ok, Reply} -> {ok, Reply};
+        error -> case live(P, E, R) andalso maps:get(state, R) =:= claimed of
+            true ->
+                Reply = #{schema_version => 1, started => true, lease_until_unix_ms => maps:get(lease_until, R)},
+                save(O, E, R#{state => started, start_reply => Reply}), {ok, Reply};
+            false -> err(lease_expired) end
+    end.
+heartbeat(O, Cmd, P, E, R) ->
+    Seq = maps:get(sequence, Cmd), Last = maps:get(sequence, R),
+    case {Seq, maps:find(heartbeat_reply, R)} of
+        {Last, {ok, Reply}} -> {ok, Reply};
+        _ when Seq =< Last -> err(stale_sequence);
+        _ ->
+            Cancel = maps:get(cancel_requested, R) orelse P#project.status =/= active,
+            case now_ms() < maps:get(lease_until, R) andalso maps:get(state, R) =:= started of
+                true ->
+                    Expiry = case Cancel of true -> maps:get(lease_until, R); false -> expiry(E) end,
+                    Reply = #{schema_version => 1, sequence => Seq, lease_until_unix_ms => Expiry, cancel_requested => Cancel},
+                    save(O, E, R#{sequence => Seq, lease_until => Expiry, heartbeat_reply => Reply}), {ok, Reply};
+                false -> err(lease_expired)
+            end
+    end.
+complete(O, Cmd, P, E, R) ->
+    I = maps:get(intent, E#execution.result),
+    Result = maps:merge(identity(I), maps:with([outcome, output, receipt_ref, usage_microunits], Cmd)),
+    case maps:find(reported_result, R) of
+        {ok, Result} -> {ok, maps:get(completion_reply, R)};
+        {ok, _} -> err(idempotency_conflict);
+        error -> case {maps:is_key(start_reply, R), loom_protocol:validate_result(I, Result)} of
+            {true, {ok, _}} ->
+                Reply = #{schema_version => 1, recorded => true, requires_reconciliation => not live(P, E, R)},
+                save(O, E, R#{state => reported, reported_result => Result, completion_reply => Reply}), {ok, Reply};
+            _ -> err(invalid_result) end
+    end.
+save(O, E, R) -> loom_store:put(loom_services:store(O), executions,
+    E#execution{heartbeat_at = now_ms(), result = (E#execution.result)#{remote_worker => R}}).
+live(P, E, R) -> P#project.status =:= active andalso E#execution.status =:= running andalso
+    not maps:get(cancel_requested, R) andalso now_ms() < maps:get(lease_until, R, maps:get(deadline_unix_ms, maps:get(intent, E#execution.result))).
+expiry(E) -> min(now_ms() + 30000, maps:get(deadline_unix_ms, maps:get(intent, E#execution.result))).
+now_ms() -> erlang:system_time(millisecond).
+await(O, I) ->
+    Store = loom_services:store(O),
+    {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, I)),
+    {ok, P} = loom_store:get(Store, projects, E#execution.project_id),
+    R = maps:get(remote_worker, E#execution.result),
+    case {live(P, E, R), maps:find(reported_result, R)} of
+        {true, {ok, Result}} -> Result;
+        {false, _} -> uncertain(I);
+        _ -> receive after 100 -> await(O, I) end
+    end.
+inspect(O, I) ->
+    {ok, E} = loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, I)),
+    maps:get(reported_result, maps:get(remote_worker, E#execution.result), uncertain(I)).
+identity(I) -> maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id, operation_id, generation, input_digest], I).
+uncertain(I) -> (identity(I))#{outcome => uncertain, output => null}.
+request_cancel(O, Id) ->
+    Store = loom_services:store(O),
+    loom_store:transaction(Store, fun() -> case loom_store:get(Store, executions, Id) of
+        {ok, E = #execution{result = #{remote_worker := R}}} -> save(O, E, R#{cancel_requested => true});
+        _ -> ok end end).
+%% Settlement must preserve a concurrently committed worker receipt.
+merge(E = #execution{id = Id}, Store) ->
+    case loom_store:get(Store, executions, Id) of
+        {ok, #execution{result = #{remote_worker := R}}} -> E#execution{result = (E#execution.result)#{remote_worker => R}};
+        _ -> E end.
+projection(#execution{result = Result}) ->
+    R = maps:get(remote_worker, Result, #{}),
+    #{state => maps:get(state, R, not_applicable), cancel_requested => maps:get(cancel_requested, R, false),
+        lease_until_unix_ms => maps:get(lease_until, R, null), sequence => maps:get(sequence, R, 0), completion_recorded => maps:is_key(reported_result, R)}.
+valid(A, C, Cmd) when is_map(Cmd) ->
+    Keys = case A of pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
+        heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
+    Optional = case A of complete -> [usage_microunits]; _ -> [] end,
+    lists:member(A, [pending, claim, start, heartbeat, complete, status]) andalso
+        element(1, loom_protocol:validate(context, C)) =:= ok andalso
+        lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso
+        lists:all(fun(K) -> lists:member(K, Keys ++ Optional) end, maps:keys(Cmd)) andalso
+        lists:all(fun(K) -> id(maps:get(K, Cmd)) end, [K || K <- [workflow_id, attempt_id, claim_id, receipt_ref], maps:is_key(K, Cmd)]) andalso
+        (A =/= heartbeat orelse (is_integer(maps:get(sequence, Cmd)) andalso maps:get(sequence, Cmd) > 0 andalso maps:get(sequence, Cmd) =< 9007199254740991)) andalso
+        (A =/= complete orelse lists:member(maps:get(outcome, Cmd), [completed, failed, cancelled, uncertain]));
+valid(_, _, _) -> false.
+id(B) -> is_binary(B) andalso byte_size(B) > 0 andalso byte_size(B) =< 256 andalso unicode:characters_to_binary(B, utf8, utf8) =:= B.
+err(Code) -> loom_workflow:error_result(Code).

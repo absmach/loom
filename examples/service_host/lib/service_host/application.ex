@@ -1,0 +1,44 @@
+defmodule ServiceHost.Application do
+  @moduledoc "A releasable deterministic service fixture; replace Fixture with your trusted registry and policy."
+  use Application
+  @impl true
+  def start(_, _) do
+    # Keep secret callbacks out of runtime.exs release configuration serialization.
+    config =
+      Application.fetch_env!(:service_host, :postgres)
+      |> Map.put(:password, fn -> System.fetch_env!("LOOM_PG_PASSWORD") end)
+
+    app_token = System.fetch_env!("LOOM_APP_TOKEN")
+    worker_token = System.fetch_env!("LOOM_WORKER_TOKEN")
+
+    true =
+      byte_size(app_token) >= 24 and byte_size(worker_token) >= 24 and app_token != worker_token
+
+    Loom.Server.Host.start_link(
+      pool_name: :service_host_pool,
+      postgres: config,
+      instance: [
+        id: Application.fetch_env!(:service_host, :instance_id),
+        name: ServiceHost.Instance,
+        operations: ServiceHost.Fixture.operations(),
+        authorization: %{module: ServiceHost.Fixture, options: %{}}
+      ],
+      server: [
+        http: [ip: {127, 0, 0, 1}, port: Application.fetch_env!(:service_host, :http_port)],
+        workflows: ServiceHost.Fixture.workflows(),
+        authenticate: fn token ->
+          cond do
+            Plug.Crypto.secure_compare(token, app_token) ->
+              ServiceHost.Fixture.principal(:application)
+
+            Plug.Crypto.secure_compare(token, worker_token) ->
+              ServiceHost.Fixture.principal(:worker)
+
+            true ->
+              :error
+          end
+        end
+      ]
+    )
+  end
+end

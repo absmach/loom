@@ -358,6 +358,7 @@ attempt(E, Budget) ->
     #{attempt_id => E#execution.id, number => E#execution.attempt, status => E#execution.status,
         retry => loom_continuation:attempt_retry(E), repair => loom_progress_guard:attempt_projection(E),
         reconciliation => loom_reconciler:projection(E), submission => loom_operation:submission(E),
+        remote_worker => loom_remote:projection(E),
         capacity => loom_operation_capacity:projection(E), budget => loom_budget:projection(E),
         queued_at_unix_ms => nullable(E#execution.queued_at), started_at_unix_ms => nullable(E#execution.started_at),
         finished_at_unix_ms => nullable(E#execution.finished_at), duration_ms => nullable(E#execution.duration_ms),

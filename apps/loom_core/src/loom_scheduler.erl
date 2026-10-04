@@ -128,10 +128,10 @@ dispatch(Id, Entry, S) ->
                         maps:get(operations, S#state.options)),
                     _ = code:ensure_loaded(Module),
                     ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
-                        started_at = erlang:system_time(millisecond), result = (Intent#execution.result)#{intent => Envelope,
+                        started_at = erlang:system_time(millisecond), result = (loom_remote:initialize(Registration, Intent#execution.result))#{intent => Envelope,
                             adapter => #{module => Module, protocol_version => 1, dispatch => maps:get(dispatch, Registration, execute),
-                                inspection_supported => erlang:function_exported(Module, inspect, 2),
-                                cancellation_supported => erlang:function_exported(Module, cancel, 3)}}}),
+                                inspection_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, inspect, 2),
+                                cancellation_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, cancel, 3)}}}),
                     Options = #{workflow_options => S#state.options, execution_id => maps:get(execution_id, Entry), completion_owner => self()},
                     case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
                         {ok, Worker} ->
@@ -162,6 +162,7 @@ cancel_step(Id, S) ->
     case Matches of
         [{Pid, E}] ->
             demonitor(maps:get(monitor, E), [flush]),
+            loom_remote:request_cancel(S#state.options, maps:get(execution_id, E)),
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
             case {maps:get(effect, E), maps:get(dispatch, E, execute)} of
                 {read_only, execute} -> settle(E, cancelled, #{}, cancel, S);

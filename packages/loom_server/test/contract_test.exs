@@ -10,8 +10,23 @@ defmodule Loom.Server.ContractTest do
       |> Jason.decode!()
 
     operations =
-      for {_, path} <- spec["paths"], {_, operation} <- path, do: operation["operationId"]
+      for {_, path} <- spec["paths"],
+          {_, operation} <- path,
+          operation["x-client-module"] != "Loom.Client.Worker",
+          do: operation["operationId"]
 
+    worker_operations =
+      for {_, path} <- spec["paths"],
+          {_, operation} <- path,
+          operation["x-client-module"] == "Loom.Client.Worker",
+          do: operation["operationId"]
+
+    worker_client =
+      for {function, _} <- Loom.Client.Worker.__info__(:functions),
+          do: "worker_" <> to_string(function)
+
+    assert Enum.sort(worker_operations) == Enum.sort(worker_client)
+    assert length(worker_operations) == 6
     consumers = Map.keys(spec["x-client-consumers"])
 
     facade =
@@ -40,7 +55,10 @@ defmodule Loom.Server.ContractTest do
       if method == "post" do
         schema = operation["requestBody"]["content"]["application/json"]["schema"]
         refute schema["additionalProperties"]
-        assert "command_id" in schema["required"]
+
+        unless operation["x-client-module"] == "Loom.Client.Worker",
+          do: assert("command_id" in schema["required"])
+
         refute Map.has_key?(schema["properties"], "scope")
         refute Map.has_key?(schema["properties"], "context")
       end

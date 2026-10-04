@@ -20,7 +20,7 @@ gates, scoped queries and ordered events, with PostgreSQL as its durable store.
 | `apps/loom_core` | Generic workflow execution, authorization and scheduling |
 | `apps/loom_store` | Generic workflow storage and instance isolation |
 | [Loom Elixir SDK](packages/loom_elixir/README.md) | Elixir supervision, Control API, queries and subscriptions |
-| [Loom Server](packages/loom_server/README.md) | Initial authenticated application HTTP API; remote-worker lifecycle pending |
+| [Loom Server](packages/loom_server/README.md) | Authenticated application/worker APIs and packaged PostgreSQL host |
 | [Loom Client](packages/loom_client/README.md) | Engine-independent Elixir HTTP client |
 | [Loom Dashboard](packages/loom_dashboard/README.md) | Optional embeddable Phoenix LiveView workflow explorer |
 | [Loom Code](packages/loom_code/README.md) | Coding-agent application: repositories, agents, validation, review and gated local publication |
@@ -50,19 +50,21 @@ durable budget reservations and authorized accounting corrections are implemente
 Bulk controls, runtime limits and recurring UTC schedules are qualified under the
 [D5 supported profile](docs/internal/d5-qualification.md). Full archival and receipt
 expiry remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
-FluxMQ and Propeller remain deferred; a shared service is planned below.
+FluxMQ and Propeller remain deferred; the shared-service profile is described below.
 
 The accepted [product evolution](docs/internal/decisions/0009-shared-loom-service.md)
-adds a planned **Loom Server** deployment mode: multiple independent agentic
+defines the **Loom Server** deployment mode: multiple independent agentic
 applications share one orchestration service and a dashboard with scoped access,
 while retaining their own workers and business rules. Embedded Loom remains
-supported. The initial application HTTP API is implemented; remote-worker distribution and
-shared-deployment qualification remain pending. The
+supported. Application APIs, a PostgreSQL service release and the first remote-worker
+protocol are implemented and qualified across separate VMs. Fleet routing, automatic
+reattachment and production cutover remain pending. The
 [complete implementation roadmap](docs/internal/design/loom-completion-plan.md)
 covers the backbone, older deferred work and Atomic integration. The
-[API coverage ledger](docs/internal/design/service-api-coverage.md) tracks the
-all 51 existing facade methods now covered by the service/client, plus capability
-discovery, and distinguishes them from future worker and orchestration APIs.
+[API coverage ledger](docs/internal/design/service-api-coverage.md) tracks
+all 51 existing facade methods, capability discovery and six separate worker APIs,
+and distinguishes them from future orchestration contracts. See the
+[service/worker qualification](docs/internal/service-worker-qualification.md) for evidence and limits.
 
 ## Dashboard direction
 

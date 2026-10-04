@@ -66,6 +66,7 @@ def main():
             "-d", "loom_pg1", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE loom_pg_server"])
         run("schema", ["mix", "run", "scripts/prepare_test_database.exs"], PACKAGE)
         run("http-tests", ["mix", "test"], PACKAGE)
+        run("service-host", ["python3", "scripts/check_service_host.py", "--output", str(output / "service-host")], timeout=300)
         if source_digest() != report["source_sha256"]:
             raise RuntimeError("Source changed during the run; evidence is not for one candidate")
         report["result"] = "passed"

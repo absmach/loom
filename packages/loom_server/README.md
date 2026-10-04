@@ -1,9 +1,10 @@
-# Loom Server: application and administration API
+# Loom Server: application, administration and worker APIs
 
 `loom_server` exposes the public Loom SDK through authenticated HTTP/JSON and
 bounded SSE replay. This is the first M1 slice of the
 [backbone plan](../../docs/internal/design/backbone-feature-plan.md), not a completed
-remote-worker service. Atomic remains service-first under ADR 0012.
+remote-worker fleet. The S2a worker protocol and S1f packaged host are now included;
+Atomic remains service-first under ADR 0012.
 
 ## Host configuration
 
@@ -55,15 +56,15 @@ storage, performs no migrations and never overrides native authorization.
 
 Loopback is the default. Configure Bandit TLS or private TLS ingress for network
 use. Tokens must not appear in URLs or access logs. Admission quotas, worker
-credentials and a production credential issuer remain later work.
+fleet quotas and a production credential issuer remain later work.
 
 ## Version 1 routes
 
 The [API reference](API.md) defines read options, pagination, validation errors and
 compatibility conventions. The server/client now cover all 51 existing facade methods,
 plus capability discovery. Two facade methods are client subscription consumers over
-existing read routes. The [OpenAPI document](priv/openapi.json) inventories all 50 HTTP
-operations; its projection responses remain extensible. See its route and command
+existing read routes. Six separate worker methods extend that surface. The
+[OpenAPI document](priv/openapi.json) inventories all 56 HTTP operations; its projection responses remain extensible. See its route and command
 tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
@@ -142,11 +143,40 @@ python3 scripts/check_postgres_server.py --output /tmp/loom-server-api-check
 The runner creates a unique Compose project, migrates only its new test database,
 records source/revision evidence and removes the project afterward. This checks
 application API persistence, including retained evidence, schedule occurrences and
-bulk receipts; it does not qualify remote workers or database failover. Applications can
+bulk receipts. It also builds the packaged service release and qualifies worker
+recovery across separate server/client VMs; it does not qualify database failover. Applications can
 use [loom_client](../loom_client/README.md) without linking the engine.
 
-M1 still needs remote-worker ownership, generation fencing, completion receipts,
-reconciliation, fresh-VM/database recovery and remote lost-reply tests, and
-separate-process deployment examples. Production cutover also needs accounting, capacity, lease handover and
-Airlock integration. This package introduces no storage migration or changes to
-engine effect/recovery guarantees.
+The first worker profile supports durable claim/start, heartbeat and completion,
+worker-only credentials, cancellation intent and explicit recovery. Its queues are
+per known workflow and use the existing local capacity ceiling; fleet registration,
+global routing, automatic reattachment and tracing remain S2 work. Production
+cutover also needs accounting, fairness, resource fencing and Airlock integration.
+No storage migration is required for this slice.
+
+## Packaged durable host
+
+Use `Loom.Server.Host` when the service should own its runtime pool and instance:
+
+```elixir
+{Loom.Server.Host,
+ pool_name: :my_loom_pool,
+ postgres: runtime_database_config,
+ instance: [id: "stable-instance", name: MyHost.Loom,
+   authorization: %{module: MyHost.Policy, options: %{}},
+   operations: MyHost.Operations.registry()],
+ server: [workflows: MyHost.Workflows.registry(),
+   authenticate: &MyHost.Credentials.resolve/1,
+   http: [port: 4100]]}
+```
+
+Migrate separately with administrative credentials. The host stops its listener
+when the pool or instance dies and has a temporary child specification; deliberate
+host restart is required. See the [release example](../../examples/service_host/README.md).
+
+Remote operation entries add `dispatch: :remote`. A worker principal has exactly
+`roles: [:worker]` and a stable actor ID. That credential can only use capability
+and worker routes; application credentials cannot use worker routes. Use
+`Loom.Workers` in process or `Loom.Client.Worker` independently, with the
+[worker protocol](API.md#remote-worker-protocol-s2a). Live completions advance the
+graph. Expiry/restart preserves uncertainty and requires explicit reconciliation.

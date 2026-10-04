@@ -93,7 +93,7 @@ def generate():
                 "description": "One bounded SSE page, then close. Events end in loom_page metadata; activity uses loom_activity_page. Reconnect from the acknowledged cursor."}}
         op = {"operationId": name, "summary": name.replace("_", " ").capitalize(),
               "parameters": parameters, "x-reject-unknown-query-fields": True,
-              "x-service-role": role or "any authenticated principal",
+              "x-service-role": role or "authenticated application/operator principal (worker-only credentials excluded)",
               "x-native-authorization": "Required in addition to service roles, including replay",
               "responses": {"200": {"description": "Success or recorded command receipt; acceptance is not completion.", "content": response}}}
         for status in [401, 403, 404, 409, 413, 415, 422, 503]:
@@ -163,6 +163,18 @@ def generate():
     add("trigger_schedule", "post", "/v1/schedules/{schedule}/trigger", body=obj({**REV, "reason": string(4096)}))
     add("schedule_history", "get", "/v1/schedules/{schedule}/history", {"after_sequence": integer(), "limit": integer(1, 100)})
     add("schedule_result", "get", "/v1/schedule-commands/{command}")
+    worker_identity = {"workflow_id": ID, "attempt_id": ID, "claim_id": ID}
+    for action in ["pending", "claim", "start", "heartbeat", "complete", "status"]:
+        fields = {"workflow_id": ID} if action == "pending" else dict(worker_identity)
+        optional = []
+        if action == "heartbeat":
+            fields["sequence"] = integer(1)
+        if action == "complete":
+            fields.update(outcome=enum("completed", "failed", "cancelled", "uncertain"), output=JSON_VALUE,
+                          receipt_ref=ID, usage_microunits=integer())
+            optional = ["usage_microunits"]
+        add("worker_" + action, "post", "/v1/worker/" + action, body=obj(fields, optional), role="worker")
+        paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     return {"openapi": "3.1.0", "info": {"title": "Loom HTTP API", "version": "1.0.0",
             "description": "Trusted credential scope; stable command identities and reviewed revisions. No executable uploads or caller-supplied context. Native policies remain authoritative. See API.md for recovery/receipt semantics and supported limits."},
             "security": [{"bearerAuth": []}], "paths": paths,

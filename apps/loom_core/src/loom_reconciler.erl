@@ -33,7 +33,7 @@ handle_call({Action, Context, Command}, _, S = #{options := Options, jobs := Job
                         #{workflow_id => maps:get(workflow_id, Command), command => Command}) of
                     ok ->
                         ok = loom_store:check_owner(loom_services:store(Options)),
-                        invoke(Action, Envelope, Command, Entry);
+                        invoke(Action, Envelope, Command, Entry#{remote_options => Options});
                     _ -> {error, forbidden}
                 end,
                 Owner ! {inspected, self(), Result}
@@ -140,6 +140,7 @@ adapter(Action, E = #execution{result = #{intent := Envelope, adapter := #{modul
         #{module := Module, effect := Effect} = Entry when Valid ->
             case Effect =:= maps:get(effect, Envelope) andalso
                  maps:get(dispatch, Entry, execute) =:= maps:get(dispatch, Adapter, execute) of
+                true when map_get(dispatch, Adapter) =:= remote -> {ok, Entry};
                 true -> supported(Action, Module, E#execution.result, recovery_options(E, Entry)); false -> {error, incompatible_adapter}
             end;
         _ -> {error, incompatible_adapter}
@@ -166,6 +167,11 @@ supported(Action, Module, _, Entry) ->
         true -> {ok, Entry}; false -> {error, unsupported(Action)}
     end.
 
+invoke(cancel_effect, Envelope, _, #{dispatch := remote, remote_options := Options}) ->
+    loom_remote:request_cancel(Options, maps:get(attempt_id, Envelope)),
+    {ok, loom_remote:inspect(Options, Envelope)};
+invoke(reconcile, Envelope, _, #{dispatch := remote, remote_options := Options}) ->
+    {ok, loom_remote:inspect(Options, Envelope)};
 invoke(Action, Envelope, Command, #{module := Module, options := Options}) ->
     try case Action of
         reconcile -> Module:inspect(Envelope, Options);

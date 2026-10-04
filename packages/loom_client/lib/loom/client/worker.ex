@@ -1,0 +1,26 @@
+defmodule Loom.Client.Worker do
+  @moduledoc """
+  Engine-independent worker protocol. Uses a separate worker credential.
+
+  Calls accept JSON-keyed maps. `pending` needs workflow_id; every other call
+  needs workflow_id, attempt_id and claim_id. `heartbeat` adds a positive sequence;
+  `complete` adds outcome, output, receipt_ref and optional usage_microunits.
+
+  Persist the claim and effect receipt in the worker host. Start effects only
+  after `start` succeeds and before the returned lease expires. Renew while
+  working; stop beginning effects on renewal failure or cancel_requested. Retry
+  transport failures with the SAME claim/sequence/result. Calls never retry an
+  effect. Completion acknowledgment means evidence is durable, not that a
+  suspended workflow resumed. Use application reconciliation for that.
+  """
+  for action <- [:pending, :claim, :start, :heartbeat, :complete, :status] do
+    def unquote(action)(client, command),
+      do:
+        Loom.Client.Transport.request(
+          client,
+          :post,
+          "/v1/worker/" <> unquote(to_string(action)),
+          command
+        )
+  end
+end

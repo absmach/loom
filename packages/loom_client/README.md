@@ -117,3 +117,29 @@ gaps stop for explicit application recovery; no history is silently skipped. See
 
 The package can be validated independently with `mix test`. The service suite runs
 these clients against real engine operations and a disposable PostgreSQL fixture.
+
+## Independent remote workers
+
+`Loom.Client.Worker` adds six methods without an engine dependency: `pending`,
+`claim`, `start`, `heartbeat`, `complete`, `status`. Use a separate worker credential
+and JSON-keyed commands from the [worker contract](../loom_server/API.md#remote-worker-protocol-s2a).
+The frozen envelope carries generation and operation identity. Keep the claim ID,
+effect receipt and exact completion body durably in the worker host; replay an HTTP
+failure with those same values. The kit performs no automatic effect retries.
+
+```elixir
+alias Loom.Client.Worker
+identity = %{"workflow_id" => run, "attempt_id" => attempt, "claim_id" => saved_claim_id}
+{:ok, claim} = Worker.claim(worker_client, identity)
+{:ok, start} = Worker.start(worker_client, identity)
+# Check start["lease_until_unix_ms"] before beginning an effect.
+# Renew with increasing sequences while executing; stop new effects on failure.
+{:ok, lease} = Worker.heartbeat(worker_client, Map.put(identity, "sequence", 1))
+```
+
+Completion reports include `outcome`, `output`, `receipt_ref` and optional
+`usage_microunits`. A recorded receipt is not proof of automatic continuation after
+restart/expiry. Application reconciliation remains explicit. The
+[separate-VM example](../../examples/service_host/README.md) demonstrates coding and
+non-coding fixtures, durable completion replay and server restart without repeating
+a fixture effect. It is not a production worker process supervisor.

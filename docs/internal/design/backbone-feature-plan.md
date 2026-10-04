@@ -1,6 +1,6 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Reviewed implementation plan; M1 application API slice implemented, worker slice pending
+**Status:** Reviewed implementation plan; application APIs, packaged host and first worker protocol implemented; fleet lifecycle remains partial
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
 sequencing across this W1–W11 plan and the older deferred W12–W18 work.
@@ -234,17 +234,22 @@ existing dashboard onto W1 to W5 data.
 - [x] Expose idempotent submit, snapshot query, cursor event pages/SSE, cancel and
   revision/evidence-bound approvals; reject changed submissions and scope injection.
 - [x] Exercise two identities and deterministic operations over loopback HTTP.
-- [ ] Define and implement worker registration, authorized routing, durable claims,
-  dispatch acknowledgement, generation fencing, heartbeat renewal, completion
-  receipts and supervised inspection/continuation using public engine contracts.
-- [ ] Qualify PostgreSQL restart with the same instance namespace, replayed commands,
-  lost dispatch/completion replies, stale worker rejection and observed cancellation.
-- [ ] Package a runnable separate worker/client example and deployment configuration,
-  including secret rotation, request limits, TLS/private ingress and retention policy.
+- [x] Implement the first durable per-attempt worker protocol: claim/start,
+  heartbeat, completion receipts, separate worker authority and continuous live
+  dependency progress. Attempt/generation binding is frozen by the engine.
+- [x] Package the PostgreSQL host and OTP release; qualify cold-VM HTTP replay,
+  lost completion replies, late evidence, explicit inspection/resume, expiry and
+  cancellation intent with independent coding/non-coding worker fixtures.
+- [ ] Complete worker fleet registration/routing, bounded supervision, automatic
+  reattachment, independent capacity and observed cleanup qualification (S2b).
+- [ ] Add deployment secret rotation/issuer integration, production ingress and
+  retention policy. The fixture's scoped tokens and loopback listener are examples.
 
-M1 is not complete until the worker and durable-recovery checks pass. Existing local
-operations in the API tests are not evidence for W2. No Atomic production routing,
-legacy scheduler deletion or Airlock gateway changes are part of this first patch.
+M1/W2 are not fully closed by S2a. The
+[qualification record](../service-worker-qualification.md) specifies tested crash
+windows and supported limits. No Atomic production routing, legacy scheduler
+deletion or Airlock gateway changes were performed. The
+[completion programme](loom-completion-plan.md) records the next larger slice.
 
 ## Risks
 
