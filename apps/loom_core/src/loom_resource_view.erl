@@ -49,7 +49,7 @@ registry(R, Instance, Options, Context, Now, Age, Fresh) ->
         true ->
             %% A matching name/version alone is not enough. Only link a currently
             %% readable run with exactly the registered definition content digest.
-            Runs = [maps:with([workflow_id, name, host_run_id, status], Run) || Id <- maps:get(run_ids, R),
+            Runs = [maps:with([workflow_id, name, host_run_id, status, created_at_unix_ms], Run) || Id <- maps:get(run_ids, R),
                 {ok, Run} <- [loom_query:get(Instance, Context, #{schema_version => 1, workflow_id => Id})],
                 maps:get(definition_digest, Run) =:= maps:get(definition_digest, R)],
             case allowed(Options, Context, observe_workflow_definition, Identity) of

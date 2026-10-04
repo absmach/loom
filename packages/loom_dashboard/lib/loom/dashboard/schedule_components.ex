@@ -8,6 +8,18 @@ defmodule Loom.Dashboard.ScheduleComponents do
   attr(:base, :string, required: true)
 
   def page(assigns) do
+    schedules = if assigns.state.catalog, do: assigns.state.catalog.schedules, else: []
+    enabled = Enum.filter(schedules, & &1.enabled)
+
+    due =
+      enabled
+      |> Enum.map(& &1.next_due_unix_ms)
+      |> Enum.filter(&is_integer/1)
+      |> Enum.min(fn -> nil end)
+
+    assigns =
+      assign(assigns, catalog_rows: schedules, active_count: length(enabled), next_due: due)
+
     ~H"""
     <div id="schedules-page" class="loom-schedules">
       <header class="loom-schedule-heading">
@@ -22,6 +34,22 @@ defmodule Loom.Dashboard.ScheduleComponents do
           phx-click="schedule_new"
         >New schedule</button>
       </header>
+      <div :if={@state.catalog} class="loom-stats" id="schedule-summary">
+        <div class="loom-stat">
+          <span>Schedules on this page</span><strong>{length(@catalog_rows)}</strong><small>{if @state.catalog.has_more,
+            do: "More schedules on the next page",
+            else: "Current workspace"}</small>
+        </div>
+        <div class="loom-stat">
+          <span>Active</span><strong>{@active_count}</strong><small>Future occurrences enabled</small>
+        </div>
+        <div class="loom-stat">
+          <span>Paused</span><strong>{length(@catalog_rows) - @active_count}</strong><small>Existing runs continue independently</small>
+        </div>
+        <div class="loom-stat loom-stat-time">
+          <span>Next occurrence</span><strong>{if @next_due, do: time(@next_due), else: "—"}</strong><small>Earliest active schedule on this page · UTC</small>
+        </div>
+      </div>
       <section class="loom-panel" aria-label="Schedule catalog">
         <h2>Workspace schedules</h2>
         <p
@@ -44,7 +72,12 @@ defmodule Loom.Dashboard.ScheduleComponents do
             class={["loom-schedule-row", schedule.schedule_id == @params["schedule"] && "is-selected"]}
           >
             <span><strong>{schedule.name}</strong><small>{schedule.schedule_id}</small></span>
-            <span>{enabled(schedule.enabled)} · {cadence(schedule)}</span>
+            <span><code>{cadence(schedule)}</code><small>UTC</small></span>
+            <span><span class={"loom-badge #{if schedule.enabled, do: "status-completed", else: "status-pending"}"}>{enabled(
+              schedule.enabled
+            )}</span><small>{if schedule.enabled,
+              do: time(schedule.next_due_unix_ms),
+              else: "Future occurrences paused"}</small></span>
           </.link>
         </div>
         <nav class="loom-action-buttons" aria-label="Schedule pages">

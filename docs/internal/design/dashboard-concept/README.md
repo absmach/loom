@@ -12,6 +12,7 @@ a host API, a model, or an external service. The fixture remains isolated; the l
 - [All mockups](gallery.html) — screenshot gallery with full-resolution image links.
 - [Review PDF](loom-dashboard-concept.pdf) — story cover and 25 mockups, 26 landscape pages.
 - [Screenshot manifest](screens.json) — routes, titles, captions and image paths.
+- [Product implementation audit](../dashboard-product-parity.md) — every preview state mapped to the live product, qualification checks and remaining concept boundaries.
 - [Hatchet and agentic AI coverage review](../hatchet-agentic-coverage-2026-10-01.md) — researched gaps and the next UI slices; this pack is not complete feature parity.
 
 The supplied Hatchet screenshot informs the grouped operational navigation.

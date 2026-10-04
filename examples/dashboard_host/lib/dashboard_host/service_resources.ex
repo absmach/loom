@@ -7,19 +7,31 @@ defmodule DashboardHost.ServiceResources do
     now = System.system_time(:millisecond)
     scope = DashboardHost.Demo.context().scope
     # Templates are explicitly registered here, never inferred from run history.
-    definitions =
-      for name <- ["Product brief · Studio", "Release notes · September"],
-          do: DashboardHost.Demo.definition(name, "wait", :suspend)
+    templates = [
+      {"Product brief · Studio",
+       "Draft a product brief, review its evidence and request approval.", "wait"},
+      {"Release notes · September",
+       "Turn release context into a reviewed, approved set of notes.", "wait"},
+      {"Technical guide · Getting started",
+       "Draft a technical guide and route it through review and approval.", "wait"},
+      {"Research summary · Agent workflows",
+       "Summarize research, inspect the draft and record a decision.", "wait"},
+      {"Recovered draft · Outcome check",
+       "Inspect an uncertain operation before continuing its workflow.", "uncertain"},
+      {"Remote draft · Submitted work",
+       "Track host-submitted work through review and acceptance.", "remote"}
+    ]
 
     workflows =
-      Enum.map(definitions, fn definition ->
+      Enum.map(templates, fn {name, description, mode} ->
+        definition = DashboardHost.Demo.definition(name, mode, :suspend)
         {:ok, digest} = Loom.Workflow.digest(definition)
 
         ids =
           if context.scope == scope do
             case Loom.list(DashboardHost.Loom, context,
                    search: definition.name,
-                   limit: 8,
+                   limit: 5,
                    scan_limit: 1000
                  ) do
               {:ok, page} -> Enum.map(page.workflows, & &1.workflow_id)
@@ -33,6 +45,9 @@ defmodule DashboardHost.ServiceResources do
           scope: scope,
           registry_id: "demo/" <> definition.name,
           name: definition.name,
+          description: description,
+          step_count: length(definition.steps),
+          gate_count: Enum.count(definition.steps, &(&1.kind == :gate)),
           definition_version: definition.definition_version,
           policy_version: definition.policy_version,
           definition_digest: digest,

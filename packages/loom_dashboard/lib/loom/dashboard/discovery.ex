@@ -151,7 +151,11 @@ defmodule Loom.Dashboard.Discovery do
                 <td>
                   {timestamp(if @action == :events, do: row.at_unix_ms, else: row.not_before_unix_ms)}
                 </td>
-                <td>{if @action == :events, do: row.type, else: label(row.status)}</td>
+                <td>
+                  <span title={if @action == :events, do: row.type}>{if @action == :events,
+                    do: label(row.type),
+                    else: label(row.status)}</span>
+                </td>
                 <td>
                   <.link class="loom-run-name" navigate={entry_path(@base, @action, @params, row)}><div>
                     <strong>{row.name}</strong><small>{row.workflow_id}</small>
@@ -189,6 +193,33 @@ defmodule Loom.Dashboard.Discovery do
       <p :if={@state.page && @state.page.expired_workflows > 0} class="loom-note">
         {@state.page.expired_workflows} visible runs have an expired event window.
       </p>
+      <div :if={@action == :scheduled} class="loom-support-grid">
+        <section class="loom-panel loom-support-card">
+          <h2>Before dispatch</h2><ol>
+            <li>
+              <strong>Keep the target exact</strong><p>
+                Run, step and attempt remain bound to the retry.
+              </p>
+            </li><li>
+              <strong>Recheck authority and evidence</strong><p>
+                Eligibility can change before the due time.
+              </p>
+            </li><li>
+              <strong>Apply limits and budgets</strong><p>
+                A scheduled time is not a promise of admission.
+              </p>
+            </li>
+          </ol>
+        </section>
+        <section class="loom-panel loom-support-card">
+          <h2>One-time work, recurring work</h2><p>
+            Scheduled runs coordinate exact delayed retries. Cron jobs create recurring workflow submissions with their own cadence.
+          </p><.link
+            navigate={Loom.Dashboard.Schedules.path(@base, Map.take(@params, ["workspace"]))}
+            class="loom-button"
+          >Open cron jobs →</.link>
+        </section>
+      </div>
       <p :if={@action == :scheduled} class="loom-note">
         The engine rechecks current authority, retry evidence, deadlines and admission when due. A due time is not a guarantee of execution.
       </p>

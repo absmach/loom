@@ -82,8 +82,9 @@ page(Kind, Rows, _Expired, Options, Context, Query) ->
 matches(R, Search, Type) ->
     Actual = maps:get(type, R, atom_to_binary(maps:get(status, R, unknown))),
     (Type =:= <<>> orelse Actual =:= Type) andalso
-    lists:any(fun(V) -> binary:match(string:lowercase(V), Search) =/= nomatch end,
-        [maps:get(name, R), maps:get(workflow_id, R), Actual]).
+    (Search =:= <<>> orelse
+        lists:any(fun(V) -> binary:match(string:lowercase(V), Search) =/= nomatch end,
+            [maps:get(name, R), maps:get(workflow_id, R), Actual])).
 cursor(N, Digest) -> base64:encode(iolist_to_binary(json:encode(#{offset => N, snapshot => Digest}))).
 offset(<<>>, _) -> {ok, 0};
 offset(Cursor, Digest) ->

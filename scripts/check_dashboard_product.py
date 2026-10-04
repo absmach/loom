@@ -123,6 +123,7 @@ def main():
                    LOOM_SCREENSHOTS=str(output / 'screenshots'))
         start_host('browser-host')
         run('browser-shell', ['node', 'scripts/check_dashboard_shell.cjs'])
+        run('browser-design', ['node', 'scripts/check_dashboard_design.cjs'])
         run('browser-product', ['node', 'scripts/check_dashboard_product.cjs'])
         env['LOOM_SCREENSHOTS'] = str(output / 'dashboard')
         run('browser-regression', ['node', 'scripts/check_dashboard_browser.cjs'])

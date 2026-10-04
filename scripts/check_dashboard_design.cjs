@@ -1,0 +1,99 @@
+// Read-only comparison evidence for the accepted dashboard concept.
+// Run against the seeded example host; workflow mutations are covered separately.
+const { chromium } = require('../packages/loom_dashboard/node_modules/playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const base = process.env.LOOM_DASHBOARD_URL || 'http://127.0.0.1:4116';
+const output = path.join(process.env.LOOM_SCREENSHOTS || '/tmp/loom-dashboard', 'design');
+
+(async () => {
+  fs.mkdirSync(output, {recursive: true});
+  const browser = await chromium.launch({headless: true, ...(process.env.CHROMIUM_PATH ? {executablePath: process.env.CHROMIUM_PATH} : {})});
+  const errors = [], captures = [];
+  try {
+    const context = await browser.newContext({viewport: {width: 1600, height: 1100}});
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    const visit = async route => {
+      const response = await page.goto(new URL(route, base).href);
+      assert.equal(response.status(), 200, route);
+      await page.waitForSelector('.phx-connected');
+      await page.evaluate(() => document.fonts.ready);
+    };
+    await visit('/loom');
+    const run = await page.getByRole('link', {name: /^Product brief/}).first().getAttribute('href');
+    const recovery = await page.getByRole('link', {name: /^Recovered draft/}).first().getAttribute('href');
+    const detail = params => {
+      const url = new URL(run, base);
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+      return url.pathname + url.search;
+    };
+    await visit('/loom/sessions');
+    const session = await page.locator('#sessions-table tbody a').first().getAttribute('href');
+    const routes = {
+      overview: '/loom/overview', attention: '/loom/attention', runs: '/loom',
+      run: detail({tab: 'execution', step: 'draft'}),
+      timeline: detail({tab: 'execution', step: 'draft', execution_view: 'timeline'}),
+      logs: detail({tab: 'logs', step: 'draft'}), output: detail({tab: 'output', step: 'draft'}),
+      decisions: detail({tab: 'decisions', step: 'accept'}), recovery,
+      sessions: '/loom/sessions', 'session-detail': session, events: '/loom/events',
+      workflows: '/loom/workflows', schedules: '/loom/schedules', scheduled: '/loom/scheduled',
+      webhooks: '/loom/webhooks', workers: '/loom/execution?resource_tab=workers',
+      sandboxes: '/loom/execution?resource_tab=sandboxes', limits: '/loom/execution?resource_tab=capacity',
+      usage: '/loom?view=usage', settings: '/loom/settings', organization: '/loom/organization'
+    };
+    for (const mode of [
+      {name: 'desktop-dark', width: 1600, height: 1100, theme: 'dark'},
+      {name: 'desktop-light', width: 1440, height: 1080, theme: 'light'},
+      {name: 'mobile-dark', width: 390, height: 844, theme: 'dark'}
+    ]) {
+      await page.setViewportSize({width: mode.width, height: mode.height});
+      if (await page.locator('#loom-dashboard').getAttribute('data-theme') !== mode.theme) {
+        await page.getByRole('button', {name: `Switch to ${mode.theme} theme`, exact: true}).click();
+        await page.waitForFunction(theme => document.querySelector('#loom-dashboard').dataset.theme === theme, mode.theme);
+      }
+      for (const [id, route] of Object.entries(routes)) {
+        await visit(route);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${mode.name}/${id}: document overflow`);
+        assert.equal(await page.locator('.loom-error').count(), 0, `${id}: page error`);
+        assert(!await page.locator('.loom-main').innerText().then(text => /Data unavailable|Resource data unavailable/.test(text)), `${id}: unavailable data`);
+        if (id === 'events') {
+          assert(await page.locator('#discovery-table tbody tr').count() > 0, 'Unfiltered Events must show durable events');
+        }
+        if (id === 'workflows') {
+          assert.equal(await page.locator('.loom-workflow-card').count(), 6);
+          const sizes = await page.locator('.loom-workflow-card').evaluateAll(cards => cards.map(card => {
+            const box = card.getBoundingClientRect(); return {x: box.x, y: box.y, height: box.height};
+          }));
+          if (mode.width > 1200) {
+            assert.equal(sizes[0].y, sizes[2].y, 'Desktop library has three columns');
+            assert(sizes[3].y > sizes[0].y);
+            assert(sizes[0].height < 350, 'Workflow summary stays compact');
+          } else {
+            assert.equal(sizes[0].x, sizes[1].x);
+            assert(sizes[1].y > sizes[0].y, 'Mobile library stacks cards');
+          }
+        }
+        if (id === 'settings') {
+          assert(await page.locator('.loom-admin-facts dd').evaluateAll(values => values.every(value => value.clientWidth >= 100)), 'Setting values must remain readable');
+        }
+        if (id === 'usage') {
+          assert.equal(await page.locator('#aggregate-total').count(), 0, 'Usage starts with accounting, without duplicate run totals');
+          assert.equal(await page.locator('#usage-coverage').count(), 1);
+        }
+        if (id === 'workers') assert.equal(await page.locator('#worker-summary .loom-stat').count(), 4);
+        if (id === 'schedules') assert.equal(await page.locator('#schedule-summary .loom-stat').count(), 4);
+        const file = `${mode.name}-${id}.png`;
+        await page.screenshot({path: path.join(output, file), fullPage: true});
+        captures.push({id, mode: mode.name, route, file});
+      }
+    }
+    assert.deepEqual(errors, []);
+    fs.writeFileSync(path.join(output, 'validation.json'), JSON.stringify({passed: true, screens: Object.keys(routes).length, captures, errors}, null, 2) + '\n');
+    fs.writeFileSync(path.join(output, 'index.html'), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Loom product screen audit</title><style>body{background:#0b0e15;color:#e4e6ef;font:14px system-ui;padding:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}img{width:100%;height:280px;object-fit:contain;object-position:top;background:#11151e}a{color:#b3a4ff}figure{margin:0}figcaption{padding:12px 0}</style><h1>Loom product screen audit</h1><p>Real example-host data. Desktop dark, desktop light and mobile dark. Approval and recovery mutations are qualified by the separate browser regression.</p><main>${captures.map(c => `<figure><a href="${c.file}"><img src="${c.file}" alt="${c.mode} ${c.id}"></a><figcaption>${c.id} · ${c.mode}</figcaption></figure>`).join('')}</main></html>`);
+    console.log(`Design audit passed: ${captures.length} captures across ${Object.keys(routes).length} screens. ${output}`);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

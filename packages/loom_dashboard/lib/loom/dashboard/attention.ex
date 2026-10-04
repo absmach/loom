@@ -84,6 +84,25 @@ defmodule Loom.Dashboard.Attention do
   def action(:recovery_required), do: "Review recovery"
   def action(:cleanup_unconfirmed), do: "Inspect cleanup"
 
+  defp explanation(:approval_needed),
+    do: "A candidate is ready for review. Inspect its evidence before recording a decision."
+
+  defp explanation(:outcome_unknown),
+    do:
+      "The operation's outcome is uncertain. Inspect the host evidence before attempting recovery."
+
+  defp explanation(:recovery_required),
+    do: "Execution needs an explicit recovery decision based on the recorded attempt."
+
+  defp explanation(:cleanup_unconfirmed),
+    do: "Cleanup has not been confirmed. Check the resource and its retained evidence."
+
+  defp explanation(:capacity_blocked),
+    do: "Admission is waiting for capacity. Review the limit and the held operation."
+
+  defp explanation(:budget_blocked),
+    do: "Admission is waiting for budget. Inspect the reservation and current limits."
+
   def age(since, now) when is_integer(since) and since <= now do
     seconds = div(now - since, 1000)
 
@@ -102,7 +121,12 @@ defmodule Loom.Dashboard.Attention do
   attr(:base, :string, required: true)
 
   def page(assigns) do
-    assigns = assign(assigns, kinds: @kinds, selected_kind: kind(assigns.params["issue_kind"]))
+    assigns =
+      assign(assigns,
+        kinds: @kinds,
+        selected_kind: kind(assigns.params["issue_kind"]),
+        featured: assigns.page.issues |> Enum.uniq_by(& &1.kind) |> Enum.take(3)
+      )
 
     ~H"""
     <div id="attention-inbox">
@@ -127,6 +151,18 @@ defmodule Loom.Dashboard.Attention do
           {title}<span>{if type == :all, do: @page.total_issues, else: @page.counts[type]}</span>
         </.link>
       </nav>
+      <div :if={@featured != []} class="loom-decision-grid" id="attention-featured">
+        <article :for={issue <- @featured} class="loom-panel loom-decision-card">
+          <span class={"loom-attention-kind kind-#{issue.kind}"}>{label(issue.kind)}</span>
+          <h2>{issue.name}</h2><p>{explanation(issue.kind)}</p>
+          <dl>
+            <dt>Step</dt><dd>{if issue.step_id == :null, do: "Run", else: issue.step_id}</dd><dt>
+              Waiting
+            </dt><dd>{age(issue.since_unix_ms, @page.as_of_unix_ms)}</dd>
+          </dl>
+          <.link navigate={issue_path(@base, @params, issue)} class="loom-button">{action(issue.kind)} →</.link>
+        </article>
+      </div>
       <section class="loom-panel">
         <div class="loom-table-scroll">
           <table

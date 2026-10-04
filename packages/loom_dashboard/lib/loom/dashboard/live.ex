@@ -1508,7 +1508,7 @@ defmodule Loom.Dashboard.Live do
             title="Collapse navigation"
           ><.icon name="sidebar" /></button>
         </div>
-        <div class="loom-workspace">
+        <div :if={!@navigation} class="loom-workspace">
           <span class="loom-avatar">L</span><div>
             <strong>{if @access, do: @access.title, else: "Workspace"}</strong><small>Agent orchestration</small>
           </div>
@@ -1520,8 +1520,8 @@ defmodule Loom.Dashboard.Live do
           phx-auto-recover="ignore"
           class="loom-workspace-switch"
         >
-          <label for="workspace-select">Workspace</label>
-          <select id="workspace-select" name="workspace">
+          <label for="workspace-select"><span class="loom-avatar">L</span><span>Workspace<small>Agent orchestration</small></span></label>
+          <select id="workspace-select" name="workspace" aria-label="Workspace">
             <option
               :if={!Enum.any?(@navigation.targets, &(&1.id == @navigation.selected))}
               value=""

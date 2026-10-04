@@ -163,11 +163,15 @@ defmodule DashboardHost.ProductTest do
   end
 
   test "discovery reads real events, enforces scope, filters and expires cursors" do
-    a = access()
+    a = access("studio")
     name = unique()
     c = Loom.Workflow.submission(Loom.Testing.fixture(), name, name, %{"mode" => "wait"})
     {:ok, %{workflow_id: run}} = Loom.submit(a.instance, a.context, c)
     {:ok, _} = Loom.Testing.await_status(a.instance, a.context, run, :waiting_for_approval)
+    assert {:ok, %{entries: [_ | _]}} = Loom.event_feed(a.instance, a.context)
+    {:ok, unfiltered, _} = live(build_conn(), "/loom/events?workspace=studio")
+    assert has_element?(unfiltered, "#discovery-table")
+    refute render(unfiltered) =~ "Data unavailable"
     {:ok, page} = Loom.event_feed(a.instance, a.context, limit: 1, search: run)
     assert page.total > 1
     assert hd(page.entries).workflow_id == run
@@ -190,13 +194,13 @@ defmodule DashboardHost.ProductTest do
     assert {:error, %{code: :query_limit_exceeded}} =
              Loom.event_feed(a.instance, a.context, event_scan_limit: 1)
 
-    {:ok, view, _} = live(build_conn(), "/loom/events?workspace=sandbox&discovery_q=#{run}")
+    {:ok, view, _} = live(build_conn(), "/loom/events?workspace=studio&discovery_q=#{run}")
     assert has_element?(view, "#events-nav[aria-current=page]")
     assert has_element?(view, "#discovery-table [data-workflow='#{run}']")
     view |> form("#discovery-filters", filters: %{q: "no-such-run", type: ""}) |> render_change()
     assert_patch(view)
     assert has_element?(view, ".loom-empty", "No matching records")
-    {:ok, scheduled, _} = live(build_conn(), "/loom/scheduled?workspace=sandbox")
+    {:ok, scheduled, _} = live(build_conn(), "/loom/scheduled?workspace=studio")
     assert has_element?(scheduled, "#scheduled-page")
   end
 

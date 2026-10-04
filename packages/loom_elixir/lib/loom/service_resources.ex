@@ -12,7 +12,9 @@ defmodule Loom.ServiceResources do
   * Workflows: `registry_id`, `name`, `definition_version`, `policy_version`,
     `definition_digest` (the native `Loom.Workflow.digest/1`
     SHA-256), `operations` (name/version maps), `policy_refs` (opaque strings),
-    `run_ids`; optional `input_schema` and `observed_at_unix_ms`.
+    `run_ids`; optional `input_schema`, `observed_at_unix_ms`, `description`
+    (up to 2048 bytes), `step_count` and `gate_count` (0–256).
+    Linked run projections include their creation time for labeled sample activity.
     Linked runs must be readable and match the exact digest. A host-supplied list
     is a bounded sample, not complete run discovery. Metadata is host reported.
   * Sandboxes: `sandbox_id`, `provider`, exact `workflow_id`, `step_id`, `attempt_id`,

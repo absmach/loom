@@ -170,8 +170,8 @@ defmodule Loom.Dashboard.Resources do
           <h1>{if @action == :workflows, do: "Workflows", else: title(@tab)}</h1>
           <p class="loom-muted">
             {if @action == :workflows,
-              do: "Registered definitions and versions shared by your host.",
-              else: "Worker observations, sandbox mappings and admission capacity."}
+              do: "Code defines the work. Loom makes it visible.",
+              else: description(@tab)}
           </p>
         </div>
         <.link
@@ -184,12 +184,16 @@ defmodule Loom.Dashboard.Resources do
           }
         >Refresh</.link>
       </div>
-      <div :if={@resources.status == :available} id="service-identity" class="loom-resource-identity">
+      <div
+        :if={@resources.status == :available}
+        id="service-identity"
+        class="loom-resource-identity loom-scope-strip"
+      >
         <p :for={service <- @resources.services}>
           <strong>{service.application_name}</strong><span>Environment: {service.environment}</span>
         </p>
         <p class="loom-muted">
-          Host report: {label(@resources.freshness)} · {Components.timestamp(
+          Report: {label(@resources.freshness)} · {Components.timestamp(
             @resources.observed_at_unix_ms
           )} · Expires after {Components.duration(@resources.stale_after_ms)}.
         </p>
@@ -221,65 +225,27 @@ defmodule Loom.Dashboard.Resources do
         >{name}</.link>
       </nav>
       <div :if={@action == :workflows && @resources.status == :available}>
-        <p class="loom-muted">
-          Read-only catalog. Definitions are authored and registered by the host. Linked runs are a verified sample supplied by the host, across all run dates.
+        <div :if={@resources.workflows == []} id="workflows-empty" class="loom-panel loom-empty">
+          <Components.icon name="workflows" /><h2>No workflow definitions shared</h2>
+          <p>Your host can publish registered definitions and their input contracts here.</p>
+        </div>
+        <div id="workflow-library" class="loom-library-grid">
+          <.workflow_card
+            :for={workflow <- @resources.workflows}
+            workflow={workflow}
+            resources={@resources}
+            base={@base}
+            params={@params}
+          />
+        </div>
+        <p class="loom-surface-note">
+          Definitions are authored and registered by the host. Linked runs are a verified sample across all run dates.
         </p>
-        <p :if={@resources.workflows == []} id="workflows-empty">
-          No workflow definitions are shared in this report.
-        </p>
-        <section
-          :for={workflow <- @resources.workflows}
-          class="loom-panel loom-registry-entry"
-          data-registry={workflow.registry_id}
-        >
-          <div class="loom-panel-title">
-            <h2>{workflow.name}</h2><span>Version {workflow.definition_version}</span>
-          </div>
-          <div class="loom-resource-body">
-            <p class="loom-muted">
-              {label(workflow.freshness)} · Reported {Components.timestamp(
-                workflow.observed_at_unix_ms
-              )}
-            </p>
-            <dl class="loom-resource-facts">
-              <dt>Registry ID</dt><dd>{workflow.registry_id}</dd><dt>Policy version</dt><dd>
-                {workflow.policy_version}
-              </dd>
-              <dt>Operations</dt><dd>
-                <span :for={op <- workflow.operations}>{op.name} · {op.version}<br /></span><span :if={
-                  workflow.operations == []
-                }>None reported</span>
-              </dd>
-              <dt>Policy references</dt><dd>
-                {if workflow.policy_refs == [],
-                  do: "None reported",
-                  else: Enum.join(workflow.policy_refs, ", ")}
-              </dd>
-            </dl>
-            <details
-              class="loom-resource-schema"
-              id={"registry-schema-" <> Base.url_encode64(Jason.encode!([workflow.registry_id, workflow.definition_version]), padding: false)}
-              phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
-            >
-              <summary>Definition identity &amp; input schema</summary>
-              <p class="loom-muted">Definition digest</p><code>{workflow.definition_digest}</code>
-              <pre :if={Map.has_key?(workflow, :input_schema)}>{Jason.encode!(workflow.input_schema, pretty: true)}</pre>
-              <p :if={!Map.has_key?(workflow, :input_schema)}>No input schema reported.</p>
-            </details>
-            <div class="loom-resource-runs">
-              <h3>Linked runs</h3>
-              <p :if={workflow.runs == []} class="loom-muted">
-                No matching readable runs in the host's linked sample.
-              </p>
-              <p :for={run <- workflow.runs}>
-                <.link navigate={
-                  Live.run_path(@base, run.workflow_id, Map.take(@params, ["workspace"]))
-                }>{run.host_run_id}</.link> <Components.badge status={run.status} />
-              </p>
-            </div>
-          </div>
-        </section>
       </div>
+      <.worker_summary
+        :if={@action == :execution && @tab == "workers" && @inventory}
+        inventory={@inventory}
+      />
       <Components.executors
         :if={@action == :execution && @tab == "workers" && @inventory}
         inventory={@inventory}
@@ -289,9 +255,34 @@ defmodule Loom.Dashboard.Resources do
           External resources mapped to readable attempts. A stop or cleanup request is not evidence that the resource was removed. Runner names do not prove isolation or network policy.
         </p>
         <div :if={@resources.status == :available}>
-          <p :if={@resources.sandboxes == []} id="sandboxes-empty">
-            No authorized sandbox mappings are reported. This does not establish that no sandboxes exist.
-          </p>
+          <div :if={@resources.sandboxes == []} id="sandboxes-empty" class="loom-panel loom-empty">
+            <Components.icon name="sandbox" /><h2>No sandbox observations</h2><p>
+              No authorized sandbox mappings are reported. This does not establish that no sandboxes exist.
+            </p>
+          </div>
+          <div :if={@resources.sandboxes != []} class="loom-library-grid" id="sandbox-cards">
+            <article
+              :for={sandbox <- Enum.take(@resources.sandboxes, 6)}
+              class="loom-panel loom-sandbox-card"
+            >
+              <header>
+                <span class="loom-mini-icon"><Components.icon name="sandbox" /></span><span class={"loom-badge health-#{sandbox.state}"}>{label(
+                  sandbox.state
+                )}</span>
+              </header>
+              <h2>{sandbox.provider}</h2><p class="loom-mono">{sandbox.sandbox_id}</p>
+              <dl class="loom-resource-facts">
+                <dt>Step</dt><dd>{sandbox.step_id}</dd><dt>Attempt</dt><dd>{sandbox.attempt_id}</dd><dt>
+                  Cleanup
+                </dt><dd>{label(sandbox.cleanup)}</dd><dt>Observation</dt><dd>
+                  {label(sandbox.freshness)}
+                </dd>
+              </dl>
+              <footer>
+                <.link navigate={run_path(@base, @params, sandbox)}>Inspect exact attempt →</.link>
+              </footer>
+            </article>
+          </div>
           <div
             :if={@resources.sandboxes != []}
             class="loom-panel loom-table-scroll"
@@ -338,8 +329,10 @@ defmodule Loom.Dashboard.Resources do
         <p class="loom-muted">
           Admission controls apply to the entire Loom instance. Pausing admission does not cancel running work or confirm external cleanup.
         </p>
-        <Capacity.panel state={@capacity} receipt_id={@params["capacity"]} />
-        <OutstandingCapacity.panel state={@outstanding} receipt_id={@params["outstanding"]} />
+        <div class="loom-control-grid">
+          <Capacity.panel state={@capacity} receipt_id={@params["capacity"]} />
+          <OutstandingCapacity.panel state={@outstanding} receipt_id={@params["outstanding"]} />
+        </div>
         <div class="loom-resource-cohort">
           <h2>Selected run cohort</h2>
           <p :if={@aggregate} id="execution-cohort-total">
@@ -363,6 +356,168 @@ defmodule Loom.Dashboard.Resources do
         </div>
         <Components.api_telemetry :if={@telemetry} telemetry={@telemetry} />
       </section>
+    </div>
+    """
+  end
+
+  defp description("workers"), do: "See who can execute work, and how fresh that knowledge is."
+  defp description("sandboxes"), do: "The execution environment, attached to its evidence."
+
+  defp description("capacity"),
+    do: "Make waiting explainable. Keep controls in their owning scope."
+
+  defp activity(workflow, now) do
+    start = now - 86_400_000
+
+    counts =
+      for n <- 0..23 do
+        Enum.count(workflow.runs, fn run ->
+          at = run[:created_at_unix_ms]
+          is_integer(at) and at >= start + n * 3_600_000 and at < start + (n + 1) * 3_600_000
+        end)
+      end
+
+    max = max(Enum.max(counts), 1)
+
+    for {count, n} <- Enum.with_index(counts),
+        do: %{x: n * 12, height: count / max * 29, count: count}
+  end
+
+  attr(:workflow, :map, required: true)
+  attr(:resources, :map, required: true)
+  attr(:base, :string, required: true)
+  attr(:params, :map, required: true)
+
+  def workflow_card(assigns) do
+    assigns =
+      assign(assigns,
+        bars: activity(assigns.workflow, assigns.resources.as_of_unix_ms),
+        identity:
+          Base.url_encode64(
+            Jason.encode!([assigns.workflow.registry_id, assigns.workflow.definition_version]),
+            padding: false
+          )
+      )
+
+    ~H"""
+    <article
+      class="loom-panel loom-registry-entry loom-workflow-card"
+      data-registry={@workflow.registry_id}
+    >
+      <header>
+        <span class="loom-mini-icon"><Components.icon name="workflows" /></span>
+        <span class="loom-badge">{case @resources.services do
+          [service] -> service.application_name
+          _ -> "Host catalog"
+        end}</span>
+      </header>
+      <h2>{@workflow.name}</h2>
+      <p class="loom-workflow-description">
+        {@workflow[:description] ||
+          "Registered workflow with #{length(@workflow.operations)} operations. Inspect its version, policies and input contract."}
+      </p>
+      <div class="loom-workflow-activity">
+        <svg
+          viewBox="0 0 288 32"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="Hourly creation counts in the host's linked run sample, last 24 hours"
+        >
+          <rect
+            :for={bar <- @bars}
+            x={bar.x}
+            y={32 - max(bar.height, 2)}
+            width="8"
+            height={max(bar.height, 2)}
+            class={if bar.count == 0, do: "is-empty"}
+          >
+            <title>{bar.count} linked runs</title>
+          </rect>
+        </svg><small>Linked sample · last 24 hours</small>
+      </div>
+      <div class="loom-workflow-version">
+        <span>v{@workflow.definition_version}</span><small>{if @workflow.freshness == :fresh,
+          do: "Registered",
+          else: "Registration report: #{label(@workflow.freshness)}"}</small>
+      </div>
+      <footer>
+        <span>{if is_integer(@workflow[:step_count]),
+          do: "#{@workflow.step_count} steps",
+          else: "#{length(@workflow.operations)} operations"} · {if is_integer(
+                                                                      @workflow[:gate_count]
+                                                                    ),
+                                                                    do:
+                                                                      "#{@workflow.gate_count} #{if @workflow.gate_count == 1, do: "gate", else: "gates"}",
+                                                                    else:
+                                                                      "#{length(@workflow.policy_refs)} policies"}</span>
+        <.link
+          :if={@workflow.runs != []}
+          navigate={
+            Live.run_path(@base, hd(@workflow.runs).workflow_id, Map.take(@params, ["workspace"]))
+          }
+        >Inspect run →</.link>
+      </footer>
+      <details
+        class="loom-resource-schema"
+        id={"registry-schema-" <> @identity}
+        phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+      >
+        <summary>Definition identity &amp; input schema</summary>
+        <dl class="loom-resource-facts">
+          <dt>Registry ID</dt><dd>{@workflow.registry_id}</dd><dt>Policy version</dt><dd>
+            {@workflow.policy_version}
+          </dd><dt>Operations</dt><dd>
+            <span :for={op <- @workflow.operations}>{op.name} · {op.version}<br /></span>
+          </dd><dt>Policy references</dt><dd>{Enum.join(@workflow.policy_refs, ", ")}</dd>
+        </dl>
+        <p class="loom-muted">Definition digest</p><code>{@workflow.definition_digest}</code>
+        <pre :if={Map.has_key?(@workflow, :input_schema)}>{Jason.encode!(@workflow.input_schema, pretty: true)}</pre>
+        <p :if={!Map.has_key?(@workflow, :input_schema)}>No input schema reported.</p>
+        <div class="loom-resource-runs">
+          <h3>Linked runs</h3>
+          <p :if={@workflow.runs == []}>No matching readable runs in the host's linked sample.</p>
+          <p :for={run <- @workflow.runs}>
+            <.link navigate={Live.run_path(@base, run.workflow_id, Map.take(@params, ["workspace"]))}>{run.host_run_id}</.link><Components.badge status={
+              run.status
+            } />
+          </p>
+        </div>
+        <p class="loom-surface-note">
+          Reported {Components.timestamp(@workflow.observed_at_unix_ms)} UTC · {label(
+            @workflow.freshness
+          )}
+        </p>
+      </details>
+    </article>
+    """
+  end
+
+  attr(:inventory, :map, required: true)
+
+  def worker_summary(assigns) do
+    rows = if assigns.inventory.status == :available, do: assigns.inventory.executors, else: []
+    assigns = assign(assigns, rows: rows, available: assigns.inventory.status == :available)
+
+    ~H"""
+    <div class="loom-stats" id="worker-summary">
+      <div class="loom-stat">
+        <span>Reported workers</span><strong>{if @available, do: length(@rows), else: "—"}</strong><small>Authorized host inventory</small>
+      </div>
+      <div class="loom-stat">
+        <span>Fresh observations</span><strong>{if @available,
+          do: Enum.count(@rows, &(&1.freshness == :fresh)),
+          else: "—"}</strong><small>Within the report's freshness window</small>
+      </div>
+      <div class="loom-stat">
+        <span>Healthy</span><strong>{if @available,
+          do: Enum.count(@rows, &(&1.health == :healthy)),
+          else: "—"}</strong><small>Current reported health</small>
+      </div>
+      <div class="loom-stat">
+        <span>Needs review</span><strong>{if @available,
+          do: Enum.count(@rows, &(&1.health != :healthy)),
+          else: "—"}</strong><small>Degraded, unhealthy or unknown</small>
+      </div>
     </div>
     """
   end

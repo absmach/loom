@@ -188,215 +188,257 @@ defmodule Loom.Dashboard.Administration do
           class="loom-button"
         >Manage in host →</.link>
       </div>
-      <nav class="loom-view-tabs" aria-label="Administration">
-        <.link
-          :for={section <- [:settings, :organization, :webhooks]}
-          navigate={path(@base, section, @params)}
-          aria-current={if section == @section, do: "page"}
-        >{title(section)}</.link>
-      </nav>
-      <p :if={@notice} class="loom-callout" role="status">{@notice}</p>
-      <section
-        :if={@pending && @pending.section == @section}
-        id="admin-confirmation"
-        class="loom-panel loom-admin-card"
-        aria-label="Review change"
-      >
-        <h2>Review change</h2><p>
-          Workspace: {@access.title} · revision {@pending.expected_revision}
-        </p>
-        <dl class="loom-admin-facts">
-          <div :for={{key, value} <- Enum.sort(@pending.fields)}>
-            <dt>{key}</dt><dd>{value}</dd>
-          </div>
-        </dl>
-        <p class="loom-muted">
-          Only this reviewed change will be applied. Current permissions and revision are checked again.
-        </p>
-        <div class="loom-action-buttons">
-          <button class="loom-button" phx-click="admin_confirm">Confirm change</button><button
-            class="loom-button"
-            phx-click="admin_cancel"
-          >Cancel</button>
-        </div>
-      </section>
-      <section
-        :if={@state.data && @state.data[:editable] && !@pending}
-        class="loom-panel loom-admin-card"
-      >
-        <h2>
-          {if @section == :settings,
-            do: "Workspace settings",
-            else: if(@section == :organization, do: "Add or update a member", else: "Create webhook")}
-        </h2>
-        <form id={"admin-form-#{@section}"} phx-submit="admin_preview" class="loom-admin-form">
-          <input type="hidden" name="admin[action]" value={to_string(@section)} />
-          <label :if={@section == :settings}>Display name<input
-            name="admin[label]"
-            value={@access.title}
-            maxlength="160"
-            required
-          /></label>
-          <label :if={@section == :organization}>Actor ID<input
-            name="admin[actor]"
-            placeholder="Existing authenticated identity"
-            maxlength="160"
-            required
-          /></label>
-          <label :if={@section == :organization}>Role<select name="admin[role]"><option value="viewer">
-            Viewer
-          </option><option value="operator">Operator</option><option value="owner">Owner</option><option value="removed">
-            Remove access
-          </option></select></label>
-          <label :if={@section == :webhooks}>Name<input name="admin[label]" maxlength="160" required /></label>
-          <label :if={@section == :webhooks}>Event type<input
-            name="admin[event]"
-            placeholder="requirements.confirmed"
-            maxlength="160"
-            required
-          /></label>
-          <label :if={@section == :webhooks}>Workflow template<select name="admin[template]" required><option
-            :for={t <- @state.data[:templates] || []}
-            value={t.id}
+      <div class={if @section == :settings, do: "loom-admin-layout", else: "loom-admin-stack"}>
+        <nav class="loom-view-tabs loom-admin-nav" aria-label="Administration">
+          <.link
+            :for={section <- [:settings, :organization, :webhooks]}
+            navigate={path(@base, section, @params)}
+            aria-current={if section == @section, do: "page"}
+            class={if section == @section, do: "is-active"}
+          >{title(section)}</.link>
+        </nav>
+        <div class="loom-admin-content">
+          <p :if={@notice} class="loom-callout" role="status">{@notice}</p>
+          <section
+            :if={@pending && @pending.section == @section}
+            id="admin-confirmation"
+            class="loom-panel loom-admin-card"
+            aria-label="Review change"
           >
-            {t.label}
-          </option></select></label>
-          <label>Reason<input name="admin[reason]" maxlength="512" required /></label>
-          <button class="loom-button">Review change</button>
-        </form>
-      </section>
-      <section :if={@section == :settings} class="loom-panel loom-admin-card">
-        <h2>Workspace identity</h2>
-        <dl class="loom-admin-facts">
-          <div>
-            <dt>Display name</dt><dd>{@access.title}</dd>
-          </div>
-          <div :for={key <- [:application, :tenant, :resource]}>
-            <dt>{String.capitalize(to_string(key))}</dt><dd>{@access.context.scope[key]}</dd>
-          </div>
-          <div>
-            <dt>Evidence timezone</dt><dd>UTC</dd>
-          </div>
-        </dl>
-      </section>
-      <section :if={@section == :organization} class="loom-panel loom-admin-card">
-        <h2>Your access</h2>
-        <dl class="loom-admin-facts">
-          <div>
-            <dt>Signed-in actor</dt><dd>{@access.context.actor.id}</dd>
-          </div>
-          <div>
-            <dt>Workspace</dt><dd>{@access.title}</dd>
-          </div>
-        </dl>
-        <p class="loom-muted">Membership and roles are managed by your host application.</p>
-      </section>
-      <div :if={@state.data} class="loom-admin-grid">
-        <section
-          :for={entry <- @state.data.entries}
-          class="loom-panel loom-admin-card"
-          data-entry={entry.id}
-        >
-          <header>
-            <h2>{entry.label}</h2><span :if={entry[:status]} class="loom-badge">{entry.status}</span>
-          </header>
-          <dl class="loom-admin-facts">
-            <div :for={detail <- entry.details}>
-              <dt>{detail.label}</dt><dd>{detail.value}</dd>
+            <h2>Review change</h2><p>
+              Workspace: {@access.title} · revision {@pending.expected_revision}
+            </p>
+            <dl class="loom-admin-facts">
+              <div :for={{key, value} <- Enum.sort(@pending.fields)}>
+                <dt>{key}</dt><dd>{value}</dd>
+              </div>
+            </dl>
+            <p class="loom-muted">
+              Only this reviewed change will be applied. Current permissions and revision are checked again.
+            </p>
+            <div class="loom-action-buttons">
+              <button class="loom-button" phx-click="admin_confirm">Confirm change</button><button
+                class="loom-button"
+                phx-click="admin_cancel"
+              >Cancel</button>
             </div>
-          </dl>
-          <.link :if={entry[:path]} href={entry.path} class="loom-text-link">Open in host →</.link>
-          <form
-            :if={@section == :webhooks && @state.data[:editable]}
-            phx-submit="admin_preview"
-            class="loom-admin-form"
-            id={"webhook-toggle-#{entry.id}"}
+          </section>
+          <section
+            :if={@state.data && @state.data[:editable] && !@pending}
+            class="loom-panel loom-admin-card"
           >
-            <input type="hidden" name="admin[action]" value="toggle_webhook" /><input
-              type="hidden"
-              name="admin[id]"
-              value={entry.id}
-            />
-            <input
-              type="hidden"
-              name="admin[enabled]"
-              value={if entry.status == "Enabled", do: "false", else: "true"}
-            />
-            <label>Reason<input name="admin[reason]" required maxlength="512" /></label>
-            <button class="loom-button">{if entry.status == "Enabled",
-              do: "Disable webhook",
-              else: "Enable webhook"}</button>
-          </form>
-        </section>
-        <div :if={@state.data.entries == []} class="loom-panel loom-empty">
-          <h2>{empty_title(@section)}</h2><p>No records are visible in this workspace.</p>
+            <h2>
+              {if @section == :settings,
+                do: "Workspace settings",
+                else:
+                  if(@section == :organization, do: "Add or update a member", else: "Create webhook")}
+            </h2>
+            <form id={"admin-form-#{@section}"} phx-submit="admin_preview" class="loom-admin-form">
+              <input type="hidden" name="admin[action]" value={to_string(@section)} />
+              <label :if={@section == :settings}>Display name<input
+                name="admin[label]"
+                value={@access.title}
+                maxlength="160"
+                required
+              /></label>
+              <label :if={@section == :organization}>Actor ID<input
+                name="admin[actor]"
+                placeholder="Existing authenticated identity"
+                maxlength="160"
+                required
+              /></label>
+              <label :if={@section == :organization}>Role<select name="admin[role]"><option value="viewer">
+                Viewer
+              </option><option value="operator">Operator</option><option value="owner">Owner</option><option value="removed">
+                Remove access
+              </option></select></label>
+              <label :if={@section == :webhooks}>Name<input
+                name="admin[label]"
+                maxlength="160"
+                required
+              /></label>
+              <label :if={@section == :webhooks}>Event type<input
+                name="admin[event]"
+                placeholder="requirements.confirmed"
+                maxlength="160"
+                required
+              /></label>
+              <label :if={@section == :webhooks}>Workflow template<select
+                name="admin[template]"
+                required
+              ><option
+                :for={t <- @state.data[:templates] || []}
+                value={t.id}
+              >
+                {t.label}
+              </option></select></label>
+              <label>Reason<input name="admin[reason]" maxlength="512" required /></label>
+              <button class="loom-button">Review change</button>
+            </form>
+          </section>
+          <section :if={@section == :settings} class="loom-panel loom-admin-card">
+            <h2>Workspace identity</h2>
+            <dl class="loom-admin-facts">
+              <div>
+                <dt>Display name</dt><dd>{@access.title}</dd>
+              </div>
+              <div :for={key <- [:application, :tenant, :resource]}>
+                <dt>{String.capitalize(to_string(key))}</dt><dd>{@access.context.scope[key]}</dd>
+              </div>
+              <div>
+                <dt>Evidence timezone</dt><dd>UTC</dd>
+              </div>
+            </dl>
+          </section>
+          <section :if={@section == :organization} class="loom-panel loom-admin-card">
+            <h2>Your access</h2>
+            <dl class="loom-admin-facts">
+              <div>
+                <dt>Signed-in actor</dt><dd>{@access.context.actor.id}</dd>
+              </div>
+              <div>
+                <dt>Workspace</dt><dd>{@access.title}</dd>
+              </div>
+            </dl>
+            <p class="loom-muted">Membership and roles are managed by your host application.</p>
+          </section>
+          <section :if={@section == :organization && @state.data} class="loom-panel loom-member-panel">
+            <div class="loom-panel-title">
+              <h2>Workspace members</h2><span>{length(@state.data.entries)} members</span>
+            </div>
+            <div class="loom-table-scroll">
+              <table class="loom-table" id="organization-members">
+                <thead>
+                  <tr>
+                    <th>Member</th><th>Role</th><th>Workspace scope</th><th>Status</th>
+                  </tr>
+                </thead><tbody>
+                  <tr :for={entry <- @state.data.entries} data-entry={entry.id}>
+                    <td>
+                      <span class="loom-member-name"><span class="loom-avatar">{entry.label
+                      |> String.first()
+                      |> String.upcase()}</span><strong>{entry.label}<small :if={
+                        entry.id == @access.context.actor.id
+                      }>You</small></strong></span>
+                    </td>
+                    <td><span class="loom-badge">{entry[:status] || "Unknown"}</span></td><td>
+                      {@access.title}
+                    </td><td><span class="loom-badge status-completed">Active</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <div :if={@state.data && @section != :organization} class="loom-admin-grid">
+            <section
+              :for={entry <- @state.data.entries}
+              class="loom-panel loom-admin-card"
+              data-entry={entry.id}
+            >
+              <header>
+                <h2>{entry.label}</h2><span :if={entry[:status]} class="loom-badge">{entry.status}</span>
+              </header>
+              <dl class="loom-admin-facts">
+                <div :for={detail <- entry.details}>
+                  <dt>{detail.label}</dt><dd>{detail.value}</dd>
+                </div>
+              </dl>
+              <.link :if={entry[:path]} href={entry.path} class="loom-text-link">Open in host →</.link>
+              <form
+                :if={@section == :webhooks && @state.data[:editable]}
+                phx-submit="admin_preview"
+                class="loom-admin-form"
+                id={"webhook-toggle-#{entry.id}"}
+              >
+                <input type="hidden" name="admin[action]" value="toggle_webhook" /><input
+                  type="hidden"
+                  name="admin[id]"
+                  value={entry.id}
+                />
+                <input
+                  type="hidden"
+                  name="admin[enabled]"
+                  value={if entry.status == "Enabled", do: "false", else: "true"}
+                />
+                <label>Reason<input name="admin[reason]" required maxlength="512" /></label>
+                <button class="loom-button">{if entry.status == "Enabled",
+                  do: "Disable webhook",
+                  else: "Enable webhook"}</button>
+              </form>
+            </section>
+            <div :if={@state.data.entries == []} class="loom-panel loom-empty">
+              <h2>{empty_title(@section)}</h2><p>No records are visible in this workspace.</p>
+            </div>
+          </div>
+          <section
+            :if={@state.data && (@state.data[:audit] || []) != []}
+            class="loom-panel loom-admin-card"
+          >
+            <h2>Recent changes</h2><ol class="loom-admin-audit">
+              <li :for={entry <- @state.data.audit}>
+                <strong>{entry.action}</strong>
+                · {entry.actor} · {entry.reason}<small>{entry.command_id} · {timestamp(entry.at)} UTC</small>
+              </li>
+            </ol>
+          </section>
+          <section
+            :if={@section == :webhooks && @state.data && (@state.data[:deliveries] || []) != []}
+            class="loom-panel"
+          >
+            <div class="loom-panel-title">
+              <h2>Recent deliveries</h2><span>Latest 20</span>
+            </div>
+            <div class="loom-table-scroll">
+              <table class="loom-table">
+                <thead>
+                  <tr>
+                    <th>Event ID</th><th>Webhook</th><th>Status</th><th>Run</th>
+                  </tr>
+                </thead><tbody>
+                  <tr :for={d <- @state.data.deliveries}>
+                    <td>{d.event_id}</td><td>{d.webhook_id}</td><td>{d.status}</td><td>
+                      <.link
+                        :if={d.workflow_id}
+                        navigate={
+                          Live.run_path(@base, d.workflow_id, Map.take(@params, ~w(workspace)))
+                        }
+                      >Inspect run →</.link>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <div :if={@state.error} class="loom-panel loom-empty" role="status">
+            <.icon name={if @section == :webhooks, do: "webhook", else: "settings"} />
+            <h2>
+              {if @state.error == :unconfigured,
+                do: empty_title(@section),
+                else: "Host information unavailable"}
+            </h2>
+            <p>
+              {if @state.error == :unconfigured,
+                do: unconfigured(@section),
+                else: "Access or configuration may have changed. Refresh to check again."}
+            </p>
+            <.link
+              :if={@state.error != :unconfigured}
+              navigate={path(@base, @section, @params)}
+              class="loom-button"
+            >Refresh</.link>
+          </div>
+          <section :if={@section == :webhooks} class="loom-panel loom-admin-card">
+            <h2>Delivery and workflow evidence</h2>
+            <p class="loom-muted">
+              Your host verifies incoming signatures, maps events to authorized workflows and retains delivery receipts. Open Events to inspect the resulting workflow history.
+            </p>
+            <.link
+              navigate={Loom.Dashboard.Discovery.path(@base, :events, @params)}
+              class="loom-text-link"
+            >Inspect events →</.link>
+          </section>
         </div>
       </div>
-      <section
-        :if={@state.data && (@state.data[:audit] || []) != []}
-        class="loom-panel loom-admin-card"
-      >
-        <h2>Recent changes</h2><ol class="loom-admin-audit">
-          <li :for={entry <- @state.data.audit}>
-            <strong>{entry.action}</strong>
-            · {entry.actor} · {entry.reason}<small>{entry.command_id} · {timestamp(entry.at)} UTC</small>
-          </li>
-        </ol>
-      </section>
-      <section
-        :if={@section == :webhooks && @state.data && (@state.data[:deliveries] || []) != []}
-        class="loom-panel"
-      >
-        <div class="loom-panel-title">
-          <h2>Recent deliveries</h2><span>Latest 20</span>
-        </div>
-        <div class="loom-table-scroll">
-          <table class="loom-table">
-            <thead>
-              <tr>
-                <th>Event ID</th><th>Webhook</th><th>Status</th><th>Run</th>
-              </tr>
-            </thead><tbody>
-              <tr :for={d <- @state.data.deliveries}>
-                <td>{d.event_id}</td><td>{d.webhook_id}</td><td>{d.status}</td><td>
-                  <.link
-                    :if={d.workflow_id}
-                    navigate={Live.run_path(@base, d.workflow_id, Map.take(@params, ~w(workspace)))}
-                  >Inspect run →</.link>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <div :if={@state.error} class="loom-panel loom-empty" role="status">
-        <.icon name={if @section == :webhooks, do: "webhook", else: "settings"} />
-        <h2>
-          {if @state.error == :unconfigured,
-            do: empty_title(@section),
-            else: "Host information unavailable"}
-        </h2>
-        <p>
-          {if @state.error == :unconfigured,
-            do: unconfigured(@section),
-            else: "Access or configuration may have changed. Refresh to check again."}
-        </p>
-        <.link
-          :if={@state.error != :unconfigured}
-          navigate={path(@base, @section, @params)}
-          class="loom-button"
-        >Refresh</.link>
-      </div>
-      <section :if={@section == :webhooks} class="loom-panel loom-admin-card">
-        <h2>Delivery and workflow evidence</h2>
-        <p class="loom-muted">
-          Your host verifies incoming signatures, maps events to authorized workflows and retains delivery receipts. Open Events to inspect the resulting workflow history.
-        </p>
-        <.link
-          navigate={Loom.Dashboard.Discovery.path(@base, :events, @params)}
-          class="loom-text-link"
-        >Inspect events →</.link>
-      </section>
     </div>
     """
   end

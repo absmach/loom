@@ -77,6 +77,14 @@ code. Application/environment labels come from the host's explicit mapping; they
 are distinct from workspace and instance identity. Unconfigured or unavailable
 resource catalogs are stated explicitly.
 
+The library uses compact cards with optional host descriptions and step/gate
+counts. Activity bars count the last 24 hours of creation times in that linked
+sample. Expand **Definition identity & input schema** to inspect registration
+details. The [preview implementation audit](internal/design/dashboard-product-parity.md)
+maps every concept screen to its live surface and qualification checks. The
+concept's rate-policy editor remains proposed; current controls cover worker
+capacity, outstanding operations and accounting budget.
+
 Runs views use `view=all|metrics|usage`; Execution uses
 `/execution?resource_tab=workers|sandboxes|capacity`. Old `view=execution` and
 capacity/outstanding receipt links still open the owning page. Reopening a receipt

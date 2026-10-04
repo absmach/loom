@@ -165,6 +165,34 @@ defmodule Loom.ResourcesTest do
     assert {:ok, %{workflows: [%{runs: []}], sandboxes: []}} = Loom.resources(other, t.c)
   end
 
+  test "workflow presentation metadata is bounded and linked activity uses native creation time",
+       t do
+    own = run(t)
+
+    registered =
+      Map.merge(registry(t, [own.workflow_id]), %{
+        description: "Draft and review a brief.",
+        step_count: 1,
+        gate_count: 0
+      })
+
+    report(t, %{workflows: [registered]})
+    assert {:ok, %{workflows: [workflow]}} = Loom.resources(t.i, t.c)
+    assert workflow.description == registered.description
+    assert workflow.step_count == 1 and workflow.gate_count == 0
+    assert [%{created_at_unix_ms: at}] = workflow.runs
+    assert at == own.created_at_unix_ms
+
+    for changes <- [
+          %{description: String.duplicate("x", 2049)},
+          %{step_count: -1},
+          %{gate_count: 257}
+        ] do
+      report(t, %{workflows: [Map.merge(registered, changes)]})
+      assert {:ok, %{workflows: [], status: :invalid_response}} = Loom.resources(t.i, t.c)
+    end
+  end
+
   test "links require the exact definition digest and exact native attempt", t do
     own = run(t)
     changed = run(t, nil, put_in(definition(), [:limits, :max_duration_ms], 123_456))

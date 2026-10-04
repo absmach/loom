@@ -251,6 +251,8 @@ schema(resource_snapshot) -> object(#{schema_version => version, observed_at_uni
     workflows => {list, object(#{scope => scope_schema(), registry_id => id, name => id,
         definition_version => id, policy_version => id, definition_digest => digest,
         observed_at_unix_ms => {optional, revision}, input_schema => {optional, json},
+        description => {optional, {text, 2048}},
+        step_count => {optional, {integer, 0, 256}}, gate_count => {optional, {integer, 0, 256}},
         operations => {list, object(#{name => id, version => id}), 0, 256},
         policy_refs => {list, id, 0, 32}, run_ids => {list, id, 0, 16}}), 0, 64},
     sandboxes => {list, object(#{scope => scope_schema(), sandbox_id => id, provider => id,

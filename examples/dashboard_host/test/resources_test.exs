@@ -18,6 +18,17 @@ defmodule DashboardHost.ResourcesTest do
 
     {:ok, view, _} = live(build_conn(), "/loom/workflows?workspace=studio")
     assert has_element?(view, "#workflows-page")
+
+    assert view
+           |> element("#workflow-library")
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query(".loom-workflow-card")
+           |> Enum.count() == 6
+
+    assert has_element?(view, ".loom-workflow-description", "Draft a product brief")
+    assert has_element?(view, ".loom-workflow-card footer", "3 steps · 1 gate")
+    assert has_element?(view, ".loom-workflow-activity", "Linked sample · last 24 hours")
     assert has_element?(view, "#service-identity", "Environment: Demo")
     assert has_element?(view, ".loom-registry-entry a[href='/loom/runs/#{id}?workspace=studio']")
     assert has_element?(view, ".loom-resource-schema", "Definition identity")
@@ -31,6 +42,54 @@ defmodule DashboardHost.ResourcesTest do
     render_patch(view, "/loom/workflows?workspace=unknown")
     assert has_element?(view, ".loom-error")
     refute has_element?(view, "#workflows-page")
+  end
+
+  test "sandbox cards preserve exact attempts and unknown state after freshness expires" do
+    {:ok, %{workflow_id: id}} =
+      DashboardHost.Demo.submit("Sandbox observation", "wait", 0, :suspend)
+
+    context = DashboardHost.Demo.context()
+    {:ok, run} = Loom.Testing.await_status(DashboardHost.Loom, context, id, :waiting_for_approval)
+    step = Enum.find(run.steps, &(&1.id == "draft"))
+    attempt = hd(step.attempts)
+
+    observation = %{
+      scope: context.scope,
+      provider: "test-provider",
+      sandbox_id: "observed-resource",
+      workflow_id: id,
+      step_id: step.id,
+      attempt_id: attempt.attempt_id,
+      state: :stopped,
+      cleanup: :requested,
+      observed_at_unix_ms: System.system_time(:millisecond)
+    }
+
+    Application.put_env(:dashboard_host, :sandbox_observations, [observation])
+    on_exit(fn -> Application.delete_env(:dashboard_host, :sandbox_observations) end)
+    {:ok, view, _} = live(build_conn(), "/loom/execution?workspace=studio&resource_tab=sandboxes")
+    assert has_element?(view, "#sandbox-cards", "observed-resource")
+    assert has_element?(view, "#sandbox-cards .loom-badge", "Stopped")
+    assert has_element?(view, "#sandbox-cards dd", "Requested")
+
+    [href] =
+      view
+      |> element("#sandbox-cards a")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("a")
+      |> LazyHTML.attribute("href")
+
+    assert URI.parse(href).path == "/loom/runs/#{id}"
+    assert URI.decode_query(URI.parse(href).query)["attempt"] == attempt.attempt_id
+
+    Application.put_env(:dashboard_host, :sandbox_observations, [
+      %{observation | observed_at_unix_ms: observation.observed_at_unix_ms - 60_000}
+    ])
+
+    send(view.pid, :refresh)
+    assert has_element?(view, "#sandbox-cards .loom-badge", "Unknown")
+    assert has_element?(view, "#sandboxes-table", "Last report: Stopped")
   end
 
   test "registry revocation removes visible definitions on refresh and reconnect" do

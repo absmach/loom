@@ -110,6 +110,7 @@ defmodule Loom.Dashboard.Components do
       phx-hook="LoomRuns"
       data-scope={@preference_scope}
       data-base={@base}
+      data-view={@view}
       data-view-config={Jason.encode!(@portable)}
       data-view-url={Live.path(@base, Map.merge(@portable, Map.take(@params, ["workspace"])))}
     >
@@ -195,7 +196,11 @@ defmodule Loom.Dashboard.Components do
         >{name}</.link>
       </nav>
       <div :if={@aggregate}>
-        <div class={["loom-run-summary", @view == "metrics" && "loom-stats"]} id="run-aggregate">
+        <div
+          :if={@view != "usage"}
+          class={["loom-run-summary", @view == "metrics" && "loom-stats"]}
+          id="run-aggregate"
+        >
           <div class="loom-stat" id="aggregate-total">
             <span>Matching runs</span><strong>{@aggregate.total}</strong><small>All pages · selected creation range</small>
           </div>
@@ -686,6 +691,35 @@ defmodule Loom.Dashboard.Components do
   attr(:params, :map, default: %{})
 
   def usage(assigns) do
+    usage = assigns.usage
+    total = Map.get(usage, :total_attempts, 0)
+
+    rows =
+      for {key, label, color} <- [
+            {:verified_count, "Verified", "var(--loom-accent)"},
+            {:reserved_count, "Reserved", "var(--loom-amber)"},
+            {:unaccounted_count, "Without accounting", "var(--loom-muted)"},
+            {:released_count, "Released", "var(--loom-green)"},
+            {:denied_count, "Denied", "var(--loom-red)"}
+          ],
+          do: %{label: label, count: Map.get(usage, key, 0), color: color}
+
+    {segments, _} =
+      Enum.map_reduce(rows, 0, fn row, start ->
+        stop = start + if(total > 0, do: row.count / total * 100, else: 0)
+        {"#{row.color} #{start}% #{stop}%", stop}
+      end)
+
+    assigns =
+      assign(assigns,
+        accounting_rows: rows,
+        accounting_gradient:
+          if(total > 0,
+            do: "conic-gradient(#{Enum.join(segments, ",")})",
+            else: "var(--loom-border)"
+          )
+      )
+
     ~H"""
     <section class="loom-panel loom-usage" id="cohort-usage" aria-label="Cohort usage">
       <div class="loom-panel-title">
@@ -709,6 +743,40 @@ defmodule Loom.Dashboard.Components do
               do: "Complete accounting coverage",
               else: "Incomplete accounting coverage"}</small>
           </div>
+        </div>
+        <div class="loom-usage-overview-grid">
+          <section class="loom-panel">
+            <div class="loom-panel-title">
+              <h2>Accounting coverage</h2><span>Selected creation cohort</span>
+            </div>
+            <table class="loom-table">
+              <thead>
+                <tr>
+                  <th>Evidence</th><th>Attempts</th>
+                </tr>
+              </thead><tbody>
+                <tr :for={row <- @accounting_rows}>
+                  <td>
+                    <span class="loom-chart-key" style={"background: #{row.color}"}></span>{row.label}
+                  </td><td>{row.count}</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+          <section class="loom-panel loom-coverage-chart">
+            <div class="loom-panel-title">
+              <h2>Attempt accounting</h2>
+            </div>
+            <div
+              class="loom-donut"
+              style={"background: #{@accounting_gradient}"}
+              role="img"
+              aria-label={Enum.map_join(@accounting_rows, ", ", &"#{&1.label}: #{&1.count} attempts")}
+            >
+              <span>{@usage.total_attempts}<small>STORED ATTEMPTS</small></span>
+            </div>
+            <p>Reservations remain separate from verified charges.</p>
+          </section>
         </div>
         <p class="loom-muted" id="usage-coverage">
           {@usage.total_attempts} stored attempts: {@usage.verified_count} verified, {@usage.reserved_count} reserved, {@usage.unaccounted_count} without accounting, {@usage.released_count} released before dispatch, {@usage.denied_count} denied. {@usage.overrun_count} overruns; {@usage.correction_count} corrections across {@usage.corrected_count} attempts.
