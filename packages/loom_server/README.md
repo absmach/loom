@@ -51,6 +51,9 @@ credentials and a production credential issuer remain later work.
 
 ## Version 1 routes
 
+The [API reference](API.md) defines read options, pagination, validation errors and
+compatibility conventions. The server/client now expose eleven facade methods.
+
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
 `Content-Type: application/json`, are limited to 128 KiB, and reject missing or
 unknown top-level fields. Input stays JSON; network fields never create atoms.
@@ -59,6 +62,12 @@ Successful responses use HTTP 200, including replay.
 | Route | Request |
 | --- | --- |
 | `POST /v1/runs` | `command_id`, `workflow`, `version`, `host_run_id`, `input` |
+| `GET /v1/runs` | Filtered/paged readable runs and optional execution/usage summaries |
+| `GET /v1/runs/:id/attempts` | Paged attempt and optional wait history |
+| `GET /v1/runs/:id/steps/:step/attempts/:attempt` | Exact attempt evidence |
+| `GET /v1/runs/:id/steps/:step/attempts/:attempt/activity` | Retained redacted activity |
+| `GET /v1/runs/:id/steps/:step/attempts/:attempt/spans` | Explicit model/tool spans |
+| `GET /v1/runs/:id/steps/:step/attempts/:attempt/child-runs` | Authorized declared child relationships |
 | `GET /v1/runs/:id` | Authorized snapshot |
 | `GET /v1/runs/:id/events` | Optional `after_sequence` (default 0), `limit` (1–100, default 100) |
 | `POST /v1/runs/:id/cancel` | `command_id`, `expected_revision`, `reason` |
@@ -101,11 +110,21 @@ mix test
 Tests use two application identities over loopback HTTP and real deterministic
 engine operations. They cover concurrent submission/replay, changed payloads, scope
 injection, revoked authority, gate/cancel receipts, cursor expiry and SSE reconnect.
-Disposable ETS tests do not establish PostgreSQL restart recovery. Applications can
+The default suite uses disposable ETS. To run the same HTTP suite plus an instance
+restart check on an owned disposable PostgreSQL database:
+
+```sh
+# From the repository root; requires Docker and fetched package dependencies.
+python3 scripts/check_postgres_server.py --output /tmp/loom-server-api-check
+```
+
+The runner creates a unique Compose project, migrates only its new test database,
+records source/revision evidence and removes the project afterward. This checks
+application API persistence; it does not qualify remote workers or database failover. Applications can
 use [loom_client](../loom_client/README.md) without linking the engine.
 
 M1 still needs remote-worker ownership, generation fencing, completion receipts,
-reconciliation, PostgreSQL restart/lost-reply tests and separate-process deployment
-examples. Production cutover also needs accounting, capacity, lease handover and
+reconciliation, fresh-VM/database recovery and remote lost-reply tests, and
+separate-process deployment examples. Production cutover also needs accounting, capacity, lease handover and
 Airlock integration. This package introduces no storage migration or changes to
 engine effect/recovery guarantees.

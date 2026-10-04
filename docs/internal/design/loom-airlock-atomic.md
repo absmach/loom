@@ -17,6 +17,9 @@ execution adapter boundary. The initial application API is documented in
 [`loom_server`](../../../packages/loom_server/README.md). Worker/gateway contracts
 below remain unimplemented. The [backbone feature plan](backbone-feature-plan.md)
 tracks the reviewed sequence and remaining acceptance gates.
+The [complete implementation programme](loom-completion-plan.md) additionally
+sequences the full API surface and older archive, recovery, tracing, HA and product
+integration work; initial Atomic cutover retains the single-owner deployment profile.
 
 The [competitive research and product direction](agentic-infrastructure-competition.md)
 explains the agent infrastructure focus, relevant alternatives and recommended

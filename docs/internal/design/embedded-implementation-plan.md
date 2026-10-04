@@ -1,5 +1,15 @@
 # Embedded Loom implementation backlog
 
+**Current execution roadmap (2026-10-04):** the
+[complete implementation programme](loom-completion-plan.md) consolidates genuine
+remaining work with the shared-service backlog. Its W12–W18 cover archive/receipt
+lifecycle, external-effect-aware recovery, historical accounting, tracing, HA,
+expanded qualification and other product integrations. The
+[API ledger](service-api-coverage.md) tracks complete network/client coverage.
+The dated checkpoints below remain history: PG-1–PG-8 subsequently closed for their
+recorded scope, and UTC cron subsequently shipped. Follow current PostgreSQL
+operations guidance; do not resume the removed Mnesia runtime or discarded-data import.
+
 **Status:** Slices 01–05 foundations implemented; D3 portions of 06–10 qualified
 for the [supported fixed-DAG recovery profile](../d3-qualification.md), 2026-09-18.
 Advanced/deferred profiles and product integration slices 11–13 remain separate work.

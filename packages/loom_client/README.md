@@ -26,6 +26,18 @@ Loom.Client.cancel(client, id, %{
 })
 ```
 
+The client also provides `list/2`, `attempts/3`, `attempt/4`, `activity/5`, `spans/5`
+and `child_runs/5`. Options may be keyword lists or string-keyed maps. Path components
+are URL-encoded. See the [API reference](../loom_server/API.md) for all filters,
+paging conventions, evidence limits and errors.
+
+```elixir
+{:ok, page} = Loom.Client.list(client, order: :created_desc, limit: 20)
+{:ok, attempts} = Loom.Client.attempts(client, id, include_waits: true)
+# Use an operation row's step and attempt identity, not a wait or gate row.
+{:ok, spans} = Loom.Client.spans(client, id, step_id, attempt_id, limit: 20)
+```
+
 `decide_gate/3` accepts reviewed gate evidence and revision fields from the server
 reference. Responses use string keys. Persist `next_cursor` only after processing
 the returned events; delivery may repeat.

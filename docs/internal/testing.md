@@ -55,6 +55,7 @@ Python 3, rebar3 and Elixir/Mix. Fetch relevant dependencies first.
 
 | Changed boundary | Command |
 | --- | --- |
+| Application HTTP/client APIs, evidence and instance restart | `python3 scripts/check_postgres_server.py --output /tmp/loom-server-check` |
 | Config, TLS, codec, core migrations | `python3 scripts/check_postgres_foundation.py --output /tmp/loom-foundation-check` |
 | Store CRUD, transactions, indexes, ownership | `python3 scripts/check_postgres_store.py --output /tmp/loom-store-check` |
 | Native workflow semantics, recovery, SDK parity | `python3 scripts/check_postgres_engine.py --output /tmp/loom-engine-check` |

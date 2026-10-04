@@ -58,7 +58,10 @@ applications share one orchestration service and a dashboard with scoped access,
 while retaining their own workers and business rules. Embedded Loom remains
 supported. The initial application HTTP API is implemented; remote-worker distribution and
 shared-deployment qualification remain pending. The
-[backbone plan](docs/internal/design/backbone-feature-plan.md) tracks M1 and Atomic integration.
+[complete implementation roadmap](docs/internal/design/loom-completion-plan.md)
+covers the backbone, older deferred work and Atomic integration. The
+[API coverage ledger](docs/internal/design/service-api-coverage.md) tracks the
+eleven implemented service/client methods and the remaining API surface.
 
 ## Dashboard direction
 

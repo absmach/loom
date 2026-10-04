@@ -1,0 +1,202 @@
+# Loom complete implementation programme
+
+**Status:** Planned for implementation at the owner's request; only the recorded
+baseline below is complete. **Date:** 2026-10-04. **Baseline:** `0cb142b`.
+
+This is the execution roadmap for both the shared-service backbone and the older
+deferred engineering work. It owns sequencing and completion status across those
+groups. The [backbone plan](backbone-feature-plan.md) retains detailed W1–W11
+requirements; the [API coverage ledger](service-api-coverage.md) owns the public
+surface checklist. Historical PG/D/UX documents retain their dated evidence.
+
+The programme is complete only when every workstream below has implementation,
+documentation and acceptance evidence. An Atomic cutover milestone is an earlier
+release gate, not completion of this entire programme. No time estimates are set
+before the relevant design and measured work are available.
+
+## Baseline: retain completed work
+
+- The embedded engine already provides fixed DAGs, effects and receipts, explicit
+  recovery, budgets, capacity controls, gates, evidence, schedules and authorization.
+- PostgreSQL is the only durable runtime. PG-1–PG-8 are closed for their recorded
+  scope; [PG-6](../pg6-release-qualification.md) explicitly did not qualify large
+  workload tiers/soaks. Do not restart the Mnesia migration or import discarded data.
+- Dashboard D1–D6 and UX-01–09 are complete within their documented profiles.
+  The October 4 delivery also implements UTC cron and host administration/webhooks.
+  They need service integration where applicable, not wholesale reimplementation.
+- `loom_server` and `loom_client` expose five application operations: submit, get,
+  events, cancel and gate decisions. Seven deterministic tests passed using ETS and
+  loopback HTTP. PostgreSQL restart and remote execution are not proven by those tests.
+- The main in-process SDK has 51 public function names. The independent client has
+  five. The ledger accounts for the other 46 and distinguishes host-only helpers.
+
+The older [embedded backlog](embedded-implementation-plan.md) mixes historical
+checkpoints with future work. Its stale PostgreSQL/cron pending statements do not
+override newer closure records. Current PostgreSQL recovery instructions are in
+[PostgreSQL operations](../postgres-operations.md), not the old Mnesia backup design.
+
+## Current progress after the baseline
+
+S1b now implements run listing, attempt history/detail, activity, spans and child-run
+reads over HTTP, with matching independent client methods. Coverage is 11 of the
+51 facade methods. Wire/query/error conventions are documented; all 12 application
+HTTP tests pass on an isolated PostgreSQL fixture, including instance restart and
+submission replay. See the [API ledger](service-api-coverage.md#s1b-delivery-evidence--2026-10-04)
+for evidence and precise limits. This does not close S1, M1 or remote-worker work.
+
+## Architectural decisions carried forward
+
+1. Atomic uses the shared service under ADR 0012. Embedded Loom remains supported;
+   both modes share engine guarantees. Clients must not copy scheduling/recovery.
+2. Use HTTP/JSON and SSE, with separate application, operator/accounting and worker
+   permissions. Complete service capabilities deliberately; do not expose database
+   credentials, arbitrary SQL, executable uploads or process lifecycle helpers.
+3. Loom owns generic scheduling, capacity, execution budgets/usage and lease grants.
+   Products retain meaning, permissions, pricing, Stripe, artifacts, transactional
+   mutation checks and business effect receipts.
+4. Delivery may repeat. An unknown effect stays uncertain until authoritative
+   evidence resolves it. Retransmission preserves identity; retries need explicit
+   safety and authorization. Cancellation acceptance is not observed cleanup.
+5. Preserve scoped command identities and original budgets across restart, loop
+   iterations, retries, migration and recovery. Fences must not go backwards.
+6. Start with one active coordinator owner. HA is now explicitly included as later
+   W16 work, extending the earlier backbone plan's exclusion; no HA claim precedes
+   its design, implementation and partition/failover tests.
+7. Use deterministic workers and provider fixtures for acceptance. Shadow comparison
+   replays recorded inputs/results and cannot duplicate production writes or spend.
+
+## Workstreams and acceptance gates
+
+`Partial` means some implementation exists, not that its service release gate passed.
+All other rows are planned; dependencies constrain implementation acceptance, not
+when design work may begin. Owners are code/repository boundaries, not named people.
+
+| ID / state | Deliverable and owner | Dependencies | Required acceptance evidence |
+| --- | --- | --- | --- |
+| W1 — Partial | Complete versioned application/operator HTTP contract in `loom_server`; trusted delegation, compatibility and deployable host | Existing SDK | Every ledger family covered, scope/revocation checks, PostgreSQL command replay, bounded errors/cursors and independent consumer |
+| W2 — Planned | Remote-worker SDK/protocol and engine lifecycle: registration/routing, claims, acknowledgements, renewal, generation fencing, completion receipts, inspection and observed cancellation | W1 identity/contract baseline | Worker/server crash, partition, duplicate dispatch, lost completion response and stale result; no duplicate accepted fixture effect, no guessed outcome |
+| W3 — Planned | Durable bounded loops, checkpoints, signals/human waits and child orchestration in engine/SDK | W2 authority; W5/W6 before effectful acceptance | Restart mid-iteration/wait; late/duplicate signals; repair bound; child join/failure/cancel and explicit budget conservation |
+| W4 — Planned | Named capacity pools, account/application/global ceilings, weighted fairness, rate limits and retained-resource capacity | W2 | Sustained competing accounts meet documented fairness bound; saturation queues; expiry/reconciliation safely recovers capacity |
+| W5 — Planned | Stable-call usage capture, reservations, settlement, token ceilings, unknown-usage policy and policy-service integration | W1/W2 | Concurrent admission respects ceiling; duplicate/out-of-order reports settle once; capture failure is recoverable; deny/expiry/revocation blocks spending |
+| W6 — Planned | Generic resource leases, monotonic fencing and cross-database revoke/activate handover; product-side transactional enforcement | W2; align recovery with W13 | Stale holder rejected despite still running; lost handover replies reconciled; takeover/restore cannot reactivate old grants |
+| W7 — Planned | Airlock worker adapter, durable session mapping, workspace/artifact access, model gateway authority and durable usage bridge | W2/W5/W6 | Coding and non-coding fixtures; worker loss, reattachment, cancelled sessions, lost gateway callbacks and evidence recovery |
+| W8 — Partial | Maintenance through existing schedules, bounded catch-up, overlap policy and recovery/retention sweeps; local-timezone/DST extension | W1; W2 for remote jobs | Missed/duplicate occurrences and overlap rules; bounded catch-up; deterministic DST skipped/repeated-time cases |
+| W9 — Partial | Application/worker identities, delegated scopes, quotas, retention policy and service operations | Identity starts with W1; quotas W4; retention/recovery W12/W13 | No cross-tenant control/read; revocation during work; noisy tenant cannot exhaust another's admitted share; restore isolation |
+| W10 — Partial | Connect existing dashboard to complete service observations/actions, spend/capacity/uncertainty and operator roles | W1/W2/W4/W5/W9 | Remote deployment dashboard exercises real scoped data and authorized actions; stale observations never grant authority |
+| W11 — Partial | Complete independent client, worker kit, API specification and conformance suite; Atomic single-owner migration/removal | W1–W10 needed by migrated workflows | All applicable ledger capabilities; client/server compatibility; offline shadow; generation/publication cutover; old jobs drained and replaced scheduler removed |
+| W12 — Planned | Full archive/retention lifecycle and safe receipt expiry in store/service | W5 accounting and W9 policy; coordinate W13/W14 | Resumable export/verify/archive/prune, authorized archived reads, bounded growth; redelivery cannot re-execute a forgotten accepted effect |
+| W13 — Planned | Recovery across external stores and controlled rollback/restore beyond existing backup/PITR fixtures | W2/W6; archive compatibility W12 | Restore an older Loom snapshot while newer external effects exist; fence old grants, reconcile missing interval and reopen admission only with evidence |
+| W14 — Planned | Historical accounting import/backfill with provenance, deduplication, corrections and reconciliation | W5/W12 | Import batches resume/replay without double charging, preserve unknowns and original units, reject conflicts; import never starts workflows |
+| W15 — Planned | Optional OpenTelemetry instrumentation and propagation under ADR 0008 | W1/W2 hooks | API → dispatch → worker → downstream trace; restart/retry links; exporter failure/saturation does not change outcomes or leak sensitive payloads |
+| W16 — Planned | Multi-node coordinator failover and deployment HA with one valid owner per namespace; upgraded worker/receiver fencing | W2/W6/W13; W15 diagnostic support | Kill owner, partition network, reconnect stale owner and fail over database under a specified supported topology; no split-brain acceptance |
+| W17 — Planned | Larger-history/load/soak qualification and documented operating envelope | Single-owner service before first gate; W12/W16 for expanded profiles | Same-candidate throughput/latency/fairness, storage/memory bounds, recovery times and cleanup under published test workload; failures remain failures |
+| W18 — Planned | Further product integrations: second independent fixture then Lydian, Synth, Clara and Parallax workflows | W11 shared contracts; each product's prerequisites | Product-specific deterministic acceptance, isolated credentials, one owner per run, removal of duplicated orchestration where migrated |
+
+## Focused designs before implementation
+
+These are engineering deliverables within the authorized programme, not a blanket
+request for another permission round. Resolve routine choices in the design; ask
+only when an unresolved product policy or external constraint changes the contract.
+
+- **Worker state machine:** enumerate claim, dispatch, running, uncertain, terminal
+  and cleanup states; define each durable transition, identity, TTL/clock source,
+  retry authority, completion receipt and crash window. Never add a second scheduler
+  in the application or worker adapter.
+- **Loops/waits/children:** compare finite graph expansion with a native loop;
+  specify durable checkpoint/version compatibility, iteration versus attempt IDs,
+  wait/timeout races, join/failure aggregation, cancellation propagation and shared
+  budget semantics. Existing child links are not a join implementation.
+- **Accounting:** distinguish execution accounting from product financial billing;
+  define usage units, stable call IDs, maximum authorized spend before calls,
+  provider reconciliation and unknown usage. An ignored gateway callback is not a
+  durable capture point. Budget replenishment must not erase liabilities.
+- **Leases/recovery:** specify acknowledged handover across Loom and product stores,
+  monotonic epochs/fences and the independent authority needed after database
+  rollback. Reading a remote lease before a local write is insufficient.
+- **Retention:** define event, payload, artifact-reference, command, effect and usage
+  lifetimes separately. Preserve tombstones or reject expired key namespaces;
+  deleting receipts must never silently make old commands executable again. Do not
+  prune unsettled effects, unresolved grants or financial evidence needed for audit.
+- **Historical accounting:** define source format, immutable provenance, unit/rate
+  versions, staging, dry-run reconciliation and activation. This is a generic import
+  capability, not a requirement to revive discarded Mnesia test data or infer usage
+  from logs. Product financial postings remain product-owned.
+- **HA:** write a new ownership/failover ADR including database topology, fencing,
+  clock assumptions, partitions, upgrade/rollback and supported recovery objectives.
+  Multiple HTTP frontends alone do not establish coordinator HA. Multi-region
+  active-active is not an implicit requirement of this programme.
+- **Scale:** declare workload mix, history cardinality, hardware, concurrency,
+  latency/fairness limits, soak duration and recovery objectives before running
+  acceptance. Reuse relevant fixtures; report the measured envelope, not guessed
+  capacity or retrospective thresholds chosen to pass.
+
+## Implementation sequence
+
+| Stage | Concrete result | Exit gate |
+| --- | --- | --- |
+| S0 — Inventory and contract | This plan, full API ledger, application/operator/worker boundaries and initial error/version conventions | Every existing method and older deferred category has a destination; no ambiguous completion claims |
+| S1 — Complete existing network APIs | W1/W11 adapters and client for discovery/evidence, recovery/bulk, schedules, administration and subscriptions; deployable PostgreSQL host | Ledger coverage and deterministic PostgreSQL HTTP conformance; two independent application clients |
+| S2 — Remote execution skeleton | W2, worker SDK, W9 worker identities, W15 tracing and separate-process coding/non-coding examples | Dispatch/heartbeat/completion/cancel/restart/lost-reply evidence; previous M1 closes only after its own gates pass |
+| S3 — Agent execution semantics | W3/W5/W6 designs and implementation; Atomic policy fixtures | Bounded restartable loop, spending limits, deduplicated usage and fenced business effect under failure |
+| S4 — Runtime and admission | W4/W7/W8; remote fairness, Airlock capture/cleanup and maintenance | No cross-account starvation in declared test; deterministic Airlock recovery, gateway capture and schedule semantics |
+| S5 — Storage lifecycle and accounting history | W12/W13/W14, W9 quotas/retention and W10 essential operational views | Archive/prune/replay safety, external-effect-aware restore, import reconciliation and bounded growth |
+| S6 — Single-owner service release | W17 first supported workload/soak profile, packaging/upgrades, compatibility, secrets/rotation and runbooks | Reproducible service release with explicit operating limits and all Atomic cutover prerequisites proven |
+| S7 — Atomic migration | W11 offline shadow, selected new requests, generation/publication cutover and legacy drain | One durable owner per request; product invariants, effects/cleanup/usage settled; replaced orchestration deleted |
+| S8 — Other products | W18; second real application first, then remaining named products | Each product passes its own integration gate; no copied scheduler; reusable contracts demonstrated |
+| S9 — HA and expanded scale | W16 and W17 expanded workload/failure profile | Ownership/failover ADR implemented; partition, restore/upgrade and soak gates pass on the target topology |
+
+S1 families can land in small reviewable batches. S3 designs may proceed together,
+but do not claim integrated loop/accounting/fencing acceptance before all required
+contracts work together. HA design can start earlier; the initial Atomic release
+uses the explicitly qualified single-owner profile. Neither S7 nor S8 closes S9.
+
+## Atomic and other repository changes
+
+Loom owns engine, storage, server, client, worker kit, dashboard and conformance
+changes. Airlock owns runtime/session and gateway changes required for durable
+capture. Atomic owns the client/outbox integration, policy APIs, fenced business
+mutations, per-request owner routing and eventual deletion of its old orchestration.
+
+Before editing each additional repository, inspect its current implementation and
+local instructions; record integration changes against actual revisions. The older
+Lydian/Synth/Clara/Parallax briefs are requirements inputs, not executable current
+migration instructions. Each product gets a caller/removal audit and a bounded first
+workflow. Preserve unrelated backend, workspace and preview lifecycles.
+
+No production request runs through both owners. Routing rollback affects future
+requests; active/uncertain Loom requests remain with Loom for reconciliation.
+Legacy draining includes approvals, publication, external effects, usage and cleanup,
+not merely an empty worker queue.
+
+## Progress and next implementation batch
+
+- [x] Reconcile current baseline with historical completed/deferred records.
+- [x] Inventory all 51 facade functions and supporting/new protocol surfaces.
+- [x] Include both W1–W11 and previously deferred W12–W18 with dependencies/gates.
+- [x] S1a first slice: document v1 wire/query/error conventions and current API coverage.
+- [ ] S1a remaining: delegated scope/role topology, capability negotiation and the
+  complete versioned machine-readable API specification before broad exposure.
+- [x] S1b: add run listing and attempt/activity/span/child evidence routes and client
+  methods, with authorization, bounds, cursor and error tests on ETS and PostgreSQL.
+- [ ] S1c: add remaining discovery, recovery, bulk and receipt APIs.
+- [ ] S1d: add schedule and capacity/budget/accounting APIs with operator permissions.
+- [ ] S1e: add subscription consumers, client builders, versioned API specification
+  and API-family conformance; preserve engine-independent packaging.
+- [ ] S1f: package the durable service host and run PostgreSQL HTTP restart/replay
+  checks using disposable databases, then proceed to S2 worker lifecycle work.
+
+For each implementation batch, record status, commit, tests, supported limits and
+remaining work in the relevant plan/ledger. Keep code, schema, independent client,
+docs and tests together where the contract changes. Routine checks remain focused;
+S6/S9 explicitly own the larger qualification campaigns. Do not rerun historical
+release matrices merely to validate a documentation update.
+
+## Programme completion
+
+All W1–W18 acceptance gates must have evidence, all applicable API families must be
+complete, and the independent client/worker packages must be usable without private
+engine access. Atomic and the named product integrations must satisfy their recorded
+ownership/removal gates. Archive/import/restore/HA must preserve effects, fences and
+accounting. Publish the supported deployment and workload envelopes with remaining
+limits; a five-method client, one passing demonstration or an Atomic-only cutover
+does not satisfy completion.

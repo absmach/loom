@@ -2,6 +2,7 @@ defmodule Loom.Server.Router do
   @moduledoc "Bounded v1 JSON commands and queries, with reconnectable SSE event pages."
   @behaviour Plug
   import Plug.Conn
+  alias Loom.Server.Query
 
   @body_limit 131_072
   @cancel ~w(command_id expected_revision reason)
@@ -107,8 +108,43 @@ defmodule Loom.Server.Router do
     end
   end
 
+  defp dispatch(%{method: "GET", path_info: ["v1", "runs"]} = conn, config, p, _) do
+    query(conn, :list, &Loom.list(config.instance, p.context, &1))
+  end
+
   defp dispatch(%{method: "GET", path_info: ["v1", "runs", id]} = conn, config, p, _) do
-    result(conn, Loom.get(config.instance, p.context, id))
+    query(conn, :none, fn _ -> Loom.get(config.instance, p.context, id) end)
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "runs", id, "attempts"]} = conn, config, p, _) do
+    query(conn, :attempts, &Loom.attempts(config.instance, p.context, id, &1))
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "runs", id, "steps", step, "attempts", attempt]} =
+           conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :none, fn _ -> Loom.attempt(config.instance, p.context, id, step, attempt) end)
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "runs", id, "steps", step, "attempts", attempt, kind]} =
+           conn,
+         config,
+         p,
+         _
+       )
+       when kind in ["activity", "spans", "child-runs"] do
+    query(conn, :evidence, fn options ->
+      case kind do
+        "activity" -> Loom.activity(config.instance, p.context, id, step, attempt, options)
+        "spans" -> Loom.spans(config.instance, p.context, id, step, attempt, options)
+        "child-runs" -> Loom.child_runs(config.instance, p.context, id, step, attempt, options)
+      end
+    end)
   end
 
   defp dispatch(
@@ -173,6 +209,14 @@ defmodule Loom.Server.Router do
 
   defp dispatch(conn, _, _, _), do: error(conn, :not_found)
 
+  defp query(conn, schema, callback) do
+    with {:ok, options} <- Query.decode(conn.query_string, schema) do
+      result(conn, callback.(options))
+    else
+      {:error, %{code: code} = detail} -> error(conn, code, detail)
+    end
+  end
+
   defp decision(%{"decision" => "approve"} = body),
     do: {:ok, %{body | "decision" => :approve}}
 
@@ -189,35 +233,22 @@ defmodule Loom.Server.Router do
   end
 
   defp event_options(conn) do
-    query = Plug.Conn.Query.decode(conn.query_string)
-    headers = get_req_header(conn, "last-event-id")
+    with {:ok, options} <- Query.decode(conn.query_string, :events) do
+      case get_req_header(conn, "last-event-id") do
+        [] ->
+          {:ok, options}
 
-    with true <- Enum.all?(Map.keys(query), &(&1 in ["after_sequence", "limit"])),
-         true <- length(headers) <= 1,
-         # On reconnect the last received event takes precedence over the URL.
-         {:ok, cursor} <-
-           integer(
-             List.first(headers) || query["after_sequence"] || "0",
-             0,
-             9_007_199_254_740_991
-           ),
-         {:ok, limit} <- integer(query["limit"] || "100", 1, 100) do
-      {:ok, [after_sequence: cursor, limit: limit]}
-    else
-      _ -> {:error, :invalid_request}
-    end
-  rescue
-    _ -> {:error, :invalid_request}
-  end
+        [raw] when byte_size(raw) <= 16 ->
+          case Query.sequence(raw) do
+            {:ok, cursor} -> {:ok, Keyword.put(options, :after_sequence, cursor)}
+            :error -> {:error, :invalid_request}
+          end
 
-  defp integer(value, low, high) when is_binary(value) do
-    case Integer.parse(value) do
-      {n, ""} when n >= low and n <= high -> {:ok, n}
-      _ -> :error
+        _ ->
+          {:error, :invalid_request}
+      end
     end
   end
-
-  defp integer(_, _, _), do: :error
 
   defp native_input(value) do
     {:ok, native_value(value, 0)}
@@ -266,7 +297,13 @@ defmodule Loom.Server.Router do
           503
 
         code
-        when code in [:idempotency_conflict, :stale_revision, :cursor_expired, :cursor_ahead] ->
+        when code in [
+               :idempotency_conflict,
+               :stale_revision,
+               :cursor_expired,
+               :cursor_ahead,
+               :stale_cursor
+             ] ->
           409
 
         _ ->
@@ -277,8 +314,23 @@ defmodule Loom.Server.Router do
     # These public cursor bounds let clients recover a snapshot after retention.
     # Do not serialize arbitrary exception terms or host policy details.
     public = Map.take(detail, [:oldest_cursor, :latest_cursor]) |> Map.put(:code, code)
+    public = validation_detail(public, detail)
     json(conn, status, %{schema_version: 1, error: public})
   end
+
+  # Native validators can return structured terms containing input. Only project
+  # bounded schema paths and scalar reason codes, never arbitrary diagnostic terms.
+  defp validation_detail(public, %{path: path, reason: reason})
+       when is_list(path) and length(path) <= 32 and is_atom(reason) do
+    if Enum.all?(path, fn
+         key when is_atom(key) -> true
+         index when is_integer(index) -> index >= 0
+         key when is_binary(key) -> byte_size(key) <= 256 and String.valid?(key)
+         _ -> false
+       end), do: Map.merge(public, %{path: path, reason: reason}), else: public
+  end
+
+  defp validation_detail(public, _), do: public
 
   defp json(conn, status, value) do
     conn

@@ -2,6 +2,10 @@
 
 **Status:** Reviewed implementation plan; M1 application API slice implemented, worker slice pending
 **Date:** 2026-10-04
+**Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
+sequencing across this W1–W11 plan and the older deferred W12–W18 work.
+**API checklist:** [Service API coverage](service-api-coverage.md) — all 51 facade
+functions, supporting modules, new worker contracts and independent client coverage.
 **Related:** [ADR 0009](../decisions/0009-shared-loom-service.md),
 [ADR 0010](../decisions/0010-airlock-agent-execution.md),
 [ADR 0012](../decisions/0012-atomic-as-loom-service-client.md),
@@ -29,9 +33,11 @@ recovery, approval gates, scoped instances, recurring UTC schedules, bulk contro
 an event stream, an Elixir SDK, and a dashboard.
 
 The initial `loom_server` HTTP API and independent `loom_client` now expose registered
-workflow submission, queries, bounded JSON/SSE replay, cancellation and gate decisions.
-This slice uses existing engine contracts; its deterministic HTTP checks use explicit
-ETS and do not establish PostgreSQL restart or remote-worker qualification.
+workflow submission, run listing, attempt/activity/span/child-run evidence, bounded
+JSON/SSE replay, cancellation and gate decisions. Eleven client methods use existing
+engine contracts. The HTTP suite passes on ETS and PostgreSQL, including retained
+evidence and submission replay after an instance restart. It does not establish
+remote-worker or fresh-VM/database failover qualification; see the API ledger.
 
 Still missing for Atomic-class applications: a qualified service deployment, a
 continuously driven remote-worker lifecycle, dynamic agent loops, priority/weighted fairness and rate
@@ -247,5 +253,6 @@ legacy scheduler deletion or Airlock gateway changes are part of this first patc
 - Billing-grade usage capture crosses into Airlock and may need a change there.
 - Atomic requires one VM for managed workspaces today. Moving generation does not
   change that, and this plan does not remove it.
-- Multi-node coordinator failover is not in this plan. One coordinator owner per
-  deployment remains.
+- Initial service and Atomic cutover retain one coordinator owner per deployment.
+  Multi-node coordinator failover is now planned as later W16 work in the complete
+  programme; it remains unimplemented and unqualified until that gate passes.

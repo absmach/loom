@@ -14,6 +14,9 @@ the current guides for commands and runtime setup.
 
 | Document | Purpose |
 | --- | --- |
+| [Complete implementation programme](design/loom-completion-plan.md) | Current roadmap for the full backbone and older deferred work, with dependencies, release gates and next tasks |
+| [Service API coverage](design/service-api-coverage.md) | All 51 facade functions, eleven implemented HTTP methods, remaining client/server coverage and host/worker boundaries |
+| [Backbone feature plan](design/backbone-feature-plan.md) | W1–W11 requirements for shared orchestration and Atomic migration |
 | [Hatchet and agentic AI coverage — October 1](design/hatchet-agentic-coverage-2026-10-01.md) | Public feature comparison, implemented versus mocked coverage, agent-runtime gaps and proposed UI priorities |
 | [Dashboard concept and mockups — October 1](design/dashboard-concept/README.md) | Proposed complete UI, one operator story, interactive mockups and a screenshot/PDF review pack |
 | [Dashboard implementation plan](design/dashboard-implementation-plan.md) | Accepted delivery slices, dependencies, acceptance checks and first execution milestone |
