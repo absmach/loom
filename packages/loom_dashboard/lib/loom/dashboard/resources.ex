@@ -570,7 +570,10 @@ defmodule Loom.Dashboard.Resources do
           </dd><dt>Policy references</dt><dd>{Enum.join(@workflow.policy_refs, ", ")}</dd>
         </dl>
         <p class="loom-muted">Definition digest</p><code>{@workflow.definition_digest}</code>
-        <pre :if={Map.has_key?(@workflow, :input_schema)}>{Jason.encode!(@workflow.input_schema, pretty: true)}</pre>
+        <Components.json_code
+          :if={Map.has_key?(@workflow, :input_schema)}
+          value={@workflow.input_schema}
+        />
         <p :if={!Map.has_key?(@workflow, :input_schema)}>No input schema reported.</p>
         <div class="loom-resource-runs">
           <h3>Linked runs</h3>

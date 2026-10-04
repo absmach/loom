@@ -1666,7 +1666,7 @@ defmodule Loom.Dashboard.Components do
                         phx-mounted={JS.ignore_attributes("open")}
                         class="loom-audit-details"
                       >
-                        <summary>Decision record</summary><pre>{json(event.data)}</pre>
+                        <summary>Decision record</summary><.json_code value={event.data} />
                       </details><time datetime={iso(event.at_unix_ms)}>{timestamp(event.at_unix_ms)}
                       <span>· #{event.sequence}</span></time>
                     </div>
@@ -1818,11 +1818,11 @@ defmodule Loom.Dashboard.Components do
                   {@selected.gate.evidence_digest}
                 </dd>
               </dl>
-              <h3>Candidate</h3><pre>{json(@selected.gate.candidate)}</pre>
+              <h3>Candidate</h3><.json_code value={@selected.gate.candidate} />
               <p :if={Map.get(@selected.gate, :candidate_omitted, false)} class="loom-muted">
                 Candidate exceeds the inline display limit. Its digest identifies the full value.
               </p>
-              <h3>Evidence</h3><pre>{json(@selected.gate.evidence)}</pre>
+              <h3>Evidence</h3><.json_code value={@selected.gate.evidence} />
             </details>
           </div>
 
@@ -2292,7 +2292,7 @@ defmodule Loom.Dashboard.Components do
             id={"activity-metadata-#{@activity.page.workflow_id}-#{@activity.page.attempt_id}-#{entry.sequence}"}
             phx-mounted={JS.ignore_attributes("open")}
           >
-            <summary>Event metadata</summary><pre>{json(entry.metadata)}</pre>
+            <summary>Event metadata</summary><.json_code value={entry.metadata} />
           </details>
           <small>{if entry.redaction == :withheld,
             do: "Withheld by host",
@@ -2327,7 +2327,7 @@ defmodule Loom.Dashboard.Components do
       )
 
     ~H"""
-    <pre :if={@available && !@omitted}>{json(@value)}</pre>
+    <.json_code :if={@available && !@omitted} value={@value} />
     <p :if={!@available} class="loom-muted">No {@field} captured for this attempt.</p>
     <p :if={@omitted} class="loom-muted">
       This value exceeds the 16 KiB inline limit. Its digest identifies the full value.
@@ -2942,6 +2942,37 @@ defmodule Loom.Dashboard.Components do
   end
 
   def iso(_), do: nil
+
+  # Tokenize the serialized JSON, never HTML. HEEx escapes every token so host
+  # output cannot inject markup, while copying still yields the exact JSON text.
+  @json_tokens ~r/("(?:\\.|[^"\\])*"\s*:|"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b)/u
+
+  attr(:value, :any, required: true)
+
+  def json_code(assigns) do
+    tokens =
+      @json_tokens
+      |> Regex.split(json(assigns.value), include_captures: true, trim: true)
+      |> Enum.map(fn text ->
+        kind =
+          cond do
+            String.starts_with?(text, "\"") and String.ends_with?(text, ":") -> "key"
+            String.starts_with?(text, "\"") -> "string"
+            text in ["true", "false"] -> "boolean"
+            text == "null" -> "null"
+            Regex.match?(~r/^-?\d/, text) -> "number"
+            true -> "punctuation"
+          end
+
+        %{kind: kind, text: text}
+      end)
+
+    assigns = assign(assigns, :tokens, tokens)
+
+    ~H"""
+    <pre class="loom-json" tabindex="0" aria-label="JSON"><code><span :for={token <- @tokens} class={"loom-json-#{token.kind}"}>{token.text}</span></code></pre>
+    """
+  end
 
   def json(value),
     do:
