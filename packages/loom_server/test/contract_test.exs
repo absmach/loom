@@ -1,0 +1,80 @@
+defmodule Loom.Server.ContractTest do
+  use ExUnit.Case, async: true
+
+  test "published routes plus subscription consumers cover the complete independent facade" do
+    spec =
+      :loom_server
+      |> :code.priv_dir()
+      |> Path.join("openapi.json")
+      |> File.read!()
+      |> Jason.decode!()
+
+    operations =
+      for {_, path} <- spec["paths"], {_, operation} <- path, do: operation["operationId"]
+
+    consumers = Map.keys(spec["x-client-consumers"])
+
+    facade =
+      Loom.__info__(:functions)
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.uniq()
+      |> Enum.reject(&(&1 in [:start_link, :child_spec]))
+      |> Enum.map(&to_string/1)
+
+    client =
+      Loom.Client.__info__(:functions)
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.uniq()
+      |> Enum.map(&to_string/1)
+
+    assert Enum.sort(operations ++ consumers) == Enum.sort(client)
+    assert Enum.sort(facade ++ ["capabilities"]) == Enum.sort(client)
+    assert length(operations) == length(Enum.uniq(operations))
+    assert spec["openapi"] == "3.1.0"
+    assert spec["security"] == [%{"bearerAuth" => []}]
+
+    for {path, methods} <- spec["paths"], {method, operation} <- methods do
+      assert String.starts_with?(path, "/v1/")
+      assert method in ["get", "post"]
+
+      if method == "post" do
+        schema = operation["requestBody"]["content"]["application/json"]["schema"]
+        refute schema["additionalProperties"]
+        assert "command_id" in schema["required"]
+        refute Map.has_key?(schema["properties"], "scope")
+        refute Map.has_key?(schema["properties"], "context")
+      end
+    end
+  end
+
+  test "schema conversion never accepts native context or unbounded evidence lists" do
+    body = %{
+      "command_id" => "x",
+      "expected_revision" => 0,
+      "reason" => "test",
+      "measurements" => %{"status" => "unknown", "counters" => []}
+    }
+
+    assert {:ok, %{measurements: %{schema_version: 1, status: :unknown, counters: []}}} =
+             Loom.Server.Command.decode(body, :report_attempt)
+
+    assert {:error, _} =
+             Loom.Server.Command.decode(
+               put_in(body, ["measurements", "schema_version"], 1),
+               :report_attempt
+             )
+
+    assert {:error, _} =
+             Loom.Server.Command.decode(
+               put_in(
+                 body,
+                 ["measurements", "counters"],
+                 List.duplicate(%{"name" => "tokens", "unit" => "tokens", "value" => 0}, 17)
+               ),
+               :report_attempt
+             )
+
+    assert {:error, _} =
+             Loom.Server.Command.decode(Map.put(body, "roles", ["reporter"]), :report_attempt)
+  end
+end

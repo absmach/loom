@@ -26,14 +26,16 @@ Loom.Client.cancel(client, id, %{
 })
 ```
 
-The client implements 33 of the 51 existing main SDK methods. Alongside run and
-evidence reads, it supports sessions, summaries/history, attention, event feeds,
-recovery and delayed retries, bulk commands/receipts and recurring schedules.
-Options may be keyword lists or string-keyed maps; structured `session` and `types`
+The client covers all 51 existing main SDK methods, including administrative controls,
+attempt reports, measurements, usage corrections, child submission and acknowledged
+event/activity subscriptions. `capabilities/1` is an additional service method.
+This does not include future remote-worker or agent-loop contracts.
+Options may be keyword lists or string-keyed maps; structured `session`, `types` and `metrics`
 options are JSON-encoded automatically. Path components are URL-encoded. See the
 [API reference](../loom_server/API.md) for every method, body, filter, pagination
 rule and error, and the [coverage ledger](../../docs/internal/design/service-api-coverage.md)
-for the 18 remaining facade methods and future worker contracts.
+for precise coverage and future worker contracts. The independent package still
+depends only on Jason and OTP HTTP/TLS libraries.
 
 ```elixir
 {:ok, page} = Loom.Client.list(client, order: :created_desc, limit: 20)
@@ -56,9 +58,62 @@ reference. Responses use string keys. Persist `next_cursor` only after processin
 the returned events; delivery may repeat.
 
 The default request/connect timeout is 10 seconds (`timeout` in milliseconds).
-TLS uses OTP peer/hostname verification defaults. Redirects and automatic retries
-are disabled. HTTP errors return `{:error, %{status: code, response: json}}`;
+TLS uses OTP peer/hostname verification defaults. Redirects and automatic command
+retries (including OTP's `Retry-After` handling) are disabled. HTTP errors return `{:error, %{status: code, response: json}}`;
 transport failures return `{:error, %{reason: :transport_error, detail: reason}}`.
 A timeout is an unknown command outcome: replay the identical command with its
 original ID and scope to recover its receipt. Do not mint a new ID as an HTTP retry.
 Keep application submission intents in its own transactional outbox.
+
+## Capabilities, roles and builders
+
+```elixir
+{:ok, capabilities} = Loom.Client.capabilities(client)
+true = "subscribe" in capabilities["methods"]
+true = "sse_pages" in capabilities["features"]
+
+alias Loom.Client.Commands
+{:ok, capacity} = Loom.Client.capacity(operator_client)
+command = Commands.capacity(capacity, "reviewed-capacity-change", 8, "Increase local workers")
+{:ok, receipt} = Loom.Client.set_capacity(operator_client, command)
+```
+
+The server's trusted resolver grants explicit `operator`, `accounting` and `reporter`
+roles for sensitive routes. Native policy is always required as well. Capability
+lists indicate supported methods for the role, not permission to act on every target.
+Credentials resolve an exact scope; no caller-supplied scope override exists.
+
+`Loom.Client.Commands` supplies submission, gate, revision, attempt/retry, cancellation,
+bulk, schedule, administration, report and usage-correction builders for string-keyed
+snapshots. They freeze the supplied evidence and explicit ID without fetching newer
+state, granting authority or generating a new identity. Pass commands to the matching
+client method; route identities are separate arguments. Use the reviewed attempt
+report revision for reporting, and workflow revision for usage corrections.
+
+## Subscriptions
+
+```elixir
+{:ok, subscription} = Loom.Client.subscribe(client, id, after_sequence: stored_cursor)
+receive do
+  {:loom_events, ^subscription, events, cursor} ->
+    # Process/deduplicate events and durably store cursor before acknowledging.
+    MyApp.Events.apply_and_checkpoint(id, events, cursor)
+    :ok = Loom.Client.Subscription.ack(subscription, cursor)
+  {:loom_subscription_error, ^subscription, error} ->
+    MyApp.Events.recover(id, error)
+end
+# When the owner no longer needs the stream:
+Loom.Client.Subscription.stop(subscription)
+```
+
+Activity subscriptions send `{:loom_activity, pid, page}`; acknowledge
+`page["next_cursor"]`. Startup returns before the first HTTP read; authorization
+failures arrive as subscription errors. One page may be outstanding, and subscriber
+death stops the process. Successful SSE bodies are bounded at 1 MiB. Only transient
+read failures reconnect automatically, with bounded retries/backoff and
+`{:loom_subscription_retry, pid, details}` notifications. Expired cursors and activity
+gaps stop for explicit application recovery; no history is silently skipped. See the
+[full consumer contract](../loom_server/API.md#acknowledged-sse-consumers) for options.
+
+The package can be validated independently with `mix test`. The service suite runs
+these clients against real engine operations and a disposable PostgreSQL fixture.

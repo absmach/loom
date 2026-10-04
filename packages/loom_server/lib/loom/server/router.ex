@@ -2,7 +2,14 @@ defmodule Loom.Server.Router do
   @moduledoc "Bounded v1 JSON commands and queries, with reconnectable SSE event pages."
   @behaviour Plug
   import Plug.Conn
-  alias Loom.Server.{Query, Command}
+  alias Loom.Server.{Query, Command, Access}
+
+  @admin %{
+    "capacity" => {:capacity, :set_capacity, :capacity_result},
+    "outstanding-capacity" =>
+      {:outstanding_capacity, :set_outstanding_capacity, :outstanding_capacity_result},
+    "budget" => {:budget, :set_budget, :budget_result}
+  }
 
   @body_limit 131_072
   @cancel ~w(command_id expected_revision reason)
@@ -77,7 +84,8 @@ defmodule Loom.Server.Router do
     with ["Bearer " <> token] when byte_size(token) in 1..4096 <-
            get_req_header(conn, "authorization"),
          {:ok, %{context: context, workflows: workflows} = principal}
-         when is_map(context) and is_list(workflows) <- config.authenticate.(token) do
+         when is_map(context) and is_list(workflows) <- config.authenticate.(token),
+         true <- Access.valid?(principal) do
       {:ok, principal}
     else
       _ -> {:error, :unauthorized}
@@ -114,29 +122,125 @@ defmodule Loom.Server.Router do
 
   defp body(conn), do: {:ok, conn, %{}}
 
-  defp dispatch(%{method: "POST", path_info: ["v1", "runs"]} = conn, config, p, body) do
-    with :ok <- keys(body, ~w(command_id workflow version host_run_id input), ["session"]),
-         key = {body["workflow"], body["version"]},
-         true <- key in p.workflows,
-         {:ok, definition} <- Map.fetch(config.workflows, key),
-         {:ok, input} <- Command.input(body["input"]),
-         {:ok, session} <- session(body) do
-      command =
-        Loom.Workflow.submission(
-          definition,
-          body["command_id"],
-          body["host_run_id"],
-          input
+  defp dispatch(%{method: "GET", path_info: ["v1", "capabilities"]} = conn, _, p, _) do
+    query(conn, :none, fn _ -> {:ok, Access.capabilities(p)} end)
+  end
+
+  defp dispatch(%{method: method, path_info: ["v1", "admin", resource]} = conn, config, p, body)
+       when method in ["GET", "POST"] and is_map_key(@admin, resource) do
+    {read, write, _} = Map.fetch!(@admin, resource)
+    function = if method == "GET", do: read, else: write
+
+    case Access.check(p, function) do
+      :ok when method == "GET" ->
+        query(conn, :none, fn _ -> apply(Loom, function, [config.instance, p.context]) end)
+
+      :ok ->
+        command(
+          conn,
+          body,
+          function,
+          %{},
+          &apply(Loom, function, [config.instance, p.context, &1])
         )
 
-      command = if session, do: Map.put(command, :session, session), else: command
-      result(conn, Loom.submit(config.instance, p.context, command))
-    else
-      false -> error(conn, :forbidden)
-      :error -> error(conn, :unknown_workflow)
-      {:error, %{code: code} = detail} -> error(conn, code, detail)
-      {:error, code} -> error(conn, code)
+      error ->
+        result(conn, error)
     end
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "admin", resource, "commands", id]} = conn,
+         config,
+         p,
+         _
+       )
+       when is_map_key(@admin, resource) do
+    {_, _, function} = Map.fetch!(@admin, resource)
+
+    query(conn, :none, fn _ ->
+      with :ok <- Access.check(p, function),
+           do: apply(Loom, function, [config.instance, p.context, id])
+    end)
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", resource]} = conn, config, p, _)
+       when resource in ["executors", "resources", "telemetry"] do
+    function =
+      %{"executors" => :executors, "resources" => :resources, "telemetry" => :telemetry}[resource]
+
+    query(conn, :none, fn _ ->
+      with :ok <- Access.check(p, function),
+           do: apply(Loom, function, [config.instance, p.context])
+    end)
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "runs", id, "measurements"]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :measurements, fn options ->
+      {metrics, options} = Keyword.pop(options, :metrics, [])
+      Loom.measurements(config.instance, p.context, id, metrics, options)
+    end)
+  end
+
+  defp dispatch(
+         %{
+           method: "POST",
+           path_info: ["v1", "runs", id, "steps", step, "attempts", attempt, action]
+         } = conn,
+         config,
+         p,
+         body
+       )
+       when action in ["reports", "usage-corrections"] do
+    function = if action == "reports", do: :report_attempt, else: :correct_usage
+
+    case Access.check(p, function) do
+      :ok ->
+        command(
+          conn,
+          body,
+          function,
+          %{workflow_id: id, step_id: step, attempt_id: attempt},
+          &apply(Loom, function, [config.instance, p.context, &1])
+        )
+
+      error ->
+        result(conn, error)
+    end
+  end
+
+  defp dispatch(
+         %{
+           method: "POST",
+           path_info: ["v1", "runs", id, "steps", step, "attempts", attempt, "child-runs"]
+         } = conn,
+         config,
+         p,
+         body
+       ) do
+    has_span = Map.has_key?(body, "span_id")
+    {span, body} = Map.pop(body, "span_id")
+    parent = %{workflow_id: id, step_id: step, attempt_id: attempt}
+    parent = if has_span, do: Map.put(parent, :span_id, span), else: parent
+
+    reply =
+      with {:ok, native} <- submission(config, p, body),
+           do: Loom.submit_child(config.instance, p.context, native, parent)
+
+    result(conn, reply)
+  end
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "runs"]} = conn, config, p, body) do
+    reply =
+      with {:ok, native} <- submission(config, p, body),
+           do: Loom.submit(config.instance, p.context, native)
+
+    result(conn, reply)
   end
 
   defp dispatch(%{method: "GET", path_info: ["v1", "runs"]} = conn, config, p, _) do
@@ -169,13 +273,18 @@ defmodule Loom.Server.Router do
          _
        )
        when kind in ["activity", "spans", "child-runs"] do
-    query(conn, :evidence, fn options ->
-      case kind do
-        "activity" -> Loom.activity(config.instance, p.context, id, step, attempt, options)
-        "spans" -> Loom.spans(config.instance, p.context, id, step, attempt, options)
-        "child-runs" -> Loom.child_runs(config.instance, p.context, id, step, attempt, options)
-      end
-    end)
+    query(
+      conn,
+      :evidence,
+      fn options ->
+        case kind do
+          "activity" -> Loom.activity(config.instance, p.context, id, step, attempt, options)
+          "spans" -> Loom.spans(config.instance, p.context, id, step, attempt, options)
+          "child-runs" -> Loom.child_runs(config.instance, p.context, id, step, attempt, options)
+        end
+      end,
+      if(kind == "activity", do: &activity_result/2, else: &result/2)
+    )
   end
 
   defp dispatch(
@@ -200,9 +309,15 @@ defmodule Loom.Server.Router do
             ]
           end)
 
+        metadata = [
+          "event: loom_page\ndata: ",
+          Jason.encode!(json_value(Map.delete(page, :events))),
+          "\n\n"
+        ]
+
         conn
         |> put_resp_content_type("text/event-stream")
-        |> send_resp(200, ["retry: 1000\n\n", frames, ": reconnect for more events\n\n"])
+        |> send_resp(200, ["retry: 1000\n\n", frames, metadata, ": reconnect for more events\n\n"])
       else
         result(conn, {:ok, page})
       end
@@ -327,12 +442,37 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  defp submission(config, p, body) do
+    with :ok <- keys(body, ~w(command_id workflow version host_run_id input), ["session"]),
+         key = {body["workflow"], body["version"]},
+         true <- key in p.workflows,
+         {:ok, definition} <- Map.fetch(config.workflows, key),
+         {:ok, input} <- Command.input(body["input"]),
+         {:ok, session} <- session(body) do
+      command =
+        Loom.Workflow.submission(
+          definition,
+          body["command_id"],
+          body["host_run_id"],
+          input
+        )
+
+      command = if session, do: Map.put(command, :session, session), else: command
+      {:ok, command}
+    else
+      false -> {:error, %{code: :forbidden}}
+      :error -> {:error, %{code: :unknown_workflow}}
+      {:error, %{code: _}} = error -> error
+      {:error, code} -> {:error, %{code: code}}
+    end
+  end
+
   defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])
   defp session(_), do: {:ok, nil}
 
-  defp query(conn, schema, callback) do
+  defp query(conn, schema, callback, render \\ &result/2) do
     with {:ok, options} <- Query.decode(conn.query_string, schema) do
-      result(conn, callback.(options))
+      render.(conn, callback.(options))
     else
       {:error, %{code: code} = detail} -> error(conn, code, detail)
     end
@@ -374,6 +514,22 @@ defmodule Loom.Server.Router do
   defp result(conn, {:ok, value}), do: json(conn, 200, value)
   defp result(conn, {:error, %{code: code} = detail}), do: error(conn, code, detail)
 
+  defp activity_result(conn, {:ok, page}) do
+    if "text/event-stream" in get_req_header(conn, "accept") do
+      conn
+      |> put_resp_content_type("text/event-stream")
+      |> send_resp(200, [
+        "event: loom_activity_page\ndata: ",
+        Jason.encode!(json_value(page)),
+        "\n\n"
+      ])
+    else
+      result(conn, {:ok, page})
+    end
+  end
+
+  defp activity_result(conn, error), do: result(conn, error)
+
   defp error(conn, code, detail \\ %{}) do
     status =
       case code do
@@ -401,6 +557,7 @@ defmodule Loom.Server.Router do
         code
         when code in [
                :idempotency_conflict,
+               :command_conflict,
                :stale_revision,
                :cursor_expired,
                :cursor_ahead,

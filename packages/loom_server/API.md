@@ -1,9 +1,15 @@
-# HTTP application API v1
+# HTTP application and administration API v1
 
-This reference covers the implemented application surface. The
+This reference covers the existing application and administration surface. The
 [coverage ledger](../../docs/internal/design/service-api-coverage.md) distinguishes
-it from planned operator and worker APIs. Setup and command bodies are in the
+it from future worker and orchestration contracts. Setup and command bodies are in the
 [package guide](README.md). No endpoint here bypasses native authorization.
+The [OpenAPI 3.1 document](priv/openapi.json) describes all 50 HTTP operations
+(49 engine adapters plus capability discovery) and the two client subscription
+consumers. Generate/check it with `python3 scripts/generate_service_openapi.py --check`.
+Response projections are deliberately extensible objects; the contracts below and
+the public SDK describe their native evidence/coverage fields. The specification
+does not promise that generated clients can infer every projection's concrete type.
 
 ## Wire and compatibility conventions
 
@@ -13,10 +19,10 @@ it from planned operator and worker APIs. Setup and command bodies are in the
 - Authentication resolves one trusted application/tenant/resource scope per
   credential. All reads recheck the corresponding native action; list membership
   and cursor possession confer no access. Query fields cannot select trusted scope.
-- Application workflow access grants no instance-wide administration or worker
-  authority. Operator and worker routes/delegation are not implemented by this batch.
+- Sensitive administration/reporting routes additionally require explicit service
+  roles supplied by the credential resolver. Worker authority is a future contract.
   Production hosts must provide action-specific policies, not an allow-all policy.
-- GET options are URL-encoded parameters. `session` and `types` contain one JSON
+- GET options are URL-encoded parameters. `session`, `types` and `metrics` contain one JSON
   value each; the client encodes maps/lists automatically. Booleans are exactly `true`/`false`,
   integers are unsigned decimal JSON-safe values, and enum names use the spellings
   below. Unknown/duplicate names, malformed percent encoding and array-style names
@@ -29,7 +35,8 @@ it from planned operator and worker APIs. Setup and command bodies are in the
 - Clients must tolerate additional response fields, but treat unknown error codes
   as errors. Incompatible field/identity changes require a new API major version.
   New optional request fields must be explicitly supported by the target server;
-  this initial release has no capability-negotiation endpoint.
+  check `GET /v1/capabilities` before depending on additions. Older servers can
+  return 404; callers must explicitly choose a compatible fallback or fail.
 - Queries are observations of current authorized state, not immutable snapshots.
   Preserve freshness, unknown/omitted coverage and cursor-expiry fields. Do not infer
   execution success, zero usage or stopped workers from missing evidence.
@@ -61,7 +68,8 @@ it from planned operator and worker APIs. Setup and command bodies are in the
 `get` and `attempt` accept no query parameters. Attempt identity includes the run,
 step and attempt; a real attempt presented under the wrong run/step returns 404.
 Reads never dispatch work or alter workflow outcomes. Child reads expose existing
-declared relationships; remote child submission/join execution is separate work.
+declared relationships; child submission is described below. Child joins and remote
+worker execution remain separate work.
 
 ### Run listing
 
@@ -239,6 +247,165 @@ back as `after_id`. `schedule_history` accepts `after_sequence` (default 0) and
 receipt under current read authority; a different actor or scope receives 404.
 Replay of create/set/trigger still requires the command's current permission.
 
+## Service roles and capability discovery
+
+The trusted resolver may include `roles: [:application, :operator, :accounting,
+:reporter]`, selecting only the roles that credential actually holds. Omission
+defaults to `[:application]`; empty/unknown roles fail authentication. Roles are
+never accepted in a body, header override or query. Native per-action policy is
+still checked, including on exact replay and receipt reads.
+
+| Role | Additional routes it permits |
+| --- | --- |
+| `application` | No extra sensitive routes; ordinary scoped routes rely on native policy |
+| `operator` | Capacity, outstanding-capacity and instance telemetry |
+| `accounting` | Instance budget settings and verified usage corrections |
+| `reporter` | Host-reported attempt evidence |
+
+Roles may be combined. An operator does not implicitly become an accountant or
+evidence reporter. Role checks gate these routes; the host must also enforce native
+permissions in optional projections and background work. For example, deny native
+`observe_capacity` to application callers if list/aggregate execution summaries must
+withhold shared ceilings. A role alone never verifies a provider receipt.
+
+`capabilities(client)` calls `GET /v1/capabilities` without options. It returns
+`schema_version: 1`, `api_version: "1"`, sorted `methods`, `features`,
+`scope_mode: "credential"` and `authorization: "native_policy_required"`.
+The method list reflects supported APIs filtered by service role, not a grant of
+native authority or a promise that data/providers are available. Feature names are
+`session_correlation`, `event_type_filters`, `sse_pages`, `activity_sse_pages`.
+Scope delegation remains credential-based: the host issues/resolves a credential
+for each authorized exact scope. A request cannot choose another tenant/resource.
+
+## Instance administration
+
+These settings are shared by **all scopes in an instance**, despite scoped command
+receipts. They do not create account quotas, named pools or remote worker capacity.
+
+| Client family | GET/POST route | POST fields | Native read/write permission |
+| --- | --- | --- | --- |
+| `capacity`, `set_capacity`, `capacity_result` | `/v1/admin/capacity` | `command_id`, `expected_revision`, `reason`, `max_workers` (0–1024) | `observe_capacity` / `manage_capacity` |
+| `outstanding_capacity`, `set_outstanding_capacity`, `outstanding_capacity_result` | `/v1/admin/outstanding-capacity` | Same common fields, `max_outstanding` (0–1000000 or null) | `observe_capacity` / `manage_outstanding_capacity` |
+| `budget`, `set_budget`, `budget_result` | `/v1/admin/budget` | Same common fields, `budget_microunits` (0–9007199254740991 or null) | `observe_budget` / `manage_budget` |
+
+Reads take only `client`; writes take `(client, command)`. Each receipt method takes
+`(client, command_id)` and GETs the family route plus `/commands/:command_id`.
+GETs accept no query fields. Reasons are nonblank text up to 4096 bytes. Settings
+and command receipts persist; a replay returns its original receipt without restoring
+an older limit. Different actors/scopes cannot read one another's receipts.
+
+Zero worker capacity pauses starts while active work drains. Outstanding capacity
+limits admissions; null is unlimited. A lower ceiling does not cancel admitted work.
+Budget is cumulative execution accounting: null disables new checks but preserves
+charges and liabilities. Raising a limit neither retries failed work nor resets
+spend. Product prices, entitlements and Stripe remain outside Loom.
+
+## Reported evidence, accounting corrections and visibility
+
+`report_attempt(client, run, step, attempt, command)` POSTs to the attempt path plus
+`/reports`. It requires reporter role and native `report_attempt`. Body fields are
+`command_id`, `expected_revision` (the attempt report revision, initially 0),
+nonblank `reason` (≤512 bytes), and optional `measurements`/`attribution`. Omission
+retains the previous value; supplied fields replace absolute values.
+
+```json
+{"command_id":"final-report","expected_revision":0,"reason":"Final model counts",
+ "measurements":{"status":"reported","counters":[
+   {"name":"input_tokens","unit":"tokens","value":120}
+ ]},
+ "attribution":{"status":"reported","identities":[
+   {"kind":"model","name":"fixture-model","source":"gateway"}
+ ]}}
+```
+
+Measurement status is `reported`, `not_applicable` or `unknown`; `reported` requires
+1–16 counters and the other statuses require an empty array. Metric names must be
+unique. Names/units and identity kinds match `[a-z0-9._-]+`, length 1–64 bytes.
+Counters are nonnegative JSON-safe integers. Attribution uses the same status
+names and requires 1–8 distinct identities for `reported`, otherwise none; `name`
+must be nonblank and, like optional `source`, is ≤160 bytes. At least one of
+measurements/attribution must be supplied; the encoded native report is bounded
+at 8192 bytes. Nested wire
+objects omit `schema_version`; the server inserts it. Reports never settle charges
+or execution outcomes. Up to 32 report revisions are retained. Replay returns the
+same revision with `duplicate: true`; a changed command returns `command_conflict`.
+
+`measurements(client, run, metrics, options)` GETs `/v1/runs/:run/measurements`.
+`metrics` is 1–16 `{name, unit}` objects, encoded as one JSON query value. Options:
+`attempt_scan_limit` (1–10000), `include_contributors` (boolean),
+`contributor_cursor` (≤1024 bytes), `contributor_limit` (1–100). Current native read
+permission applies. Missing/conflicting observations preserve unknown totals;
+contributor pages preserve snapshot-change semantics. Child usage is not summed.
+
+`correct_usage(client, run, step, attempt, command)` POSTs to the attempt path plus
+`/usage-corrections`. Accounting role and native `correct_usage` are required. Body:
+`command_id`, `expected_revision` (reviewed workflow revision),
+`expected_usage_microunits`, replacement `usage_microunits` (both nonnegative
+JSON-safe integers), `receipt_ref` (nonempty ≤256 bytes), `reason` (≤512 bytes).
+The host must verify the correction receipt against the original effect and command.
+This corrects already verified usage; it does not infer usage from token reports.
+Attempt evidence retains the original charge and correction history while withholding
+private receipt references and correction reasons.
+
+`executors`, `resources` and `telemetry` take only `client` and GET their names
+under `/v1/`. No query fields are accepted. Inventory/resource routes preserve native
+scope, per-row visibility, freshness, unavailable/not-configured statuses and bounds.
+They do not register workers or grant execution authority. Telemetry requires operator
+role plus `observe_telemetry`; it observes opt-in instance counters, resets at restart,
+and is not a durable billing ledger. Native `observe_executors`/`observe_executor`
+and `observe_resources`/per-resource checks remain authoritative.
+
+## Child submission
+
+`submit_child(client, run, step, attempt, command)` POSTs to the parent attempt's
+`/child-runs` route. Use the normal submission body, optionally adding `span_id`
+for a retained parent span. Caller-supplied `parent_run`, scope and context fields
+are rejected. The parent must be an authorized active attempt in the same exact
+scope; link and child creation commit atomically. At most 64 children are retained
+per attempt. Exact replay recovers the original child even after the parent finishes.
+New submissions against a finished parent fail. Children are independent workflows:
+this adds no automatic join, cancellation propagation or shared budget aggregation.
+
+## Acknowledged SSE consumers
+
+`subscribe(client, run, options)` and
+`subscribe_activity(client, run, step, attempt, options)` start linked temporary
+client processes. They use the existing event/activity read routes with
+`Accept: text/event-stream`. No server-side subscription record is created.
+Startup validates options; HTTP authentication/read failures arrive asynchronously.
+
+Event SSE pages retain per-event `id`, `event` and JSON `data`, then include one
+`event: loom_page` frame containing page metadata without `events`. Activity sends
+one `event: loom_activity_page` frame with the complete activity projection.
+Connections close after a page. Reserved metadata frames carry no event ID.
+The client requires complete metadata and ordered sequence IDs; truncated or malformed
+pages fail without advancing the acknowledged cursor. Page bodies are capped at 1 MiB
+while streaming successful responses; OTP handles non-success response buffering.
+
+Consumers send `{:loom_events, pid, events, cursor}` or
+`{:loom_activity, pid, page}`. Process/deduplicate and durably store the cursor,
+then call `Loom.Client.Subscription.ack(pid, cursor)` **from the subscriber process**.
+Only one page may be outstanding; there is no fetching while awaiting acknowledgement.
+Activity delivers the initial empty page as well, so capture metadata is observable.
+Use `Loom.Client.Subscription.stop(pid)` to cancel the consumer and in-flight read;
+subscriber death also stops it. Neither action cancels a workflow.
+
+Options: `subscriber` (default caller), `after_sequence` (default 0), `limit`
+(events 1–100/default 100; activity 1–64/default 64), `interval` (10–60000 ms/default
+250). Events also accept `types`. Transient GET failures (transport, 429, 502, 503,
+504) reconnect with capped exponential delay: `retry_min` (10–60000 ms/default 250),
+`retry_max` (at least minimum, at most 60000/default 30000), `max_retries` (0–16/default
+8). Each retry sends `{:loom_subscription_retry, pid, details}`. Successful pages
+reset the consecutive failure count. Commands are never automatically retried.
+
+Final errors send `{:loom_subscription_error, pid, error}` and stop normally.
+Expired/ahead event cursors retain HTTP error bounds. Activity gaps/ahead cursors
+stop with `reason: :cursor_recovery_required` and the observed page. Read a fresh
+snapshot or retained bounds and deliberately start a new consumer; no automatic
+gap skipping occurs. Only processed cursors belong in durable application storage;
+the consumer's cursor is volatile. Reconnects can redeliver data, and previously
+delivered data cannot be retracted after permission revocation.
+
 ## Errors
 
 Errors are `{"schema_version":1,"error":{"code":"..."}}`. Validation errors may
@@ -251,7 +418,7 @@ policy details and unknown submitted field names are not reflected in responses.
 | 401 | Missing/invalid credential; `WWW-Authenticate: Bearer` |
 | 403 | Authenticated caller lacks the required native action |
 | 404 | Run/attempt not found in the trusted scope; wrong run/step binding |
-| 409 | `idempotency_conflict`, `stale_revision`, `stale_cursor`, `cursor_expired`, `cursor_ahead` |
+| 409 | `idempotency_conflict`, `command_conflict`, `stale_revision`, `stale_cursor`, `cursor_expired`, `cursor_ahead` |
 | 413 / 415 | Oversized POST body / unsupported POST media type |
 | 422 | `invalid_request`, `invalid_input`, `invalid_cursor`, `query_limit_exceeded`, other rejected native requests |
 | 503 | Instance unavailable or restarting |

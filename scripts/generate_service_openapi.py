@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Generate/check the reviewed HTTP v1 contract. No engine or network required."""
+import argparse
+import copy
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "packages/loom_server/priv/openapi.json"
+MAX = 9007199254740991
+
+
+def integer(low=0, high=MAX):
+    return {"type": "integer", "minimum": low, "maximum": high}
+
+
+def string(size=256, minimum=0):
+    # Native limits are UTF-8 byte limits, not Unicode character counts.
+    return {"type": "string", "minLength": minimum, "maxLength": size,
+            "x-max-utf8-bytes": size}
+
+
+def enum(*values):
+    return {"type": "string", "enum": list(values)}
+
+
+def array(item, low, high):
+    return {"type": "array", "items": item, "minItems": low, "maxItems": high}
+
+
+def obj(fields, optional=()):
+    return {"type": "object", "properties": fields,
+            "required": [k for k in fields if k not in optional], "additionalProperties": False}
+
+
+ID = string(256, 1)
+BOOL = {"type": "boolean"}
+JSON_VALUE = {"description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."}
+REV = {"command_id": ID, "expected_revision": integer()}
+ATTEMPT = {**REV, "step_id": ID, "attempt_id": ID}
+SESSION = obj({"namespace": ID, "id": ID})
+METRIC_NAME = {**string(64, 1), "pattern": "^[a-z0-9._-]+$"}
+METRIC = obj({"name": METRIC_NAME, "unit": METRIC_NAME})
+MEASUREMENTS = obj({"status": enum("reported", "not_applicable", "unknown"),
+                    "counters": array(obj({"name": METRIC_NAME, "unit": METRIC_NAME, "value": integer()}), 0, 16)})
+ATTRIBUTION = obj({"status": enum("reported", "not_applicable", "unknown"),
+                   "identities": array(obj({"kind": METRIC_NAME, "name": string(160), "source": string(160)}, ["source"]), 0, 8)})
+for evidence_schema, collection in [(MEASUREMENTS, "counters"), (ATTRIBUTION, "identities")]:
+    evidence_schema["allOf"] = [{"if": {"properties": {"status": {"const": "reported"}}},
+                                 "then": {"properties": {collection: {"minItems": 1}}},
+                                 "else": {"properties": {collection: {"maxItems": 0}}}}]
+SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID,
+              "input": JSON_VALUE, "session": SESSION}, ["session"])
+STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended")
+PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
+LIST = {**PAGE, "after_id": string(), "order": enum("workflow_id", "created_desc"),
+        "search": string(), "status": STATUS, "created_from_unix_ms": integer(),
+        "created_before_unix_ms": integer(), "scan_limit": integer(1, 200000),
+        "include_execution": BOOL, "execution_scan_limit": integer(1, 200000),
+        "include_usage": BOOL, "include_contributors": BOOL, "contributor_cursor": string(1024),
+        "contributor_limit": integer(1, 100), "attempt_scan_limit": integer(1, 200000)}
+EVIDENCE = {"after_sequence": integer(), "limit": integer(1, 64)}
+DISCOVERY = {**PAGE, "search": string(), "type": string(), "scan_limit": integer(1, 10000), "event_scan_limit": integer(1, 10000)}
+RESPONSES = {
+    "Projection": {"type": "object", "additionalProperties": True,
+                   "description": "Native authorized projection. Preserve unknown/coverage/freshness and additional fields. See API.md for each projection."},
+    "Error": {"type": "object", "required": ["schema_version", "error"], "properties": {
+        "schema_version": {"const": 1}, "error": {"type": "object", "required": ["code"],
+            "properties": {"code": {"type": "string"}, "path": {"type": "array", "items": {}},
+                           "reason": {"type": "string"}, "oldest_cursor": integer(), "latest_cursor": integer()}, "additionalProperties": True}}},
+}
+
+
+def generate():
+    paths = {}
+
+    def add(name, method, path, fields=None, required=(), body=None, role=None, sse=False, schema="Projection"):
+        parameters = [{"name": part[1:-1], "in": "path", "required": True, "schema": ID}
+                      for part in path.split("/") if part.startswith("{")]
+        for key, value in (fields or {}).items():
+            param = {"name": key, "in": "query", "required": key in required}
+            if value.get("type") in ["object", "array"]:
+                param["content"] = {"application/json": {"schema": value}}
+            else:
+                param["schema"] = value
+            parameters.append(param)
+        if name == "events":
+            parameters += [{"name": "Last-Event-ID", "in": "header", "schema": string(16),
+                            "description": "Unsigned sequence; takes precedence over URL cursor."}]
+        response = {"application/json": {"schema": {"$ref": "#/components/schemas/" + schema}}}
+        if sse:
+            response["text/event-stream"] = {"schema": {"type": "string",
+                "description": "One bounded SSE page, then close. Events end in loom_page metadata; activity uses loom_activity_page. Reconnect from the acknowledged cursor."}}
+        op = {"operationId": name, "summary": name.replace("_", " ").capitalize(),
+              "parameters": parameters, "x-reject-unknown-query-fields": True,
+              "x-service-role": role or "any authenticated principal",
+              "x-native-authorization": "Required in addition to service roles, including replay",
+              "responses": {"200": {"description": "Success or recorded command receipt; acceptance is not completion.", "content": response}}}
+        for status in [401, 403, 404, 409, 413, 415, 422, 503]:
+            op["responses"][str(status)] = {"description": "See HTTP v1 error contract.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        if body:
+            op["requestBody"] = {"required": True, "content": {"application/json": {"schema": body}}, "x-max-bytes": 131072}
+        paths.setdefault(path, {})[method] = op
+
+    run = "/v1/runs/{run}"
+    attempt = run + "/steps/{step}/attempts/{attempt}"
+    add("capabilities", "get", "/v1/capabilities")
+    add("submit", "post", "/v1/runs", body=SUBMIT)
+    add("get", "get", run)
+    add("list", "get", "/v1/runs", LIST)
+    add("events", "get", run + "/events", {"after_sequence": integer(), "limit": integer(1, 100), "types": array(ID, 1, 16)}, sse=True)
+    add("attempts", "get", run + "/attempts", {**PAGE, "include_waits": BOOL, "attempt_scan_limit": integer(1, 10000)})
+    add("attempt", "get", attempt)
+    for name in ["activity", "spans", "child_runs"]:
+        add(name, "get", attempt + "/" + name.replace("_", "-"), EVIDENCE, sse=name == "activity")
+    child = copy.deepcopy(SUBMIT)
+    child["properties"]["span_id"] = ID
+    add("submit_child", "post", attempt + "/child-runs", body=child)
+    add("cancel", "post", run + "/cancel", body=obj({**REV, "reason": string(4096)}))
+    add("decide_gate", "post", run + "/gate-decisions", body=obj({**REV, "gate_id": ID,
+        "candidate_digest": string(64, 64), "evidence_digest": string(64, 64), "policy_version": ID,
+        "decision": enum("approve", "reject"), "receipt_ref": ID}))
+    for name, fields in {"retry": ATTEMPT, "resume": REV, "reconcile": ATTEMPT, "cancel_effect": ATTEMPT,
+                         "schedule_retry": {**ATTEMPT, "not_before_unix_ms": integer(1)},
+                         "cancel_retry": {**REV, "schedule_command_id": ID}}.items():
+        add(name, "post", run + "/" + name.replace("_", "-"), body=obj(fields))
+    add("sessions", "get", "/v1/sessions", {**PAGE, "session": SESSION, "scan_limit": integer(1, 10000)})
+    add("aggregate", "get", "/v1/run-aggregates", {k: v for k, v in LIST.items() if k not in ["limit", "cursor", "after_id", "order"]}, ["created_from_unix_ms", "created_before_unix_ms"])
+    add("history", "get", "/v1/run-history", {"from_unix_ms": integer(), "before_unix_ms": integer(), "bucket_ms": integer(1), "search": string(), "status": STATUS, "scan_limit": integer(1, 200000)}, ["from_unix_ms", "before_unix_ms", "bucket_ms"])
+    add("attention", "get", "/v1/attention", {**PAGE, "kind": enum("all", "approval_needed", "outcome_unknown", "recovery_required", "cleanup_unconfirmed", "capacity_blocked", "budget_blocked"), "scan_limit": integer(1, 10000), "attempt_scan_limit": integer(1, 10000)})
+    for name, path in [("event_feed", "/v1/events"), ("scheduled_runs", "/v1/scheduled-runs")]:
+        add(name, "get", path, DISCOVERY)
+    for name in ["cancel", "retry"]:
+        target = {"workflow_id": ID, "expected_revision": integer()}
+        if name == "retry":
+            target.update(step_id=ID, attempt_id=ID)
+        add("bulk_" + name, "post", "/v1/bulk/" + name, body=obj({"command_id": ID, "reason": string(4096), "targets": array(obj(target), 1, 20)}))
+    add("bulk_result", "get", "/v1/bulk-commands/{command}")
+    for name, path, key, value, role in [
+        ("capacity", "capacity", "max_workers", integer(0, 1024), "operator"),
+        ("outstanding_capacity", "outstanding-capacity", "max_outstanding", {**integer(0, 1000000), "type": ["integer", "null"]}, "operator"),
+        ("budget", "budget", "budget_microunits", {**integer(), "type": ["integer", "null"]}, "accounting")]:
+        add(name, "get", "/v1/admin/" + path, role=role)
+        add("set_" + name, "post", "/v1/admin/" + path, body=obj({**REV, key: value, "reason": string(4096)}), role=role)
+        add(name + "_result", "get", "/v1/admin/" + path + "/commands/{command}", role=role)
+    for name in ["executors", "resources", "telemetry"]:
+        add(name, "get", "/v1/" + name, role="operator" if name == "telemetry" else None)
+    add("measurements", "get", run + "/measurements", {"metrics": array(METRIC, 1, 16), "attempt_scan_limit": integer(1, 10000), "include_contributors": BOOL, "contributor_cursor": string(1024), "contributor_limit": integer(1, 100)}, ["metrics"])
+    report = obj({**REV, "reason": string(512), "measurements": MEASUREMENTS, "attribution": ATTRIBUTION}, ["measurements", "attribution"])
+    report["anyOf"] = [{"required": ["measurements"]}, {"required": ["attribution"]}]
+    report["x-native-max-encoded-bytes"] = 8192
+    add("report_attempt", "post", attempt + "/reports", body=report, role="reporter")
+    add("correct_usage", "post", attempt + "/usage-corrections", body=obj({**REV, "reason": string(512), "expected_usage_microunits": integer(), "usage_microunits": integer(), "receipt_ref": ID}), role="accounting")
+    schedule = obj({"command_id": ID, "schedule_id": ID, "workflow": ID, "version": ID, "input": JSON_VALUE,
+                    "reason": string(4096), "start_at_unix_ms": integer(1), "timezone": enum("UTC"),
+                    "misfire": enum("skip", "coalesce"), "misfire_grace_ms": integer(0, 31535999999),
+                    "enabled": BOOL, "interval_ms": integer(1000, 31536000000), "cron": string()}, ["interval_ms", "cron"])
+    schedule["oneOf"] = [{"required": ["interval_ms"], "not": {"required": ["cron"]}}, {"required": ["cron"], "not": {"required": ["interval_ms"]}}]
+    add("create_schedule", "post", "/v1/schedules", body=schedule)
+    add("schedules", "get", "/v1/schedules", {"after_id": string(), "limit": integer(1, 100)})
+    add("schedule", "get", "/v1/schedules/{schedule}")
+    add("set_schedule", "post", "/v1/schedules/{schedule}/set", body=obj({**REV, "enabled": BOOL, "reason": string(4096)}))
+    add("trigger_schedule", "post", "/v1/schedules/{schedule}/trigger", body=obj({**REV, "reason": string(4096)}))
+    add("schedule_history", "get", "/v1/schedules/{schedule}/history", {"after_sequence": integer(), "limit": integer(1, 100)})
+    add("schedule_result", "get", "/v1/schedule-commands/{command}")
+    return {"openapi": "3.1.0", "info": {"title": "Loom HTTP API", "version": "1.0.0",
+            "description": "Trusted credential scope; stable command identities and reviewed revisions. No executable uploads or caller-supplied context. Native policies remain authoritative. See API.md for recovery/receipt semantics and supported limits."},
+            "security": [{"bearerAuth": []}], "paths": paths,
+            "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}, "schemas": RESPONSES},
+            "x-client-consumers": {"subscribe": {"operationId": "events", "transport": "SSE acknowledged pages"}, "subscribe_activity": {"operationId": "activity", "transport": "SSE acknowledged pages"}}}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    content = json.dumps(generate(), indent=2, ensure_ascii=False) + "\n"
+    if args.check:
+        if not OUTPUT.exists() or OUTPUT.read_text() != content:
+            raise SystemExit("OpenAPI differs; run scripts/generate_service_openapi.py")
+        print("OpenAPI is current")
+    else:
+        OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        OUTPUT.write_text(content)
+        print(OUTPUT.relative_to(ROOT))

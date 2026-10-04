@@ -5,6 +5,13 @@ defmodule Loom.Server.Query do
   @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)a
   @schemas %{
     none: [],
+    measurements: [
+      metrics: :metrics,
+      attempt_scan_limit: {:integer, 1, 10_000},
+      include_contributors: :boolean,
+      contributor_cursor: {:text, 1024},
+      contributor_limit: {:integer, 1, 100}
+    ],
     list: [
       after_id: {:text, 256},
       limit: {:integer, 1, 100},
@@ -145,6 +152,23 @@ defmodule Loom.Server.Query do
 
       _ ->
         :error
+    end
+  end
+
+  defp parse(raw, :metrics) do
+    with {:ok, values} when is_list(values) and length(values) in 1..16 <- Jason.decode(raw) do
+      Enum.reduce_while(values, {:ok, []}, fn value, {:ok, result} ->
+        case Loom.Server.Command.object(value, [:name, :unit]) do
+          {:ok, metric} -> {:cont, {:ok, [metric | result]}}
+          _ -> {:halt, :error}
+        end
+      end)
+      |> case do
+        {:ok, result} -> {:ok, Enum.reverse(result)}
+        _ -> :error
+      end
+    else
+      _ -> :error
     end
   end
 

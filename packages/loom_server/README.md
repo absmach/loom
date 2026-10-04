@@ -1,4 +1,4 @@
-# Loom Server: initial application API
+# Loom Server: application and administration API
 
 `loom_server` exposes the public Loom SDK through authenticated HTTP/JSON and
 bounded SSE replay. This is the first M1 slice of the
@@ -29,7 +29,8 @@ Then supervise the listener:
     scope: %{application: "atomic", tenant: "trusted-account", resource: "runs"},
     actor: %{id: "atomic-service", authority_ref: "current-grant"}
   },
-  workflows: [{"generate", "1"}]
+  workflows: [{"generate", "1"}],
+  roles: [:application]
 }}
 ```
 
@@ -39,6 +40,13 @@ including replay. Account/resource identities come from the resolver, never from
 input fields. The initial API supports one exact trusted scope per credential;
 caller-selected account delegation is not implemented. Provision scoped credentials
 or resolve account authority through a trusted host integration.
+
+Optional trusted `roles` defaults to `[:application]`. Grant `:operator` explicitly
+for shared capacity/telemetry, `:accounting` for budget/corrections, and `:reporter`
+for retained attempt reports. Combine roles only where intended. These route checks
+are additional to native action policy; they do not verify effect receipts or grant
+worker authority. Reject/expire a credential in the resolver and revoke its retained
+`authority_ref` in native policy for background schedules as well as HTTP requests.
 
 Workflow definitions are immutable deployment configuration. Registry keys must
 match the definition name/version; retain old versions for command replay.
@@ -52,8 +60,10 @@ credentials and a production credential issuer remain later work.
 ## Version 1 routes
 
 The [API reference](API.md) defines read options, pagination, validation errors and
-compatibility conventions. The server/client now expose 33 facade methods, including
-discovery, recovery, bulk controls and recurring schedules. See its route and command
+compatibility conventions. The server/client now cover all 51 existing facade methods,
+plus capability discovery. Two facade methods are client subscription consumers over
+existing read routes. The [OpenAPI document](priv/openapi.json) inventories all 50 HTTP
+operations; its projection responses remain extensible. See its route and command
 tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
@@ -89,10 +99,13 @@ commands succeed. Native product policy must validate approval receipts.
 
 JSON events return `events`, `next_cursor`, `has_more` and `event_history`. With
 `Accept: text/event-stream`, SSE frames use the durable workflow sequence as `id`.
-Each connection serves one bounded page and closes. Reconnect with `Last-Event-ID`,
+Each connection serves one bounded page, ends with a `loom_page` metadata frame,
+and closes. Reconnect with `Last-Event-ID`,
 which takes precedence over the URL cursor. This is replay/polling, not a permanent
 push connection. Native browser EventSource cannot supply bearer headers; use an
-authenticated streaming client.
+authenticated streaming client. `loom_client` now provides acknowledged SSE
+consumers, explicit cancellation, transient read reconnects and cursor recovery errors.
+Activity reads support one `loom_activity_page` SSE frame with full capture metadata.
 
 Errors use `{"schema_version":1,"error":{"code":"..."}}`: 401 authentication,
 403 forbidden, 404 unavailable/cross-scope run, 409 idempotency/revision conflicts,
@@ -115,6 +128,9 @@ injection, revoked authority, gate/cancel receipts, cursor expiry and SSE reconn
 Discovery/recovery/bulk/schedule tests also cover session authority, verified retry,
 resume, external cancellation, delayed retry cancellation, mixed bulk outcomes,
 actor-bound receipts, immutable templates and revocation before recurring dispatch.
+The remaining surface tests cover explicit service roles, shared setting replay,
+late attempt reports versus verified accounting, child lineage, telemetry, SSE
+backpressure, malformed/oversized/truncated pages, cancellation and bounded retries.
 The default suite uses disposable ETS. To run the same HTTP suite plus an instance
 restart checks on an owned disposable PostgreSQL database:
 

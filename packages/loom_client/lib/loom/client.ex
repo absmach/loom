@@ -9,6 +9,55 @@ defmodule Loom.Client do
   """
 
   def submit(client, command), do: request(client, :post, "/v1/runs", command)
+  def capabilities(client), do: request(client, :get, "/v1/capabilities")
+  def capacity(client), do: request(client, :get, "/v1/admin/capacity")
+  def set_capacity(client, command), do: request(client, :post, "/v1/admin/capacity", command)
+
+  def capacity_result(client, id),
+    do: request(client, :get, "/v1/admin/capacity/commands/" <> segment(id))
+
+  def outstanding_capacity(client), do: request(client, :get, "/v1/admin/outstanding-capacity")
+
+  def set_outstanding_capacity(client, command),
+    do: request(client, :post, "/v1/admin/outstanding-capacity", command)
+
+  def outstanding_capacity_result(client, id),
+    do: request(client, :get, "/v1/admin/outstanding-capacity/commands/" <> segment(id))
+
+  def budget(client), do: request(client, :get, "/v1/admin/budget")
+  def set_budget(client, command), do: request(client, :post, "/v1/admin/budget", command)
+
+  def budget_result(client, id),
+    do: request(client, :get, "/v1/admin/budget/commands/" <> segment(id))
+
+  def executors(client), do: request(client, :get, "/v1/executors")
+  def resources(client), do: request(client, :get, "/v1/resources")
+  def telemetry(client), do: request(client, :get, "/v1/telemetry")
+
+  def report_attempt(client, id, step, attempt, command),
+    do: request(client, :post, attempt_path(id, step, attempt) <> "/reports", command)
+
+  def correct_usage(client, id, step, attempt, command),
+    do: request(client, :post, attempt_path(id, step, attempt) <> "/usage-corrections", command)
+
+  def submit_child(client, id, step, attempt, command),
+    do: request(client, :post, attempt_path(id, step, attempt) <> "/child-runs", command)
+
+  def measurements(client, id, metrics, options \\ []),
+    do: query(client, path(id) <> "/measurements", [{:metrics, metrics} | Enum.to_list(options)])
+
+  def subscribe(client, id, options \\ []),
+    do: Loom.Client.Subscription.start_link(client, path(id) <> "/events", :events, options)
+
+  def subscribe_activity(client, id, step, attempt, options \\ []),
+    do:
+      Loom.Client.Subscription.start_link(
+        client,
+        attempt_path(id, step, attempt) <> "/activity",
+        :activity,
+        options
+      )
+
   def get(client, id), do: request(client, :get, path(id))
   def list(client, options \\ []), do: query(client, "/v1/runs", options)
 
@@ -110,7 +159,7 @@ defmodule Loom.Client do
         else: {url, headers, ~c"application/json", Jason.encode!(body)}
 
     timeout = Map.get(client, :timeout, 10_000)
-    options = [timeout: timeout, connect_timeout: timeout, autoredirect: false]
+    options = [timeout: timeout, connect_timeout: timeout, autoredirect: false, autoretry: 0]
 
     case :httpc.request(method, request, options, body_format: :binary) do
       {:ok, {{_, status, _}, _, bytes}} ->

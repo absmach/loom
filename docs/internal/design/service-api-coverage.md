@@ -1,16 +1,17 @@
 # Service API coverage ledger
 
-**Status:** Implementation checklist, 2026-10-04; baseline `0cb142b`.
+**Status:** Existing facade covered, 2026-10-05; historical baseline `0cb142b`.
 **Owner plan:** [Complete implementation programme](loom-completion-plan.md).
 
 There are 51 distinct public function names in the main `Loom` facade, excluding
 its two lifecycle delegates. This is a function inventory, not a promise of 51
 separate HTTP routes. Subscriptions need client behavior as well as transport;
 builders and transactional helpers must retain their proper execution boundaries.
-Thirty-three methods currently have server routes and HTTP client implementations;
-18 facade methods remain pending. `events` supports sequence/limit paging and the
-optional type filter; subscription consumers remain pending. Submission supports
-optional authorized session correlation.
+All 51 methods now have a network/client counterpart: 49 HTTP adapters and two
+acknowledged SSE consumers. Capability discovery adds one service-only method,
+for 50 HTTP operations and 52 client method names. `events` supports type filtering;
+submission supports authorized session correlation. This closes the inventory of
+existing facade methods, not the future worker/loop/accounting/lease contracts below.
 
 ## Existing facade inventory
 
@@ -22,24 +23,24 @@ every action must retain the native permission and current scope checks.
 
 | Capability | Intended caller | SDK functions | Network/client coverage |
 | --- | --- | --- | --- |
-| Submission and lineage | Application | `submit`, `submit_child` | Implemented: `submit`; Pending: `submit_child` |
+| Submission and lineage | Application | `submit`, `submit_child` | Implemented: both; independent children, no join/cancel propagation |
 | Run controls and approvals | Application | `cancel`, `decide_gate` | Implemented: `cancel`, `decide_gate` |
 | Recovery and delayed retries | Authorized application/operator | `retry`, `resume`, `reconcile`, `cancel_effect`, `schedule_retry`, `cancel_retry` | Implemented: all six |
 | Bulk controls and receipts | Authorized application/operator | `bulk_cancel`, `bulk_retry`, `bulk_result` | Implemented: all three |
 | Discovery and summaries | Application/operator, filtered by authority | `get`, `list`, `sessions`, `aggregate`, `attention`, `history`, `event_feed`, `scheduled_runs` | Implemented: all eight |
 | Schedules and receipts | Authorized application/operator | `create_schedule`, `set_schedule`, `trigger_schedule`, `schedule`, `schedules`, `schedule_history`, `schedule_result` | Implemented: all seven |
-| Capacity administration | Operator; never implicit application authority | `capacity`, `set_capacity`, `capacity_result`, `outstanding_capacity`, `set_outstanding_capacity`, `outstanding_capacity_result` | Pending: `capacity`, `set_capacity`, `capacity_result`, `outstanding_capacity`, `set_outstanding_capacity`, `outstanding_capacity_result` |
-| Budget administration and corrections | Authorized accounting/operator | `budget`, `set_budget`, `budget_result`, `correct_usage` | Pending: `budget`, `set_budget`, `budget_result`, `correct_usage` |
-| Attempt evidence | Application reads; authorized producer writes | `report_attempt`, `attempt`, `attempts`, `spans`, `child_runs`, `activity`, `measurements` | Implemented: `attempt`, `attempts`, `spans`, `child_runs`, `activity`; Pending: `report_attempt`, `measurements` |
-| Events and subscriptions | Application/operator | `events`, `subscribe`, `subscribe_activity` | Implemented: `events`; Pending: `subscribe`, `subscribe_activity` |
-| Execution/service visibility | Authorized operator/application reads | `executors`, `resources`, `telemetry` | Pending: `executors`, `resources`, `telemetry` |
+| Capacity administration | Explicit operator role plus native policy | `capacity`, `set_capacity`, `capacity_result`, `outstanding_capacity`, `set_outstanding_capacity`, `outstanding_capacity_result` | Implemented: all six |
+| Budget administration and corrections | Explicit accounting role plus native policy | `budget`, `set_budget`, `budget_result`, `correct_usage` | Implemented: all four |
+| Attempt evidence | Application reads; explicit reporter role plus native policy for reports | `report_attempt`, `attempt`, `attempts`, `spans`, `child_runs`, `activity`, `measurements` | Implemented: all seven |
+| Events and subscriptions | Application/operator | `events`, `subscribe`, `subscribe_activity` | Implemented: reads plus bounded acknowledged SSE consumers |
+| Execution/service visibility | Native authorized reads; explicit operator role for telemetry | `executors`, `resources`, `telemetry` | Implemented: all three |
 
 ## Supporting modules and new contracts
 
 | Surface | Required treatment |
 | --- | --- |
 | `Loom.Instance`, `Loom.Postgres`, lifecycle delegates | Host deployment only: no public arbitrary process start, pool credentials, migration or SQL endpoint |
-| `Loom.Workflow`, `Loom.Schedule`, `Loom.Capacity`, `Loom.Budget`, measurement builders | Add engine-independent client builders where useful; preserve validation, exact reviewed revisions and stable IDs |
+| `Loom.Workflow`, `Loom.Schedule`, `Loom.Capacity`, `Loom.Budget`, measurement builders | `Loom.Client.Commands` now builds wire commands from reviewed snapshots; native validation remains authoritative. Definition/graph builders stay host-side |
 | `Loom.Authorization` | Server-side current authority; never send executable callbacks or trust caller-supplied context |
 | `Loom.Operation` | Worker SDK behavior plus versioned registration/routing, claim/acknowledgement, renewal, completion and reconciliation contracts (W2) |
 | `Loom.Activity`, `Loom.Span` | Scoped worker evidence reporting bound to an authorized attempt/generation; observation is not completion or billing proof |
@@ -67,21 +68,26 @@ every action must retain the native permission and current scope checks.
 
 For subscriptions, additionally implement SSE consumption, explicit cursor persistence,
 reconnect/backoff, cancellation, bounded buffering and expired-cursor recovery. The
-current client only polls JSON event pages. Automatic command retry must preserve
-its original identity and scope; never turn a network retry into a new execution.
+current client implements these through bounded acknowledged SSE pages. Commands
+are not automatically retried; manual replay must preserve original identity and
+scope, never turning a network retry into a new execution.
 
-## Contract decisions required before widening access
+## Current contract decisions and remaining deployment work
 
-1. Select a trusted account/resource delegation mechanism. Existing credentials
-   resolve to one exact scope; a body field cannot become authority.
-2. Separate application, operator/accounting and worker credentials. An application
-   token must not acquire instance-wide budget or capacity administration by default.
+1. Credentials resolve to one exact trusted scope; hosts issue/resolve account/resource
+   authority. Body/query scope selection is rejected. Broader cross-scope delegation
+   requires a separately designed contract, not an implicit extension of this API.
+2. Application, operator, accounting and reporter service roles are explicit and
+   still require native permissions. Workers remain a separate future identity and
+   fencing contract. Credential issuance/rotation belongs to the deployment host.
 3. Keep the initial exact-scope idempotency namespace explicit. If a future API adds
    application-wide keys, specify persistent resolution and compatibility for existing
    receipts before switching; do not silently change workflow identities.
-4. Specify client/server compatibility, optional capabilities, unknown fields, versions
-   and deprecation rules. Pin immutable workflow versions and replay requirements.
-5. Keep workflow registration declarative and trusted; no runtime executable uploads.
+4. `/v1/capabilities`, strict request schemas, extensible response projections and the
+   OpenAPI 3.1 document define compatibility. Clients check features before using new
+   options; older servers can return 404. Projection response types remain extensible
+   rather than exhaustively typed. Workflow versions and replay identities stay pinned.
+5. Workflow registration remains trusted deployment configuration; no runtime executable uploads.
 
 ## S1b delivery evidence — 2026-10-04
 
@@ -131,7 +137,50 @@ revision `ecf4cb7e6ce02c0b7519a49744b734f0ee1f1fbf` and working-tree source SHA-
 This directory may be ephemeral. These are deterministic local HTTP and instance
 restart checks, not fresh-VM failover, remote-worker recovery or Atomic cutover evidence.
 
-Next: capacity/budget/accounting administration, remaining evidence/visibility APIs,
-child submission and subscription consumers. Scope delegation/operator credential
-topology, capability negotiation, client builders and OpenAPI remain pending. Worker
-APIs require a separate W2 implementation.
+The remaining facade work identified at this checkpoint is delivered below. Worker
+APIs still require a separate W2 implementation.
+
+## S1d and S1e delivery — 2026-10-05
+
+The larger combined batch closes all 18 remaining facade entries, adds capability
+discovery, and supplies engine-independent command builders. Explicit trusted
+`operator`, `accounting` and `reporter` roles gate sensitive routes in addition to
+native policy. Default application principals gain no new sensitive route authority.
+Shared settings preserve actor/scope-bound receipts and do not restore old limits
+on replay. Reported counters remain separate from verified accounting corrections.
+Child submissions retain native atomic lineage and independent workflow semantics.
+
+Subscriptions consume bounded SSE pages, deliver one unacknowledged page at a time,
+allow only subscriber acknowledgements, monitor subscriber death and cancel in-flight
+reads. Transient GET failures use capped exponential reconnects; final errors and
+retention gaps stop for explicit application recovery. Command requests disable
+OTP's `Retry-After` retry behavior. Successful streamed pages are capped at 1 MiB;
+non-success response buffering remains handled by OTP. Clients persist their own
+processed cursor and deduplicate replay.
+
+The [OpenAPI 3.1 document](../../../packages/loom_server/priv/openapi.json) has 50
+HTTP operations and two named subscription consumers. Request schemas specify
+fields/types/bounds, while success projections remain extensible objects with detailed
+native semantics in the API reference. A contract test compares the complete facade,
+independent client and published route inventory. The generator supports `--check`.
+
+Validation: 36 tests passed in the ETS HTTP/contract profile (three PostgreSQL-only
+tests excluded); all 39 passed on PostgreSQL, including durable administrative,
+attempt-report and usage-correction replay after instance restart. The independent
+client's two builder/parser tests passed without engine dependencies. Formatting,
+warning-free compilation, architecture boundaries, generated-spec freshness and
+OpenAPI standards validation passed. The disposable database was removed successfully.
+
+Local evidence: `/tmp/loom-server-complete-api-pg-20261005-2/report.json`, base
+revision `8926827ff294f80ac59d61bfbb37ecfd08c430a8`, source SHA-256
+`502661da974979b4275f95c4221eab6903fe43f231dea96a808085bf35c54e7b`.
+The initial `-1` run failed because the new restart fixture declared reported
+measurements with no counters; the corrected fixture reports an explicit zero, and
+the OpenAPI contract now records the native status/counter rule. Both fixtures were
+cleaned up. Evidence directories are local and may be ephemeral.
+
+The next batch is S1f: a packaged PostgreSQL service host, credential/deployment
+configuration and separate-process consumer/restart qualification. Then S2 builds
+remote-worker ownership, heartbeats, fencing and durable completion. This batch
+does not change storage schemas or qualify fresh-VM/database failover, worker loss,
+Atomic cutover, named capacity pools or provider billing.

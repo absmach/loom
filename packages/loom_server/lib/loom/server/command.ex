@@ -3,7 +3,29 @@ defmodule Loom.Server.Command do
 
   @revision [:command_id, :expected_revision]
   @attempt @revision ++ [:step_id, :attempt_id]
+  @measurements [
+    {:status, {:enum, [:reported, :not_applicable, :unknown]}},
+    {:counters, {:objects, [:name, :unit, :value], 0, 16}}
+  ]
   @schemas %{
+    set_capacity: @revision ++ [:max_workers, :reason],
+    set_outstanding_capacity: @revision ++ [{:max_outstanding, :json}, :reason],
+    set_budget: @revision ++ [{:budget_microunits, :json}, :reason],
+    correct_usage:
+      @revision ++ [:expected_usage_microunits, :usage_microunits, :receipt_ref, :reason],
+    report_attempt:
+      @revision ++
+        [
+          :reason,
+          {:measurements, {:optional, {:versioned, @measurements}}},
+          {:attribution,
+           {:optional,
+            {:object,
+             [
+               {:status, {:enum, [:reported, :unknown, :not_applicable]}},
+               {:identities, {:objects, [:kind, :name, {:source, :optional}], 0, 8}}
+             ]}}}
+        ],
     retry: @attempt,
     reconcile: @attempt,
     cancel_effect: @attempt,
@@ -67,7 +89,7 @@ defmodule Loom.Server.Command do
         key -> {Atom.to_string(key), {key, :scalar}}
       end)
 
-    required = for {name, {_, type}} <- spec, type != :optional, do: name
+    required = for {name, {_, type}} <- spec, not optional?(type), do: name
 
     if Map.keys(value) -- Map.keys(spec) == [] and required -- Map.keys(value) == [] do
       Enum.reduce_while(value, {:ok, %{}}, fn {name, raw}, {:ok, result} ->
@@ -92,6 +114,12 @@ defmodule Loom.Server.Command do
   end
 
   defp field(value, :json), do: input(value)
+  defp field(value, {:optional, type}), do: field(value, type)
+  defp field(value, {:object, fields}), do: object(value, fields)
+
+  defp field(value, {:versioned, fields}) do
+    with {:ok, result} <- object(value, fields), do: {:ok, Map.put(result, :schema_version, 1)}
+  end
 
   defp field(value, {:enum, choices}) do
     case Enum.find(choices, &(Atom.to_string(&1) == value)) do
@@ -100,8 +128,10 @@ defmodule Loom.Server.Command do
     end
   end
 
-  defp field(values, {:objects, fields, max})
-       when is_list(values) and length(values) >= 1 and length(values) <= max do
+  defp field(values, {:objects, fields, max}), do: field(values, {:objects, fields, 1, max})
+
+  defp field(values, {:objects, fields, min, max})
+       when is_list(values) and length(values) >= min and length(values) <= max do
     Enum.reduce_while(values, {:ok, []}, fn value, {:ok, results} ->
       case object(value, fields) do
         {:ok, result} -> {:cont, {:ok, [result | results]}}
@@ -114,9 +144,13 @@ defmodule Loom.Server.Command do
     end
   end
 
-  defp field(_, {:objects, _, _}), do: error(:invalid_request)
+  defp field(_, {:objects, _, _, _}), do: error(:invalid_request)
   defp field(value, _) when is_map(value) or is_list(value), do: error(:invalid_request)
   defp field(value, _), do: {:ok, value}
+
+  defp optional?(:optional), do: true
+  defp optional?({:optional, _}), do: true
+  defp optional?(_), do: false
 
   defp json(_, depth) when depth > 24, do: throw(:input_too_deep)
   defp json(nil, _), do: :null

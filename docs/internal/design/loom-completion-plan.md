@@ -37,16 +37,15 @@ override newer closure records. Current PostgreSQL recovery instructions are in
 
 ## Current progress after the baseline
 
-S1b and S1c, plus the schedule part of S1d, are implemented. The independent HTTP
-client now covers 33 of the 51 facade methods: run/evidence reads, all current
-discovery queries, recovery/delayed retries, bulk commands/receipts and schedules,
-in addition to the original submit/events/cancel/approval routes. Submission also
-supports session correlation, and events support type filters. All 23 application
-HTTP tests pass on an isolated PostgreSQL fixture, including instance restart with
-submission, bulk and schedule receipt replay. The ETS profile passes 21 tests with
-the two PostgreSQL-only tests excluded. See the
-[API ledger](service-api-coverage.md#s1c-and-schedule-delivery--2026-10-04) for evidence
-and precise limits. This does not close S1, M1 or remote-worker work.
+S1b–S1e now cover all 51 existing facade methods: 49 HTTP adapters plus two client
+subscription consumers. Capability discovery adds one service-only method.
+The latest combined batch adds all remaining administration, reporting/measurements,
+usage correction, visibility and child-submission methods; explicit service roles;
+acknowledged SSE with bounded reconnects; independent command builders; and an
+OpenAPI 3.1 request/route catalogue. Responses retain extensible native projections.
+See the [API ledger](service-api-coverage.md#s1d-and-s1e-delivery--2026-10-05) for tests
+and precise limits. Existing API coverage does not close S1f deployment packaging,
+M1 remote execution or future worker/loop/accounting/lease contracts.
 
 ## Architectural decisions carried forward
 
@@ -150,7 +149,8 @@ only when an unresolved product policy or external constraint changes the contra
 | S9 — HA and expanded scale | W16 and W17 expanded workload/failure profile | Ownership/failover ADR implemented; partition, restore/upgrade and soak gates pass on the target topology |
 
 S1 families can land together when their contracts and validation fit one batch.
-S1c and schedules were combined at the owner's request for a larger delivery.
+S1c and schedules were combined, followed by all remaining facade APIs and client
+consumers/contracts in a second larger batch, at the owner's request.
 S3 designs may proceed together,
 but do not claim integrated loop/accounting/fencing acceptance before all required
 contracts work together. HA design can start earlier; the initial Atomic release
@@ -180,18 +180,19 @@ not merely an empty worker queue.
 - [x] Inventory all 51 facade functions and supporting/new protocol surfaces.
 - [x] Include both W1–W11 and previously deferred W12–W18 with dependencies/gates.
 - [x] S1a first slice: document v1 wire/query/error conventions and current API coverage.
-- [ ] S1a remaining: delegated scope/role topology, capability negotiation and the
-  complete versioned machine-readable API specification before broad exposure.
+- [x] S1a contract: exact scope per trusted credential, explicit service roles,
+  capability discovery and versioned OpenAPI request/route catalogue. Native response
+  projections remain extensible; richer generated response models can be added later.
 - [x] S1b: add run listing and attempt/activity/span/child evidence routes and client
   methods, with authorization, bounds, cursor and error tests on ETS and PostgreSQL.
 - [x] S1c: add remaining discovery, recovery, bulk and receipt APIs, with matching
   client methods and ETS/PostgreSQL conformance.
 - [x] S1d schedules: registered templates, enable/disable, manual trigger, list/history
   and actor-bound receipts; UTC timing and current native dispatch permissions.
-- [ ] S1d remaining: capacity/budget/accounting administration with explicit operator
-  permissions; complete remaining measurement/reporting and service visibility APIs.
-- [ ] S1e: add subscription consumers, client builders, versioned API specification
-  and API-family conformance; preserve engine-independent packaging.
+- [x] S1d remaining: capacity/budget/accounting administration with explicit roles and
+  native permission checks; measurement/reporting, visibility and child-submission APIs.
+- [x] S1e: acknowledged SSE consumers, client command builders, versioned API request
+  specification and API-family conformance; independent client packaging verified.
 - [ ] S1f: package the durable service host and run PostgreSQL HTTP restart/replay
   checks using disposable databases, then proceed to S2 worker lifecycle work.
 

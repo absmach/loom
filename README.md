@@ -61,7 +61,8 @@ shared-deployment qualification remain pending. The
 [complete implementation roadmap](docs/internal/design/loom-completion-plan.md)
 covers the backbone, older deferred work and Atomic integration. The
 [API coverage ledger](docs/internal/design/service-api-coverage.md) tracks the
-33 implemented service/client methods and the remaining API surface.
+all 51 existing facade methods now covered by the service/client, plus capability
+discovery, and distinguishes them from future worker and orchestration APIs.
 
 ## Dashboard direction
 
