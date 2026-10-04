@@ -30,7 +30,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
         <button
           :if={:create_schedule in @state.capabilities && idle?(@state, @params)}
           id="schedule-new"
-          class="loom-button"
+          class="loom-button loom-button-primary"
           phx-click="schedule_new"
         >New schedule</button>
       </header>
@@ -250,7 +250,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
             <button type="button" class="loom-button" phx-click="schedule_clear">Cancel</button><button
               id="schedule-preview"
               type="submit"
-              class="loom-button"
+              class="loom-button loom-button-primary"
             >Review request</button>
           </div>
         </form>
@@ -297,7 +297,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
           <div class="loom-action-buttons">
             <button class="loom-button" phx-click="schedule_clear">Cancel</button><button
               id="schedule-confirm"
-              class="loom-button"
+              class="loom-button loom-button-primary"
               phx-click="schedule_confirm"
             >Confirm request</button>
           </div>

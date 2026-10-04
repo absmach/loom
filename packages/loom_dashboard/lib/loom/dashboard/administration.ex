@@ -217,7 +217,7 @@ defmodule Loom.Dashboard.Administration do
               Only this reviewed change will be applied. Current permissions and revision are checked again.
             </p>
             <div class="loom-action-buttons">
-              <button class="loom-button" phx-click="admin_confirm">Confirm change</button><button
+              <button class="loom-button loom-button-primary" phx-click="admin_confirm">Confirm change</button><button
                 class="loom-button"
                 phx-click="admin_cancel"
               >Cancel</button>
@@ -276,7 +276,7 @@ defmodule Loom.Dashboard.Administration do
                 {t.label}
               </option></select></label>
               <label>Reason<input name="admin[reason]" maxlength="512" required /></label>
-              <button class="loom-button">Review change</button>
+              <button class="loom-button loom-button-primary">Review change</button>
             </form>
           </details>
           <section :if={@section == :settings} class="loom-panel loom-admin-card">
@@ -324,7 +324,9 @@ defmodule Loom.Dashboard.Administration do
                         entry.id == @access.context.actor.id
                       }>You</small></strong></span>
                     </td>
-                    <td><span class="loom-badge">{entry[:status] || "Unknown"}</span></td><td>
+                    <td>
+                      <span class="loom-badge" data-role={entry[:status]}>{entry[:status] || "Unknown"}</span>
+                    </td><td>
                       {@access.title}
                     </td><td><span class="loom-badge status-completed">Active</span></td>
                   </tr>
@@ -340,7 +342,10 @@ defmodule Loom.Dashboard.Administration do
                 data-entry={entry.id}
               >
                 <header>
-                  <h2>{entry.label}</h2><span :if={entry[:status]} class="loom-badge">{entry.status}</span>
+                  <h2>{entry.label}</h2><span
+                    :if={entry[:status]}
+                    class={["loom-badge", entry.status == "Enabled" && "health-healthy"]}
+                  >{entry.status}</span>
                 </header>
                 <dl class="loom-admin-facts">
                   <div :for={detail <- entry.details}>

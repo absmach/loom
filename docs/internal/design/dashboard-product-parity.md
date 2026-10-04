@@ -13,16 +13,16 @@ step, attempt and workspace; session links retain the namespace and session ID.
 | Preview | Product surface | Implementation and evidence |
 | --- | --- | --- |
 | Overview | `/loom/overview` | Actual cohort summaries, throughput, current resource observations, recent runs and expandable unresolved attention. |
-| Needs attention | `/loom/attention` | Featured actionable cards plus the complete paginated inbox. Cards select distinct issue kinds from the visible page; counts cover the authorized inbox. |
+| Needs attention | `/loom/attention` | Four all-age issue summaries, semantic issue badges, featured actionable cards and the complete paginated inbox. Cards select distinct issue kinds from the visible page; counts cover the authorized inbox. |
 | Runs | `/loom` | Compact table, search, status/range filters, columns, saved views and bulk review. |
-| Run execution | `/loom/runs/:id` | Horizontal graph, selected-step inspector and durable history. Compact header and graph preserve room for evidence. |
-| Timeline | Run `tab=execution&execution_view=timeline` | Recorded attempts and waits, zoom, expansion and exact evidence selection. |
-| Logs | Run `tab=logs` | Retained activity for the selected attempt, search, paging and pause/follow. A run without captured activity has an explicit empty state. |
-| Output | Run `tab=output` | Host-supplied artifacts, inspection and evaluator results. The demo's real checks replace the concept's fictional twelve checks. |
+| Run execution | `/loom/runs/:id` | Horizontal graph, selected-step inspector and durable history. Compact inline timing metadata and tinted completed/waiting graph nodes preserve room for evidence. |
+| Timeline | Run `tab=execution&execution_view=timeline` | Recorded attempts and waits, zoom, expansion and exact evidence selection. Blue queue, green execution, amber approval and purple model spans match the semantic palette. |
+| Logs | Run `tab=logs` | Retained activity for the selected attempt, search, paging and pause/follow. Monospace rows use blue info, amber warning and red error badges; metadata JSON uses the shared syntax renderer. A run without captured activity has an explicit empty state. |
+| Output | Run `tab=output` | A result column alongside the execution/evidence package, with host-supplied artifacts, inspection and evaluator results. The demo's real checks replace the concept's fictional twelve checks. |
 | Decisions | Run `tab=decisions` | Candidate and policy evidence, reviewed commands, reasons, receipts and revision checks. |
 | Outcome recovery | Suspended run execution | Exact attempt outcome inspection, recovery receipts, separate continuation and external cancellation. |
 | Sessions | `/loom/sessions`, then a session | Discovery table, session context card, authorized state counts and member runs with return navigation. |
-| Events | `/loom/events` | Cross-run retained events, readable event labels, search/type filters, stable cursors and exact history links. Empty searches now match all rows instead of raising a binary-pattern error. |
+| Events | `/loom/events` | Cross-run retained events, colored event-type badges, search/type filters, stable cursors and exact history links. Empty searches now match all rows instead of raising a binary-pattern error. |
 | Workflows | `/loom/workflows` | Three-column library, host descriptions, pinned versions, step/gate counts, real sampled activity, verified run links and expandable definition/schema details. Six explicitly registered demo definitions. |
 | Cron jobs | `/loom/schedules` | Current-page summary cards, UTC cron/interval cadence, next due time, creation, review, pause/resume, trigger, occurrences and receipts. |
 | Scheduled runs | `/loom/scheduled` | Exact delayed retry discovery, not-before time, state and links; explanations distinguish retries from recurring schedules. |
@@ -53,14 +53,31 @@ throughput. Description, step count and gate count are optional bounded host
 metadata; older providers still work. Missing costs, token measurements, external
 resources and acceptance evidence remain unknown or absent.
 
+## Detail and theme review
+
+The shared palette now covers primary actions, graph nodes, timeline spans, issue
+and event badges, sandbox lifecycle, member roles, chart legends and accounting
+summaries. Panel heading styles preserve status badge colors. Destructive actions remain visually distinct. JSON keys, strings,
+numbers, booleans and null values retain separate theme-aware colors in native
+evidence, output, candidate/policy evidence, metadata and workflow schemas.
+
+Runs uses compact inline cohort counts; Metrics retains its summary cards. Run
+headers use inline timing metadata, Output separates the result and evidence
+package, and run Usage groups token and budget evidence into responsive columns.
+Expanded forms, schema/JSON panels and local scrolling are included in the audit.
+
 ## Repeatable qualification
 
-`scripts/check_dashboard_design.cjs` captures 22 live views (including session
-detail) in desktop dark, desktop light and mobile dark: 66 screenshots plus a
-gallery and `validation.json`. It checks populated default Events, the desktop
-three-column/mobile single-column workflow library, compact cards, readable
-settings values, three capacity cards with policy rows, four usage summaries above the fold, filter disclosure, sandbox measurement table, integration layout, document overflow and browser
-errors. Review the images as well as the assertions.
+`scripts/check_dashboard_design.cjs` captures 39 views and expanded states in
+desktop dark, desktop light, mobile dark and mobile light: 156 screenshots plus a
+gallery and `validation.json`. This includes every run tab, graph/timeline, gate
+selection, separate mobile graph/inspector panes, metrics, session detail, workflow schemas, native JSON, decision
+evidence, approval confirmation, run token usage, capacity/budget details, saved
+view options and organization/webhook/schedule forms. It checks semantic graph
+colors, event badges, JSON token colors and copyable content, result/evidence
+columns, responsive layouts, document overflow and browser errors. Review the
+images as well as the assertions. Use a freshly seeded disposable host: engine
+recovery can suspend open gates after a restart.
 
 ```sh
 LOOM_DASHBOARD_URL=http://127.0.0.1:4116 \

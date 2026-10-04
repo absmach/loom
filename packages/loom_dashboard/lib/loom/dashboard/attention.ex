@@ -141,6 +141,22 @@ defmodule Loom.Dashboard.Attention do
           id="attention-refresh"
         >Refresh inbox</.link>
       </div>
+      <div class="loom-stats" id="attention-summary" aria-label="Unresolved issue counts">
+        <div
+          :for={
+            {type, title} <- [
+              {:approval_needed, "Awaiting approval"},
+              {:outcome_unknown, "Unknown outcomes"},
+              {:recovery_required, "Recovery required"},
+              {:capacity_blocked, "Capacity holds"}
+            ]
+          }
+          class="loom-stat"
+        >
+          <span>{title}</span><strong class={"kind-#{type}"}>{Map.get(@page.counts, type, 0)}</strong>
+          <small>Across all run dates</small>
+        </div>
+      </div>
       <nav class="loom-attention-filters" aria-label="Issue types">
         <.link
           :for={{id, type, title} <- @kinds}
@@ -160,7 +176,9 @@ defmodule Loom.Dashboard.Attention do
               Waiting
             </dt><dd>{age(issue.since_unix_ms, @page.as_of_unix_ms)}</dd>
           </dl>
-          <.link navigate={issue_path(@base, @params, issue)} class="loom-button">{action(issue.kind)} →</.link>
+          <.link navigate={issue_path(@base, @params, issue)} class="loom-button loom-button-primary">{action(
+            issue.kind
+          )} →</.link>
         </article>
       </div>
       <section class="loom-panel">

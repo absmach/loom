@@ -60,6 +60,7 @@
   --loom-avatar-bg: #e4dff8;
   --loom-avatar-text: #6250b9;
   --loom-subtle: #f0f2f8;
+  --loom-on-accent: #ffffff;
   --loom-button: #f5f6fb;
   --loom-button-hover: #e9ecf5;
   --loom-button-border: #c9d0e1;
@@ -105,6 +106,7 @@
   --loom-avatar-bg: #292641;
   --loom-avatar-text: #c1baff;
   --loom-subtle: #10141d;
+  --loom-on-accent: #18132f;
   --loom-button: #192030;
   --loom-button-hover: #272e44;
   --loom-button-border: #343e52;
@@ -401,7 +403,7 @@
   font-weight: 600;
   @apply flex items-center gap-2;
 }
-.loom-dashboard .loom-panel-title > span {
+.loom-dashboard .loom-panel-title > span:not(.loom-badge) {
   font-size: 13px;
   color: var(--loom-muted);
 }
@@ -574,12 +576,16 @@
   color: var(--loom-green);
 }
 .loom-dashboard .status-running,
+.loom-dashboard .status-started,
 .loom-dashboard .status-ready {
   color: var(--loom-accent);
 }
 .loom-dashboard .status-waiting_for_approval,
 .loom-dashboard .status-waiting_gate,
 .loom-dashboard .status-suspended,
+.loom-dashboard .status-scheduled,
+.loom-dashboard .status-blocked,
+.loom-dashboard .status-interrupted,
 .loom-dashboard .status-uncertain {
   color: var(--loom-amber);
 }
@@ -1120,8 +1126,6 @@
 @media (max-width: 600px) { .loom-dashboard :is(#workflow-continuation, #retry-schedule) { padding: 16px; } }
 .loom-dashboard .loom-operator-actions { margin-bottom: 22px; }
 .loom-dashboard .loom-action-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
-.loom-dashboard .loom-action-approve { color: var(--loom-green); border-color: var(--loom-green); }
-.loom-dashboard .loom-action-reject, .loom-dashboard .loom-action-cancel { color: var(--loom-red); border-color: var(--loom-red); }
 .loom-dashboard .loom-action-notice { padding: 12px 16px; margin: 0 0 18px; border: 1px solid var(--loom-border); border-radius: 9px; color: var(--loom-text); background: var(--loom-panel); }
 .loom-dashboard .loom-confirmation { padding: 22px; }
 .loom-dashboard .loom-confirmation h2 { font-size: 16px; margin: 0 0 10px; }
@@ -1339,7 +1343,7 @@
 .loom-dashboard .loom-run-summary:not(.loom-stats) small { display: none; }
 .loom-dashboard #aggregate-freshness { margin: 8px 0 16px; font-size: 13px; }
 .loom-dashboard .loom-run-controls { margin-bottom: 16px; }
-.loom-dashboard .loom-run-controls .loom-filters { padding: 18px 24px; }
+.loom-dashboard .loom-run-controls .loom-filters { padding: 12px 20px; }
 .loom-dashboard .loom-view-description { margin: 0 0 16px; font-size: 14px; }
 .loom-dashboard .loom-bulk-idle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--loom-border); border-radius: 0; }
 .loom-dashboard .loom-bulk-idle .loom-panel-title { padding: 0; border: 0; }
@@ -1422,7 +1426,7 @@
 .loom-dashboard .loom-view-options { position: relative; }
 .loom-dashboard .loom-view-options > summary { cursor: pointer; list-style: none; }
 .loom-dashboard .loom-view-options > summary::-webkit-details-marker { display: none; }
-.loom-dashboard .loom-view-options-body { position: absolute; right: 0; top: calc(100% + 8px); width: 350px; max-width: calc(100vw - 48px); z-index: 30; padding: 18px; border: 1px solid var(--loom-border); border-radius: 10px; background: var(--loom-panel); box-shadow: 0 12px 32px #0005; }
+.loom-dashboard .loom-view-options-body { position: absolute; right: 0; top: calc(100% + 8px); width: 350px; max-width: calc(100vw - 48px); z-index: 30; padding: 18px; border: 1px solid var(--loom-border); border-radius: 10px; background: var(--loom-panel); box-shadow: 0 12px 32px color-mix(in srgb, var(--loom-text) 14%, transparent); }
 .loom-dashboard #run-columns fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .loom-dashboard #run-columns legend { font-weight: 600; margin-bottom: 8px; }
 .loom-dashboard #run-columns p { grid-column: 1 / -1; margin-bottom: 4px; }
@@ -1453,9 +1457,9 @@
 .loom-dashboard .loom-timing-toolbar nav { display: flex; gap: 6px; }
 .loom-dashboard .loom-timing-legend { display: flex; flex-wrap: wrap; gap: 16px; padding: 0 20px 16px; font-size: 13px; color: var(--loom-muted); }
 .loom-dashboard .loom-timing-legend i { display: inline-block; width: 14px; height: 8px; margin-right: 5px; }
-.loom-dashboard .loom-execution-timeline .is-queue { background: var(--loom-amber); }
-.loom-dashboard .loom-execution-timeline .is-execution { background: var(--loom-purple); }
-.loom-dashboard .loom-execution-timeline .is-approval { background: var(--loom-teal); }
+.loom-dashboard .loom-execution-timeline .is-queue { background: var(--loom-blue); }
+.loom-dashboard .loom-execution-timeline .is-execution { background: var(--loom-green); }
+.loom-dashboard .loom-execution-timeline .is-approval { background: var(--loom-amber); }
 .loom-dashboard .loom-timing-scroll { overflow: auto; max-height: 520px; }
 .loom-dashboard .loom-timing-grid { min-width: 720px; box-sizing: border-box; padding-right: 24px; }
 .loom-dashboard .loom-timing-row { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 84px; border-top: 1px solid var(--loom-border); }
@@ -1487,9 +1491,9 @@
 .loom-dashboard .loom-wait-history { justify-items: stretch; }
 .loom-dashboard .loom-wait-record { min-width: 0; }
 
-.loom-dashboard .loom-execution-timeline .is-model { background: var(--loom-blue); }
+.loom-dashboard .loom-execution-timeline .is-model { background: var(--loom-purple); }
 .loom-dashboard .loom-execution-timeline .is-tool { background: var(--loom-orange); }
-.loom-dashboard .loom-timing-point.is-model-point { color: var(--loom-blue); }
+.loom-dashboard .loom-timing-point.is-model-point { color: var(--loom-purple); }
 .loom-dashboard .loom-timing-point.is-tool-point { color: var(--loom-orange); }
 .loom-dashboard .loom-span-inspector { justify-items: stretch; }
 
@@ -1628,9 +1632,6 @@
 .loom-dashboard .loom-view-tabs { gap: 28px; margin-bottom: 26px; }
 .loom-dashboard .loom-view-tabs a { padding: 12px 2px; font-size: 15px; }
 .loom-dashboard .loom-view-tabs a.is-active { color: var(--loom-accent); }
-.loom-dashboard .loom-run-summary:not(.loom-stats) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 22px 24px; border: 1px solid var(--loom-border); border-radius: 10px; background: linear-gradient(150deg, var(--loom-stat-start), var(--loom-stat-end)); }
-.loom-dashboard .loom-run-summary:not(.loom-stats) strong { font-size: 32px; font-weight: 550; line-height: 1.25; }
 .loom-dashboard .loom-stat { background: linear-gradient(150deg, var(--loom-stat-start), var(--loom-stat-end)); padding: 24px; }
 .loom-dashboard .loom-stat > span { font-size: 14px; }
 .loom-dashboard #aggregate-freshness { margin: 16px 0 28px; font-size: 13px; }
@@ -1670,7 +1671,6 @@
 @media (max-width: 1200px) {
   .loom-dashboard .loom-content { padding: 34px 28px; }
   .loom-dashboard .loom-topbar { padding: 0 28px; }
-  .loom-dashboard .loom-run-summary:not(.loom-stats) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .loom-dashboard .loom-runs-heading { flex-wrap: wrap; gap: 24px; }
 }
 @media (max-width: 760px) {
@@ -1690,9 +1690,6 @@
   .loom-dashboard .loom-heading p:not(.loom-eyebrow) { font-size: 15px; }
   .loom-dashboard .loom-runs-tools { flex-wrap: wrap; }
   .loom-dashboard .loom-view-tabs { gap: 22px; }
-  .loom-dashboard .loom-run-summary:not(.loom-stats) { gap: 12px; }
-  .loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { padding: 18px 16px; }
-  .loom-dashboard .loom-run-summary:not(.loom-stats) strong { font-size: 28px; }
   .loom-dashboard .loom-run-controls .loom-filters { padding: 18px; }
   .loom-dashboard #run-range .loom-select { width: 100%; }
   .loom-dashboard :is(input, select, textarea) { font-size: 16px; }
@@ -1746,9 +1743,6 @@
 .loom-dashboard .loom-stat > span { font-size: 12px; color: var(--loom-muted); }
 .loom-dashboard .loom-stat strong { font-size: 30px; margin: 8px 0 3px; }
 .loom-dashboard .loom-stat small { font-size: 11px; }
-.loom-dashboard .loom-run-summary:not(.loom-stats) { gap: 14px; }
-.loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { padding: 18px 22px; gap: 6px; }
-.loom-dashboard .loom-run-summary:not(.loom-stats) strong { font-size: 28px; }
 .loom-dashboard #aggregate-freshness { margin: 12px 0 20px; font-size: 11px; }
 .loom-dashboard .loom-view-tabs { gap: 26px; margin-bottom: 22px; }
 .loom-dashboard .loom-view-tabs a { font-size: 12px; padding: 11px 2px; }
@@ -1802,7 +1796,7 @@
   .loom-dashboard .loom-overview-shortcuts { grid-template-columns: minmax(0, 1fr); }
   .loom-dashboard .loom-overview-attention { flex-wrap: wrap; }
   .loom-dashboard .loom-overview-attention .loom-button { margin-left: 34px; }
-  .loom-dashboard .loom-stat, .loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { padding: 16px; }
+  .loom-dashboard .loom-stat { padding: 16px; }
   .loom-dashboard .loom-stat strong { font-size: 26px; }
   .loom-dashboard .loom-search input, .loom-dashboard :is(input, select, textarea) { font-size: 16px; }
 }
@@ -1833,11 +1827,14 @@
   .loom-dashboard .loom-command-trigger span, .loom-dashboard .loom-command-trigger kbd { display: none; }
 }
 .loom-dashboard .loom-success { color: var(--loom-green); }
+.loom-dashboard .loom-throughput-legend { display: flex; flex-wrap: wrap; gap: 12px; }
+.loom-dashboard .loom-throughput-legend .loom-chart-key { background: currentColor; margin-right: 5px; }
+.loom-dashboard #overview-fill stop { stop-color: var(--loom-green); }
 .loom-dashboard .loom-overview-throughput svg { width: 100%; min-height: 180px; padding: 18px 16px 0; color: var(--loom-accent); }
 .loom-dashboard .loom-overview-throughput svg text { fill: var(--loom-muted); font-size: 10px; }
 .loom-dashboard .loom-chart-grid { stroke: var(--loom-border); stroke-dasharray: 3 5; }
 .loom-dashboard .loom-overview-throughput .loom-note, .loom-dashboard .loom-overview-health .loom-note { padding: 10px 20px 18px; font-size: 10px; }
-.loom-dashboard .loom-health-row { display: flex; align-items: center; gap: 15px; padding: 22px 20px; border-bottom: 1px solid var(--loom-border); }
+.loom-dashboard .loom-health-row { display: flex; align-items: center; gap: 15px; padding: 17px 20px; border-bottom: 1px solid var(--loom-border); }
 .loom-dashboard .loom-health-row:hover { background: var(--loom-hover); }
 .loom-dashboard .loom-health-row > div { flex: 1; min-width: 0; }
 .loom-dashboard .loom-health-row strong { font-size: 12px; font-weight: 500; }
@@ -1874,7 +1871,7 @@
 .loom-dashboard .loom-scope-strip p { margin: 0; }
 .loom-dashboard .loom-scope-strip strong { font-weight: 500; color: var(--loom-text); }
 .loom-dashboard .loom-surface-note { color: var(--loom-muted); font-size: 11px; line-height: 1.7; margin: 20px 0; }
-.loom-dashboard .loom-decision-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 22px 0; }
+.loom-dashboard .loom-decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; margin: 22px 0; }
 .loom-dashboard .loom-decision-card { padding: 22px; display: flex; flex-direction: column; min-width: 0; }
 .loom-dashboard .loom-decision-card > span { align-self: flex-start; font-size: 11px; }
 .loom-dashboard .loom-decision-card h2 { font-size: 17px; margin: 18px 0 8px; }
@@ -2055,3 +2052,106 @@
 .loom-dashboard .loom-json-boolean { color: var(--loom-blue); }
 .loom-dashboard .loom-json-null { color: var(--loom-purple); }
 .loom-dashboard .loom-json-punctuation { color: var(--loom-code); }
+
+/* Shared preview details: action emphasis, semantic color and evidence density. */
+.loom-dashboard .loom-button-primary,
+.loom-dashboard .loom-button.loom-action-approve,
+.loom-dashboard .loom-button.loom-action-reconcile {
+  background: var(--loom-accent); color: var(--loom-on-accent); border-color: var(--loom-accent);
+  font-weight: 600;
+}
+.loom-dashboard :is(.loom-button-primary, .loom-action-approve, .loom-action-reconcile):hover {
+  background: color-mix(in srgb, var(--loom-accent) 88%, var(--loom-text));
+  color: var(--loom-on-accent);
+}
+.loom-dashboard :is(.loom-execution-switch, .loom-timing-toolbar) .loom-button[aria-current="true"] {
+  background: var(--loom-icon-bg); border-color: var(--loom-accent); color: var(--loom-accent);
+}
+.loom-dashboard .loom-button.loom-action-reject,
+.loom-dashboard .loom-button.loom-action-cancel,
+.loom-dashboard .loom-button.loom-danger { color: var(--loom-red); border-color: color-mix(in srgb, var(--loom-red) 45%, var(--loom-border)); }
+.loom-dashboard .loom-node:is(.status-completed, .status-waiting_gate, .status-waiting_for_approval, .status-running, .status-failed, .status-uncertain) {
+  background: color-mix(in srgb, currentColor 7%, var(--loom-panel));
+  border-color: color-mix(in srgb, currentColor 35%, var(--loom-border));
+}
+.loom-dashboard .loom-node.is-selected { outline: 2px solid var(--loom-accent); outline-offset: 3px; }
+.loom-dashboard .loom-node-icon { background: color-mix(in srgb, currentColor 10%, transparent); border-radius: 5px; padding: 5px; }
+.loom-dashboard .loom-node { gap: 10px; padding: 12px; }
+.loom-dashboard .loom-node strong { font-size: 13px; }
+.loom-dashboard .loom-node div > span { font-size: 11px; }
+.loom-dashboard .loom-attention-kind {
+  display: inline-flex; align-items: center; padding: 4px 7px; border-radius: 4px;
+  background: color-mix(in srgb, currentColor 8%, transparent); font-size: 11px;
+}
+.loom-dashboard :is(.kind-approval_needed, .kind-capacity_blocked, .kind-budget_blocked) { color: var(--loom-amber); }
+.loom-dashboard :is(.kind-outcome_unknown, .kind-cleanup_unconfirmed) { color: var(--loom-red); }
+.loom-dashboard .kind-recovery_required { color: var(--loom-accent); }
+.loom-dashboard .loom-attention-kind::before { width: 5px; height: 5px; margin-right: 6px; background: currentColor; }
+.loom-dashboard .loom-event-type { color: var(--loom-blue); }
+.loom-dashboard .event-workflow_submitted { color: var(--loom-accent); }
+.loom-dashboard :is(.event-workflow_gate_decided, .event-workflow_suspended, .event-workflow_retry_scheduled) { color: var(--loom-amber); }
+.loom-dashboard :is(.event-workflow_cancelled, .event-workflow_failed) { color: var(--loom-red); }
+.loom-dashboard .event-workflow_completed { color: var(--loom-green); }
+.loom-dashboard .health-stopped { color: var(--loom-muted); }
+.loom-dashboard .health-running { color: var(--loom-accent); }
+.loom-dashboard .health-retained { color: var(--loom-amber); }
+.loom-dashboard .loom-badge[data-role="Owner"],
+.loom-dashboard .loom-badge[data-role="Operator"] { color: var(--loom-accent); }
+.loom-dashboard .loom-badge[data-role="Reviewer"] { color: var(--loom-blue); }
+.loom-dashboard .loom-badge[data-role="Administrator"] { color: var(--loom-amber); }
+.loom-dashboard .loom-run-summary:not(.loom-stats) { align-items: center; gap: 12px 28px; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat { flex-direction: row; }
+.loom-dashboard .loom-run-summary:not(.loom-stats) .loom-stat > span { font-size: 12px; }
+.loom-dashboard .loom-run-header .loom-run-heading { margin-bottom: 10px; }
+.loom-dashboard .loom-callout > svg { flex-shrink: 0; }
+.loom-dashboard .loom-run-header .loom-run-meta { gap: 12px 24px; padding-bottom: 8px; }
+.loom-dashboard .loom-run-header .loom-run-meta > div { display: flex; align-items: baseline; gap: 7px; }
+.loom-dashboard .loom-run-header .loom-run-meta strong { font-size: 11px; margin: 0; }
+.loom-dashboard .loom-run-header > .loom-session-membership { margin-bottom: 10px; }
+.loom-dashboard .loom-tab-content { font-size: 12px; }
+.loom-dashboard #selected-usage > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.loom-dashboard #selected-usage > div > * { min-width: 0; margin: 0; }
+.loom-dashboard #selected-usage :is(#model-activity, #usage-settlements, #attempt-host-report) { grid-column: 1 / -1; }
+.loom-dashboard #selected-usage #operation-budget { grid-column: 2; grid-row: 1; }
+.loom-dashboard #selected-usage .loom-evidence-meta { grid-template-columns: minmax(100px, .8fr) minmax(0, 1fr); }
+.loom-dashboard #selected-usage :is(.loom-model-activity, .loom-token-usage, #operation-budget) { padding: 16px; }
+.loom-dashboard #selected-usage p { font-size: 12px; line-height: 1.7; }
+.loom-dashboard .loom-evidence-selection { font-size: 12px; }
+.loom-dashboard .loom-output-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 22px; align-items: start; margin-top: 18px; }
+.loom-dashboard .loom-output-layout > * { min-width: 0; margin: 0; }
+.loom-dashboard .loom-output-evidence { background: var(--loom-bg); border: 1px solid var(--loom-border); border-radius: 8px; padding: 18px; }
+.loom-dashboard .loom-output-evidence .loom-output-summary { grid-template-columns: minmax(0, 1fr); padding: 0; margin: 0 0 20px; border: 0; }
+.loom-dashboard .loom-output-summary p, .loom-dashboard .loom-decision-consequences p { font-size: 12px; }
+.loom-dashboard .loom-output-summary h3 { font-size: 13px; }
+.loom-dashboard .loom-output-layout:not(:has(> .loom-inspection)) { grid-template-columns: minmax(0, 1fr); }
+.loom-dashboard .loom-output-layout:not(:has(> .loom-inspection)) .loom-output-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.loom-dashboard .loom-inspection-panel summary { font-size: 12px; font-weight: 500; padding: 12px 16px; }
+.loom-dashboard .loom-inspection-text pre { font-size: 12px; line-height: 1.8; }
+.loom-dashboard .loom-decision-consequences { border-left: 3px solid var(--loom-accent); background: color-mix(in srgb, var(--loom-accent) 4%, var(--loom-panel)); }
+.loom-dashboard .loom-decision-consequences h4 { font-size: 12px; }
+.loom-dashboard .loom-activity > p { font-size: 12px; }
+.loom-dashboard .loom-activity-entries { border: 1px solid var(--loom-border); border-radius: 6px; background: var(--loom-bg); }
+.loom-dashboard .loom-activity-entries:empty { display: none; }
+.loom-dashboard .loom-activity-entry { padding: 12px 16px; }
+.loom-dashboard .loom-activity-entry:last-child { border-bottom: 0; }
+.loom-dashboard .loom-activity-entry header { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; align-items: center; }
+.loom-dashboard .loom-activity-entry pre { padding: 0; border: 0; background: none; font-size: 12px; }
+.loom-dashboard .loom-activity-entry small, .loom-dashboard .loom-activity-entry summary { font-size: 10px; }
+.loom-dashboard .loom-activity-entry header > span:last-child { text-transform: uppercase; font-size: 10px; padding: 3px 6px; border-radius: 3px; background: color-mix(in srgb, currentColor 9%, transparent); }
+.loom-dashboard .loom-level-info { color: var(--loom-blue); }
+.loom-dashboard .loom-level-debug { color: var(--loom-muted); }
+.loom-dashboard .loom-timing-explanation { font-size: 11px; line-height: 1.7; }
+.loom-dashboard .loom-timing-label { font-size: 12px; }
+.loom-dashboard .loom-timing-label :is(span, small), .loom-dashboard .loom-timing-note { font-size: 11px; }
+.loom-dashboard :is(pre, .loom-table-scroll, .loom-activity-entries, .loom-contributor-scroll) { scrollbar-width: thin; scrollbar-color: var(--loom-button-border) transparent; }
+@media (max-width: 900px) {
+  .loom-dashboard .loom-output-layout { grid-template-columns: minmax(0, 1fr); }
+  .loom-dashboard #selected-usage > div { grid-template-columns: minmax(0, 1fr); }
+  .loom-dashboard #selected-usage #operation-budget { grid-column: auto; grid-row: auto; }
+}
+@media (max-width: 760px) {
+  .loom-dashboard .loom-run-header .loom-run-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .loom-dashboard .loom-run-header .loom-run-meta > div { flex-wrap: wrap; gap: 3px 7px; }
+  .loom-dashboard .loom-run-summary:not(.loom-stats) { gap: 12px 20px; }
+  .loom-dashboard .loom-output-layout:not(:has(> .loom-inspection)) .loom-output-summary { grid-template-columns: minmax(0, 1fr); }
+}

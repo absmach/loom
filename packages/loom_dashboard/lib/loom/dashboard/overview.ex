@@ -66,7 +66,7 @@ defmodule Loom.Dashboard.Overview do
         <.link
           id="overview-inbox"
           navigate={Attention.path(@base, @params |> Map.take(~w(workspace)))}
-          class="loom-button"
+          class="loom-button loom-button-primary"
         >Open inbox →</.link>
       </section>
       <p class="loom-overview-range loom-muted">
@@ -251,7 +251,7 @@ defmodule Loom.Dashboard.Overview do
     ~H"""
     <section class="loom-panel loom-overview-throughput" aria-label="Workflow throughput">
       <div class="loom-panel-title">
-        <h2>Workflow throughput</h2><span>Completed · Failed</span>
+        <h2>Workflow throughput</h2><span class="loom-throughput-legend"><span><i class="loom-chart-key status-completed"></i>Completed</span><span><i class="loom-chart-key status-failed"></i>Failed</span></span>
       </div>
       <p :if={!@history} class="loom-note" role="status">
         Finish-time history is unavailable. Open Runs to adjust the range.
@@ -283,7 +283,7 @@ defmodule Loom.Dashboard.Overview do
         <polyline
           points={@lines.completed}
           fill="none"
-          stroke="var(--loom-accent)"
+          stroke="var(--loom-green)"
           stroke-width="2.5"
         />
         <polyline points={@lines.failed} fill="none" stroke="var(--loom-red)" stroke-width="2" />

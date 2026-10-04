@@ -43,26 +43,34 @@ defmodule Loom.Dashboard.Output do
 
     ~H"""
     <div id="output-result">
-      <div id="output-verification" class="loom-output-summary">
-        <div>
-          <h3>Execution</h3>
-          <Components.badge status={@evidence.status} />
-          <p class="loom-muted">Status of this attempt. Completion does not establish output quality or approval.</p>
-        </div>
-        <div>
-          <h3>Reported checks</h3>
-          <p :if={@checks.state == :reported} class="loom-check-counts">
-            <span class="loom-check-status is-passed">{@checks.passed} passed</span>
-            <span class="loom-check-status is-failed">{@checks.failed} failed</span>
-            <span class="loom-check-status is-unknown">{@checks.unknown} unknown</span>
-          </p>
-          <p :if={@checks.state == :missing}>No checks reported.</p>
-          <p :if={@checks.state == :unavailable} role="status">Check evidence is unavailable.</p>
-          <p class="loom-muted">Host-reported checks only. Review their subject, evaluator and coverage below.</p>
-        </div>
+      <div class="loom-output-layout">
+        <Inspection.panel :if={@inspection} inspection={@inspection} result_first />
+        <aside class="loom-output-evidence" aria-label="Execution and evidence package">
+          <div id="output-verification" class="loom-output-summary">
+            <div>
+              <h3>Execution</h3>
+              <Components.badge status={@evidence.status} />
+              <p class="loom-muted">
+                Status of this attempt. Completion does not establish output quality or approval.
+              </p>
+            </div>
+            <div>
+              <h3>Reported checks</h3>
+              <p :if={@checks.state == :reported} class="loom-check-counts">
+                <span class="loom-check-status is-passed">{@checks.passed} passed</span>
+                <span class="loom-check-status is-failed">{@checks.failed} failed</span>
+                <span class="loom-check-status is-unknown">{@checks.unknown} unknown</span>
+              </p>
+              <p :if={@checks.state == :missing}>No checks reported.</p>
+              <p :if={@checks.state == :unavailable} role="status">Check evidence is unavailable.</p>
+              <p class="loom-muted">
+                Host-reported checks only. Review their subject, evaluator and coverage below.
+              </p>
+            </div>
+          </div>
+          <Components.artifact_links :if={@artifacts} artifacts={@artifacts} />
+        </aside>
       </div>
-      <Components.artifact_links :if={@artifacts} artifacts={@artifacts} />
-      <Inspection.panel :if={@inspection} inspection={@inspection} result_first />
       <EvaluationComparison.panel
         :if={@inspection && @inspection.report}
         report={@inspection.report}

@@ -152,7 +152,14 @@ defmodule Loom.Dashboard.Discovery do
                   {timestamp(if @action == :events, do: row.at_unix_ms, else: row.not_before_unix_ms)}
                 </td>
                 <td>
-                  <span title={if @action == :events, do: row.type}>{if @action == :events,
+                  <span
+                    class={
+                      if @action == :events,
+                        do: "loom-badge loom-event-type event-#{row.type}",
+                        else: "loom-badge status-#{row.status}"
+                    }
+                    title={if @action == :events, do: row.type}
+                  >{if @action == :events,
                     do: label(row.type),
                     else: label(row.status)}</span>
                 </td>

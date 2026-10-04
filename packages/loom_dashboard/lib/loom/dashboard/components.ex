@@ -756,12 +756,14 @@ defmodule Loom.Dashboard.Components do
       <div :if={@usage.status == :available}>
         <div class="loom-stats">
           <div class="loom-stat" id="usage-verified">
-            <span>Verified usage · microunits</span><strong>{metric(@usage.verified_usage_microunits)}</strong><small>{@usage.verified_count} verified attempts · includes corrections</small>
+            <span>Verified usage · microunits</span><strong class={
+              is_integer(@usage.verified_usage_microunits) && "loom-success"
+            }>{metric(@usage.verified_usage_microunits)}</strong><small>{@usage.verified_count} verified attempts · includes corrections</small>
           </div>
           <div class="loom-stat" id="usage-reserved">
-            <span>Unresolved reservations · microunits</span><strong>{metric(
-              @usage.reserved_microunits
-            )}</strong><small>{@usage.reserved_count} attempts awaiting verified usage</small>
+            <span>Unresolved reservations · microunits</span><strong class={
+              @usage.reserved_count > 0 && "status-waiting_gate"
+            }>{metric(@usage.reserved_microunits)}</strong><small>{@usage.reserved_count} attempts awaiting verified usage</small>
           </div>
           <div class="loom-stat" id="usage-total">
             <span>Total usage · microunits</span><strong>{metric(@usage.total_usage_microunits)}</strong><small>{if @usage.complete,
