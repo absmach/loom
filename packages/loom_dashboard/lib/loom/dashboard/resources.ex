@@ -155,16 +155,19 @@ defmodule Loom.Dashboard.Resources do
   attr(:base, :string, required: true)
 
   def page(assigns) do
-    assigns = assign(assigns, tab: tab(assigns.params), context_keys: @context)
+    execution = (assigns.aggregate && Map.get(assigns.aggregate, :execution)) || %{}
+
+    assigns =
+      assign(assigns,
+        tab: tab(assigns.params),
+        context_keys: @context,
+        active: get_in(execution, [:local, :active]),
+        held: get_in(execution, [:outstanding_reservations, :held]),
+        queued: get_in(execution, [:local, :queued])
+      )
 
     ~H"""
     <div id={if @action == :workflows, do: "workflows-page", else: "execution-page"}>
-      <.link
-        :if={@action == :execution}
-        id="execution-back-runs"
-        class="loom-back"
-        patch={Live.path(@base, @params |> Map.take(@context_keys) |> Map.put("view", "all"))}
-      >← Back to runs</.link>
       <div class="loom-heading">
         <div>
           <h1>{if @action == :workflows, do: "Workflows", else: title(@tab)}</h1>
@@ -174,15 +177,23 @@ defmodule Loom.Dashboard.Resources do
               else: description(@tab)}
           </p>
         </div>
-        <.link
-          id="resources-refresh"
-          class="loom-button"
-          patch={
-            if @action == :workflows,
-              do: workflow_path(@base, @params),
-              else: execution_path(@base, @params)
-          }
-        >Refresh</.link>
+        <div class="loom-runs-tools">
+          <.link
+            :if={@action == :execution}
+            id="execution-back-runs"
+            class="loom-back"
+            patch={Live.path(@base, @params |> Map.take(@context_keys) |> Map.put("view", "all"))}
+          >← Back to runs</.link>
+          <.link
+            id="resources-refresh"
+            class="loom-button"
+            patch={
+              if @action == :workflows,
+                do: workflow_path(@base, @params),
+                else: execution_path(@base, @params)
+            }
+          >Refresh</.link>
+        </div>
       </div>
       <div
         :if={@resources.status == :available}
@@ -270,39 +281,57 @@ defmodule Loom.Dashboard.Resources do
                   sandbox.state
                 )}</span>
               </header>
-              <h2>{sandbox.provider}</h2><p class="loom-mono">{sandbox.sandbox_id}</p>
+              <h2>{sandbox[:display_name] || sandbox.provider}</h2><p class="loom-mono">
+                {sandbox.sandbox_id}
+              </p>
               <dl class="loom-resource-facts">
-                <dt>Step</dt><dd>{sandbox.step_id}</dd><dt>Attempt</dt><dd>{sandbox.attempt_id}</dd><dt>
+                <dt>Host</dt><dd>{sandbox.provider}</dd><dt>Region</dt><dd>
+                  {sandbox[:region] || "—"}
+                </dd><dt>
                   Cleanup
                 </dt><dd>{label(sandbox.cleanup)}</dd><dt>Observation</dt><dd>
                   {label(sandbox.freshness)}
                 </dd>
               </dl>
               <footer>
-                <.link navigate={run_path(@base, @params, sandbox)}>Inspect exact attempt →</.link>
+                <.link navigate={run_path(@base, @params, sandbox)} title={sandbox.attempt_id}>{sandbox.step_id} · inspect attempt ↗</.link>
               </footer>
             </article>
           </div>
           <div
-            :if={@resources.sandboxes != []}
             class="loom-panel loom-table-scroll"
             tabindex="0"
             role="region"
             aria-label="Sandbox observations"
           >
+            <div class="loom-panel-title">
+              <h2>Resource observations</h2><span>Host-reported measurements</span>
+            </div>
             <table class="loom-table" id="sandboxes-table">
               <thead>
                 <tr>
-                  <th>Sandbox / provider</th><th>Attempt</th><th>Current state</th><th>Cleanup</th><th>
-                    Observation
-                  </th>
+                  <th>Sandbox</th><th>CPU reported</th><th>Memory reported</th><th>Lifecycle</th><th>
+                    Cleanup evidence
+                  </th><th>Observed</th>
                 </tr>
               </thead>
               <tbody>
+                <tr :if={@resources.sandboxes == []}>
+                  <td colspan="6" class="loom-muted">No host resource measurements reported.</td>
+                </tr>
                 <tr :for={sandbox <- @resources.sandboxes}>
-                  <td>{sandbox.sandbox_id}<small>{sandbox.provider}</small></td>
                   <td>
-                    <.link navigate={run_path(@base, @params, sandbox)}>{sandbox.step_id}</.link><small>{sandbox.attempt_id}</small>
+                    <.link navigate={run_path(@base, @params, sandbox)}>{sandbox.sandbox_id}</.link><small>{sandbox.provider}</small>
+                  </td>
+                  <td>
+                    {if is_integer(sandbox[:cpu_millicores]),
+                      do: "#{Float.round(sandbox.cpu_millicores / 1000, 3)} cores",
+                      else: "—"}
+                  </td>
+                  <td>
+                    {if is_integer(sandbox[:memory_bytes]),
+                      do: "#{Float.round(sandbox.memory_bytes / 1_048_576, 1)} MiB",
+                      else: "—"}
                   </td>
                   <td>
                     {label(sandbox.state)}<small :if={sandbox.freshness != :fresh}>Last report: {label(
@@ -330,11 +359,81 @@ defmodule Loom.Dashboard.Resources do
           Admission controls apply to the entire Loom instance. Pausing admission does not cancel running work or confirm external cleanup.
         </p>
         <div class="loom-control-grid">
-          <Capacity.panel state={@capacity} receipt_id={@params["capacity"]} />
-          <OutstandingCapacity.panel state={@outstanding} receipt_id={@params["outstanding"]} />
+          <Capacity.panel state={@capacity} receipt_id={@params["capacity"]} observed={@active} />
+          <OutstandingCapacity.panel
+            state={@outstanding}
+            receipt_id={@params["outstanding"]}
+            observed={@held}
+          />
+          <section class="loom-panel loom-capacity loom-queue-card">
+            <header>
+              <div>
+                <h2>Waiting for a worker</h2><p class="loom-muted">Selected run cohort</p>
+              </div><span class="loom-mini-icon"><Components.icon name="limits" /></span>
+            </header>
+            <div class="loom-capacity-value">
+              {if is_integer(@queued), do: @queued, else: "—"}<small>queued locally</small>
+            </div>
+            <p class="loom-capacity-observation">
+              {if @aggregate,
+                do: "#{@aggregate.total} matching runs",
+                else: "Run observations unavailable"}
+            </p>
+            <p class="loom-muted">
+              Cohort counts do not establish instance-wide utilization or remaining headroom.
+            </p>
+            <footer>
+              <.link patch={
+                Live.path(@base, @params |> Map.take(@context_keys) |> Map.put("view", "all"))
+              }>Inspect waiting work →</.link>
+            </footer>
+          </section>
         </div>
-        <div class="loom-resource-cohort">
-          <h2>Selected run cohort</h2>
+        <section class="loom-panel loom-limit-policies">
+          <div class="loom-panel-title">
+            <h2>Admission policies</h2><span>Native controls · instance scope</span>
+          </div>
+          <div class="loom-table-scroll" tabindex="0" role="region" aria-label="Admission policies">
+            <table class="loom-table">
+              <thead>
+                <tr>
+                  <th>Policy</th><th>Scope</th><th>Allowance</th><th>Current evidence</th>
+                </tr>
+              </thead><tbody>
+                <tr>
+                  <td>Local worker starts</td><td>All workspaces</td><td>
+                    {if @capacity.snapshot, do: @capacity.snapshot.max_workers, else: "—"} workers
+                  </td><td>
+                    <span class="loom-badge">{if @capacity.snapshot,
+                      do: if(@capacity.snapshot.paused, do: "Paused", else: "Open"),
+                      else: "Unavailable"}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Outstanding operations</td><td>All workspaces</td><td>
+                    {if @outstanding.snapshot,
+                      do:
+                        if(@outstanding.snapshot.max_outstanding == :null,
+                          do: "Unlimited",
+                          else: @outstanding.snapshot.max_outstanding
+                        ),
+                      else: "—"}
+                  </td><td>
+                    <span class="loom-badge">{if @outstanding.snapshot,
+                      do: if(@outstanding.snapshot.admission_closed, do: "Closed", else: "Open"),
+                      else: "Unavailable"}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <p class="loom-control-note">
+          <strong>Capacity is a control, not a retry.</strong>
+          Changes apply to new admissions. They do not replay denied work, change host-owned pool limits or confirm external cleanup.
+        </p>
+        <details class="loom-resource-cohort loom-evidence-disclosure" id="capacity-cohort-details">
+          <summary>Inspect selected run cohort · operations and reservations</summary>
           <p :if={@aggregate} id="execution-cohort-total">
             Matching runs: <strong>{@aggregate.total}</strong>
           </p>
@@ -353,7 +452,7 @@ defmodule Loom.Dashboard.Resources do
             :if={@aggregate && Map.has_key?(@aggregate, :execution)}
             execution={@aggregate.execution}
           />
-        </div>
+        </details>
         <Components.api_telemetry :if={@telemetry} telemetry={@telemetry} />
       </section>
     </div>

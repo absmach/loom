@@ -345,6 +345,8 @@ defmodule Loom.Dashboard.OutstandingCapacity do
   attr(:state, :map, required: true)
   attr(:receipt_id, :string, default: "")
 
+  attr(:observed, :any, default: nil)
+
   def panel(assigns) do
     ~H"""
     <section
@@ -355,8 +357,8 @@ defmodule Loom.Dashboard.OutstandingCapacity do
     >
       <header>
         <div>
-          <h2 id="outstanding-title">Outstanding operation capacity</h2><p class="loom-muted">
-            Shared admission limit for every workspace and tenant in this instance.
+          <h2 id="outstanding-title">Outstanding operations</h2><p class="loom-muted">
+            Instance-wide admission ceiling
           </p>
         </div>
         <button
@@ -368,7 +370,7 @@ defmodule Loom.Dashboard.OutstandingCapacity do
           class="loom-button"
           phx-click="outstanding_edit"
           phx-value-revision={@state.snapshot.revision}
-        >Change admission limit</button>
+        >Change limit</button>
       </header>
       <div
         :if={@state.snapshot}
@@ -376,14 +378,22 @@ defmodule Loom.Dashboard.OutstandingCapacity do
         data-limit={limit_value(@state.snapshot.max_outstanding)}
         data-revision={@state.snapshot.revision}
       >
-        <strong>{status(@state.snapshot.max_outstanding)}</strong>
+        <div class="loom-capacity-value">
+          {if @state.snapshot.max_outstanding == :null, do: "∞", else: @state.snapshot.max_outstanding}<small>operation limit</small>
+        </div>
+        <p class="loom-capacity-observation">
+          <span class="loom-dot status-waiting_for_approval"></span>{if is_integer(@observed),
+            do: "#{@observed} held in selected runs",
+            else: "Reservation count unavailable"}
+        </p>
+        <span class="loom-sr-only">{status(@state.snapshot.max_outstanding)}</span>
         <p class="loom-muted">
           Instance <code>{@state.snapshot.instance_id}</code>
           · Current revision {@state.snapshot.revision}
         </p>
       </div>
       <p>
-        Queued, running and unresolved operations hold reservations. Setting 0 closes new operation admissions. Already admitted work can continue, including queued work.
+        Reservations can outlive a local worker. A zero limit closes new admissions; admitted work continues.
       </p>
       <p :if={@state.notice} id="outstanding-notice" role="status">{@state.notice}</p>
       <form

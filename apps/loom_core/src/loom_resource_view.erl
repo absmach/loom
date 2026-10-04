@@ -68,7 +68,9 @@ sandbox(R, Instance, Options, Context, Now, Age, Fresh) ->
                 T = timed(maps:remove(scope, R), Now, Age, Fresh),
                 Current = maps:get(freshness, T) =:= fresh,
                 case allowed(Options, Context, observe_sandbox, Identity) of
-                    true -> [T#{reported_state => maps:get(state, R), reported_cleanup => maps:get(cleanup, R),
+                    true ->
+                        Measurements = case Current of true -> T; false -> maps:without([cpu_millicores, memory_bytes], T) end,
+                        [Measurements#{reported_state => maps:get(state, R), reported_cleanup => maps:get(cleanup, R),
                         state => case Current of true -> maps:get(state, R); false -> unknown end,
                         cleanup => case Current of true -> maps:get(cleanup, R); false -> unknown end}];
                     false -> []

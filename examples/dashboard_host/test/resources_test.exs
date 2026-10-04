@@ -56,6 +56,10 @@ defmodule DashboardHost.ResourcesTest do
     observation = %{
       scope: context.scope,
       provider: "test-provider",
+      display_name: "Browser validation",
+      region: "eu-west",
+      cpu_millicores: 1250,
+      memory_bytes: 268_435_456,
       sandbox_id: "observed-resource",
       workflow_id: id,
       step_id: step.id,
@@ -71,6 +75,10 @@ defmodule DashboardHost.ResourcesTest do
     assert has_element?(view, "#sandbox-cards", "observed-resource")
     assert has_element?(view, "#sandbox-cards .loom-badge", "Stopped")
     assert has_element?(view, "#sandbox-cards dd", "Requested")
+    assert has_element?(view, "#sandbox-cards h2", "Browser validation")
+    assert has_element?(view, "#sandbox-cards dd", "eu-west")
+    assert has_element?(view, "#sandboxes-table td", "1.25 cores")
+    assert has_element?(view, "#sandboxes-table td", "256.0 MiB")
 
     [href] =
       view
@@ -90,6 +98,8 @@ defmodule DashboardHost.ResourcesTest do
     send(view.pid, :refresh)
     assert has_element?(view, "#sandbox-cards .loom-badge", "Unknown")
     assert has_element?(view, "#sandboxes-table", "Last report: Stopped")
+    refute has_element?(view, "#sandboxes-table td", "1.25 cores")
+    refute has_element?(view, "#sandboxes-table td", "256.0 MiB")
   end
 
   test "registry revocation removes visible definitions on refresh and reconnect" do

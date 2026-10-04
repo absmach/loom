@@ -116,9 +116,12 @@ defmodule Loom.Dashboard.Components do
     >
       <div class="loom-heading loom-runs-heading">
         <div>
-          <p class="loom-eyebrow">Workspace overview</p>
+          <p :if={@view != "usage"} class="loom-eyebrow">Workspace overview</p>
           <h1>
-            {if @view == "usage", do: "Usage", else: "Runs"}<span :if={@aggregate} class="loom-count">{@aggregate.total}</span>
+            {if @view == "usage", do: "Usage", else: "Runs"}<span
+              :if={@aggregate && @view != "usage"}
+              class="loom-count"
+            >{@aggregate.total}</span>
           </h1>
           <p>
             {if @view == "usage",
@@ -127,6 +130,12 @@ defmodule Loom.Dashboard.Components do
           </p>
         </div>
         <div class="loom-runs-tools">
+          <.link
+            :if={@view == "usage"}
+            id="usage-runs-back"
+            class="loom-button"
+            patch={Live.path(@base, Map.put(@params, "view", "all"))}
+          >Inspect runs →</.link>
           <button id="refresh-runs" class="loom-button" phx-click="refresh_runs">
             <span :if={@pending_results > 0} id="runs-new-results" role="status">Results changed · Refresh</span>
             <span :if={@pending_results == 0}>Refresh results</span>
@@ -178,7 +187,7 @@ defmodule Loom.Dashboard.Components do
           </details>
         </div>
       </div>
-      <nav id="runs-views" class="loom-view-tabs" aria-label="Runs views">
+      <nav :if={@view != "usage"} id="runs-views" class="loom-view-tabs" aria-label="Runs views">
         <.link
           :for={{view, name} <- Loom.Dashboard.RunsView.tabs()}
           id={"runs-view-#{view}"}
@@ -239,75 +248,85 @@ defmodule Loom.Dashboard.Components do
           <span :if={@view == "metrics"}>Duration covers completed, failed, rejected and cancelled runs; — means no known durations.</span>
         </p>
       </div>
-      <div class="loom-panel loom-run-controls">
-        <form phx-change="filter" phx-submit="filter" id="run-filters" class="loom-filters">
-          <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search runs</span><input
-            name="filters[q]"
-            value={@params["q"]}
-            placeholder="Search workflows or run IDs…"
-            phx-debounce="250"
-            maxlength="64"
-          /></label>
-          <label class="loom-select"><span>Status</span><select
-            name="filters[status]"
-            aria-label="Filter by status"
-          ><option value="">All statuses</option><option
-            :for={status <- statuses()}
-            value={to_string(status)}
-            selected={@params["status"] == to_string(status)}
-          >
-            {label(status)}
-          </option></select></label>
-          <.link
-            :if={@params["q"] != "" || @params["status"] != ""}
-            patch={
-              Live.path(
-                @base,
-                Map.drop(@params, ["id", "q", "status", "after", "cursor"])
-              )
-            }
-            class="loom-text-link"
-          >Clear filters</.link>
-        </form>
-        <form phx-submit="filter_range" id="run-range" class="loom-filters">
-          <label class="loom-select"><span>Range from (UTC)</span><input
-            type="datetime-local"
-            step="1"
-            name="range[from]"
-            aria-label="Range from (UTC)"
-            value={@params["from"]}
-            required
-          /></label>
-          <label class="loom-select"><span>Range before (UTC)</span><input
-            type="datetime-local"
-            step="1"
-            name="range[to]"
-            aria-label="Range before (UTC)"
-            value={@params["to"]}
-            required
-          /></label>
-          <button type="submit" class="loom-button">Apply range</button>
-          <.link
-            patch={
-              Live.path(
-                @base,
-                Map.take(@params, [
-                  "workspace",
-                  "view",
-                  "columns",
-                  "batch",
-                  "capacity",
-                  "outstanding",
-                  "budget",
-                  "q",
-                  "status"
-                ])
-              )
-            }
-            class="loom-text-link"
-          >Latest 24 hours</.link>
-        </form>
-      </div>
+      <details
+        id={"collection-filters-#{@view}"}
+        class="loom-collection-filters"
+        open={@view != "usage"}
+        phx-mounted={JS.ignore_attributes("open")}
+      >
+        <summary hidden={@view != "usage"} class="loom-button">
+          Filter usage · creation range and run status
+        </summary>
+        <div class="loom-panel loom-run-controls">
+          <form phx-change="filter" phx-submit="filter" id="run-filters" class="loom-filters">
+            <label class="loom-search"><.icon name="search" /><span class="loom-sr-only">Search runs</span><input
+              name="filters[q]"
+              value={@params["q"]}
+              placeholder="Search workflows or run IDs…"
+              phx-debounce="250"
+              maxlength="64"
+            /></label>
+            <label class="loom-select"><span>Status</span><select
+              name="filters[status]"
+              aria-label="Filter by status"
+            ><option value="">All statuses</option><option
+              :for={status <- statuses()}
+              value={to_string(status)}
+              selected={@params["status"] == to_string(status)}
+            >
+              {label(status)}
+            </option></select></label>
+            <.link
+              :if={@params["q"] != "" || @params["status"] != ""}
+              patch={
+                Live.path(
+                  @base,
+                  Map.drop(@params, ["id", "q", "status", "after", "cursor"])
+                )
+              }
+              class="loom-text-link"
+            >Clear filters</.link>
+          </form>
+          <form phx-submit="filter_range" id="run-range" class="loom-filters">
+            <label class="loom-select"><span>Range from (UTC)</span><input
+              type="datetime-local"
+              step="1"
+              name="range[from]"
+              aria-label="Range from (UTC)"
+              value={@params["from"]}
+              required
+            /></label>
+            <label class="loom-select"><span>Range before (UTC)</span><input
+              type="datetime-local"
+              step="1"
+              name="range[to]"
+              aria-label="Range before (UTC)"
+              value={@params["to"]}
+              required
+            /></label>
+            <button type="submit" class="loom-button">Apply range</button>
+            <.link
+              patch={
+                Live.path(
+                  @base,
+                  Map.take(@params, [
+                    "workspace",
+                    "view",
+                    "columns",
+                    "batch",
+                    "capacity",
+                    "outstanding",
+                    "budget",
+                    "q",
+                    "status"
+                  ])
+                )
+              }
+              class="loom-text-link"
+            >Latest 24 hours</.link>
+          </form>
+        </div>
+      </details>
       <p :if={@params["status"] == "waiting_for_approval"} class="loom-muted loom-view-description">
         Approval status filter · runs within the selected creation range.
       </p>
@@ -470,10 +489,19 @@ defmodule Loom.Dashboard.Components do
           base={@base}
           params={@params}
         />
-        <p class="loom-muted loom-view-description">
-          Budget controls apply to the entire instance; run filters do not narrow their scope.
-        </p>
-        <Loom.Dashboard.Budget.panel :if={@budget} state={@budget} receipt_id={@params["budget"]} />
+        <details
+          :if={@budget}
+          id="usage-budget-details"
+          class="loom-evidence-disclosure"
+          open={@budget.draft != nil || @budget.command != nil || @params["budget"] not in [nil, ""]}
+          phx-mounted={JS.ignore_attributes("open")}
+        >
+          <summary>Instance operation budget · inspect and change</summary>
+          <p class="loom-muted loom-view-description">
+            Budget controls apply to the entire instance; run filters do not narrow their scope.
+          </p>
+          <Loom.Dashboard.Budget.panel state={@budget} receipt_id={@params["budget"]} />
+        </details>
       </section>
       <section :if={@view == "execution"} id="runs-execution">
         <.link navigate={
@@ -722,9 +750,6 @@ defmodule Loom.Dashboard.Components do
 
     ~H"""
     <section class="loom-panel loom-usage" id="cohort-usage" aria-label="Cohort usage">
-      <div class="loom-panel-title">
-        <h2>Usage</h2><span>All pages · selected creation cohort</span>
-      </div>
       <p :if={@usage.status != :available} class="loom-muted" role="status" id="usage-status">
         {usage_status(@usage.status)} Totals are unknown. Run totals remain available.
       </p>
@@ -743,11 +768,14 @@ defmodule Loom.Dashboard.Components do
               do: "Complete accounting coverage",
               else: "Incomplete accounting coverage"}</small>
           </div>
+          <div class="loom-stat" id="usage-attempts">
+            <span>Stored attempts</span><strong>{@usage.total_attempts}</strong><small>{@usage.unaccounted_count} without accounting · all matching runs</small>
+          </div>
         </div>
         <div class="loom-usage-overview-grid">
           <section class="loom-panel">
             <div class="loom-panel-title">
-              <h2>Accounting coverage</h2><span>Selected creation cohort</span>
+              <h2>Accounting coverage</h2><span>All pages · selected creation cohort</span>
             </div>
             <table class="loom-table">
               <thead>
@@ -778,22 +806,25 @@ defmodule Loom.Dashboard.Components do
             <p>Reservations remain separate from verified charges.</p>
           </section>
         </div>
-        <p class="loom-muted" id="usage-coverage">
-          {@usage.total_attempts} stored attempts: {@usage.verified_count} verified, {@usage.reserved_count} reserved, {@usage.unaccounted_count} without accounting, {@usage.released_count} released before dispatch, {@usage.denied_count} denied. {@usage.overrun_count} overruns; {@usage.correction_count} corrections across {@usage.corrected_count} attempts.
-        </p>
-        <p class="loom-muted" id="usage-freshness">
-          Accounting read at
-          <time datetime={iso(@usage.as_of_unix_ms)}>{timestamp(@usage.as_of_unix_ms)}</time>
-          UTC.
-          Includes failed, cancelled and superseded attempts of matching runs, regardless of when charges were recorded.
-          Late receipts and corrections can change these totals.
-        </p>
         <Loom.Dashboard.UsageEvidence.contributors
           :if={Map.has_key?(@usage, :contributors)}
           page={@usage.contributors}
           base={@base}
           params={@params}
         />
+        <details id="usage-notes" class="loom-evidence-disclosure">
+          <summary>Accounting coverage and observation scope</summary>
+          <p class="loom-muted" id="usage-coverage">
+            {@usage.total_attempts} stored attempts: {@usage.verified_count} verified, {@usage.reserved_count} reserved, {@usage.unaccounted_count} without accounting, {@usage.released_count} released before dispatch, {@usage.denied_count} denied. {@usage.overrun_count} overruns; {@usage.correction_count} corrections across {@usage.corrected_count} attempts.
+          </p>
+          <p class="loom-muted" id="usage-freshness">
+            Accounting read at
+            <time datetime={iso(@usage.as_of_unix_ms)}>{timestamp(@usage.as_of_unix_ms)}</time>
+            UTC.
+            Includes failed, cancelled and superseded attempts of matching runs, regardless of when charges were recorded.
+            Late receipts and corrections can change these totals.
+          </p>
+        </details>
       </div>
       <p class="loom-muted">
         Microunits use the host's denomination. Missing usage stays unknown; reservations are not charges.

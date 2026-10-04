@@ -257,6 +257,10 @@ schema(resource_snapshot) -> object(#{schema_version => version, observed_at_uni
         policy_refs => {list, id, 0, 32}, run_ids => {list, id, 0, 16}}), 0, 64},
     sandboxes => {list, object(#{scope => scope_schema(), sandbox_id => id, provider => id,
         workflow_id => id, step_id => id, attempt_id => id,
+        display_name => {optional, {text, 256}}, region => {optional, id},
+        cpu_millicores => {optional, {integer, 0, 9007199254740991}},
+        memory_bytes => {optional, {integer, 0, 9007199254740991}},
+        created_at_unix_ms => {optional, revision},
         observed_at_unix_ms => {optional, revision},
         state => {enum, [pending, running, stopped, failed, unknown]},
         cleanup => {enum, [not_requested, requested, confirmed, unknown]}}), 0, 64}});

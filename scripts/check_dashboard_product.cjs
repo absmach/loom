@@ -43,6 +43,7 @@ const output = process.env.LOOM_SCREENSHOTS || '/tmp/loom-product-browser';
     await page.locator('#admin-confirmation button').filter({hasText:'Confirm change'}).click();
     await page.getByRole('status').filter({hasText:'Change saved'}).waitFor();
     await visit('/loom/webhooks?workspace=studio');
+    if (!await page.locator('#admin-editor').getAttribute('open').then(value => value !== null)) await page.locator('#admin-editor > summary').click();
     await page.locator('#admin-form-webhooks input[name="admin[label]"]').fill('Browser hook ' + suffix);
     await page.locator('#admin-form-webhooks input[name="admin[event]"]').fill('requirements.confirmed');
     await page.locator('#admin-form-webhooks input[name="admin[reason]"]').fill('Verify signed workflow submission');

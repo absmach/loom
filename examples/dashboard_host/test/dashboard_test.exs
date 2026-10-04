@@ -68,6 +68,7 @@ defmodule DashboardHostTest do
       assert has_element?(view, "#usage-coverage", "2 without accounting")
     end
 
+    view |> element("#usage-runs-back") |> render_click()
     view |> element("#runs-view-execution") |> render_click()
     Application.put_env(:dashboard_host, :allow_capacity, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_capacity) end)
@@ -683,7 +684,13 @@ defmodule DashboardHostTest do
     view |> element("#runs-view-usage") |> render_click()
     assert_patch(view)
     assert has_element?(view, "#usage-coverage", "42 stored attempts")
-    view |> element("#runs-view-all") |> render_click()
+
+    view
+    |> element(
+      if(has_element?(view, "#usage-runs-back"), do: "#usage-runs-back", else: "#runs-view-all")
+    )
+    |> render_click()
+
     assert_patch(view)
     assert has_element?(view, "#aggregate-waiting_for_approval strong", "21")
     rows = :sys.get_state(view.pid).socket.assigns.runs

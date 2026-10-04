@@ -223,16 +223,19 @@ defmodule Loom.Dashboard.Administration do
               >Cancel</button>
             </div>
           </section>
-          <section
+          <details
             :if={@state.data && @state.data[:editable] && !@pending}
-            class="loom-panel loom-admin-card"
+            id="admin-editor"
+            phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+            open={@section == :settings || @state.data.entries == []}
+            class="loom-panel loom-admin-card loom-admin-editor"
           >
-            <h2>
+            <summary>
               {if @section == :settings,
                 do: "Workspace settings",
                 else:
                   if(@section == :organization, do: "Add or update a member", else: "Create webhook")}
-            </h2>
+            </summary>
             <form id={"admin-form-#{@section}"} phx-submit="admin_preview" class="loom-admin-form">
               <input type="hidden" name="admin[action]" value={to_string(@section)} />
               <label :if={@section == :settings}>Display name<input
@@ -275,7 +278,7 @@ defmodule Loom.Dashboard.Administration do
               <label>Reason<input name="admin[reason]" maxlength="512" required /></label>
               <button class="loom-button">Review change</button>
             </form>
-          </section>
+          </details>
           <section :if={@section == :settings} class="loom-panel loom-admin-card">
             <h2>Workspace identity</h2>
             <dl class="loom-admin-facts">
@@ -329,60 +332,75 @@ defmodule Loom.Dashboard.Administration do
               </table>
             </div>
           </section>
-          <div :if={@state.data && @section != :organization} class="loom-admin-grid">
-            <section
-              :for={entry <- @state.data.entries}
-              class="loom-panel loom-admin-card"
-              data-entry={entry.id}
-            >
-              <header>
-                <h2>{entry.label}</h2><span :if={entry[:status]} class="loom-badge">{entry.status}</span>
-              </header>
-              <dl class="loom-admin-facts">
-                <div :for={detail <- entry.details}>
-                  <dt>{detail.label}</dt><dd>{detail.value}</dd>
-                </div>
-              </dl>
-              <.link :if={entry[:path]} href={entry.path} class="loom-text-link">Open in host →</.link>
-              <form
-                :if={@section == :webhooks && @state.data[:editable]}
-                phx-submit="admin_preview"
-                class="loom-admin-form"
-                id={"webhook-toggle-#{entry.id}"}
+          <div class={@section == :webhooks && "loom-integration-layout"}>
+            <div :if={@state.data && @section != :organization} class="loom-admin-grid">
+              <section
+                :for={entry <- @state.data.entries}
+                class="loom-panel loom-admin-card"
+                data-entry={entry.id}
               >
-                <input type="hidden" name="admin[action]" value="toggle_webhook" /><input
-                  type="hidden"
-                  name="admin[id]"
-                  value={entry.id}
-                />
-                <input
-                  type="hidden"
-                  name="admin[enabled]"
-                  value={if entry.status == "Enabled", do: "false", else: "true"}
-                />
-                <label>Reason<input name="admin[reason]" required maxlength="512" /></label>
-                <button class="loom-button">{if entry.status == "Enabled",
-                  do: "Disable webhook",
-                  else: "Enable webhook"}</button>
-              </form>
-            </section>
-            <div :if={@state.data.entries == []} class="loom-panel loom-empty">
-              <h2>{empty_title(@section)}</h2><p>No records are visible in this workspace.</p>
+                <header>
+                  <h2>{entry.label}</h2><span :if={entry[:status]} class="loom-badge">{entry.status}</span>
+                </header>
+                <dl class="loom-admin-facts">
+                  <div :for={detail <- entry.details}>
+                    <dt>{detail.label}</dt><dd>{detail.value}</dd>
+                  </div>
+                </dl>
+                <.link :if={entry[:path]} href={entry.path} class="loom-text-link">Open in host →</.link>
+                <form
+                  :if={@section == :webhooks && @state.data[:editable]}
+                  phx-submit="admin_preview"
+                  class="loom-admin-form"
+                  id={"webhook-toggle-#{entry.id}"}
+                >
+                  <input type="hidden" name="admin[action]" value="toggle_webhook" /><input
+                    type="hidden"
+                    name="admin[id]"
+                    value={entry.id}
+                  />
+                  <input
+                    type="hidden"
+                    name="admin[enabled]"
+                    value={if entry.status == "Enabled", do: "false", else: "true"}
+                  />
+                  <label>Reason<input name="admin[reason]" required maxlength="512" /></label>
+                  <button class="loom-button">{if entry.status == "Enabled",
+                    do: "Disable webhook",
+                    else: "Enable webhook"}</button>
+                </form>
+              </section>
+              <div :if={@state.data.entries == []} class="loom-panel loom-empty">
+                <h2>{empty_title(@section)}</h2><p>No records are visible in this workspace.</p>
+              </div>
             </div>
+            <section
+              :if={@section == :webhooks}
+              class="loom-panel loom-admin-card loom-delivery-contract"
+            >
+              <h2>Delivery contract</h2>
+              <p class="loom-muted">
+                Your host verifies incoming signatures, maps events to authorized workflows and retains delivery receipts. Open Events to inspect the resulting workflow history.
+              </p>
+              <.link
+                navigate={Loom.Dashboard.Discovery.path(@base, :events, @params)}
+                class="loom-text-link"
+              >Inspect events →</.link>
+            </section>
           </div>
-          <section
+          <details
             :if={@state.data && (@state.data[:audit] || []) != []}
             class="loom-panel loom-admin-card"
           >
-            <h2>Recent changes</h2><ol class="loom-admin-audit">
+            <summary>Recent changes</summary><ol class="loom-admin-audit">
               <li :for={entry <- @state.data.audit}>
                 <strong>{entry.action}</strong>
                 · {entry.actor} · {entry.reason}<small>{entry.command_id} · {timestamp(entry.at)} UTC</small>
               </li>
             </ol>
-          </section>
+          </details>
           <section
-            :if={@section == :webhooks && @state.data && (@state.data[:deliveries] || []) != []}
+            :if={@section == :webhooks && @state.data}
             class="loom-panel"
           >
             <div class="loom-panel-title">
@@ -395,7 +413,12 @@ defmodule Loom.Dashboard.Administration do
                     <th>Event ID</th><th>Webhook</th><th>Status</th><th>Run</th>
                   </tr>
                 </thead><tbody>
-                  <tr :for={d <- @state.data.deliveries}>
+                  <tr :if={(@state.data[:deliveries] || []) == []}>
+                    <td colspan="4" class="loom-muted">
+                      No deliveries recorded. Incoming events appear here with their resulting run.
+                    </td>
+                  </tr>
+                  <tr :for={d <- @state.data[:deliveries] || []}>
                     <td>{d.event_id}</td><td>{d.webhook_id}</td><td>{d.status}</td><td>
                       <.link
                         :if={d.workflow_id}
@@ -427,16 +450,6 @@ defmodule Loom.Dashboard.Administration do
               class="loom-button"
             >Refresh</.link>
           </div>
-          <section :if={@section == :webhooks} class="loom-panel loom-admin-card">
-            <h2>Delivery and workflow evidence</h2>
-            <p class="loom-muted">
-              Your host verifies incoming signatures, maps events to authorized workflows and retains delivery receipts. Open Events to inspect the resulting workflow history.
-            </p>
-            <.link
-              navigate={Loom.Dashboard.Discovery.path(@base, :events, @params)}
-              class="loom-text-link"
-            >Inspect events →</.link>
-          </section>
         </div>
       </div>
     </div>

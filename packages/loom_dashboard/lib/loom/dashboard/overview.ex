@@ -172,7 +172,8 @@ defmodule Loom.Dashboard.Overview do
           <span>Observed {timestamp(@aggregate.as_of_unix_ms)} UTC · latest five in this range</span>
         </div>
       </section>
-      <section class="loom-panel loom-overview-queue">
+      <details class="loom-panel loom-overview-queue loom-evidence-disclosure">
+        <summary>Needs attention · inspect oldest issues</summary>
         <div class="loom-panel-title">
           <h2>Needs attention</h2><span>Oldest issues first</span>
         </div>
@@ -196,7 +197,7 @@ defmodule Loom.Dashboard.Overview do
         <div :if={@attention} class="loom-pagination">
           <span>Observed {timestamp(@attention.as_of_unix_ms)} UTC</span>
         </div>
-      </section>
+      </details>
     </div>
     """
   end

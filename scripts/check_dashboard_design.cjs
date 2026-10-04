@@ -81,7 +81,28 @@ const output = path.join(process.env.LOOM_SCREENSHOTS || '/tmp/loom-dashboard', 
         if (id === 'usage') {
           assert.equal(await page.locator('#aggregate-total').count(), 0, 'Usage starts with accounting, without duplicate run totals');
           assert.equal(await page.locator('#usage-coverage').count(), 1);
+          assert.equal(await page.locator('#cohort-usage .loom-stats .loom-stat').count(), 4);
+          assert.equal(await page.locator('#runs-views').count(), 0);
+          assert.equal(await page.locator('#collection-filters-usage').getAttribute('open'), null);
+          await page.locator('#collection-filters-usage > summary').click();
+          assert(await page.getByLabel('Range from (UTC)').isVisible());
+          await page.locator('#collection-filters-usage > summary').click();
+          if (mode.width > 1200) {
+            const stats = await page.locator('#cohort-usage .loom-stats').boundingBox();
+            assert(stats.y < 350, 'Usage summaries belong near the top');
+          }
         }
+        if (id === 'limits') {
+          assert.equal(await page.locator('.loom-control-grid > section').count(), 3);
+          assert.equal(await page.locator('.loom-limit-policies tbody tr').count(), 2);
+          assert.equal(await page.locator('#capacity-cohort-details').getAttribute('open'), null);
+          if (mode.width > 1200) {
+            const cards = await page.locator('.loom-control-grid > section').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().y));
+            assert.equal(cards[0], cards[2], 'Capacity cards share a desktop row');
+          }
+        }
+        if (id === 'sandboxes') assert.equal(await page.getByRole('heading', {name: 'Resource observations', exact: true}).count(), 1);
+        if (id === 'webhooks') assert.equal(await page.locator('.loom-integration-layout').count(), 1);
         if (id === 'workers') assert.equal(await page.locator('#worker-summary .loom-stat').count(), 4);
         if (id === 'schedules') assert.equal(await page.locator('#schedule-summary .loom-stat').count(), 4);
         const file = `${mode.name}-${id}.png`;

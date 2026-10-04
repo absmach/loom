@@ -232,7 +232,10 @@ defmodule Loom.ResourcesTest do
 
   test "stale, missing and future observations never claim current state or cleanup", t do
     own = run(t)
-    s = sandbox(t, own)
+    s = Map.merge(sandbox(t, own), %{cpu_millicores: 1250, memory_bytes: 268_435_456})
+    report(t, %{sandboxes: [s]})
+    assert {:ok, %{sandboxes: [current]}} = Loom.resources(t.i, t.c)
+    assert current.cpu_millicores == 1250 and current.memory_bytes == 268_435_456
 
     for {timestamp, expected} <- [
           {t.at - 60_000, :stale},
@@ -246,6 +249,8 @@ defmodule Loom.ResourcesTest do
 
       report(t, %{sandboxes: [row]})
       assert {:ok, %{sandboxes: [observed]}} = Loom.resources(t.i, t.c)
+      refute Map.has_key?(observed, :cpu_millicores)
+      refute Map.has_key?(observed, :memory_bytes)
       assert observed.freshness == expected
       assert observed.state == :unknown and observed.cleanup == :unknown
       assert observed.reported_state == :stopped and observed.reported_cleanup == :requested
@@ -257,6 +262,17 @@ defmodule Loom.ResourcesTest do
 
   test "invalid, duplicate and oversized reports fail closed", t do
     r = registry(t, [])
+    s = sandbox(t, run(t))
+
+    for {field, value} <- [
+          cpu_millicores: -1,
+          memory_bytes: 9_007_199_254_740_992,
+          cpu_millicores: 1.5,
+          display_name: String.duplicate("x", 257)
+        ] do
+      report(t, %{sandboxes: [Map.put(s, field, value)]})
+      assert {:ok, %{status: :invalid_response, sandboxes: []}} = Loom.resources(t.i, t.c)
+    end
 
     for changes <- [
           %{workflows: [r, r]},

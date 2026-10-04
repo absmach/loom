@@ -41,8 +41,9 @@ const crypto = require("node:crypto");
         await page.locator("#execution-back-runs").click();
         await page.waitForSelector("#runs-view-all[aria-current='page']");
       }
+      if (await page.locator('#usage-runs-back').count()) await page.locator('#usage-runs-back').click();
       await page.locator(`#runs-view-${view}`).click();
-      await page.waitForSelector(view === "execution" ? "#execution-tab-capacity[aria-current='page']" : `#runs-view-${view}[aria-current="page"]`);
+      await page.waitForSelector(view === "execution" ? "#execution-tab-capacity[aria-current='page']" : view === "usage" ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
     };
     const selectStep = async step => {
       await page.locator(`[data-step="${step}"]`).click();
@@ -272,11 +273,13 @@ const crypto = require("node:crypto");
     await page.locator(".loom-back").click();
     await page.waitForSelector("#runs-table tbody tr");
     await switchView("execution");
+    await page.locator('#capacity-cohort-details > summary').click();
     assert.equal(await page.locator("#executor-gates strong").innerText(), "1");
     assert.equal(await page.locator("#reservations-held strong").innerText(), "0");
     assert.equal(await page.locator("#reservations-released strong").innerText(), "2");
     assert.equal(await page.locator("#reservations-limit strong").innerText(), "Unlimited");
     await switchView("usage");
+    await page.locator("#usage-notes > summary").click();
     assert((await page.locator("#usage-coverage").innerText()).includes("2 stored attempts"));
     if (process.env.LOOM_CHECK_BUDGET === "1") {
       assert.equal(await page.locator("#usage-verified strong").innerText(), "0");
@@ -287,6 +290,7 @@ const crypto = require("node:crypto");
     }
     assert((await page.locator("#usage-freshness").innerText()).includes("superseded attempts"));
     await switchView("execution");
+    await page.locator('#capacity-cohort-details > summary').click();
     assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
     assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
     await page.locator("#execution-tab-workers").click();
@@ -1123,6 +1127,7 @@ const crypto = require("node:crypto");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "admission receipt overflows mobile");
     // Budget settings, admission capacity and worker capacity remain independent.
     await switchView("usage");
+    await page.locator("#usage-budget-details > summary").click();
     await page.waitForSelector(".phx-connected #budget-edit");
     const originalBudget = await page.locator("#budget-current").getAttribute("data-limit");
     const budgetBefore = await page.locator("#budget-current").getAttribute("data-revision");

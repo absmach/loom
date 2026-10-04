@@ -311,6 +311,8 @@ defmodule Loom.Dashboard.Capacity do
   attr(:state, :map, required: true)
   attr(:receipt_id, :string, default: "")
 
+  attr(:observed, :any, default: nil)
+
   def panel(assigns) do
     ~H"""
     <section
@@ -321,8 +323,8 @@ defmodule Loom.Dashboard.Capacity do
     >
       <header>
         <div>
-          <h2 id="capacity-title">Local worker capacity</h2><p class="loom-muted">
-            Shared by every workspace and tenant in this instance.
+          <h2 id="capacity-title">Local execution</h2><p class="loom-muted">
+            Instance-wide worker ceiling
           </p>
         </div>
         <button
@@ -342,16 +344,21 @@ defmodule Loom.Dashboard.Capacity do
         data-limit={@state.snapshot.max_workers}
         data-revision={@state.snapshot.revision}
       >
-        <strong>{if @state.snapshot.paused,
-          do: "New worker starts paused",
-          else: "#{@state.snapshot.max_workers} local workers maximum"}</strong>
+        <div class="loom-capacity-value">
+          {@state.snapshot.max_workers}<small>worker limit</small>
+        </div>
+        <p class="loom-capacity-observation">
+          <span class="loom-dot status-running"></span>{if is_integer(@observed),
+            do: "#{@observed} active in selected runs",
+            else: "Active count unavailable"}
+        </p>
         <p class="loom-muted">
           Instance <code>{@state.snapshot.instance_id}</code>
           · Current revision {@state.snapshot.revision}
         </p>
       </div>
       <p>
-        Setting the limit to 0 pauses new local worker starts. Active work continues. Submissions, deadlines, budgets and remote work keep their existing rules.
+        New starts wait at the local ceiling. A zero limit pauses starts; active work continues.
       </p>
       <p :if={@state.notice} id="capacity-notice" role="status">{@state.notice}</p>
       <form

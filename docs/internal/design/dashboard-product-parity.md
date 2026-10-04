@@ -12,7 +12,7 @@ step, attempt and workspace; session links retain the namespace and session ID.
 
 | Preview | Product surface | Implementation and evidence |
 | --- | --- | --- |
-| Overview | `/loom/overview` | Actual cohort summaries, throughput, current resource observations, recent runs and unresolved attention. |
+| Overview | `/loom/overview` | Actual cohort summaries, throughput, current resource observations, recent runs and expandable unresolved attention. |
 | Needs attention | `/loom/attention` | Featured actionable cards plus the complete paginated inbox. Cards select distinct issue kinds from the visible page; counts cover the authorized inbox. |
 | Runs | `/loom` | Compact table, search, status/range filters, columns, saved views and bulk review. |
 | Run execution | `/loom/runs/:id` | Horizontal graph, selected-step inspector and durable history. Compact header and graph preserve room for evidence. |
@@ -26,11 +26,11 @@ step, attempt and workspace; session links retain the namespace and session ID.
 | Workflows | `/loom/workflows` | Three-column library, host descriptions, pinned versions, step/gate counts, real sampled activity, verified run links and expandable definition/schema details. Six explicitly registered demo definitions. |
 | Cron jobs | `/loom/schedules` | Current-page summary cards, UTC cron/interval cadence, next due time, creation, review, pause/resume, trigger, occurrences and receipts. |
 | Scheduled runs | `/loom/scheduled` | Exact delayed retry discovery, not-before time, state and links; explanations distinguish retries from recurring schedules. |
-| Webhooks | `/loom/webhooks` | Host-backed creation, enable/disable review, owner-only credentials, signed delivery, deduplication and retained workflow links. |
+| Webhooks | `/loom/webhooks` | Two-column integration/contract layout, expandable creation form, delivery-history table (including empty states), host-backed enable/disable review, owner-only credentials, signed delivery, deduplication and retained workflow links. |
 | Workers | `/loom/execution?resource_tab=workers` | Summary cards and authorized host inventory. Stale observations remain unknown. |
-| Sandboxes | `/loom/execution?resource_tab=sandboxes` | Resource cards and table, exact attempt links, freshness and separate cleanup state. No resources are invented when the host reports none. |
-| Capacity and limits | `/loom/execution?resource_tab=capacity` | Side-by-side local-worker and outstanding-operation controls, instance scope, cohort execution/reservation evidence and reviewed mutations. See the rate-policy boundary below. |
-| Usage | `/loom?view=usage` | Verified charges, unresolved reservations, accounting coverage table/donut, contributing attempts and authorized budget controls. Charts use actual accounting categories, not fictional spend. |
+| Sandboxes | `/loom/execution?resource_tab=sandboxes` | Named resource cards, provider/region, CPU and memory observation table, exact attempt links, freshness and separate cleanup state. Stale measurements are omitted by the native projection. No resources are invented when the host reports none. |
+| Capacity and limits | `/loom/execution?resource_tab=capacity` | Three summary cards, native admission-policy table, local-worker and outstanding-operation controls, instance scope, expandable cohort evidence and reviewed mutations. Counts are explicitly scoped to selected runs, not global utilization. See the rate-policy boundary below. |
+| Usage | `/loom?view=usage` | Standalone accounting page with four summaries, expandable filters, accounting coverage table/donut, contributing attempts, scope notes and expandable authorized budget controls. Returning to Runs preserves filters and columns. Charts use actual accounting categories, not fictional spend. |
 | General settings | `/loom/settings` | Vertical section navigation, readable identity/evidence rows, reviewed workspace name changes and host-owned configuration observations. |
 | Organization | `/loom/organization` | Member table, roles and scope, access grants/removal, revision checks, audit history and final-owner protection. |
 | User story | [Concept walkthrough](dashboard-concept/index.html#story) | This is the design's explanatory walkthrough, not an operational engine screen. The live journey is exercised by the browser regression from inbox through decision and retained outcome. |
@@ -59,7 +59,7 @@ resources and acceptance evidence remain unknown or absent.
 detail) in desktop dark, desktop light and mobile dark: 66 screenshots plus a
 gallery and `validation.json`. It checks populated default Events, the desktop
 three-column/mobile single-column workflow library, compact cards, readable
-settings values, resource summaries, usage layout, document overflow and browser
+settings values, three capacity cards with policy rows, four usage summaries above the fold, filter disclosure, sandbox measurement table, integration layout, document overflow and browser
 errors. Review the images as well as the assertions.
 
 ```sh

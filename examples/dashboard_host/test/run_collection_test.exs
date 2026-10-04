@@ -135,13 +135,25 @@ defmodule DashboardHost.RunCollectionTest do
     refute has_element?(view, "#runs-table th[data-column=created]")
     view |> element("#runs-view-usage") |> render_click()
     assert state(view).params["columns"] == "updated,revision"
-    view |> element("#runs-view-all") |> render_click()
+
+    view
+    |> element(
+      if(has_element?(view, "#usage-runs-back"), do: "#usage-runs-back", else: "#runs-view-all")
+    )
+    |> render_click()
+
     assert has_element?(view, ".loom-run-name[href*='list_columns=updated%2Crevision']")
     render_change(view, "run_columns", %{"columns" => %{"_none" => "1"}})
     assert state(view).params["columns"] == "none"
     refute has_element?(view, "#runs-table th[data-column]")
     view |> element("#runs-view-usage") |> render_click()
-    view |> element("#runs-view-all") |> render_click()
+
+    view
+    |> element(
+      if(has_element?(view, "#usage-runs-back"), do: "#usage-runs-back", else: "#runs-view-all")
+    )
+    |> render_click()
+
     refute has_element?(view, "#runs-table th[data-column]")
   end
 

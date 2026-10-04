@@ -298,6 +298,7 @@ defmodule DashboardHost.BudgetTest do
 
   test "worker and admission drafts and receipt bookmarks remain independent of budget changes" do
     view = open()
+    view |> element("#usage-runs-back") |> render_click()
     view |> element("#runs-view-execution") |> render_click()
     workers = :sys.get_state(view.pid).socket.assigns.capacity.snapshot
     view |> element("#capacity-edit") |> render_click()
@@ -368,6 +369,7 @@ defmodule DashboardHost.BudgetTest do
     assert state(view).draft == nil
     assert state(view).command == nil
     refute has_element?(view, "#budget-confirm")
+    view |> element("#usage-runs-back") |> render_click()
     view |> element("#runs-view-execution") |> render_click()
     assert has_element?(view, "#capacity-current")
     assert has_element?(view, "#outstanding-current")

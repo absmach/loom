@@ -109,7 +109,7 @@ const output = process.env.LOOM_SCREENSHOTS || '/tmp/loom-dashboard-shell';
     await visit('/loom');
     for (const view of ['metrics', 'usage']) {
       await page.locator(`#runs-view-${view}`).click();
-      await page.waitForSelector(`#runs-view-${view}[aria-current="page"]`);
+      await page.waitForSelector(view === 'usage' ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
       await noOverflow();
     }
     await page.setViewportSize({width: 1024, height: 650});

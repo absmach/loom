@@ -19,7 +19,11 @@ defmodule Loom.ServiceResources do
     is a bounded sample, not complete run discovery. Metadata is host reported.
   * Sandboxes: `sandbox_id`, `provider`, exact `workflow_id`, `step_id`, `attempt_id`,
     `state` (`:pending`, `:running`, `:stopped`, `:failed`, `:unknown`), `cleanup`
-    (`:not_requested`, `:requested`, `:confirmed`, `:unknown`); optional timestamp.
+    (`:not_requested`, `:requested`, `:confirmed`, `:unknown`); optional
+    `observed_at_unix_ms`, `created_at_unix_ms`, `display_name` (256 bytes), `region`,
+    `cpu_millicores` and `memory_bytes` (nonnegative integers up to 2^53−1).
+    CPU is measured consumption in thousandths of a core, not utilization of a limit.
+    Stale, missing or future observations omit current CPU and memory measurements.
     The native attempt must be readable. State and cleanup remain separate;
     missing/stale/future observations produce unknown current values.
 

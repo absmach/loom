@@ -38,6 +38,7 @@ defmodule DashboardHost.RunsViewsTest do
       view |> element("#runs-view-usage") |> render_click()
       assert has_element?(view, "#cohort-usage")
       refute has_element?(view, "#finish-history")
+      view |> element("#usage-runs-back") |> render_click()
       view |> element("#runs-view-execution") |> render_click()
       assert_receive {:trace, ^pid, :call, {Loom, :telemetry, _}}
       assert has_element?(view, "#execution-capacity")
@@ -54,7 +55,8 @@ defmodule DashboardHost.RunsViewsTest do
   test "old receipt bookmarks reveal their owning view and explicit selection wins" do
     for {key, tab} <- [{"batch", "all"}, {"budget", "usage"}] do
       {:ok, view, _} = live(build_conn(), "/loom?#{key}=unknown-receipt")
-      assert has_element?(view, "#runs-view-#{tab}[aria-current='page']")
+      assert has_element?(view, "#runs-collection[data-view='#{tab}']")
+      if tab == "usage", do: view |> element("#usage-runs-back") |> render_click()
       view |> element("#runs-view-metrics") |> render_click()
       assert :sys.get_state(view.pid).socket.assigns.params[key] == "unknown-receipt"
     end
@@ -102,7 +104,7 @@ defmodule DashboardHost.RunsViewsTest do
   test "filter and range submissions retain the active view and receipt bookmark" do
     {:ok, view, _} = live(build_conn(), "/loom?view=usage&budget=unknown-receipt")
     view |> form("#run-filters", filters: %{q: "changed", status: "failed"}) |> render_change()
-    assert has_element?(view, "#runs-view-usage[aria-current='page']")
+    assert has_element?(view, "#runs-collection[data-view='usage']")
 
     view
     |> form("#run-range", range: %{from: "2026-01-01T00:00:00", to: "2026-12-31T00:00:00"})
