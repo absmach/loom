@@ -20,6 +20,8 @@ gates, scoped queries and ordered events, with PostgreSQL as its durable store.
 | `apps/loom_core` | Generic workflow execution, authorization and scheduling |
 | `apps/loom_store` | Generic workflow storage and instance isolation |
 | [Loom Elixir SDK](packages/loom_elixir/README.md) | Elixir supervision, Control API, queries and subscriptions |
+| [Loom Server](packages/loom_server/README.md) | Initial authenticated application HTTP API; remote-worker lifecycle pending |
+| [Loom Client](packages/loom_client/README.md) | Engine-independent Elixir HTTP client |
 | [Loom Dashboard](packages/loom_dashboard/README.md) | Optional embeddable Phoenix LiveView workflow explorer |
 | [Loom Code](packages/loom_code/README.md) | Coding-agent application: repositories, agents, validation, review and gated local publication |
 
@@ -54,8 +56,9 @@ The accepted [product evolution](docs/internal/decisions/0009-shared-loom-servic
 adds a planned **Loom Server** deployment mode: multiple independent agentic
 applications share one orchestration service and a dashboard with scoped access,
 while retaining their own workers and business rules. Embedded Loom remains
-supported. The service APIs, distribution and shared-deployment qualification are
-pending; the first milestone is two independent applications using one deployment.
+supported. The initial application HTTP API is implemented; remote-worker distribution and
+shared-deployment qualification remain pending. The
+[backbone plan](docs/internal/design/backbone-feature-plan.md) tracks M1 and Atomic integration.
 
 ## Dashboard direction
 

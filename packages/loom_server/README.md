@@ -1,0 +1,111 @@
+# Loom Server: initial application API
+
+`loom_server` exposes the public Loom SDK through authenticated HTTP/JSON and
+bounded SSE replay. This is the first M1 slice of the
+[backbone plan](../../docs/internal/design/backbone-feature-plan.md), not a completed
+remote-worker service. Atomic remains service-first under ADR 0012.
+
+## Host configuration
+
+Add `{:loom_server, path: "../loom/packages/loom_server"}` to an Elixir host.
+Start a Loom instance with a stable namespace, PostgreSQL storage, registered
+operations and explicit native authorization using the [embedding guide](../../docs/embedding.md).
+Then supervise the listener:
+
+```elixir
+{Loom.Server,
+ instance: MyHost.Loom,
+ workflows: %{{"generate", "1"} => MyHost.Workflows.generate_v1()},
+ authenticate: &MyHost.Credentials.resolve/1,
+ http: [ip: {127, 0, 0, 1}, port: 4100]}
+```
+
+`resolve/1` receives a bearer token and returns a current trusted principal:
+
+```elixir
+{:ok, %{
+  context: %{
+    schema_version: 1,
+    scope: %{application: "atomic", tenant: "trusted-account", resource: "runs"},
+    actor: %{id: "atomic-service", authority_ref: "current-grant"}
+  },
+  workflows: [{"generate", "1"}]
+}}
+```
+
+Return `:error` for unknown, expired or revoked credentials. Authentication runs
+on every request/reconnect; native authorization also runs on every command/query,
+including replay. Account/resource identities come from the resolver, never from
+input fields. The initial API supports one exact trusted scope per credential;
+caller-selected account delegation is not implemented. Provision scoped credentials
+or resolve account authority through a trusted host integration.
+
+Workflow definitions are immutable deployment configuration. Registry keys must
+match the definition name/version; retain old versions for command replay.
+Executable definitions cannot be uploaded through the API. The listener starts no
+storage, performs no migrations and never overrides native authorization.
+
+Loopback is the default. Configure Bandit TLS or private TLS ingress for network
+use. Tokens must not appear in URLs or access logs. Admission quotas, worker
+credentials and a production credential issuer remain later work.
+
+## Version 1 routes
+
+Every request requires `Authorization: Bearer <credential>`. POST bodies require
+`Content-Type: application/json`, are limited to 128 KiB, and reject missing or
+unknown top-level fields. Input stays JSON; network fields never create atoms.
+Successful responses use HTTP 200, including replay.
+
+| Route | Request |
+| --- | --- |
+| `POST /v1/runs` | `command_id`, `workflow`, `version`, `host_run_id`, `input` |
+| `GET /v1/runs/:id` | Authorized snapshot |
+| `GET /v1/runs/:id/events` | Optional `after_sequence` (default 0), `limit` (1–100, default 100) |
+| `POST /v1/runs/:id/cancel` | `command_id`, `expected_revision`, `reason` |
+| `POST /v1/runs/:id/gate-decisions` | `command_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision`, `receipt_ref` |
+
+Use a stable `command_id` for submission redelivery. Identical payloads return the
+same `workflow_id`; changed payloads return 409. The engine namespace is **instance
+plus exact trusted application/tenant/resource scope**. Reuse across scopes creates
+different runs. Keep the original scope on retries; an application-wide key directory
+spanning scopes is not implemented. Credentials may rotate without changing scope.
+`host_run_id` is product correlation, not the idempotency key.
+
+Cancellation records intent, not proof that external execution stopped. Gate decisions
+are `"approve"` or `"reject"`. Copy the revision and gate evidence fields from the
+reviewed snapshot; the server never substitutes a newer revision to make stale
+commands succeed. Native product policy must validate approval receipts.
+
+JSON events return `events`, `next_cursor`, `has_more` and `event_history`. With
+`Accept: text/event-stream`, SSE frames use the durable workflow sequence as `id`.
+Each connection serves one bounded page and closes. Reconnect with `Last-Event-ID`,
+which takes precedence over the URL cursor. This is replay/polling, not a permanent
+push connection. Native browser EventSource cannot supply bearer headers; use an
+authenticated streaming client.
+
+Errors use `{"schema_version":1,"error":{"code":"..."}}`: 401 authentication,
+403 forbidden, 404 unavailable/cross-scope run, 409 idempotency/revision conflicts,
+413 oversized body, 415 media type, 422 invalid command, 503 instance unavailable.
+Expired/ahead cursors return 409 with `oldest_cursor` and `latest_cursor`. Read a new
+snapshot and explicitly recover from its revision; never silently skip expired
+events. Native protocol nulls become JSON `null`.
+
+## Validation and limits
+
+```sh
+cd packages/loom_server
+mix deps.get
+mix test
+```
+
+Tests use two application identities over loopback HTTP and real deterministic
+engine operations. They cover concurrent submission/replay, changed payloads, scope
+injection, revoked authority, gate/cancel receipts, cursor expiry and SSE reconnect.
+Disposable ETS tests do not establish PostgreSQL restart recovery. Applications can
+use [loom_client](../loom_client/README.md) without linking the engine.
+
+M1 still needs remote-worker ownership, generation fencing, completion receipts,
+reconciliation, PostgreSQL restart/lost-reply tests and separate-process deployment
+examples. Production cutover also needs accounting, capacity, lease handover and
+Airlock integration. This package introduces no storage migration or changes to
+engine effect/recovery guarantees.

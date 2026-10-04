@@ -1,0 +1,18 @@
+defmodule LoomServer.MixProject do
+  use Mix.Project
+
+  def project do
+    [app: :loom_server, version: "0.1.0", elixir: "~> 1.17", deps: deps()]
+  end
+
+  def application, do: [extra_applications: [:logger]]
+
+  defp deps do
+    [
+      {:loom_elixir, path: Path.expand("../loom_elixir", __DIR__)},
+      {:bandit, "~> 1.12"},
+      {:jason, "~> 1.4"},
+      {:loom_client, path: Path.expand("../loom_client", __DIR__), only: :test}
+    ]
+  end
+end

@@ -42,6 +42,8 @@ the checkout.
 | `apps/loom_store/include` | Shared native record definitions in `loom_store.hrl`. |
 | `apps/loom_store/priv/postgres` | Ordered SQL migrations; current schema 9. |
 | `packages/loom_elixir/lib` | `Loom` facade, workflow builders, operation/policy behaviours, subscriptions and host helpers. |
+| `packages/loom_server/lib` | Initial authenticated HTTP application boundary over the SDK; remote-worker service remains pending. |
+| `packages/loom_client/lib` | Engine-independent HTTP client for applications such as Atomic. |
 | `packages/loom_dashboard/lib` | Phoenix LiveView components, navigation, authorized views and host callback contracts. |
 | `packages/loom_dashboard/assets` | Dashboard CSS and browser hooks. |
 | `packages/loom_code/lib` | Coding configuration, finite workflow, agent adapter, Git/process operations and product evidence. |

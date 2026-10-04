@@ -36,3 +36,12 @@ for path in [ROOT/'apps/loom_store/mix.exs', ROOT/'apps/loom_store/src/loom_stor
              ROOT/'packages/loom_code/mix.exs', ROOT/'examples/dashboard_host/mix.exs', ROOT/'examples/embedded_host/mix.exs']:
     assert 'mnesia' not in path.read_text().lower(), path
 print('PostgreSQL-only durable runtime and release declarations passed')
+
+# Service adapters consume public contracts; application clients do not embed an engine.
+for path in (ROOT / 'packages/loom_server/lib').rglob('*.ex'):
+    assert not re.search(r':loom_\w+\s*\.', path.read_text()), f'Server bypasses SDK: {path}'
+client = ROOT / 'packages/loom_client'
+assert not re.search(r'loom_(?:core|store|elixir|server)', (client / 'mix.exs').read_text())
+for path in (client / 'lib').rglob('*.ex'):
+    assert not re.search(r':loom_\w+\s*\.', path.read_text()), f'Client bypasses HTTP: {path}'
+print('Service SDK boundary and engine-independent client passed')

@@ -1,7 +1,7 @@
 # Loom, Airlock and Atomic
 
-**Status:** Accepted target architecture; service and integration not implemented
-**Updated:** 2026-09-25
+**Status:** Accepted target architecture; initial application HTTP API implemented, worker and Atomic integration pending
+**Updated:** 2026-10-04
 **Decision:** [ADR 0012](../decisions/0012-atomic-as-loom-service-client.md)
 
 Loom and Airlock form a shared execution platform for distributed agentic
@@ -13,7 +13,10 @@ This document is the canonical integration design. The
 [current architecture](../architecture.md) describes shipped Loom behavior.
 [ADR 0009](../decisions/0009-shared-loom-service.md) defines the general service
 requirements; [ADR 0010](../decisions/0010-airlock-agent-execution.md) defines the
-execution adapter boundary. No network endpoint below is an implemented API.
+execution adapter boundary. The initial application API is documented in
+[`loom_server`](../../../packages/loom_server/README.md). Worker/gateway contracts
+below remain unimplemented. The [backbone feature plan](backbone-feature-plan.md)
+tracks the reviewed sequence and remaining acceptance gates.
 
 The [competitive research and product direction](agentic-infrastructure-competition.md)
 explains the agent infrastructure focus, relevant alternatives and recommended
@@ -91,7 +94,7 @@ not completed edits.
 | `orchestration/jobs/dispatcher.ex` and `orchestration/jobs/reconciler.ex` | Remove for migrated work; retire once no legacy or other unmigrated callers remain |
 | `orchestration/execution.ex` | Move generic attempt lifecycle, heartbeats, deadlines and infrastructure retries to Loom and its worker adapter |
 | `generation/session.ex` | Extract product generation, source handling and verification into operations invoked by Loom |
-| `orchestration/leases.ex` | Preserve or refactor transactional app-mutation exclusion and fencing into the domain layer |
+| `orchestration/leases.ex` | Move generic lease grants and fencing to Loom; retain local transactional mutation-grant enforcement and receipts in Atomic, with acknowledged handover |
 | `orchestration/admission.ex` and `orchestration/budget.ex` | Move execution capacity and run budgets to Loom; preserve entitlement rules and per-call spending admission in Atomic policy APIs |
 | `apps/atomic/lib/atomic/gateway.ex` | Replace dependence on Atomic-owned attempts with trusted Loom identity mapping and Atomic attribution/entitlement APIs |
 
@@ -113,12 +116,13 @@ feature.
 
 ## API contracts to implement
 
-Transport, route names and client packaging remain to be specified. The first
-contract slice must cover these operations and semantics:
+Use HTTP/JSON and SSE with the independent `loom_client` package. Initial application
+routes are implemented in `loom_server`; the worker protocol remains to be specified.
+The first contract slice must cover these operations and semantics:
 
 | Boundary | Required contract |
 | --- | --- |
-| Atomic → Loom | Submit a pinned workflow version with an application-scoped idempotency key; retry the same request after a lost response and receive the same workflow identity; reject changed payloads under the same key |
+| Atomic → Loom | Submit a pinned workflow version with an trusted-scope idempotency key (application/tenant/resource in the initial API); retry the same request after a lost response and receive the same workflow identity; reject changed payloads under the same key |
 | Atomic ↔ Loom | Query state, observe events from a durable cursor, reconnect, request cancellation and submit authorized gate decisions |
 | Workers ↔ Loom | Scoped registration/routing; dispatch acknowledgement; current attempt authority; ownership renewal; durable completion receipt; inspection and cancellation reconciliation |
 | Workers → Atomic | Idempotent domain commands with trusted app/account mapping, operation identity, current mutation grant and explicit preconditions |
@@ -175,6 +179,11 @@ Artifacts must be durably stored and verified before Atomic promotes their
 references; Loom completion alone cannot publish an app.
 
 ## Authority, fences and recovery
+
+Loom will own the generic resource-lease mechanism. Atomic still stores and checks
+its current mutation grant transactionally; moving grant allocation does not create
+a distributed transaction. Revoke/activate acknowledgements must complete before
+a successor can mutate. See W6 in the reviewed backbone plan.
 
 There are two different fences:
 
@@ -281,8 +290,7 @@ Broader deployment claims need separate evidence under ADR 0009.
 
 ## Remaining implementation decisions and limits
 
-Choose the transport/client packaging, workflow registration format, operation
-boundaries, artifact access protocol and authority handover contract before their
+Complete the worker protocol, operation boundaries, artifact access protocol and authority handover contract before their
 respective slices. Specify fair capacity admission and durable model-usage capture;
 Atomic's current account/global admission cannot be replaced with a local worker
 count. These are concrete implementation tasks, not reasons to retain its scheduler.

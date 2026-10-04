@@ -24,6 +24,7 @@ From the owning Mix project, run only the affected file when that is sufficient:
 
 ```sh
 (cd packages/loom_elixir && mix test test/storage_contract_test.exs)
+(cd packages/loom_server && mix test)
 (cd packages/loom_code && mix test test/cli_agent_test.exs)
 (cd packages/loom_dashboard && mix test test/graph_test.exs)
 (cd examples/embedded_host && mix test)

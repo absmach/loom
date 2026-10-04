@@ -1,6 +1,6 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Proposed plan, not yet accepted as an ADR
+**Status:** Reviewed implementation plan; M1 application API slice implemented, worker slice pending
 **Date:** 2026-10-04
 **Related:** [ADR 0009](../decisions/0009-shared-loom-service.md),
 [ADR 0010](../decisions/0010-airlock-agent-execution.md),
@@ -21,15 +21,20 @@ same thing, it is Loom's job. Atomic's orchestrator is the first requirements
 source; it is not the design. Where Atomic code is too specific, Loom provides the
 general mechanism and Atomic supplies policy.
 
-## Where Loom stands (per its own docs, not re-verified by running it)
+## Where Loom stands (source review, 2026-10-04)
 
 Exists: fixed-DAG workflows, registered local operations, explicit effect
 classification, durable budget reservations, local capacity slots, attempt
 recovery, approval gates, scoped instances, recurring UTC schedules, bulk controls,
 an event stream, an Elixir SDK, and a dashboard.
 
-Missing for Atomic-class applications: a network service API, a continuously driven
-remote-worker lifecycle, dynamic agent loops, priority/weighted fairness and rate
+The initial `loom_server` HTTP API and independent `loom_client` now expose registered
+workflow submission, queries, bounded JSON/SSE replay, cancellation and gate decisions.
+This slice uses existing engine contracts; its deterministic HTTP checks use explicit
+ETS and do not establish PostgreSQL restart or remote-worker qualification.
+
+Still missing for Atomic-class applications: a qualified service deployment, a
+continuously driven remote-worker lifecycle, dynamic agent loops, priority/weighted fairness and rate
 limits, model-call usage capture with settlement, resource leases with fencing, and
 an Airlock execution adapter. These are the work below.
 
@@ -37,13 +42,13 @@ an Airlock execution adapter. These are the work below.
 
 | Atomic needs today (`orchestration/`, billing) | Loom status | Workstream |
 | --- | --- | --- |
-| Durable job accepted before acknowledgement, duplicate submission returns same job | Exists locally; no network contract | W1 |
+| Durable job accepted before acknowledgement, duplicate submission returns same job | Local contract exposed by initial HTTP package; durable service qualification pending | W1 |
 | Attempts, heartbeats, stale-attempt sweep, bounded retries | Exists for local operations | W2 |
 | Workers on other nodes claim and execute | Partial: remote submission, not a driven lifecycle | W2 |
 | Generate → verify → repair loop with bounded repairs | Fixed DAG only | W3 |
 | Cancellation observed durably, with cleanup evidence | Exists; remote reconciliation incomplete | W2 |
 | Global and per-account capacity pools, fair claiming | Local slots only; fairness deferred | W4 |
-| Time, output and token budgets per run; entitlement ceilings | Money-style budgets exist; token/time limits per run need contract | W5 |
+| Time, output and token budgets per run; entitlement ceilings | Time/output bounds and cost reservations exist; per-call token accounting missing | W5 |
 | Per-call model usage, reservations, rating, Stripe standing | Missing as a capture and settlement contract | W5 |
 | Per-app mutation lease with fence checked in domain writes | Missing as a general primitive | W6 |
 | Airlock sandbox sessions as the execution runtime | Planned only | W7 |
@@ -59,9 +64,15 @@ Acceptance means a deterministic test, not a model call.
 ### W1. Service contract (Loom Server)
 Authenticated, versioned commands, queries, durable-cursor events, cancel and gate
 decisions over the existing Control, Query and Execution contracts. Idempotent
-submission by application-scoped key; changed payload under the same key is
-rejected. Scope comes from the authenticated application identity, never from the
-request body. Packaged client for Elixir first.
+submission by trusted scope and command key; changed payload under the same key is
+rejected. The initial adapter preserves the engine's exact application/tenant/resource
+namespace. An application-wide key directory across account scopes is deferred;
+clients must retain their original trusted scope on redelivery. Scope comes from
+the authenticated principal, never from a request-body authority field. Product account/resource selection must be resolved and authorized by the
+authenticator; arbitrary input strings confer no authority. Register immutable named
+workflow versions through deployment configuration. Packaged client for Elixir first.
+Receipt retention must cover the supported redelivery window; expired event cursors
+return an explicit error and require snapshot recovery, never silent cursor reset.
 *Evidence:* a separate client submits, observes with reconnect, cancels; duplicate
 and forbidden-scope requests behave as specified. *Depends on:* none.
 
@@ -72,14 +83,18 @@ generations so a replaced worker cannot finish another's work; supervised
 inspection and continuation after lost replies; cancellation with observed
 cleanup. This replaces Atomic's dispatcher, reconciler and execution lifecycle.
 *Evidence:* kill a worker mid-attempt, lose a completion reply, duplicate a
-dispatch: exactly one effect is recorded and the outcome is never guessed.
+dispatch: one accepted effect receipt is recorded by an idempotent, fenced receiver,
+and an unproven outcome stays uncertain. Delivery is at least once; Loom cannot
+promise exactly-once arbitrary external effects.
 *Depends on:* W1.
 
 ### W3. Agent loops as first-class workflows
 Bounded iteration (act, verify, repair) with durable progress evidence, a repair
 limit that survives restart, child runs, human questions and approvals inside a
 loop, and continuation after verified success. Today the engine does fixed DAGs,
-so this is the largest engine change. The loop must not reset budgets or create
+so first compare bounded graph expansion with a native durable loop construct in
+a focused design. Preserve one run budget and distinguish product iterations from
+infrastructure retries. The loop must not reset budgets or create
 infrastructure attempts on its own.
 *Evidence:* a deterministic generate-verify-repair workflow that stops at its
 limit, survives a restart mid-loop, and records each iteration. *Depends on:* W2.
@@ -90,15 +105,20 @@ per-account ceilings, renewable slots, retained capacity for long-lived resource
 such as a preview server, weighted fair claiming across accounts, and rate limits.
 Saturation leaves work queued; it is not a failure. Limits are shared across
 service replicas.
-*Evidence:* two accounts compete for one pool; the lighter account is served
-first; a crashed worker's slots return. *Depends on:* W2.
+*Evidence:* two accounts compete for one pool; neither starves under sustained
+competition, and service follows the configured weights within a specified bound. A crashed worker's
+slots return only when expiry/reconciliation makes reuse safe. *Depends on:* W2.
 
 ### W5. Budgets, tokens and billing
 Loom owns execution-grade accounting: per-run limits on time, output and tokens;
 a stable-ID usage-capture API that workers and the model gateway report to;
 reservations at admission; settlement; usage facts queryable by application,
 account and run; and periodic budget replenishment. Applications keep pricing,
-plans, Stripe and entitlement policy, supplied to Loom as admission callbacks.
+plans, price/rate definitions, Stripe and entitlement policy. Across the service
+boundary, use authenticated policy APIs or versioned admission grants with expiry,
+revocation and fail-closed behavior, not in-process Atomic callbacks. Loom settles
+execution reservations against deduplicated usage evidence; this is not Stripe
+settlement or a replacement for the application's financial ledger.
 Duplicate deliveries must never count as new calls, and unknown usage follows an
 explicit policy.
 *Evidence:* duplicate usage reports settle once; a run stops at its token
@@ -113,7 +133,12 @@ transaction. This keeps Atomic's proven app-mutation guarantee but moves the
 mechanism into Loom for every application. Includes handover so a successor
 cannot mutate until the old grant is revoked.
 *Evidence:* a stale holder's write is rejected after takeover even if its process
-is still running. *Depends on:* W2. *Needs your decision* (see below).
+is still running. *Depends on:* W1 and the W2 authority contract.
+Loom owns the generic grant and fence mechanism; the application retains a local mutation-grant record checked in
+the business transaction. Remote lease reads or signed tokens alone cannot replace
+that check. Specify idempotent revoke/activate acknowledgements and reconciliation
+before implementing cross-database handover. Fence counters must survive release,
+retention and restore; unknown handover must block a successor.
 
 ### W7. Airlock execution adapter
 A worker-side adapter that runs operations in Airlock sessions: durable mapping of
@@ -126,12 +151,15 @@ cancellation leave no running session. *Depends on:* W2, W5.
 ### W8. Maintenance and recovery jobs
 Atomic runs recovery hooks for capacity, provisioning, mail, retention, usage,
 sessions and orphaned objects. Provide durable recurring jobs and sweeps as a
-Loom feature with raised schedule limits, calendar and DST handling, and
-overlap rules. Applications register the work; Loom runs and records it.
+Loom feature with explicit misfire, catch-up and overlap rules. Keep the existing
+UTC interval/cron scheduler initially; local-calendar/DST support and raised limits
+are separate requirements needing evidence, not prerequisites to migrate maintenance
+work. Applications register the work; Loom runs and records it.
 *Evidence:* a missed schedule runs once on restart; overlapping runs are refused.
 *Depends on:* W1.
 
 ### W9. Tenancy and quotas at service level
+**Identity, scope isolation and deny-by-default authorization begin in M1.**
 Application and worker identities mapped to trusted scope and operation
 permissions; per-application quotas, retention and archival; bounded history so
 the store does not grow without limit; backup and restore of the shared
@@ -141,9 +169,14 @@ other; quota exhaustion in one does not starve the other. *Depends on:* W1, W4.
 
 ### W11. Client kit and migration
 A client library, an operation-registration format, a conformance test suite, and
-a shadow mode that runs a request through both paths and compares results. Without
-this, cutting over is blind.
-*Evidence:* the same Atomic generation produces matching outcomes in both paths.
+a shadow mode that replays recorded inputs, model/tool results and verification
+fixtures through both orchestration paths. Shadow workers cannot perform production
+business writes, publication or additional paid model calls. Compare transitions,
+authority, budget conservation and product invariants, not stochastic text equality.
+Persist one orchestration owner per real request before dispatch and preserve it
+on retries and rollback.
+*Evidence:* deterministic traces preserve the same product invariants; no doubled
+effects or charges occur.
 *Depends on:* W1 to W7.
 
 ### W10. Operator experience
@@ -154,45 +187,63 @@ existing dashboard onto W1 to W5 data.
 
 ## Sequence
 
-1. **M1, walking skeleton:** W1 and W2 with a deterministic workflow, one client,
-   one remote worker. Proves the contract end to end.
-2. **M2, agent loop and accounting:** W3, W5 and W6. Atomic's generation behavior
-   can now be expressed in Loom.
-3. **M3, capacity and runtime:** W4, W7, W8. Parity with Atomic's admission,
-   fairness and Airlock execution.
-4. **M4, Atomic in shadow:** W11. Atomic submits generation to Loom in shadow
-   mode; results are compared; no user-visible change.
-5. **M5, cutover:** new requests are owned by Loom; legacy jobs drain; delete
-   the replaced orchestrator. Includes W9 and W10 for operations.
-6. **M6, second application:** a small independent client on separate credentials.
-   This proves Loom is a backbone and not an Atomic-only service.
+1. **M1, walking skeleton:** W1 and W2 plus W9 identity/isolation foundations.
+   Use two independent application credentials from the start, one deterministic
+   workflow and one remote worker. PostgreSQL restart, lost replies and uncertain
+   effects must be tested before declaring this milestone complete.
+2. **M2, agent loop and accounting:** W3, W5 and W6, after focused loop/accounting
+   and cross-database fencing designs. Express Atomic's generation policy with
+   deterministic fixtures; do not migrate production work yet.
+3. **M3, capacity and runtime:** W4, W7 and required W8 maintenance semantics.
+   Prove account/global admission, fair service, Airlock cleanup and usage capture.
+4. **M4, Atomic in shadow:** W11 offline replay, then selected requests with a
+   persisted single owner. Validate product invariants without duplicated effects.
+5. **M5, cutover:** operational W9 quotas/retention/restore and essential W10 views
+   are release gates before new production requests move. Legacy jobs drain;
+   delete the replaced orchestrator only after effects, cleanup and billing settle.
+6. **M6, second application:** production-like independent use of the second
+   client already exercised in M1; prove generality beyond Atomic's product.
 
-Estimating effort here would be a guess. The Atomic orchestrator is about 3.3k
-lines, and Loom's engine and SDK about 20k, so W3 and W5 are the largest unknowns.
+## Implementation decisions
 
-## Recommendation: use embedded Loom to dogfood while the server is built
+- **Service first for Atomic.** Preserve ADR 0012. Embedded fixtures remain useful
+  for engine tests, but embedding Loom into Atomic as an intermediate production
+  migration would add another topology without exercising the intended boundary.
+- **Leases in Loom, enforcement in the product transaction.** Generic mechanism
+  moves to Loom; Atomic retains transactional fences, business preconditions and
+  effect receipts. Cross-database handover is an explicit design/acceptance gate.
+- **Accounting split.** Loom owns usage evidence, execution reservations and
+  settlement. Atomic owns pricing, plans, entitlements, Stripe and business billing.
+- **HTTP/JSON and SSE.** Start with versioned routes, strict bounded input and
+  authenticated scopes. The first SSE implementation serves finite event pages;
+  clients reconnect with `Last-Event-ID`. A persistent stream is an optimization.
 
-Atomic is Elixir, and the engine supports embedding today. Running Atomic on an
-embedded instance from M2 gives early feedback on W3, W5 and W6 against real
-generation traffic before the network layer is finished. The service contract in W1
-must be the same API surface, so nothing is thrown away. ADR 0012 did not choose
-this path for Atomic; this plan proposes revising that.
+## M1 task list and current progress
 
-## Decisions I need from you
+- [x] Add `packages/loom_server` over public SDK contracts; keep the engine free
+  of HTTP dependencies and private service tables.
+- [x] Add `packages/loom_client` without an engine dependency.
+- [x] Authenticate before parsing commands; derive context from a trusted resolver,
+  restrict named workflow versions, retain native authorization on every request.
+- [x] Expose idempotent submit, snapshot query, cursor event pages/SSE, cancel and
+  revision/evidence-bound approvals; reject changed submissions and scope injection.
+- [x] Exercise two identities and deterministic operations over loopback HTTP.
+- [ ] Define and implement worker registration, authorized routing, durable claims,
+  dispatch acknowledgement, generation fencing, heartbeat renewal, completion
+  receipts and supervised inspection/continuation using public engine contracts.
+- [ ] Qualify PostgreSQL restart with the same instance namespace, replayed commands,
+  lost dispatch/completion replies, stale worker rejection and observed cancellation.
+- [ ] Package a runnable separate worker/client example and deployment configuration,
+  including secret rotation, request limits, TLS/private ingress and retention policy.
 
-1. **Embedded first for Atomic, or wait for the server?** I recommend embedded first.
-2. **Leases (W6): general primitive in Loom, or stays in Atomic?** You said you want
-   everything generic in Loom, so I have planned it that way. This revises the
-   current design doc, which keeps leases in Atomic.
-3. **Billing split (W5):** Loom owns usage capture, reservations and settlement;
-   Atomic keeps plans, Stripe and entitlements. Confirm that line.
-4. **Transport for W1:** HTTP/JSON plus server-sent events, or gRPC. I would start
-   with HTTP/JSON.
+M1 is not complete until the worker and durable-recovery checks pass. Existing local
+operations in the API tests are not evidence for W2. No Atomic production routing,
+legacy scheduler deletion or Airlock gateway changes are part of this first patch.
 
 ## Risks
 
-- W3 changes the engine from fixed DAGs to loops, which touches the core guarantees
-  (budgets, recovery, effects). It needs its own design review before building.
+- W3 may extend the engine beyond fixed DAGs, touching budgets, recovery and
+  effects. Review graph expansion versus native loops before changing the engine.
 - Billing-grade usage capture crosses into Airlock and may need a change there.
 - Atomic requires one VM for managed workspaces today. Moving generation does not
   change that, and this plan does not remove it.
