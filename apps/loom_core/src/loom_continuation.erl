@@ -142,7 +142,7 @@ bootstrap(P, Options) ->
                 end;
                 false -> loom_workflow:recover(P, Options)
             end;
-        _ -> loom_workflow:recover(P, Options)
+        _ -> loom_remote_recovery:bootstrap(P, Options)
     end.
 
 activate(P, Options, Id) ->

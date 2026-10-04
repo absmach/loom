@@ -21,6 +21,11 @@ defmodule ServiceHost.Application do
         id: Application.fetch_env!(:service_host, :instance_id),
         name: ServiceHost.Instance,
         operations: ServiceHost.Fixture.operations(),
+        remote: %{
+          recovery: Application.fetch_env!(:service_host, :remote_recovery),
+          max_outstanding: 64,
+          cancel_grace_ms: 8000
+        },
         authorization: %{module: ServiceHost.Fixture, options: %{}}
       ],
       server: [

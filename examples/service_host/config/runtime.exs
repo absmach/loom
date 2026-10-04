@@ -1,6 +1,12 @@
 import Config
 
 config :service_host,
+  remote_recovery:
+    (case System.get_env("LOOM_REMOTE_RECOVERY", "explicit") do
+       "explicit" -> :explicit
+       "reattach" -> :reattach
+       _ -> raise "invalid LOOM_REMOTE_RECOVERY"
+     end),
   instance_id: System.fetch_env!("LOOM_INSTANCE_ID"),
   http_port: String.to_integer(System.fetch_env!("LOOM_HTTP_PORT")),
   postgres: %{

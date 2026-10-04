@@ -11,7 +11,7 @@ record(P, E) ->
         suspend ->
             {Kind, Reason} = case maps:find(budget, E#execution.result) of
                 {ok, B} -> {budget_blocked, maps:get(reason, B)};
-                error -> {capacity_blocked, outstanding_limit_reached}
+                error -> {capacity_blocked, maps:get(reason, maps:get(capacity, E#execution.result, #{}), outstanding_limit_reached)}
             end,
             Hold = #{attempt_id => E#execution.id, kind => Kind, reason => Reason,
                 since_unix_ms => E#execution.queued_at},
@@ -45,8 +45,9 @@ probe(P, TaskId, Options) ->
     case maps:is_key(Key, maps:get(operations, Options)) of
         false -> incompatible_resume_contract;
         true ->
-            case loom_operation_capacity:admit(Store, loom_outstanding_control:limit(Options)) of
-                #{reserved := false} -> outstanding_limit_reached;
+            case loom_remote:admit(Options,maps:get(Key,maps:get(operations,Options)),
+                loom_operation_capacity:admit(Store, loom_outstanding_control:limit(Options))) of
+                #{reserved := false} = Admission -> maps:get(reason, Admission, outstanding_limit_reached);
                 _ ->
                     {ok, Task} = loom_store:get(Store, tasks, TaskId),
                     case loom_budget:admit(Store, P, Task, Options) of

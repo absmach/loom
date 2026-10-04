@@ -19,7 +19,7 @@
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
 -export([sync/1, capabilities/1, transaction/2, read_transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
--export([check_owner/1, authorized_transaction/4]).
+-export([check_owner/1, authorized_transaction/4, remote_page/4, remote_held_count/1]).
 -export([workflow_records/3, recovery_page/3, bounded_list/3]).
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
@@ -226,3 +226,11 @@ list_events(ProjectId) -> (backend()):list_events(ProjectId).
 next_id(Prefix) -> (backend()):next_id(Prefix).
 
 next_event_id() -> (backend()):next_event_id().
+
+remote_held_count({loom_store_pg,_}=H)->loom_store_pg:remote_held_count(H);
+remote_held_count(H)->length([E || E <- list(H,executions), maps:is_key(remote_worker,E#execution.result), loom_store_accounting:held(E)]).
+remote_page({loom_store_pg,_}=H,Scope,After,Limit)->loom_store_pg:remote_page(H,Scope,After,Limit);
+remote_page(H,Scope,After,Limit) when is_integer(Limit),Limit>0,Limit=<64 ->
+    lists:sublist(lists:keysort(#execution.id,[E || E=#execution{status=running} <- list(H,executions),
+        E#execution.id>After, maps:is_key(remote_worker,E#execution.result),
+        {ok,#project{status=active,planning_context=#{workflow:=#{context:=#{scope:=S}}}}} <- [get(H,projects,E#execution.project_id)], S=:=Scope]),Limit).

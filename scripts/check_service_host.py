@@ -36,7 +36,8 @@ def main():
                ERL_FLAGS="+S 4:4", HEX_OFFLINE="1")
     base = f"http://127.0.0.1:{port}"
     host = None
-    report = {"result": "running", "server_vms": 0, "worker_vms": 0, "checks": []}
+    fleet = None
+    report = {"result": "running", "server_vms": 0, "worker_vms": 0, "fleet_worker_vms": 0, "checks": []}
 
     def run(name, command, cwd, process_env=env):
         p = subprocess.run(command, cwd=cwd, env=process_env, capture_output=True, text=True, timeout=180)
@@ -102,6 +103,32 @@ def main():
             ROOT / "packages/loom_client", worker_env)
         return json.loads((output / (name + ".json")).read_text())
 
+    def start_fleet():
+        nonlocal fleet
+        report["fleet_worker_vms"] += 1
+        ready = output / "fleet.ready"
+        ready.unlink(missing_ok=True)
+        fleet_env = dict(env, MIX_ENV="dev", MIX_DEPS_PATH=str(ROOT / "packages/loom_client/deps"),
+                         LOOM_FIXTURE_URL=base, LOOM_FLEET_JOURNAL=str(output / "fleet-journal"),
+                         LOOM_FLEET_EFFECTS=str(output / "fleet-effects"), LOOM_FLEET_READY=str(ready))
+        log = open(output / f"fleet-{report['fleet_worker_vms']}.log", "w")
+        fleet = subprocess.Popen(["mix", "run", str(ROOT / "examples/service_host/fleet_worker.exs")],
+            cwd=ROOT / "packages/loom_client", env=fleet_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        log.close()
+        until(ready.exists)
+
+    def stop_fleet(hard=False):
+        nonlocal fleet
+        if fleet is not None:
+            if fleet.poll() is None:
+                os.killpg(fleet.pid, signal.SIGKILL if hard else signal.SIGTERM)
+                try:
+                    fleet.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(fleet.pid, signal.SIGKILL)
+                    fleet.wait(timeout=5)
+            fleet = None
+
     def interrupt(signum, _frame):
         raise RuntimeError(f"service qualification interrupted by signal {signum}")
 
@@ -146,12 +173,46 @@ def main():
             "retained HTTP event replay", "durable worker claim/start", "lost completion reply replay",
             "late evidence without automatic continuation", "explicit inspection/resume",
             "continuous remote dependency progress", "coding and non-coding consumers", "four unique fixture effects"]
+        # New opt-in profile: the runtime discovers work without supplied run IDs.
+        stop()
+        env["LOOM_REMOTE_RECOVERY"] = "reattach"
+        start()
+        start_fleet()
+        body = {"command_id": "fleet-code", "host_run_id": "fleet-code", "workflow": "fixture-code",
+                "version": "1", "input": {"mode": "code", "pause_after_effect": True}}
+        run_id = request("/v1/runs", body)["workflow_id"]
+        until(lambda: len(list((output / "fleet-effects").glob("*.effect"))) == 1)
+        journal = json.loads((output / "fleet-journal/journal.json").read_text())
+        entry = next(iter(journal["entries"].values()))
+        assert entry["phase"] == "executing"
+        attempt_id = entry["identity"]["attempt_id"]
+        stop(hard=True)
+        start()
+        until(lambda: any(e["type"] == "workflow_reattached" for e in request(f"/v1/runs/{run_id}/events")["events"]))
+        assert request(f"/v1/runs/{run_id}/steps/draft/attempts/{attempt_id}")["status"] == "running"
+        stop_fleet(hard=True)
+        start_fleet()
+        until(lambda: request(f"/v1/runs/{run_id}")["status"] == "completed")
+        text_id, _ = submit("fleet-text", "text")
+        until(lambda: request(f"/v1/runs/{text_id}")["status"] == "completed")
+        assert len(list((output / "fleet-effects").glob("*.effect"))) == 4
+        body = {"command_id": "fleet-cancel", "host_run_id": "fleet-cancel", "workflow": "fixture-code",
+                "version": "1", "input": {"mode": "code", "hold_until_cancel": True}}
+        cancel_id = request("/v1/runs", body)["workflow_id"]
+        until((output / "fleet-effects/holding.json").exists)
+        snapshot = request(f"/v1/runs/{cancel_id}")
+        request(f"/v1/runs/{cancel_id}/cancel", {"command_id": "cancel", "expected_revision": snapshot["revision"], "reason": "fixture cleanup"})
+        until(lambda: request(f"/v1/runs/{cancel_id}")["status"] == "cancelled")
+        assert (output / "fleet-effects/cleaned.json").exists()
+        report["checks"] += ["scoped runtime discovery", "same-attempt coordinator reattachment", "hard worker VM loss",
+            "exclusive journal recovery through inspect only", "four fleet effects without duplicate execution", "observed cancellation cleanup"]
         report["result"] = "passed"
     except Exception as error:
         report["result"] = "failed"
         report["error"] = str(error)
     finally:
         signal.alarm(0)
+        stop_fleet()
         stop()
         for sig, handler in previous.items():
             signal.signal(sig, handler)

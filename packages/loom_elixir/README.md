@@ -77,7 +77,7 @@ Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 9}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 10}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -1015,7 +1015,7 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
 See the [complete command example, lifecycle and testing guide](../../docs/internal/design/attempt-reports.md).
-PostgreSQL schema 9 is installed through explicit host administration.
+PostgreSQL schema 10 is installed through explicit host administration.
 
 ### PostgreSQL host effect receipts (PG-4)
 

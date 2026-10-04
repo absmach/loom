@@ -29,12 +29,13 @@ Loom.Client.cancel(client, id, %{
 The client covers all 51 existing main SDK methods, including administrative controls,
 attempt reports, measurements, usage corrections, child submission and acknowledged
 event/activity subscriptions. `capabilities/1` is an additional service method.
-This does not include future remote-worker or agent-loop contracts.
+Seven worker methods and the supervised worker runtime are supplied separately below.
+Dynamic agent-loop contracts remain planned.
 Options may be keyword lists or string-keyed maps; structured `session`, `types` and `metrics`
 options are JSON-encoded automatically. Path components are URL-encoded. See the
 [API reference](../loom_server/API.md) for every method, body, filter, pagination
 rule and error, and the [coverage ledger](../../docs/internal/design/service-api-coverage.md)
-for precise coverage and future worker contracts. The independent package still
+for precise coverage and planned contracts. The independent package still
 depends only on Jason and OTP HTTP/TLS libraries.
 
 ```elixir
@@ -120,7 +121,7 @@ these clients against real engine operations and a disposable PostgreSQL fixture
 
 ## Independent remote workers
 
-`Loom.Client.Worker` adds six methods without an engine dependency: `pending`,
+`Loom.Client.Worker` adds seven methods without an engine dependency: `discover`, `pending`,
 `claim`, `start`, `heartbeat`, `complete`, `status`. Use a separate worker credential
 and JSON-keyed commands from the [worker contract](../loom_server/API.md#remote-worker-protocol-s2a).
 The frozen envelope carries generation and operation identity. Keep the claim ID,
@@ -139,7 +140,50 @@ identity = %{"workflow_id" => run, "attempt_id" => attempt, "claim_id" => saved_
 
 Completion reports include `outcome`, `output`, `receipt_ref` and optional
 `usage_microunits`. A recorded receipt is not proof of automatic continuation after
-restart/expiry. Application reconciliation remains explicit. The
+restart/expiry. Reconciliation remains explicit unless the host opts into eligible
+remote-only workflow reattachment. The
 [separate-VM example](../../examples/service_host/README.md) demonstrates coding and
 non-coding fixtures, durable completion replay and server restart without repeating
-a fixture effect. It is not a production worker process supervisor.
+a fixture effect.
+
+### Supervised runtime
+
+Add this child to a dedicated worker application:
+
+```elixir
+{Loom.Client.Worker.Runtime,
+ name: MyWorker,
+ client: %{url: "https://loom.example", token: fn -> MySecrets.worker_token() end},
+ directory: "/var/lib/my-worker/loom",
+ concurrency: 4,
+ operations: %{{"generate", "1"} => {MyWorker.Generate, %{}}}}
+```
+
+The fixed adapter registry routes scoped discovery across workflows; applications
+need not supply run IDs. Concurrency is 1–16, adapter registrations 1–32. The runtime
+caps each HTTP request at one second, renews leases independently of callback work,
+and uses the server's lease duration against a conservative local monotonic deadline.
+Credential providers are called per request; keep the same server actor/scope when
+rotating a worker's credential.
+
+Implement `execute(envelope, control, options)` and optionally
+`recover(envelope, options)`. Execute returns string-keyed `outcome`, `output`,
+`receipt_ref` and optional `usage_microunits`. Before effects, check
+`Loom.Client.Worker.Runtime.allowed?(control)`. Handle
+`{:loom_worker_cancel, reason}` by stopping new work and observing cleanup before
+returning a cancelled result. The runtime allows one second for callback cleanup
+following cancellation/lease loss; killing a callback never proves external cleanup.
+
+The journal persists claim identity, execution intent and completion before the
+corresponding action. After a crash, an execution intent invokes **only recover**,
+which must inspect an authoritative effect receipt and return the original result,
+or `:unknown`. The runtime never re-executes that intent. Unknowns stay blocked;
+`Runtime.status(MyWorker)` exposes counts, and `Runtime.retry_blocked(MyWorker)`
+explicitly retries inspection or delivery after the cause is resolved. Execute has
+a ten-minute callback limit; recovery inspection has five seconds.
+
+The journal requires Linux `flock` and `cat`, an exclusive persistent directory,
+and a stable worker name and endpoint. It retains at most 128 entries and 16 MiB.
+Its files contain envelopes/results but no bearer credential. Synced atomic file
+replacement supports process-crash recovery; power-loss durability depends on the
+host storage. Provider idempotency and resource fencing remain adapter obligations.

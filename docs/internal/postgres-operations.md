@@ -129,3 +129,17 @@ A passing rehearsal is evidence for that candidate and machine only. It does not
 establish off-site backup retention, automatic failover, high availability or a
 production recovery-time commitment. Acceptance also requires the fixed load tiers
 and the final shared-candidate release matrix.
+
+## Remote-worker schema 10
+
+Schema 10 adds indexed remote-attempt discovery and held-reservation projections.
+Deploy it with the administrative migrator before starting this service version,
+then apply runtime grants. The schema 9→10 migration reads frozen tagged fields
+without interning application atoms and preserves existing attempt payload bytes,
+including split collections. Malformed source records abort the migration atomically.
+The [service qualification](service-worker-qualification.md) records upgrade evidence.
+
+Worker journal directories and external effect receipts need their own persistent
+storage. Opt-in remote reattachment observes original attempts after coordinator
+restart; it never reassigns an expired claim or recreates missing effect evidence.
+Database restore cannot substitute for receipt inspection after an external effect.

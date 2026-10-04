@@ -46,8 +46,9 @@ OpenAPI 3.1 request/route catalogue. Responses retain extensible native projecti
 See the [API ledger](service-api-coverage.md#s1d-and-s1e-delivery--2026-10-05) for tests
 and precise limits. S1f now packages the durable service host; S2a adds the first
 remote-worker protocol, independent kit and cold-VM qualification. See the
-[service/worker evidence](../service-worker-qualification.md). Fleet routing, automatic
-reattachment, tracing and future loop/accounting/lease contracts remain open.
+[service/worker evidence](../service-worker-qualification.md). S2b adds scoped discovery,
+independent worker supervision, bounded remote admission and eligible reattachment.
+Dynamic fleet presence, tracing and future loop/accounting/lease contracts remain open.
 
 ## Architectural decisions carried forward
 
@@ -200,15 +201,18 @@ not merely an empty worker queue.
 - [x] S2a: durable per-attempt worker claim/start, heartbeat, completion replay,
   worker-only identity, cancellation intent and explicit inspection/resume; separate
   coding/non-coding worker VMs; expiry, crash, lost-reply and revocation evidence.
-- [ ] S2b (next larger slice): global worker discovery/registration and routing,
-  bounded worker process supervision, separate execution capacity, observed cleanup,
-  and designed reattachment across coordinator restart. Preserve unknown effects and
-  existing explicit retry safety. Add W15 propagation before closing S2.
+- [x] S2b: scoped global discovery and static operation/version routing, bounded
+  independent worker supervision and durable receipt journal, separate remote
+  admission, observed cleanup and opt-in coordinator reattachment. See the
+  [design and limits](worker-fleet-plan.md).
+- [ ] S2c: dynamic worker presence/inventory and W15 trace propagation, including
+  authority, bounded retention and cold-worker tracing qualification, before S2 closure.
 
-The first worker profile discovers pending work per known workflow and holds an
-existing local capacity slot while waiting. It never automatically reassigns an
-expired claim or resumes a restarted graph. These are explicit limits, not full
-W2 closure; see the [state machine](remote-worker-lifecycle.md).
+Workers can discover workflows automatically and waiting attempts no longer consume
+local execution slots. Restart reattachment preserves original attempt identity and
+reservations; expired/uncertain/incompatible attempts still require explicit recovery.
+There is no automatic reassignment or fairness guarantee. Named pools/fairness remain
+W4, and external resource fences remain W6.
 
 For each implementation batch, record status, commit, tests, supported limits and
 remaining work in the relevant plan/ledger. Keep code, schema, independent client,

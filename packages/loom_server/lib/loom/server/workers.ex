@@ -1,6 +1,7 @@
 defmodule Loom.Server.Workers do
   @moduledoc false
   @actions %{
+    "discover" => :discover,
     "pending" => :pending,
     "claim" => :claim,
     "start" => :start,
@@ -9,6 +10,9 @@ defmodule Loom.Server.Workers do
     "status" => :status
   }
   @fields %{
+    "operations" => :operations,
+    "after_id" => :after_id,
+    "limit" => :limit,
     "workflow_id" => :workflow_id,
     "attempt_id" => :attempt_id,
     "claim_id" => :claim_id,
@@ -36,6 +40,24 @@ defmodule Loom.Server.Workers do
 
   defp decode(body) do
     native = Map.new(body, fn {k, v} -> {Map.fetch!(@fields, k), v} end)
+
+    native =
+      case Map.fetch(native, :operations) do
+        {:ok, ops} when is_list(ops) and length(ops) in 1..32 ->
+          converted =
+            Enum.map(ops, fn
+              %{"operation" => name, "version" => version} = op when map_size(op) == 2 ->
+                %{operation: name, version: version}
+
+              _ ->
+                :invalid
+            end)
+
+          Map.put(native, :operations, converted)
+
+        _ ->
+          native
+      end
 
     native =
       case Map.fetch(native, :output) do

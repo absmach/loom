@@ -1,7 +1,7 @@
 %% Durable remote-worker mailbox. Never reassign an uncertain execution.
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").
--export([request/4, initialize/2, await/2, inspect/2, request_cancel/2, merge/2, projection/1]).
+-export([request/4, initialize/2, await/2, inspect/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3]).
 initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
 initialize(_, R) -> R.
 request(Instance, Action, Context, Command) ->
@@ -10,6 +10,7 @@ request(Instance, Action, Context, Command) ->
         true ->
             O = loom_instance:options(Instance),
             case Action of
+                discover -> discover(O, Context, Command);
                 pending -> pending(O, Context, maps:get(workflow_id, Command));
                 _ -> loom_store:authorized_transaction(loom_services:store(O),
                     fun() -> lookup(O, Context, Command) end,
@@ -90,7 +91,7 @@ heartbeat(O, Cmd, P, E, R) ->
             case now_ms() < maps:get(lease_until, R) andalso maps:get(state, R) =:= started of
                 true ->
                     Expiry = case Cancel of true -> maps:get(lease_until, R); false -> expiry(E) end,
-                    Reply = #{schema_version => 1, sequence => Seq, lease_until_unix_ms => Expiry, cancel_requested => Cancel},
+                    Reply = #{schema_version => 1, sequence => Seq, lease_until_unix_ms => Expiry, server_time_unix_ms => now_ms(), cancel_requested => Cancel},
                     save(O, E, R#{sequence => Seq, lease_until => Expiry, heartbeat_reply => Reply}), {ok, Reply};
                 false -> err(lease_expired)
             end
@@ -103,7 +104,7 @@ complete(O, Cmd, P, E, R) ->
         {ok, _} -> err(idempotency_conflict);
         error -> case {maps:is_key(start_reply, R), loom_protocol:validate_result(I, Result)} of
             {true, {ok, _}} ->
-                Reply = #{schema_version => 1, recorded => true, requires_reconciliation => not live(P, E, R)},
+                Reply = #{schema_version => 1, recorded => true, requires_reconciliation => not observable(P, E, R)},
                 save(O, E, R#{state => reported, reported_result => Result, completion_reply => Reply}), {ok, Reply};
             _ -> err(invalid_result) end
     end.
@@ -118,7 +119,7 @@ await(O, I) ->
     {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, I)),
     {ok, P} = loom_store:get(Store, projects, E#execution.project_id),
     R = maps:get(remote_worker, E#execution.result),
-    case {live(P, E, R), maps:find(reported_result, R)} of
+    case {observable(P, E, R), maps:find(reported_result, R)} of
         {true, {ok, Result}} -> Result;
         {false, _} -> uncertain(I);
         _ -> receive after 100 -> await(O, I) end
@@ -131,17 +132,29 @@ uncertain(I) -> (identity(I))#{outcome => uncertain, output => null}.
 request_cancel(O, Id) ->
     Store = loom_services:store(O),
     loom_store:transaction(Store, fun() -> case loom_store:get(Store, executions, Id) of
-        {ok, E = #execution{result = #{remote_worker := R}}} -> save(O, E, R#{cancel_requested => true});
+        {ok, E = #execution{result = #{remote_worker := R}}} ->
+            Grace=maps:get(cancel_grace_ms,maps:get(remote,O,#{}),0),
+            Deadline=maps:get(cancel_until,R,min(now_ms()+Grace,maps:get(lease_until,R,now_ms()+Grace))),
+            save(O, E, R#{cancel_requested => true,cancel_until=>Deadline});
         _ -> ok end end).
 %% Settlement must preserve a concurrently committed worker receipt.
 merge(E = #execution{id = Id}, Store) ->
     case loom_store:get(Store, executions, Id) of
+        {ok, #execution{result = #{remote_worker := #{state := admitted}}}} -> E;
         {ok, #execution{result = #{remote_worker := R}}} -> E#execution{result = (E#execution.result)#{remote_worker => R}};
         _ -> E end.
 projection(#execution{result = Result}) ->
     R = maps:get(remote_worker, Result, #{}),
     #{state => maps:get(state, R, not_applicable), cancel_requested => maps:get(cancel_requested, R, false),
         lease_until_unix_ms => maps:get(lease_until, R, null), sequence => maps:get(sequence, R, 0), completion_recorded => maps:is_key(reported_result, R)}.
+valid(discover, C, Cmd) when is_map(Cmd) ->
+    Ops=maps:get(operations,Cmd,[]),After=maps:get(after_id,Cmd,<<>>),Limit=maps:get(limit,Cmd,32),
+    element(1,loom_protocol:validate(context,C))=:=ok andalso
+    lists:all(fun(K)->lists:member(K,[operations,after_id,limit]) end,maps:keys(Cmd)) andalso
+    is_binary(After) andalso byte_size(After)=<256 andalso
+    is_integer(Limit) andalso Limit>=1 andalso Limit=<64 andalso
+    is_list(Ops) andalso length(Ops)>=1 andalso length(Ops)=<32 andalso
+    lists:all(fun(#{operation:=Name,version:=V}=Op)->map_size(Op)=:=2 andalso id(Name) andalso id(V);(_)->false end,Ops);
 valid(A, C, Cmd) when is_map(Cmd) ->
     Keys = case A of pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
@@ -156,3 +169,38 @@ valid(A, C, Cmd) when is_map(Cmd) ->
 valid(_, _, _) -> false.
 id(B) -> is_binary(B) andalso byte_size(B) > 0 andalso byte_size(B) =< 256 andalso unicode:characters_to_binary(B, utf8, utf8) =:= B.
 err(Code) -> loom_workflow:error_result(Code).
+
+%% A timely recorded result survives watcher delay; a late report cannot revive it.
+observable(P,E,R) ->
+    Recorded=case maps:get(completion_reply,R,#{}) of #{requires_reconciliation:=false}->true;_->false end,
+    Live=live(P,E,R) orelse (P#project.status=:=active andalso E#execution.status=:=running andalso
+        not maps:get(cancel_requested,R) andalso Recorded),
+    Cleanup=P#project.status=:=cancelling andalso E#execution.status=:=running andalso
+        maps:get(cancel_requested,R) andalso now_ms()<maps:get(cancel_until,R,0) andalso now_ms()<maps:get(lease_until,R,0),
+    Live orelse Cleanup.
+
+mark(#{dispatch:=remote},R)->R#{remote_worker=>#{state=>admitted,cancel_requested=>false}};
+mark(_,R)->R.
+admit(O,Registration,Admission) ->
+    Max=maps:get(max_outstanding,maps:get(remote,O,#{}),64),
+    case maps:get(dispatch,Registration,execute)=:=remote andalso
+        loom_store:remote_held_count(loom_services:store(O))>=Max of
+        true->Admission#{reserved=>false,reason=>remote_limit_reached,limit=>Max};
+        false->Admission
+    end.
+discover(O,C,Cmd) ->
+    case loom_authorization:check(O,worker_discover,C,Cmd) of
+        ok ->
+            Limit=maps:get(limit,Cmd,32), After=maps:get(after_id,Cmd,<<>>),
+            Rows=loom_store:remote_page(loom_services:store(O),maps:get(scope,C),After,Limit),
+            Operations=maps:get(operations,Cmd),
+            Items=[#{workflow_id=>E#execution.project_id,attempt_id=>E#execution.id,
+                operation=>maps:get(operation,I),operation_version=>maps:get(operation_version,I)} ||
+                E=#execution{result=#{intent:=I,remote_worker:=#{state:=queued}}} <- Rows,
+                lists:member(#{operation=>maps:get(operation,I),version=>maps:get(operation_version,I)},Operations),
+                now_ms()<maps:get(deadline_unix_ms,I),
+                loom_authorization:check(O,worker_pending,C,I)=:=ok],
+            {ok,#{schema_version=>1,attempts=>Items,scan_complete=>length(Rows)<Limit,
+                after_id=>case length(Rows)=:=Limit of true->(lists:last(Rows))#execution.id;false-><<>> end}};
+        Error->Error
+    end.

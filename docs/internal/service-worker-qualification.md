@@ -1,6 +1,7 @@
-# Packaged service and first remote-worker qualification
+# Packaged service and remote-worker qualification
 
-Date: 2026-10-05. Scope: S1f + S2a, single PostgreSQL owner. This is not an
+Historical base below: 2026-10-05, S1f + S2a, single PostgreSQL owner.
+The S2b section at the end updates supported discovery, capacity and restart behavior. This is not an
 Atomic cutover, fleet/HA release, transactional resource fence or scale benchmark.
 
 ## Delivered contracts
@@ -65,9 +66,83 @@ existing local worker slot per waiting remote attempt. A returned historical rec
 is not fresh permission beyond its deadline. Worker hosts must retain effect identity
 and completion payload and stop beginning effects when renewal fails.
 
-S2b remains: bounded global worker discovery/registration/routing, automatic
+At the S2a checkpoint, S2b remained: bounded global worker discovery/registration/routing, automatic
 reattachment designed against explicit recovery, worker process supervision,
 separate execution capacity and cancellation cleanup qualification, plus W15 trace
 propagation. W4 fairness, W5 stable-call accounting, W6 resource fencing and W7
 Airlock remain separate programme gates. No production integration or migration
 was performed by this slice.
+
+## S2b: discoverable supervised workers
+
+The [S2b design](design/worker-fleet-plan.md) updates the historical limits above:
+
+- Seven worker methods and 57 HTTP operations, including bounded scoped discovery
+  by operation/version; no application-provided workflow ID is required by the runtime.
+- Schema 10 indexes remote candidates and held reservations, with transactional
+  schema-9 backfill for inline/split records and no host-atom interning.
+- Remote attempts use a separate finite admission ceiling (default 64) and preserve
+  uncertain reservations without occupying local execution slots.
+- `Loom.Client.Worker.Runtime` supervises bounded callback sessions and independent
+  renewal, with an exclusive persistent JSON journal. An interrupted execution
+  intent invokes receipt inspection only; callback failure remains blocked.
+- Eligible remote-only workflows opt into same-attempt coordinator reattachment;
+  current authority, compatible registrations and valid leases remain required.
+  Default recovery and expired/uncertain/incompatible cases remain explicit.
+- Cooperative cancellation has bounded grace. Only verified observed cleanup
+  settles cancellation; forced callback termination leaves uncertainty.
+
+The HTTP suite includes global scope/operation routing, independent local progress,
+remote saturation, worker restart without duplicate execution, callback failure,
+cleanup, revoked reattachment authority, real lease expiry with retained admission,
+changed operation contracts and disabling reattachment. The cold process profile
+adds two server VMs and two supervised worker VMs to the historical profile. It kills
+both coordinator and worker around a durable effect and exercises receipt recovery,
+coding/text dependency progress and cleanup.
+
+Static trusted adapter registration supplies operation routing. Dynamic worker
+presence/inventory and W15 trace propagation remain S2c. Named pools/fairness (W4),
+stable-call usage (W5), resource fencing (W6), Airlock (W7) and Atomic migration are
+separate future slices. The journal requires Linux flock/cat and persistent local
+storage; it qualifies process crashes, not arbitrary storage/power failure.
+
+### S2b native regression evidence
+
+`/tmp/loom-worker-fleet-engine-20261005-2/report.json`: **passed**, base revision
+`c01fd459bdd627be26f5d921064acbf91643e1c0`, source SHA-256
+`b1952a28c0699a409b29095a3bad155be71812766f1ebd6f0a43086bef10425e`.
+Foundation/TLS, store, engine, fresh-VM and large-payload checks passed, including
+one lost store COMMIT reply and three withheld engine COMMIT replies. Native parity:
+**199 tests passed**, with 189 PostgreSQL instance fixtures. SDK: **81 passed,
+2 skipped** (separate optional profiles). Disposable database cleanup passed.
+
+Use `scripts/check_postgres_engine.py` for the native suite: plain `rebar3 eunit`
+does not initialize its required PostgreSQL fixtures. An existing continuation
+boundary fixture was corrected to inspect its guard directly after deliberately
+corrupting a definition; requesting a public digest of that invalid definition
+was the original test failure. Engine guards were retained.
+
+The only source change after this engine run is the service pool-loss test assertion:
+the fault injector accepts either successful removal or already-removed when the
+host's monitored cleanup wins the race. It still requires host, listener and instance
+shutdown. The final service profile below includes that assertion.
+
+### S2b final service evidence
+
+`/tmp/loom-worker-fleet-pg-20261005-5/report.json`: **passed**, base revision
+`c01fd459bdd627be26f5d921064acbf91643e1c0`, source SHA-256
+`e037d30674bc8ab56be16940216abbfec74df55be22e7a42fa411f136851765e`.
+All **55 PostgreSQL HTTP tests**, schema upgrade/rollback/backfill/index checks,
+release and independent-worker process qualification, source-fingerprint stability
+and database cleanup passed. The process profile uses **five server VMs, six manual
+worker VMs and two supervised worker VMs**. It verifies both historical explicit
+recovery and opt-in same-attempt reattachment, hard worker loss after effect recording,
+receipt-only recovery without duplicate fixture effects, workflow-independent
+coding/text execution and observed cancellation cleanup.
+
+The independent client suite passed all four tests; focused ETS fleet tests passed.
+Architecture boundaries, generated OpenAPI freshness and OpenAPI 3.1 validation
+(57 routes), Python syntax, Elixir formatting and diff whitespace checks passed.
+The engine and final service reports identify their exact source candidates above;
+Markdown changes are excluded from their fingerprints. No production database,
+Atomic repository or deployment was changed.

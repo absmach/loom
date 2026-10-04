@@ -10,8 +10,8 @@ builders and transactional helpers must retain their proper execution boundaries
 All 51 methods now have a network/client counterpart: 49 HTTP adapters and two
 acknowledged SSE consumers. Capability discovery adds one service-only method,
 for 50 application/operator HTTP operations and 52 main client method names.
-S2a adds six worker HTTP operations in `Loom.Client.Worker` / `Loom.Workers`,
-bringing the combined HTTP catalogue to 56 operations. `events` supports type filtering;
+S2a/S2b add seven worker HTTP operations in `Loom.Client.Worker` / `Loom.Workers`,
+bringing the combined HTTP catalogue to 57 operations. `events` supports type filtering;
 submission supports authorized session correlation. This closes the inventory of
 existing facade methods, not the future worker/loop/accounting/lease contracts below.
 
@@ -50,7 +50,7 @@ every action must retain the native permission and current scope checks.
 | `Loom.ServiceResources`, `Loom.ExecutorInventory` | Trusted publication/observation protocols; stale inventory never grants execution authority |
 | `Loom.Telemetry` | Authorized observations and host export; optional OpenTelemetry added by W15 |
 | `Loom.Testing` | Conformance fixtures and client test helpers; no public service endpoint |
-| Worker authority/completion APIs | S2a implemented: six distinct worker methods, durable claim/start/renewal/completion, immutable attempt/generation binding and current authority. Global fleet routing/reattachment and W6 resource fencing remain pending |
+| Worker authority/completion APIs | S2a/S2b implemented: seven worker methods, scoped discovery, durable claim/start/renewal/completion, supervised receipt recovery and opt-in reattachment. Dynamic presence, tracing and W6 resource fencing remain pending |
 | New loop, signal/wait and child orchestration APIs | W3; durable progress, explicit cancellation and budget semantics |
 | New pool, usage and lease APIs | W4/W5/W6; separate admission/accounting/mutation grants |
 | Archive, restore, import and failover administration | W12/W13/W14/W16; restricted operator workflows with their own receipts and preconditions |
@@ -205,5 +205,26 @@ host policy remains authoritative. See the [worker HTTP contract](../../../packa
 and [qualification evidence](../service-worker-qualification.md).
 
 Global fleet discovery, routing, automatic reattachment, supervision and trace
-propagation remain S2b work. The supported first profile uses known workflow IDs,
+propagation were deferred from S2a; the S2b section below records delivery and the
+remaining S2c work. The original first profile uses known workflow IDs,
 fixed 30-second leases and the existing local capacity slots while awaiting results.
+
+## S2b delivery — 2026-10-05
+
+Added `discover` in both worker clients and `POST /v1/worker/discover`, taking bounded
+operation/version filters and a candidate keyset cursor. Native scope and per-action
+permissions remain authoritative. There are now 57 HTTP operations, seven worker
+methods and the independent `Loom.Client.Worker.Runtime` supervisor.
+
+The runtime discovers dependencies without application-provided workflow IDs,
+journals identities/intents/results under an exclusive OS lock, renews independently
+of callback execution and restores only receipt inspection after an interrupted
+execution intent. Remote admission has its own finite durable ceiling, while overall
+capacity/budget reservations still apply. Cooperative cancellation can settle observed
+cleanup. Opt-in reattachment restores compatible live remote workflows using the same
+attempts; expired/uncertain/incompatible work retains explicit recovery.
+
+Schema 10 adds indexed remote candidate/held-reservation projections and frozen
+schema-9 backfill. See the [S2b design](worker-fleet-plan.md) and updated
+[qualification record](../service-worker-qualification.md). Dynamic fleet presence,
+tracing, fairness, loops, stable-call accounting and resource fencing remain planned.

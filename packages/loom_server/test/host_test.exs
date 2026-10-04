@@ -25,7 +25,9 @@ defmodule Loom.Server.HostTest do
     {:ok, {_, port}} = ThousandIsland.listener_info(listener)
     monitor = Process.monitor(host)
     {:postgres, pool} = Loom.Server.Host.Storage.backend(:host_test_pool)
-    :ok = Loom.Postgres.stop_pool(pool)
+    # The monitored host can remove the pool while the fault injector is removing it.
+    # Both receipts mean removal; assert the actual listener/instance shutdown below.
+    assert Loom.Postgres.stop_pool(pool) in [:ok, {:error, :not_found}]
     assert_receive {:DOWN, ^monitor, :process, ^host, _}, 5_000
     refute Process.alive?(listener)
     assert Process.whereis(__MODULE__.Instance) == nil

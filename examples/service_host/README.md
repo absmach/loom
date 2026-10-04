@@ -49,15 +49,25 @@ From the repository root, with Docker and package dependencies available:
 python3 scripts/check_postgres_server.py --output /tmp/loom-service-qualification
 ```
 
-The runner owns a unique PostgreSQL Compose project, prepares a new database,
-runs server tests, builds this release, and launches three cold server VMs plus
-six independent worker VMs. It kills the coordinator twice, verifies submission
-and event replay, recovers recorded worker evidence, explicitly reconciles/resumes,
-and completes both workflows with four unique fixture effects. Logs and JSON
-reports are retained in the chosen directory; the database is cleaned afterward.
+The runner owns a unique PostgreSQL Compose project, qualifies schema 9→10, runs
+server tests and builds this release. The original explicit-recovery profile uses
+three cold server VMs and six independent worker VMs. It kills the coordinator,
+replays submission/events and completion receipts, then reconciles/resumes.
 
-This qualifies S1f packaging and the first S2a worker protocol, not HA, automatic
-restart continuation, a global worker fleet, resource fencing or Atomic cutover.
-The first worker profile uses known workflow IDs and existing local capacity while
-waiting. Follow the [worker design](../../docs/internal/design/remote-worker-lifecycle.md)
-for the remaining recovery, routing and capacity work.
+The additional fleet profile uses two more server VMs and two supervised worker VMs.
+It supplies no workflow IDs to workers, kills a coordinator during execution, checks
+reattachment to the same attempt, then kills the worker after its effect is recorded
+but before completion. Restart reads the durable receipt instead of re-executing.
+Both coding/non-coding chains finish; a further run verifies observed cancellation
+cleanup. Logs and JSON reports remain in the chosen directory; the database is removed.
+
+`fleet_worker.exs` uses `Loom.Client.Worker.Runtime` from the independent client package.
+Set `LOOM_FLEET_JOURNAL`, `LOOM_FLEET_EFFECTS`, `LOOM_FLEET_READY`, `LOOM_FIXTURE_URL`
+and `LOOM_WORKER_TOKEN` as the fixture script requires. The host accepts
+`LOOM_REMOTE_RECOVERY=reattach` for newly submitted remote workflows; default is
+`explicit`. Linux `flock`/`cat` and a persistent journal directory are required.
+
+This qualifies one coordinator owner and bounded workers, without HA, dynamic fleet
+presence, resource fencing or Atomic cutover. See the
+[S2b design](../../docs/internal/design/worker-fleet-plan.md) for supported recovery
+and capacity semantics.

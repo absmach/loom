@@ -49,6 +49,7 @@ init_store(Options) ->
             ProjectOptions = maps:merge(maps:remove(continuation_command, maps:get(project_options, Options, #{})), Deps#{
                 profile => Profile, instance_id => maps:get(id, Options),
                 operations => maps:get(operations, Options, #{}),
+                remote => maps:get(remote, Options, #{}),
                 budget_microunits => maps:get(budget_microunits, Options, undefined),
                 event_history_limit => maps:get(event_history_limit, Options, undefined),
                 operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
@@ -112,7 +113,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, service_resources, telemetry, budget_microunits, event_history_limit],
+    Allowed = [remote, id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, service_resources, telemetry, budget_microunits, event_history_limit],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -123,6 +124,7 @@ validate(Options) when is_map(Options) ->
         andalso (not maps:is_key(budget_microunits, Options) orelse valid_units(maps:get(budget_microunits, Options)))
         andalso (not maps:is_key(event_history_limit, Options) orelse valid_history_limit(maps:get(event_history_limit, Options)))
         andalso is_boolean(maps:get(telemetry, Options, false))
+        andalso valid_remote(maps:get(remote, Options, #{}))
         andalso valid_capacity(Capacity) andalso valid_notification(Notification)
         andalso is_map(maps:get(project_options, Options, #{}))
         andalso lists:member(maps:get(profile, Options, embedded), [embedded])
@@ -186,3 +188,11 @@ valid_inventory(#{module := Module, options := Options} = C) ->
     is_atom(Module) andalso is_map(Options) andalso is_integer(Age) andalso Age >= 100 andalso Age =< 300000
         andalso lists:all(fun(K) -> lists:member(K, [module, options, stale_after_ms]) end, maps:keys(C));
 valid_inventory(_) -> false.
+
+valid_remote(R) when is_map(R) ->
+    Max=maps:get(max_outstanding,R,64), Grace=maps:get(cancel_grace_ms,R,0),
+    lists:all(fun(K)->lists:member(K,[max_outstanding,recovery,cancel_grace_ms]) end,maps:keys(R)) andalso
+    is_integer(Max) andalso Max>=1 andalso Max=<1024 andalso
+    is_integer(Grace) andalso Grace>=0 andalso Grace=<30000 andalso
+    lists:member(maps:get(recovery,R,explicit),[explicit,reattach]);
+valid_remote(_) -> false.

@@ -49,7 +49,10 @@ defmodule Loom.Server.Access do
       api_version: "1",
       methods: methods,
       worker_methods:
-        if(worker?(principal), do: ~w(pending claim start heartbeat complete status), else: []),
+        if(worker?(principal),
+          do: ~w(discover pending claim start heartbeat complete status),
+          else: []
+        ),
       features: ["session_correlation", "event_type_filters", "sse_pages", "activity_sse_pages"],
       scope_mode: "credential",
       authorization: "native_policy_required"

@@ -3,7 +3,7 @@
 `loom_server` exposes the public Loom SDK through authenticated HTTP/JSON and
 bounded SSE replay. This is the first M1 slice of the
 [backbone plan](../../docs/internal/design/backbone-feature-plan.md), not a completed
-remote-worker fleet. The S2a worker protocol and S1f packaged host are now included;
+remote-worker fleet. The packaged host, worker protocol, scoped discovery and opt-in reattachment are included;
 Atomic remains service-first under ADR 0012.
 
 ## Host configuration
@@ -63,8 +63,8 @@ fleet quotas and a production credential issuer remain later work.
 The [API reference](API.md) defines read options, pagination, validation errors and
 compatibility conventions. The server/client now cover all 51 existing facade methods,
 plus capability discovery. Two facade methods are client subscription consumers over
-existing read routes. Six separate worker methods extend that surface. The
-[OpenAPI document](priv/openapi.json) inventories all 56 HTTP operations; its projection responses remain extensible. See its route and command
+existing read routes. Seven separate worker methods extend that surface. The
+[OpenAPI document](priv/openapi.json) inventories all 57 HTTP operations; its projection responses remain extensible. See its route and command
 tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
@@ -147,12 +147,13 @@ bulk receipts. It also builds the packaged service release and qualifies worker
 recovery across separate server/client VMs; it does not qualify database failover. Applications can
 use [loom_client](../loom_client/README.md) without linking the engine.
 
-The first worker profile supports durable claim/start, heartbeat and completion,
-worker-only credentials, cancellation intent and explicit recovery. Its queues are
-per known workflow and use the existing local capacity ceiling; fleet registration,
-global routing, automatic reattachment and tracing remain S2 work. Production
-cutover also needs accounting, fairness, resource fencing and Airlock integration.
-No storage migration is required for this slice.
+Workers have scoped discovery across workflows, independent bounded remote admission,
+a supervised client runtime and observed cancellation cleanup. Compatible remote-only
+workflows can opt into reattachment of their original attempts after restart. See the
+[worker contract](API.md#discoverable-workers-and-reattachment-s2b). Dynamic worker
+presence and trace propagation remain planned. Production cutover also needs
+accounting, fairness, resource fencing and Airlock integration. Deploy schema 10
+explicitly before starting this version.
 
 ## Packaged durable host
 
@@ -179,4 +180,5 @@ Remote operation entries add `dispatch: :remote`. A worker principal has exactly
 and worker routes; application credentials cannot use worker routes. Use
 `Loom.Workers` in process or `Loom.Client.Worker` independently, with the
 [worker protocol](API.md#remote-worker-protocol-s2a). Live completions advance the
-graph. Expiry/restart preserves uncertainty and requires explicit reconciliation.
+graph. Expiry preserves uncertainty. Restart defaults to explicit reconciliation;
+`remote.recovery: :reattach` enables the eligible remote-only profile.

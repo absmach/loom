@@ -2,7 +2,8 @@ defmodule Loom.Client.Transport do
   @moduledoc false
   def request(client, method, path, body \\ nil) do
     url = String.to_charlist(String.trim_trailing(client.url, "/") <> path)
-    headers = [{~c"authorization", String.to_charlist("Bearer " <> client.token)}]
+    token = if is_function(client.token, 0), do: client.token.(), else: client.token
+    headers = [{~c"authorization", String.to_charlist("Bearer " <> token)}]
 
     request =
       if method == :get,

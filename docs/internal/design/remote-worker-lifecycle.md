@@ -1,6 +1,9 @@
 # Remote workers: first service profile
 
-Date: 2026-10-05. Scope: S1f and S2a; single PostgreSQL owner.
+Date: 2026-10-05. Historical base: S1f and S2a; single PostgreSQL owner.
+The [S2b design](worker-fleet-plan.md) supersedes per-workflow-only discovery, local
+slot waiting and unconditional restart suspension with scoped discovery, bounded
+remote admission and opt-in eligible reattachment. Claim/effect safety still applies.
 
 An operation registered with `dispatch: :remote` uses Loom's durable attempt as
 its mailbox. No external callback runs in the coordinator. The existing admission,

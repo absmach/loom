@@ -164,9 +164,13 @@ def generate():
     add("schedule_history", "get", "/v1/schedules/{schedule}/history", {"after_sequence": integer(), "limit": integer(1, 100)})
     add("schedule_result", "get", "/v1/schedule-commands/{command}")
     worker_identity = {"workflow_id": ID, "attempt_id": ID, "claim_id": ID}
-    for action in ["pending", "claim", "start", "heartbeat", "complete", "status"]:
+    for action in ["discover", "pending", "claim", "start", "heartbeat", "complete", "status"]:
         fields = {"workflow_id": ID} if action == "pending" else dict(worker_identity)
         optional = []
+        if action == "discover":
+            fields = {"operations": array(obj({"operation": ID, "version": ID}), 1, 32),
+                      "after_id": string(), "limit": integer(1, 64)}
+            optional = ["after_id", "limit"]
         if action == "heartbeat":
             fields["sequence"] = integer(1)
         if action == "complete":

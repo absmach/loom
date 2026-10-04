@@ -64,6 +64,7 @@ def main():
         run("database", compose + ["up", "-d", "--wait"])
         run("create-database", compose + ["exec", "-T", "postgres", "psql", "-U", "loom_migrator",
             "-d", "loom_pg1", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE loom_pg_server"])
+        run("worker-schema-upgrade", ["mix", "run", "scripts/qualify_worker_upgrade.exs"], PACKAGE)
         run("schema", ["mix", "run", "scripts/prepare_test_database.exs"], PACKAGE)
         run("http-tests", ["mix", "test"], PACKAGE)
         run("service-host", ["python3", "scripts/check_service_host.py", "--output", str(output / "service-host")], timeout=300)

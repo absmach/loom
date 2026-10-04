@@ -20,7 +20,7 @@ handle_info(bootstrap, S) ->
     ok = loom_project_coordinator:subscribe(Owner, self()),
     #{task_status := Statuses} = loom_project_coordinator:get_status(Owner),
     maps:foreach(fun(Id, ready) -> self() ! {task_status, Id, ready}; (_, _) -> ok end, Statuses),
-    {noreply, S#state{coordinator = Owner}};
+    {noreply, attach(S#state{coordinator = Owner})};
 handle_info({task_status, Id, ready}, S) -> {noreply, request(Id, S)};
 handle_info({capacity_granted, Ref, Id}, S) ->
     case maps:get(Id, S#state.pending, undefined) of
@@ -46,10 +46,10 @@ request(Id, S) ->
             T = loom_task:get_task(Pid),
             case T#task.status of
                 ready ->
-                    case enqueue(T, S) of
+                    case admission(T, S) of
                         {ok, EId} ->
                             Entry = #{execution_id => EId, task_id => Id, task_pid => Pid},
-                            case capacity(S, request, [T#task.project_id, Id, T#task.requested_by, T#task.priority, self()]) of
+                            case claim_slot(T, S) of
                                 {granted, Ref} -> dispatch(Id, Entry#{ref => Ref}, S);
                                 {queued, Ref} -> S#state{pending = (S#state.pending)#{Id => Entry#{ref => Ref}}};
                                 {denied, _} -> settle(Entry, denied, #{}, operation_denied, S), S
@@ -88,7 +88,9 @@ enqueue(T, Plan, S) ->
 enqueue_admitted(P, T, Number, Repair, S) ->
     EId = loom_store:next_id(store(S), "execution"),
     Now = erlang:system_time(millisecond),
-    Admission = loom_operation_capacity:admit(store(S), loom_outstanding_control:limit(S#state.options)),
+    Registration=registration(T,S),
+    Admission = loom_remote:admit(S#state.options,Registration,
+        loom_operation_capacity:admit(store(S), loom_outstanding_control:limit(S#state.options))),
     {Granted, Budget} = case maps:get(reserved, Admission) of
         false -> {false, #{}};
         true -> loom_budget:admit(store(S), P, T, S#state.options)
@@ -97,7 +99,7 @@ enqueue_admitted(P, T, Number, Repair, S) ->
         true -> Admission#{reserved => false, reason => budget_denied}; false -> Admission
     end,
     E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
-        attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = maps:merge(maps:merge(Budget#{capacity => Capacity}, Repair), loom_continuation:retry_admission(P, T))},
+        attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = loom_remote:mark(Registration,maps:merge(maps:merge(Budget#{capacity => Capacity}, Repair), loom_continuation:retry_admission(P, T)))},
     W = loom_workflow:metadata(P),
     Event = case {Granted, maps:is_key(budget, Budget)} of
         {true, _} -> operation_queued;
@@ -158,6 +160,12 @@ completed(Pid, Result, S) ->
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = Rest}
     end.
 cancel_step(Id, S) ->
+    Matches=[E || E<-maps:values(S#state.workers), maps:get(task_id,E)=:=Id, maps:get(dispatch,E,execute)=:=remote],
+    case Matches=/=[] andalso maps:get(cancel_grace_ms,maps:get(remote,S#state.options,#{}),0)>0 of
+        true -> lists:foreach(fun(E)->loom_remote:request_cancel(S#state.options,maps:get(execution_id,E)) end,Matches), S;
+        false -> cancel_immediate(Id,S)
+    end.
+cancel_immediate(Id, S) ->
     Matches = [{Pid, E} || {Pid, E} <- maps:to_list(S#state.workers), maps:get(task_id, E) =:= Id],
     case Matches of
         [{Pid, E}] ->
@@ -222,5 +230,41 @@ active(S) ->
         _ -> false
     end.
 store(S) -> loom_services:store(S#state.options).
+capacity(_, release, [remote]) -> ok;
 capacity(S, Method, Args) -> loom_services:capacity_call(maps:get(capacity_manager, S#state.options), Method, Args).
 sibling(S, Name) -> {Name, Pid, _, _} = lists:keyfind(Name, 1, supervisor:which_children(S#state.project_sup)), Pid.
+
+registration(T,S)->
+    Step=loom_workflow:step(S#state.project,T#task.id),
+    maps:get({maps:get(operation,Step),maps:get(operation_version,Step)},maps:get(operations,S#state.options)).
+claim_slot(T,S)->case maps:get(dispatch,registration(T,S),execute) of
+    remote->{granted,remote};
+    _->capacity(S,request,[T#task.project_id,T#task.id,T#task.requested_by,T#task.priority,self()])
+end.
+%% Recreate watchers, never external execution or a new attempt identity.
+attach(S) ->
+    case loom_store:get(store(S),projects,(S#state.project)#project.id) of
+        {ok,#project{status=active}}->attach_active(S);
+        _->S
+    end.
+attach_active(S) ->
+    Es=loom_store:workflow_records(store(S),executions,(S#state.project)#project.id),
+    lists:foldl(fun
+        (E=#execution{status=running,result=#{intent:=I,remote_worker:=_}},Acc)->
+            Pid=loom_project_coordinator:get_task_pid(Acc#state.coordinator,E#execution.task_id),
+            case (loom_task:get_task(Pid))#task.status of
+                running->
+                    Opts=#{workflow_options=>Acc#state.options,execution_id=>E#execution.id,completion_owner=>self()},
+                    {ok,Worker}=loom_worker_sup:start_worker(sibling(Acc,loom_worker_sup),loom_operation,I,Opts),
+                    Entry=#{task_id=>E#execution.task_id,task_pid=>Pid,execution_id=>E#execution.id,ref=>remote,
+                        monitor=>monitor(process,Worker),effect=>maps:get(effect,I),dispatch=>remote},
+                    Acc#state{workers=(Acc#state.workers)#{Worker=>Entry}};
+                _->Acc
+            end;
+        (_,Acc)->Acc
+    end,S,Es).
+
+admission(T,S) ->
+    Existing=[E || E=#execution{status=queued,result=#{remote_worker:=#{state:=admitted}}} <-
+        loom_store:workflow_records(store(S),executions,T#task.project_id),E#execution.task_id=:=T#task.id],
+    case Existing of [E]->{ok,E#execution.id}; []->enqueue(T,S) end.

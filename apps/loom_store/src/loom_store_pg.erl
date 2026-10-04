@@ -11,7 +11,7 @@
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
--export([due_retries/3,reconciliation_page/3]).
+-export([due_retries/3,reconciliation_page/3,remote_page/4,remote_held_count/1]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     case loom_pg_tx:active() of true->error({postgres,incompatible_transaction});false->ok end,
@@ -21,7 +21,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>9}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>10}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -232,3 +232,12 @@ init()->legacy(). put(_,_)->legacy(). get(_,_)->legacy(). list(_)->legacy().
 delete(_,_)->legacy(). append_event(_)->legacy(). list_events(_)->legacy().
 next_id(_)->legacy(). next_event_id()->legacy().
 legacy()->error({postgres,explicit_instance_required}).
+
+remote_held_count(H)->read_transaction(H,fun()->
+    {ok,_,[{N}]}=loom_pg_tx:query(H,"SELECT count(*) FROM loom.attempts WHERE instance_id=$1 AND remote_worker AND capacity_held",[instance(H)]),N
+end).
+remote_page(H,Scope,After,Limit) when is_integer(Limit),Limit>0,Limit=<64 -> read_transaction(H,fun()->
+    rows(H,"SELECT a.payload FROM loom.attempts a JOIN loom.workflows w ON w.instance_id=a.instance_id AND w.workflow_id=a.workflow_id "
+        "WHERE a.instance_id=$1 AND w.scope=$2 AND w.status='active' AND a.remote_worker AND a.status='running' AND a.attempt_id>$3 "
+        "ORDER BY a.attempt_id LIMIT $4",[instance(H),loom_pg_records:encode(Scope),After,Limit])
+end).

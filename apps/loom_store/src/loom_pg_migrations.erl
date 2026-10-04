@@ -7,12 +7,12 @@ manifest() ->
         Path = filename:join([code:priv_dir(loom_store),"postgres",Name]),
         {ok,Sql} = file:read_file(Path),
         #{version => Version, checksum => binary:encode_hex(crypto:hash(sha256,Sql),lowercase), sql => Sql}
-    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"},{4,"0004_recovery_index.sql"},{5,"0005_accounting.sql"},{6,"0006_pending_work.sql"},{7,"0007_collections.sql"},{8,"0008_receiver_identity.sql"},{9,"0009_query_projections.sql"}]].
+    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"},{4,"0004_recovery_index.sql"},{5,"0005_accounting.sql"},{6,"0006_pending_work.sql"},{7,"0007_collections.sql"},{8,"0008_receiver_identity.sql"},{9,"0009_query_projections.sql"},{10,"0010_remote_workers.sql"}]].
 
 migrate(Config) -> migrate(Config,length(manifest())).
 
 %% Administrative forward-only target; older targets cannot downgrade a database.
-migrate(Config,Target) when is_integer(Target),Target>0,Target=<9 ->
+migrate(Config,Target) when is_integer(Target),Target>0,Target=<10 ->
     connected(Config, fun(P) ->
         try
             ok = command(P,"BEGIN"),
@@ -34,6 +34,7 @@ migrate(Config,Target) when is_integer(Target),Target>0,Target=<9 ->
                         case V of
                             5 -> ok = loom_pg_accounting_v5:migrate(P);
                             6 -> ok = loom_pg_pending_v6:migrate(P);
+                            10 -> ok = loom_pg_remote_v10:migrate(P);
                             _ -> ok
                         end,
                         {ok,1} = loom_pg_connection:query(P,"INSERT INTO loom.schema_migrations(version,checksum,catalog_checksum) VALUES ($1,$2,$3)",[V,Hash,catalog_hash(P)])

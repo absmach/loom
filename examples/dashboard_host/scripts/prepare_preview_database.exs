@@ -22,7 +22,7 @@ defmodule DashboardHost.PreviewDatabase do
   def prepare do
     {:ok, _} = Application.ensure_all_started(:loom_elixir)
     admin = config(:admin)
-    {:ok, %{schema_version: 9}} = Loom.Postgres.migrate(admin)
+    {:ok, %{schema_version: 10}} = Loom.Postgres.migrate(admin)
     :ok = Loom.Postgres.grant_runtime(admin, "loom_runtime")
     {:ok, connection} = :loom_pg_connection.open(admin)
 

@@ -1898,14 +1898,22 @@ continuation_boundaries_test_() -> {timeout, 30, fun() -> with_instance(fun(I, _
     Cases = [{maps:remove(resume_contract, W), resume_contract_unavailable},
         {W#{resume_contract => #{}}, incompatible_resume_contract},
         {W#{deadline => erlang:system_time(millisecond) - 1}, deadline_exceeded},
-        {W#{continuation => #{count => 32}}, resume_limit_reached},
-        {W#{definition => (maps:get(definition, W))#{limits => Limits#{max_steps => 1}}}, step_limit_reached}],
+        {W#{continuation => #{count => 32}}, resume_limit_reached}],
     lists:foreach(fun({Changed, Reason}) ->
         ok = loom_store:put(Store, projects, P#project{planning_context = #{workflow => Changed}}),
         S = snapshot(I, Id),
         ?assertEqual(Reason, maps:get(reason, maps:get(continuation, S))),
         ?assertEqual({error, #{schema_version => 1, code => Reason}}, loom_control:resume(I, context(), resume_command(S)))
     end, Cases),
+    ok = loom_store:put(Store, projects, P),
+    Reviewed = snapshot(I, Id),
+    %% A deliberately corrupted definition cannot produce a public digest/snapshot.
+    %% Inspect the continuation guard directly and submit the last reviewed revision.
+    Exhausted = P#project{planning_context = #{workflow => W#{definition =>
+        (maps:get(definition, W))#{limits => Limits#{max_steps => 1}}}}},
+    ok = loom_store:put(Store, projects, Exhausted),
+    ?assertMatch(#{reason := step_limit_reached}, loom_continuation:projection(Exhausted, O)),
+    ?assertMatch({error, #{code := step_limit_reached}}, loom_control:resume(I, context(), resume_command(Reviewed))),
     ok = loom_store:put(Store, projects, P),
     %% A completed operation does not make a rejected gate reusable.
     [Gate] = loom_store:list_by(Store, tasks, fun(T) -> T#task.project_id =:= Id andalso T#task.worker_type =:= gate end),

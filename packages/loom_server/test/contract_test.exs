@@ -26,7 +26,7 @@ defmodule Loom.Server.ContractTest do
           do: "worker_" <> to_string(function)
 
     assert Enum.sort(worker_operations) == Enum.sort(worker_client)
-    assert length(worker_operations) == 6
+    assert length(worker_operations) == 7
     consumers = Map.keys(spec["x-client-consumers"])
 
     facade =

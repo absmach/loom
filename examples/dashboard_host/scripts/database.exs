@@ -20,7 +20,7 @@ defmodule DashboardHost.TestDatabase do
 
     for database <- @databases do
       admin = config(database)
-      {:ok, %{schema_version: 9}} = Loom.Postgres.migrate(admin)
+      {:ok, %{schema_version: 10}} = Loom.Postgres.migrate(admin)
       :ok = Loom.Postgres.grant_runtime(admin, "loom_runtime")
       {:ok, connection} = :loom_pg_connection.open(admin)
 

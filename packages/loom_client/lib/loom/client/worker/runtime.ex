@@ -1,0 +1,197 @@
+defmodule Loom.Client.Worker.Runtime do
+  @moduledoc """
+  Supervised, engine-independent remote worker. Required options: :name (stable
+  atom), :client, :directory (persistent exclusive journal), :operations map keyed
+  by {name, version} with {module, options} adapters. :concurrency is 1..16 (default 4).
+
+  Adapters implement execute(envelope, control, options), returning a JSON-keyed
+  result with outcome/output/receipt_ref and optional usage_microunits. Check
+  allowed?(control) before effects and handle {:loom_worker_cancel, reason}.
+  Optional recover(envelope, options) may inspect authoritative effect receipts;
+  return :unknown when uncertain. Restart NEVER calls execute for a recorded intent.
+
+  status/1 shows active and blocked journal entries. retry_blocked/1 explicitly
+  retries receipt delivery or inspection after an operator resolves the cause.
+  No command retries mint new identities. No worker credential is stored on disk.
+  """
+  use Supervisor
+  alias Loom.Client.Worker.{Journal, Runner}
+
+  def start_link(opts),
+    do: Supervisor.start_link(__MODULE__, protect_secret(opts), name: opts[:name])
+
+  def child_spec(opts),
+    do: %{
+      id: Keyword.fetch!(opts, :name),
+      start: {__MODULE__, :start_link, [protect_secret(opts)]},
+      type: :supervisor
+    }
+
+  defp protect_secret(opts) do
+    Keyword.update!(opts, :client, fn client ->
+      if is_binary(client.token),
+        do: Map.put(client, :token, fn -> client.token end),
+        else: client
+    end)
+  end
+
+  def ref(name, kind), do: {:global, {__MODULE__, node(), name, kind}}
+  def status(name), do: GenServer.call(ref(name, :runner), :status)
+  def retry_blocked(name), do: GenServer.call(ref(name, :runner), :retry_blocked)
+
+  def allowed?(%{session: session}) do
+    GenServer.call(session, :allowed, 2000)
+  catch
+    :exit, _ -> false
+  end
+
+  @impl true
+  def init(opts) do
+    name = Keyword.fetch!(opts, :name)
+    client = Keyword.fetch!(opts, :client)
+    true = is_binary(client.url) and (is_binary(client.token) or is_function(client.token, 0))
+    true = is_integer(Map.get(client, :timeout, 1000)) and Map.get(client, :timeout, 1000) > 0
+    true = is_atom(name) and name != nil
+    ops = Keyword.fetch!(opts, :operations)
+    true = is_map(ops) and map_size(ops) in 1..32
+
+    true =
+      Enum.all?(ops, fn
+        {{n, v}, {m, o}} -> is_binary(n) and is_binary(v) and is_atom(m) and is_map(o)
+        _ -> false
+      end)
+
+    concurrency = Keyword.get(opts, :concurrency, 4)
+    true = concurrency in 1..16
+
+    opts =
+      opts
+      |> Keyword.put(:concurrency, concurrency)
+      |> Keyword.put(:journal, ref(name, :journal))
+      |> Keyword.put(:tasks, ref(name, :tasks))
+      |> Keyword.put(:sessions, ref(name, :sessions))
+      |> Keyword.put(:runner, ref(name, :runner))
+      |> Keyword.update!(:client, &Map.put(&1, :timeout, min(Map.get(&1, :timeout, 1000), 1000)))
+
+    Supervisor.init(
+      [
+        {Journal, opts},
+        {Task.Supervisor, name: opts[:tasks]},
+        {DynamicSupervisor,
+         name: opts[:sessions], strategy: :one_for_one, max_children: concurrency},
+        {Runner, opts}
+      ],
+      strategy: :one_for_all
+    )
+  end
+end
+
+defmodule Loom.Client.Worker.Runner do
+  @moduledoc false
+  use GenServer
+  alias Loom.Client.Worker.{Journal, Session}
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: opts[:runner])
+  @impl true
+  def init(opts) do
+    send(self(), :poll)
+    {:ok, %{opts: opts, active: %{}, cursor: ""}}
+  end
+
+  @impl true
+  def format_status(status), do: Map.put(status, :state, :redacted)
+  @impl true
+  def handle_call(:status, _, s) do
+    records = Journal.records(s.opts[:journal])
+
+    {:reply,
+     %{
+       active: map_size(s.active),
+       retained: length(records),
+       blocked: Enum.count(records, &(&1["phase"] == "blocked"))
+     }, s}
+  end
+
+  def handle_call(:retry_blocked, _, s) do
+    for e <- Journal.records(s.opts[:journal]), e["phase"] == "blocked" do
+      :ok =
+        Journal.put(
+          s.opts[:journal],
+          e |> Map.put("phase", e["resume_phase"]) |> Map.drop(["resume_phase", "error"])
+        )
+    end
+
+    {:reply, :ok, s}
+  end
+
+  @impl true
+  def handle_info(:poll, s) do
+    records = Journal.records(s.opts[:journal])
+
+    s =
+      Enum.reduce(records, s, fn e, acc ->
+        if e["phase"] != "blocked", do: launch(acc, e), else: acc
+      end)
+
+    s =
+      if map_size(s.active) < s.opts[:concurrency] and length(records) < 128 do
+        operations =
+          Enum.map(s.opts[:operations], fn {{name, v}, _} ->
+            %{"operation" => name, "version" => v}
+          end)
+
+        case Loom.Client.Worker.discover(s.opts[:client], %{
+               "operations" => operations,
+               "after_id" => s.cursor,
+               "limit" => 32
+             }) do
+          {:ok, %{"attempts" => attempts, "after_id" => cursor}} ->
+            Enum.reduce(attempts, %{s | cursor: cursor}, fn attempt, acc ->
+              id = attempt["attempt_id"]
+
+              if map_size(acc.active) < acc.opts[:concurrency] and
+                   not Enum.any?(records, &(&1["identity"]["attempt_id"] == id)) do
+                identity =
+                  Map.take(attempt, ["workflow_id", "attempt_id"])
+                  |> Map.put(
+                    "claim_id",
+                    Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false)
+                  )
+
+                entry = %{"identity" => identity, "phase" => "claiming", "sequence" => 0}
+
+                case Journal.put(acc.opts[:journal], entry) do
+                  :ok -> launch(acc, entry)
+                  _ -> acc
+                end
+              else
+                acc
+              end
+            end)
+
+          _ ->
+            s
+        end
+      else
+        s
+      end
+
+    Process.send_after(self(), :poll, 500)
+    {:noreply, s}
+  end
+
+  def handle_info({:DOWN, ref, :process, _, _}, s),
+    do: {:noreply, %{s | active: Map.delete(s.active, ref)}}
+
+  defp launch(s, e) do
+    id = e["identity"]["attempt_id"]
+
+    if id in Map.values(s.active) or map_size(s.active) >= s.opts[:concurrency] do
+      s
+    else
+      case DynamicSupervisor.start_child(s.opts[:sessions], {Session, {s.opts, e}}) do
+        {:ok, pid} -> %{s | active: Map.put(s.active, Process.monitor(pid), id)}
+        _ -> s
+      end
+    end
+  end
+end

@@ -22,6 +22,7 @@ build(Options, Context, Command) ->
     W = #{instance_id => InstanceId, context => Context, definition => Definition,
         submission => Command, digest => Digest, revision => 0, statuses => #{}, commands => #{},
         approval_timing_version => 1, dependency_timing_version => 1,
+        remote_recovery => maps:get(recovery, maps:get(remote, Options, #{}), explicit),
         task_ids => TaskIds, created_at => Now, event_history_limit => maps:get(event_history_limit, Options, undefined),
         resume_contract => loom_continuation:contract(Definition, Options),
         deadline => Now + maps:get(max_duration_ms, maps:get(limits, Definition))},

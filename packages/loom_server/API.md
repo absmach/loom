@@ -430,9 +430,9 @@ command leaves its outcome unknown; replay the identical command and scope.
 ## Remote worker protocol (S2a)
 
 Worker credentials have exactly `roles: [:worker]`; combining that role with
-application/operator roles is rejected. They can access capabilities and the six
+application/operator roles is rejected. They can access capabilities and the seven
 worker routes only. Application/operator credentials cannot call worker routes.
-Native `worker_pending`, `worker_claim`, `worker_start`, `worker_heartbeat`,
+Native `worker_discover`, `worker_pending`, `worker_claim`, `worker_start`, `worker_heartbeat`,
 `worker_complete` and `worker_status` actions remain mandatory, including replay.
 Claim/start/renew also require the original submitting context's current execute,
 retry and repair grants.
@@ -443,10 +443,11 @@ revision. Worker identity comes from the authenticated actor, never a body field
 
 | Action | Required JSON fields | Result |
 | --- | --- | --- |
+| `discover` | `operations`: 1–32 `{operation, version}` objects; optional `after_id`, `limit` (1–64) | Scoped live candidates across workflows, `after_id` and `scan_complete` |
 | `pending` | `workflow_id` | Unclaimed live attempts for this known workflow |
 | `claim` | `workflow_id`, `attempt_id`, `claim_id` | Frozen envelope and lease deadline; exact replay returns original receipt |
 | `start` | Same identity | Permission to start until returned lease deadline; replay does not extend it |
-| `heartbeat` | Same identity, positive `sequence` | Lease deadline and `cancel_requested`; duplicate sequence returns original reply |
+| `heartbeat` | Same identity, positive `sequence` | Lease deadline, `server_time_unix_ms` and `cancel_requested`; duplicate sequence returns original reply |
 | `complete` | Same identity, `outcome`, `output`, `receipt_ref`; optional `usage_microunits` | Durable evidence receipt; `requires_reconciliation` is true if already interrupted |
 | `status` | Same identity | Current mailbox state, lease deadline, cancellation flag and completion presence |
 
@@ -467,12 +468,37 @@ cancellation or lease expiry can require reconciliation despite an earlier live
 receipt. New heartbeat sequences report current cancellation; old sequence replay is
 an immutable receipt and must not be treated as a fresh cancellation observation.
 
-There is no automatic reassignment. Expiry and coordinator restart suspend the
-attempt. Late completion remains available to explicit `reconcile`, then `resume`
-when eligible. `cancel_effect` records a worker cancellation request; only a worker
-result, verified by native policy, establishes cleanup. Normal live completion
-advances dependencies automatically. Pending discovery is per workflow; waiting
-remote attempts occupy the existing local worker limit. Global dispatch pools,
-registration, automatic reattachment, fairness, resource fences and OTel propagation
-are not part of this first profile. See the
-[state-machine design](../../docs/internal/design/remote-worker-lifecycle.md).
+There is no automatic reassignment. Expiry suspends the attempt. Restart defaults
+to explicit recovery. Late completion remains available to `reconcile`, then
+`resume` when eligible. `cancel_effect` records cancellation intent; only a verified
+worker result establishes cleanup. Live completion advances dependencies.
+
+### Discoverable workers and reattachment (S2b)
+
+Discovery scans at most `limit` candidate attempts, default 32, within the exact
+credential scope. Operation/version filters and native `worker_pending` checks may
+produce an empty page with more candidates remaining. Continue from `after_id`
+until `scan_complete`, then restart from the empty cursor to observe new work.
+Discovery is observational; claim/start/renewal independently check authority.
+Self-advertised operation filters grant no execution permission.
+
+Configure the instance with `remote: %{max_outstanding: 64, recovery: :reattach,
+cancel_grace_ms: 8000}` as needed. The remote ceiling is 1–1024 (default 64),
+independent of local execution slots. Held uncertain attempts count toward it;
+existing overall outstanding and budget limits still apply. Saturation follows
+normal admission denial/hold behavior, without a fairness guarantee.
+
+Recovery defaults to `:explicit`. Opt-in `:reattach` must be recorded at workflow
+submission and still enabled at restart. Only compatible remote-only workflows
+(with optional gates), current native `reattach` authority, an unexpired workflow,
+and valid live attempts or timely recorded results qualify. Reattachment restores
+watchers for the same attempt identities and reservations. Ineligible workflows
+retain conservative suspension and explicit recovery.
+
+Cancellation grace is 0–30000 milliseconds, default zero. It allows verified cleanup
+to settle while cancelling and never extends the original lease. No observed result
+means uncertainty. Independent worker supervision and receipt recovery are available
+in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
+Schema 10 is required; migrate explicitly before starting the host. Dynamic worker
+presence, named pools/fairness, external resource fences and OTel propagation remain
+planned. See the [S2b design](../../docs/internal/design/worker-fleet-plan.md).

@@ -29,6 +29,7 @@ defmodule ServiceHost.Fixture do
 
   def authorize(action, context, resource, _) do
     worker_actions = [
+      :worker_discover,
       :worker_pending,
       :worker_claim,
       :worker_start,
@@ -38,6 +39,7 @@ defmodule ServiceHost.Fixture do
     ]
 
     app_actions = [
+      :reattach,
       :submit,
       :read,
       :execute,

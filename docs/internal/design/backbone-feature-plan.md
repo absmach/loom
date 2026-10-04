@@ -1,6 +1,6 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Reviewed implementation plan; application APIs, packaged host and first worker protocol implemented; fleet lifecycle remains partial
+**Status:** Reviewed implementation plan; application APIs, packaged host, supervised discoverable workers and eligible reattachment implemented; dynamic fleet presence and tracing remain open
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
 sequencing across this W1–W11 plan and the older deferred W12–W18 work.
@@ -32,25 +32,25 @@ classification, durable budget reservations, local capacity slots, attempt
 recovery, approval gates, scoped instances, recurring UTC schedules, bulk controls,
 an event stream, an Elixir SDK, and a dashboard.
 
-The initial `loom_server` HTTP API and independent `loom_client` now expose registered
-workflow submission, run listing, attempt/activity/span/child-run evidence, bounded
-JSON/SSE replay, cancellation and gate decisions. Eleven client methods use existing
-engine contracts. The HTTP suite passes on ETS and PostgreSQL, including retained
-evidence and submission replay after an instance restart. It does not establish
-remote-worker or fresh-VM/database failover qualification; see the API ledger.
+The current service and independent client cover all 51 main SDK methods and seven
+worker methods (57 HTTP operations including capabilities). The packaged PostgreSQL
+host and separate worker VMs have explicit recovery and opt-in remote-only
+reattachment profiles. Workers discover scoped work, renew independently of callbacks,
+retain command/effect receipts and use bounded remote admission. See the
+[API ledger](service-api-coverage.md) and [qualification record](../service-worker-qualification.md).
 
-Still missing for Atomic-class applications: a qualified service deployment, a
-continuously driven remote-worker lifecycle, dynamic agent loops, priority/weighted fairness and rate
-limits, model-call usage capture with settlement, resource leases with fencing, and
-an Airlock execution adapter. These are the work below.
+Still missing for Atomic-class applications: dynamic worker presence and distributed
+tracing, bounded dynamic agent loops, weighted fairness and rate limits, stable
+model-call usage capture with settlement, resource leases with fencing and an Airlock
+adapter. Production migration and Atomic cutover remain separate qualification gates.
 
 ## Requirement map
 
 | Atomic needs today (`orchestration/`, billing) | Loom status | Workstream |
 | --- | --- | --- |
-| Durable job accepted before acknowledgement, duplicate submission returns same job | Local contract exposed by initial HTTP package; durable service qualification pending | W1 |
-| Attempts, heartbeats, stale-attempt sweep, bounded retries | Exists for local operations | W2 |
-| Workers on other nodes claim and execute | Partial: remote submission, not a driven lifecycle | W2 |
+| Durable job accepted before acknowledgement, duplicate submission returns same job | Authenticated durable service and cold-VM replay qualified | W1 |
+| Attempts, heartbeats, stale-attempt sweep, bounded retries | Local and remote attempts; expired effects retain uncertainty | W2 |
+| Workers on other nodes claim and execute | Scoped discovery, supervised callbacks, durable completion and eligible reattachment | W2 |
 | Generate → verify → repair loop with bounded repairs | Fixed DAG only | W3 |
 | Cancellation observed durably, with cleanup evidence | Exists; remote reconciliation incomplete | W2 |
 | Global and per-account capacity pools, fair claiming | Local slots only; fairness deferred | W4 |
@@ -240,12 +240,13 @@ existing dashboard onto W1 to W5 data.
 - [x] Package the PostgreSQL host and OTP release; qualify cold-VM HTTP replay,
   lost completion replies, late evidence, explicit inspection/resume, expiry and
   cancellation intent with independent coding/non-coding worker fixtures.
-- [ ] Complete worker fleet registration/routing, bounded supervision, automatic
-  reattachment, independent capacity and observed cleanup qualification (S2b).
+- [x] Scoped discovery/static operation routing, bounded supervision, opt-in
+  reattachment, independent capacity and observed cleanup (S2b).
+- [ ] Dynamic worker presence and W15 trace propagation (S2c).
 - [ ] Add deployment secret rotation/issuer integration, production ingress and
   retention policy. The fixture's scoped tokens and loopback listener are examples.
 
-M1/W2 are not fully closed by S2a. The
+M1/W2 remain open for dynamic fleet presence and trace propagation after S2b. The
 [qualification record](../service-worker-qualification.md) specifies tested crash
 windows and supported limits. No Atomic production routing, legacy scheduler
 deletion or Airlock gateway changes were performed. The
