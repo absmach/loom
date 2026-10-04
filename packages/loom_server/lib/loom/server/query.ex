@@ -30,7 +30,52 @@ defmodule Loom.Server.Query do
       attempt_scan_limit: {:integer, 1, 10_000}
     ],
     evidence: [after_sequence: {:integer, 0, @max_integer}, limit: {:integer, 1, 64}],
-    events: [after_sequence: {:integer, 0, @max_integer}, limit: {:integer, 1, 100}]
+    events: [
+      after_sequence: {:integer, 0, @max_integer},
+      limit: {:integer, 1, 100},
+      types: :event_types
+    ],
+    discovery: [
+      cursor: {:text, 1024},
+      limit: {:integer, 1, 100},
+      search: {:text, 256},
+      type: {:text, 256},
+      scan_limit: {:integer, 1, 10_000},
+      event_scan_limit: {:integer, 1, 10_000}
+    ],
+    attention: [
+      cursor: {:text, 1024},
+      limit: {:integer, 1, 100},
+      scan_limit: {:integer, 1, 10_000},
+      attempt_scan_limit: {:integer, 1, 10_000},
+      kind:
+        {:enum,
+         [
+           :all,
+           :approval_needed,
+           :outcome_unknown,
+           :recovery_required,
+           :cleanup_unconfirmed,
+           :capacity_blocked,
+           :budget_blocked
+         ]}
+    ],
+    sessions: [
+      cursor: {:text, 1024},
+      limit: {:integer, 1, 100},
+      scan_limit: {:integer, 1, 10_000},
+      session: :session
+    ],
+    history: [
+      from_unix_ms: {:integer, 0, @max_integer},
+      before_unix_ms: {:integer, 0, @max_integer},
+      bucket_ms: {:integer, 1, @max_integer},
+      search: {:text, 256},
+      status: {:enum, @statuses},
+      scan_limit: {:integer, 1, 200_000}
+    ],
+    schedules: [after_id: {:text, 256}, limit: {:integer, 1, 100}],
+    schedule_history: [after_sequence: {:integer, 0, @max_integer}, limit: {:integer, 1, 100}]
   }
 
   # Fixed schemas supply all atoms. URI.query_decoder preserves duplicates rather
@@ -40,7 +85,7 @@ defmodule Loom.Server.Query do
       do: raise(ArgumentError, "malformed percent encoding")
 
     fields =
-      Map.new(Map.fetch!(@schemas, schema), fn {key, type} ->
+      Map.new(schema(schema), fn {key, type} ->
         {Atom.to_string(key), {key, type}}
       end)
 
@@ -74,7 +119,34 @@ defmodule Loom.Server.Query do
 
   def decode(_, _), do: invalid(nil, :query_too_large)
 
+  defp schema(:aggregate), do: Keyword.drop(@schemas.list, [:after_id, :limit, :order, :cursor])
+  defp schema(name), do: Map.fetch!(@schemas, name)
+
   def sequence(raw), do: parse(raw, {:integer, 0, @max_integer})
+
+  # Structured options are JSON in a single query field, so duplicate query
+  # parameters remain errors and opaque user strings cannot become schema atoms.
+  defp parse(raw, :session) do
+    with {:ok, value} <- Jason.decode(raw),
+         {:ok, session} <- Loom.Server.Command.object(value, [:namespace, :id]),
+         true <- Enum.all?(Map.values(session), &(is_binary(&1) and byte_size(&1) in 1..256)) do
+      {:ok, session}
+    else
+      _ -> :error
+    end
+  end
+
+  defp parse(raw, :event_types) do
+    case Jason.decode(raw) do
+      {:ok, values} when is_list(values) and length(values) in 1..16 ->
+        if Enum.all?(values, &(is_binary(&1) and byte_size(&1) in 1..256)),
+          do: {:ok, values},
+          else: :error
+
+      _ ->
+        :error
+    end
+  end
 
   defp parse(raw, {:integer, low, high}) do
     if byte_size(raw) <= 16 and Regex.match?(~r/\A[0-9]+\z/, raw) do

@@ -37,12 +37,16 @@ override newer closure records. Current PostgreSQL recovery instructions are in
 
 ## Current progress after the baseline
 
-S1b now implements run listing, attempt history/detail, activity, spans and child-run
-reads over HTTP, with matching independent client methods. Coverage is 11 of the
-51 facade methods. Wire/query/error conventions are documented; all 12 application
-HTTP tests pass on an isolated PostgreSQL fixture, including instance restart and
-submission replay. See the [API ledger](service-api-coverage.md#s1b-delivery-evidence--2026-10-04)
-for evidence and precise limits. This does not close S1, M1 or remote-worker work.
+S1b and S1c, plus the schedule part of S1d, are implemented. The independent HTTP
+client now covers 33 of the 51 facade methods: run/evidence reads, all current
+discovery queries, recovery/delayed retries, bulk commands/receipts and schedules,
+in addition to the original submit/events/cancel/approval routes. Submission also
+supports session correlation, and events support type filters. All 23 application
+HTTP tests pass on an isolated PostgreSQL fixture, including instance restart with
+submission, bulk and schedule receipt replay. The ETS profile passes 21 tests with
+the two PostgreSQL-only tests excluded. See the
+[API ledger](service-api-coverage.md#s1c-and-schedule-delivery--2026-10-04) for evidence
+and precise limits. This does not close S1, M1 or remote-worker work.
 
 ## Architectural decisions carried forward
 
@@ -145,7 +149,9 @@ only when an unresolved product policy or external constraint changes the contra
 | S8 — Other products | W18; second real application first, then remaining named products | Each product passes its own integration gate; no copied scheduler; reusable contracts demonstrated |
 | S9 — HA and expanded scale | W16 and W17 expanded workload/failure profile | Ownership/failover ADR implemented; partition, restore/upgrade and soak gates pass on the target topology |
 
-S1 families can land in small reviewable batches. S3 designs may proceed together,
+S1 families can land together when their contracts and validation fit one batch.
+S1c and schedules were combined at the owner's request for a larger delivery.
+S3 designs may proceed together,
 but do not claim integrated loop/accounting/fencing acceptance before all required
 contracts work together. HA design can start earlier; the initial Atomic release
 uses the explicitly qualified single-owner profile. Neither S7 nor S8 closes S9.
@@ -178,8 +184,12 @@ not merely an empty worker queue.
   complete versioned machine-readable API specification before broad exposure.
 - [x] S1b: add run listing and attempt/activity/span/child evidence routes and client
   methods, with authorization, bounds, cursor and error tests on ETS and PostgreSQL.
-- [ ] S1c: add remaining discovery, recovery, bulk and receipt APIs.
-- [ ] S1d: add schedule and capacity/budget/accounting APIs with operator permissions.
+- [x] S1c: add remaining discovery, recovery, bulk and receipt APIs, with matching
+  client methods and ETS/PostgreSQL conformance.
+- [x] S1d schedules: registered templates, enable/disable, manual trigger, list/history
+  and actor-bound receipts; UTC timing and current native dispatch permissions.
+- [ ] S1d remaining: capacity/budget/accounting administration with explicit operator
+  permissions; complete remaining measurement/reporting and service visibility APIs.
 - [ ] S1e: add subscription consumers, client builders, versioned API specification
   and API-family conformance; preserve engine-independent packaging.
 - [ ] S1f: package the durable service host and run PostgreSQL HTTP restart/replay

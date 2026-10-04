@@ -2,7 +2,7 @@ defmodule Loom.Server.Router do
   @moduledoc "Bounded v1 JSON commands and queries, with reconnectable SSE event pages."
   @behaviour Plug
   import Plug.Conn
-  alias Loom.Server.Query
+  alias Loom.Server.{Query, Command}
 
   @body_limit 131_072
   @cancel ~w(command_id expected_revision reason)
@@ -17,6 +17,23 @@ defmodule Loom.Server.Router do
     "policy_version" => :policy_version,
     "decision" => :decision,
     "receipt_ref" => :receipt_ref
+  }
+
+  @discovery %{
+    "sessions" => {:sessions, :sessions},
+    "run-aggregates" => {:aggregate, :aggregate},
+    "run-history" => {:history, :history},
+    "attention" => {:attention, :attention},
+    "events" => {:discovery, :event_feed},
+    "scheduled-runs" => {:discovery, :scheduled_runs}
+  }
+  @recovery %{
+    "retry" => :retry,
+    "resume" => :resume,
+    "reconcile" => :reconcile,
+    "cancel-effect" => :cancel_effect,
+    "schedule-retry" => :schedule_retry,
+    "cancel-retry" => :cancel_retry
   }
 
   @impl true
@@ -38,12 +55,23 @@ defmodule Loom.Server.Router do
     conn = put_resp_header(conn, "cache-control", "no-store")
 
     with {:ok, principal} <- authenticate(conn, config),
+         :ok <- command_query(conn),
          {:ok, conn, body} <- body(conn) do
       dispatch(conn, config, principal, body)
     else
+      {:error, %{code: code} = detail} -> error(conn, code, detail)
       {:error, code} -> error(conn, code)
     end
   end
+
+  defp command_query(%{method: "POST"} = conn) do
+    case Query.decode(conn.query_string, :none) do
+      {:ok, []} -> :ok
+      error -> error
+    end
+  end
+
+  defp command_query(_), do: :ok
 
   defp authenticate(conn, config) do
     with ["Bearer " <> token] when byte_size(token) in 1..4096 <-
@@ -87,11 +115,12 @@ defmodule Loom.Server.Router do
   defp body(conn), do: {:ok, conn, %{}}
 
   defp dispatch(%{method: "POST", path_info: ["v1", "runs"]} = conn, config, p, body) do
-    with :ok <- keys(body, ~w(command_id workflow version host_run_id input)),
+    with :ok <- keys(body, ~w(command_id workflow version host_run_id input), ["session"]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
          {:ok, definition} <- Map.fetch(config.workflows, key),
-         {:ok, input} <- native_input(body["input"]) do
+         {:ok, input} <- Command.input(body["input"]),
+         {:ok, session} <- session(body) do
       command =
         Loom.Workflow.submission(
           definition,
@@ -100,10 +129,12 @@ defmodule Loom.Server.Router do
           input
         )
 
+      command = if session, do: Map.put(command, :session, session), else: command
       result(conn, Loom.submit(config.instance, p.context, command))
     else
       false -> error(conn, :forbidden)
       :error -> error(conn, :unknown_workflow)
+      {:error, %{code: code} = detail} -> error(conn, code, detail)
       {:error, code} -> error(conn, code)
     end
   end
@@ -207,7 +238,97 @@ defmodule Loom.Server.Router do
     end
   end
 
+  defp dispatch(%{method: "GET", path_info: ["v1", resource]} = conn, config, p, _)
+       when is_map_key(@discovery, resource) do
+    {schema, function} = Map.fetch!(@discovery, resource)
+    query(conn, schema, &apply(Loom, function, [config.instance, p.context, &1]))
+  end
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "runs", id, action]} = conn, config, p, body)
+       when is_map_key(@recovery, action) do
+    function = Map.fetch!(@recovery, action)
+
+    command(
+      conn,
+      body,
+      function,
+      %{workflow_id: id},
+      &apply(Loom, function, [config.instance, p.context, &1])
+    )
+  end
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "bulk", action]} = conn, config, p, body)
+       when action in ["cancel", "retry"] do
+    function = if action == "cancel", do: :bulk_cancel, else: :bulk_retry
+    command(conn, body, function, %{}, &apply(Loom, function, [config.instance, p.context, &1]))
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "bulk-commands", id]} = conn, config, p, _) do
+    query(conn, :none, fn _ -> Loom.bulk_result(config.instance, p.context, id) end)
+  end
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "schedules"]} = conn, config, p, body) do
+    reply =
+      with {:ok, command} <- Command.decode(body, :create_schedule),
+           {:ok, definition} <- Command.definition(config, p, command.workflow, command.version) do
+        native = command |> Map.drop([:workflow, :version]) |> Map.put(:definition, definition)
+        Loom.create_schedule(config.instance, p.context, native)
+      end
+
+    result(conn, reply)
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "schedules", id, action]} = conn,
+         config,
+         p,
+         body
+       )
+       when action in ["set", "trigger"] do
+    function = if action == "set", do: :set_schedule, else: :trigger_schedule
+
+    command(
+      conn,
+      body,
+      function,
+      %{schedule_id: id},
+      &apply(Loom, function, [config.instance, p.context, &1])
+    )
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "schedules"]} = conn, config, p, _) do
+    query(conn, :schedules, &Loom.schedules(config.instance, p.context, &1))
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "schedules", id]} = conn, config, p, _) do
+    query(conn, :none, fn _ -> Loom.schedule(config.instance, p.context, id) end)
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "schedules", id, "history"]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :schedule_history, &Loom.schedule_history(config.instance, p.context, id, &1))
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "schedule-commands", id]} = conn, config, p, _) do
+    query(conn, :none, fn _ -> Loom.schedule_result(config.instance, p.context, id) end)
+  end
+
   defp dispatch(conn, _, _, _), do: error(conn, :not_found)
+
+  defp command(conn, body, schema, identity, callback) do
+    reply =
+      with {:ok, command} <- Command.decode(body, schema),
+           do: callback.(Map.merge(command, identity))
+
+    result(conn, reply)
+  end
+
+  defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])
+  defp session(_), do: {:ok, nil}
 
   defp query(conn, schema, callback) do
     with {:ok, options} <- Query.decode(conn.query_string, schema) do
@@ -226,8 +347,8 @@ defmodule Loom.Server.Router do
   defp decision(%{"decision" => _}), do: {:error, :invalid_request}
   defp decision(body), do: {:ok, body}
 
-  defp keys(body, expected) do
-    if Enum.sort(Map.keys(body)) == Enum.sort(expected),
+  defp keys(body, expected, optional \\ []) do
+    if Map.keys(body) -- (expected ++ optional) == [] and expected -- Map.keys(body) == [],
       do: :ok,
       else: {:error, :invalid_request}
   end
@@ -249,25 +370,6 @@ defmodule Loom.Server.Router do
       end
     end
   end
-
-  defp native_input(value) do
-    {:ok, native_value(value, 0)}
-  catch
-    :input_too_deep -> {:error, :invalid_request}
-  end
-
-  # Jason uses nil; the engine's JSON contract uses :null. Bound this traversal
-  # before native validation performs its own complete size/depth checks.
-  defp native_value(_, depth) when depth > 24, do: throw(:input_too_deep)
-  defp native_value(nil, _), do: :null
-
-  defp native_value(value, depth) when is_map(value),
-    do: Map.new(value, fn {key, child} -> {key, native_value(child, depth + 1)} end)
-
-  defp native_value(value, depth) when is_list(value),
-    do: Enum.map(value, &native_value(&1, depth + 1))
-
-  defp native_value(value, _), do: value
 
   defp result(conn, {:ok, value}), do: json(conn, 200, value)
   defp result(conn, {:error, %{code: code} = detail}), do: error(conn, code, detail)

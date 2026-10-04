@@ -61,7 +61,7 @@ shared-deployment qualification remain pending. The
 [complete implementation roadmap](docs/internal/design/loom-completion-plan.md)
 covers the backbone, older deferred work and Atomic integration. The
 [API coverage ledger](docs/internal/design/service-api-coverage.md) tracks the
-eleven implemented service/client methods and the remaining API surface.
+33 implemented service/client methods and the remaining API surface.
 
 ## Dashboard direction
 

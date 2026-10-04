@@ -26,17 +26,30 @@ Loom.Client.cancel(client, id, %{
 })
 ```
 
-The client also provides `list/2`, `attempts/3`, `attempt/4`, `activity/5`, `spans/5`
-and `child_runs/5`. Options may be keyword lists or string-keyed maps. Path components
-are URL-encoded. See the [API reference](../loom_server/API.md) for all filters,
-paging conventions, evidence limits and errors.
+The client implements 33 of the 51 existing main SDK methods. Alongside run and
+evidence reads, it supports sessions, summaries/history, attention, event feeds,
+recovery and delayed retries, bulk commands/receipts and recurring schedules.
+Options may be keyword lists or string-keyed maps; structured `session` and `types`
+options are JSON-encoded automatically. Path components are URL-encoded. See the
+[API reference](../loom_server/API.md) for every method, body, filter, pagination
+rule and error, and the [coverage ledger](../../docs/internal/design/service-api-coverage.md)
+for the 18 remaining facade methods and future worker contracts.
 
 ```elixir
 {:ok, page} = Loom.Client.list(client, order: :created_desc, limit: 20)
 {:ok, attempts} = Loom.Client.attempts(client, id, include_waits: true)
 # Use an operation row's step and attempt identity, not a wait or gate row.
 {:ok, spans} = Loom.Client.spans(client, id, step_id, attempt_id, limit: 20)
+{:ok, issues} = Loom.Client.attention(client, kind: :approval_needed)
+{:ok, sessions} = Loom.Client.sessions(client, session: %{namespace: "chat", id: "conversation"})
 ```
+
+Recovery is explicit. Reconciliation requests inspection and leaves the run
+suspended; use a reviewed snapshot's eligibility and revision for `retry` or
+`resume`. Bulk commands require explicit targets and retain per-item outcomes.
+`bulk_result` is passive; only an identical resubmission advances pending items.
+Schedules reference host-registered workflow versions and recheck native permission
+at dispatch. They support UTC intervals/cron and manual triggers of paused templates.
 
 `decide_gate/3` accepts reviewed gate evidence and revision fields from the server
 reference. Responses use string keys. Persist `next_cursor` only after processing

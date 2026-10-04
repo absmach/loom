@@ -7,9 +7,10 @@ There are 51 distinct public function names in the main `Loom` facade, excluding
 its two lifecycle delegates. This is a function inventory, not a promise of 51
 separate HTTP routes. Subscriptions need client behavior as well as transport;
 builders and transactional helpers must retain their proper execution boundaries.
-Eleven methods currently have server routes and HTTP client implementations;
-40 facade methods remain pending. `events` still exposes only sequence/limit
-paging, not the SDK's optional type filter or subscription helpers.
+Thirty-three methods currently have server routes and HTTP client implementations;
+18 facade methods remain pending. `events` supports sequence/limit paging and the
+optional type filter; subscription consumers remain pending. Submission supports
+optional authorized session correlation.
 
 ## Existing facade inventory
 
@@ -23,10 +24,10 @@ every action must retain the native permission and current scope checks.
 | --- | --- | --- | --- |
 | Submission and lineage | Application | `submit`, `submit_child` | Implemented: `submit`; Pending: `submit_child` |
 | Run controls and approvals | Application | `cancel`, `decide_gate` | Implemented: `cancel`, `decide_gate` |
-| Recovery and delayed retries | Authorized application/operator | `retry`, `resume`, `reconcile`, `cancel_effect`, `schedule_retry`, `cancel_retry` | Pending: `retry`, `resume`, `reconcile`, `cancel_effect`, `schedule_retry`, `cancel_retry` |
-| Bulk controls and receipts | Authorized application/operator | `bulk_cancel`, `bulk_retry`, `bulk_result` | Pending: `bulk_cancel`, `bulk_retry`, `bulk_result` |
-| Discovery and summaries | Application/operator, filtered by authority | `get`, `list`, `sessions`, `aggregate`, `attention`, `history`, `event_feed`, `scheduled_runs` | Implemented: `get`, `list`; Pending: `sessions`, `aggregate`, `attention`, `history`, `event_feed`, `scheduled_runs` |
-| Schedules and receipts | Authorized application/operator | `create_schedule`, `set_schedule`, `trigger_schedule`, `schedule`, `schedules`, `schedule_history`, `schedule_result` | Pending: `create_schedule`, `set_schedule`, `trigger_schedule`, `schedule`, `schedules`, `schedule_history`, `schedule_result` |
+| Recovery and delayed retries | Authorized application/operator | `retry`, `resume`, `reconcile`, `cancel_effect`, `schedule_retry`, `cancel_retry` | Implemented: all six |
+| Bulk controls and receipts | Authorized application/operator | `bulk_cancel`, `bulk_retry`, `bulk_result` | Implemented: all three |
+| Discovery and summaries | Application/operator, filtered by authority | `get`, `list`, `sessions`, `aggregate`, `attention`, `history`, `event_feed`, `scheduled_runs` | Implemented: all eight |
+| Schedules and receipts | Authorized application/operator | `create_schedule`, `set_schedule`, `trigger_schedule`, `schedule`, `schedules`, `schedule_history`, `schedule_result` | Implemented: all seven |
 | Capacity administration | Operator; never implicit application authority | `capacity`, `set_capacity`, `capacity_result`, `outstanding_capacity`, `set_outstanding_capacity`, `outstanding_capacity_result` | Pending: `capacity`, `set_capacity`, `capacity_result`, `outstanding_capacity`, `set_outstanding_capacity`, `outstanding_capacity_result` |
 | Budget administration and corrections | Authorized accounting/operator | `budget`, `set_budget`, `budget_result`, `correct_usage` | Pending: `budget`, `set_budget`, `budget_result`, `correct_usage` |
 | Attempt evidence | Application reads; authorized producer writes | `report_attempt`, `attempt`, `attempts`, `spans`, `child_runs`, `activity`, `measurements` | Implemented: `attempt`, `attempts`, `spans`, `child_runs`, `activity`; Pending: `report_attempt`, `measurements` |
@@ -99,6 +100,38 @@ Local evidence: `/tmp/loom-server-api-pg-20261004-1/report.json`, with base revi
 This is application API evidence, not fresh-VM/database failover or remote-worker
 recovery qualification. The evidence directory is local and may be ephemeral.
 
-Next: remaining discovery, recovery, bulk, schedule, administration and subscription
-families. Scope delegation/operator credential topology, capability negotiation and
-OpenAPI remain pending. Worker APIs require a separate W2 implementation.
+This evidence records the earlier S1b slice; the following batch extends its coverage.
+
+## S1c and schedule delivery — 2026-10-04
+
+Implemented 22 additional server/client methods: six discovery queries, six recovery
+commands, three bulk command/receipt methods and seven schedule methods. Session
+correlation and per-run event type filters extend existing methods. Fixed schema
+keys become native atoms; arbitrary JSON input keys remain strings. Unknown fields,
+including nested bulk target fields and POST query parameters, are rejected.
+
+Recovery retains native safety/revision checks. Bulk results preserve partial outcomes,
+actor identity and current read authority; reads never advance pending work. Schedules
+resolve trusted immutable registrations and preserve native UTC timing, replay and
+current dispatch authority. This adds no new worker lifecycle, timezone or overlap model.
+
+Validation: 21 ETS/HTTP tests passed (two PostgreSQL-only tests excluded); all 23
+passed on PostgreSQL. Tests cover recovery safety, exact replay/conflicts, mixed bulk
+outcomes, actor/scope isolation, malformed fields, session authority, revoked recurring
+dispatch and schedule/bulk receipt replay after an instance restart. Server/client
+compilation with warnings as errors, formatting and architecture checks also passed.
+The disposable PostgreSQL fixture was removed successfully.
+After ExUnit reported success, pool teardown logged a Pooler starter trying to
+return a connection to the stopped test pool. This shutdown diagnostic did not fail
+the suite or cleanup; it is not evidence about runtime failover behavior.
+
+Local evidence: `/tmp/loom-server-controls-pg-20261004-1/report.json`, with base
+revision `ecf4cb7e6ce02c0b7519a49744b734f0ee1f1fbf` and working-tree source SHA-256
+`08e19cb6e3932ccd7d519704402d33ffe9d6c5e47a97dc88d47cfcc0f41c05b5`.
+This directory may be ephemeral. These are deterministic local HTTP and instance
+restart checks, not fresh-VM failover, remote-worker recovery or Atomic cutover evidence.
+
+Next: capacity/budget/accounting administration, remaining evidence/visibility APIs,
+child submission and subscription consumers. Scope delegation/operator credential
+topology, capability negotiation, client builders and OpenAPI remain pending. Worker
+APIs require a separate W2 implementation.

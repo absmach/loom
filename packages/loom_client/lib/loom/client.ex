@@ -34,8 +34,65 @@ defmodule Loom.Client do
 
   def events(client, id, options \\ []), do: query(client, path(id) <> "/events", options)
 
+  def sessions(client, options \\ []), do: query(client, "/v1/sessions", options)
+  def aggregate(client, options \\ []), do: query(client, "/v1/run-aggregates", options)
+  def history(client, options \\ []), do: query(client, "/v1/run-history", options)
+  def attention(client, options \\ []), do: query(client, "/v1/attention", options)
+  def event_feed(client, options \\ []), do: query(client, "/v1/events", options)
+  def scheduled_runs(client, options \\ []), do: query(client, "/v1/scheduled-runs", options)
+  def schedules(client, options \\ []), do: query(client, "/v1/schedules", options)
+  def retry(client, id, command), do: request(client, :post, path(id) <> "/retry", command)
+  def resume(client, id, command), do: request(client, :post, path(id) <> "/resume", command)
+
+  def reconcile(client, id, command),
+    do: request(client, :post, path(id) <> "/reconcile", command)
+
+  def cancel_effect(client, id, command),
+    do: request(client, :post, path(id) <> "/cancel-effect", command)
+
+  def schedule_retry(client, id, command),
+    do: request(client, :post, path(id) <> "/schedule-retry", command)
+
+  def cancel_retry(client, id, command),
+    do: request(client, :post, path(id) <> "/cancel-retry", command)
+
+  def bulk_cancel(client, command), do: request(client, :post, "/v1/bulk/cancel", command)
+  def bulk_retry(client, command), do: request(client, :post, "/v1/bulk/retry", command)
+
+  def bulk_result(client, command_id),
+    do: request(client, :get, "/v1/bulk-commands/" <> segment(command_id))
+
+  def create_schedule(client, command), do: request(client, :post, "/v1/schedules", command)
+  def schedule(client, id), do: request(client, :get, schedule_path(id))
+
+  def set_schedule(client, id, command),
+    do: request(client, :post, schedule_path(id) <> "/set", command)
+
+  def trigger_schedule(client, id, command),
+    do: request(client, :post, schedule_path(id) <> "/trigger", command)
+
+  def schedule_history(client, id, options \\ []),
+    do: query(client, schedule_path(id) <> "/history", options)
+
+  def schedule_result(client, command_id),
+    do: request(client, :get, "/v1/schedule-commands/" <> segment(command_id))
+
+  defp schedule_path(id), do: "/v1/schedules/" <> segment(id)
+
   defp query(client, path, options),
-    do: request(client, :get, path <> "?" <> URI.encode_query(options))
+    do:
+      request(
+        client,
+        :get,
+        path <>
+          "?" <>
+          URI.encode_query(
+            Enum.map(options, fn {key, value} ->
+              encoded = if is_map(value) or is_list(value), do: Jason.encode!(value), else: value
+              {key, encoded}
+            end)
+          )
+      )
 
   defp attempt_path(id, step, attempt),
     do: path(id) <> "/steps/" <> segment(step) <> "/attempts/" <> segment(attempt)

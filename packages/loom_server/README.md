@@ -52,7 +52,9 @@ credentials and a production credential issuer remain later work.
 ## Version 1 routes
 
 The [API reference](API.md) defines read options, pagination, validation errors and
-compatibility conventions. The server/client now expose eleven facade methods.
+compatibility conventions. The server/client now expose 33 facade methods, including
+discovery, recovery, bulk controls and recurring schedules. See its route and command
+tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
 `Content-Type: application/json`, are limited to 128 KiB, and reject missing or
@@ -61,7 +63,7 @@ Successful responses use HTTP 200, including replay.
 
 | Route | Request |
 | --- | --- |
-| `POST /v1/runs` | `command_id`, `workflow`, `version`, `host_run_id`, `input` |
+| `POST /v1/runs` | `command_id`, `workflow`, `version`, `host_run_id`, `input`; optional `session` |
 | `GET /v1/runs` | Filtered/paged readable runs and optional execution/usage summaries |
 | `GET /v1/runs/:id/attempts` | Paged attempt and optional wait history |
 | `GET /v1/runs/:id/steps/:step/attempts/:attempt` | Exact attempt evidence |
@@ -69,7 +71,7 @@ Successful responses use HTTP 200, including replay.
 | `GET /v1/runs/:id/steps/:step/attempts/:attempt/spans` | Explicit model/tool spans |
 | `GET /v1/runs/:id/steps/:step/attempts/:attempt/child-runs` | Authorized declared child relationships |
 | `GET /v1/runs/:id` | Authorized snapshot |
-| `GET /v1/runs/:id/events` | Optional `after_sequence` (default 0), `limit` (1–100, default 100) |
+| `GET /v1/runs/:id/events` | Optional `after_sequence` (default 0), `limit` (1–100, default 100), `types` (JSON array) |
 | `POST /v1/runs/:id/cancel` | `command_id`, `expected_revision`, `reason` |
 | `POST /v1/runs/:id/gate-decisions` | `command_id`, `expected_revision`, `gate_id`, `candidate_digest`, `evidence_digest`, `policy_version`, `decision`, `receipt_ref` |
 
@@ -110,8 +112,11 @@ mix test
 Tests use two application identities over loopback HTTP and real deterministic
 engine operations. They cover concurrent submission/replay, changed payloads, scope
 injection, revoked authority, gate/cancel receipts, cursor expiry and SSE reconnect.
+Discovery/recovery/bulk/schedule tests also cover session authority, verified retry,
+resume, external cancellation, delayed retry cancellation, mixed bulk outcomes,
+actor-bound receipts, immutable templates and revocation before recurring dispatch.
 The default suite uses disposable ETS. To run the same HTTP suite plus an instance
-restart check on an owned disposable PostgreSQL database:
+restart checks on an owned disposable PostgreSQL database:
 
 ```sh
 # From the repository root; requires Docker and fetched package dependencies.
@@ -120,7 +125,8 @@ python3 scripts/check_postgres_server.py --output /tmp/loom-server-api-check
 
 The runner creates a unique Compose project, migrates only its new test database,
 records source/revision evidence and removes the project afterward. This checks
-application API persistence; it does not qualify remote workers or database failover. Applications can
+application API persistence, including retained evidence, schedule occurrences and
+bulk receipts; it does not qualify remote workers or database failover. Applications can
 use [loom_client](../loom_client/README.md) without linking the engine.
 
 M1 still needs remote-worker ownership, generation fencing, completion receipts,

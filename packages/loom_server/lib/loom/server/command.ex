@@ -1,0 +1,130 @@
+defmodule Loom.Server.Command do
+  @moduledoc false
+
+  @revision [:command_id, :expected_revision]
+  @attempt @revision ++ [:step_id, :attempt_id]
+  @schemas %{
+    retry: @attempt,
+    reconcile: @attempt,
+    cancel_effect: @attempt,
+    resume: @revision,
+    schedule_retry: @attempt ++ [:not_before_unix_ms],
+    cancel_retry: @revision ++ [:schedule_command_id],
+    bulk_cancel: [
+      :command_id,
+      :reason,
+      {:targets, {:objects, [:workflow_id, :expected_revision], 20}}
+    ],
+    bulk_retry: [
+      :command_id,
+      :reason,
+      {:targets, {:objects, [:workflow_id, :expected_revision, :step_id, :attempt_id], 20}}
+    ],
+    create_schedule: [
+      :command_id,
+      :schedule_id,
+      :workflow,
+      :version,
+      {:input, :json},
+      :reason,
+      :start_at_unix_ms,
+      :timezone,
+      :misfire_grace_ms,
+      :enabled,
+      {:misfire, {:enum, [:skip, :coalesce]}},
+      {:interval_ms, :optional},
+      {:cron, :optional}
+    ],
+    set_schedule: @revision ++ [:enabled, :reason],
+    trigger_schedule: @revision ++ [:reason]
+  }
+
+  # Field names come solely from these schemas. Never atomize incoming objects.
+  # Exact numeric/text bounds and cross-field invariants remain native validators.
+  def decode(body, schema) do
+    with {:ok, command} <- object(body, Map.fetch!(@schemas, schema)) do
+      {:ok, Map.put(command, :schema_version, 1)}
+    end
+  end
+
+  def definition(config, principal, workflow, version) do
+    key = {workflow, version}
+
+    if key in principal.workflows do
+      case Map.fetch(config.workflows, key) do
+        {:ok, definition} -> {:ok, definition}
+        :error -> error(:unknown_workflow)
+      end
+    else
+      error(:forbidden)
+    end
+  end
+
+  def object(value, fields) when is_map(value) do
+    spec =
+      Map.new(fields, fn
+        {key, type} -> {Atom.to_string(key), {key, type}}
+        key -> {Atom.to_string(key), {key, :scalar}}
+      end)
+
+    required = for {name, {_, type}} <- spec, type != :optional, do: name
+
+    if Map.keys(value) -- Map.keys(spec) == [] and required -- Map.keys(value) == [] do
+      Enum.reduce_while(value, {:ok, %{}}, fn {name, raw}, {:ok, result} ->
+        {key, type} = Map.fetch!(spec, name)
+
+        case field(raw, type) do
+          {:ok, converted} -> {:cont, {:ok, Map.put(result, key, converted)}}
+          error -> {:halt, error}
+        end
+      end)
+    else
+      error(:invalid_request)
+    end
+  end
+
+  def object(_, _), do: error(:invalid_request)
+
+  def input(value) do
+    {:ok, json(value, 0)}
+  catch
+    :input_too_deep -> error(:invalid_request)
+  end
+
+  defp field(value, :json), do: input(value)
+
+  defp field(value, {:enum, choices}) do
+    case Enum.find(choices, &(Atom.to_string(&1) == value)) do
+      nil -> error(:invalid_request)
+      choice -> {:ok, choice}
+    end
+  end
+
+  defp field(values, {:objects, fields, max})
+       when is_list(values) and length(values) >= 1 and length(values) <= max do
+    Enum.reduce_while(values, {:ok, []}, fn value, {:ok, results} ->
+      case object(value, fields) do
+        {:ok, result} -> {:cont, {:ok, [result | results]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, results} -> {:ok, Enum.reverse(results)}
+      error -> error
+    end
+  end
+
+  defp field(_, {:objects, _, _}), do: error(:invalid_request)
+  defp field(value, _) when is_map(value) or is_list(value), do: error(:invalid_request)
+  defp field(value, _), do: {:ok, value}
+
+  defp json(_, depth) when depth > 24, do: throw(:input_too_deep)
+  defp json(nil, _), do: :null
+
+  defp json(value, depth) when is_map(value),
+    do: Map.new(value, fn {k, v} -> {k, json(v, depth + 1)} end)
+
+  defp json(value, depth) when is_list(value), do: Enum.map(value, &json(&1, depth + 1))
+  defp json(value, _), do: value
+  defp error(code), do: {:error, %{code: code}}
+end
