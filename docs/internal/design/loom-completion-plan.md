@@ -17,13 +17,21 @@ before the relevant design and measured work are available.
 
 ## Current infrastructure batch — 2026-10-05
 
-S2c and the bounded S3 execution profile are implemented: worker presence/inventory,
-optional tracing, loop/wait/child composition, stable-call accounting and resource
-fencing. Passing final qualification is recorded in [S2c/S3 delivery](s2c-s3-delivery.md).
-This adds schema 11 and extends the catalogue to 67 HTTP routes. Historical baseline
-counts below describe the preceding delivery, not the current API inventory.
-The next infrastructure slice is W4/W7 capacity/fairness and Airlock; production
-Atomic cutover and W19 authoring tooling remain later milestones.
+S2c/S3 were delivered at `0de6567`, with worker presence/tracing, bounded execution
+primitives, accounting and fencing. See [S2c/S3 delivery](s2c-s3-delivery.md).
+
+S4 now implements named remote pools, weighted admission, account/application
+ceilings, retained session capacity, the independent Airlock adapter and durable
+model-usage bridge, bounded maintenance and explicit schedule overlap prevention.
+It adds schema 12 and six endpoints, for **73 HTTP operations**. The
+[S4 design and qualification record](s4-runtime-admission.md) defines the supported
+single-owner, deterministic-runner profile and provider-specific production gates.
+Qualification passed for that bounded profile; retained reports identify the exact
+Loom and companion Airlock candidates. Production provider rollout remains a separate gate.
+
+Next is S5: archive/retention, external-store-aware restore and accounting history,
+plus the related tenant controls and essential operator views. Production Atomic
+cutover and dedicated W19 agent-authoring tooling retain their later sequence.
 
 ## Central product goal: agents are the primary users
 
@@ -117,18 +125,18 @@ when design work may begin. Owners are code/repository boundaries, not named peo
 | W1 — Partial | Complete versioned application/operator HTTP contract in `loom_server`; trusted delegation, compatibility and deployable host | Existing SDK | Every ledger family covered, scope/revocation checks, PostgreSQL command replay, bounded errors/cursors and independent consumer |
 | W2 — Partial | Remote-worker SDK/protocol and engine lifecycle: registration/routing, claims, acknowledgements, renewal, generation fencing, completion receipts, inspection and observed cancellation | W1 identity/contract baseline | Worker/server crash, partition, duplicate dispatch, lost completion response and stale result; no duplicate accepted fixture effect, no guessed outcome |
 | W3 — Implemented bounded profile; qualification in S2c/S3 delivery | Durable bounded loops, checkpoints, signals/human waits and child orchestration in engine/SDK | W2 authority; W5/W6 before effectful acceptance | Restart mid-iteration/wait; late/duplicate signals; repair bound; child join/failure/cancel and explicit budget conservation |
-| W4 — Planned | Named capacity pools, account/application/global ceilings, weighted fairness, rate limits and retained-resource capacity | W2 | Sustained competing accounts meet documented fairness bound; saturation queues; expiry/reconciliation safely recovers capacity |
+| W4 — Implemented and qualified bounded S4 profile | Named capacity pools, account/application/global ceilings, weighted fairness, rate limits and retained-resource capacity | W2 | Sustained competing accounts meet documented fairness bound; saturation queues; expiry/reconciliation safely recovers capacity |
 | W5 — Implemented core ledger; provider integration remains host-owned | Stable-call usage capture, reservations, settlement, token ceilings, unknown-usage policy and policy-service integration | W1/W2 | Concurrent admission respects ceiling; duplicate/out-of-order reports settle once; capture failure is recoverable; deny/expiry/revocation blocks spending |
 | W6 — Implemented protocol and PostgreSQL receiver fixture; restore remains W13 | Generic resource leases, monotonic fencing and cross-database revoke/activate handover; product-side transactional enforcement | W2; align recovery with W13 | Stale holder rejected despite still running; lost handover replies reconciled; takeover/restore cannot reactivate old grants |
-| W7 — Planned | Airlock worker adapter, durable session mapping, workspace/artifact access, model gateway authority and durable usage bridge | W2/W5/W6 | Coding and non-coding fixtures; worker loss, reattachment, cancelled sessions, lost gateway callbacks and evidence recovery |
-| W8 — Partial | Maintenance through existing schedules, bounded catch-up, overlap policy and recovery/retention sweeps; local-timezone/DST extension | W1; W2 for remote jobs | Missed/duplicate occurrences and overlap rules; bounded catch-up; deterministic DST skipped/repeated-time cases |
+| W7 — S4 adapter/bridge implemented; provider rollout qualification remains | Airlock worker adapter, durable session mapping, workspace/artifact access, model gateway authority and durable usage bridge | W2/W5/W6 | Coding and non-coding fixtures; worker loss, reattachment, cancelled sessions, lost gateway callbacks and evidence recovery |
+| W8 — UTC maintenance/overlap implemented; DST remains | Maintenance through existing schedules, bounded catch-up, overlap policy and recovery/retention sweeps; local-timezone/DST extension | W1; W2 for remote jobs | Missed/duplicate occurrences and overlap rules; bounded catch-up; deterministic DST skipped/repeated-time cases |
 | W9 — Partial | Application/worker identities, delegated scopes, quotas, retention policy and service operations | Identity starts with W1; quotas W4; retention/recovery W12/W13 | No cross-tenant control/read; revocation during work; noisy tenant cannot exhaust another's admitted share; restore isolation |
 | W10 — Partial | Connect existing dashboard to complete service observations/actions, spend/capacity/uncertainty and operator roles | W1/W2/W4/W5/W9 | Remote deployment dashboard exercises real scoped data and authorized actions; stale observations never grant authority |
 | W11 — Partial | Complete independent client, worker kit, API specification and conformance suite; Atomic single-owner migration/removal | W1–W10 needed by migrated workflows | All applicable ledger capabilities; client/server compatibility; offline shadow; generation/publication cutover; old jobs drained and replaced scheduler removed |
 | W12 — Planned | Full archive/retention lifecycle and safe receipt expiry in store/service | W5 accounting and W9 policy; coordinate W13/W14 | Resumable export/verify/archive/prune, authorized archived reads, bounded growth; redelivery cannot re-execute a forgotten accepted effect |
 | W13 — Planned | Recovery across external stores and controlled rollback/restore beyond existing backup/PITR fixtures | W2/W6; archive compatibility W12 | Restore an older Loom snapshot while newer external effects exist; fence old grants, reconcile missing interval and reopen admission only with evidence |
 | W14 — Planned | Historical accounting import/backfill with provenance, deduplication, corrections and reconciliation | W5/W12 | Import batches resume/replay without double charging, preserve unknowns and original units, reject conflicts; import never starts workflows |
-| W15 — Planned | Optional OpenTelemetry instrumentation and propagation under ADR 0008 | W1/W2 hooks | API → dispatch → worker → downstream trace; restart/retry links; exporter failure/saturation does not change outcomes or leak sensitive payloads |
+| W15 — Implemented and qualified in the bounded S2c profile | Optional OpenTelemetry instrumentation and propagation under ADR 0008; host-owned exporter configuration | W1/W2 hooks | API → dispatch → worker → downstream trace; restart/retry links; exporter failure/saturation does not change outcomes or leak sensitive payloads; see S2c/S3 evidence for exporter limits |
 | W16 — Planned | Multi-node coordinator failover and deployment HA with one valid owner per namespace; upgraded worker/receiver fencing | W2/W6/W13; W15 diagnostic support | Kill owner, partition network, reconnect stale owner and fail over database under a specified supported topology; no split-brain acceptance |
 | W17 — Planned | Larger-history/load/soak qualification and documented operating envelope | Single-owner service before first gate; W12/W16 for expanded profiles | Same-candidate throughput/latency/fairness, storage/memory bounds, recovery times and cleanup under published test workload; failures remain failures |
 | W18 — Planned | Further product integrations: second independent fixture then Lydian, Synth, Clara and Parallax workflows | W11 shared contracts; each product's prerequisites | Product-specific deterministic acceptance, isolated credentials, one owner per run, removal of duplicated orchestration where migrated |
@@ -208,14 +216,13 @@ qualifies the complete experience. Agent-friendly public contracts remain a desi
 requirement during infrastructure delivery; infrastructure completion alone does not
 complete W19 or the full programme.
 
-The current large implementation batch closes S2c, then delivers S3 (W3/W5/W6)
+The preceding large implementation batch closed S2c and delivered S3 (W3/W5/W6)
 as one integrated result: worker presence and tracing; durable bounded loops, waits
 and child orchestration; stable-call accounting; resource leases and fencing. Resolve
 the focused designs inside the batch before implementation. Qualify restart, duplicate
 and late delivery, cancellation, budget conservation and stale-holder rejection using
-independent workers and deterministic product-side enforcement fixtures. This batch
-does not include W4 fairness, Airlock integration, production Atomic cutover or W19
-tooling, and cannot claim S3 complete without integrated accounting/fencing evidence.
+independent workers and deterministic product-side enforcement fixtures. Its passing evidence is recorded in the S2c/S3 delivery. S4 supplies the subsequent
+capacity/runtime/maintenance work; Atomic cutover and W19 remain later.
 
 S1 families can land together when their contracts and validation fit one batch.
 S1c and schedules were combined, followed by all remaining facade APIs and client
@@ -279,6 +286,9 @@ not merely an empty worker queue.
 - [x] S3 (bounded single-owner profile): integrated W3 loops/waits/children,
   W5 accounting and W6 fencing, public contracts and failure qualification.
   Provider/product integration and cross-store restore retain their later milestones.
+- [x] S4 (bounded single-owner profile): W4 pools/fairness, W7 Airlock execution
+  and usage bridge, required W8 maintenance/overlap prevention, schema 12 and
+  public SDK/client/API contracts. See [delivery and qualification](s4-runtime-admission.md).
 - [ ] AF1 / W19 A0–A3 (after infrastructure milestones): clean-repository baseline,
   discoverable schemas/catalogues, composition/scaffolding, structured diagnostics,
   deterministic fixture harness and minimal discover/validate/test/run/inspect tools.
@@ -286,8 +296,9 @@ not merely an empty worker queue.
 Workers can discover workflows automatically and waiting attempts no longer consume
 local execution slots. Restart reattachment preserves original attempt identity and
 reservations; expired/uncertain/incompatible attempts still require explicit recovery.
-There is no automatic reassignment or fairness guarantee. Named pools/fairness remain
-W4, and production receiver integration remains part of W11; the W6 fence protocol is implemented.
+There is no automatic reassignment of uncertain execution. S4 adds bounded weighted
+fairness for named pools; production receiver integration remains part of W11. The
+W6 fence protocol is implemented.
 
 For each implementation batch, record status, commit, tests, supported limits and
 remaining work in the relevant plan/ledger. Keep code, schema, independent client,

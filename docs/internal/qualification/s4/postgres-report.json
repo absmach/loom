@@ -1,0 +1,128 @@
+{
+  "phase": "PG-3 integration",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 1.77,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.09,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.09,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.02,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.01,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.06,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.06,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.09,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.11,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 2.86,
+      "log": "foundation.log"
+    },
+    {
+      "name": "store-database",
+      "result": "passed",
+      "seconds": 0.13,
+      "log": "store-database.log"
+    },
+    {
+      "name": "store",
+      "result": "passed",
+      "seconds": 13.36,
+      "log": "store.log"
+    },
+    {
+      "name": "engine-database",
+      "result": "passed",
+      "seconds": 0.2,
+      "log": "engine-database.log"
+    },
+    {
+      "name": "engine",
+      "result": "passed",
+      "seconds": 18.31,
+      "log": "engine.log"
+    },
+    {
+      "name": "fresh-vm",
+      "result": "passed",
+      "seconds": 5.34,
+      "log": "fresh-vm.log"
+    },
+    {
+      "name": "payloads",
+      "result": "passed",
+      "seconds": 28.11,
+      "log": "payloads.log"
+    },
+    {
+      "name": "native-postgres",
+      "result": "passed",
+      "seconds": 380.56,
+      "log": "native-postgres.log"
+    },
+    {
+      "name": "sdk-postgres",
+      "result": "passed",
+      "seconds": 53.01,
+      "log": "sdk-postgres.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.47,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "0de65672af6abb5b15f32c18ffb1ccab9f2a292f",
+  "source_sha256": "acec71fcd2bcffc7b3ff91e44eb83e296b8357f4bbfb067a2e1a6936e4772004",
+  "lost_commit_replies": 1,
+  "held_engine_commit_replies": 3,
+  "native_coverage": {
+    "postgres_instances": 189
+  }
+}

@@ -14,6 +14,10 @@ defmodule Loom.Client.Worker do
   suspended workflow resumed. Use application reconciliation for that.
   """
   for action <- [
+        :runtime_prepare,
+        :runtime_bound,
+        :runtime_stopped,
+        :runtime_status,
         :reserve_usage,
         :capture_usage,
         :usage_status,

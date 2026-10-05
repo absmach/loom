@@ -41,7 +41,8 @@ clock adjustment does not repeat consumed slots; forward jumps use the same misf
 policy. At the maximum representable due timestamp, advancing past the limit disables
 automatic scheduling and exposes a null next due time. Timer latency and clock
 correctness remain host responsibilities; subsecond or exact-time delivery is not
-promised. Automatic runs may overlap; normal worker, admission, workflow and budget
+promised. Automatic runs default to allowing overlap; S4 adds immutable `overlap: forbid`
+with durable prior-run checks and recorded skipped occurrences. Normal worker, admission, workflow and budget
 limits apply independently to every new workflow.
 
 Pause stops new automatic claims. It neither cancels an already claimed occurrence

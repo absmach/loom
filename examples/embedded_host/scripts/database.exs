@@ -18,7 +18,7 @@ defmodule EmbeddedHost.TestDatabase do
   def prepare(database) do
     {:ok, _} = Application.ensure_all_started(:loom_elixir)
     admin = config(database)
-    {:ok, %{schema_version: 11}} = Loom.Postgres.migrate(admin)
+    {:ok, %{schema_version: 12}} = Loom.Postgres.migrate(admin)
     :ok = Loom.Postgres.grant_runtime(admin, "loom_runtime")
   end
 end

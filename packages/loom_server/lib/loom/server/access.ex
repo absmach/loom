@@ -5,6 +5,7 @@ defmodule Loom.Server.Access do
   """
   @roles [:application, :operator, :accounting, :reporter, :worker]
   @restricted %{
+    pools: :operator,
     capacity: :operator,
     set_capacity: :operator,
     capacity_result: :operator,
@@ -51,13 +52,18 @@ defmodule Loom.Server.Access do
       worker_methods:
         if(worker?(principal),
           do:
-            ~w(reserve_usage capture_usage usage_status presence discover pending claim start heartbeat complete status),
+            ~w(runtime_prepare runtime_bound runtime_stopped runtime_status reserve_usage capture_usage usage_status presence discover pending claim start heartbeat complete status),
           else: []
         ),
       fleet_methods: if(worker?(principal), do: [], else: ["inventory"]),
+      pool_methods:
+        if(:operator in Map.get(principal, :roles, []), do: ["get", "configure"], else: []),
       lease_methods:
         if(worker?(principal), do: [], else: ["get", "prepare", "activate", "release"]),
       features: [
+        "named_pools",
+        "runtime_bindings",
+        "schedule_overlap_policy",
         "session_correlation",
         "event_type_filters",
         "sse_pages",

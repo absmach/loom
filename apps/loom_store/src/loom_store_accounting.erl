@@ -2,7 +2,7 @@
 %% Unknown history is never treated as zero when deciding admission.
 -module(loom_store_accounting).
 -include("loom_store.hrl").
--export([charge/1, held/1, effective_usage/1, correction_refs/1]).
+-export([charge/1, held/1, effective_usage/1, correction_refs/1, pool_name/1, pool_pending/1, pool_held/1]).
 
 charge(#execution{result = #{budget := #{reason := Reason}}}) when Reason =/= admitted -> 0;
 charge(#execution{result = #{capacity := #{reserved := false}}}) -> 0;
@@ -33,3 +33,12 @@ effective_usage(R) ->
 
 correction_refs(#execution{result = R}) ->
     lists:usort([maps:get(receipt_ref, C) || C <- maps:get(budget_corrections, R, [])]).
+
+pool_name(#execution{result=R})->maps:get(pool,R,null).
+pool_pending(#execution{status=running,result=#{intent:=_,remote_worker:=#{state:=queued}}})->true;
+pool_pending(_)->false.
+pool_held(E=#execution{result=R})->
+    Remote=maps:get(remote_worker,R,#{}),
+    maps:get(pool_granted,Remote,false) andalso
+        (held(E) orelse case maps:get(runtime_session,Remote,none) of
+            none->false;#{state:=stopped}->false;_->true end).

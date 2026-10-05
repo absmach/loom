@@ -1134,3 +1134,7 @@ to 10,000 and return `:query_limit_exceeded` instead of partial totals.
 
 See [execution primitives](../../docs/execution-primitives.md) for loop/wait/child builders,
 usage capture, leases, dynamic worker observations and optional tracing.
+
+S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
+adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
+for schema 12, public APIs, configuration and supported qualification limits.

@@ -1,6 +1,10 @@
 defmodule Loom.Server.Workers do
   @moduledoc false
   @actions %{
+    "runtime_prepare" => :runtime_prepare,
+    "runtime_bound" => :runtime_bound,
+    "runtime_stopped" => :runtime_stopped,
+    "runtime_status" => :runtime_status,
     "reserve_usage" => :reserve_usage,
     "capture_usage" => :capture_usage,
     "usage_status" => :usage_status,

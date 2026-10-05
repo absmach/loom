@@ -251,11 +251,14 @@ development cycle. Atomic is an important consumer; coding and non-coding accept
 in a second independent application must show the same public contracts work beyond it.
 
 
-### Infrastructure delivery update — S2c/S3
+### Infrastructure delivery update — S2c/S3 and S4
 
 The [S2c/S3 profile](s2c-s3-delivery.md) implements the bounded execution primitives
 needed before dedicated agent-authoring tools: loop/wait/child builders, stable-call
 usage, resource fencing, worker observations and optional tracing. Its API inventory
-is 67 HTTP operations. These contracts support agent-authored workflows, while
+was 67 HTTP operations. [S4](s4-runtime-admission.md) adds named remote pools,
+weighted admission, durable Airlock session and gateway integration, and bounded
+maintenance with overlap prevention, bringing the catalogue to 73 operations.
+These contracts support agent-authored workflows, while
 scaffolding, CLI/MCP, fixture-development tooling and measured authoring evaluations
 remain W19. Infrastructure-first sequencing and agent-first product goals both stand.

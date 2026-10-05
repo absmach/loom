@@ -499,17 +499,16 @@ Cancellation grace is 0–30000 milliseconds, default zero. It allows verified c
 to settle while cancelling and never extends the original lease. No observed result
 means uncertainty. Independent worker supervision and receipt recovery are available
 in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
-Schema 10 is required; migrate explicitly before starting the host. Dynamic worker
-presence, named pools/fairness, external resource fences and OTel propagation remain
-planned. See the [S2b design](../../docs/internal/design/worker-fleet-plan.md).
+S2b introduced schema 10; the current host requires schema 12. Worker presence,
+named pools, resource fences and tracing are implemented by S2c/S3/S4. See the [S2b design](../../docs/internal/design/worker-fleet-plan.md).
 
 
 ## Execution primitives and observations
 
-The catalogue now has 67 HTTP operations. The main facade has 52 methods (including
+The catalogue now has 73 HTTP operations. The main facade has 52 methods (including
 `signal`), plus capability discovery in the independent client. `Loom.Client.Worker`
-has 11 worker command methods and application-facing `inventory`; `Loom.Client.Leases`
-has four methods. [Execution primitives](../../docs/execution-primitives.md) specifies
+has 15 worker command methods and application-facing `inventory`; `Loom.Client.Leases`
+has four methods and `Loom.Client.Pools` has two. [Execution primitives](../../docs/execution-primitives.md) specifies
 their command fields, authority, replay, bounds and recovery semantics.
 
 | Route | Contract | Native authority |
@@ -530,3 +529,19 @@ use application/operator principals plus native policy; workers cannot access th
 Loop/wait/child definitions remain host-deployed, not uploaded executable workflows.
 Worker completion additionally accepts verifier `progress` evidence. Optional
 `traceparent` correlation has no effect on command identity or effect authority.
+
+## S4 runtime admission
+
+- Operator: `POST /v1/pools/get`, `POST /v1/pools/configure` via `Loom.Client.Pools`.
+  Native `observe_pool`/`manage_pool` permissions remain mandatory.
+- Worker: `POST /v1/worker/runtime_prepare`, `runtime_bound`, `runtime_status`,
+  `runtime_stopped`. These bind a unique session ID to one immutable claim and
+  retain capacity until authorized observed-stop evidence is recorded.
+- `claim` returns 429 `pool_waiting` when named-pool admission must wait. Retry the
+  same claim ID; this does not fail the workflow or start execution.
+- `create_schedule` accepts optional `overlap: "allow" | "forbid"`. Existing callers
+  retain `allow`. Manual overlap is 409 `schedule_overlap`; automatic overlap
+  records a skipped occurrence. The policy is immutable in that schedule template.
+
+The catalogue now has 73 operations. See [runtime admission](../../docs/runtime-admission.md)
+for exact bounds, grants, stop-proof requirements and the Airlock accounting bridge.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run focused HTTP/client tests on an owned disposable PostgreSQL Compose project."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import subprocess
 import time
 
 from check_d3_release import source_digest
+from airlock_candidate import candidate as airlock_candidate
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages/loom_server"
@@ -23,6 +25,9 @@ def main():
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    airlock = airlock_candidate()
+    acceptance = ROOT / "docs/internal/qualification/s4/cross_application_test.exs"
+    acceptance_sha = hashlib.sha256(acceptance.read_bytes()).hexdigest()
     project = "loom-server-test-" + secrets.token_hex(6)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -32,13 +37,13 @@ def main():
            if not k.startswith(("LOOM_", "COMPOSE_", "RELEASE_")) and k not in {
                "MIX_ENV", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "ERL_LIBS", "DEBUG"}}
     env.update(LOOM_SERVER_PG_TEST="1", LOOM_PG_PORT=str(port),
-               LOOM_PG_TEST_PORT=str(port), LOOM_PG_MIGRATOR_PASSWORD=admin,
+               LOOM_AIRLOCK_PATH=airlock["path"], LOOM_PG_TEST_PORT=str(port), LOOM_PG_MIGRATOR_PASSWORD=admin,
                LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_MIGRATOR_PASSWORD=admin,
                LOOM_PG_TEST_RUNTIME_PASSWORD=runtime, MIX_ENV="test")
     compose = ["docker", "compose", "-p", project, "-f", str(ROOT / "examples/postgres/compose.yaml")]
     report = {"result": "running", "profile": "cold-service diagnostic" if args.service_host_only else "application HTTP API on PostgreSQL",
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-              "source_sha256": source_digest(), "steps": [], "cleanup": "pending"}
+              "source_sha256": source_digest(), "airlock": airlock, "acceptance_sha256": acceptance_sha, "steps": [], "cleanup": "pending"}
 
     def write():
         (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -69,9 +74,12 @@ def main():
         run("worker-schema-upgrade", ["mix", "run", "scripts/qualify_worker_upgrade.exs"], PACKAGE)
         run("schema", ["mix", "run", "scripts/prepare_test_database.exs"], PACKAGE)
         if not args.service_host_only:
+            for phase in ["seed", "recover", "release"]:
+                run("pool-cold-" + phase, ["mix", "run", "scripts/qualify_pool_restart.exs", phase, str(output / "pool-cold-state.json")], PACKAGE)
             run("http-tests", ["mix", "test"], PACKAGE)
+            run("airlock-integration", ["mix", "test", str(acceptance)], ROOT / "packages/loom_airlock")
         run("service-host", ["python3", "scripts/check_service_host.py", "--output", str(output / "service-host")], timeout=300)
-        if source_digest() != report["source_sha256"]:
+        if source_digest() != report["source_sha256"] or airlock_candidate() != airlock or hashlib.sha256(acceptance.read_bytes()).hexdigest() != acceptance_sha:
             raise RuntimeError("Source changed during the run; evidence is not for one candidate")
         report["result"] = "passed"
     except (Exception, KeyboardInterrupt) as error:

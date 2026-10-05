@@ -19,7 +19,7 @@ defmodule PG6.Database do
 
   def migrate do
     {:ok, _} = Application.ensure_all_started(:loom_elixir)
-    {:ok, %{schema_version: 11}} = Loom.Postgres.migrate(config(:admin))
+    {:ok, %{schema_version: 12}} = Loom.Postgres.migrate(config(:admin))
     :ok = Loom.Postgres.grant_runtime(config(:admin), "loom_runtime")
     {:ok, connection} = :loom_pg_connection.open(config(:admin))
 

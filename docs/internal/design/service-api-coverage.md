@@ -5,19 +5,20 @@
 
 There are 52 distinct public function names in the main `Loom` facade, excluding
 lifecycle delegates. The independent main client adds capability discovery. Two
-methods are SSE consumers over existing routes. The catalogue has 67 HTTP operations:
-51 application/operator operations including capabilities, 11 worker commands,
-one fleet inventory and four resource-lease operations. Worker and lease APIs have
+methods are SSE consumers over existing routes. The catalogue has 73 HTTP operations:
+51 application/operator operations including capabilities, 15 worker commands,
+one fleet inventory, four resource-lease operations and two pool operations. Worker, pool and lease APIs have
 separate client/SDK modules. Definition builders and host SQL helpers retain their
 own execution boundaries. See [execution primitives](../../../docs/execution-primitives.md)
-and the generated OpenAPI for the S2c/S3 contracts.
+and [runtime admission](../../runtime-admission.md) for the S4 contracts; the
+generated OpenAPI and module-by-module conformance test cover both.
 
 ## Agent authoring is a separate acceptance requirement
 
 The [platform PRD](loom-platform-prd.md) makes agents the primary authors/operators.
 W19's [implementation plan](agent-authoring-plan.md) builds a small common path over
 this surface: scoped catalogues, versioned schemas, precise validation, composable
-builders, development fixtures and CLI/MCP tools. The 67-route inventory measures
+builders, development fixtures and CLI/MCP tools. The 73-route inventory measures
 coverage; it does not qualify agent authoring. Planned discovery/deployment/tool
 contracts must be added to this ledger with current authority, compatibility and
 conformance checks when they are designed and implemented.
@@ -32,12 +33,14 @@ every action must retain the native permission and current scope checks.
 
 | Capability | Intended caller | SDK functions | Network/client coverage |
 | --- | --- | --- | --- |
-| Submission and lineage | Application | `submit`, `submit_child` | Implemented: both; independent children, no join/cancel propagation |
+| Submission and lineage | Application | `submit`, `submit_child` | Implemented: both; independent child submissions remain distinct from S3 definition-level child joins/cancellation |
 | Run controls and approvals | Application | `cancel`, `decide_gate`, `signal` | Implemented: all three |
 | Recovery and delayed retries | Authorized application/operator | `retry`, `resume`, `reconcile`, `cancel_effect`, `schedule_retry`, `cancel_retry` | Implemented: all six |
 | Bulk controls and receipts | Authorized application/operator | `bulk_cancel`, `bulk_retry`, `bulk_result` | Implemented: all three |
 | Discovery and summaries | Application/operator, filtered by authority | `get`, `list`, `sessions`, `aggregate`, `attention`, `history`, `event_feed`, `scheduled_runs` | Implemented: all eight |
 | Schedules and receipts | Authorized application/operator | `create_schedule`, `set_schedule`, `trigger_schedule`, `schedule`, `schedules`, `schedule_history`, `schedule_result` | Implemented: all seven |
+| Remote named pools | Operator plus native policy | `Loom.Pools.get/configure` | Independent `Loom.Client.Pools`, HTTP, bounded occupancy |
+| Runtime bindings | Worker-only credentials plus native policy | `runtime_prepare/bound/status/stopped` | SDK and independent worker client; unique session identity and late cleanup |
 | Capacity administration | Explicit operator role plus native policy | `capacity`, `set_capacity`, `capacity_result`, `outstanding_capacity`, `set_outstanding_capacity`, `outstanding_capacity_result` | Implemented: all six |
 | Budget administration and corrections | Explicit accounting role plus native policy | `budget`, `set_budget`, `budget_result`, `correct_usage` | Implemented: all four |
 | Attempt evidence | Application reads; explicit reporter role plus native policy for reports | `report_attempt`, `attempt`, `attempts`, `spans`, `child_runs`, `activity`, `measurements` | Implemented: all seven |
@@ -59,7 +62,7 @@ every action must retain the native permission and current scope checks.
 | `Loom.Testing` | Conformance fixtures and client test helpers; no public service endpoint |
 | Worker authority/completion APIs | S2a/S2b implemented: seven worker methods, scoped discovery, durable claim/start/renewal/completion, supervised receipt recovery and opt-in reattachment. S2c adds bounded presence/inventory and tracing; S3 adds usage and resource fencing |
 | Loop, signal/wait and child orchestration APIs | Implemented bounded definitions, native signal and deterministic child joins with ancestor budgets; see S2c/S3 delivery evidence |
-| Pool, usage and lease APIs | W5/W6 stable-call reservation/capture/status and prepare/activate/release are implemented; W4 named pools/fairness remains planned |
+| Pool, usage and lease APIs | W5/W6 stable-call reservation/capture/status and prepare/activate/release are implemented; S4 adds W4 named pools/fairness and worker runtime binding contracts |
 | Archive, restore, import and failover administration | W12/W13/W14/W16; restricted operator workflows with their own receipts and preconditions |
 
 ## Completion checklist for each API family

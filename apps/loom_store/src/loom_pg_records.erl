@@ -47,9 +47,9 @@ row(_,lease_commands,#lease_command{id={Scope,Id}}) ->
 row(_,tasks,#task{id=Id,project_id=W,status=S}) ->
     {["task_id","workflow_id","status"],[Id,W,status(S)]};
 row(_,executions,E = #execution{id=Id,project_id=W,task_id=T,attempt=N,status=S,queued_at=Q,started_at=B,finished_at=F}) ->
-    {["attempt_id","workflow_id","task_id","attempt_number","status","queued_at_ms","started_at_ms","finished_at_ms","charge_microunits","capacity_held","reconciliation_pending","remote_worker"],
+    {["attempt_id","workflow_id","task_id","attempt_number","status","queued_at_ms","started_at_ms","finished_at_ms","charge_microunits","capacity_held","reconciliation_pending","remote_worker","pool_name","pool_pending","pool_held","runtime_session_id"],
         [Id,W,nullable(T),N,status(S),time(Q),time(B),time(F),
-            case loom_store_accounting:charge(E) of unknown -> null; Charge -> Charge end, loom_store_accounting:held(E),loom_store_pending:reconciliation(E),maps:is_key(remote_worker,E#execution.result)]};
+            case loom_store_accounting:charge(E) of unknown -> null; Charge -> Charge end, loom_store_accounting:held(E),loom_store_pending:reconciliation(E),maps:is_key(remote_worker,E#execution.result),loom_store_accounting:pool_name(E),loom_store_accounting:pool_pending(E),loom_store_accounting:pool_held(E),maps:get(session_id,maps:get(runtime_session,maps:get(remote_worker,E#execution.result,#{}),#{}),null)]};
 row(_,events,#event{id=Id,project_id=W,type=T,payload=D,at=At}) ->
     {["event_id","workflow_id","sequence","event_type","at_ms"],
         [Id,W,maps:get(workflow_revision,D,Id),status(T),time(At)]};

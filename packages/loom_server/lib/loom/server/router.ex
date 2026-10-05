@@ -147,6 +147,17 @@ defmodule Loom.Server.Router do
     query(conn, :none, fn _ -> Loom.Workers.inventory(config.instance, p.context, %{}) end)
   end
 
+  defp dispatch(%{method: "POST", path_info: ["v1", "pools", action]} = conn, config, p, body)
+       when action in ["get", "configure"] do
+    with :ok <- Access.check(p, :pools),
+         {:ok, native} <- Loom.Server.Pools.decode(body) do
+      function = if action == "get", do: :get, else: :configure
+      result(conn, apply(Loom.Pools, function, [config.instance, p.context, native]))
+    else
+      error -> result(conn, error)
+    end
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "leases", action]} = conn, config, p, body)
        when action in ["get", "prepare", "activate", "release"] do
     {function, schema} =
@@ -609,11 +620,16 @@ defmodule Loom.Server.Router do
         :unsupported_media_type ->
           415
 
+        :pool_waiting ->
+          429
+
         :unavailable ->
           503
 
         code
         when code in [
+               :runtime_conflict,
+               :schedule_overlap,
                :claim_conflict,
                :stale_sequence,
                :lease_expired,

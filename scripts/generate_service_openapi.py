@@ -96,7 +96,7 @@ def generate():
               "x-service-role": role or "authenticated application/operator principal (worker-only credentials excluded)",
               "x-native-authorization": "Required in addition to service roles, including replay",
               "responses": {"200": {"description": "Success or recorded command receipt; acceptance is not completion.", "content": response}}}
-        for status in [401, 403, 404, 409, 413, 415, 422, 503]:
+        for status in [401, 403, 404, 409, 413, 415, 422, 429, 503]:
             op["responses"][str(status)] = {"description": "See HTTP v1 error contract.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         if body:
             op["requestBody"] = {"required": True, "content": {"application/json": {"schema": body}}, "x-max-bytes": 131072}
@@ -154,7 +154,7 @@ def generate():
     schedule = obj({"command_id": ID, "schedule_id": ID, "workflow": ID, "version": ID, "input": JSON_VALUE,
                     "reason": string(4096), "start_at_unix_ms": integer(1), "timezone": enum("UTC"),
                     "misfire": enum("skip", "coalesce"), "misfire_grace_ms": integer(0, 31535999999),
-                    "enabled": BOOL, "interval_ms": integer(1000, 31536000000), "cron": string()}, ["interval_ms", "cron"])
+                    "enabled": BOOL, "interval_ms": integer(1000, 31536000000), "cron": string(), "overlap": enum("allow", "forbid")}, ["interval_ms", "cron", "overlap"])
     schedule["oneOf"] = [{"required": ["interval_ms"], "not": {"required": ["cron"]}}, {"required": ["cron"], "not": {"required": ["interval_ms"]}}]
     add("create_schedule", "post", "/v1/schedules", body=schedule)
     add("schedules", "get", "/v1/schedules", {"after_id": string(), "limit": integer(1, 100)})
@@ -164,6 +164,23 @@ def generate():
     add("schedule_history", "get", "/v1/schedules/{schedule}/history", {"after_sequence": integer(), "limit": integer(1, 100)})
     add("schedule_result", "get", "/v1/schedule-commands/{command}")
     worker_identity = {"workflow_id": ID, "attempt_id": ID, "claim_id": ID}
+    for action in ["get", "configure"]:
+        fields = {"pool": ID}
+        if action == "configure":
+            fields.update({**REV, "limit": integer(0, 1024), "application_limit": integer(0, 1024),
+                           "account_limit": integer(0, 1024), "rate_limit": integer(1, 1000000),
+                           "window_ms": integer(100, 86400000),
+                           "accounts": array(obj({"application": ID, "tenant": ID, "weight": integer(1, 100)}), 1, 64)})
+        add("pool_" + action, "post", "/v1/pools/" + action, body=obj(fields), role="operator")
+        paths["/v1/pools/" + action]["post"]["x-client-module"] = "Loom.Client.Pools"
+    for action in ["runtime_prepare", "runtime_bound", "runtime_stopped", "runtime_status"]:
+        fields = dict(worker_identity)
+        if action != "runtime_status":
+            fields["session_id"] = ID
+        if action == "runtime_stopped":
+            fields["receipt_ref"] = ID
+        add("worker_" + action, "post", "/v1/worker/" + action, body=obj(fields), role="worker")
+        paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     for action in ["get", "prepare", "activate", "release"]:
         fields = {"resource_id": ID}
         if action != "get":

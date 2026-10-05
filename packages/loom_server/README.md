@@ -64,7 +64,7 @@ The [API reference](API.md) defines read options, pagination, validation errors 
 compatibility conventions. The server/client now cover all 52 existing facade methods,
 plus capability discovery. Two facade methods are client subscription consumers over
 existing read routes. Eleven worker command methods, one fleet inventory method and four lease methods extend that surface. The
-[OpenAPI document](priv/openapi.json) inventories all 67 HTTP operations; its projection responses remain extensible. See its route and command
+[OpenAPI document](priv/openapi.json) inventories all 73 HTTP operations; its projection responses remain extensible. See its route and command
 tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
@@ -152,9 +152,9 @@ a supervised client runtime and observed cancellation cleanup. Compatible remote
 workflows can opt into reattachment of their original attempts after restart. See the
 [worker contract](API.md#discoverable-workers-and-reattachment-s2b). Dynamic worker
 presence, trace propagation, bounded composition, stable-call accounting and resource
-fencing are implemented in this slice. Production cutover still needs fairness,
-Airlock and the remaining integration milestones. Deploy schema 11
-explicitly before starting this version.
+fencing are implemented. S4 adds named-pool fairness and the Airlock integration;
+production cutover still needs the later storage/recovery, operating-envelope and
+product integration gates. Deploy schema 12 explicitly before starting this version.
 
 ## Packaged durable host
 
@@ -186,3 +186,7 @@ graph. Expiry preserves uncertainty. Restart defaults to explicit reconciliation
 
 See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
 workflows, stable-call accounting, resource fencing, worker inventory and tracing.
+
+S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
+adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
+for schema 12, public APIs, configuration and supported qualification limits.

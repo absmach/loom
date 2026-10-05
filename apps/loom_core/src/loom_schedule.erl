@@ -95,12 +95,16 @@ update(set_schedule, _, _, C, #{revision := R} = S) when R < ?MAX ->
     end;
 update(set_schedule, _, _, _, _) -> err(schedule_revision_exhausted);
 update(trigger_schedule, Options, Context, C, #{pending := null, last_sequence := N} = S) when N < ?MAX ->
-    Identity = {manual, maps:get(command_id, C)},
-    Occ = occurrence(Options, S, Context, Identity, #{kind => manual, status => pending,
-        first_due_unix_ms => null, scheduled_for_unix_ms => null, missed_count => 0,
-        trigger_command => C, reason => maps:get(reason, C)}),
-    {ok, save_occurrence(Options, S, Occ), #{expected_revision => maps:get(revision, S),
-        occurrence_id => maps:get(occurrence_id, Occ), sequence => N + 1}};
+    case overlap(Options,S) of
+        true->err(schedule_overlap);
+        false->
+            Identity = {manual, maps:get(command_id, C)},
+            Occ = occurrence(Options, S, Context, Identity, #{kind => manual, status => pending,
+                first_due_unix_ms => null, scheduled_for_unix_ms => null, missed_count => 0,
+                trigger_command => C, reason => maps:get(reason, C)}),
+            {ok, save_occurrence(Options, S, Occ), #{expected_revision => maps:get(revision, S),
+                occurrence_id => maps:get(occurrence_id, Occ), sequence => N + 1}}
+    end;
 update(trigger_schedule, _, _, _, #{pending := null}) -> err(schedule_exhausted);
 update(trigger_schedule, _, _, _, _) -> err(schedule_busy).
 
@@ -177,6 +181,7 @@ projection(Options, S) ->
         pending_sequence => maps:get(pending, S), interval_ms => maps:get(interval_ms, C, null),
         cron => maps:get(cron, C, null),
         start_at_unix_ms => maps:get(start_at_unix_ms, C), timezone => maps:get(timezone, C),
+        overlap => maps:get(overlap,C,allow),
         misfire => maps:get(misfire, C), misfire_grace_ms => maps:get(misfire_grace_ms, C)}.
 
 run_due(Registry, Options) ->
@@ -205,7 +210,8 @@ claim_due(Options, Key, Now) ->
                     last_sequence := N} = S}} when N < ?MAX ->
                 case loom_schedule_time:due(S, Now) of
                     not_due -> ok;
-                    Plan ->
+                    Plan0 ->
+                        Plan = case overlap(Options,S) of true->Plan0#{status=>skipped,reason=>overlap};false->Plan0 end,
                         Occ = occurrence(Options, S, maps:get(context, S),
                             {scheduled, maps:get(scheduled_for_unix_ms, Plan)},
                             (maps:remove(next_due, Plan))#{kind => scheduled}),
@@ -281,8 +287,21 @@ finish(Store, Key, N, Result) ->
         end,
         ok = loom_store:put(Store, schedule_occurrences, #schedule_occurrence{id = {Key, N},
             data = maps:merge(O#{finished_at_unix_ms => utc_ms()}, Outcome)}),
-        put_schedule(Store, Key, S#{pending => null})
+        Next = case Result of {ok,#{workflow_id:=WorkflowId}}->S#{last_workflow_id=>WorkflowId};_->S end,
+        put_schedule(Store, Key, Next#{pending => null})
     end).
+
+%% Called under the same writer transaction as occurrence admission. Suspended
+%% or missing history cannot prove cleanup and therefore prevents overlap.
+overlap(Options,S)->
+    case {maps:get(overlap,maps:get(template,S),allow),maps:get(last_workflow_id,S,none)} of
+        {forbid,Id} when Id=/=none->
+            case loom_store:get(store(Options),projects,Id) of
+                {ok,#project{status=Status}}->not lists:member(Status,[completed,failed,cancelled,rejected]);
+                _->true
+            end;
+        _->false
+    end.
 
 action(trigger_schedule) -> trigger_schedule;
 action(_) -> manage_schedules.

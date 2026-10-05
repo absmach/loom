@@ -1,11 +1,11 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Reviewed implementation plan; application APIs, packaged host, supervised discoverable workers and eligible reattachment implemented; dynamic fleet presence and tracing remain open
+**Status:** Active programme; S2c/S3 delivered; S4 runtime/admission delivered and qualified for its bounded profile
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
 sequencing across this W1–W11 plan, older deferred W12–W18 work and central W19
 agent authoring/operation. The [platform PRD](loom-platform-prd.md) owns AF-01–AF-10.
-**API checklist:** [Service API coverage](service-api-coverage.md) — all 51 facade
+**API checklist:** [Service API coverage](service-api-coverage.md) — all 52 facade
 functions, supporting modules, new worker contracts and independent client coverage.
 **Related:** [ADR 0009](../decisions/0009-shared-loom-service.md),
 [ADR 0010](../decisions/0010-airlock-agent-execution.md),
@@ -14,13 +14,21 @@ functions, supporting modules, new worker contracts and independent client cover
 
 ## Current infrastructure batch — 2026-10-05
 
-S2c and the bounded S3 execution profile are implemented: worker presence/inventory,
-optional tracing, loop/wait/child composition, stable-call accounting and resource
-fencing. Passing final qualification is recorded in [S2c/S3 delivery](s2c-s3-delivery.md).
-This adds schema 11 and extends the catalogue to 67 HTTP routes. Historical baseline
-counts below describe the preceding delivery, not the current API inventory.
-The next infrastructure slice is W4/W7 capacity/fairness and Airlock; production
-Atomic cutover and W19 authoring tooling remain later milestones.
+S2c/S3 were delivered at `0de6567`, with worker presence/tracing, bounded execution
+primitives, accounting and fencing. See [S2c/S3 delivery](s2c-s3-delivery.md).
+
+S4 now implements named remote pools, weighted admission, account/application
+ceilings, retained session capacity, the independent Airlock adapter and durable
+model-usage bridge, bounded maintenance and explicit schedule overlap prevention.
+It adds schema 12 and six endpoints, for **73 HTTP operations**. The
+[S4 design and qualification record](s4-runtime-admission.md) defines the supported
+single-owner, deterministic-runner profile and provider-specific production gates.
+Qualification passed for that bounded profile; retained reports identify the exact
+Loom and companion Airlock candidates. Production provider rollout remains a separate gate.
+
+Next is S5: archive/retention, external-store-aware restore and accounting history,
+plus the related tenant controls and essential operator views. Production Atomic
+cutover and dedicated W19 agent-authoring tooling retain their later sequence.
 
 ## Goal and principle
 
@@ -80,11 +88,11 @@ adapter. Production migration and Atomic cutover remain separate qualification g
 | Workers on other nodes claim and execute | Scoped discovery, supervised callbacks, durable completion and eligible reattachment | W2 |
 | Generate → verify → repair loop with bounded repairs | Fixed DAG only | W3 |
 | Cancellation observed durably, with cleanup evidence | Exists; remote reconciliation incomplete | W2 |
-| Global and per-account capacity pools, fair claiming | Local slots only; fairness deferred | W4 |
+| Global and per-account capacity pools, fair claiming | Named remote pools and weighted claims implemented in bounded S4 profile | W4 |
 | Time, output and token budgets per run; entitlement ceilings | Time/output bounds and cost reservations exist; per-call token accounting missing | W5 |
 | Per-call model usage, reservations, rating, Stripe standing | Missing as a capture and settlement contract | W5 |
 | Per-app mutation lease with fence checked in domain writes | Missing as a general primitive | W6 |
-| Airlock sandbox sessions as the execution runtime | Planned only | W7 |
+| Airlock sandbox sessions as the execution runtime | Independent adapter, usage outbox and runtime bindings implemented; production runner qualification remains | W7 |
 | Recurring maintenance (retention, usage, mail, expired capacity) | Schedules exist, limits low | W8 |
 | Multi-tenant scope, app identity, quotas | Logical isolation only | W9 |
 | Operator view of runs, spend, queues, stuck work | Dashboard exists; service-wide and spend views missing | W10 |
@@ -157,8 +165,9 @@ Duplicate deliveries must never count as new calls, and unknown usage follows an
 explicit policy.
 *Evidence:* duplicate usage reports settle once; a run stops at its token
 ceiling; an entitlement refusal blocks admission. *Depends on:* W1, W2.
-*Note:* billing-grade capture may require an Airlock change, because its model
-gateway currently ignores callback failures.
+*Note:* billing-grade capture may require an Airlock change, because its legacy model
+gateway ignores callback failures. S4 adds an opt-in durable host contract and
+a pre-call stable ID; the Loom bridge persists reports before acknowledgement.
 
 ### W6. Resource leases and fencing
 A general primitive: an exclusive lease on a named resource (for example an app)
@@ -281,11 +290,13 @@ prerequisites for the backbone cutover milestones.
 - [ ] Add deployment secret rotation/issuer integration, production ingress and
   retention policy. The fixture's scoped tokens and loopback listener are examples.
 
-M1/W2 remain open for dynamic fleet presence and trace propagation after S2b. The
-[qualification record](../service-worker-qualification.md) specifies tested crash
-windows and supported limits. No Atomic production routing, legacy scheduler
-deletion or Airlock gateway changes were performed. The
-[completion programme](loom-completion-plan.md) records the next larger slice.
+S2c closed the dynamic fleet presence and trace propagation work. The
+[qualification record](../service-worker-qualification.md) specifies the earlier
+tested crash windows; [S2c/S3 delivery](s2c-s3-delivery.md) and
+[S4 delivery](s4-runtime-admission.md) record subsequent evidence. S4 changes the
+companion Airlock gateway's opt-in integration contract. Atomic production routing
+and legacy scheduler deletion remain later milestones in the
+[completion programme](loom-completion-plan.md).
 
 ## Risks
 

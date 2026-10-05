@@ -19,7 +19,7 @@
     append_event/2, list_events/2, next_id/2, next_event_id/1]).
 -export_type([handle/0]).
 -export([sync/1, capabilities/1, transaction/2, read_transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
--export([check_owner/1, authorized_transaction/4, remote_page/4, remote_held_count/1]).
+-export([check_owner/1, authorized_transaction/4, remote_page/4, remote_held_count/1, pool_attempts/3, runtime_binding/2]).
 -export([workflow_records/3, recovery_page/3, bounded_list/3]).
 -export([usage_calls/2, token_charge/2, descendants/2]).
 
@@ -252,3 +252,15 @@ descendants(H, Parents, Found, Depth) ->
         lists:member(maps:get(orchestrated_parent, maps:get(workflow, P#project.planning_context, #{}), none), Parents),
         not lists:member(P#project.id, Found)],
     case Next of [] -> Found; _ -> descendants(H, Next, Found ++ Next, Depth + 1) end.
+
+pool_attempts({loom_store_pg,_}=H,N,L)->loom_store_pg:pool_attempts(H,N,L);
+pool_attempts(H,N,L)->
+    Rows=[E || E<-list(H,executions),loom_store_accounting:pool_name(E)=:=N,
+        loom_store_accounting:pool_pending(E) orelse loom_store_accounting:pool_held(E)],
+    case length(Rows)>L of true->{error,query_limit_exceeded};false->{ok,Rows} end.
+
+runtime_binding({loom_store_pg,_}=H,Id)->loom_store_pg:runtime_binding(H,Id);
+runtime_binding(H,Id)->
+    case [E#execution.id || E=#execution{result=#{remote_worker:=#{runtime_session:=#{session_id:=SessionId}}}} <- list(H,executions),SessionId=:=Id] of
+        []->none;[Attempt|_]->Attempt
+    end.

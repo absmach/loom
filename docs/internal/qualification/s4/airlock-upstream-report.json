@@ -1,0 +1,19 @@
+{
+  "result": "passed",
+  "profile": "Airlock upstream tests with local deterministic providers; production integration tags excluded",
+  "candidate": {
+    "path": "/src/airlock",
+    "base_revision": "40c3846dcb890d9000343a26162903d4d105ce5f",
+    "source_sha256": "16c915e27bb08ecb5bed10da501ad60036d79760b93411bc99f594c2c71af390"
+  },
+  "command": "mix test",
+  "execution_directory": "/tmp/loom-airlock-s4-upstream",
+  "source_mirror_verified_files": 95,
+  "passed": 296,
+  "excluded": 110,
+  "log": "/tmp/loom-s4-final-upstream.log",
+  "limitations": [
+    "No KVM or Kubernetes production qualification",
+    "No real paid model provider calls"
+  ]
+}

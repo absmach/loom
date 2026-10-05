@@ -13,7 +13,7 @@ for database <-
     tls: :local
   }
 
-  {:ok, %{schema_version: 11}} = Loom.Postgres.migrate(config)
+  {:ok, %{schema_version: 12}} = Loom.Postgres.migrate(config)
   :ok = Loom.Postgres.grant_runtime(config, "loom_runtime")
 end
 

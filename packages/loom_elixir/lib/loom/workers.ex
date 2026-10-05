@@ -6,7 +6,19 @@ defmodule Loom.Workers do
   reconciliation. Restart defaults to explicit recovery; eligible remote workflows
   can opt into reattachment. A recorded completion is not a resumed graph.
   """
-  for action <- [:discover, :pending, :claim, :start, :heartbeat, :complete, :status] do
+  for action <- [
+        :discover,
+        :pending,
+        :claim,
+        :start,
+        :heartbeat,
+        :complete,
+        :status,
+        :runtime_prepare,
+        :runtime_bound,
+        :runtime_stopped,
+        :runtime_status
+      ] do
     def unquote(action)(instance, context, command) do
       try do
         :loom_remote.request(instance, unquote(action), context, command)

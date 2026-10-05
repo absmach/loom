@@ -41,6 +41,15 @@ defmodule Loom.Client.Worker.Session do
     {:reply, reply, s}
   end
 
+  # An explicit recovery retry may need a slot currently occupied by a waiting
+  # pool claim. Inspect the phase inside this process; never preempt a session
+  # that has advanced to start or execute since the runner observed its journal.
+  @impl true
+  def handle_cast(:yield_claim, %{entry: %{"phase" => "claiming"}, task: nil} = s),
+    do: {:stop, :normal, s}
+
+  def handle_cast(:yield_claim, s), do: {:noreply, s}
+
   @impl true
   def handle_info(:step, %{entry: %{"phase" => "claiming"}} = s) do
     case W.claim(s.opts[:client], s.entry["identity"]) do
@@ -162,13 +171,28 @@ defmodule Loom.Client.Worker.Session do
                 fn ->
                   case mode do
                     :execute ->
-                      module.execute(envelope, %{session: session}, options)
+                      module.execute(
+                        envelope,
+                        %{
+                          session: session,
+                          identity: s.entry["identity"],
+                          client: s.opts[:client]
+                        },
+                        options
+                      )
 
                     :recover ->
                       Code.ensure_loaded(module)
 
                       if function_exported?(module, :recover, 2),
-                        do: module.recover(envelope, options),
+                        do:
+                          module.recover(
+                            envelope,
+                            Map.merge(options, %{
+                              identity: s.entry["identity"],
+                              client: s.opts[:client]
+                            })
+                          ),
                         else: :unknown
                   end
                 end

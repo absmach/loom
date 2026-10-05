@@ -8,6 +8,9 @@ defmodule Loom.Client.Worker.Journal do
   use GenServer
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: opts[:journal])
   def records(server), do: GenServer.call(server, :records)
+
+  @doc "Durably rotate a bounded maintenance page, so unresolved entries cannot starve later records."
+  def page(server, limit), do: GenServer.call(server, {:page, limit})
   def put(server, entry), do: GenServer.call(server, {:put, entry})
   def delete(server, id), do: GenServer.call(server, {:delete, id})
   @impl true
@@ -57,7 +60,13 @@ defmodule Loom.Client.Worker.Journal do
           raise "invalid worker journal"
       end
 
-    state = %{file: file, binding: binding, entries: entries, lock: port}
+    cursor =
+      case File.read(file) do
+        {:ok, bytes} -> Jason.decode!(bytes)["cursor"] || ""
+        _ -> ""
+      end
+
+    state = %{file: file, binding: binding, entries: entries, lock: port, cursor: cursor}
     persist(state)
     {:ok, state}
   end
@@ -66,6 +75,15 @@ defmodule Loom.Client.Worker.Journal do
   def format_status(status), do: Map.put(status, :state, :redacted)
   @impl true
   def handle_call(:records, _, s), do: {:reply, Map.values(s.entries), s}
+
+  def handle_call({:page, limit}, _, s) when is_integer(limit) and limit in 1..128 do
+    ids = s.entries |> Map.keys() |> Enum.sort()
+    {before, after_cursor} = Enum.split_while(ids, &(&1 <= s.cursor))
+    selected = Enum.take(after_cursor ++ before, limit)
+    next = %{s | cursor: List.last(selected) || ""}
+    persist(next)
+    {:reply, Enum.map(selected, &Map.fetch!(s.entries, &1)), next}
+  end
 
   def handle_call({:put, entry}, _, s) do
     id = entry["identity"]["attempt_id"]
@@ -97,7 +115,7 @@ defmodule Loom.Client.Worker.Journal do
   end
 
   defp persist(s) do
-    bytes = Jason.encode!(%{"binding" => s.binding, "entries" => s.entries})
+    bytes = Jason.encode!(%{"binding" => s.binding, "entries" => s.entries, "cursor" => s.cursor})
     true = byte_size(bytes) <= 16_777_216
     tmp = s.file <> ".next"
     {:ok, file} = :file.open(String.to_charlist(tmp), [:write, :binary, :raw])

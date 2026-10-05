@@ -190,3 +190,7 @@ host storage. Provider idempotency and resource fencing remain adapter obligatio
 
 See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
 workflows, stable-call accounting, resource fencing, worker inventory and tracing.
+
+S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
+adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
+for schema 12, public APIs, configuration and supported qualification limits.

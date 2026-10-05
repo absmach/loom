@@ -69,7 +69,7 @@ rows =
 {:ok, 1} =
   q.("DELETE FROM loom.attempts WHERE instance_id=$1 AND attempt_id='broken'", [instance])
 
-{:ok, %{schema_version: 11}} = Loom.Postgres.migrate(config)
+{:ok, %{schema_version: 12}} = Loom.Postgres.migrate(config)
 
 {:ok, _, projected} =
   q.(
@@ -96,7 +96,9 @@ for {sql, index} <- [
       {"SELECT payload FROM loom.attempts WHERE instance_id=$1 AND remote_worker AND status='running' ORDER BY attempt_id LIMIT 32",
        "attempts_remote_pending"},
       {"SELECT count(*) FROM loom.attempts WHERE instance_id=$1 AND remote_worker AND capacity_held",
-       "attempts_remote_held"}
+       "attempts_remote_held"},
+      {"SELECT payload FROM loom.attempts WHERE instance_id=$1 AND pool_name=decode('67656e65726174696f6e','hex') AND (pool_pending OR pool_held) ORDER BY attempt_id LIMIT 32",
+       "attempts_pool_active"}
     ] do
   {:ok, _, plan} = q.("EXPLAIN " <> sql, [instance])
   true = String.contains?(Enum.map_join(plan, "\n", &elem(&1, 0)), index)
@@ -105,5 +107,5 @@ end
 :epgsql.close(conn)
 
 IO.puts(
-  "schema 9 -> 11: rollback, inline/split backfill, unknown host atoms, unchanged payloads and indexes passed"
+  "schema 9 -> 12: rollback, inline/split backfill, unknown host atoms, unchanged payloads and indexes passed"
 )

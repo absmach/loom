@@ -46,3 +46,9 @@ for path in (client / 'lib').rglob('*.ex'):
     assert not re.search(r':loom_(?!trace\b)\w+\s*\.', path.read_text()), f'Client bypasses HTTP: {path}'
 assert not re.search(r'loom_(?:core|store|elixir|server)', (ROOT/'apps/loom_trace/mix.exs').read_text())
 print('Service SDK boundary and engine-independent client passed')
+
+# Airlock workers must remain usable without embedding the Loom engine.
+for path in (ROOT / 'packages/loom_airlock/lib').rglob('*.ex'):
+    assert not re.search(r':loom_(?!trace\b)\w+\s*\.', path.read_text()), f'Airlock adapter bypasses HTTP: {path}'
+    assert not re.search(r'\bLoom\.(?:Postgres|Workflow|Pools|Workers)\b', path.read_text()), f'Airlock adapter imports embedded SDK: {path}'
+print('Airlock adapter consumes independent client contracts')

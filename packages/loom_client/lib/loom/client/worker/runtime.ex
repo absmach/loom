@@ -155,13 +155,25 @@ defmodule Loom.Client.Worker.Runner do
         )
     end
 
+    # Claim-only waiters can fill every local slot while the remote pool is held
+    # by a blocked execution. Yield them without discarding their exact claim IDs.
+    for {_, pid, _, _} <- DynamicSupervisor.which_children(s.opts[:sessions]),
+        is_pid(pid),
+        do: GenServer.cast(pid, :yield_claim)
+
     {:reply, :ok, s}
   end
 
   @impl true
   def handle_info(:poll, s) do
     s = presence(s)
-    records = Journal.records(s.opts[:journal])
+
+    records =
+      Journal.records(s.opts[:journal])
+      |> Enum.sort_by(fn entry ->
+        priority = %{"reported" => 0, "executing" => 1, "starting" => 2, "claiming" => 3}
+        {Map.get(priority, entry["phase"], 4), entry["identity"]["attempt_id"]}
+      end)
 
     s =
       Enum.reduce(records, s, fn e, acc ->

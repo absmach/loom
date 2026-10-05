@@ -35,7 +35,7 @@ lookup(O, C, Cmd, Action) ->
     case loom_workflow:lookup(O, C, maps:get(workflow_id, Cmd)) of
         {ok, P} -> case loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, Cmd)) of
             {ok, E = #execution{project_id = Id, result = #{remote_worker := _, intent := _}}} when Id =:= P#project.id ->
-                Permissions = case lists:member(Action, [claim, start, heartbeat]) of
+                Permissions = case lists:member(Action, [claim, start, heartbeat, runtime_prepare, runtime_bound]) of
                     true -> loom_operation:permission_snapshot(P, O, maps:get(context, loom_workflow:metadata(P)), maps:get(intent, E#execution.result));
                     false -> {ok, []}
                 end,
@@ -47,7 +47,7 @@ authorize(_, _, _, _, {error, _} = Error) -> Error;
 authorize(A, O, C, Cmd, {ok, _P, E, Permissions}) ->
     I = maps:get(intent, E#execution.result),
     case loom_authorization:check(O, action(A), C, I#{command => Cmd}) of
-        ok when A =:= claim; A =:= start; A =:= heartbeat ->
+        ok when A =:= claim; A =:= start; A =:= heartbeat; A =:= runtime_prepare; A =:= runtime_bound ->
             case loom_operation:authorize_permissions(Permissions, O) of
                 ok -> ok;
                 _ -> err(forbidden)
@@ -58,25 +58,58 @@ action(claim) -> worker_claim;
 action(start) -> worker_start;
 action(heartbeat) -> worker_heartbeat;
 action(complete) -> worker_complete;
-action(status) -> worker_status.
+action(status) -> worker_status;
+action(runtime_prepare) -> runtime_prepare;
+action(runtime_bound) -> runtime_bound;
+action(runtime_stopped) -> runtime_stopped;
+action(runtime_status) -> runtime_status.
 update(A, O, C, Cmd, P, E) ->
     R = maps:get(remote_worker, E#execution.result),
     Actor = maps:get(id, maps:get(actor, C)), Claim = maps:get(claim_id, Cmd),
     Owned = maps:get(worker_id, R, none) =:= Actor andalso maps:get(claim_id, R, none) =:= Claim,
     case {A, maps:get(state, R), Owned} of
         {claim, queued, _} -> case live(P, E, R) of
-            true ->
+            true -> case loom_pool:claim(O,E) of
+                ok ->
                 Expiry = expiry(E),
                 Reply = #{schema_version => 1, claim_id => Claim, lease_until_unix_ms => Expiry, envelope => maps:get(intent, E#execution.result)},
-                save(O, E, R#{state => claimed, worker_id => Actor, claim_id => Claim, lease_until => Expiry, sequence => 0, claim_reply => Reply}), {ok, Reply};
+                save(O, E, R#{pool_granted => loom_pool:name(E) =/= null, state => claimed, worker_id => Actor, claim_id => Claim, lease_until => Expiry, sequence => 0, claim_reply => Reply}), {ok, Reply};
+                Wait -> Wait end;
             false -> err(lease_expired) end;
         {claim, _, true} -> {ok, maps:get(claim_reply, R)};
         {_, _, false} -> err(claim_conflict);
         {status, _, true} -> {ok, (projection(E))#{schema_version => 1}};
         {start, _, true} -> start(O, P, E, R);
         {heartbeat, _, true} -> heartbeat(O, Cmd, P, E, R);
-        {complete, _, true} -> complete(O, Cmd, P, E, R)
+        {complete, _, true} -> complete(O, Cmd, P, E, R);
+        {Runtime, _, true} -> runtime(Runtime,O,Cmd,P,E,R)
     end.
+runtime(runtime_status,_,_,P,E,R)->
+    {ok,#{schema_version=>1,runtime_session=>maps:get(runtime_session,R,null),
+        allowed=>live(P,E,R) andalso maps:get(state,R)=:=started}};
+runtime(Action,O,Cmd,P,E,R)->
+    Session=maps:get(runtime_session,R,none), Id=maps:get(session_id,Cmd),
+    Live=live(P,E,R) andalso maps:get(state,R)=:=started,
+    Transition=case {Action,Session,Live} of
+        {runtime_prepare,none,true}->
+            case loom_store:runtime_binding(loom_services:store(O),Id) of
+                none->{ok,#{session_id=>Id,state=>prepared}};
+                _->err(runtime_conflict)
+            end;
+        {runtime_prepare,#{session_id:=Id},true}->{ok,Session};
+        {runtime_bound,#{session_id:=Id,state:=State},true} when State=:=prepared;State=:=running ->
+            {ok,Session#{state=>running}};
+        {runtime_stopped,#{session_id:=Id,state:=stopped,receipt_ref:=Ref},_}->
+            case maps:get(receipt_ref,Cmd)=:=Ref of true->{ok,Session};false->err(idempotency_conflict) end;
+        {runtime_stopped,#{session_id:=Id},_}->{ok,Session#{state=>stopped,receipt_ref=>maps:get(receipt_ref,Cmd)}};
+        {_,_,false}->err(lease_expired);
+        _->err(runtime_conflict)
+    end,
+    case Transition of
+        {ok,Next}->save(O,E,R#{runtime_session=>Next}),{ok,#{schema_version=>1,runtime_session=>Next}};
+        Error->Error
+    end.
+
 start(O, P, E, R) ->
     case maps:find(start_reply, R) of
         {ok, Reply} -> {ok, Reply};
@@ -154,6 +187,7 @@ merge(E = #execution{id = Id}, Store) ->
 projection(#execution{result = Result}) ->
     R = maps:get(remote_worker, Result, #{}),
     #{state => maps:get(state, R, not_applicable), cancel_requested => maps:get(cancel_requested, R, false),
+        runtime_session => maps:get(runtime_session,R,null), pool => maps:get(pool,Result,null),
         lease_until_unix_ms => maps:get(lease_until, R, null), sequence => maps:get(sequence, R, 0), completion_recorded => maps:is_key(reported_result, R)}.
 valid(discover, C, Cmd) when is_map(Cmd) ->
     Ops=maps:get(operations,Cmd,[]),After=maps:get(after_id,Cmd,<<>>),Limit=maps:get(limit,Cmd,32),
@@ -164,14 +198,18 @@ valid(discover, C, Cmd) when is_map(Cmd) ->
     is_list(Ops) andalso length(Ops)>=1 andalso length(Ops)=<32 andalso
     lists:all(fun(#{operation:=Name,version:=V}=Op)->map_size(Op)=:=2 andalso id(Name) andalso id(V);(_)->false end,Ops);
 valid(A, C, Cmd) when is_map(Cmd) ->
-    Keys = case A of pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
+    Keys = case A of
+        runtime_prepare -> [workflow_id,attempt_id,claim_id,session_id];
+        runtime_bound -> [workflow_id,attempt_id,claim_id,session_id];
+        runtime_stopped -> [workflow_id,attempt_id,claim_id,session_id,receipt_ref];
+        pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
     Optional = case A of complete -> [usage_microunits, progress]; _ -> [] end,
-    lists:member(A, [pending, claim, start, heartbeat, complete, status]) andalso
+    lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso
         lists:all(fun(K) -> lists:member(K, Keys ++ Optional) end, maps:keys(Cmd)) andalso
-        lists:all(fun(K) -> id(maps:get(K, Cmd)) end, [K || K <- [workflow_id, attempt_id, claim_id, receipt_ref], maps:is_key(K, Cmd)]) andalso
+        lists:all(fun(K) -> id(maps:get(K, Cmd)) end, [K || K <- [workflow_id, attempt_id, claim_id, receipt_ref, session_id], maps:is_key(K, Cmd)]) andalso
         (A =/= heartbeat orelse (is_integer(maps:get(sequence, Cmd)) andalso maps:get(sequence, Cmd) > 0 andalso maps:get(sequence, Cmd) =< 9007199254740991)) andalso
         (A =/= complete orelse lists:member(maps:get(outcome, Cmd), [completed, failed, cancelled, uncertain]));
 valid(_, _, _) -> false.
@@ -187,7 +225,7 @@ observable(P,E,R) ->
         maps:get(cancel_requested,R) andalso now_ms()<maps:get(cancel_until,R,0) andalso now_ms()<maps:get(lease_until,R,0),
     Live orelse Cleanup.
 
-mark(#{dispatch:=remote},R)->R#{remote_worker=>#{state=>admitted,cancel_requested=>false}};
+mark(#{dispatch:=remote}=Reg,R)->loom_pool:mark(Reg,R#{remote_worker=>#{state=>admitted,cancel_requested=>false}});
 mark(_,R)->R.
 admit(O,Registration,Admission) ->
     Max=maps:get(max_outstanding,maps:get(remote,O,#{}),64),

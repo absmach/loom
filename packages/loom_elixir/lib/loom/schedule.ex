@@ -27,6 +27,11 @@ defmodule Loom.Schedule do
       enabled: Keyword.get(options, :enabled, false),
       reason: Keyword.fetch!(options, :reason)
     }
+    |> then(fn command ->
+      if Keyword.has_key?(options, :overlap),
+        do: Map.put(command, :overlap, options[:overlap]),
+        else: command
+    end)
   end
 
   @doc "Create a paused numeric five-field UTC cron schedule, using the existing durable occurrence and receipt contracts."
