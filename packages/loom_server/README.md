@@ -64,7 +64,7 @@ The [API reference](API.md) defines read options, pagination, validation errors 
 compatibility conventions. The server/client now cover all 52 existing facade methods,
 plus capability discovery. Two facade methods are client subscription consumers over
 existing read routes. Eleven worker command methods, one fleet inventory method and four lease methods extend that surface. The
-[OpenAPI document](priv/openapi.json) inventories all 73 HTTP operations; its projection responses remain extensible. See its route and command
+[OpenAPI document](priv/openapi.json) inventories all 91 HTTP operations; its projection responses remain extensible. See its route and command
 tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
@@ -154,7 +154,7 @@ workflows can opt into reattachment of their original attempts after restart. Se
 presence, trace propagation, bounded composition, stable-call accounting and resource
 fencing are implemented. S4 adds named-pool fairness and the Airlock integration;
 production cutover still needs the later storage/recovery, operating-envelope and
-product integration gates. Deploy schema 12 explicitly before starting this version.
+product integration gates. Deploy schema 13 explicitly before starting this version.
 
 ## Packaged durable host
 
@@ -190,3 +190,7 @@ workflows, stable-call accounting, resource fencing, worker inventory and tracin
 S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
 adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
 for schema 12, public APIs, configuration and supported qualification limits.
+
+S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
+historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
+for client examples, host configuration and the settled-checkpoint restore boundary.

@@ -1,4 +1,4 @@
-# Owned disposable database only. Qualify schema 9 -> 11 without loading host atoms.
+# Owned disposable database only. Qualify schema 9 -> 13 without loading host atoms.
 "1" = System.fetch_env!("LOOM_SERVER_PG_TEST")
 
 config = %{
@@ -24,8 +24,8 @@ instance = "remote-upgrade-fixture"
 
 {:ok, 1} =
   q.(
-    "INSERT INTO loom.workflows(instance_id,workflow_id,status,revision,payload) VALUES ($1,'w','active',0,$2)",
-    [instance, encode.(%{})]
+    "INSERT INTO loom.workflows(instance_id,workflow_id,status,revision,payload,scope) VALUES ($1,'w','active',0,$2,$3)",
+    [instance, encode.(%{}), encode.(%{application: "upgrade", tenant: "a", resource: "runs"})]
   )
 
 rows =
@@ -69,7 +69,15 @@ rows =
 {:ok, 1} =
   q.("DELETE FROM loom.attempts WHERE instance_id=$1 AND attempt_id='broken'", [instance])
 
-{:ok, %{schema_version: 12}} = Loom.Postgres.migrate(config)
+{:ok, %{schema_version: 13}} = Loom.Postgres.migrate(config)
+
+{:ok, _, [{account_bytes}]} =
+  q.("SELECT account_scope FROM loom.workflows WHERE instance_id=$1", [instance])
+
+%{application: "upgrade", tenant: "a"} = :loom_pg_records.decode(account_bytes)
+
+{:ok, _, [{"loom.workflows_account"}]} =
+  q.("SELECT to_regclass('loom.workflows_account')::text", [])
 
 {:ok, _, projected} =
   q.(
@@ -107,5 +115,5 @@ end
 :epgsql.close(conn)
 
 IO.puts(
-  "schema 9 -> 12: rollback, inline/split backfill, unknown host atoms, unchanged payloads and indexes passed"
+  "schema 9 -> 13: rollback, inline/split backfill, unknown host atoms, unchanged payloads and indexes passed"
 )

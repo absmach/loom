@@ -10,6 +10,12 @@ check(Options, Action, Context, Resource) ->
         true -> error({postgres, authorization_inside_transaction});
         false -> ok
     end,
+    case loom_recovery:check(Options,Action) of
+        ok -> policy(Options,Action,Context,Resource);
+        Error -> Error
+    end.
+
+policy(Options, Action, Context, Resource) ->
     case maps:get(authorization, Options, undefined) of
         #{module := Module, options := PolicyOptions} ->
             try Module:authorize(Action, Context, Resource, PolicyOptions) of

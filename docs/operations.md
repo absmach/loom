@@ -115,3 +115,14 @@ activity, URLs, screenshots or diagnostic dumps.
 Legacy Mnesia data is handled only by the pinned [exporter](../tools/legacy_mnesia_export/README.md)
 and [offline importer](../tools/postgres_import/README.md). Normal runtime packages
 cannot open a legacy directory or run `Loom.Import`.
+
+## Storage lifecycle and controlled restore
+
+[Storage lifecycle](storage-lifecycle.md) documents schema-13 archive/prune,
+account quotas, historical accounting and the restore runbook. The restore profile
+requires an independently administered recovery database and a settled checkpoint.
+Close every affected namespace before restoring; keep external writers fenced,
+reconcile missing calls and counter/fence floors, then restart before reopening.
+An active/unresolved checkpoint remains blocked. The archive file adapter verifies
+bytes and survives process-level interrupted publication; host storage durability,
+backup and archive-object garbage collection remain deployment responsibilities.

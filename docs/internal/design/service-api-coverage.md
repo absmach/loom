@@ -5,9 +5,10 @@
 
 There are 52 distinct public function names in the main `Loom` facade, excluding
 lifecycle delegates. The independent main client adds capability discovery. Two
-methods are SSE consumers over existing routes. The catalogue has 73 HTTP operations:
+methods are SSE consumers over existing routes. The catalogue has 91 HTTP operations:
 51 application/operator operations including capabilities, 15 worker commands,
-one fleet inventory, four resource-lease operations and two pool operations. Worker, pool and lease APIs have
+one fleet inventory, four resource-lease operations, two pool operations and
+18 lifecycle operations. Worker, pool and lease APIs have
 separate client/SDK modules. Definition builders and host SQL helpers retain their
 own execution boundaries. See [execution primitives](../../../docs/execution-primitives.md)
 and [runtime admission](../../runtime-admission.md) for the S4 contracts; the
@@ -18,7 +19,7 @@ generated OpenAPI and module-by-module conformance test cover both.
 The [platform PRD](loom-platform-prd.md) makes agents the primary authors/operators.
 W19's [implementation plan](agent-authoring-plan.md) builds a small common path over
 this surface: scoped catalogues, versioned schemas, precise validation, composable
-builders, development fixtures and CLI/MCP tools. The 73-route inventory measures
+builders, development fixtures and CLI/MCP tools. The 91-route inventory measures
 coverage; it does not qualify agent authoring. Planned discovery/deployment/tool
 contracts must be added to this ledger with current authority, compatibility and
 conformance checks when they are designed and implemented.
@@ -63,7 +64,8 @@ every action must retain the native permission and current scope checks.
 | Worker authority/completion APIs | S2a/S2b implemented: seven worker methods, scoped discovery, durable claim/start/renewal/completion, supervised receipt recovery and opt-in reattachment. S2c adds bounded presence/inventory and tracing; S3 adds usage and resource fencing |
 | Loop, signal/wait and child orchestration APIs | Implemented bounded definitions, native signal and deterministic child joins with ancestor budgets; see S2c/S3 delivery evidence |
 | Pool, usage and lease APIs | W5/W6 stable-call reservation/capture/status and prepare/activate/release are implemented; S4 adds W4 named pools/fairness and worker runtime binding contracts |
-| Archive, restore, import and failover administration | W12/W13/W14/W16; restricted operator workflows with their own receipts and preconditions |
+| Archive, restore and import administration | S5: 18 `Loom.Lifecycle` / `Loom.Client.Lifecycle` contracts, strict HTTP schemas, current native authority and durable command receipts; see [storage lifecycle](../../storage-lifecycle.md) |
+| Failover administration | W16 remains planned; controlled restore is a single-owner settled-checkpoint profile |
 
 ## Completion checklist for each API family
 
@@ -238,3 +240,15 @@ Schema 10 adds indexed remote candidate/held-reservation projections and frozen
 schema-9 backfill. See the [S2b design](worker-fleet-plan.md) and updated
 [qualification record](../service-worker-qualification.md). Dynamic fleet presence,
 tracing, fairness, loops, stable-call accounting and resource fencing remain planned.
+
+## S5 lifecycle contracts
+
+`status`, `policy_get`, `policy_set`, `archive_prepare`, `archive_prune`,
+`archive_read`, `archive_list`, `retention_candidates`, `import_open`,
+`import_chunk`, `import_preview`, `import_activate`, `history_correct`,
+`history_list`, `restore_status`, `restore_begin`, `restore_reconcile`, and
+`restore_open` use `/v1/lifecycle/<action>`. All have independent client methods.
+`Loom.Client.Retention.sweep/2` composes the public contracts with a bounded cursor.
+`Loom.RecoveryAuthority.initialize/3` is trusted host setup, without a public endpoint.
+The lifecycle API adds no executable uploads, SQL endpoints or caller-selected scope.
+See [S5](s5-storage-lifecycle.md) for qualification and remaining profile gates.

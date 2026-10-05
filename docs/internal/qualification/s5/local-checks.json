@@ -1,0 +1,26 @@
+{
+  "result": "passed",
+  "source_sha256": "cbfc7d606d63b18230457e1bca08e82c74425edd4601965d78dbe0df3463cca2",
+  "dashboard_tests": 112,
+  "client_tests": 4,
+  "openapi_operations": 91,
+  "checks": [
+    "architecture boundaries",
+    "PostgreSQL-only durable runtime",
+    "OpenAPI freshness",
+    "OpenAPI 3.1 validation",
+    "changed Elixir formatting",
+    "Python syntax",
+    "git diff whitespace"
+  ],
+  "logs": {
+    "dashboard": {
+      "path": "/tmp/loom-s5-dashboard-final-2.log",
+      "sha256": "e7869a556180283e97f522042af301423d8491e111c2e21c375441a8ee9e002f"
+    },
+    "client": {
+      "path": "/tmp/loom-s5-client.log",
+      "sha256": "042bfc45a972731784d94e46a15c075b898290b7c574b051cf18a49750ecd0c1"
+    }
+  }
+}

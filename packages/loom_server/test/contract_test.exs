@@ -15,7 +15,8 @@ defmodule Loom.Server.ContractTest do
           operation["x-client-module"] not in [
             "Loom.Client.Worker",
             "Loom.Client.Leases",
-            "Loom.Client.Pools"
+            "Loom.Client.Pools",
+            "Loom.Client.Lifecycle"
           ],
           do: operation["operationId"]
 
@@ -54,6 +55,18 @@ defmodule Loom.Server.ContractTest do
       for {f, _} <- Loom.Client.Pools.__info__(:functions), do: "pool_" <> to_string(f)
 
     assert Enum.sort(pool_operations) == Enum.sort(pool_client)
+
+    lifecycle_operations =
+      for {_, path} <- spec["paths"],
+          {_, op} <- path,
+          op["x-client-module"] == "Loom.Client.Lifecycle",
+          do: op["operationId"]
+
+    lifecycle_client =
+      for {f, _} <- Loom.Client.Lifecycle.__info__(:functions), do: "lifecycle_" <> to_string(f)
+
+    assert Enum.sort(lifecycle_operations) == Enum.sort(lifecycle_client)
+    assert length(lifecycle_operations) == 18
     consumers = Map.keys(spec["x-client-consumers"])
 
     facade =
@@ -83,7 +96,7 @@ defmodule Loom.Server.ContractTest do
         schema = operation["requestBody"]["content"]["application/json"]["schema"]
         refute schema["additionalProperties"]
 
-        unless operation["x-client-module"] == "Loom.Client.Worker" or
+        unless operation["x-client-module"] in ["Loom.Client.Worker", "Loom.Client.Lifecycle"] or
                  operation["operationId"] in ["lease_get", "pool_get"],
                do: assert("command_id" in schema["required"])
 

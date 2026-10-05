@@ -290,3 +290,14 @@ own run, because they can continue after the parent finishes. The sample include
 nested and failed child runs. Links require explicit host submission references;
 legacy runs and arbitrary CLI subagents are not backfilled. See the
 [child-run contract](internal/design/child-runs.md).
+
+## Storage lifecycle
+
+`/storage` shows account quota usage, exact-scope charges and archive/import summaries,
+and the independent recovery authority state. It reads at most the first 32 archives
+and import batches; use paginated lifecycle APIs for complete history. It supplies
+observations, while lifecycle mutations use the reviewed SDK/API commands.
+Current authorization is checked on refresh; failure clears previously loaded data.
+A trusted resolver can implement `lifecycle_read(access, action, command)` with
+`Loom.Client.Lifecycle` for a remote service. Credentials come from the host resolver.
+See [storage lifecycle](storage-lifecycle.md) for configuration and limitations.

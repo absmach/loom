@@ -60,7 +60,12 @@ update(A, O, C, Cmd, P, E) ->
         end
     end.
 
-reserve(Store, Key, Cmd, P, E, Existing) ->
+reserve(Store, {Sc,Id}=Key, Cmd, P, E, Existing) ->
+    case loom_store_lifecycle:get(Store,Sc,history,Id) of
+        none->reserve_native(Store,Key,Cmd,P,E,Existing);
+        _->err(call_conflict)
+    end.
+reserve_native(Store, Key, Cmd, P, E, Existing) ->
     R = maps:get(remote_worker, E#execution.result),
     Live = P#project.status =:= active andalso E#execution.status =:= running andalso
         maps:get(state, R) =:= started andalso not maps:get(cancel_requested, R) andalso

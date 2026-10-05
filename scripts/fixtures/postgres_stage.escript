@@ -77,7 +77,7 @@ run("semantic-fingerprint",P,_)->
     end,crypto:hash_init(sha256),Tables),
     io:format("~s~n",[binary:encode_hex(crypto:hash_final(H),lowercase)]);
 run("setup",_,C)->
-    {ok,#{schema_version:=12}}=loom_pg_migrations:migrate(C),
+    {ok,#{schema_version:=13}}=loom_pg_migrations:migrate(C),
     ok=loom_pg_migrations:grant_runtime(C,<<"loom_runtime">>);
 run("rejected-projection",P,_)->
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.tasks",[]),

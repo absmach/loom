@@ -1138,3 +1138,7 @@ usage capture, leases, dynamic worker observations and optional tracing.
 S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
 adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
 for schema 12, public APIs, configuration and supported qualification limits.
+
+S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
+historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
+for client examples, host configuration and the settled-checkpoint restore boundary.

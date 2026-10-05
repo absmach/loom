@@ -262,3 +262,19 @@ maintenance with overlap prevention, bringing the catalogue to 73 operations.
 These contracts support agent-authored workflows, while
 scaffolding, CLI/MCP, fixture-development tooling and measured authoring evaluations
 remain W19. Infrastructure-first sequencing and agent-first product goals both stand.
+
+### Infrastructure delivery update — S5
+
+Storage lifecycle is infrastructure that every agentic service needs. The S5
+contracts provide verified archives, scoped archived reads, quota-aware retention,
+resumable historical usage imports, corrections with provenance, and controlled
+restore against independent external evidence. Public native SDK, independent client,
+HTTP/OpenAPI and operator observations ship together; there are now 91 HTTP operations.
+
+Agent operators must preserve command IDs, inspect preview digests and revisions,
+and leave unknown effects/charges unresolved. They must never infer that a timeout,
+a restored database, or an absent workflow means an external effect did not occur.
+The current restore profile requires a settled checkpoint and independent authority;
+active/unresolved checkpoint recovery, expiry of accepted identities and HA remain
+explicit later gates. The [S5 record](s5-storage-lifecycle.md) defines these limits.
+Dedicated W19 tooling and measured authoring follow the infrastructure sequence.

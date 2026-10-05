@@ -15,6 +15,7 @@ defmodule Loom.Dashboard.Router do
           live("/events", Loom.Dashboard.Live, :events, as: session_name)
           live("/scheduled", Loom.Dashboard.Live, :scheduled, as: session_name)
           live("/overview", Loom.Dashboard.Live, :overview, as: session_name)
+          live("/storage", Loom.Dashboard.Live, :storage, as: session_name)
           live("/settings", Loom.Dashboard.Live, :settings, as: session_name)
           live("/organization", Loom.Dashboard.Live, :organization, as: session_name)
           live("/webhooks", Loom.Dashboard.Live, :webhooks, as: session_name)

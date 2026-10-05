@@ -12,6 +12,7 @@ command(Fun) -> boundary(Fun, command).
 boundary(Fun, Mode) ->
     try Fun()
     catch
+        error:{loom_lifecycle, Code} -> loom_workflow:error_result(Code);
         error:{loom_store, query_limit_exceeded} -> loom_workflow:error_result(query_limit_exceeded);
         error:{postgres, commit_unknown} ->
             {error, #{schema_version => 1, code => unavailable, durability => unknown}};

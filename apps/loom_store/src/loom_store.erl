@@ -65,8 +65,13 @@ reconciliation_page(H, After, Limit) when is_integer(Limit), Limit > 0, Limit =<
     Page = lists:sublist(Rows, Limit),
     {Page, case length(Rows) > Limit of true -> (lists:last(Page))#execution.id; false -> done end}.
 
-budget_totals({loom_store_pg, _} = H, Id) -> loom_store_pg:budget_totals(H, Id);
-budget_totals(H, Id) ->
+budget_totals(H,Id) ->
+    read_transaction(H,fun()->
+        Base=budget_base(H,Id),Imported=loom_store_lifecycle:imported(H),
+        Base#{global=>maps:get(global,Base)+maps:get(total,Imported),unknown=>maps:get(unknown,Base) orelse maps:get(unknown,Imported)}
+    end).
+budget_base({loom_store_pg, _} = H, Id) -> loom_store_pg:budget_totals(H, Id);
+budget_base(H, Id) ->
     Ids = descendants(H, Id),
     lists:foldl(fun(E, A) -> case loom_store_accounting:charge(E) of
         unknown -> A#{unknown => true};

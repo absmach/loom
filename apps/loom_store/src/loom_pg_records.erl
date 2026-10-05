@@ -3,6 +3,7 @@
 -include("loom_store.hrl").
 -export([table/1, key/2, row/3, encode/1, decode/1, floor/2]).
 
+table(lifecycle)->{"lifecycle",["scope","kind","entry_id"]};
 table(projects)->{"workflows",["workflow_id"]};
 table(usage_calls)->{"usage_calls",["scope","call_id"]};
 table(resource_leases)->{"resource_leases",["scope","resource_id"]};
@@ -20,6 +21,7 @@ table(schedule_commands)->{"schedule_commands",["scope","command_id"]};
 table(schedule_occurrences)->{"schedule_occurrences",["scope","schedule_id","occurrence_id"]};
 table(_)->error({postgres,invalid_table}).
 
+key(lifecycle,{Scope,Kind,Id})->[encode(Scope),atom_to_binary(Kind),Id];
 key(capacity_controls,K)->[encode(K)];
 key(usage_calls,{Scope,Id})->[encode(Scope),Id];
 key(resource_leases,{Scope,Id})->[encode(Scope),Id];
@@ -29,13 +31,15 @@ key(schedule_commands,{Scope,Id})->[encode(Scope),Id];
 key(schedule_occurrences,{{Scope,Id},N})->[encode(Scope),Id,N];
 key(_,Id)->[Id].
 
+row(_,lifecycle,#lifecycle{id={Scope,Kind,Id},data=D}) ->
+    {["scope","account_scope","kind","entry_id","active","charge"],[encode(Scope),account(Scope),atom_to_binary(Kind),Id,maps:get(activated,D,false),maps:get(microunits,D,null)]};
 row(_,projects,P = #project{id=Id,status=S,planning_context=C}) ->
     W=maps:get(workflow,C,#{}), Context=maps:get(context,W,#{}),
     Scope=case maps:find(scope,Context) of {ok,V}->encode(V);error->null end,
     Name=maps:get(name,maps:get(definition,W,#{}),null),
-    {["workflow_id","scope","status","revision","created_at_ms","finished_at_ms","name","next_due_at_ms","parent_workflow_id"],
+    {["workflow_id","scope","status","revision","created_at_ms","finished_at_ms","name","next_due_at_ms","parent_workflow_id","account_scope"],
         [Id,Scope,status(S),maps:get(revision,W,0),time(maps:get(created_at,W,null)),
-            time(maps:get(finished_at,W,null)),nullable(Name),loom_store_pending:retry_at(P),maps:get(orchestrated_parent,W,null)]};
+            time(maps:get(finished_at,W,null)),nullable(Name),loom_store_pending:retry_at(P),maps:get(orchestrated_parent,W,null),account(maps:get(scope,Context,#{}))]};
 row(_,usage_calls,#usage_call{id={Scope,Id},data=D}) ->
     {["scope","call_id","workflow_id","attempt_id","token_charge"],
         [encode(Scope),Id,maps:get(workflow_id,D),maps:get(attempt_id,D),
@@ -90,3 +94,6 @@ floor(events,#event{id=N}) when is_integer(N),N>0->N;
 floor(executions,#execution{id= <<"execution-",N/binary>>})->
     try max(0,binary_to_integer(N)) catch _:_ ->0 end;
 floor(_,_)->0.
+
+account(#{application:=A,tenant:=T})->encode(#{application=>A,tenant=>T});
+account(_)->null.

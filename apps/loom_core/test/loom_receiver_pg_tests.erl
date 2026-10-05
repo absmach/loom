@@ -119,7 +119,7 @@ upgrade(_) ->
         {ok, 1} = loom_pg_connection:query(Conn, "INSERT INTO loom.effects(namespace,operation_key,binding,state,payload) VALUES($1,$2,$3,'running',$4)",
             [<<"legacy">>, <<"key">>, <<"binding">>, Bytes]),
         ?assertEqual({error, incompatible_schema}, loom_pg_pool:start(loom_receiver_upgrade_pool, Admin)),
-        ?assertEqual({ok, #{schema_version => 12}}, loom_pg_migrations:migrate(Admin)),
+        ?assertEqual({ok, #{schema_version => 13}}, loom_pg_migrations:migrate(Admin)),
         ok = loom_pg_migrations:grant_runtime(Admin, <<"loom_runtime">>),
         {ok, _, [{Bytes}]} = loom_pg_connection:query(Conn, "SELECT payload FROM loom.effects WHERE namespace=$1", [<<"legacy">>]),
         {ok, _, [{0}]} = loom_pg_connection:query(Conn, "SELECT count(*) FROM loom.receiver_identities", []),

@@ -163,6 +163,32 @@ def generate():
     add("trigger_schedule", "post", "/v1/schedules/{schedule}/trigger", body=obj({**REV, "reason": string(4096)}))
     add("schedule_history", "get", "/v1/schedules/{schedule}/history", {"after_sequence": integer(), "limit": integer(1, 100)})
     add("schedule_result", "get", "/v1/schedule-commands/{command}")
+    nullable_units = {"anyOf": [integer(), {"type": "null"}]}
+    life_page = {"after_id": string(256), "limit": integer(1, 32)}
+    life_fields = {
+        "status": {}, "policy_get": {},
+        "policy_set": {**REV, "min_age_ms": integer(0, 315360000000), "max_workflows": integer(0, 1000000),
+                       "max_hot_workflows": integer(0, 1000000), "max_history_rows": integer(0, 1000000), "max_lifecycle_rows": integer(100, 1000000)},
+        "archive_prepare": {**REV, "workflow_id": ID},
+        "archive_prune": {**REV, "workflow_id": ID, "manifest_digest": string(64, 64)},
+        "archive_read": {"workflow_id": ID}, "archive_list": life_page, "retention_candidates": life_page,
+        "import_open": {"command_id": ID, "batch_id": ID, "source": ID, "unit_version": ID, "expected_rows": integer(1,4096)},
+        "import_chunk": {"command_id": ID, "batch_id": ID, "chunk_id": ID, "rows": array(obj({"call_id": ID, "microunits": nullable_units, "tokens": nullable_units, "receipt_ref": ID}),1,64)},
+        "import_preview": {"batch_id": ID},
+        "import_activate": {"command_id": ID, "batch_id": ID, "digest": string(64,64)},
+        "history_correct": {**REV, "call_id": ID, "microunits": nullable_units, "tokens": nullable_units, "receipt_ref": ID},
+        "history_list": life_page, "restore_status": {},
+        "restore_begin": {"command_id": ID, "expected_epoch": integer()},
+        "restore_reconcile": {"command_id": ID, "expected_epoch": integer(), "receipt_ref": ID},
+        "restore_open": {"command_id": ID, "expected_epoch": integer(), "receipt_ref": ID},
+    }
+    for action, fields in life_fields.items():
+        role = "accounting" if action.startswith(("import_", "history_")) else "operator"
+        if action in ["archive_read", "archive_list"]:
+            role = "application or operator"
+        add("lifecycle_" + action, "post", "/v1/lifecycle/" + action, body=obj(fields), role=role)
+        paths["/v1/lifecycle/" + action]["post"]["x-client-module"] = "Loom.Client.Lifecycle"
+
     worker_identity = {"workflow_id": ID, "attempt_id": ID, "claim_id": ID}
     for action in ["get", "configure"]:
         fields = {"pool": ID}

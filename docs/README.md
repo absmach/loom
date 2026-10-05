@@ -59,3 +59,5 @@ Mnesia. Existing legacy data uses the separate [offline migration tools](../tool
 Maintainer references, decisions and dated implementation history live in
 [Internal documentation](internal/README.md). Those historical records do not
 replace the current usage guides above.
+
+[Storage lifecycle](storage-lifecycle.md) covers verified archives, retention, historical imports and controlled restore.

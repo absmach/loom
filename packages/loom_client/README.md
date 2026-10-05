@@ -30,7 +30,7 @@ The client covers all 52 existing main SDK methods, including administrative con
 attempt reports, measurements, usage corrections, child submission and acknowledged
 event/activity subscriptions. `capabilities/1` is an additional service method.
 Seven worker methods and the supervised worker runtime are supplied separately below.
-Dynamic agent-loop contracts remain planned.
+Bounded loop, wait and child contracts are described in the execution-primitives guide below.
 Options may be keyword lists or string-keyed maps; structured `session`, `types` and `metrics`
 options are JSON-encoded automatically. Path components are URL-encoded. See the
 [API reference](../loom_server/API.md) for every method, body, filter, pagination
@@ -194,3 +194,7 @@ workflows, stable-call accounting, resource fencing, worker inventory and tracin
 S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
 adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
 for schema 12, public APIs, configuration and supported qualification limits.
+
+S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
+historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
+for client examples, host configuration and the settled-checkpoint restore boundary.

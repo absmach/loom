@@ -137,7 +137,7 @@ start_with(Options, Context, Command, Start) ->
     case loom_store:get(Store, projects, Project#project.id) of
         {ok, Existing} -> submitted(Existing, Project);
         {error, not_found} ->
-            case loom_child_runs:authorize(Options, Context, Project) of
+            case submission_ready(Options, Context, Project) of
                 ok ->
                     case Start(Project) of
                         {ok, _} -> submitted(Project, Project);
@@ -147,6 +147,13 @@ start_with(Options, Context, Command, Start) ->
                     end;
                 Error -> Error
             end
+    end.
+submission_ready(O,C,P) ->
+    S=loom_services:store(O),
+    case loom_store:read_transaction(S,fun()->loom_lifecycle:admission(S,P) end) of
+        ok -> case loom_child_runs:authorize(O,C,P) of
+            ok->loom_recovery:admit(O,P); Error->Error end;
+        Error->Error
     end.
 submitted(Existing, Project) ->
     case {loom_workflow:metadata(Existing), loom_workflow:metadata(Project)} of

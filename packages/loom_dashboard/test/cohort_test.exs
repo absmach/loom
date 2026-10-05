@@ -90,9 +90,10 @@ defmodule Loom.Dashboard.CohortTest do
 
     html = render_component(&Loom.Dashboard.Components.usage/1, usage: view)
     assert html =~ "Verified usage"
-    assert html =~ "<strong>0</strong>"
-    assert html =~ "<strong>20</strong>"
-    assert html =~ "<strong>—</strong>"
+    doc = LazyHTML.from_fragment(html)
+    assert doc |> LazyHTML.query("#usage-verified strong") |> LazyHTML.text() == "0"
+    assert doc |> LazyHTML.query("#usage-reserved strong") |> LazyHTML.text() == "20"
+    assert doc |> LazyHTML.query("#usage-total strong") |> LazyHTML.text() == "—"
     assert html =~ "Incomplete accounting coverage"
     assert html =~ "1 without accounting"
     assert html =~ "2 corrections across 1 attempts"

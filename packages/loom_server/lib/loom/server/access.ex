@@ -40,6 +40,22 @@ defmodule Loom.Server.Access do
     if allowed?(principal, method), do: :ok, else: {:error, %{code: :forbidden}}
   end
 
+  defp lifecycle_methods(principal) do
+    roles = Map.get(principal, :roles, [:application])
+
+    if(:operator in roles,
+      do:
+        ~w(status policy_get policy_set archive_prepare archive_prune retention_candidates restore_status restore_begin restore_reconcile restore_open),
+      else: []
+    ) ++
+      if(:operator in roles or :application in roles, do: ~w(archive_read archive_list), else: []) ++
+      if(:accounting in roles,
+        do:
+          ~w(import_open import_chunk import_preview import_activate history_correct history_list),
+        else: []
+      )
+  end
+
   def capabilities(principal) do
     methods =
       ~w(activity aggregate attempt attempts attention budget budget_result bulk_cancel bulk_result bulk_retry cancel cancel_effect cancel_retry capacity capacity_result child_runs correct_usage create_schedule decide_gate event_feed events executors get history list measurements outstanding_capacity outstanding_capacity_result reconcile report_attempt resources resume retry schedule schedule_history schedule_result schedule_retry scheduled_runs schedules sessions set_budget set_capacity set_outstanding_capacity set_schedule signal spans submit submit_child subscribe subscribe_activity telemetry trigger_schedule)a
@@ -58,9 +74,13 @@ defmodule Loom.Server.Access do
       fleet_methods: if(worker?(principal), do: [], else: ["inventory"]),
       pool_methods:
         if(:operator in Map.get(principal, :roles, []), do: ["get", "configure"], else: []),
+      lifecycle_methods: lifecycle_methods(principal),
       lease_methods:
         if(worker?(principal), do: [], else: ["get", "prepare", "activate", "release"]),
       features: [
+        "storage_lifecycle",
+        "historical_accounting",
+        "controlled_restore",
         "named_pools",
         "runtime_bindings",
         "schedule_overlap_policy",

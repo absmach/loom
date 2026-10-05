@@ -8,7 +8,7 @@
 
 start_link(Registry, Options) -> gen_server:start_link(?MODULE, {Registry, Options}, []).
 init({Registry, Options}) ->
-    recover_pending(Options, first),
+    case loom_recovery:check(Options,execute) of ok->recover_pending(Options,first);_->ok end,
     {ok, #{registry => Registry, options => Options, jobs => #{}}}.
 
 recover_pending(Options, After) ->

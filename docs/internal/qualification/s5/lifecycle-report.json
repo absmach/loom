@@ -1,0 +1,100 @@
+{
+  "result": "passed",
+  "profile": "S5 archive, accounting and controlled two-database restore",
+  "source_sha256": "cbfc7d606d63b18230457e1bca08e82c74425edd4601965d78dbe0df3463cca2",
+  "airlock": {
+    "path": "/src/airlock",
+    "base_revision": "3dce2eee77705c663a18c5bbe3eb1f44be391ce2",
+    "source_sha256": "16c915e27bb08ecb5bed10da501ad60036d79760b93411bc99f594c2c71af390"
+  },
+  "fixture_sha256": "4f8326a765e1e445216e7f0481f93ae930498b2e966adf03080be021cc39fe78",
+  "runner_sha256": "cdf4b32c8b29de946e67eec1f5c886ea6c7d09e1ceaa87f6d4c19d1a28d275d7",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 1.96
+    },
+    {
+      "name": "create-database",
+      "result": "passed",
+      "seconds": 0.24
+    },
+    {
+      "name": "schema",
+      "result": "passed",
+      "seconds": 1.42
+    },
+    {
+      "name": "authority-database",
+      "result": "passed",
+      "seconds": 0.18
+    },
+    {
+      "name": "authority-schema",
+      "result": "passed",
+      "seconds": 1.53
+    },
+    {
+      "name": "lifecycle-http",
+      "result": "passed",
+      "seconds": 8.57
+    },
+    {
+      "name": "restore-seed",
+      "result": "passed",
+      "seconds": 2.6
+    },
+    {
+      "name": "restore-advance",
+      "result": "passed",
+      "seconds": 2.26
+    },
+    {
+      "name": "drop-owned-engine",
+      "result": "passed",
+      "seconds": 0.18
+    },
+    {
+      "name": "recreate-owned-engine",
+      "result": "passed",
+      "seconds": 0.18
+    },
+    {
+      "name": "restore-reconcile",
+      "result": "passed",
+      "seconds": 3.05
+    },
+    {
+      "name": "restore-reopen",
+      "result": "passed",
+      "seconds": 2.51
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.62
+    }
+  ],
+  "cleanup": "passed",
+  "checkpoint_sha256": "020cc711009c678bc638de4c580e41343c0a3adbbfc2ebcad61da0e32f746e6b",
+  "database_restore": "pg_dump archive restored into recreated engine database; authority untouched",
+  "recovery": {
+    "applications": 2,
+    "result": "passed",
+    "budget": {
+      "enabled": true,
+      "revision": 0,
+      "schema_version": 1,
+      "instance_id": "s5-controlled-restore",
+      "budget_microunits": 1000
+    },
+    "server_vms": 4,
+    "external_effects": 4,
+    "external_writes": 4,
+    "historical_units": 15,
+    "counter_advanced": true,
+    "stale_writer_rejected": true,
+    "missing_submission_replay_blocked": true
+  }
+}

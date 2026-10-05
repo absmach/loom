@@ -545,3 +545,13 @@ Worker completion additionally accepts verifier `progress` evidence. Optional
 
 The catalogue now has 73 operations. See [runtime admission](../../docs/runtime-admission.md)
 for exact bounds, grants, stop-proof requirements and the Airlock accounting bridge.
+
+## Storage lifecycle (S5)
+
+All 18 lifecycle actions use `POST /v1/lifecycle/<action>` and the strict command
+schemas in [OpenAPI](priv/openapi.json). Native SDK methods are
+`Loom.Lifecycle.<action>(instance, context, command)`; independent client methods are
+`Loom.Client.Lifecycle.<action>(client, command)`. Even reads take a JSON object body.
+See [storage lifecycle](../../docs/storage-lifecycle.md) for all action fields,
+roles, examples, bounds and the controlled restore procedure. Server credentials
+resolve scope and actor; clients cannot supply either in the body.

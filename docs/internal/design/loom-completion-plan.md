@@ -29,9 +29,14 @@ single-owner, deterministic-runner profile and provider-specific production gate
 Qualification passed for that bounded profile; retained reports identify the exact
 Loom and companion Airlock candidates. Production provider rollout remains a separate gate.
 
-Next is S5: archive/retention, external-store-aware restore and accounting history,
-plus the related tenant controls and essential operator views. Production Atomic
-cutover and dedicated W19 agent-authoring tooling retain their later sequence.
+S5 implements archive/retention, historical accounting and a controlled restore
+profile with an independent recovery authority, plus account quotas and a storage
+operator view. Schema 13 and 18 lifecycle endpoints bring the catalogue to **91 HTTP
+operations**. See the [S5 design and qualification record](s5-storage-lifecycle.md)
+for evidence and limits: settled checkpoints are supported; active/unresolved
+checkpoint recovery and safe expiry of accepted identities remain open. S6 follows
+with the single-owner service release, workload qualification and operating runbooks.
+Production Atomic cutover and dedicated W19 tooling retain their later sequence.
 
 ## Central product goal: agents are the primary users
 
@@ -133,9 +138,9 @@ when design work may begin. Owners are code/repository boundaries, not named peo
 | W9 — Partial | Application/worker identities, delegated scopes, quotas, retention policy and service operations | Identity starts with W1; quotas W4; retention/recovery W12/W13 | No cross-tenant control/read; revocation during work; noisy tenant cannot exhaust another's admitted share; restore isolation |
 | W10 — Partial | Connect existing dashboard to complete service observations/actions, spend/capacity/uncertainty and operator roles | W1/W2/W4/W5/W9 | Remote deployment dashboard exercises real scoped data and authorized actions; stale observations never grant authority |
 | W11 — Partial | Complete independent client, worker kit, API specification and conformance suite; Atomic single-owner migration/removal | W1–W10 needed by migrated workflows | All applicable ledger capabilities; client/server compatibility; offline shadow; generation/publication cutover; old jobs drained and replaced scheduler removed |
-| W12 — Planned | Full archive/retention lifecycle and safe receipt expiry in store/service | W5 accounting and W9 policy; coordinate W13/W14 | Resumable export/verify/archive/prune, authorized archived reads, bounded growth; redelivery cannot re-execute a forgotten accepted effect |
-| W13 — Planned | Recovery across external stores and controlled rollback/restore beyond existing backup/PITR fixtures | W2/W6; archive compatibility W12 | Restore an older Loom snapshot while newer external effects exist; fence old grants, reconcile missing interval and reopen admission only with evidence |
-| W14 — Planned | Historical accounting import/backfill with provenance, deduplication, corrections and reconciliation | W5/W12 | Import batches resume/replay without double charging, preserve unknowns and original units, reject conflicts; import never starts workflows |
+| W12 — Partial: archive/prune delivered; identity expiry deferred | Full archive/retention lifecycle and safe receipt expiry in store/service | W5 accounting and W9 policy; coordinate W13/W14 | Resumable export/verify/archive/prune, authorized archived reads, bounded growth; redelivery cannot re-execute a forgotten accepted effect |
+| W13 — Partial: settled-checkpoint controlled restore delivered | Recovery across external stores and controlled rollback/restore beyond existing backup/PITR fixtures | W2/W6; archive compatibility W12 | Restore an older Loom snapshot while newer external effects exist; fence old grants, reconcile missing interval and reopen admission only with evidence |
+| W14 — Implemented bounded import/correction profile | Historical accounting import/backfill with provenance, deduplication, corrections and reconciliation | W5/W12 | Import batches resume/replay without double charging, preserve unknowns and original units, reject conflicts; import never starts workflows |
 | W15 — Implemented and qualified in the bounded S2c profile | Optional OpenTelemetry instrumentation and propagation under ADR 0008; host-owned exporter configuration | W1/W2 hooks | API → dispatch → worker → downstream trace; restart/retry links; exporter failure/saturation does not change outcomes or leak sensitive payloads; see S2c/S3 evidence for exporter limits |
 | W16 — Planned | Multi-node coordinator failover and deployment HA with one valid owner per namespace; upgraded worker/receiver fencing | W2/W6/W13; W15 diagnostic support | Kill owner, partition network, reconnect stale owner and fail over database under a specified supported topology; no split-brain acceptance |
 | W17 — Planned | Larger-history/load/soak qualification and documented operating envelope | Single-owner service before first gate; W12/W16 for expanded profiles | Same-candidate throughput/latency/fairness, storage/memory bounds, recovery times and cleanup under published test workload; failures remain failures |

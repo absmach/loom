@@ -41,6 +41,7 @@ defmodule Loom.Dashboard.Live do
        attention: nil,
        discovery: nil,
        administration: nil,
+       lifecycle: nil,
        admin_pending: nil,
        admin_notice: nil,
        overview_attention_error: nil,
@@ -424,6 +425,11 @@ defmodule Loom.Dashboard.Live do
 
     destination =
       case socket.assigns.live_action do
+        :storage ->
+          path(String.trim_trailing(socket.assigns.base_path, "/") <> "/storage", %{
+            "workspace" => target
+          })
+
         action when action in [:settings, :organization, :webhooks] ->
           Administration.path(socket.assigns.base_path, action, %{"workspace" => target})
 
@@ -829,6 +835,9 @@ defmodule Loom.Dashboard.Live do
         )
 
       case socket.assigns.live_action do
+        :storage ->
+          Loom.Dashboard.Lifecycle.load(socket, access)
+
         action when action in [:settings, :organization, :webhooks] ->
           assign(socket,
             administration: Administration.read(socket.assigns.resolver, access, action),
@@ -1386,6 +1395,7 @@ defmodule Loom.Dashboard.Live do
       overview_health: nil,
       discovery: nil,
       administration: nil,
+      lifecycle: nil,
       admin_pending: nil,
       admin_notice: nil,
       sessions: nil,
@@ -1659,6 +1669,16 @@ defmodule Loom.Dashboard.Live do
             ><.icon name="usage" /><span class="loom-nav-text">Usage</span></.link>
             <p class="loom-nav-label">Manage</p>
             <.link
+              class={["loom-nav-item", @live_action == :storage && "is-active"]}
+              navigate={
+                path(
+                  String.trim_trailing(@base_path, "/") <> "/storage",
+                  Map.take(@params, ["workspace"])
+                )
+              }
+              aria-current={if @live_action == :storage, do: "page"}
+            >Storage</.link>
+            <.link
               :for={section <- [:settings, :organization]}
               id={"#{section}-nav"}
               navigate={Administration.path(@base_path, section, @params)}
@@ -1689,6 +1709,12 @@ defmodule Loom.Dashboard.Live do
             {if @access, do: @access.title, else: "Workspace"} <span>/</span>
             <.link navigate={
               case @live_action do
+                :storage ->
+                  path(
+                    String.trim_trailing(@base_path, "/") <> "/storage",
+                    Map.take(@params, ["workspace"])
+                  )
+
                 action when action in [:settings, :organization, :webhooks] ->
                   Administration.path(@base_path, action, @params)
 
@@ -1717,6 +1743,9 @@ defmodule Loom.Dashboard.Live do
                   path(@base_path, RunNavigation.to_list(@params))
               end
             }>{case @live_action do
+              :storage ->
+                "Storage"
+
               action when action in [:settings, :organization, :webhooks] ->
                 Administration.title(action)
 
@@ -1862,6 +1891,10 @@ defmodule Loom.Dashboard.Live do
             health={@overview_health}
             params={@params}
             base={@base_path}
+          />
+          <Loom.Dashboard.Lifecycle.page
+            :if={is_nil(@error) && @live_action == :storage && @lifecycle}
+            data={@lifecycle}
           />
           <Resources.page
             :if={is_nil(@error) && @live_action in [:workflows, :execution] && @resources}

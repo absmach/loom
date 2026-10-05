@@ -77,4 +77,6 @@
 -record(resource_lease, {id, data = #{}}).
 -record(lease_command, {id, data = #{}}).
 
+-record(lifecycle, {id, data = #{}}).
+
 -endif.

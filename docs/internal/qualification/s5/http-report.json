@@ -1,0 +1,70 @@
+{
+  "result": "passed",
+  "profile": "application HTTP API on PostgreSQL",
+  "revision": "4df74f7452bf435e4a5dc2acf20d9e5271c368ca",
+  "source_sha256": "cbfc7d606d63b18230457e1bca08e82c74425edd4601965d78dbe0df3463cca2",
+  "airlock": {
+    "path": "/src/airlock",
+    "base_revision": "3dce2eee77705c663a18c5bbe3eb1f44be391ce2",
+    "source_sha256": "16c915e27bb08ecb5bed10da501ad60036d79760b93411bc99f594c2c71af390"
+  },
+  "acceptance_sha256": "3d2ce82dca007427c6627b4a15cced895ab3c4eb876a4e8b67dc81073e4e0aa7",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 1.98
+    },
+    {
+      "name": "create-database",
+      "result": "passed",
+      "seconds": 0.22
+    },
+    {
+      "name": "worker-schema-upgrade",
+      "result": "passed",
+      "seconds": 1.75
+    },
+    {
+      "name": "schema",
+      "result": "passed",
+      "seconds": 1.13
+    },
+    {
+      "name": "pool-cold-seed",
+      "result": "passed",
+      "seconds": 1.91
+    },
+    {
+      "name": "pool-cold-recover",
+      "result": "passed",
+      "seconds": 1.79
+    },
+    {
+      "name": "pool-cold-release",
+      "result": "passed",
+      "seconds": 1.8
+    },
+    {
+      "name": "http-tests",
+      "result": "passed",
+      "seconds": 174.89
+    },
+    {
+      "name": "airlock-integration",
+      "result": "passed",
+      "seconds": 43.87
+    },
+    {
+      "name": "service-host",
+      "result": "passed",
+      "seconds": 32.76
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.57
+    }
+  ],
+  "cleanup": "passed"
+}

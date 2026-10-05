@@ -8,8 +8,11 @@ start_link(Registry, Options) -> gen_server:start_link(?MODULE, {Registry, Optio
 init(State) -> {ok, State, {continue, recover}}.
 handle_continue(recover, {Registry, Options} = State) ->
     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
-    ok = loom_schedule:initialize(Options),
-    ok = loom_project_sup_sup:reconcile_from_store(Manager, Options),
+    case loom_recovery:check(Options,execute) of
+        ok -> ok = loom_schedule:initialize(Options),
+            ok = loom_project_sup_sup:reconcile_from_store(Manager, Options);
+        _ -> ok
+    end,
     erlang:send_after(1000, self(), retry_schedules),
     {noreply, State}.
 handle_call({Action, Context, Command}, _, {Registry, Options} = State)
@@ -26,8 +29,10 @@ handle_call(_, _, State) -> {reply, {error, unknown_call}, State}.
 handle_cast(_, State) -> {noreply, State}.
 
 handle_info(retry_schedules, {Registry, Options} = State) ->
-    loom_retry_schedule:run_due(Registry, Options),
-    loom_schedule:run_due(Registry, Options),
+    case loom_recovery:check(Options,execute) of
+        ok -> loom_retry_schedule:run_due(Registry, Options),loom_schedule:run_due(Registry, Options);
+        _ -> ok
+    end,
     erlang:send_after(1000, self(), retry_schedules),
     {noreply, State};
 handle_info(_, State) -> {noreply, State}.

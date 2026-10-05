@@ -1,6 +1,6 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Active programme; S2c/S3 delivered; S4 runtime/admission delivered and qualified for its bounded profile
+**Status:** Active programme; S2c/S3 and S4 delivered; S5 implemented within the recorded bounded profile
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
 sequencing across this W1–W11 plan, older deferred W12–W18 work and central W19
@@ -26,9 +26,14 @@ single-owner, deterministic-runner profile and provider-specific production gate
 Qualification passed for that bounded profile; retained reports identify the exact
 Loom and companion Airlock candidates. Production provider rollout remains a separate gate.
 
-Next is S5: archive/retention, external-store-aware restore and accounting history,
-plus the related tenant controls and essential operator views. Production Atomic
-cutover and dedicated W19 agent-authoring tooling retain their later sequence.
+S5 implements archive/retention, historical accounting and a controlled restore
+profile with an independent recovery authority, plus account quotas and a storage
+operator view. Schema 13 and 18 lifecycle endpoints bring the catalogue to **91 HTTP
+operations**. See the [S5 design and qualification record](s5-storage-lifecycle.md)
+for evidence and limits: settled checkpoints are supported; active/unresolved
+checkpoint recovery and safe expiry of accepted identities remain open. S6 follows
+with the single-owner service release, workload qualification and operating runbooks.
+Production Atomic cutover and dedicated W19 tooling retain their later sequence.
 
 ## Goal and principle
 

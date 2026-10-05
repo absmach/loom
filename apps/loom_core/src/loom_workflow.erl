@@ -81,6 +81,7 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     Expected = case loom_store:get(Store, projects, Project#project.id) of
         {error, not_found} when Type =:= workflow_submitted -> {error, not_found};
         {ok, Existing} ->
+            case maps:is_key(archive_digest,metadata(Existing)) of true->error({loom_lifecycle,archived});false->ok end,
             case maps:get(revision, metadata(Existing)) =:= maps:get(revision, W) of
                 true -> {ok, Existing}; false -> error(stale_revision)
             end
@@ -113,6 +114,7 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
         statuses => Statuses, updated_at => Now}}},
     ChildWrites = case {Type, Expected} of
         {workflow_submitted, {error, not_found}} ->
+            case loom_lifecycle:admission(Store,Project) of ok->ok;{error,#{code:=QuotaError}}->error({loom_lifecycle,QuotaError}) end,
             ok = loom_children:check_submission(Project, Store),
             loom_child_runs:submission_writes(Options, Project);
         _ -> []
@@ -283,7 +285,10 @@ gate(Project, TaskId, Options) ->
 prepare_command(Type, Project, Context, Command, Options) ->
     W = metadata(Project),
     case maps:get(scope, Context) =:= maps:get(scope, maps:get(context, W)) of
-        true -> prepare_authorized(Type, Project, Context, Command, Options);
+        true -> case maps:is_key(archive_digest,W) of
+            true -> error_result(archived);
+            false -> prepare_authorized(Type, Project, Context, Command, Options)
+        end;
         false -> error_result(not_found)
     end.
 prepare_authorized(Type, Project, Context, Command, Options) ->
@@ -367,7 +372,9 @@ lookup(Options, Context, Id) ->
     case loom_store:get(loom_services:store(Options), projects, Id) of
         {ok, P} -> case metadata(P) of
             #{context := #{scope := Scope}} ->
-                case Scope =:= maps:get(scope, Context) of true -> {ok, P}; false -> error_result(not_found) end;
+                case Scope =:= maps:get(scope, Context) of
+                    true -> case maps:is_key(archive_digest,metadata(P)) of true->error_result(archived);false->{ok,P} end;
+                    false -> error_result(not_found) end;
             _ -> error_result(not_found)
         end;
         _ -> error_result(not_found)

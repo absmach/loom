@@ -50,15 +50,16 @@ handle_info(_Message, State) ->
 
 deliver(Type, ProjectId, TaskId, State) ->
     Store = loom_services:store(maps:get(options, State)),
-    case loom_store:get(Store, projects, ProjectId) of
-        {ok, Project} ->
-            Notification = build_notification(Store, Type, Project, TaskId),
-            ok = loom_store:put(Store, notifications, Notification),
-            invoke_adapter(Notification, State);
-        {error, Reason} ->
-            log_event(Store, ProjectId, TaskId, notification_failed, #{reason => {project_lookup_failed, Reason}}),
-            increment(failed, State)
-    end.
+    Prepared=loom_store:transaction(Store,fun()->
+        case loom_store:get(Store,projects,ProjectId) of
+            {ok,#project{planning_context=#{workflow:=#{archive_digest:=_}}}}->skip;
+            {ok,Project}->
+                Notification=build_notification(Store,Type,Project,TaskId),
+                ok=loom_store:put(Store,notifications,Notification),{ok,Notification};
+            _->skip
+        end
+    end),
+    case Prepared of {ok,Notification}->invoke_adapter(Notification,State);skip->State end.
 
 invoke_adapter(Notification, State) ->
     Options = maps:get(options, State),
