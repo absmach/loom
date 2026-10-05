@@ -1,0 +1,33 @@
+{
+  "result": "passed",
+  "profile": "synthetic offline shadow contracts",
+  "production_cutover": false,
+  "provider_calls": 0,
+  "steps": [
+    {
+      "name": "database",
+      "passed": true
+    },
+    {
+      "name": "engine-database",
+      "passed": true
+    },
+    {
+      "name": "atomic-create",
+      "passed": true
+    },
+    {
+      "name": "atomic-fresh-migrate",
+      "passed": true
+    },
+    {
+      "name": "atomic-contracts",
+      "passed": true
+    }
+  ],
+  "cleanup": "passed",
+  "atomic_source_sha256": "abda723c457d99873a94b748ae7191ae9c14d62860e941c3d9fbbc34d898186a",
+  "loom_source_sha256": "edf27cc17621e706241e02866be1d1a37c3df7e0e5a27c8b23c8aa00950e08f0",
+  "atomic_base_revision": "b2f10d2e20f2c2c006e4645cf14db106561161f6",
+  "loom_base_revision": "a71a881708be833f3d3d5f295f54a423ba4b9352"
+}

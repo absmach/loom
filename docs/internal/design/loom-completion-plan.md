@@ -336,7 +336,20 @@ GC, credential rotation, durable drain/readiness, reviewed remote operator contr
 measured two-application load and the full native/SDK/HTTP/Airlock/release gates.
 The supported profile and remaining scale/provider boundaries are explicit.
 
-Next: S7 offline replay and shadow integration in Atomic through `loom_client`.
+S7a now adds Atomic's durable request/outbox boundary, transactional receiver,
+usage bridge and separate-service offline replay harness through `loom_client`.
+See [S7 delivery and remaining gates](s7-atomic-integration.md). The supplied
+recordings are synthetic contract fixtures; live pipeline parity is still open.
+Next: S7b extracts and qualifies actual generation/verification/publication operations
+and the compatible Airlock gateway. S7c then owns selected traffic, drain and deletion.
 Preserve a durable single owner per request and independently verify product effects,
 usage and fencing before moving production traffic or deleting the old orchestrator.
 Dedicated W19 authoring tools retain their later sequence.
+
+### S7a retained evidence
+
+[Integration qualification](../qualification/s7/integration-report.json): 20 tests,
+two disposable databases, separate Loom VM, fresh migrations and cleanup.
+[Six synthetic replay comparisons](../qualification/s7/shadow-report.json) matched;
+[local checks and baseline failures](../qualification/s7/local-checks.json) record
+the broader results. S7b/S7c remain open; this is not live Atomic migration acceptance.

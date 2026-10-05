@@ -62,9 +62,32 @@ defmodule Loom.ServerTest do
 
     instance = start_supervised!({Loom, instance_options})
 
+    definition = Loom.Testing.fixture()
+
+    definition =
+      if tags[:encoded_step] do
+        renamed = "draft/percent%2F"
+
+        %{
+          definition
+          | steps:
+              Enum.map(definition.steps, fn step ->
+                step
+                |> Map.update!(:id, fn id -> if id == "draft", do: renamed, else: id end)
+                |> Map.update!(:dependencies, fn ids ->
+                  Enum.map(ids, fn id ->
+                    if id == "draft", do: renamed, else: id
+                  end)
+                end)
+              end)
+        }
+      else
+        definition
+      end
+
     config = [
       instance: __MODULE__.Instance,
-      workflows: %{{"draft-review", "1"} => Loom.Testing.fixture()},
+      workflows: %{{"draft-review", "1"} => definition},
       authenticate: fn token ->
         case Map.fetch(contexts, token) do
           {:ok, c} -> {:ok, %{context: c, workflows: [{"draft-review", "1"}]}}
@@ -122,6 +145,25 @@ defmodule Loom.ServerTest do
     assert {:error, %{status: 403}} = Loom.Client.submit(c.client, command)
     assert {:error, %{status: 403}} = Loom.Client.get(c.client, id)
     assert {:error, %{status: 403}} = Loom.Client.events(c.client, id)
+  end
+
+  @tag :encoded_step
+  test "attempt paths decode slash and literal percent identities exactly once", c do
+    assert {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.client, submission())
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(c.instance, context("a"), id, :waiting_for_approval)
+
+    assert {:ok, page} = Loom.Client.attempts(c.client, id)
+    row = Enum.find(page["rows"], &(&1["step"] == "draft/percent%2F"))
+    attempt = row["attempt"]["attempt_id"]
+    assert {:ok, evidence} = Loom.Client.attempt(c.client, id, "draft/percent%2F", attempt)
+    assert evidence["operation"] == "fixture.draft"
+    assert {:ok, _} = Loom.Client.activity(c.client, id, "draft/percent%2F", attempt)
+    assert {:error, %{status: 404}} = Loom.Client.attempt(c.client, id, "draft/percent/", attempt)
+
+    assert {:error, %{status: 404}} =
+             Loom.Client.attempt(%{c.client | token: "b"}, id, "draft/percent%2F", attempt)
   end
 
   test "approval and cancellation retain reviewed revision and replay receipts", c do

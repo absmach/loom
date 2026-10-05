@@ -1,0 +1,143 @@
+# S7 Atomic integration: delivery boundary and offline qualification
+
+**Status:** S7a implemented; S7 remains open. Production routing and legacy deletion
+are not authorized by this qualification.
+
+## Scope and ownership
+
+The first integration batch adds Atomic's durable service boundary and executes
+Atomic-owned workflow definitions through a separate Loom service using recorded
+operation results. It does not wrap Atomic's dispatcher or `Generation.Session`
+inside a Loom operation. That would preserve two competing execution authorities.
+
+Atomic keeps the product request in `orchestration_jobs`. New requests choose an
+owner inside the acceptance transaction, before dispatch; a database trigger
+rejects ownership changes. Existing requests default to `atomic`. A `loom` request
+also commits its immutable profile/scope binding and exact submit command in that
+transaction. Changing routing only affects future requests.
+
+Atomic's legacy claim query, queued-cancellation retirement, dispatcher and orphan
+reconciliation exclude Loom-owned requests. Cancellation remains an intent until
+authoritative observations resolve the remote execution. Suspended or uncertain
+Loom runs remain active product requests, rather than becoming falsely successful
+or being handed back to Atomic's scheduler.
+
+## Implemented contracts
+
+- Independent `loom_client` JSON transport adapter hook, with rotating credentials,
+  response decoding and unknown-outcome behavior preserved. Atomic uses Req with
+  redirects and implicit retries disabled. SSE subscriptions retain their existing
+  transport; Atomic's relay uses bounded JSON event pages.
+- Atomic outbox delivery, stable command replay, submit binding, cancellation with
+  reviewed revisions, and transactional monotonic event/snapshot projection.
+  Definitive rejection is retained; a cancel revision conflict requires a newer
+  observation before a replacement command is created.
+- Product receiver: pending fence installation, activation, expiry, revocation
+  tombstones and receipt deduplication. Product callbacks execute database writes
+  and receipts in the same transaction, checking current permissions and cancel
+  intent. A shared advisory lock prevents handover over a live legacy lease;
+  pending/active Loom grants exclude new legacy leases. Receiver floors cannot
+  move backwards or silently switch service/scope identity.
+- Usage bridge: the host gateway's original call ID/receipt settles its previously
+  reserved Loom call and appends the original provider measurement to Atomic's
+  ledger. It reuses Atomic's provider-request deduplication key and exposes
+  conflicting repeated measurements. Pricing and Stripe remain in Atomic. Missing
+  quantities are not inferred; credit reservations are not implemented by this bridge.
+- Atomic-owned versioned generation and publication definitions. Generation uses
+  a native four-iteration generate/verify loop, no-progress limit and a dependent
+  save-version operation. Publication checks precede publication. These definitions
+  are currently qualified with recorded operations, not live production adapters.
+- Offline operation adapter with no model, shell, Airlock or product-write callback.
+  Missing recordings fail closed. Reports compare terminal status, attempts, usage,
+  saved-version and publication outcomes against a retained reference observation.
+
+## Reproduction and evidence
+
+From Loom, with the sibling Atomic checkout and its dependencies available:
+
+```sh
+python3 scripts/check_atomic_shadow.py --output /tmp/atomic-shadow-qualification
+```
+
+The runner owns a disposable PostgreSQL container and creates **two databases**:
+Atomic's fresh migration history and Loom's schema. A separate Loom VM hosts the
+registry; Atomic consumes only the independent HTTP client/worker kit. The runner
+uses isolated ports, temporary fixture credentials, retained logs and source hashes,
+and cleans up its service, credentials and database container.
+
+The included corpus is explicitly **synthetic contract evidence**. It covers first
+verification, repair then verification, exhausted repairs, repeated candidates,
+successful publication and rejected publication. It is not a captured production
+corpus and does not measure semantic parity with the current live Atomic pipeline.
+The report records this provenance. No shadow result becomes a production version,
+public deployment or priced usage fact.
+
+Additional tests cover request/outbox atomicity, routing rollback, exact replay after
+lost submit/completion replies, cancellation before delivery, stale/foreign events,
+legacy lease coexistence, stale writers, effect receipt conflicts, expiry, revocation,
+usage deduplication, cross-tenant access denial and worker journal restart. An Atomic
+request also crosses its actual outbox and remote workflow and returns through its
+product projection without creating a legacy attempt, version or billing fact.
+
+The [integration report](../qualification/s7/integration-report.json) passed **20
+integration tests**, fresh migrations and cleanup. The [shadow report](../qualification/s7/shadow-report.json)
+contains six matched synthetic scenarios, including actual operation evidence read
+through the public attempt API. This exposed and fixed a generic Loom router bug:
+percent-encoded path segments were not decoded, so generated loop step IDs could
+not be inspected. The router now decodes each segment exactly once before access
+checks; slash and literal-percent regression tests preserve scope isolation.
+
+[Local checks](../qualification/s7/local-checks.json): independent client **6 passed**;
+Loom HTTP/fleet/worker regression **29 passed, 8 PostgreSQL cases excluded**; Atomic
+architecture boundaries passed. After rebasing onto Atomic `7e8ab769`, all **20**
+integration tests and fresh migrations passed again. The Loom migration was moved
+to `20261102090000` after the newly added upstream migrations.
+
+Atomic's full precommit ran compilation, formatting, assets and all suites:
+core **1,244/1,245** (7 excluded), billing **97**, controller **6**. The initial web
+run passed **369/389** because several tests hard-code port 4002 while the check
+used a temporary port; all **389** passed when rerun on port 4002. The remaining
+core failure is the runtime smoke check (expects 502, receives 404), previously
+reproduced on unchanged Atomic; that test file is unchanged upstream. This is not
+a green precommit result. The local checks retain the earlier baseline evidence.
+
+## S7b: live product operations — still required
+
+Repository inspection found generation preparation, provider retry, verification,
+repair, sandbox ownership and product finishing coupled inside the roughly
+2,900-line `Atomic.Generation.Session`. Its real path must be extracted, preserving
+existing callers while the migration gate remains closed:
+
+1. Extract one generate operation and one verify operation. Return persisted
+   candidate/evidence references between them. Disable Atomic's recursive repair,
+   provider retry scheduling and pool ownership for Loom-owned execution; Loom
+   alone decides retries and bounded repairs. Keep Atomic's verification rules,
+   no-change/plan semantics, saved drafts and first-reply behavior.
+2. Integrate the qualified Airlock runtime/gateway contract. Atomic currently pins
+   Airlock `518a19c` after the upstream rebase; Loom's prior S6 qualification used
+   `3dce2ee`. Align and qualify
+   the actual combination deliberately. Prove authoritative gateway checks, stable
+   call reservations/capture, credit holds and exactly-once pricing across restarts.
+3. Bind filesystem workspace fencing to the receiver barrier, including paused
+   legacy workers, preview lending and observed session cleanup. The SQL receiver
+   alone is not proof that a process stopped mutating a shared workspace.
+4. Connect verified checkpoints and publication promotion to fenced product
+   receipts, preserving Atomic's version/source/access checks, manager revocation,
+   immutable artifacts and the transactional public-pointer preconditions.
+5. Capture sanitized fixtures from the actual old pipeline and replay both paths.
+   Preserve input, model/tool results and verification provenance; never invoke a
+   paid provider or perform a second live write for comparison. Qualify service
+   restart during active work, revocation, stale publication and accounting/cleanup
+   through the actual operations, not only the boundary fixtures.
+6. Replace the local sibling client dependency with a published/pinned revision
+   containing the adapter hook and qualify Atomic's deployable release packaging.
+
+## S7c: selected traffic, drain and deletion — still required
+
+After S7b acceptance, enable a reviewed cohort of new requests. Persist their owner
+and profile permanently; rollback changes new routing only. Observe and settle all
+in-flight effects, cleanup and accounting before retiring any owner. Migrate every
+caller of shared orchestration (including publication/restore interactions), then
+remove the replaced dispatcher, reconciler and execution paths. Preserve the
+single-owner service and managed-workspace operating limits until separately
+qualified. W19 agent-authoring tooling remains after infrastructure migration.

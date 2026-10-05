@@ -1,29 +1,33 @@
 defmodule Loom.Client.Transport do
-  @moduledoc false
+  @moduledoc """
+  JSON transport shared by every client API. Hosts may configure `:http_adapter`
+  as a module implementing `request/5` below. Adapters must disable redirects and
+  automatic retries: an unknown mutation outcome must retain its command ID.
+  Credentials are resolved for each request and must not be logged by adapters.
+  """
+  @callback request(atom(), String.t(), [{String.t(), String.t()}], binary() | nil, pos_integer()) ::
+              {:ok, non_neg_integer(), binary()} | {:error, term()}
+
   def request(client, method, path, body \\ nil) do
-    url = String.to_charlist(String.trim_trailing(client.url, "/") <> path)
+    url = String.trim_trailing(client.url, "/") <> path
     token = if is_function(client.token, 0), do: client.token.(), else: client.token
-    headers = [{~c"authorization", String.to_charlist("Bearer " <> token)}]
+    headers = [{"authorization", "Bearer " <> token}]
 
     headers =
       case {Map.get(client, :tracing, false), :loom_trace.capture()} do
         {true, parent} when is_binary(parent) ->
-          [{~c"traceparent", String.to_charlist(parent)} | headers]
+          [{"traceparent", parent} | headers]
 
         _ ->
           headers
       end
 
-    request =
-      if method == :get,
-        do: {url, headers},
-        else: {url, headers, ~c"application/json", Jason.encode!(body)}
-
     timeout = Map.get(client, :timeout, 10_000)
-    options = [timeout: timeout, connect_timeout: timeout, autoredirect: false, autoretry: 0]
+    adapter = Map.get(client, :http_adapter, Loom.Client.Transport.Httpc)
+    bytes = if method == :get, do: nil, else: Jason.encode!(body)
 
-    case :httpc.request(method, request, options, body_format: :binary) do
-      {:ok, {{_, status, _}, _, bytes}} ->
+    case adapter.request(method, url, headers, bytes, timeout) do
+      {:ok, status, bytes} ->
         case Jason.decode(bytes) do
           {:ok, value} when status in 200..299 -> {:ok, value}
           {:ok, value} -> {:error, %{status: status, response: value}}

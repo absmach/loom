@@ -1,6 +1,6 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Active programme; S2c/S3 and S4 delivered; S5/S6 implemented and qualified within the recorded bounded single-owner profile
+**Status:** Active programme; S2c/S3 and S4 delivered; S5/S6 qualified within the bounded single-owner profile; S7a integration boundary and offline harness implemented
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
 sequencing across this W1–W11 plan, older deferred W12–W18 work and central W19
@@ -82,10 +82,11 @@ reattachment profiles. Workers discover scoped work, renew independently of call
 retain command/effect receipts and use bounded remote admission. See the
 [API ledger](service-api-coverage.md) and [qualification record](../service-worker-qualification.md).
 
-Still missing for Atomic-class applications: dynamic worker presence and distributed
-tracing, bounded dynamic agent loops, weighted fairness and rate limits, stable
-model-call usage capture with settlement, resource leases with fencing and an Airlock
-adapter. Production migration and Atomic cutover remain separate qualification gates.
+S2c–S6 subsequently delivered dynamic worker presence/tracing, bounded loops,
+named-pool fairness, stable call capture/settlement, fenced resource handover and
+the Airlock adapter within their recorded profiles. S7a adds Atomic's delivery and
+offline replay boundary. Actual product-operation extraction, compatible Airlock
+integration and production cutover remain separate S7b/S7c qualification gates.
 
 ## Requirement map
 
@@ -94,16 +95,16 @@ adapter. Production migration and Atomic cutover remain separate qualification g
 | Durable job accepted before acknowledgement, duplicate submission returns same job | Authenticated durable service and cold-VM replay qualified | W1 |
 | Attempts, heartbeats, stale-attempt sweep, bounded retries | Local and remote attempts; expired effects retain uncertainty | W2 |
 | Workers on other nodes claim and execute | Scoped discovery, supervised callbacks, durable completion and eligible reattachment | W2 |
-| Generate → verify → repair loop with bounded repairs | Fixed DAG only | W3 |
-| Cancellation observed durably, with cleanup evidence | Exists; remote reconciliation incomplete | W2 |
+| Generate → verify → repair loop with bounded repairs | Bounded native loops, waits and child workflows qualified | W3 |
+| Cancellation observed durably, with cleanup evidence | Durable cancel intent, runtime cleanup evidence and explicit reconciliation qualified | W2 |
 | Global and per-account capacity pools, fair claiming | Named remote pools and weighted claims implemented in bounded S4 profile | W4 |
-| Time, output and token budgets per run; entitlement ceilings | Time/output bounds and cost reservations exist; per-call token accounting missing | W5 |
-| Per-call model usage, reservations, rating, Stripe standing | Missing as a capture and settlement contract | W5 |
-| Per-app mutation lease with fence checked in domain writes | Missing as a general primitive | W6 |
+| Time, output and token budgets per run; entitlement ceilings | Run bounds and per-call reservations/capture qualified; Atomic credit integration remains S7b | W5 |
+| Per-call model usage, reservations, rating, Stripe standing | Stable call capture/settlement qualified; Atomic pricing bridge implemented, live gateway wiring remains S7b | W5 |
+| Per-app mutation lease with fence checked in domain writes | Loom handover primitive qualified; Atomic SQL receiver implemented, workspace integration remains S7b | W6 |
 | Airlock sandbox sessions as the execution runtime | Independent adapter, usage outbox and runtime bindings implemented; production runner qualification remains | W7 |
-| Recurring maintenance (retention, usage, mail, expired capacity) | Schedules exist, limits low | W8 |
-| Multi-tenant scope, app identity, quotas | Logical isolation only | W9 |
-| Operator view of runs, spend, queues, stuck work | Dashboard exists; service-wide and spend views missing | W10 |
+| Recurring maintenance (retention, usage, mail, expired capacity) | Recurring schedules and bounded maintenance/recovery/retention qualified | W8 |
+| Multi-tenant scope, app identity, quotas | Scoped credentials, quotas and retention qualified in the single-owner profile | W9 |
+| Operator view of runs, spend, queues, stuck work | Service queues, capacity, usage and reviewed operator controls qualified | W10 |
 
 ## Workstreams
 
@@ -318,3 +319,12 @@ and legacy scheduler deletion remain later milestones in the
 - Initial service and Atomic cutover retain one coordinator owner per deployment.
   Multi-node coordinator failover is now planned as later W16 work in the complete
   programme; it remains unimplemented and unqualified until that gate passes.
+
+## S7 migration checkpoint
+
+[S7a](s7-atomic-integration.md) adds the Atomic request/outbox boundary, fenced
+receiver, usage bridge and offline workflow replay. Its corpus is synthetic and
+its operation adapter cannot invoke providers or product writes. This does not
+close W11: live generation/verification/publication extraction, compatible Airlock
+gateway integration and recorded legacy parity are S7b; cohort cutover, settlement
+and legacy deletion remain S7c. The dedicated agent-authoring work stays later.

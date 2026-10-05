@@ -1,5 +1,10 @@
 # Loom, Airlock and Atomic
 
+> Implementation checkpoint: S2–S6 service/runtime primitives are delivered. The
+> [S7 record](s7-atomic-integration.md) now supersedes historical “not implemented”
+> assessments below: Atomic's delivery boundary and SQL receiver exist, while live
+> generation/publication adapters, Airlock version alignment and cutover remain open.
+
 **Status:** Accepted target architecture; initial application HTTP API implemented, worker and Atomic integration pending
 **Updated:** 2026-10-04
 **Decision:** [ADR 0012](../decisions/0012-atomic-as-loom-service-client.md)

@@ -76,6 +76,10 @@ defmodule Loom.Server.Router do
 
   def call(conn, config) do
     conn = put_resp_header(conn, "cache-control", "no-store")
+    # Plug.Conn keeps path_info percent-encoded. Decode each already-split
+    # segment once, as Plug.Router does, so generated loop IDs containing
+    # slashes remain one identity rather than additional route components.
+    conn = %{conn | path_info: Enum.map(conn.path_info, &URI.decode/1)}
 
     with {:ok, principal} <- authenticate(conn, config),
          :ok <- route_access(conn, principal),

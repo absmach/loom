@@ -1,0 +1,87 @@
+{
+  "date": "2026-10-06",
+  "loom_source_sha256": "edf27cc17621e706241e02866be1d1a37c3df7e0e5a27c8b23c8aa00950e08f0",
+  "atomic_source_sha256": "abda723c457d99873a94b748ae7191ae9c14d62860e941c3d9fbbc34d898186a",
+  "integration_tests": {
+    "passed": 20,
+    "separate_loom_vm": true,
+    "separate_databases": true,
+    "fresh_migrations": true,
+    "synthetic_recordings": 6,
+    "real_legacy_parity": false
+  },
+  "loom_client_tests": {
+    "passed": 6
+  },
+  "loom_http_fleet_worker_tests": {
+    "passed": 29,
+    "excluded_postgres_cases": 8
+  },
+  "atomic_architecture_boundaries": "passed",
+  "atomic_precommit": {
+    "result": "failed_existing_baseline",
+    "atomic_core_passed": 1244,
+    "atomic_core_total": 1245,
+    "atomic_core_excluded": 7,
+    "billing_passed": 97,
+    "workspace_controller_passed": 6,
+    "web_initial_passed": 369,
+    "web_total": 389,
+    "web_default_port_rerun_passed": 389,
+    "source_note": "Rebased onto current Atomic main. Compilation, formatting, assets and architecture checks passed. Initial web run used a temporary HTTP port and failed 20 tests with hard-coded port 4002; all 389 passed when rerun on port 4002 with a fresh disposable database.",
+    "baseline_failures": [
+      {
+        "test": "Atomic.Generation.SmokeTestScriptTest",
+        "case": "a runtime call with no backend behind it is reported, not hidden",
+        "failure": "expects 502 but runtime returns 404; previously reproduced on unchanged Atomic, and this test file is unchanged upstream"
+      }
+    ],
+    "migration": "20261102090000_add_loom_request_bindings.exs",
+    "fresh_migrations": "passed with upstream migrations and renumbered Loom migration"
+  },
+  "remaining_gates": [
+    "live generation/verification extraction",
+    "Airlock dependency/gateway compatibility",
+    "workspace and product writes",
+    "real legacy recordings",
+    "selected production requests and legacy deletion"
+  ],
+  "pre_rebase_checks": {
+    "date": "2026-10-05",
+    "atomic_source_sha256": "4150f4b47a5df2fd369482164cefe4ccb9b0be3ffef0da332764da6d8bb39b49",
+    "atomic_precommit": {
+      "result": "failed_existing_baseline",
+      "atomic_core_passed": 1337,
+      "atomic_core_total": 1340,
+      "atomic_core_excluded": 11,
+      "web_passed": 416,
+      "billing_passed": 77,
+      "workspace_controller_passed": 6,
+      "source_note": "Full precommit preceded the final shadow attempt-evidence comparison enhancement; focused qualification and warnings-as-errors compilation passed after that change.",
+      "baseline_failures": [
+        {
+          "test": "Atomic.Generation.SandboxBackendTest",
+          "case": "the backend section points at the guide instead of explaining Atom",
+          "failure": "expected prompt text already exists"
+        },
+        {
+          "test": "Atomic.Preview.ServerTest",
+          "case": "what is served is the build, with the builders route reporting in its index",
+          "failure": "expected 502, received 404 for the runtime proxy route"
+        },
+        {
+          "test": "Atomic.Generation.SmokeTestScriptTest",
+          "case": "a runtime call with no backend behind it is reported, not hidden",
+          "failure": "runtime failure assertion"
+        }
+      ],
+      "unchanged_baseline_revision": "0b65722d7a76f4bfe075cffce5c96facb6b93a4b",
+      "baseline_reproduction": {
+        "passed": 31,
+        "total": 34
+      }
+    }
+  },
+  "atomic_revision": "b2f10d2e20f2c2c006e4645cf14db106561161f6",
+  "atomic_upstream_revision": "7e8ab769"
+}
