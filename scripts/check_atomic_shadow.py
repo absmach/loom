@@ -47,16 +47,20 @@ def main():
     name = "loom-s7-" + secrets.token_hex(6)
     pgport, port = free_port(), free_port()
     tokens = [secrets.token_hex(24) for _ in range(3)]
-    report = {"result": "running", "profile": "synthetic offline shadow contracts",
+    report = {"result": "running", "profile": "synthetic replay and offline product-operation contracts",
               "production_cutover": False, "provider_calls": 0, "steps": [], "cleanup": "pending"}
     atomic_sources = ["apps/atomic/lib", "apps/atomic/test", "apps/atomic/priv/repo/migrations",
+                      "apps/atomic_billing/lib", "apps/atomic_workspace_controller/lib",
+                      "apps/atomic_workspace_controller/test",
                       "apps/atomic/priv/loom", "config", "apps/atomic/mix.exs", "mix.exs", "mix.lock"]
     report["atomic_source_sha256"] = digest(atomic, atomic_sources)
     report["loom_source_sha256"] = source_digest()
     report["atomic_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=atomic, text=True).strip()
     report["loom_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     env = dict(os.environ, ERL_FLAGS="+S 4:4", MIX_ENV="test", HEX_OFFLINE="1",
-               ATOMIC_LOOM_CLIENT_PATH=str(ROOT / "packages/loom_client"), ATOMIC_TEST_PGPORT=str(pgport), ATOMIC_TEST_HTTPPORT=str(free_port()),
+               ATOMIC_LOOM_CLIENT_PATH=str(ROOT / "packages/loom_client"),
+               ATOMIC_LOOM_AIRLOCK_PATH=str(ROOT / "packages/loom_airlock"),
+               ATOMIC_TEST_PGPORT=str(pgport), ATOMIC_TEST_HTTPPORT=str(free_port()),
                LOOM_S7_QUALIFICATION="1", LOOM_S7_URL=f"http://127.0.0.1:{port}",
                LOOM_S7_APP_TOKEN=tokens[0], LOOM_S7_WORKER_TOKEN=tokens[1], LOOM_S7_OTHER_TOKEN=tokens[2],
                LOOM_S7_PORT=str(port), LOOM_S7_PGPORT=str(pgport), LOOM_S7_READY=str(output / "ready"),
@@ -70,7 +74,7 @@ def main():
             "scope": {"application": "atomic", "tenant": "11111111-1111-4111-8111-111111111111" if i < 2 else "other", "resource": "runs"},
             "actor": {"id": "worker" if i == 1 else "application", "authority_ref": "shadow-v1"},
             "roles": ["worker"] if i == 1 else ["application"],
-            "workflows": [["atomic.generation", "1"], ["atomic.publication", "1"]]})
+            "workflows": [[name, version] for name in ["atomic.generation", "atomic.publication"] for version in ["1", "2"]]})
     credential_file = output / "credentials.json"
     credential_file.write_text(json.dumps({"version": 1, "credentials": credentials}))
     credential_file.chmod(0o600)
@@ -121,7 +125,10 @@ def main():
             if host.poll() is not None or time.monotonic() >= deadline:
                 raise RuntimeError("service did not start; see service.log")
             time.sleep(.1)
-        run("atomic-contracts", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom"], atomic)
+        run("atomic-contracts", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom",
+            "apps/atomic/test/atomic/generation/operation_boundary_test.exs",
+            "apps/atomic/test/atomic_billing/reservations_test.exs",
+            "apps/atomic_workspace_controller/test/atomic_workspace_controller/app_runtime_test.exs"], atomic)
         if digest(atomic, atomic_sources) != report["atomic_source_sha256"] or source_digest() != report["loom_source_sha256"]:
             raise RuntimeError("Atomic integration source changed during qualification")
         report["result"] = "passed"

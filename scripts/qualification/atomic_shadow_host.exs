@@ -13,11 +13,11 @@ config = %{
   database: "loom_s7", username: "postgres", password: "postgres", tls: :local
 }
 {:ok, _} = Loom.Postgres.migrate(config)
-workflows = Atomic.Orchestration.Loom.Catalogue.workflows()
-operations = Map.new(Atomic.Orchestration.Loom.Catalogue.operation_names(), fn name ->
-  {{name, "1"}, %{module: AtomicShadowHostPolicy, options: %{}, dispatch: :remote,
+workflows = Map.merge(Atomic.Orchestration.Loom.Catalogue.workflows(), Atomic.Orchestration.Loom.Catalogue.live_workflows())
+operations = for name <- Atomic.Orchestration.Loom.Catalogue.operation_names(), version <- ["1", "2"], into: %{} do
+  {{name, version}, %{module: AtomicShadowHostPolicy, options: %{}, dispatch: :remote,
     effect: :billable, reserve_microunits: 10}}
-end)
+end
 {:ok, _} = Loom.Server.Host.start_link(
   pool_name: :atomic_shadow_pool, postgres: config,
   instance: [id: "atomic-shadow-qualification", name: AtomicShadowInstance,

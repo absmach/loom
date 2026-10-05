@@ -1,6 +1,6 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Active programme; S2c/S3 and S4 delivered; S5/S6 qualified within the bounded single-owner profile; S7a integration boundary and offline harness implemented
+**Status:** Active programme; S2c/S3 and S4 delivered; S5/S6 qualified within the bounded single-owner profile; S7a boundary and S7b product adapters implemented; live migration acceptance remains open
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
 sequencing across this W1–W11 plan, older deferred W12–W18 work and central W19
@@ -327,4 +327,8 @@ receiver, usage bridge and offline workflow replay. Its corpus is synthetic and
 its operation adapter cannot invoke providers or product writes. This does not
 close W11: live generation/verification/publication extraction, compatible Airlock
 gateway integration and recorded legacy parity are S7b; cohort cutover, settlement
-and legacy deletion remain S7c. The dedicated agent-authoring work stays later.
+and legacy deletion remain S7c. S7b now includes one-operation generation and
+verification entry points, durable Atomic operation evidence, gateway/credit
+admission, private workspace caches and ordered publication effects. Its offline
+checks do not close the deployment-evidence and recorded-parity gates detailed in
+the S7 design. The dedicated agent-authoring work stays later.

@@ -1,0 +1,37 @@
+{
+  "date": "2026-10-06",
+  "loom_source_sha256": "0ce0bca51279793c0f384d8fc796be95eda69986dc3934f8ba4cb17a7acfd4e4",
+  "atomic_source_sha256": "36ea78230b4a385ce953f0890653598b1a7ff824901298e1790cf90254b445c8",
+  "qualification": {
+    "passed": 67,
+    "atomic_tests": 47,
+    "controller_tests": 20,
+    "fresh_migrations": true,
+    "separate_loom_vm": true,
+    "separate_databases": true,
+    "provider_calls": 0,
+    "production_cutover": false,
+    "real_legacy_parity": false
+  },
+  "loom_airlock": {
+    "passed": 11,
+    "airlock_revision": "518a19c1761fc277bc3bcb5f05c856810b257f6e",
+    "callback_failure_and_cancellation": true
+  },
+  "atomic_precommit": {
+    "result": "failed_known_smoke_test",
+    "core_passed": 1256,
+    "core_total": 1257,
+    "core_excluded": 8,
+    "controller_passed": 98,
+    "billing_passed": 6,
+    "web_passed": 389,
+    "compilation": "passed",
+    "formatting": "passed",
+    "assets": "passed",
+    "architecture_boundaries": "passed",
+    "note": "Full precommit after publication/deletion fixes. The later unchanged-repair edge-case fix and its added test were checked in the final 67-test focused qualification, not another complete precommit run. An initial web invitation assertion failed once; all 389 web tests passed on the rerun.",
+    "remaining_failure": "Atomic.Generation.SmokeTestScriptTest expects HTTP 502 but receives HTTP 404; unchanged test and known S7a baseline."
+  },
+  "acceptance": "S7b remains open: real legacy parity, deployment attestation/cleanup, restart/unknown-effect settlement, and pinned release packaging."
+}

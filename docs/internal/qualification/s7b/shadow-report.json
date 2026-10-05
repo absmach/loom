@@ -1,0 +1,240 @@
+[
+  {
+    "actual": {
+      "attempts": 3,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.save_version"
+      ],
+      "published": false,
+      "saved_version": true,
+      "status": "completed",
+      "usage_microunits": 6
+    },
+    "differences": [],
+    "expected": {
+      "attempts": 3,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.save_version"
+      ],
+      "published": false,
+      "saved_version": true,
+      "status": "completed",
+      "usage_microunits": 6
+    },
+    "production_writes": 0,
+    "provenance": {
+      "policy": "atomic-verification-1",
+      "production_recording": false,
+      "type": "synthetic-contract-fixture"
+    },
+    "provider_calls": 0,
+    "recording_id": "verified-first",
+    "result": "matched",
+    "schema_version": 1,
+    "workflow_id": "wf-b8a08d06699ecc0d561540cd3c179f284249173099043f67bd68225c79986a25"
+  },
+  {
+    "actual": {
+      "attempts": 5,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.save_version"
+      ],
+      "published": false,
+      "saved_version": true,
+      "status": "completed",
+      "usage_microunits": 12
+    },
+    "differences": [],
+    "expected": {
+      "attempts": 5,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.save_version"
+      ],
+      "published": false,
+      "saved_version": true,
+      "status": "completed",
+      "usage_microunits": 12
+    },
+    "production_writes": 0,
+    "provenance": {
+      "policy": "atomic-verification-1",
+      "production_recording": false,
+      "type": "synthetic-contract-fixture"
+    },
+    "provider_calls": 0,
+    "recording_id": "repair-once",
+    "result": "matched",
+    "schema_version": 1,
+    "workflow_id": "wf-bb5a10ac9f2f87876f89a7b9c0e5b20ba517607e69ef25a5956257bbf6561d54"
+  },
+  {
+    "actual": {
+      "attempts": 8,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify"
+      ],
+      "published": false,
+      "saved_version": false,
+      "status": "failed",
+      "usage_microunits": 24
+    },
+    "differences": [],
+    "expected": {
+      "attempts": 8,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify"
+      ],
+      "published": false,
+      "saved_version": false,
+      "status": "failed",
+      "usage_microunits": 24
+    },
+    "production_writes": 0,
+    "provenance": {
+      "policy": "atomic-verification-1",
+      "production_recording": false,
+      "type": "synthetic-contract-fixture"
+    },
+    "provider_calls": 0,
+    "recording_id": "exhausted",
+    "result": "matched",
+    "schema_version": 1,
+    "workflow_id": "wf-0543a60f1cc808c40f5d023a0559ad65122e1f811a1386c7ddbcdb597f5faa98"
+  },
+  {
+    "actual": {
+      "attempts": 4,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify"
+      ],
+      "published": false,
+      "saved_version": false,
+      "status": "failed",
+      "usage_microunits": 12
+    },
+    "differences": [],
+    "expected": {
+      "attempts": 4,
+      "operations": [
+        "atomic.generate",
+        "atomic.verify",
+        "atomic.generate",
+        "atomic.verify"
+      ],
+      "published": false,
+      "saved_version": false,
+      "status": "failed",
+      "usage_microunits": 12
+    },
+    "production_writes": 0,
+    "provenance": {
+      "policy": "atomic-verification-1",
+      "production_recording": false,
+      "type": "synthetic-contract-fixture"
+    },
+    "provider_calls": 0,
+    "recording_id": "no-progress",
+    "result": "matched",
+    "schema_version": 1,
+    "workflow_id": "wf-c2d3fc7a8cf2c853b3afaa92592f0aad2ccf1e0b2678ad54f68bf029e597b4a3"
+  },
+  {
+    "actual": {
+      "attempts": 2,
+      "operations": [
+        "atomic.check_publication",
+        "atomic.publish"
+      ],
+      "published": true,
+      "saved_version": false,
+      "status": "completed",
+      "usage_microunits": 0
+    },
+    "differences": [],
+    "expected": {
+      "attempts": 2,
+      "operations": [
+        "atomic.check_publication",
+        "atomic.publish"
+      ],
+      "published": true,
+      "saved_version": false,
+      "status": "completed",
+      "usage_microunits": 0
+    },
+    "production_writes": 0,
+    "provenance": {
+      "policy": "atomic-verification-1",
+      "production_recording": false,
+      "type": "synthetic-contract-fixture"
+    },
+    "provider_calls": 0,
+    "recording_id": "publication-verified",
+    "result": "matched",
+    "schema_version": 1,
+    "workflow_id": "wf-ded612e3bb87fa6a5536726075791256914024c14f79749dd1025ef563c8913d"
+  },
+  {
+    "actual": {
+      "attempts": 1,
+      "operations": [
+        "atomic.check_publication"
+      ],
+      "published": false,
+      "saved_version": false,
+      "status": "failed",
+      "usage_microunits": 0
+    },
+    "differences": [],
+    "expected": {
+      "attempts": 1,
+      "operations": [
+        "atomic.check_publication"
+      ],
+      "published": false,
+      "saved_version": false,
+      "status": "failed",
+      "usage_microunits": 0
+    },
+    "production_writes": 0,
+    "provenance": {
+      "policy": "atomic-verification-1",
+      "production_recording": false,
+      "type": "synthetic-contract-fixture"
+    },
+    "provider_calls": 0,
+    "recording_id": "publication-stale",
+    "result": "matched",
+    "schema_version": 1,
+    "workflow_id": "wf-6f8f05084cf4a4cfd5b2d8d414614778dcbf8068df0996cb3923abb59f2170b3"
+  }
+]

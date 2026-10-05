@@ -4,7 +4,12 @@ defmodule Loom.Airlock.Operation do
   (an exclusively owned persistent Worker.Journal), `:handler` and `:evidence`.
 
   The handler's `prepare(envelope)` returns `{:ok, %{spec: spec, argv: argv}}`,
-  optionally `:import`, `:export`, `:timeout_ms` (at most 600000). Its
+  optionally `:import`, `:export`, `:timeout_ms` (at most 600000). A trusted
+  host handler may instead return `mode: :callback` and implement
+  `perform(envelope, session, control)`, returning a completion map. The adapter
+  owns its task lifetime, cancellation, deadline, session renewal and cleanup.
+  Callback handlers must persist their product evidence before returning.
+  For command plans, its
   `result(envelope, exit_status, bounded_output)` returns a worker completion map.
   Only that handler decides what successful product work means.
 
@@ -84,26 +89,12 @@ defmodule Loom.Airlock.Operation do
          :ok <- Journal.put(opts.journal, Map.put(entry, "phase", "running")),
          true <- Runtime.allowed?(control),
          :ok <- transfer(:import, plan, session),
-         {:ok, handle} <-
-           Runner.stream(
-             session,
-             plan.argv,
-             Keyword.put_new(Map.get(plan, :stream_options, []), :process_group, true)
-           ),
-         monitor <- Runner.monitor_stream(handle),
-         result <-
-           collect(
-             handle,
-             control,
-             deadline(plan),
-             "",
-             session,
-             System.monotonic_time(:millisecond)
-           ),
-         _ <- demonitor(monitor),
-         :ok <- Runner.close(handle) do
+         result <- perform(envelope, control, opts, plan, session) do
       completion =
         case result do
+          {:completion, completion} when is_map(completion) ->
+            completion
+
           {:exit, code, output} ->
             case transfer(:export, plan, session) do
               :ok -> opts.handler.result(envelope, code, output)
@@ -134,6 +125,63 @@ defmodule Loom.Airlock.Operation do
       _ ->
         Runner.stop_session(session)
         :unknown
+    end
+  end
+
+  defp perform(envelope, control, opts, %{mode: :callback} = plan, session) do
+    task =
+      Task.async(fn ->
+        try do
+          opts.handler.perform(envelope, session, control)
+        rescue
+          _ -> :unknown
+        catch
+          _, _ -> :unknown
+        end
+      end)
+
+    try do
+      await_callback(task, control, deadline(plan), session, System.monotonic_time(:millisecond))
+    after
+      Task.shutdown(task, :brutal_kill)
+    end
+  end
+
+  defp perform(_envelope, control, _opts, plan, session) do
+    with {:ok, handle} <-
+           Runner.stream(
+             session,
+             plan.argv,
+             Keyword.put_new(Map.get(plan, :stream_options, []), :process_group, true)
+           ) do
+      monitor = Runner.monitor_stream(handle)
+
+      try do
+        collect(handle, control, deadline(plan), "", session, System.monotonic_time(:millisecond))
+      after
+        demonitor(monitor)
+        Runner.close(handle)
+      end
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp await_callback(task, control, deadline, session, next_renew) do
+    now = System.monotonic_time(:millisecond)
+    renewal = if now >= next_renew, do: Runner.renew_ownership(session), else: :ok
+    next_renew = if now >= next_renew, do: now + 5000, else: next_renew
+
+    if now >= deadline or renewal not in [:ok, {:error, :not_supported}] or
+         not Runtime.allowed?(control) do
+      Task.shutdown(task, :brutal_kill)
+      :cancelled
+    else
+      case Task.yield(task, 100) do
+        {:ok, result} -> {:completion, result}
+        {:exit, _} -> :unknown
+        nil -> await_callback(task, control, deadline, session, next_renew)
+      end
     end
   end
 
@@ -204,6 +252,9 @@ defmodule Loom.Airlock.Operation do
   defp append(a, b), do: binary_part(a <> b, 0, min(byte_size(a) + byte_size(b), 4096))
   defp deadline(p), do: System.monotonic_time(:millisecond) + Map.get(p, :timeout_ms, 60_000)
 
+  defp valid_plan?(%{spec: spec, mode: :callback} = p),
+    do: is_map(spec) and Map.get(p, :timeout_ms, 60_000) in 1..600_000
+
   defp valid_plan?(%{spec: spec, argv: argv} = p),
     do:
       is_map(spec) and is_list(argv) and argv != [] and length(argv) <= 64 and
@@ -230,7 +281,8 @@ defmodule Loom.Airlock.Operation do
   defp find(journal, id),
     do: Enum.find(Journal.records(journal), &(&1["identity"]["attempt_id"] == id))
 
-  defp session_id(envelope) do
+  @doc "Stable session identity for a scoped operation attempt."
+  def session_id(envelope) do
     encoded =
       Jason.encode!([
         envelope["instance_id"],

@@ -1,6 +1,7 @@
 # S7 Atomic integration: delivery boundary and offline qualification
 
-**Status:** S7a implemented; S7 remains open. Production routing and legacy deletion
+**Status:** S7a implemented; S7b product adapters and offline qualification added;
+S7b acceptance and S7 remain open. Production routing and legacy deletion
 are not authorized by this qualification.
 
 ## Scope and ownership
@@ -101,7 +102,92 @@ core failure is the runtime smoke check (expects 502, receives 404), previously
 reproduced on unchanged Atomic; that test file is unchanged upstream. This is not
 a green precommit result. The local checks retain the earlier baseline evidence.
 
-## S7b: live product operations — still required
+## S7b implementation checkpoint
+
+Loom remains generic. Its Airlock adapter now supports a trusted host callback
+inside a caller-owned session, in addition to a command plan. It owns callback
+cancellation, deadline, renewal, session identity, durable completion and observed
+cleanup. It contains no Atomic workflow, verification, account or publication rules.
+The callback must persist its own product evidence before returning. Exceptions stop
+the session and retain an unresolved execution; they do not authorize another call.
+
+Atomic adds version-two generation/publication definitions and these adapters:
+
+- `Generation.Session.generate_once/6` and `verify_once/5` expose the existing
+  preparation and checks. Loom-owned execution bypasses recursive repair, provider
+  retries, background snapshots/screenshots and legacy capacity claiming.
+- Durable operation intents and scoped UUIDs bind each attempt to its accepted job,
+  workflow version and tenant. Candidates, source references, verification output
+  and results survive lost replies. Recovery inspects evidence and transactional
+  product receipts; it never invokes generation again.
+- Per-operation host workspaces prevent two attempts from sharing a mutable cache.
+  The adapter installs/activates a resource fence, checks present authority, and
+  revokes/releases it only after independently observed session cleanup.
+- Verified checkpoint metadata and publication pointers commit behind the Atomic
+  receiver with an effect receipt. Runtime release intents carry a stable order
+  and expiry, and the controller rejects older or conflicting releases. Both
+  legacy publication/rollback and Loom publication use that ordering. Command
+  tombstones survive app deletion.
+- The Atomic gateway uses a scoped operation UUID in its signed token and retains
+  the remote claim separately. Explicit provider/model bounds, cumulative credit
+  bounds, stable call admission, a receipt outbox and idempotent ledger delivery
+  connect Loom accounting to Atomic pricing. Unknown quantities or cost keep their
+  liability. Protected credit holds survive expiry and release only once usage
+  has reached the pricing cursor. Plans, prices and Stripe remain Atomic-owned.
+
+These are opt-in integration APIs. The production routing default is unchanged.
+`Worker` requires a persistent journal, scoped client and an authoritative
+`stopped/1` evidence implementation. The service must register version-two
+operations and workflows. Paid generation refuses to run unless the durable
+Atomic gateway and its attempt authorizer are configured. Operation completion's
+zero base charge is separate from its individually reserved model calls; it is
+not a substitute for missing provider usage.
+
+### Evidence and acceptance limits
+
+The separate-service harness now also runs the actual product no-change path
+through generate, verify and save, persisting its assistant reply without creating
+an Atomic execution attempt or a version. Additional tests exercise actual
+verification failure extraction, workspace context isolation, committed-effect
+recovery, gateway receipt replay/outage handling, unknown liability, protected
+credit expiry and stale runtime releases. The Airlock suite is exercised against
+Atomic's pinned `518a19c`, including callback failure and cancellation.
+
+Retained [integration evidence](../qualification/s7b/integration-report.json)
+passes **67 tests** (47 Atomic, 20 controller), fresh migrations and cleanup.
+[Local checks](../qualification/s7b/local-checks.json) record **11 Airlock tests**
+against Atomic's pinned revision. Atomic's full precommit passed compilation,
+formatting, assets, 1,256/1,257 core tests, all 389 web tests, 98 controller tests
+and 6 billing tests; architecture checks passed. The unchanged runtime smoke test
+still expects HTTP 502 and receives 404, as recorded in S7a. Precommit is therefore
+not green. The later unchanged-repair fix has its own regression in the final
+67-test qualification; the full suite counts precede that last test.
+
+This is **not full S7b acceptance**. The six replay scenarios remain synthetic;
+the product no-change test uses a deterministic process-free runner. They do not
+prove generated-code, browser, publication or production sandbox parity. Close
+these gates before S7c:
+
+1. Qualify real generate/verify/repair/save and publication end to end from sanitized
+   legacy recordings, including exhausted-loop drafts, first-reply presentation,
+   resumed conversations and preview/cache behavior. Extraction alone does not
+   establish equivalent product behavior for these cases.
+2. Supply and test the deployment's authenticated receiver-attestation policy and
+   independent sandbox-stop evidence. The permissive qualification policy is not
+   a production implementation. Exercise paused writers and preview lending with
+   the actual configured provider.
+3. Qualify restart at each external-effect boundary, including lost lease-prepare
+   replies and runtime deployment before pointer commit. Unknown outcomes currently
+   remain blocked for reconciliation; they must not be replayed as fresh effects.
+4. Qualify actual provider/model bounds and cost evidence, unknown-call resolution,
+   and pricing/credit settlement across process restarts. Missing provider cost is
+   deliberately unresolved, never zero-priced.
+5. Publish/pin the new independent client/Airlock adapter revision and qualify
+   Atomic's release/Docker packaging without sibling checkout paths.
+
+The remaining acceptance work below is retained as the original S7b checklist.
+
+## S7b acceptance checklist
 
 Repository inspection found generation preparation, provider retry, verification,
 repair, sandbox ownership and product finishing coupled inside the roughly

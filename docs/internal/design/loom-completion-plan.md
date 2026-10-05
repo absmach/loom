@@ -340,8 +340,11 @@ S7a now adds Atomic's durable request/outbox boundary, transactional receiver,
 usage bridge and separate-service offline replay harness through `loom_client`.
 See [S7 delivery and remaining gates](s7-atomic-integration.md). The supplied
 recordings are synthetic contract fixtures; live pipeline parity is still open.
-Next: S7b extracts and qualifies actual generation/verification/publication operations
-and the compatible Airlock gateway. S7c then owns selected traffic, drain and deletion.
+S7b now implements the product operation entry points, durable evidence and gateway
+credit bridge, private workspace caches and ordered publication effects. Its
+no-change product path and generic Airlock callbacks have offline coverage;
+recorded product parity, real provider cleanup/attestation and pinned release
+packaging remain acceptance gates. S7c then owns selected traffic, drain and deletion.
 Preserve a durable single owner per request and independently verify product effects,
 usage and fencing before moving production traffic or deleting the old orchestrator.
 Dedicated W19 authoring tools retain their later sequence.

@@ -125,6 +125,29 @@ defmodule Loom.Airlock.IntegrationTest do
       do: %{"outcome" => "failed", "output" => nil, "receipt_ref" => "fixture-failure"}
   end
 
+  defmodule CallbackHandler do
+    def prepare(envelope),
+      do:
+        {:ok,
+         %{
+           mode: :callback,
+           spec: %{workspace: Path.join(envelope["input"]["workflow"]["root"], "callback")}
+         }}
+
+    def perform(envelope, session, control) do
+      true = Runtime.allowed?(control)
+      if envelope["input"]["workflow"]["raise"], do: raise("fixture callback failed")
+      if envelope["input"]["workflow"]["wait"], do: receive(do: (:finish -> :ok))
+      File.write!(Path.join(session.workspace, "evidence"), "retained")
+
+      %{
+        "outcome" => "completed",
+        "output" => %{"checked" => true},
+        "receipt_ref" => "callback-evidence"
+      }
+    end
+  end
+
   defmodule Policy do
     def authorize(action, _, evidence, %{table: t}) do
       cond do
@@ -333,6 +356,86 @@ defmodule Loom.Airlock.IntegrationTest do
     assert Enum.all?(Agent.get(Provider, &Map.values/1), &(&1.stopped and &1.executions == 1))
     assert Loom.Airlock.Maintenance.sweep(c.opts) == 2
     assert Journal.records(c.journal) == []
+  end
+
+  test "trusted host callbacks share durable sandbox cleanup and completion", c do
+    opts = %{c.opts | handler: CallbackHandler}
+
+    start_supervised!(
+      {Runtime,
+       [
+         name: __MODULE__.Worker,
+         client: c.client,
+         directory: Path.join(c.root, "worker"),
+         operations: %{{"fixture.draft", "1"} => {Loom.Airlock.Operation, opts}},
+         concurrency: 1
+       ]}
+    )
+
+    id = submit(c, "callback", %{"root" => c.root})
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), id, :completed)
+
+    assert File.read!(Path.join([c.root, "callback", "evidence"])) == "retained"
+    assert [%{stopped: true, executions: 0}] = Agent.get(Provider, &Map.values/1)
+    assert Loom.Airlock.Maintenance.sweep(opts) == 1
+    assert Journal.records(c.journal) == []
+  end
+
+  test "callback failure stops its session and retains an unresolved execution", c do
+    opts = %{c.opts | handler: CallbackHandler}
+
+    start_supervised!(
+      {Runtime,
+       [
+         name: __MODULE__.Worker,
+         client: c.client,
+         directory: Path.join(c.root, "worker"),
+         operations: %{{"fixture.draft", "1"} => {Loom.Airlock.Operation, opts}},
+         concurrency: 1
+       ]}
+    )
+
+    submit(c, "callback-error", %{"root" => c.root, "raise" => true})
+    eventually(fn -> Runtime.status(__MODULE__.Worker).blocked == 1 end)
+    assert [%{stopped: true}] = Agent.get(Provider, &Map.values/1)
+    assert [%{"phase" => "running"}] = Journal.records(c.journal)
+  end
+
+  test "callback cancellation stops its task and observes session cleanup", c do
+    opts = %{c.opts | handler: CallbackHandler}
+
+    start_supervised!(
+      {Runtime,
+       [
+         name: __MODULE__.Worker,
+         client: c.client,
+         directory: Path.join(c.root, "worker"),
+         operations: %{{"fixture.draft", "1"} => {Loom.Airlock.Operation, opts}},
+         concurrency: 1
+       ]}
+    )
+
+    id = submit(c, "callback-cancel", %{"root" => c.root, "wait" => true})
+    eventually(fn -> Agent.get(Provider, &map_size/1) == 1 end)
+    app = %{c.client | token: "app"}
+    {:ok, run} = Loom.Client.get(app, id)
+
+    assert {:ok, _} =
+             Loom.Client.cancel(app, id, %{
+               "command_id" => "callback-cancel",
+               "expected_revision" => run["revision"],
+               "reason" => "fixture cancellation"
+             })
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), id, :cancelled,
+               timeout: 10000
+             )
+
+    assert [%{stopped: true}] = Agent.get(Provider, &Map.values/1)
+    refute File.exists?(Path.join([c.root, "callback", "evidence"]))
   end
 
   test "gateway outbox retains lost capture replies and unknown liabilities", c do

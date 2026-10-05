@@ -1,0 +1,33 @@
+{
+  "result": "passed",
+  "profile": "synthetic replay and offline product-operation contracts",
+  "production_cutover": false,
+  "provider_calls": 0,
+  "steps": [
+    {
+      "name": "database",
+      "passed": true
+    },
+    {
+      "name": "engine-database",
+      "passed": true
+    },
+    {
+      "name": "atomic-create",
+      "passed": true
+    },
+    {
+      "name": "atomic-fresh-migrate",
+      "passed": true
+    },
+    {
+      "name": "atomic-contracts",
+      "passed": true
+    }
+  ],
+  "cleanup": "passed",
+  "atomic_source_sha256": "36ea78230b4a385ce953f0890653598b1a7ff824901298e1790cf90254b445c8",
+  "loom_source_sha256": "0ce0bca51279793c0f384d8fc796be95eda69986dc3934f8ba4cb17a7acfd4e4",
+  "atomic_base_revision": "b2f10d2e20f2c2c006e4645cf14db106561161f6",
+  "loom_base_revision": "1d11e35364a2694f95f14078e6e1013bc0f755a5"
+}
