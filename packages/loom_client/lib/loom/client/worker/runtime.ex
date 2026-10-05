@@ -45,6 +45,31 @@ defmodule Loom.Client.Worker.Runtime do
     :exit, _ -> false
   end
 
+  @doc "Reserve a stable provider call before effects; provider adapters must enforce its maximums."
+  def reserve_usage(%{session: session}, call_id, max_microunits, max_tokens),
+    do:
+      GenServer.call(
+        session,
+        {:usage, :reserve_usage,
+         %{"call_id" => call_id, "max_microunits" => max_microunits, "max_tokens" => max_tokens}},
+        2000
+      )
+
+  @doc "Capture an authenticated provider receipt; retain and retry this exact report after lost replies."
+  def capture_usage(%{session: session}, call_id, microunits, tokens, receipt_ref),
+    do:
+      GenServer.call(
+        session,
+        {:usage, :capture_usage,
+         %{
+           "call_id" => call_id,
+           "microunits" => microunits,
+           "tokens" => tokens,
+           "receipt_ref" => receipt_ref
+         }},
+        2000
+      )
+
   @impl true
   def init(opts) do
     name = Keyword.fetch!(opts, :name)
@@ -94,7 +119,17 @@ defmodule Loom.Client.Worker.Runner do
   @impl true
   def init(opts) do
     send(self(), :poll)
-    {:ok, %{opts: opts, active: %{}, cursor: ""}}
+
+    {:ok,
+     %{
+       opts: opts,
+       active: %{},
+       cursor: "",
+       presence_session: Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false),
+       presence_sequence: 1,
+       presence_command: nil,
+       presence_due: System.monotonic_time(:millisecond)
+     }}
   end
 
   @impl true
@@ -125,6 +160,7 @@ defmodule Loom.Client.Worker.Runner do
 
   @impl true
   def handle_info(:poll, s) do
+    s = presence(s)
     records = Journal.records(s.opts[:journal])
 
     s =
@@ -181,6 +217,42 @@ defmodule Loom.Client.Worker.Runner do
 
   def handle_info({:DOWN, ref, :process, _, _}, s),
     do: {:noreply, %{s | active: Map.delete(s.active, ref)}}
+
+  # Observations never gate discovery or extend an execution lease. Preserve the
+  # exact sequence/body until acknowledged; a replay cannot renew server presence.
+  defp presence(s) do
+    now = System.monotonic_time(:millisecond)
+
+    if now >= s.presence_due do
+      command =
+        s.presence_command ||
+          %{
+            "session_id" => s.presence_session,
+            "sequence" => s.presence_sequence,
+            "max_concurrency" => s.opts[:concurrency],
+            "active" => map_size(s.active),
+            "operations" =>
+              Enum.map(s.opts[:operations], fn {{name, version}, _} ->
+                %{"operation" => name, "version" => version}
+              end)
+          }
+
+      case Loom.Client.Worker.presence(s.opts[:client], command) do
+        {:ok, _} ->
+          %{
+            s
+            | presence_sequence: s.presence_sequence + 1,
+              presence_command: nil,
+              presence_due: now + 10_000
+          }
+
+        _ ->
+          %{s | presence_command: command, presence_due: now + 5000}
+      end
+    else
+      s
+    end
+  end
 
   defp launch(s, e) do
     id = e["identity"]["attempt_id"]

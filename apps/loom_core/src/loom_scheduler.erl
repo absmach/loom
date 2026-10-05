@@ -46,7 +46,8 @@ request(Id, S) ->
             T = loom_task:get_task(Pid),
             case T#task.status of
                 ready ->
-                    case admission(T, S) of
+                    case loop_admission(T, S) of
+                        {loop_satisfied, Output} -> gen_statem:call(Pid, {loop_satisfied, Output}), S;
                         {ok, EId} ->
                             Entry = #{execution_id => EId, task_id => Id, task_pid => Pid},
                             case claim_slot(T, S) of
@@ -63,6 +64,12 @@ request(Id, S) ->
                     end;
                 _ -> S
             end
+    end.
+loop_admission(T, S) ->
+    {ok, P} = loom_store:get(store(S), projects, T#task.project_id),
+    case loom_loop:skip(P, T, store(S)) of
+        {skip, Output} -> {loop_satisfied, Output};
+        execute -> admission(T, S)
     end.
 enqueue(T, S) ->
     {ok, P} = loom_store:get(store(S), projects, T#task.project_id),
@@ -160,6 +167,12 @@ completed(Pid, Result, S) ->
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = Rest}
     end.
 cancel_step(Id, S) ->
+    Pid = loom_project_coordinator:get_task_pid(S#state.coordinator, Id),
+    case loom_task:get_task(Pid) of
+        #task{worker_type = child, status = waiting_child} -> S;
+        _ -> cancel_operation(Id, S)
+    end.
+cancel_operation(Id, S) ->
     Matches=[E || E<-maps:values(S#state.workers), maps:get(task_id,E)=:=Id, maps:get(dispatch,E,execute)=:=remote],
     case Matches=/=[] andalso maps:get(cancel_grace_ms,maps:get(remote,S#state.options,#{}),0)>0 of
         true -> lists:foreach(fun(E)->loom_remote:request_cancel(S#state.options,maps:get(execution_id,E)) end,Matches), S;
@@ -206,6 +219,14 @@ finished(Entry, Status, Result, S) ->
     E#execution{status = Status, finished_at = Now,
         heartbeat_at = Now, duration_ms = Duration, result = maps:merge(E#execution.result, Result)}.
 envelope(T, EId, S) ->
+    W = loom_workflow:metadata(S#state.project),
+    Enabled = maps:get(tracing, S#state.options, false),
+    loom_trace:span(Enabled, maps:get(traceparent, W, undefined), <<"loom.dispatch">>, parent,
+        fun() -> case build_envelope(T, EId, S) of
+            {ok, Envelope} -> {ok, loom_trace:attach(Envelope, Enabled)};
+            Error -> Error
+        end end).
+build_envelope(T, EId, S) ->
     P = S#state.project, W = loom_workflow:metadata(P), Step = loom_workflow:step(P, T#task.id),
     Ids = maps:get(task_ids, W),
     Input = #{<<"workflow">> => maps:get(input, maps:get(submission, W)), <<"step">> => maps:get(input, Step),
@@ -215,7 +236,7 @@ envelope(T, EId, S) ->
         {ok, Digest} ->
             Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, S#state.options)),
             {ok, E} = loom_store:get(store(S), executions, EId),
-            Budget = loom_budget:envelope(E),
+            Budget = maps:merge(loom_budget:envelope(E), loom_loop:envelope(P, T)),
             Base = maps:merge((loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest,
                 effect => maps:get(effect, Entry), generation => E#execution.attempt}, Budget),
             case loom_progress_guard:envelope(P, E, Base, S#state.options) of

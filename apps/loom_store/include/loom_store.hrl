@@ -73,5 +73,8 @@
 -record(workflow_schedule, {id, data = #{}}).
 -record(schedule_command, {id, data = #{}}).
 -record(schedule_occurrence, {id, data = #{}}).
+-record(usage_call, {id, data = #{}}).
+-record(resource_lease, {id, data = #{}}).
+-record(lease_command, {id, data = #{}}).
 
 -endif.

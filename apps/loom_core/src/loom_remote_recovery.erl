@@ -32,12 +32,15 @@ bootstrap(P,O) ->
     end.
 eligible(P,Tasks,Es,O,Budget)->
     W=loom_workflow:metadata(P), D=maps:get(definition,W),
+    maps:get(loop_version,W,1)=:=1 andalso
     P#project.status=:=active andalso maps:get(remote_recovery,W,explicit)=:=reattach andalso
     maps:get(recovery,maps:get(remote,O,#{}),explicit)=:=reattach andalso
     not maps:is_key(stop_target,W) andalso erlang:system_time(millisecond)<maps:get(deadline,W) andalso
     maps:get(resume_contract,W,none)=:=loom_continuation:contract(D,O#{budget_microunits=>Budget}) andalso
     lists:all(fun
         (#{kind:=gate})->true;
+        (#{kind:=wait})->true;
+        (#{kind:=child})->true;
         (#{operation:=Name,operation_version:=V})->maps:get(dispatch,maps:get({Name,V},maps:get(operations,O),#{}),execute)=:=remote
     end,maps:get(steps,D)) andalso
     length(Tasks)=:=map_size(maps:get(task_ids,W)) andalso

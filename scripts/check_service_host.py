@@ -33,7 +33,7 @@ def main():
                LOOM_PG_USERNAME="loom_runtime", LOOM_PG_PASSWORD=env["LOOM_PG_TEST_RUNTIME_PASSWORD"],
                LOOM_PG_TLS="local", LOOM_APP_TOKEN=app_token, LOOM_WORKER_TOKEN=worker_token,
                MIX_ENV="prod", MIX_DEPS_PATH=str(ROOT / "packages/loom_server/deps"),
-               ERL_FLAGS="+S 4:4", HEX_OFFLINE="1")
+               ERL_FLAGS="+S 4:4", HEX_OFFLINE="1", LOOM_TRACE_FILE=str(output / "server-traces.jsonl"))
     base = f"http://127.0.0.1:{port}"
     host = None
     fleet = None
@@ -51,7 +51,8 @@ def main():
     def request(path, body=None):
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(base + path, data=data, headers={
-            "Authorization": "Bearer " + app_token, "Content-Type": "application/json"})
+            "Authorization": "Bearer " + app_token, "Content-Type": "application/json",
+            "traceparent": "00-11111111111111111111111111111111-2222222222222222-01"})
         with urllib.request.urlopen(req, timeout=5) as response:
             return json.load(response)
 
@@ -110,7 +111,9 @@ def main():
         ready.unlink(missing_ok=True)
         fleet_env = dict(env, MIX_ENV="dev", MIX_DEPS_PATH=str(ROOT / "packages/loom_client/deps"),
                          LOOM_FIXTURE_URL=base, LOOM_FLEET_JOURNAL=str(output / "fleet-journal"),
-                         LOOM_FLEET_EFFECTS=str(output / "fleet-effects"), LOOM_FLEET_READY=str(ready))
+                         LOOM_FLEET_EFFECTS=str(output / "fleet-effects"), LOOM_FLEET_READY=str(ready),
+                         LOOM_TRACE_FILE=str(output / "worker-traces.jsonl"),
+                         LOOM_TRACE_SDK_EBIN=str(ROOT / "examples/service_host/_build/prod/lib/opentelemetry/ebin"))
         log = open(output / f"fleet-{report['fleet_worker_vms']}.log", "w")
         fleet = subprocess.Popen(["mix", "run", str(ROOT / "examples/service_host/fleet_worker.exs")],
             cwd=ROOT / "packages/loom_client", env=fleet_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -206,10 +209,93 @@ def main():
         assert (output / "fleet-effects/cleaned.json").exists()
         report["checks"] += ["scoped runtime discovery", "same-attempt coordinator reattachment", "hard worker VM loss",
             "exclusive journal recovery through inspect only", "four fleet effects without duplicate execution", "observed cancellation cleanup"]
+        until(lambda: len(request("/v1/workers")["workers"]) == 1)
+        integrated_body = {"command_id": "integrated", "host_run_id": "integrated", "workflow": "fixture-integrated",
+                           "version": "1", "input": {"mode": "integrated"}}
+        integrated = request("/v1/runs", integrated_body)["workflow_id"]
+        # Stop after the second generator's durable effect/usage, before its reply.
+        until(lambda: len(list((output / "fleet-effects").glob("*.effect"))) == 7)
+        stop(hard=True)
+        start()
+        stop_fleet(hard=True)
+        start_fleet()
+        def waiting_review():
+            run = request(f"/v1/runs/{integrated}")
+            return run if any(step["status"] == "waiting_signal" for step in run["steps"]) else False
+        before = until(waiting_review)
+        child = next(step["child_workflow_id"] for step in before["steps"] if step["id"] == "child")
+        child_run = request(f"/v1/runs/{child}")
+        attempts = [a for step in child_run["steps"] for a in step["attempts"]]
+        assert len(attempts) == 4
+        assert sum(a["budget"]["usage_microunits"] for a in attempts) == 28
+        deadline = next(step["wait_deadline_unix_ms"] for step in before["steps"] if step["id"] == "review")
+        stop_fleet()
+        stop(hard=True)
+        start()
+        assert request("/v1/workers")["workers"] == []
+        after = until(waiting_review)
+        assert next(step["wait_deadline_unix_ms"] for step in after["steps"] if step["id"] == "review") == deadline
+        signal_body = {"command_id": "reviewed", "expected_revision": after["revision"], "step_id": "review",
+                       "signal_name": "reviewed", "value": {"approved": True}}
+        # Bootstrap may advance the revision after the listener becomes ready.
+        # Re-review only a still-identical wait; never change accepted command bytes.
+        for retry in range(10):
+            try:
+                signal_reply = request(f"/v1/runs/{integrated}/signals", signal_body)
+                break
+            except urllib.error.HTTPError as conflict:
+                body = json.load(conflict)
+                if conflict.code != 409 or body.get("error", {}).get("code") != "stale_revision" or retry == 9:
+                    raise
+                reviewed = until(waiting_review)
+                wait = next(step for step in reviewed["steps"] if step["id"] == "review")
+                assert wait["wait_deadline_unix_ms"] == deadline and wait["signal_name"] == "reviewed"
+                signal_body["expected_revision"] = reviewed["revision"]
+        assert request(f"/v1/runs/{integrated}/signals", signal_body) == signal_reply
+        gated = until(lambda: (r if any(x["status"] == "waiting_gate" for x in r["steps"]) else False)
+                      if (r := request(f"/v1/runs/{integrated}")) else False)
+        gate = next(x["gate"] for x in gated["steps"] if x["id"] == "approve")
+        decision = {key: gate[key] for key in ["gate_id", "candidate_digest", "evidence_digest", "policy_version"]}
+        decision.update(command_id="approve", expected_revision=gated["revision"], decision="approve", receipt_ref="fixture:approval")
+        request(f"/v1/runs/{integrated}/gate-decisions", decision)
+        start_fleet()
+        until(lambda: request(f"/v1/runs/{integrated}")["status"] == "completed")
+        assert request("/v1/runs", integrated_body)["workflow_id"] == integrated
+        until(lambda: len(request("/v1/workers")["workers"]) == 1)
+        def traces():
+            return [json.loads(line) for name in ["server-traces.jsonl", "worker-traces.jsonl"]
+                    for line in (output / name).read_text().splitlines()]
+        spans = until(lambda: (rows if any(x["name"] == "fixture.downstream" for x in rows) else False)
+                      if (rows := traces()) else False)
+        for name in ["loom.http", "loom.dispatch", "loom.worker.execute", "fixture.downstream"]:
+            assert any(x["name"] == name and x["trace"] == "11111111111111111111111111111111" for x in spans), name
+        assert any(x["name"] == "loom.worker.recover" and x["links"] == 1 for x in spans)
+        report["checks"] += ["cold trace propagation and recovery link", "presence cleared and republished across restart",
+            "child bounded loop and four stable usage captures", "hard restart inside second loop iteration without duplicate calls", "ancestor usage total 28", "durable signal deadline after hard restart",
+            "idempotent HTTP signal", "evidence-bound approval before publish", "original submission replay after completion"]
         report["result"] = "passed"
     except Exception as error:
         report["result"] = "failed"
         report["error"] = str(error)
+        if "integrated" in locals():
+            try:
+                snapshot = request(f"/v1/runs/{integrated}")
+                (output / "integrated-failure.json").write_text(json.dumps(snapshot, indent=2))
+                for step in snapshot["steps"]:
+                    if step.get("child_workflow_id"):
+                        child_snapshot = request("/v1/runs/" + step["child_workflow_id"])
+                        (output / "child-failure.json").write_text(json.dumps(child_snapshot, indent=2))
+                journal = json.loads((output / "fleet-journal/journal.json").read_text())
+                for entry in journal["entries"].values():
+                    req = urllib.request.Request(base + "/v1/worker/claim", data=json.dumps(entry["identity"]).encode(),
+                        headers={"Authorization": "Bearer " + worker_token, "Content-Type": "application/json"})
+                    try:
+                        with urllib.request.urlopen(req, timeout=5) as response:
+                            (output / "claim-diagnostic.json").write_bytes(response.read())
+                    except urllib.error.HTTPError as claim_error:
+                        (output / "claim-diagnostic.json").write_bytes(claim_error.read())
+            except Exception:
+                pass
     finally:
         signal.alarm(0)
         stop_fleet()

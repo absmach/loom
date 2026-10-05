@@ -30,7 +30,7 @@ not versioned files or command-line arguments.
 _build/prod/rel/service_host/bin/service_host start
 ```
 
-HTTP binds to loopback. The two registered workflows are `fixture-code` and
+HTTP binds to loopback. The original registered workflows are `fixture-code` and
 `fixture-text`, version `1`; input is `{"mode":"code"}` or `{"mode":"text"}`.
 Each contains two dependent remote operations. Definitions, policy and operation
 registrations remain trusted deployment configuration.
@@ -49,7 +49,7 @@ From the repository root, with Docker and package dependencies available:
 python3 scripts/check_postgres_server.py --output /tmp/loom-service-qualification
 ```
 
-The runner owns a unique PostgreSQL Compose project, qualifies schema 9→10, runs
+The runner owns a unique PostgreSQL Compose project, qualifies schema 9→11, runs
 server tests and builds this release. The original explicit-recovery profile uses
 three cold server VMs and six independent worker VMs. It kills the coordinator,
 replays submission/events and completion receipts, then reconciles/resumes.
@@ -67,7 +67,30 @@ and `LOOM_WORKER_TOKEN` as the fixture script requires. The host accepts
 `LOOM_REMOTE_RECOVERY=reattach` for newly submitted remote workflows; default is
 `explicit`. Linux `flock`/`cat` and a persistent journal directory are required.
 
-This qualifies one coordinator owner and bounded workers, without HA, dynamic fleet
-presence, resource fencing or Atomic cutover. See the
+This qualifies one coordinator owner and bounded workers, without HA or Atomic
+cutover. The S2c/S3 additions below extend presence and execution semantics. See the
 [S2b design](../../docs/internal/design/worker-fleet-plan.md) for supported recovery
 and capacity semantics.
+
+
+## S2c/S3 integrated profile
+
+`fixture-integrated` adds a native child generate/verify loop, stable usage capture,
+a durable named signal, evidence-bound approval and final publish. The runner
+kills the service and worker during the second iteration, recovers the existing
+receipt, then restarts again while waiting for the signal. Four actual loop calls
+settle to 28 units; recovery never invokes the provider fixture again.
+
+The complete process matrix now uses seven server and ten independent worker VMs.
+It also checks that presence is cleared/reannounced and real OpenTelemetry parents
+and recovery links cross the process boundary. `LOOM_TRACE_FILE` enables the
+fixture's capped 256 KiB JSON-lines exporter; the release loads the optional SDK
+without starting it when tracing is disabled. The worker fixture optionally loads
+only the standard SDK from `LOOM_TRACE_SDK_EBIN`, while asserting engine/store code
+is absent. These variables are fixture deployment controls, not client API fields.
+
+The server suite additionally tests product-side PostgreSQL fence CAS, including a
+verified child's stale publish and a released grant's activation replay. Those
+product tables belong to the disposable test database, outside Loom's migrations.
+See [execution primitives](../../docs/execution-primitives.md) for production host
+responsibilities and [delivery evidence](../../docs/internal/design/s2c-s3-delivery.md).

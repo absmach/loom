@@ -19,7 +19,9 @@ PACKAGE = ROOT / "packages/loom_server"
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    output = parser.parse_args().output.resolve()
+    parser.add_argument("--service-host-only", action="store_true", help="Diagnostic cold-process run; omits HTTP test-suite qualification")
+    args = parser.parse_args()
+    output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     project = "loom-server-test-" + secrets.token_hex(6)
     with socket.socket() as listener:
@@ -34,7 +36,7 @@ def main():
                LOOM_PG_RUNTIME_PASSWORD=runtime, LOOM_PG_TEST_MIGRATOR_PASSWORD=admin,
                LOOM_PG_TEST_RUNTIME_PASSWORD=runtime, MIX_ENV="test")
     compose = ["docker", "compose", "-p", project, "-f", str(ROOT / "examples/postgres/compose.yaml")]
-    report = {"result": "running", "profile": "application HTTP API on PostgreSQL",
+    report = {"result": "running", "profile": "cold-service diagnostic" if args.service_host_only else "application HTTP API on PostgreSQL",
               "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "source_sha256": source_digest(), "steps": [], "cleanup": "pending"}
 
@@ -66,7 +68,8 @@ def main():
             "-d", "loom_pg1", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE loom_pg_server"])
         run("worker-schema-upgrade", ["mix", "run", "scripts/qualify_worker_upgrade.exs"], PACKAGE)
         run("schema", ["mix", "run", "scripts/prepare_test_database.exs"], PACKAGE)
-        run("http-tests", ["mix", "test"], PACKAGE)
+        if not args.service_host_only:
+            run("http-tests", ["mix", "test"], PACKAGE)
         run("service-host", ["python3", "scripts/check_service_host.py", "--output", str(output / "service-host")], timeout=300)
         if source_digest() != report["source_sha256"]:
             raise RuntimeError("Source changed during the run; evidence is not for one candidate")

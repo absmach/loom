@@ -12,6 +12,51 @@ defmodule Loom.Workflow do
     options |> Map.new() |> Map.merge(%{schema_version: 1, name: name, steps: []})
   end
 
+  @doc "Adds a bounded generate/verify loop. Operations use the normal registered contracts."
+  def loop(workflow, id, generate, verify, options) do
+    step =
+      Map.merge(%{dependencies: [], max_no_progress: 2}, Map.new(options))
+      |> Map.merge(%{id: id, kind: :loop, generate: generate, verify: verify})
+
+    %{workflow | steps: workflow.steps ++ [step]}
+  end
+
+  @doc "Wait durably for one named signal, bounded by its timeout and the workflow deadline."
+  def wait(workflow, id, signal_name, timeout_ms, dependencies \\ []) do
+    %{
+      workflow
+      | steps:
+          workflow.steps ++
+            [
+              %{
+                id: id,
+                kind: :wait,
+                dependencies: dependencies,
+                signal_name: signal_name,
+                timeout_ms: timeout_ms
+              }
+            ]
+    }
+  end
+
+  @doc "Spawn and join a child definition under the ancestor budget and deadline."
+  def child(workflow, id, definition, input, dependencies \\ []) do
+    %{
+      workflow
+      | steps:
+          workflow.steps ++
+            [
+              %{
+                id: id,
+                kind: :child,
+                dependencies: dependencies,
+                definition: definition,
+                input: input
+              }
+            ]
+    }
+  end
+
   def operation(workflow, id, operation, version, options \\ []) do
     step = Map.merge(%{dependencies: [], input: %{}}, Map.new(options))
 

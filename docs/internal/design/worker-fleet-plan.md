@@ -13,7 +13,7 @@ including uncertain effects. The existing overall outstanding and budget limits
 also apply. Saturation uses existing explicit admission-denial/hold behavior; it is
 not a weighted fair queue. Operation routing uses the worker's trusted adapter
 registry plus native scope/action policy; self-advertised operation filters grant
-no authority. Dynamic worker presence, named pools and fairness remain W4 work.
+no authority. S2c adds dynamic worker presence as observation only; named pools and fairness remain W4 work.
 
 Schema 10 adds an indexed remote-attempt discriminator, backfilled from the frozen
 storage encoding without loading host atoms. Discovery reads at most 64 candidate
@@ -27,7 +27,7 @@ IDs are reconsidered. No workflow IDs need to be supplied by the application.
 Default restart behavior remains explicit reconciliation. A host can opt in to
 `remote.recovery: reattach` for newly submitted workflows; both the stored setting
 and current setting must agree. Reattachment requires a compatible operation/policy
-contract, an unexpired workflow, only remote operations (plus gates), current
+contract, an unexpired workflow, only remote operations (plus gates, waits and native child steps), current
 `reattach` authority, no uncertain attempts, and valid running claims or already
 recorded live results. Mixed/local workflows, expired leases, interrupted explicit
 continuations and incompatible registrations use conservative suspension.
@@ -78,3 +78,12 @@ final service gate (55 HTTP tests plus separate coordinator/worker VM recovery).
 Schema 10 deployment is explicit. Reattachment and cooperative cancellation remain
 opt-in settings. The next S2 slice owns dynamic presence/inventory and W15 propagation;
 this slice does not close the later loops, accounting, fairness, fencing or Airlock work.
+
+
+## S2c/S3 follow-up
+
+See [integrated delivery](s2c-s3-delivery.md) for bounded dynamic presence,
+optional tracing, loop/wait/child reattachment and resource fencing. Cancellation
+now commits each remote cleanup deadline with the workflow stopping state; watchers
+read both from one snapshot. Scheduler delay cannot prematurely convert cooperative
+cleanup into an unknown outcome. Actual lease expiry remains conservative.

@@ -28,6 +28,10 @@ init({Sup, P, Tasks, O}) ->
     W = loom_workflow:metadata(Project),
     erlang:send_after(max(0, maps:get(deadline, W) - erlang:system_time(millisecond)), self(), workflow_deadline),
     self() ! {bootstrap, Bootstrap},
+    case lists:any(fun(#{kind := Kind}) -> Kind =:= child end, maps:get(steps, maps:get(definition, W))) of
+        true -> erlang:send_after(100, self(), child_poll);
+        false -> ok
+    end,
     {ok, #state{project_sup = Sup, project = Project, options = O,
         task_status = maps:get(statuses, W)}}.
 handle_call({workflow_command, Type, Context, Command}, _, State = #state{options = #{profile := embedded}}) ->
@@ -36,6 +40,15 @@ handle_call({workflow_command, Type, Context, Command}, _, State = #state{option
         {ok, Reply, _, replay} -> {reply, {ok, Reply}, State};
         {ok, Reply, Project, Action} ->
             case Action of
+                {signal, Id, Value} ->
+                    Statuses = (maps:get(statuses, loom_workflow:metadata(Project)))#{Id => completed},
+                    Audit = (command_audit(Context, Command))#{<<"step_id">> => maps:get(step_id, Command),
+                        <<"signal_name">> => maps:get(signal_name, Command)},
+                    try gen_statem:call(maps:get(Id, State#state.task_pids),
+                            {signal_commit, Value, Project, Statuses, Audit}) of
+                        {ok, Updated} -> {reply, {ok, Reply}, workflow_status(Updated, Statuses, State)};
+                        Error -> {reply, Error, State}
+                    catch error:stale_revision -> {reply, loom_workflow:error_result(stale_revision), State} end;
                 {gate, Id, Decision} ->
                     Status = case Decision of approve -> completed; reject -> rejected end,
                     Statuses = (maps:get(statuses, loom_workflow:metadata(Project)))#{Id => Status},
@@ -97,6 +110,23 @@ handle_info({bootstrap, Tasks}, S) ->
     {noreply, workflow_status(Ready#state.project, Ready#state.task_status, Ready)};
 handle_info(workflow_deadline, S = #state{project = #project{status = active}}) ->
     {noreply, stop_workflow(S, failed, <<"deadline_exceeded">>)};
+handle_info(child_poll, S) ->
+    Actions = loom_children:tick(S#state.project, S#state.options),
+    lists:foreach(fun({Id, {Status, Output}}) ->
+        _ = gen_statem:call(maps:get(Id, S#state.task_pids), {child_join, Status, Output})
+    end, Actions),
+    {ok, Current} = loom_store:get(loom_services:store(S#state.options), projects, (S#state.project)#project.id),
+    W = loom_workflow:metadata(Current),
+    Pending = lists:any(fun
+        (#{kind := child, id := Id}) ->
+            not loom_workflow:terminal(maps:get(maps:get(Id, maps:get(task_ids, W)), maps:get(statuses, W)));
+        (_) -> false
+    end, maps:get(steps, maps:get(definition, W))),
+    case Pending andalso lists:member(Current#project.status, [active, cancelling]) of
+        true -> erlang:send_after(100, self(), child_poll);
+        false -> ok
+    end,
+    {noreply, S};
 handle_info({task_status, Id, Status}, S) ->
     case maps:get(Id, S#state.task_status, undefined) of
         Status ->

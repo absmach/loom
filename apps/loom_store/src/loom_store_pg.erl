@@ -9,6 +9,7 @@
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
+-export([usage_calls/2,token_charge/2]).
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([due_retries/3,reconciliation_page/3,remote_page/4,remote_held_count/1]).
@@ -21,7 +22,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>10}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>11}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -83,11 +84,22 @@ raise_floor(H,N)->
 %% Numeric SUM is returned as decimal text to avoid bigint overflow/float rounding.
 budget_totals(H,Id)->read_transaction(H,fun()->
     {ok,_,[{Unknown,Global,Local}]}=loom_pg_tx:query(H,
-        "SELECT coalesce(bool_or(charge_microunits IS NULL),false),"
+        tree_sql() ++ "SELECT coalesce(bool_or(charge_microunits IS NULL),false),"
         "coalesce(sum(charge_microunits),0)::text,"
-        "coalesce(sum(charge_microunits) FILTER (WHERE workflow_id=$2),0)::text "
+        "coalesce(sum(charge_microunits) FILTER (WHERE workflow_id IN (SELECT workflow_id FROM tree)),0)::text "
         "FROM loom.attempts WHERE instance_id=$1",[instance(H),Id]),
     #{unknown=>Unknown,global=>binary_to_integer(Global),workflow=>binary_to_integer(Local)}
+end).
+tree_sql() -> "WITH RECURSIVE tree(workflow_id) AS (SELECT workflow_id FROM loom.workflows "
+    "WHERE instance_id=$1 AND workflow_id=$2 UNION SELECT w.workflow_id FROM loom.workflows w "
+    "JOIN tree t ON w.parent_workflow_id=t.workflow_id WHERE w.instance_id=$1) ".
+usage_calls(H, Id) -> read_transaction(H, fun() -> rows(H,
+    "SELECT payload FROM loom.usage_calls WHERE instance_id=$1 AND attempt_id=$2 ORDER BY call_id LIMIT 129",
+    [instance(H),Id]) end).
+token_charge(H, Id) -> read_transaction(H, fun() ->
+    {ok,_,[{N}]}=loom_pg_tx:query(H,tree_sql() ++
+        "SELECT coalesce(sum(token_charge),0)::text FROM loom.usage_calls WHERE instance_id=$1 "
+        "AND workflow_id IN (SELECT workflow_id FROM tree)",[instance(H),Id]),binary_to_integer(N)
 end).
 held_count(H)->read_transaction(H,fun()->
     {ok,_,[{N}]}=loom_pg_tx:query(H,

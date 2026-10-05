@@ -7,7 +7,8 @@
         kernel,
         stdlib,
         crypto,
-        loom_store
+        loom_store,
+        loom_trace
     ]},
     {env, []},
     {modules, []},

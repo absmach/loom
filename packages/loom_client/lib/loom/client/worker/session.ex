@@ -30,6 +30,17 @@ defmodule Loom.Client.Worker.Session do
   def format_status(status), do: Map.put(status, :state, :redacted)
   @impl true
   def handle_call(:allowed, _, s), do: {:reply, not s.cancelled and now() < s.lease_until, s}
+
+  def handle_call({:usage, action, fields}, _, s)
+      when action in [:reserve_usage, :capture_usage] do
+    reply =
+      if action == :capture_usage or (not s.cancelled and now() < s.lease_until),
+        do: apply(W, action, [s.opts[:client], Map.merge(fields, s.entry["identity"])]),
+        else: {:error, :lease_expired}
+
+    {:reply, reply, s}
+  end
+
   @impl true
   def handle_info(:step, %{entry: %{"phase" => "claiming"}} = s) do
     case W.claim(s.opts[:client], s.entry["identity"]) do
@@ -107,7 +118,7 @@ defmodule Loom.Client.Worker.Session do
   def handle_info({ref, result}, %{task: %Task{ref: ref}} = s) do
     Process.demonitor(ref, [:flush])
     s = %{s | task: nil}
-    fields = ~w(outcome output receipt_ref usage_microunits)
+    fields = ~w(outcome output receipt_ref usage_microunits progress)
 
     if is_map(result) and Map.has_key?(result, "outcome") and Map.has_key?(result, "output") and
          Map.has_key?(result, "receipt_ref") and Map.keys(result) -- fields == [] do
@@ -143,17 +154,25 @@ defmodule Loom.Client.Worker.Session do
         task =
           Task.Supervisor.async(s.opts[:tasks], fn ->
             try do
-              case mode do
-                :execute ->
-                  module.execute(envelope, %{session: session}, options)
+              :loom_trace.span(
+                s.opts[:tracing] == true,
+                envelope["traceparent"],
+                "loom.worker.#{mode}",
+                if(mode == :recover, do: :link, else: :parent),
+                fn ->
+                  case mode do
+                    :execute ->
+                      module.execute(envelope, %{session: session}, options)
 
-                :recover ->
-                  Code.ensure_loaded(module)
+                    :recover ->
+                      Code.ensure_loaded(module)
 
-                  if function_exported?(module, :recover, 2),
-                    do: module.recover(envelope, options),
-                    else: :unknown
-              end
+                      if function_exported?(module, :recover, 2),
+                        do: module.recover(envelope, options),
+                        else: :unknown
+                  end
+                end
+              )
             rescue
               _ -> :unknown
             catch

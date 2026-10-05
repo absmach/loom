@@ -41,7 +41,7 @@ defmodule Loom.Server.Access do
 
   def capabilities(principal) do
     methods =
-      ~w(activity aggregate attempt attempts attention budget budget_result bulk_cancel bulk_result bulk_retry cancel cancel_effect cancel_retry capacity capacity_result child_runs correct_usage create_schedule decide_gate event_feed events executors get history list measurements outstanding_capacity outstanding_capacity_result reconcile report_attempt resources resume retry schedule schedule_history schedule_result schedule_retry scheduled_runs schedules sessions set_budget set_capacity set_outstanding_capacity set_schedule spans submit submit_child subscribe subscribe_activity telemetry trigger_schedule)a
+      ~w(activity aggregate attempt attempts attention budget budget_result bulk_cancel bulk_result bulk_retry cancel cancel_effect cancel_retry capacity capacity_result child_runs correct_usage create_schedule decide_gate event_feed events executors get history list measurements outstanding_capacity outstanding_capacity_result reconcile report_attempt resources resume retry schedule schedule_history schedule_result schedule_retry scheduled_runs schedules sessions set_budget set_capacity set_outstanding_capacity set_schedule signal spans submit submit_child subscribe subscribe_activity telemetry trigger_schedule)a
       |> Enum.filter(&allowed?(principal, &1))
 
     %{
@@ -50,10 +50,26 @@ defmodule Loom.Server.Access do
       methods: methods,
       worker_methods:
         if(worker?(principal),
-          do: ~w(discover pending claim start heartbeat complete status),
+          do:
+            ~w(reserve_usage capture_usage usage_status presence discover pending claim start heartbeat complete status),
           else: []
         ),
-      features: ["session_correlation", "event_type_filters", "sse_pages", "activity_sse_pages"],
+      fleet_methods: if(worker?(principal), do: [], else: ["inventory"]),
+      lease_methods:
+        if(worker?(principal), do: [], else: ["get", "prepare", "activate", "release"]),
+      features: [
+        "session_correlation",
+        "event_type_filters",
+        "sse_pages",
+        "activity_sse_pages",
+        "bounded_loops",
+        "named_waits",
+        "child_orchestration",
+        "stable_call_usage",
+        "resource_fencing",
+        "worker_presence",
+        "optional_tracing"
+      ],
       scope_mode: "credential",
       authorization: "native_policy_required"
     }

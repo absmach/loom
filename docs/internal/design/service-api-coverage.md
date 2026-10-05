@@ -3,24 +3,21 @@
 **Status:** Existing facade covered, 2026-10-05; historical baseline `0cb142b`.
 **Owner plan:** [Complete implementation programme](loom-completion-plan.md).
 
-There are 51 distinct public function names in the main `Loom` facade, excluding
-its two lifecycle delegates. This is a function inventory, not a promise of 51
-separate HTTP routes. Subscriptions need client behavior as well as transport;
-builders and transactional helpers must retain their proper execution boundaries.
-All 51 methods now have a network/client counterpart: 49 HTTP adapters and two
-acknowledged SSE consumers. Capability discovery adds one service-only method,
-for 50 application/operator HTTP operations and 52 main client method names.
-S2a/S2b add seven worker HTTP operations in `Loom.Client.Worker` / `Loom.Workers`,
-bringing the combined HTTP catalogue to 57 operations. `events` supports type filtering;
-submission supports authorized session correlation. This closes the inventory of
-existing facade methods, not the future worker/loop/accounting/lease contracts below.
+There are 52 distinct public function names in the main `Loom` facade, excluding
+lifecycle delegates. The independent main client adds capability discovery. Two
+methods are SSE consumers over existing routes. The catalogue has 67 HTTP operations:
+51 application/operator operations including capabilities, 11 worker commands,
+one fleet inventory and four resource-lease operations. Worker and lease APIs have
+separate client/SDK modules. Definition builders and host SQL helpers retain their
+own execution boundaries. See [execution primitives](../../../docs/execution-primitives.md)
+and the generated OpenAPI for the S2c/S3 contracts.
 
 ## Agent authoring is a separate acceptance requirement
 
 The [platform PRD](loom-platform-prd.md) makes agents the primary authors/operators.
 W19's [implementation plan](agent-authoring-plan.md) builds a small common path over
 this surface: scoped catalogues, versioned schemas, precise validation, composable
-builders, development fixtures and CLI/MCP tools. The 57-route inventory measures
+builders, development fixtures and CLI/MCP tools. The 67-route inventory measures
 coverage; it does not qualify agent authoring. Planned discovery/deployment/tool
 contracts must be added to this ledger with current authority, compatibility and
 conformance checks when they are designed and implemented.
@@ -36,7 +33,7 @@ every action must retain the native permission and current scope checks.
 | Capability | Intended caller | SDK functions | Network/client coverage |
 | --- | --- | --- | --- |
 | Submission and lineage | Application | `submit`, `submit_child` | Implemented: both; independent children, no join/cancel propagation |
-| Run controls and approvals | Application | `cancel`, `decide_gate` | Implemented: `cancel`, `decide_gate` |
+| Run controls and approvals | Application | `cancel`, `decide_gate`, `signal` | Implemented: all three |
 | Recovery and delayed retries | Authorized application/operator | `retry`, `resume`, `reconcile`, `cancel_effect`, `schedule_retry`, `cancel_retry` | Implemented: all six |
 | Bulk controls and receipts | Authorized application/operator | `bulk_cancel`, `bulk_retry`, `bulk_result` | Implemented: all three |
 | Discovery and summaries | Application/operator, filtered by authority | `get`, `list`, `sessions`, `aggregate`, `attention`, `history`, `event_feed`, `scheduled_runs` | Implemented: all eight |
@@ -60,9 +57,9 @@ every action must retain the native permission and current scope checks.
 | `Loom.ServiceResources`, `Loom.ExecutorInventory` | Trusted publication/observation protocols; stale inventory never grants execution authority |
 | `Loom.Telemetry` | Authorized observations and host export; optional OpenTelemetry added by W15 |
 | `Loom.Testing` | Conformance fixtures and client test helpers; no public service endpoint |
-| Worker authority/completion APIs | S2a/S2b implemented: seven worker methods, scoped discovery, durable claim/start/renewal/completion, supervised receipt recovery and opt-in reattachment. Dynamic presence, tracing and W6 resource fencing remain pending |
-| New loop, signal/wait and child orchestration APIs | W3; durable progress, explicit cancellation and budget semantics |
-| New pool, usage and lease APIs | W4/W5/W6; separate admission/accounting/mutation grants |
+| Worker authority/completion APIs | S2a/S2b implemented: seven worker methods, scoped discovery, durable claim/start/renewal/completion, supervised receipt recovery and opt-in reattachment. S2c adds bounded presence/inventory and tracing; S3 adds usage and resource fencing |
+| Loop, signal/wait and child orchestration APIs | Implemented bounded definitions, native signal and deterministic child joins with ancestor budgets; see S2c/S3 delivery evidence |
+| Pool, usage and lease APIs | W5/W6 stable-call reservation/capture/status and prepare/activate/release are implemented; W4 named pools/fairness remains planned |
 | Archive, restore, import and failover administration | W12/W13/W14/W16; restricted operator workflows with their own receipts and preconditions |
 
 ## Completion checklist for each API family

@@ -2,7 +2,7 @@
 %% counts durable admissions and compares opaque fingerprints, never domain text.
 -module(loom_progress_guard).
 -include_lib("loom_store/include/loom_store.hrl").
--export([prepare/3, admit/4, envelope/4, execution_authority/3, step_projection/4, attempt_projection/1]).
+-export([prepare/3, admit/4, envelope/4, execution_authority/3, execution_permission/3, step_projection/4, attempt_projection/1]).
 
 prepare(P, T, Options) ->
     case maps:find(repair, loom_workflow:step(P, T#task.id)) of
@@ -103,6 +103,25 @@ envelope(P, #execution{task_id = TaskId, result = #{repair := Plan}}, Base, Opti
         Error -> Error
     end;
 envelope(_, _, Base, _) -> {ok, Base}.
+
+execution_permission(P, #{repair := _} = Envelope, Options) ->
+    Store = loom_services:store(Options),
+    {ok, #execution{task_id = TaskId, result = #{repair := Plan = #{policy := Policy}}}} =
+        loom_store:get(Store, executions, maps:get(attempt_id, Envelope)),
+    case source(P, Policy, Store) of
+        {ok, Current, Result} ->
+            case maps:with(maps:keys(Current), Plan) =:= Current of
+                true ->
+                    {ok, #execution{result = #{intent := Evidence}}} = loom_store:get(Store, executions, maps:get(evidence_attempt_id, Plan)),
+                    W = loom_workflow:metadata(P),
+                    {ok, [{repair, maps:get(context, W), #{workflow_id => P#project.id,
+                        step_id => maps:get(id, loom_workflow:step(P, TaskId)), policy => Policy,
+                        definition => maps:get(definition, W), evidence => #{envelope => Evidence, result => Result}}}]};
+                false -> denied
+            end;
+        _ -> denied
+    end;
+execution_permission(_, _, _) -> {ok, []}.
 
 execution_authority(P, #{repair := _} = Envelope, Options) ->
     {ok, #execution{task_id = TaskId, result = #{repair := Plan}}} = loom_store:get(loom_services:store(Options), executions, maps:get(attempt_id, Envelope)),

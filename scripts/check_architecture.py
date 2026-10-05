@@ -43,5 +43,6 @@ for path in (ROOT / 'packages/loom_server/lib').rglob('*.ex'):
 client = ROOT / 'packages/loom_client'
 assert not re.search(r'loom_(?:core|store|elixir|server)', (client / 'mix.exs').read_text())
 for path in (client / 'lib').rglob('*.ex'):
-    assert not re.search(r':loom_\w+\s*\.', path.read_text()), f'Client bypasses HTTP: {path}'
+    assert not re.search(r':loom_(?!trace\b)\w+\s*\.', path.read_text()), f'Client bypasses HTTP: {path}'
+assert not re.search(r'loom_(?:core|store|elixir|server)', (ROOT/'apps/loom_trace/mix.exs').read_text())
 print('Service SDK boundary and engine-independent client passed')

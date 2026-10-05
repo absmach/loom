@@ -14,12 +14,16 @@ defmodule ServiceHost.Application do
     true =
       byte_size(app_token) >= 24 and byte_size(worker_token) >= 24 and app_token != worker_token
 
+    ServiceHost.TraceFixture.start()
+
     Loom.Server.Host.start_link(
       pool_name: :service_host_pool,
       postgres: config,
       instance: [
         id: Application.fetch_env!(:service_host, :instance_id),
         name: ServiceHost.Instance,
+        budget_microunits: 100_000,
+        tracing: System.get_env("LOOM_TRACE_FILE") != nil,
         operations: ServiceHost.Fixture.operations(),
         remote: %{
           recovery: Application.fetch_env!(:service_host, :remote_recovery),

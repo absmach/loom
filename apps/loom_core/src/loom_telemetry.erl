@@ -14,7 +14,12 @@ keys() -> [submission, gate_decision, cancel, reconcile, cancel_effect, resume, 
     query, workflow_list, workflow_aggregate, workflow_history, executor_list].
 bounds() -> [100, 500, 1000, 5000, 10000, 50000, 100000, 500000, 1000000, 5000000].
 
-span(#{telemetry := #{table := Table}}, Key, Fun) ->
+span(Options, Key, Fun) ->
+    loom_trace:span(maps:get(tracing, Options, false), undefined,
+        <<"loom.", (atom_to_binary(Key))/binary>>, parent,
+        fun() -> measured(Options, Key, Fun) end).
+
+measured(#{telemetry := #{table := Table}}, Key, Fun) ->
     Started = erlang:monotonic_time(microsecond),
     try Fun() of
         Result ->
@@ -23,7 +28,7 @@ span(#{telemetry := #{table := Table}}, Key, Fun) ->
     catch Class:Reason:Stack ->
         record(Table, Key, exception, Started), erlang:raise(Class, Reason, Stack)
     end;
-span(_, _, Fun) -> Fun().
+measured(_, _, Fun) -> Fun().
 
 record(Table, Key, Outcome, Started) ->
     Duration = max(0, erlang:monotonic_time(microsecond) - Started),

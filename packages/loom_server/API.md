@@ -502,3 +502,31 @@ in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
 Schema 10 is required; migrate explicitly before starting the host. Dynamic worker
 presence, named pools/fairness, external resource fences and OTel propagation remain
 planned. See the [S2b design](../../docs/internal/design/worker-fleet-plan.md).
+
+
+## Execution primitives and observations
+
+The catalogue now has 67 HTTP operations. The main facade has 52 methods (including
+`signal`), plus capability discovery in the independent client. `Loom.Client.Worker`
+has 11 worker command methods and application-facing `inventory`; `Loom.Client.Leases`
+has four methods. [Execution primitives](../../docs/execution-primitives.md) specifies
+their command fields, authority, replay, bounds and recovery semantics.
+
+| Route | Contract | Native authority |
+| --- | --- | --- |
+| POST `/v1/runs/{id}/signals` | Revision-bound named signal | `signal` |
+| POST `/v1/worker/presence` | Session, sequence, operations and occupancy | `worker_presence` |
+| GET `/v1/workers` | Exact-scope ephemeral inventory | `observe_workers`, per-row `observe_worker` |
+| POST `/v1/worker/reserve_usage` | Stable-call cost/token reservation | `reserve_usage` and execution permissions |
+| POST `/v1/worker/capture_usage` | Immutable provider receipt capture | `capture_usage` |
+| POST `/v1/worker/usage_status` | Original attempt's call receipt | `usage_status` |
+| POST `/v1/leases/get` | Scoped resource's fence/state | `lease_read` |
+| POST `/v1/leases/prepare` | Expected fence, holder and TTL | `lease_prepare` |
+| POST `/v1/leases/activate` | Expected fence and receiver receipt | `lease_activate` |
+| POST `/v1/leases/release` | Expected fence and revocation receipt | `lease_release` |
+
+Presence and usage command routes require worker credentials. Inventory and leases
+use application/operator principals plus native policy; workers cannot access them.
+Loop/wait/child definitions remain host-deployed, not uploaded executable workflows.
+Worker completion additionally accepts verifier `progress` evidence. Optional
+`traceparent` correlation has no effect on command identity or effect authority.

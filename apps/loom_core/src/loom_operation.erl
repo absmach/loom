@@ -2,7 +2,7 @@
 %% Effect intents are flushed before dispatch. Ambiguous effects suspend the graph.
 -module(loom_operation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([run/2, submission/1, recovered_submission/2, execution_permissions/4]).
+-export([run/2, submission/1, recovered_submission/2, execution_permissions/4, permission_snapshot/4, authorize_permissions/2]).
 -callback execute(map(), map()) -> map().
 -callback submit(map(), map()) -> map().
 -callback inspect(map(), map()) -> map().
@@ -10,6 +10,10 @@
 -optional_callbacks([execute/2, submit/2, inspect/2, cancel/3]).
 
 run(Envelope, WorkerOptions) ->
+    Options = maps:get(workflow_options, WorkerOptions, #{}),
+    loom_trace:span(maps:get(tracing, Options, false), maps:get(traceparent, Envelope, undefined),
+        <<"loom.operation">>, parent, fun() -> run_operation(Envelope, WorkerOptions) end).
+run_operation(Envelope, WorkerOptions) ->
     case loom_protocol:validate(operation, Envelope) of
         {ok, _} ->
             case erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope) of
@@ -153,7 +157,26 @@ execution_authority(_, _, _, _) -> denied.
 %% Worker claim/start/renew use the same retry, repair and execution grants.
 %% Durable receipt replay is independent of the workflow's current lifecycle.
 execution_permissions(P, Options, Context, Envelope) ->
-    case {loom_continuation:retry_authority(P, Envelope, Options), loom_progress_guard:execution_authority(P, Envelope, Options)} of
-        {ok, ok} -> loom_authorization:check(Options, execute, Context, Envelope);
+    Snapshot = loom_store:read_transaction(loom_services:store(Options), fun() ->
+        permission_snapshot(P, Options, Context, Envelope)
+    end),
+    authorize_permissions(Snapshot, Options).
+
+%% Read all durable evidence before entering the non-reentrant policy callback.
+%% Remote authorized transactions retain the instance writer lock across both.
+permission_snapshot(P, Options, Context, Envelope) ->
+    case {loom_continuation:retry_permissions(P, Envelope, Options),
+            loom_progress_guard:execution_permission(P, Envelope, Options),
+            loom_children:authority(P, Options)} of
+        {{ok, Retry}, {ok, Repair}, ok} -> {ok, Retry ++ Repair ++ [{execute, Context, Envelope}]};
+        _ -> denied
+    end.
+
+authorize_permissions({ok, Checks}, Options) -> authorize_checks(Checks, Options);
+authorize_permissions(_, _) -> denied.
+authorize_checks([], _) -> ok;
+authorize_checks([{Action, Context, Resource} | Rest], Options) ->
+    case loom_authorization:check(Options, Action, Context, Resource) of
+        ok -> authorize_checks(Rest, Options);
         _ -> denied
     end.

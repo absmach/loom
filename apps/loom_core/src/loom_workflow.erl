@@ -14,20 +14,24 @@ id(InstanceId, Scope, CommandId) ->
 build(Options, Context, Command) ->
     InstanceId = maps:get(instance_id, Options), Scope = maps:get(scope, Context),
     Id = id(InstanceId, Scope, maps:get(command_id, Command)),
-    Definition = maps:get(definition, Command),
+    SourceDefinition = maps:get(definition, Command),
+    {Definition, LoopSteps} = loom_loop:expand(SourceDefinition),
     {ok, Digest} = loom_protocol:digest(submission, Command),
     Now = erlang:system_time(millisecond),
     TaskIds = maps:from_list([{maps:get(id, S), <<"task-", (hash([Id, maps:get(id, S)]))/binary>>}
         || S <- maps:get(steps, Definition)]),
     W = #{instance_id => InstanceId, context => Context, definition => Definition,
+        loop_steps => LoopSteps, loop_version => 1,
         submission => Command, digest => Digest, revision => 0, statuses => #{}, commands => #{},
         approval_timing_version => 1, dependency_timing_version => 1,
         remote_recovery => maps:get(recovery, maps:get(remote, Options, #{}), explicit),
         task_ids => TaskIds, created_at => Now, event_history_limit => maps:get(event_history_limit, Options, undefined),
         resume_contract => loom_continuation:contract(Definition, Options),
-        deadline => Now + maps:get(max_duration_ms, maps:get(limits, Definition))},
+        deadline => min(Now + maps:get(max_duration_ms, maps:get(limits, Definition)),
+            maps:get(parent_deadline, Options, 9007199254740991))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
-        created_at = Now div 1000, planning_context = #{workflow => W}}.
+        created_at = Now div 1000, planning_context = #{workflow => maps:merge(W,
+            maps:with([traceparent, orchestrated_parent, orchestrated_step], Options))}}.
 
 hash(Value) ->
     {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
@@ -93,7 +97,8 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
         {suspended, _} -> HoldTimed#{suspended_at => Now};
         _ -> maps:remove(suspended_at, HoldTimed)
     end,
-    WaitTimed = loom_approval_timing:advance(Previous, AttentionTimed, Statuses, Now, Revision),
+    SignalTimed = loom_signal:advance(AttentionTimed, Statuses, maps:get(definition, W), Now),
+    WaitTimed = loom_approval_timing:advance(Previous, SignalTimed, Statuses, Now, Revision),
     DependencyTimed = loom_wait_timing:advance(Previous, WaitTimed, Statuses, Now, Revision, dependency),
     Linked = lists:foldl(fun
         ({executions, #execution{status = queued, task_id = Task, id = Attempt}}, Acc) ->
@@ -107,12 +112,32 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     Updated = Project#project{planning_context = #{workflow => Retained#{revision => Revision,
         statuses => Statuses, updated_at => Now}}},
     ChildWrites = case {Type, Expected} of
-        {workflow_submitted, {error, not_found}} -> loom_child_runs:submission_writes(Options, Project);
+        {workflow_submitted, {error, not_found}} ->
+            ok = loom_children:check_submission(Project, Store),
+            loom_child_runs:submission_writes(Options, Project);
         _ -> []
     end,
+    %% Every settlement path, including reconciliation and restart, derives
+    %% accounting from the stable-call ledger under the same writer lock.
+    SettledWrites = [case Write of
+        {executions, E} -> {executions, loom_call_usage:finalize(E, Store)};
+        _ -> Write
+    end || Write <- Writes],
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],
-        [{projects, Updated} | Writes ++ ChildWrites], [#event{project_id = Project#project.id, type = Type,
+        [{projects, Updated} | SettledWrites ++ ChildWrites], [#event{project_id = Project#project.id, type = Type,
             payload = #{workflow_revision => Revision, data => Data}, at = Now}]),
+    %% Cancellation intent and its grace deadline share the lifecycle commit.
+    %% A delayed scheduler must not expose cancelling + an unmarked live attempt
+    %% to receipt observers and prematurely classify cooperative cleanup unknown.
+    case {Project#project.status, Expected} of
+        {cancelling, {ok, #project{status = PriorStatus}}} when PriorStatus =/= cancelling ->
+            lists:foreach(fun
+                (#execution{id = Attempt, status = running, result = #{remote_worker := _}}) ->
+                    loom_remote:request_cancel(Options, Attempt);
+                (_) -> ok
+            end, loom_store:workflow_records(Store, executions, Project#project.id));
+        _ -> ok
+    end,
     Updated.
 
 sync(Project, Statuses, Options) ->
@@ -187,11 +212,19 @@ snapshot(Project, Options) ->
             {failed, {ok, T}} -> output(T);
             _ -> null
         end,
-        Base = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
+        Base0 = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
             dependencies => maps:get(dependencies, S), status => Status,
             attempt_count => length(Attempts), attempts => [attempt(E, OutputBudget) || E <- Latest]},
+        Base = case maps:find(maps:get(id, S), maps:get(loop_steps, W, #{})) of
+            {ok, Loop} -> Base0#{loop => Loop};
+            error -> Base0
+        end,
         Identified = case maps:get(kind, S) of
             gate -> Base#{gate_id => gate_id(Project, Id)};
+            child -> Base#{child_workflow_id => maps:get(workflow_id,
+                maps:get(Id, maps:get(children, W, #{}), #{}), null)};
+            wait -> Base#{signal_name => maps:get(signal_name, S),
+                wait_deadline_unix_ms => case loom_signal:deadline(Project, Id) of 0 -> null; Due -> Due end};
             _ -> Base
         end,
         Projected = maps:merge(maps:merge(Identified, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
@@ -202,7 +235,8 @@ snapshot(Project, Options) ->
             _ -> Projected
         end
     end || S <- maps:get(steps, Definition)],
-    {ok, DefinitionDigest} = loom_protocol:digest(definition, Definition),
+    {ok, DefinitionDigest} = loom_protocol:digest(definition,
+        maps:get(definition, maps:get(submission, W, #{}), Definition)),
     (summary(Project))#{definition_digest => DefinitionDigest, steps => Steps, continuation => loom_continuation:projection(Project, Options, Executions, Tasks),
         admission_hold => loom_admission_hold:projection(Project, Options, Executions),
         event_history => loom_event_history:projection(W)}.
@@ -283,6 +317,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         _ -> error_result(workflow_not_active)
     end.
 
+command_action(signal, Project, Command, _) -> loom_signal:action(Project, Command);
 command_action(cancel, #project{status = suspended}, _, _) -> {ok, cancel_admission};
 command_action(cancel, _, _, _) -> {ok, stop};
 command_action(gate_decision, Project, Command, Options) ->

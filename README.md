@@ -71,7 +71,7 @@ reattachment and production cutover remain pending. The
 [complete implementation roadmap](docs/internal/design/loom-completion-plan.md)
 covers the backbone, older deferred work and Atomic integration. The
 [API coverage ledger](docs/internal/design/service-api-coverage.md) tracks
-all 51 existing facade methods, capability discovery and six separate worker APIs,
+all 52 existing facade methods, capability discovery and eleven worker command APIs, fleet inventory and four lease APIs,
 and distinguishes them from future orchestration contracts. See the
 [service/worker qualification](docs/internal/service-worker-qualification.md) for evidence and limits.
 
@@ -98,3 +98,6 @@ See [Contributing](CONTRIBUTING.md), [development](docs/internal/development.md)
 [focused testing](docs/internal/testing.md). PostgreSQL integration runners own
 disposable databases; full release/operating/load matrices are separate tasks, not
 the default development loop.
+
+See [execution primitives](docs/execution-primitives.md) for bounded loops, named signals, native child
+workflows, stable-call accounting, resource fencing, worker inventory and tracing.

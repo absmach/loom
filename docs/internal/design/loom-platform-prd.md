@@ -229,13 +229,15 @@ A coherent agent quickstart, operation/definition discovery contracts, complete
 machine-readable authoring feedback, a platform development CLI/MCP interface,
 versioned deployment experience and repeatable agent-authoring evaluations remain
 target work. Dynamic loops and advanced execution/accounting/fencing remain separate
-engine workstreams, developed together with their authoring surfaces.
+engine workstreams, delivered first through public SDK/API contracts.
 
-W19 begins in the next larger implementation batch alongside S2c. Establish the
-common authoring path before committing to S3's public loop syntax. Carry its
-fixtures through S3–S5, and require the applicable authoring/development-cycle gates
-before the S6 service release and S7 Atomic cutover. This work is not deferred to
-post-cutover polish. The [delivery plan](agent-authoring-plan.md) assigns the slices.
+The owner-confirmed sequence is infrastructure first: finish S2c, continue the
+infrastructure and integration milestones, then implement W19 dedicated authoring
+tooling and measured evaluations. Agent-friendly schemas, diagnostics and public
+contracts remain requirements during infrastructure delivery. W19 acceptance gates
+qualify the later authoring release and full programme completion; they do not gate
+the S6 infrastructure release or S7 Atomic cutover. This sequencing preserves the
+central product goal. The [delivery plan](agent-authoring-plan.md) assigns the slices.
 
 ## Non-goals and success boundary
 
@@ -247,3 +249,13 @@ supported. A workflow author's convenience cannot weaken recovery or effect evid
 Success is demonstrated reusable orchestration plus a measured, low-friction agent
 development cycle. Atomic is an important consumer; coding and non-coding acceptance
 in a second independent application must show the same public contracts work beyond it.
+
+
+### Infrastructure delivery update — S2c/S3
+
+The [S2c/S3 profile](s2c-s3-delivery.md) implements the bounded execution primitives
+needed before dedicated agent-authoring tools: loop/wait/child builders, stable-call
+usage, resource fencing, worker observations and optional tracing. Its API inventory
+is 67 HTTP operations. These contracts support agent-authored workflows, while
+scaffolding, CLI/MCP, fixture-development tooling and measured authoring evaluations
+remain W19. Infrastructure-first sequencing and agent-first product goals both stand.

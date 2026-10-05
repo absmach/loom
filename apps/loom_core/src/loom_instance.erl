@@ -57,8 +57,10 @@ init_store(Options) ->
                 executor_inventory => maps:get(executor_inventory, Options, undefined),
                 service_resources => maps:get(service_resources, Options, undefined),
                 telemetry => loom_telemetry:new(maps:get(telemetry, Options, false)),
+                tracing => maps:get(tracing, Options, false),
                 authorization => maps:get(authorization, Options, undefined)}),
             Children = [
+                child(Registry, loom_worker_presence, [], worker),
                 child(Registry, loom_notification_service, [unregistered,
                     (maps:get(notification, Options, #{}))#{store => Store}], worker),
                 child(Registry, loom_capacity_manager, [unregistered,
@@ -113,7 +115,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [remote, id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, service_resources, telemetry, budget_microunits, event_history_limit],
+    Allowed = [tracing, remote, id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, service_resources, telemetry, budget_microunits, event_history_limit],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -124,6 +126,7 @@ validate(Options) when is_map(Options) ->
         andalso (not maps:is_key(budget_microunits, Options) orelse valid_units(maps:get(budget_microunits, Options)))
         andalso (not maps:is_key(event_history_limit, Options) orelse valid_history_limit(maps:get(event_history_limit, Options)))
         andalso is_boolean(maps:get(telemetry, Options, false))
+        andalso is_boolean(maps:get(tracing, Options, false))
         andalso valid_remote(maps:get(remote, Options, #{}))
         andalso valid_capacity(Capacity) andalso valid_notification(Notification)
         andalso is_map(maps:get(project_options, Options, #{}))

@@ -17,4 +17,21 @@ defmodule Loom.Workers do
       end
     end
   end
+
+  for action <- [:presence, :inventory] do
+    def unquote(action)(instance, context, command) do
+      try do
+        :loom_worker_presence.request(instance, unquote(action), context, command)
+      rescue
+        _ -> {:error, %{schema_version: 1, code: :unavailable}}
+      catch
+        :exit, _ -> {:error, %{schema_version: 1, code: :unavailable}}
+      end
+    end
+  end
+
+  for action <- [:reserve_usage, :capture_usage, :usage_status] do
+    def unquote(action)(instance, context, command),
+      do: :loom_call_usage.request(instance, unquote(action), context, command)
+  end
 end

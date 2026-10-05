@@ -146,3 +146,20 @@ Architecture boundaries, generated OpenAPI freshness and OpenAPI 3.1 validation
 The engine and final service reports identify their exact source candidates above;
 Markdown changes are excluded from their fingerprints. No production database,
 Atomic repository or deployment was changed.
+
+
+## S2c/S3 execution profile — 2026-10-05
+
+The [integrated delivery record](design/s2c-s3-delivery.md) supersedes the earlier
+surface inventory and primitive limitations for this batch. The implementation adds
+schema 11, dynamic worker presence, optional standard tracing, bounded loops,
+named signals, native child joins, stable-call usage and fenced resource handover.
+It has 67 HTTP operations. Public usage and supported bounds are in
+[execution primitives](../execution-primitives.md).
+
+Final qualification is recorded with source fingerprints in the delivery record.
+The cold fixture now includes restart during a later loop iteration, durable usage,
+waiting/approval/publish and trace recovery links. Product-side PostgreSQL tests
+combine verified child execution with stale-writer rejection and release tombstones.
+The single-owner topology, host-owned receipt verification and later production
+integration/restore work remain explicit limits.

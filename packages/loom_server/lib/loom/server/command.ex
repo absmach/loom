@@ -8,6 +8,11 @@ defmodule Loom.Server.Command do
     {:counters, {:objects, [:name, :unit, :value], 0, 16}}
   ]
   @schemas %{
+    lease_get: [:resource_id],
+    lease_prepare: [:resource_id, :command_id, :expected_fence, :holder_id, :ttl_ms],
+    lease_activate: [:resource_id, :command_id, :expected_fence, :receipt_ref],
+    lease_release: [:resource_id, :command_id, :expected_fence, :receipt_ref],
+    signal: @revision ++ [:step_id, :signal_name, {:value, :json}],
     set_capacity: @revision ++ [:max_workers, :reason],
     set_outstanding_capacity: @revision ++ [{:max_outstanding, :json}, :reason],
     set_budget: @revision ++ [{:budget_microunits, :json}, :reason],

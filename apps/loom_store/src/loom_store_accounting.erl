@@ -6,7 +6,9 @@
 
 charge(#execution{result = #{budget := #{reason := Reason}}}) when Reason =/= admitted -> 0;
 charge(#execution{result = #{capacity := #{reserved := false}}}) -> 0;
+charge(#execution{result = #{call_usage_overflow := true}}) -> unknown;
 charge(#execution{result = #{budget_usage := _} = R}) -> effective_usage(R);
+charge(#execution{result = #{call_liability := N}}) -> N;
 charge(E = #execution{result = #{budget := #{reserved_microunits := Reserved}}}) ->
     case undispatched(E) of true -> 0; false -> Reserved end;
 charge(E) -> case undispatched(E) of true -> 0; false -> unknown end.

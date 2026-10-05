@@ -5,6 +5,15 @@ defmodule Loom.Client.Transport do
     token = if is_function(client.token, 0), do: client.token.(), else: client.token
     headers = [{~c"authorization", String.to_charlist("Bearer " <> token)}]
 
+    headers =
+      case {Map.get(client, :tracing, false), :loom_trace.capture()} do
+        {true, parent} when is_binary(parent) ->
+          [{~c"traceparent", String.to_charlist(parent)} | headers]
+
+        _ ->
+          headers
+      end
+
     request =
       if method == :get,
         do: {url, headers},

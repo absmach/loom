@@ -1,6 +1,10 @@
 defmodule Loom.Server.Workers do
   @moduledoc false
   @actions %{
+    "reserve_usage" => :reserve_usage,
+    "capture_usage" => :capture_usage,
+    "usage_status" => :usage_status,
+    "presence" => :presence,
     "discover" => :discover,
     "pending" => :pending,
     "claim" => :claim,
@@ -10,6 +14,15 @@ defmodule Loom.Server.Workers do
     "status" => :status
   }
   @fields %{
+    "call_id" => :call_id,
+    "max_microunits" => :max_microunits,
+    "max_tokens" => :max_tokens,
+    "microunits" => :microunits,
+    "tokens" => :tokens,
+    "progress" => :progress,
+    "session_id" => :session_id,
+    "max_concurrency" => :max_concurrency,
+    "active" => :active,
     "operations" => :operations,
     "after_id" => :after_id,
     "limit" => :limit,
@@ -40,6 +53,30 @@ defmodule Loom.Server.Workers do
 
   defp decode(body) do
     native = Map.new(body, fn {k, v} -> {Map.fetch!(@fields, k), v} end)
+
+    native =
+      case Map.fetch(native, :progress) do
+        {:ok,
+         %{"candidate_digest" => candidate, "progress_digest" => progress, "decision" => decision} =
+             value}
+        when map_size(value) == 3 ->
+          Map.put(native, :progress, %{
+            candidate_digest: candidate,
+            progress_digest: progress,
+            decision:
+              case decision do
+                "repair" -> :repair
+                "satisfied" -> :satisfied
+                _ -> :invalid
+              end
+          })
+
+        {:ok, _} ->
+          Map.put(native, :progress, :invalid)
+
+        :error ->
+          native
+      end
 
     native =
       case Map.fetch(native, :operations) do

@@ -21,6 +21,7 @@
 -export([sync/1, capabilities/1, transaction/2, read_transaction/2, commit/4, workflow_range/5, workflow_executions/3, workflow_finishes/6]).
 -export([check_owner/1, authorized_transaction/4, remote_page/4, remote_held_count/1]).
 -export([workflow_records/3, recovery_page/3, bounded_list/3]).
+-export([usage_calls/2, token_charge/2, descendants/2]).
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
@@ -66,10 +67,11 @@ reconciliation_page(H, After, Limit) when is_integer(Limit), Limit > 0, Limit =<
 
 budget_totals({loom_store_pg, _} = H, Id) -> loom_store_pg:budget_totals(H, Id);
 budget_totals(H, Id) ->
+    Ids = descendants(H, Id),
     lists:foldl(fun(E, A) -> case loom_store_accounting:charge(E) of
         unknown -> A#{unknown => true};
         N -> A#{global => maps:get(global, A) + N,
-            workflow => maps:get(workflow, A) + case E#execution.project_id =:= Id of true -> N; false -> 0 end}
+            workflow => maps:get(workflow, A) + case lists:member(E#execution.project_id, Ids) of true -> N; false -> 0 end}
     end end, #{unknown => false, global => 0, workflow => 0}, list(H, executions)).
 held_count({loom_store_pg, _} = H) -> loom_store_pg:held_count(H);
 held_count(H) -> length([E || E <- list(H, executions), loom_store_accounting:held(E)]).
@@ -234,3 +236,19 @@ remote_page(H,Scope,After,Limit) when is_integer(Limit),Limit>0,Limit=<64 ->
     lists:sublist(lists:keysort(#execution.id,[E || E=#execution{status=running} <- list(H,executions),
         E#execution.id>After, maps:is_key(remote_worker,E#execution.result),
         {ok,#project{status=active,planning_context=#{workflow:=#{context:=#{scope:=S}}}}} <- [get(H,projects,E#execution.project_id)], S=:=Scope]),Limit).
+
+usage_calls({loom_store_pg, _} = H, Id) -> loom_store_pg:usage_calls(H, Id);
+usage_calls(H, Id) -> lists:sublist([R || R = #usage_call{data = #{attempt_id := Attempt}} <-
+    list(H, usage_calls), Attempt =:= Id], 129).
+token_charge({loom_store_pg, _} = H, Id) -> loom_store_pg:token_charge(H, Id);
+token_charge(H, Id) ->
+    Ids = descendants(H, Id),
+    lists:sum([maps:get(tokens, maps:get(settlement, D, #{}), maps:get(max_tokens, D)) ||
+        #usage_call{data = D} <- list(H, usage_calls), lists:member(maps:get(workflow_id, D), Ids)]).
+descendants(H, Id) -> descendants(H, [Id], [Id], 0).
+descendants(_, _, Found, 8) -> Found;
+descendants(H, Parents, Found, Depth) ->
+    Next = [P#project.id || P <- list(H, projects),
+        lists:member(maps:get(orchestrated_parent, maps:get(workflow, P#project.planning_context, #{}), none), Parents),
+        not lists:member(P#project.id, Found)],
+    case Next of [] -> Found; _ -> descendants(H, Next, Found ++ Next, Depth + 1) end.

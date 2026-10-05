@@ -1,11 +1,32 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
+-export([signal/3]).
+-export([cancel_child/4]).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([report_attempt/3]).
 -export([create_schedule/3, set_schedule/3, trigger_schedule/3, submit_scheduled/4]).
 -export([set_budget/3, set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
 
 report_attempt_call(Instance, Context, Command) -> loom_attempt_reports:submit(Instance, Context, Command).
+
+cancel_child(Registry, O, C, Cmd) ->
+    loom_api:command(fun() ->
+        case loom_workflow:boundary(cancel, C, Cmd) of
+            ok ->
+                Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
+                case loom_workflow:lookup(O, C, maps:get(workflow_id, Cmd)) of
+                    {ok, P} -> case loom_project_sup_sup:project_pid(Manager, P#project.id) of
+                        {ok, Sup} ->
+                            {loom_project_coordinator, Pid, _, _} = lists:keyfind(loom_project_coordinator, 1,
+                                supervisor:which_children(Sup)),
+                            gen_server:call(Pid, {workflow_command, cancel, C, Cmd}, 10000);
+                        _ -> loom_workflow:error_result(unavailable)
+                    end;
+                    Error -> Error
+                end;
+            Error -> Error
+        end
+    end).
 
 create_schedule_call(Instance, Context, Command) -> loom_schedule:call(create_schedule, Instance, Context, Command).
 set_schedule_call(Instance, Context, Command) -> loom_schedule:call(set_schedule, Instance, Context, Command).
@@ -109,7 +130,8 @@ start(Instance, Options, Context, Command) ->
 start_with(Options, Context, Command, Start) ->
     %% Pin the current accounting mode, while keeping the data builder pure for
     %% offline legacy import. Coordinators still read the durable limit at admission.
-    BuildOptions = Options#{budget_microunits => loom_budget_control:limit(Options)},
+    BuildOptions = loom_trace:attach(Options#{budget_microunits => loom_budget_control:limit(Options)},
+        maps:get(tracing, Options, false)),
     Project = loom_workflow:build(BuildOptions, Context, Command),
     Store = loom_services:store(Options),
     case loom_store:get(Store, projects, Project#project.id) of
@@ -134,6 +156,7 @@ submitted(Existing, Project) ->
     end.
 
 decide_gate_call(Instance, Context, Command) -> command(gate_decision, Instance, Context, Command).
+signal(Instance, Context, Command) -> loom_api:command(fun() -> command(signal, Instance, Context, Command) end).
 cancel_call(Instance, Context, Command) -> command(cancel, Instance, Context, Command).
 command(Type, Instance, Context, Command) ->
     case loom_workflow:boundary(Type, Context, Command) of

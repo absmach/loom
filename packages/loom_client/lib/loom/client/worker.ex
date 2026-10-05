@@ -13,7 +13,19 @@ defmodule Loom.Client.Worker do
   effect. Completion acknowledgment means evidence is durable, not that a
   suspended workflow resumed. Use application reconciliation for that.
   """
-  for action <- [:discover, :pending, :claim, :start, :heartbeat, :complete, :status] do
+  for action <- [
+        :reserve_usage,
+        :capture_usage,
+        :usage_status,
+        :presence,
+        :discover,
+        :pending,
+        :claim,
+        :start,
+        :heartbeat,
+        :complete,
+        :status
+      ] do
     def unquote(action)(client, command),
       do:
         Loom.Client.Transport.request(
@@ -23,4 +35,7 @@ defmodule Loom.Client.Worker do
           command
         )
   end
+
+  @doc "Scoped fleet observations, using an application/operator credential."
+  def inventory(client), do: Loom.Client.Transport.request(client, :get, "/v1/workers", nil)
 end

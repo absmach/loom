@@ -13,7 +13,7 @@ compact(P=#project{planning_context=#{workflow:=W}}) ->
         definition=>(maps:with([name,definition_version,policy_version],Definition))#{steps=>Steps}},
     P#project{requested_by=undefined,planning_context=#{workflow=>Small}};
 compact(E=#execution{result=R}) ->
-    Small=maps:with([budget,capacity,budget_usage],R),
+    Small=maps:with([budget,capacity,budget_usage,call_liability,call_usage_overflow],R),
     WithIntent=case maps:is_key(intent,R) of true->Small#{intent=>true};false->Small end,
     WithCorrections=case maps:find(budget_corrections,R) of
         {ok,Cs}->WithIntent#{budget_corrections=>[maps:with([usage_microunits],C)||C<-Cs]};
@@ -47,6 +47,8 @@ encode(P=#project{planning_context=#{workflow:=W}},Version) ->
         _ -> loom_pg_records:encode(compact(P))
     end;
 encode(P=#project{},_) -> loom_pg_records:encode(P);
+encode(E=#execution{result=R},_) when is_map_key(call_liability,R); is_map_key(call_usage_overflow,R) ->
+    loom_pg_records:encode(compact(E));
 encode(E=#execution{result=R},Version) ->
     B=fun(V)->b(V,Version) end, OptionalB=fun(V)->optional_b(V,Version) end,
     Value=[tag(execution,Version),B(E#execution.id),OptionalB(E#execution.project_id),OptionalB(E#execution.task_id),

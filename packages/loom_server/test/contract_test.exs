@@ -12,7 +12,7 @@ defmodule Loom.Server.ContractTest do
     operations =
       for {_, path} <- spec["paths"],
           {_, operation} <- path,
-          operation["x-client-module"] != "Loom.Client.Worker",
+          operation["x-client-module"] not in ["Loom.Client.Worker", "Loom.Client.Leases"],
           do: operation["operationId"]
 
     worker_operations =
@@ -26,7 +26,19 @@ defmodule Loom.Server.ContractTest do
           do: "worker_" <> to_string(function)
 
     assert Enum.sort(worker_operations) == Enum.sort(worker_client)
-    assert length(worker_operations) == 7
+    assert length(worker_operations) == 12
+
+    lease_operations =
+      for {_, path} <- spec["paths"],
+          {_, operation} <- path,
+          operation["x-client-module"] == "Loom.Client.Leases",
+          do: operation["operationId"]
+
+    lease_client =
+      for {function, _} <- Loom.Client.Leases.__info__(:functions),
+          do: "lease_" <> to_string(function)
+
+    assert Enum.sort(lease_operations) == Enum.sort(lease_client)
     consumers = Map.keys(spec["x-client-consumers"])
 
     facade =
@@ -56,8 +68,9 @@ defmodule Loom.Server.ContractTest do
         schema = operation["requestBody"]["content"]["application/json"]["schema"]
         refute schema["additionalProperties"]
 
-        unless operation["x-client-module"] == "Loom.Client.Worker",
-          do: assert("command_id" in schema["required"])
+        unless operation["x-client-module"] == "Loom.Client.Worker" or
+                 operation["operationId"] == "lease_get",
+               do: assert("command_id" in schema["required"])
 
         refute Map.has_key?(schema["properties"], "scope")
         refute Map.has_key?(schema["properties"], "context")

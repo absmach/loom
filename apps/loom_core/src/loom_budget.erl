@@ -17,13 +17,20 @@ admit_enabled(Store, P, T, Options, Limit) ->
     Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, Options)),
     Reserve = maps:get(reserve_microunits, Entry, undefined),
     #{unknown := Unknown, global := Global, workflow := Local} = loom_store:budget_totals(Store, P#project.id),
+    Ancestors = tl(loom_call_usage:ancestors(Store, P)),
+    ParentAllows = lists:all(fun(A) ->
+        LimitA = maps:get(max_cost_microunits, maps:get(limits, maps:get(definition, loom_workflow:metadata(A)))),
+        A#project.status =:= active andalso is_integer(Reserve) andalso
+            maps:get(workflow, loom_store:budget_totals(Store, A#project.id)) + Reserve =< LimitA
+    end, Ancestors),
     Reason = case {Reserve, Unknown} of
         {undefined, _} -> reservation_not_configured;
         {_, true} -> budget_history_unknown;
         _ ->
-            case {Global + Reserve =< Limit, Local + Reserve =< WorkflowLimit} of
-                {false, _} -> instance_budget_exhausted;
-                {_, false} -> workflow_budget_exhausted;
+            case {Global + Reserve =< Limit, Local + Reserve =< WorkflowLimit, ParentAllows} of
+                {false, _, _} -> instance_budget_exhausted;
+                {_, false, _} -> workflow_budget_exhausted;
+                {_, _, false} -> ancestor_budget_exhausted;
                 _ -> admitted
             end
     end,

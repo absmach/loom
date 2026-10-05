@@ -12,6 +12,8 @@ defmodule LoomServer.MixProject do
       {:loom_elixir, path: Path.expand("../loom_elixir", __DIR__)},
       {:bandit, "~> 1.12"},
       {:jason, "~> 1.4"},
+      {:opentelemetry, "~> 1.7.0", only: :test, runtime: false},
+      {:opentelemetry_api, "~> 1.5.0", only: :test},
       {:loom_client, path: Path.expand("../loom_client", __DIR__), only: :test}
     ]
   end

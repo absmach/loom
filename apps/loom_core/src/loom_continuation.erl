@@ -2,16 +2,19 @@
 %% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([resume/4, bootstrap/2, contract/2, projection/2, projection/4, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
+-export([resume/4, bootstrap/2, contract/2, projection/2, projection/4, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, retry_permissions/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
 
 contract(Definition, Options) ->
     Registry = maps:get(operations, Options, #{}),
     Bindings = maps:from_list([{maps:get(id, S), binding(maps:get({maps:get(operation, S),
         maps:get(operation_version, S)}, Registry, missing))}
         || S = #{kind := operation} <- maps:get(steps, Definition)]),
-    #{operations => Bindings, budget_enabled => maps:get(budget_microunits, Options, undefined) =/= undefined,
+    ChildContracts = maps:from_list([{maps:get(id, S), contract(Expanded, Options)} ||
+        S = #{kind := child, definition := D} <- maps:get(steps, Definition), {Expanded, _} <- [loom_loop:expand(D)]]),
+    Base = #{operations => Bindings, budget_enabled => maps:get(budget_microunits, Options, undefined) =/= undefined,
         policy_module => case maps:get(authorization, Options, undefined) of
-            #{module := M} -> M; _ -> undefined end}.
+            #{module := M} -> M; _ -> undefined end},
+    case map_size(ChildContracts) of 0 -> Base; _ -> Base#{children => ChildContracts} end.
 binding(missing) -> missing;
 binding(Entry) -> (maps:with([module, effect, reserve_microunits], Entry))#{dispatch => maps:get(dispatch, Entry, execute)}.
 
@@ -215,6 +218,7 @@ safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
 safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso maps:is_key(intent, E#execution.result) end, Attempts).
 compatible(W, Options) ->
     Current = Options#{budget_microunits => loom_budget_control:limit(Options)},
+    maps:get(loop_version, W, 1) =:= 1 andalso
     maps:get(resume_contract, W, missing) =:= contract(maps:get(definition, W), Current).
 tasks(P, Store) -> loom_store:workflow_records(Store, tasks, P#project.id).
 attempts(P, Store) -> loom_store:workflow_records(Store, executions, P#project.id).
@@ -319,6 +323,18 @@ attempt_retry(#execution{status = superseded, result = #{retry := #{command_id :
     #{status => superseded, command_id => Id};
 attempt_retry(#execution{result = #{retry_of := Id}}) -> #{status => retry, previous_attempt_id => Id};
 attempt_retry(_) -> #{status => original}.
+
+retry_permissions(P, #{retry_of := _}, Options) ->
+    W = loom_workflow:metadata(P),
+    #{command := Command, context := Context} = maps:get(pending_retry, W),
+    case loom_store:get(loom_services:store(Options), executions, maps:get(attempt_id, Command)) of
+        {ok, E = #execution{project_id = Id, result = #{intent := Envelope}}} when Id =:= P#project.id ->
+            Resource = Envelope#{result => certificate(E), command => Command, definition => maps:get(definition, W)},
+            Actions = case maps:is_key(not_before_unix_ms, Command) of true -> [schedule_retry, retry]; false -> [retry] end,
+            {ok, [{Action, Context, Resource} || Action <- Actions]};
+        _ -> denied
+    end;
+retry_permissions(_, _, _) -> {ok, []}.
 
 retry_authority(P, #{retry_of := _}, Options) ->
     #{command := Command, context := Context} = maps:get(pending_retry, loom_workflow:metadata(P)),

@@ -126,12 +126,12 @@ validate_result(Operation, Result) ->
 -spec validate_definition(term(), [{binary(), binary()}]) -> {ok, map()} | {error, map()}.
 validate_definition(Value, Registered) ->
     case validate(definition, Value) of
-        {ok, #{steps := Steps}} ->
+        {ok, _} ->
             case valid_registry(Registered) of
                 false -> error_map([], invalid_registry);
                 true ->
-                    Unknown = [maps:get(id, Step) || Step = #{kind := operation} <- Steps,
-                        not lists:member({maps:get(operation, Step), maps:get(operation_version, Step)}, Registered)],
+                    Unknown = [Id || {Id, Operation} <- loom_children:operations(Value),
+                        not lists:member(Operation, Registered)],
                     case Unknown of
                         [] -> {ok, Value};
                         _ -> error_map([steps], {unregistered_operations, Unknown})
@@ -295,6 +295,8 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
 schema(question_answer) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, question_id => id,
     question_revision => revision, answer => json});
+schema(signal) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => revision, step_id => id, signal_name => id, value => json});
 schema(gate_decision) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, gate_id => id,
     candidate_digest => digest, evidence_digest => digest, policy_version => id,
@@ -329,6 +331,9 @@ schema(query) -> object(#{schema_version => version,
     workflow_id => id, after_sequence => revision, limit => {integer, 1, 500},
     types => {optional, {list, id, 1, 16}}});
 schema(operation) -> object(#{schema_version => version, instance_id => id,
+    loop => {optional, object(#{loop_id => id, iteration => {integer, 1, 32},
+        max_iterations => {integer, 1, 32}, phase => {enum, [generate, verify]}})},
+    traceparent => {optional, traceparent},
     scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,
     operation_id => id, operation => id, operation_version => id,
     generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
@@ -354,6 +359,7 @@ schema(_) -> invalid([], unknown_contract).
 session_schema() -> object(#{namespace => id, id => id}).
 scope_schema() -> object(#{application => id, tenant => id, resource => id}).
 limits_schema() -> object(#{max_steps => {integer, 1, 1024},
+    max_tokens => {optional, {integer, 0, ?MAX_INTEGER}},
     max_attempts => {integer, 1, 100}, max_duration_ms => {integer, 1, 604800000},
     max_output_bytes => {integer, 1, ?MAX_BYTES},
     max_cost_microunits => {integer, 0, ?MAX_INTEGER}}).
@@ -369,6 +375,7 @@ check({object, Fields}, Value, Path) when is_map(Value) ->
             {{ok, Field}, Kind} -> check(Kind, Field, Path ++ [Key])
         end
     end, lists:sort(maps:to_list(Fields)));
+check(traceparent, Value, Path) -> require(loom_trace:valid(Value), Path, invalid_traceparent);
 check(version, Value, Path) -> require(Value =:= 1, Path, unsupported_version);
 check(metric_name, Value, Path) ->
     check({text, 64}, Value, Path),
@@ -397,6 +404,19 @@ check({list, Kind, Min, Max}, Values, Path) when is_list(Values) ->
     require(length(Values) >= Min andalso length(Values) =< Max, Path, invalid_length),
     lists:foldl(fun(Value, Index) -> check(Kind, Value, Path ++ [Index]), Index + 1 end, 0, Values),
     ok;
+check(step, Value = #{kind := child}, Path) ->
+    check(object(#{id => id, kind => {enum, [child]}, dependencies => {list, id, 0, 256},
+        definition => schema(definition), input => json}), Value, Path),
+    topology(maps:get(definition, Value));
+check(step, Value = #{kind := wait}, Path) ->
+    check(object(#{id => id, kind => {enum, [wait]}, dependencies => {list, id, 0, 256},
+        signal_name => id, timeout_ms => {integer, 1, 604800000}}), Value, Path);
+check(step, Value = #{kind := loop}, Path) ->
+    Op = object(#{operation => id, operation_version => id, input => json}),
+    check(object(#{id => {text, 128}, kind => {enum, [loop]},
+        dependencies => {list, id, 0, 256}, generate => Op, verify => Op,
+        max_iterations => {integer, 1, 32}, max_no_progress => {integer, 1, 32}}), Value, Path),
+    require(byte_size(maps:get(id, Value)) > 0, Path ++ [id], empty_id);
 check(step, Value = #{kind := operation}, Path) ->
     check(object(#{id => id, kind => {enum, [operation]},
         dependencies => {list, id, 0, 256}, operation => id,
@@ -418,8 +438,24 @@ check(json, Value, Path) when is_integer(Value) -> check({integer, -?MAX_INTEGER
 check(json, Value, _) when is_float(Value); Value =:= true; Value =:= false; Value =:= null -> ok;
 check(_, _, Path) -> invalid(Path, invalid_type).
 
-topology(#{steps := Steps, limits := #{max_steps := Max}}) ->
+topology(Definition) ->
+    {Total, Children, Depth} = loom_children:size(Definition),
+    require(Total =< 1024 andalso Children =< 64 andalso Depth =< 8, [steps], child_graph_limit_exceeded),
+    {Expanded, _} = loom_loop:expand(Definition),
+    %% Lowering may duplicate operation inputs. Bound the retained graph before
+    %% storage; leave the established plain-DAG public payload budget intact.
+    case lists:any(fun(S) -> lists:member(maps:get(kind, S), [loop, child]) end,
+            maps:get(steps, Definition)) of
+        true ->
+            _ = bounded(Expanded, 0, {4096, 262144}),
+            require(iolist_size(json:encode(Expanded, fun canonical/2)) =< 262144,
+                [steps], expanded_payload_limit_exceeded);
+        false -> ok
+    end,
+    topology_expanded(Expanded).
+topology_expanded(#{steps := Steps, limits := #{max_steps := Max}}) ->
     require(length(Steps) =< Max, [steps], step_limit_exceeded),
+    require(length(Steps) =< 256, [steps], step_limit_exceeded),
     lists:foreach(fun(#{id := Id, dependencies := Deps}) ->
         require(length(Deps) =:= length(lists:usort(Deps)), [steps, Id, dependencies], duplicate_dependency)
     end, Steps),

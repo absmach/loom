@@ -1,0 +1,147 @@
+# Execution primitives: loops, waits, children, usage and fencing
+
+These infrastructure contracts are available through the native engine, Elixir SDK
+and authenticated service. Hosts register immutable definitions and operations;
+applications submit a registered name/version. Schema 11 requires an explicit host
+migration before starting the new runtime. Dedicated agent CLI/MCP, scaffolding
+and authoring evaluations remain a later workstream.
+
+## Bounded workflow composition
+
+```elixir
+child = %{base_definition | steps: []}
+  |> Loom.Workflow.loop("repair",
+    %{operation: "generate", operation_version: "1", input: %{}},
+    %{operation: "verify", operation_version: "1", input: %{}},
+    max_iterations: 4, max_no_progress: 2)
+
+parent = %{base_definition | steps: []}
+  |> Loom.Workflow.child("candidate", child, %{"request" => "example"})
+  |> Loom.Workflow.wait("review", "reviewed", 60_000, ["candidate"])
+  |> Loom.Workflow.gate("approve", "product-approval-v1", dependencies: ["review"])
+```
+
+`base_definition` supplies explicit definition/policy versions and finite limits.
+Each verifier returns a normal correlated result with a host-verifiable receipt and
+`progress: %{candidate_digest: digest, progress_digest: digest,
+decision: :repair | :satisfied}`. Digests are lowercase SHA-256 hex. Products attest
+what verification means. Missing evidence, exhausted iterations and repeated
+candidates cannot publish a result. Every actual generate/verify dispatch uses the
+existing attempt, reservation and recovery machinery. Satisfied tails are skipped
+without another effect or charge. The original submission is retained unchanged;
+lowering version 1 and the finite expanded graph are durable.
+
+Limits: 1–32 iterations, 256 expanded steps per workflow, and at most 1,024 steps,
+64 children and depth 8 across a submitted child tree. Definitions containing loops
+or children additionally bound the expanded payload to 256 KiB and 4,096 traversal
+nodes. The existing plain-DAG public payload bounds remain unchanged. These are
+bounded declared trees, with no arbitrary runtime graph mutation. Child leaf outputs
+join under their step names; the join fails if it exceeds the parent's output limit
+or 4 KiB. Child steps create no wrapper attempt or duplicate charge.
+
+A child has a deterministic submission identity, the parent's scope and a deadline
+no later than its parent's. Descendant reservations count against every ancestor's
+original spending/token ceiling. Parent cancellation waits for observed child
+termination; unknown effects suspend the join. Existing diagnostic child links are
+separate and do not retroactively create a budget tree. Opt-in remote reattachment
+covers compatible loops, waits and child steps. Local effects retain the existing
+explicit reconciliation rules.
+
+## Named signals
+
+`Loom.Client.signal(client, run_id, command)` sends `POST /v1/runs/{id}/signals`:
+
+```elixir
+%{"command_id" => "review-123", "expected_revision" => snapshot["revision"],
+  "step_id" => "review", "signal_name" => "reviewed", "value" => %{"approved" => true}}
+```
+
+Native `Loom.signal/3` also includes `schema_version: 1` and `workflow_id`.
+Signals require current native `:signal` authority. The wait commits an absolute
+deadline when entered (timeout 1 ms–7 days, clamped to the workflow deadline).
+Restart cannot renew it. Payload, task completion, event and command receipt commit
+together. Exact replay returns the original reply; conflicting replay, wrong names,
+late signals and stale revisions are rejected. Signals are single-consumption waits;
+evidence-bound approval decisions still use gates.
+
+## Stable provider-call accounting
+
+Enable host `budget_microunits`, operation `reserve_microunits`, and workflow
+`max_cost_microunits`; optionally add `limits.max_tokens`. Inside a remote adapter:
+
+```elixir
+{:ok, grant} = Loom.Client.Worker.Runtime.reserve_usage(control, call_id, max_units, max_tokens)
+# Provider/gateway enforces the grant before spending and durably records its receipt.
+{:ok, _} = Loom.Client.Worker.Runtime.capture_usage(control, call_id, units, tokens, receipt_ref)
+```
+
+The independent `Loom.Client.Worker` and native `Loom.Workers` expose
+`reserve_usage`, `capture_usage` and `usage_status`. Commands carry workflow,
+attempt, claim and stable call IDs; reserve adds `max_microunits`/`max_tokens`,
+capture adds `microunits`/`tokens`/`receipt_ref`. There are at most 128 calls per attempt.
+The call ID is unique within the exact credential scope and instance. Current
+`:reserve_usage`, `:capture_usage`, `:usage_status` authority and original claim
+identity are required. The policy receives the operation intent, command and
+immutable reservation; it must verify provider evidence and receipt binding.
+
+Replay cannot extend a grant's expiry. Parallel reservations share the attempt's
+allowance and ancestor token limits. Unknown calls retain liability even when an
+operation reports completion. Captures may arrive out of order or after expiry;
+they record evidence and never grant new spending. Conflicting capture is rejected,
+known overruns remain charged, and overflow blocks further admission. Stable-call
+records supersede aggregate worker usage rather than charging twice. Reconciliation
+uses that same ledger. Existing explicit, authorized accounting corrections remain
+available after settlement. Pricing, plans, Stripe, entitlements and business ledger
+postings remain product responsibilities. Host gateways must enforce pre-call
+reservations; Loom cannot constrain an unrelated provider call made outside them.
+
+## Resource handover and transactional fencing
+
+`Loom.Leases` and `Loom.Client.Leases` expose `get`, `prepare`, `activate`, `release`.
+HTTP uses `POST /v1/leases/{action}`. Prepare supplies `resource_id`, `command_id`,
+`expected_fence`, `holder_id`, `ttl_ms` (1–300,000). Activate/release replace holder
+and TTL with `receipt_ref`; get needs only `resource_id`. Every action has its own
+native policy (`lease_read`, `lease_prepare`, `lease_activate`, `lease_release`).
+
+1. Prepare commits a newer monotonic fence in pending state.
+2. The product transaction installs that fence as inactive, revoking the previous
+   writer, and commits a receipt bound to resource, fence, holder and deadline.
+3. Host policy verifies that receipt; Loom activates the matching pending fence.
+4. The product consumes the trusted activation reply only if its installed fence,
+   holder and deadline still match. Every business write checks active state,
+   fence, holder and expiry in the same transaction as the mutation.
+
+Release similarly needs a product-side revocation receipt. Keep a terminal
+revocation tombstone: replaying an old activation reply must never revive a released
+fence. A reply is historical evidence, not current authority; check expiry locally.
+Takeover rejects an old writer even if its process continues running. Exact command
+replay resolves lost replies without inventing another fence. Retain receiver fence
+floors and receipts through cleanup. Restoring an older Loom database cannot establish
+a safe newer floor; the receiver must reject rollback and admission needs explicit
+reconciliation. Automated cross-store restore remains W13. No Atomic business table
+or production receiver is modified by this implementation.
+
+## Worker observations and optional tracing
+
+Runtime workers announce their session, monotonic sequence, operation versions,
+concurrency and active count. Use a distinct credential actor for each live worker
+process. Presence expires after 30 seconds, is discarded after 60 seconds, and is
+bounded to 64 identities per exact scope and 1,024 per instance. Restart clears it.
+Exact replay does not refresh it; replacement sessions wait for expiry. Application
+inventory uses `Loom.Client.Worker.inventory/1` (`GET /v1/workers`) and current
+`observe_workers`/`observe_worker` permissions. Observations never confer claim or
+execution authority.
+
+Set host and worker runtime `tracing: true`, and client `tracing: true` to propagate
+an existing caller context. The shared `loom_trace` package uses OpenTelemetry API
+1.5; the host supplies an optional SDK/exporter. Only validated version-00 W3C
+`traceparent` crosses boundaries; no baggage, credentials, prompts or payload
+attributes are emitted. Recovery inspections link to original execution context.
+Tracing defaults off and never changes idempotency or effect evidence.
+
+Use asynchronous batching with a finite queue and export timeout. The qualified
+SDK 1.7 queue limit is periodically enforced and can overshoot during bursts;
+it is not a strict instantaneous memory ceiling. Hosts needing a hard bound must
+supply an exporter/processor with that guarantee. The example exporter caps its
+allowlisted artifact at 256 KiB. Export loss and slow exporters must not block or
+repeat operations. Never use synchronous network export in storage callbacks.

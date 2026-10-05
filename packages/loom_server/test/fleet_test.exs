@@ -2,6 +2,8 @@ defmodule Loom.Server.FleetTest do
   use ExUnit.Case, async: false
   alias Loom.Client.Worker, as: W
   alias Loom.Client.Worker.Runtime
+  require Record
+  Record.defrecordp(:span, Record.extract(:span, from_lib: "opentelemetry/include/otel_span.hrl"))
 
   defmodule Policy do
     def authorize(action, context, _, %{table: table}),
@@ -17,6 +19,18 @@ defmodule Loom.Server.FleetTest do
       true = Runtime.allowed?(control)
       id = e["operation_id"]
       send(owner, {:executed, id, self(), control})
+
+      if e["traceparent"] do
+        worker_parent = :loom_trace.capture()
+
+        downstream =
+          :loom_trace.span(true, :undefined, "fixture.downstream", :parent, fn ->
+            :loom_trace.capture()
+          end)
+
+        send(owner, {:worker_trace, e["traceparent"], worker_parent, downstream})
+      end
+
       mode = e["input"]["workflow"]["mode"]
 
       if mode in ["effect_then_hold", "crash"] do
@@ -65,19 +79,40 @@ defmodule Loom.Server.FleetTest do
       }
   end
 
-  setup do
+  setup tags do
     table = :ets.new(:fleet_policy, [:public])
     effects = :ets.new(:fleet_effects, [:public])
     fixture = Loom.Testing.fixture()
+
+    fixture =
+      if tags[:accounting],
+        do: %{
+          fixture
+          | limits:
+              Map.merge(
+                fixture.limits,
+                %{max_tokens: 10, max_cost_microunits: 1000}
+              )
+        },
+        else: fixture
+
     remote = %{fixture | name: "remote", steps: [hd(fixture.steps)]}
     chain = %{fixture | name: "chain", steps: Enum.take(fixture.steps, 2)}
     local = %{remote | name: "local", steps: [%{hd(remote.steps) | operation: "fixture.local"}]}
-    entry = %{module: Local, options: %{}, effect: :idempotent_mutation, dispatch: :remote}
+
+    entry = %{
+      module: Local,
+      options: %{},
+      effect: :idempotent_mutation,
+      dispatch: :remote,
+      reserve_microunits: 10
+    }
 
     options = [
       id: "fleet-#{System.unique_integer([:positive])}",
       name: __MODULE__.Instance,
       storage: Loom.ServerTestStorage.storage(),
+      tracing: tags[:tracing] == true,
       capacity: %{max_workers: 1},
       remote: %{max_outstanding: 2, recovery: :reattach, cancel_grace_ms: 8000},
       authorization: %{module: Policy, options: %{table: table}},
@@ -87,6 +122,9 @@ defmodule Loom.Server.FleetTest do
         {"fixture.local", "1"} => %{module: Local, options: %{}, effect: :read_only}
       }
     ]
+
+    options =
+      if tags[:accounting], do: Keyword.put(options, :budget_microunits, 1000), else: options
 
     start_supervised!({Loom, options})
 
@@ -127,8 +165,389 @@ defmodule Loom.Server.FleetTest do
       options: options,
       directory: directory,
       effects: effects,
+      tracing: tags[:tracing] == true,
       table: table
     }
+  end
+
+  @tag accounting: true
+  test "stable calls reserve against attempt and token ceilings and settle exactly once", c do
+    id = submit(c, "remote", "usage")
+    identity = manual(c, id)
+    assert {:ok, _} = W.start(c.worker, identity)
+
+    first =
+      Map.merge(identity, %{
+        "call_id" => "provider-call-1",
+        "max_microunits" => 6,
+        "max_tokens" => 6
+      })
+
+    second = %{first | "call_id" => "provider-call-2", "max_microunits" => 4, "max_tokens" => 4}
+    assert {:ok, receipt} = W.reserve_usage(c.worker, first)
+    assert {:ok, ^receipt} = W.reserve_usage(c.worker, first)
+    assert {:error, _} = W.reserve_usage(c.worker, %{first | "max_microunits" => 5})
+    assert {:error, _} = W.reserve_usage(c.worker, %{second | "max_tokens" => 5})
+    assert {:error, _} = W.reserve_usage(c.worker, %{second | "max_microunits" => 5})
+    assert {:ok, _} = W.reserve_usage(c.worker, second)
+
+    report1 =
+      Map.merge(identity, %{
+        "call_id" => first["call_id"],
+        "microunits" => 3,
+        "tokens" => 4,
+        "receipt_ref" => "provider-receipt-1"
+      })
+
+    report2 = %{
+      report1
+      | "call_id" => second["call_id"],
+        "microunits" => 4,
+        "tokens" => 2,
+        "receipt_ref" => "provider-receipt-2"
+    }
+
+    assert {:ok, _} = W.capture_usage(c.worker, report2)
+    assert {:ok, recorded} = W.capture_usage(c.worker, report1)
+    assert {:ok, ^recorded} = W.capture_usage(c.worker, report1)
+    assert {:error, _} = W.capture_usage(c.worker, %{report1 | "microunits" => 2})
+    assert {:error, _} = W.capture_usage(c.worker, %{report1 | "call_id" => "never-reserved"})
+
+    assert {:ok, _} =
+             W.complete(
+               c.worker,
+               Map.merge(identity, %{
+                 "outcome" => "completed",
+                 "output" => %{},
+                 "receipt_ref" => "operation",
+                 "usage_microunits" => 0
+               })
+             )
+
+    await(id, :completed)
+    {:ok, %{"steps" => [step]}} = Loom.Client.get(c.app, id)
+    assert hd(step["attempts"])["budget"]["usage_microunits"] == 7
+    assert {:error, _} = W.reserve_usage(c.worker, %{first | "call_id" => "too-late"})
+  end
+
+  @tag accounting: true
+  test "unresolved calls keep liability after completion; late overruns are captured", c do
+    id = submit(c, "remote", "late-usage")
+    identity = manual(c, id)
+    assert {:ok, _} = W.start(c.worker, identity)
+
+    assert {:ok, _} =
+             W.reserve_usage(
+               c.worker,
+               Map.merge(
+                 identity,
+                 %{"call_id" => "late-call", "max_microunits" => 10, "max_tokens" => 10}
+               )
+             )
+
+    assert {:ok, _} =
+             W.complete(
+               c.worker,
+               Map.merge(identity, %{
+                 "outcome" => "completed",
+                 "output" => %{},
+                 "receipt_ref" => "operation",
+                 "usage_microunits" => 0
+               })
+             )
+
+    await(id, :completed)
+    {:ok, %{"steps" => [step]}} = Loom.Client.get(c.app, id)
+    assert hd(step["attempts"])["budget"]["status"] == "reserved"
+    {:ok, before_check} = Loom.Client.get(c.app, id)
+
+    {:ok, _} =
+      Loom.Client.reconcile(c.app, id, %{
+        "command_id" => "check-unknown-usage",
+        "expected_revision" => before_check["revision"],
+        "step_id" => "draft",
+        "attempt_id" => identity["attempt_id"]
+      })
+
+    eventually(fn ->
+      {:ok, detail} = Loom.Client.attempt(c.app, id, "draft", identity["attempt_id"])
+      detail["reconciliation"]["status"] == "checked"
+    end)
+
+    {:ok, %{"steps" => [checked]}} = Loom.Client.get(c.app, id)
+    assert hd(checked["attempts"])["budget"]["status"] == "reserved"
+
+    report =
+      Map.merge(identity, %{
+        "call_id" => "late-call",
+        "microunits" => 14,
+        "tokens" => 12,
+        "receipt_ref" => "overrun-evidence"
+      })
+
+    assert {:ok, _} = W.capture_usage(c.worker, report)
+    {:ok, %{"steps" => [step]}} = Loom.Client.get(c.app, id)
+    assert hd(step["attempts"])["budget"]["usage_microunits"] == 14
+    assert hd(step["attempts"])["budget"]["status"] == "overrun"
+  end
+
+  @tag accounting: true
+  test "concurrent call reservations share one attempt allowance and revoked capture stays denied",
+       c do
+    id = submit(c, "remote", "racing-calls")
+    identity = manual(c, id)
+    {:ok, _} = W.start(c.worker, identity)
+
+    results =
+      1..8
+      |> Task.async_stream(
+        fn n ->
+          body =
+            Map.merge(identity, %{
+              "call_id" => "race-#{n}",
+              "max_microunits" => 6,
+              "max_tokens" => 6
+            })
+
+          {body, W.reserve_usage(c.worker, body)}
+        end,
+        max_concurrency: 8
+      )
+      |> Enum.map(fn {:ok, r} -> r end)
+
+    winners = for {body, {:ok, _}} <- results, do: body
+    assert length(winners) == 1
+
+    report =
+      Map.merge(identity, %{
+        "call_id" => hd(winners)["call_id"],
+        "microunits" => 4,
+        "tokens" => 4,
+        "receipt_ref" => "fixture-race"
+      })
+
+    :ets.insert(c.table, {{"worker", :capture_usage}, true})
+    assert {:error, %{status: 403}} = W.capture_usage(c.worker, report)
+    :ets.delete(c.table, {"worker", :capture_usage})
+    assert {:ok, _} = W.capture_usage(c.worker, report)
+  end
+
+  @tag :postgres
+  @tag accounting: true
+  test "call reservations survive restart, retain exact identity and accept one late receipt",
+       c do
+    id = submit(c, "remote", "restart-call")
+    identity = manual(c, id)
+    {:ok, _} = W.start(c.worker, identity)
+
+    reservation =
+      Map.merge(identity, %{
+        "call_id" => "persistent-call",
+        "max_microunits" => 10,
+        "max_tokens" => 10
+      })
+
+    {:ok, receipt} = W.reserve_usage(c.worker, reservation)
+    stop_supervised!({Loom.Instance, c.options[:id]})
+    start_supervised!({Loom, c.options})
+    assert {:ok, ^receipt} = W.reserve_usage(c.worker, reservation)
+
+    report =
+      Map.merge(identity, %{
+        "call_id" => "persistent-call",
+        "microunits" => 8,
+        "tokens" => 8,
+        "receipt_ref" => "persistent-receipt"
+      })
+
+    {:ok, settled} = W.capture_usage(c.worker, report)
+    assert {:ok, ^settled} = W.capture_usage(c.worker, report)
+
+    {:ok, _} =
+      W.complete(
+        c.worker,
+        Map.merge(identity, %{
+          "outcome" => "completed",
+          "output" => %{},
+          "receipt_ref" => "completed"
+        })
+      )
+
+    await(id, :completed)
+    {:ok, %{"steps" => [step]}} = Loom.Client.get(c.app, id)
+    assert hd(step["attempts"])["budget"]["usage_microunits"] == 8
+  end
+
+  @tag tracing: true
+  test "real OpenTelemetry connects submission, dispatch, worker and downstream without changing replay",
+       c do
+    Application.put_env(:opentelemetry, :processors, [
+      {:otel_batch_processor,
+       %{
+         exporter: {:otel_exporter_pid, self()},
+         scheduled_delay_ms: 10,
+         max_queue_size: 64,
+         exporting_timeout_ms: 1000
+       }}
+    ])
+
+    {:ok, _} = Application.ensure_all_started(:opentelemetry)
+
+    on_exit(fn ->
+      Application.stop(:opentelemetry)
+      Application.delete_env(:opentelemetry, :processors)
+    end)
+
+    parent = "00-11111111111111111111111111111111-2222222222222222-01"
+    client = Map.put(c.app, :tracing, true)
+
+    id =
+      :loom_trace.span(true, parent, "fixture.request", :parent, fn ->
+        submit(%{c | app: client}, "remote", "traced")
+      end)
+
+    # A new request span must preserve the original durable submission identity.
+    assert ^id =
+             :loom_trace.span(true, :undefined, "fixture.replay", :parent, fn ->
+               submit(%{c | app: client}, "remote", "traced")
+             end)
+
+    start_runtime(c)
+    await(id, :completed)
+    assert_receive {:worker_trace, dispatch_parent, worker_parent, downstream}, 3000
+
+    for p <- [dispatch_parent, worker_parent, downstream] do
+      assert String.starts_with?(p, "00-11111111111111111111111111111111-")
+    end
+
+    refute dispatch_parent == worker_parent
+    refute worker_parent == downstream
+    spans = collect_spans([], 100)
+    names = Enum.map(spans, &span(&1, :name))
+
+    for name <- [
+          "loom.http",
+          "loom.submission",
+          "loom.dispatch",
+          "loom.worker.execute",
+          "fixture.downstream"
+        ] do
+      assert name in names
+    end
+
+    worker = Enum.find(spans, &(span(&1, :name) == "loom.worker.execute"))
+    child = Enum.find(spans, &(span(&1, :name) == "fixture.downstream"))
+    assert span(child, :parent_span_id) == span(worker, :span_id)
+    assert :loom_trace.capture() == :undefined
+    assert {:ok, %{"workers" => [_]}} = W.inventory(c.app)
+  end
+
+  defp collect_spans(acc, timeout) do
+    receive do
+      {:span, value} -> collect_spans([value | acc], timeout)
+    after
+      timeout -> acc
+    end
+  end
+
+  test "presence is scoped, replay does not renew, stale sessions can be replaced", c do
+    command = %{
+      "session_id" => "boot-1",
+      "sequence" => 1,
+      "active" => 0,
+      "max_concurrency" => 2,
+      "operations" => filters()["operations"]
+    }
+
+    assert {:ok, receipt} = W.presence(c.worker, command)
+    assert {:ok, ^receipt} = W.presence(c.worker, command)
+    assert {:ok, %{"workers" => [row]}} = W.inventory(c.app)
+    assert row["freshness"] == "fresh"
+    assert row["active"] == 0
+    assert {:error, %{status: 403}} = W.presence(c.app, command)
+    assert {:error, %{status: 403}} = W.inventory(c.worker)
+    assert {:error, _} = W.presence(c.worker, %{command | "session_id" => "boot-2"})
+    assert {:error, _} = W.presence(c.worker, %{command | "active" => 1})
+    assert {:ok, _} = W.presence(c.worker, %{command | "sequence" => 2, "active" => 1})
+    assert {:error, _} = W.presence(c.worker, command)
+
+    presence = :loom_instance.service(__MODULE__.Instance, :loom_worker_presence)
+
+    :sys.replace_state(presence, fn rows ->
+      Map.new(rows, fn {key, value} -> {key, %{value | seen: value.seen - 30_001}} end)
+    end)
+
+    assert {:ok, %{"workers" => [stale]}} = W.inventory(c.app)
+    assert stale["freshness"] == "stale"
+    assert stale["active"] == nil
+    assert {:ok, _} = W.presence(c.worker, %{command | "session_id" => "boot-2"})
+    assert {:error, _} = W.presence(c.worker, %{command | "sequence" => 3})
+
+    :ets.insert(c.table, {{context("app").actor.id, :observe_worker}, true})
+    assert {:ok, %{"workers" => []}} = W.inventory(c.app)
+    :ets.insert(c.table, {{context("worker").actor.id, :worker_presence}, true})
+    assert {:error, %{status: 403}} = W.presence(c.worker, command)
+  end
+
+  test "presence is isolated by credential scope and retention is bounded", c do
+    command = %{
+      "session_id" => "boot",
+      "sequence" => 1,
+      "active" => 0,
+      "max_concurrency" => 1,
+      "operations" => filters()["operations"]
+    }
+
+    assert {:ok, _} = W.presence(%{c.worker | token: "other"}, command)
+    assert {:ok, %{"workers" => []}} = W.inventory(c.app)
+    presence = :loom_instance.service(__MODULE__.Instance, :loom_worker_presence)
+
+    :sys.replace_state(presence, fn rows ->
+      Map.new(rows, fn {key, value} -> {key, %{value | seen: value.seen - 60_001}} end)
+    end)
+
+    assert {:ok, %{"workers" => []}} = W.inventory(c.app)
+    assert :sys.get_state(presence) == %{}
+
+    assert {:error, %{status: 422}} = W.presence(c.worker, %{command | "active" => 2})
+    assert {:error, %{status: 422}} = W.presence(c.worker, Map.put(command, "scope", %{}))
+  end
+
+  test "presence enforces instance and scope bounds under concurrent announcements", c do
+    command = %{
+      session_id: "boot",
+      sequence: 1,
+      active: 0,
+      max_concurrency: 1,
+      operations: [%{operation: "fixture.draft", version: "1"}]
+    }
+
+    publish = fn scope, n ->
+      context = %{
+        context("worker")
+        | scope: %{application: scope, tenant: "test", resource: "runs"},
+          actor: %{id: "worker-#{n}", authority_ref: "fixture"}
+      }
+
+      Loom.Workers.presence(__MODULE__.Instance, context, command)
+    end
+
+    results =
+      1..65
+      |> Task.async_stream(&publish.("app", &1), max_concurrency: 8)
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    assert Enum.count(results, &match?({:ok, _}, &1)) == 64
+    assert {:ok, %{"workers" => rows}} = W.inventory(c.app)
+    assert length(rows) == 64
+
+    for scope <- 1..15, worker <- 1..64 do
+      assert {:ok, _} = publish.("scope-#{scope}", worker)
+    end
+
+    assert {:error, %{code: :presence_limit_reached}} = publish.("overflow", 1)
+    presence = :loom_instance.service(__MODULE__.Instance, :loom_worker_presence)
+    assert map_size(:sys.get_state(presence)) == 1024
   end
 
   test "global scoped discovery, operation routing and separate finite remote admission", c do
@@ -223,6 +642,47 @@ defmodule Loom.Server.FleetTest do
     refute Runtime.allowed?(control)
     {:ok, details} = Loom.Client.attempt(c.app, id, "draft", attempt)
     assert details["status"] == "cancelled"
+  end
+
+  test "cancellation marks remote cleanup atomically even when the scheduler is paused", c do
+    id = submit(c, "remote", "cancel-handoff")
+    identity = manual(c, id)
+    {:ok, _} = W.start(c.worker, identity)
+    manager = :loom_instance.service(__MODULE__.Instance, :loom_project_sup_sup)
+    {:ok, supervisor} = :loom_project_sup_sup.project_pid(manager, id)
+
+    {:loom_scheduler, scheduler, _, _} =
+      List.keyfind(:supervisor.which_children(supervisor), :loom_scheduler, 0)
+
+    :ok = :sys.suspend(scheduler)
+
+    try do
+      {:ok, snapshot} = Loom.Client.get(c.app, id)
+
+      {:ok, _} =
+        Loom.Client.cancel(c.app, id, %{
+          "command_id" => "cancel",
+          "expected_revision" => snapshot["revision"],
+          "reason" => "paused scheduler"
+        })
+
+      assert {:ok, %{"cancel_requested" => true}} = W.status(c.worker, identity)
+      Process.sleep(200)
+
+      assert {:ok, %{"requires_reconciliation" => false}} =
+               W.complete(
+                 c.worker,
+                 Map.merge(identity, %{
+                   "outcome" => "cancelled",
+                   "output" => %{},
+                   "receipt_ref" => "cleaned"
+                 })
+               )
+    after
+      :sys.resume(scheduler)
+    end
+
+    await(id, :cancelled)
   end
 
   @tag :postgres
@@ -331,6 +791,7 @@ defmodule Loom.Server.FleetTest do
          client: c.worker,
          directory: c.directory,
          concurrency: 2,
+         tracing: c.tracing,
          operations:
            Map.new(
              ["fixture.draft", "fixture.review"],

@@ -61,10 +61,10 @@ fleet quotas and a production credential issuer remain later work.
 ## Version 1 routes
 
 The [API reference](API.md) defines read options, pagination, validation errors and
-compatibility conventions. The server/client now cover all 51 existing facade methods,
+compatibility conventions. The server/client now cover all 52 existing facade methods,
 plus capability discovery. Two facade methods are client subscription consumers over
-existing read routes. Seven separate worker methods extend that surface. The
-[OpenAPI document](priv/openapi.json) inventories all 57 HTTP operations; its projection responses remain extensible. See its route and command
+existing read routes. Eleven worker command methods, one fleet inventory method and four lease methods extend that surface. The
+[OpenAPI document](priv/openapi.json) inventories all 67 HTTP operations; its projection responses remain extensible. See its route and command
 tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
@@ -151,8 +151,9 @@ Workers have scoped discovery across workflows, independent bounded remote admis
 a supervised client runtime and observed cancellation cleanup. Compatible remote-only
 workflows can opt into reattachment of their original attempts after restart. See the
 [worker contract](API.md#discoverable-workers-and-reattachment-s2b). Dynamic worker
-presence and trace propagation remain planned. Production cutover also needs
-accounting, fairness, resource fencing and Airlock integration. Deploy schema 10
+presence, trace propagation, bounded composition, stable-call accounting and resource
+fencing are implemented in this slice. Production cutover still needs fairness,
+Airlock and the remaining integration milestones. Deploy schema 11
 explicitly before starting this version.
 
 ## Packaged durable host
@@ -182,3 +183,6 @@ and worker routes; application credentials cannot use worker routes. Use
 [worker protocol](API.md#remote-worker-protocol-s2a). Live completions advance the
 graph. Expiry preserves uncertainty. Restart defaults to explicit reconciliation;
 `remote.recovery: :reattach` enables the eligible remote-only profile.
+
+See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
+workflows, stable-call accounting, resource fencing, worker inventory and tracing.

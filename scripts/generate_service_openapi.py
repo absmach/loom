@@ -164,9 +164,33 @@ def generate():
     add("schedule_history", "get", "/v1/schedules/{schedule}/history", {"after_sequence": integer(), "limit": integer(1, 100)})
     add("schedule_result", "get", "/v1/schedule-commands/{command}")
     worker_identity = {"workflow_id": ID, "attempt_id": ID, "claim_id": ID}
-    for action in ["discover", "pending", "claim", "start", "heartbeat", "complete", "status"]:
+    for action in ["get", "prepare", "activate", "release"]:
+        fields = {"resource_id": ID}
+        if action != "get":
+            fields.update(command_id=ID, expected_fence=integer())
+        if action == "prepare":
+            fields.update(holder_id=ID, ttl_ms=integer(1, 300000))
+        if action in ["activate", "release"]:
+            fields["receipt_ref"] = ID
+        add("lease_" + action, "post", "/v1/leases/" + action, body=obj(fields))
+        paths["/v1/leases/" + action]["post"]["x-client-module"] = "Loom.Client.Leases"
+    for action, extra in [("reserve_usage", {"max_microunits": integer(), "max_tokens": integer()}),
+                          ("capture_usage", {"microunits": integer(), "tokens": integer(), "receipt_ref": ID}),
+                          ("usage_status", {})]:
+        add("worker_" + action, "post", "/v1/worker/" + action,
+            body=obj({**worker_identity, "call_id": ID, **extra}), role="worker")
+        paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
+    add("signal", "post", "/v1/runs/{id}/signals", body=obj({**REV, "step_id": ID,
+        "signal_name": ID, "value": JSON_VALUE}))
+    add("worker_inventory", "get", "/v1/workers")
+    paths["/v1/workers"]["get"]["x-client-module"] = "Loom.Client.Worker"
+    for action in ["presence", "discover", "pending", "claim", "start", "heartbeat", "complete", "status"]:
         fields = {"workflow_id": ID} if action == "pending" else dict(worker_identity)
         optional = []
+        if action == "presence":
+            fields = {"session_id": ID, "sequence": integer(1),
+                      "operations": array(obj({"operation": ID, "version": ID}), 1, 32),
+                      "max_concurrency": integer(1, 1024), "active": integer(0, 1024)}
         if action == "discover":
             fields = {"operations": array(obj({"operation": ID, "version": ID}), 1, 32),
                       "after_id": string(), "limit": integer(1, 64)}
@@ -176,7 +200,10 @@ def generate():
         if action == "complete":
             fields.update(outcome=enum("completed", "failed", "cancelled", "uncertain"), output=JSON_VALUE,
                           receipt_ref=ID, usage_microunits=integer())
-            optional = ["usage_microunits"]
+            fields["progress"] = obj({"candidate_digest": {**string(64, 64), "pattern": "^[0-9a-f]{64}$"},
+                                      "progress_digest": {**string(64, 64), "pattern": "^[0-9a-f]{64}$"},
+                                      "decision": enum("repair", "satisfied")})
+            optional = ["usage_microunits", "progress"]
         add("worker_" + action, "post", "/v1/worker/" + action, body=obj(fields, optional), role="worker")
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     return {"openapi": "3.1.0", "info": {"title": "Loom HTTP API", "version": "1.0.0",

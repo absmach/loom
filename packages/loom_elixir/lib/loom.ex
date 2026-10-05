@@ -15,6 +15,10 @@ defmodule Loom do
   defdelegate child_spec(options), to: Loom.Instance
   defdelegate start_link(options), to: Loom.Instance
 
+  @doc "Deliver a named signal to a reviewed waiting step. Exact command replay is idempotent."
+  def signal(instance, context, command),
+    do: call(fn -> :loom_control.signal(instance, context, command) end)
+
   @doc "Discover authorized retained events across runs. Cursors expire when visible evidence changes; reads never dispatch work."
   def event_feed(instance, context, options \\ []),
     do:

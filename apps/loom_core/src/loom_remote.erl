@@ -13,9 +13,9 @@ request(Instance, Action, Context, Command) ->
                 discover -> discover(O, Context, Command);
                 pending -> pending(O, Context, maps:get(workflow_id, Command));
                 _ -> loom_store:authorized_transaction(loom_services:store(O),
-                    fun() -> lookup(O, Context, Command) end,
+                    fun() -> lookup(O, Context, Command, Action) end,
                     fun(Snapshot) -> authorize(Action, O, Context, Command, Snapshot) end,
-                    fun({ok, P, E}) -> update(Action, O, Context, Command, P, E) end)
+                    fun({ok, P, E, _}) -> update(Action, O, Context, Command, P, E) end)
             end
     end.
 pending(O, C, Id) ->
@@ -31,19 +31,24 @@ pending(O, C, Id) ->
             Error -> Error end;
         Error -> Error
     end.
-lookup(O, C, Cmd) ->
+lookup(O, C, Cmd, Action) ->
     case loom_workflow:lookup(O, C, maps:get(workflow_id, Cmd)) of
         {ok, P} -> case loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, Cmd)) of
-            {ok, E = #execution{project_id = Id, result = #{remote_worker := _, intent := _}}} when Id =:= P#project.id -> {ok, P, E};
+            {ok, E = #execution{project_id = Id, result = #{remote_worker := _, intent := _}}} when Id =:= P#project.id ->
+                Permissions = case lists:member(Action, [claim, start, heartbeat]) of
+                    true -> loom_operation:permission_snapshot(P, O, maps:get(context, loom_workflow:metadata(P)), maps:get(intent, E#execution.result));
+                    false -> {ok, []}
+                end,
+                {ok, P, E, Permissions};
             _ -> err(not_found) end;
         Error -> Error
     end.
 authorize(_, _, _, _, {error, _} = Error) -> Error;
-authorize(A, O, C, Cmd, {ok, P, E}) ->
+authorize(A, O, C, Cmd, {ok, _P, E, Permissions}) ->
     I = maps:get(intent, E#execution.result),
     case loom_authorization:check(O, action(A), C, I#{command => Cmd}) of
         ok when A =:= claim; A =:= start; A =:= heartbeat ->
-            case loom_operation:execution_permissions(P, O, maps:get(context, loom_workflow:metadata(P)), I) of
+            case loom_operation:authorize_permissions(Permissions, O) of
                 ok -> ok;
                 _ -> err(forbidden)
             end;
@@ -98,7 +103,7 @@ heartbeat(O, Cmd, P, E, R) ->
     end.
 complete(O, Cmd, P, E, R) ->
     I = maps:get(intent, E#execution.result),
-    Result = maps:merge(identity(I), maps:with([outcome, output, receipt_ref, usage_microunits], Cmd)),
+    Result = maps:merge(identity(I), maps:with([outcome, output, receipt_ref, usage_microunits, progress], Cmd)),
     case maps:find(reported_result, R) of
         {ok, Result} -> {ok, maps:get(completion_reply, R)};
         {ok, _} -> err(idempotency_conflict);
@@ -116,8 +121,11 @@ expiry(E) -> min(now_ms() + 30000, maps:get(deadline_unix_ms, maps:get(intent, E
 now_ms() -> erlang:system_time(millisecond).
 await(O, I) ->
     Store = loom_services:store(O),
-    {ok, E} = loom_store:get(Store, executions, maps:get(attempt_id, I)),
-    {ok, P} = loom_store:get(Store, projects, E#execution.project_id),
+    {E, P} = loom_store:read_transaction(Store, fun() ->
+        {ok, Execution} = loom_store:get(Store, executions, maps:get(attempt_id, I)),
+        {ok, Project} = loom_store:get(Store, projects, Execution#execution.project_id),
+        {Execution, Project}
+    end),
     R = maps:get(remote_worker, E#execution.result),
     case {observable(P, E, R), maps:find(reported_result, R)} of
         {true, {ok, Result}} -> Result;
@@ -158,7 +166,7 @@ valid(discover, C, Cmd) when is_map(Cmd) ->
 valid(A, C, Cmd) when is_map(Cmd) ->
     Keys = case A of pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
-    Optional = case A of complete -> [usage_microunits]; _ -> [] end,
+    Optional = case A of complete -> [usage_microunits, progress]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso

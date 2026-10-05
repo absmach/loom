@@ -65,7 +65,13 @@ defmodule Loom.Server.Router do
          :ok <- route_access(conn, principal),
          :ok <- command_query(conn),
          {:ok, conn, body} <- body(conn) do
-      dispatch(conn, config, principal, body)
+      parent =
+        case get_req_header(conn, "traceparent") do
+          [value] -> value
+          _ -> nil
+        end
+
+      Loom.Tracing.http(config.instance, parent, fn -> dispatch(conn, config, principal, body) end)
     else
       {:error, %{code: code} = detail} -> error(conn, code, detail)
       {:error, code} -> error(conn, code)
@@ -135,6 +141,43 @@ defmodule Loom.Server.Router do
 
   defp dispatch(%{method: "POST", path_info: ["v1", "worker", action]} = conn, config, p, body) do
     result(conn, Loom.Server.Workers.request(config.instance, p.context, action, body))
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "workers"]} = conn, config, p, _) do
+    query(conn, :none, fn _ -> Loom.Workers.inventory(config.instance, p.context, %{}) end)
+  end
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "leases", action]} = conn, config, p, body)
+       when action in ["get", "prepare", "activate", "release"] do
+    {function, schema} =
+      %{
+        "get" => {:get, :lease_get},
+        "prepare" => {:prepare, :lease_prepare},
+        "activate" => {:activate, :lease_activate},
+        "release" => {:release, :lease_release}
+      }[action]
+
+    with {:ok, native} <- Command.decode(body, schema) do
+      result(
+        conn,
+        apply(Loom.Leases, function, [
+          config.instance,
+          p.context,
+          Map.delete(native, :schema_version)
+        ])
+      )
+    else
+      error -> result(conn, error)
+    end
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "signals"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    command(conn, body, :signal, %{workflow_id: id}, &Loom.signal(config.instance, p.context, &1))
   end
 
   defp dispatch(%{method: "GET", path_info: ["v1", "capabilities"]} = conn, _, p, _) do

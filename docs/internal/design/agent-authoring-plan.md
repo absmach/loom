@@ -5,10 +5,11 @@
 **Requirements:** [Platform PRD](loom-platform-prd.md), AF-01–AF-10.
 **Programme:** [Complete implementation programme](loom-completion-plan.md), W19.
 
-W19 makes agents the primary authors and operators of Loom workflows. It starts with
-the next larger batch, alongside the remaining S2c runtime work, and stays a release
-requirement throughout S3–S8. Its number preserves existing workstream identifiers;
-it does not place this goal last in priority or delivery order.
+W19 makes agents the primary authors and operators of Loom workflows. The owner
+confirmed infrastructure-first delivery: finish S2c, continue the infrastructure and
+integration milestones, then build dedicated authoring tooling and evaluations.
+Agent-friendly public contracts remain a design requirement throughout. W19 remains
+a central product goal, but its tools and measured acceptance do not gate S3–S8.
 
 ## Ownership and implementation boundaries
 
@@ -45,11 +46,11 @@ phase or a request for another general approval. Extend existing builders, valid
 OpenAPI and examples before adding abstractions. Keep unsupported loop/child semantics
 explicit until their engine gates exist.
 
-## Next larger batch: AF1, a usable authoring baseline
+## First authoring batch after infrastructure: AF1, a usable authoring baseline
 
-Deliver A0–A3 as one coherent slice over today's fixed-workflow engine, with the
-minimum development command surface from A3. S2c can progress alongside it; fleet
-inventory/tracing must not postpone the authoring work to the end of the programme.
+Deliver A0–A3 as one coherent slice after the infrastructure milestones, with the
+minimum development command surface from A3. Begin with fixed-workflow examples; A5
+extends the tools and evaluations to the completed loop/wait/child semantics.
 Do not label AF1 a complete deployment platform or a completed W19.
 
 - [ ] Audit the current authoring journey from a clean consumer repository, including
@@ -136,8 +137,9 @@ Report unsuccessful and interrupted attempts with their reason and denominator.
   authoring path, catalogue, actionable responses and public development tools over it.
 - **W2/S2c:** new worker inventory/routing must be discoverable and diagnosable through
   agent tools. Keep runtime authority and worker journals in the engine/client runtime.
-- **W3/W5/W6:** evaluate authoring examples before freezing new loop/accounting/fencing
-  syntax; every new primitive ships its schema, diagnostic, fixture and guide together.
+- **W3/W5/W6:** preserve usable public contracts during infrastructure delivery; every
+  new primitive ships its schema, diagnostic, fixture and guide together. Dedicated
+  authoring tools and model-based evaluations follow in W19.
 - **W9/W10:** tool discovery respects scope and roles; human review and agent operation
   consume the same evidence and command preconditions. No automatic privilege escalation.
 - **W17:** add authoring workload/quality measurements to service reliability evidence;

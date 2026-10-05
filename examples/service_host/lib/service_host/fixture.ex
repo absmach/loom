@@ -1,9 +1,15 @@
 defmodule ServiceHost.Fixture do
   @moduledoc "Deterministic fixture authority only. No shell, model, product write or production grants."
   def operations do
-    Map.new(["fixture.draft", "fixture.review"], fn name ->
+    Map.new(["fixture.draft", "fixture.review", "fixture.generate", "fixture.verify"], fn name ->
       {{name, "1"},
-       %{module: __MODULE__, options: %{}, dispatch: :remote, effect: :idempotent_mutation}}
+       %{
+         module: __MODULE__,
+         options: %{},
+         dispatch: :remote,
+         effect: :idempotent_mutation,
+         reserve_microunits: if(name in ["fixture.generate", "fixture.verify"], do: 10, else: 0)
+       }}
     end)
   end
 
@@ -12,9 +18,35 @@ defmodule ServiceHost.Fixture do
     definition = %{definition | steps: Enum.take(definition.steps, 2)}
     definition = put_in(definition, [:limits, :max_duration_ms], 600_000)
 
-    Map.new(["fixture-code", "fixture-text"], fn name ->
-      {{name, "1"}, %{definition | name: name}}
-    end)
+    simple =
+      Map.new(["fixture-code", "fixture-text"], fn name ->
+        {{name, "1"}, %{definition | name: name}}
+      end)
+
+    base = %{
+      definition
+      | steps: [],
+        limits:
+          Map.merge(definition.limits, %{max_steps: 32, max_cost_microunits: 100, max_tokens: 100})
+    }
+
+    child =
+      Loom.Workflow.loop(
+        base,
+        "repair",
+        %{operation: "fixture.generate", operation_version: "1", input: %{}},
+        %{operation: "fixture.verify", operation_version: "1", input: %{}},
+        max_iterations: 3
+      )
+
+    integrated =
+      %{base | name: "fixture-integrated"}
+      |> Loom.Workflow.child("child", child, %{"mode" => "integrated", "pause_loop" => true})
+      |> Loom.Workflow.wait("review", "reviewed", 120_000, ["child"])
+      |> Loom.Workflow.gate("approve", "fixture-approval-v1", dependencies: ["review"])
+      |> Loom.Workflow.operation("publish", "fixture.draft", "1", dependencies: ["approve"])
+
+    Map.put(simple, {"fixture-integrated", "1"}, integrated)
   end
 
   def principal(role),
@@ -30,6 +62,10 @@ defmodule ServiceHost.Fixture do
   def authorize(action, context, resource, _) do
     worker_actions = [
       :worker_discover,
+      :worker_presence,
+      :reserve_usage,
+      :capture_usage,
+      :usage_status,
       :worker_pending,
       :worker_claim,
       :worker_start,
@@ -39,6 +75,13 @@ defmodule ServiceHost.Fixture do
     ]
 
     app_actions = [
+      :observe_workers,
+      :child_start,
+      :signal,
+      :gate_decision,
+      :repair,
+      :settle_usage,
+      :observe_worker,
       :reattach,
       :submit,
       :read,

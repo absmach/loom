@@ -1,4 +1,14 @@
 defmodule Loom.Client do
+  @doc "Deliver a named signal to the reviewed waiting step; preserve the command on transport retry."
+  def signal(client, id, command),
+    do:
+      Loom.Client.Transport.request(
+        client,
+        :post,
+        "/v1/runs/" <> URI.encode_www_form(id) <> "/signals",
+        command
+      )
+
   @moduledoc """
   Engine-independent v1 HTTP client. Returns string-keyed JSON maps.
 

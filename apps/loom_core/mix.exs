@@ -10,7 +10,10 @@ defmodule LoomCore.MixProject do
       app: :loom_core,
       version: "0.1.0",
       compilers: [:erlang, :app],
-      deps: [{:loom_store, path: Path.expand("../loom_store", __DIR__)}]
+      deps: [
+        {:loom_store, path: Path.expand("../loom_store", __DIR__)},
+        {:loom_trace, path: Path.expand("../loom_trace", __DIR__)}
+      ]
     ]
   end
 

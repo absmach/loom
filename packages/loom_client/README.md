@@ -26,7 +26,7 @@ Loom.Client.cancel(client, id, %{
 })
 ```
 
-The client covers all 51 existing main SDK methods, including administrative controls,
+The client covers all 52 existing main SDK methods, including administrative controls,
 attempt reports, measurements, usage corrections, child submission and acknowledged
 event/activity subscriptions. `capabilities/1` is an additional service method.
 Seven worker methods and the supervised worker runtime are supplied separately below.
@@ -187,3 +187,6 @@ and a stable worker name and endpoint. It retains at most 128 entries and 16 MiB
 Its files contain envelopes/results but no bearer credential. Synced atomic file
 replacement supports process-crash recovery; power-loss durability depends on the
 host storage. Provider idempotency and resource fencing remain adapter obligations.
+
+See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
+workflows, stable-call accounting, resource fencing, worker inventory and tracing.

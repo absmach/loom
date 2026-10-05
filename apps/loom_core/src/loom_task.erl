@@ -34,6 +34,7 @@ handle_event(enter, _, Status, D = #{task := T, options := O, owner := Owner}) -
             end
         end)
     end,
+    loom_signal:arm(Next, O),
     case Owner of undefined -> ok; _ -> Owner ! {task_status, T#task.id, Status} end,
     {keep_state, maps:without([committed, execution], D#{task => Next})};
 handle_event({call, From}, {gate_commit, Decision, Project, Statuses, Audit}, waiting_gate, D = #{task := T, options := O}) ->
@@ -45,15 +46,43 @@ handle_event({call, From}, {gate_commit, Decision, Project, Statuses, Audit}, wa
         error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
         error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
     end;
+handle_event({call, From}, {signal_commit, Value, Project, Statuses, Audit}, waiting_signal,
+        D = #{task := T, options := O}) ->
+    Store = loom_services:store(O),
+    Result = try loom_store:transaction(Store, fun() ->
+        case erlang:system_time(millisecond) < loom_signal:deadline(Project, T#task.id) of
+            true ->
+                Next = T#task{status = completed, execution_history = T#task.execution_history ++
+                    [#{signal_received => true, operation_result => #{outcome => completed, output => Value}}]},
+                Saved = loom_workflow:save(Project, Statuses, O, workflow_signalled, Audit, [{tasks, Next}]),
+                {ok, Saved, Next};
+            false -> loom_workflow:error_result(wait_expired)
+        end
+    end) catch
+        error:stale_revision -> loom_workflow:error_result(stale_revision);
+        error:{transaction_aborted, {stale_revision, _}} -> loom_workflow:error_result(stale_revision)
+    end,
+    case Result of
+        {ok, Saved, Next} -> {next_state, completed, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]};
+        Error -> {keep_state, D, [{reply, From, Error}]}
+    end;
+handle_event(info, signal_timeout, waiting_signal, D) ->
+    transition(cast, failed, D);
+handle_event({call, From}, {child_join, Status, Output}, waiting_child, D = #{task := T}) ->
+    Result = #{child_join => true, operation_result => #{outcome => Status, output => Output}},
+    transition({call, From}, Status, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
 handle_event(Type, {with_execution, Action, Execution}, Status, D) ->
     handle_event(Type, Action, Status, D#{execution => Execution});
 handle_event({call, From}, get_task, _, D) -> {keep_state, D, [{reply, From, maps:get(task, D)}]};
 handle_event(Type, mark_ready, waiting_dependencies, D = #{task := T}) ->
-    transition(Type, case T#task.worker_type of gate -> waiting_gate; _ -> ready end, D);
+    transition(Type, case T#task.worker_type of gate -> waiting_gate; wait -> waiting_signal;
+        child -> waiting_child; _ -> ready end, D);
 handle_event(Type, start_running, ready, D) -> transition(Type, running, D);
 handle_event(Type, {complete_running, #{operation_result := R} = Result}, running, D = #{task := T}) ->
-    Status = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain end,
-    transition(Type, Status, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
+    Status0 = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain end,
+    {Status, LoopDecision} = loom_loop:status(Status0, D, R),
+    Recorded = case LoopDecision of not_applicable -> Result; _ -> Result#{loop_decision => LoopDecision} end,
+    transition(Type, Status, D#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}});
 handle_event(Type, {fail_running, Reason}, running, D = #{task := T}) ->
     transition(Type, uncertain, D#{task => T#task{execution_history = T#task.execution_history ++ [{failed, Reason}]}});
 handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:= approve; Decision =:= reject ->
@@ -61,6 +90,9 @@ handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:=
 handle_event(Type, {operation_limit_reached, Reason}, _, D = #{task := T}) ->
     Result = #{operation_result => #{outcome => failed, output => #{<<"reason">> => atom_to_binary(Reason)}}},
     transition(Type, failed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
+handle_event(Type, {loop_satisfied, Output}, ready, D = #{task := T}) ->
+    Result = #{loop_satisfied => true, operation_result => #{outcome => completed, output => Output}},
+    transition(Type, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
 handle_event(Type, {repair_decision, Decision, Output}, ready, D = #{task := T}) ->
     Status = case maps:get(status, Decision) of satisfied -> completed; blocked -> failed end,
     Value = case Status of completed -> Output; failed -> #{<<"reason">> => atom_to_binary(maps:get(reason, Decision))} end,
@@ -92,6 +124,8 @@ persist(T, #{options := O} = D) ->
         {ok, P = #project{planning_context = #{workflow := W}}} ->
             Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},
             {Event, Audit} = case lists:reverse(T#task.execution_history) of
+                [#{loop_decision := Decision} | _] ->
+                    {loop_verified, #{<<"decision">> => atom_to_binary(Decision)}};
                 [#{repair_decision := #{status := DecisionStatus} = Decision} | _] ->
                     {case DecisionStatus of satisfied -> repair_satisfied; blocked -> repair_blocked end,
                         #{<<"reason">> => atom_to_binary(maps:get(reason, Decision, ready)),

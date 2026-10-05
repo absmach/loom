@@ -12,6 +12,16 @@ functions, supporting modules, new worker contracts and independent client cover
 [ADR 0012](../decisions/0012-atomic-as-loom-service-client.md),
 [Loom, Airlock and Atomic](loom-airlock-atomic.md)
 
+## Current infrastructure batch — 2026-10-05
+
+S2c and the bounded S3 execution profile are implemented: worker presence/inventory,
+optional tracing, loop/wait/child composition, stable-call accounting and resource
+fencing. Passing final qualification is recorded in [S2c/S3 delivery](s2c-s3-delivery.md).
+This adds schema 11 and extends the catalogue to 67 HTTP routes. Historical baseline
+counts below describe the preceding delivery, not the current API inventory.
+The next infrastructure slice is W4/W7 capacity/fairness and Airlock; production
+Atomic cutover and W19 authoring tooling remain later milestones.
+
 ## Goal and principle
 
 Loom is the infrastructure that agentic applications such as Atomic build on.
@@ -37,9 +47,10 @@ and tools without private engine knowledge or a mandatory visual-editor step.
 The [platform PRD](loom-platform-prd.md) defines this goal; W19's
 [delivery plan](agent-authoring-plan.md) supplies schemas/catalogues, SDK ergonomics,
 precise diagnostics, fixtures, CLI/MCP tools, deployment contracts and measured agent
-acceptance. W19 starts alongside S2c and informs W3's loop syntax. Every new backbone
-primitive must ship the corresponding authoring and inspection surface. Atomic
-cutover and the second application must exercise that public development cycle.
+acceptance. Dedicated W19 tooling follows the infrastructure milestones. Every new
+backbone primitive must still ship usable public SDK/API and inspection contracts.
+Atomic cutover and the second application exercise those contracts; the measured
+agent development cycle is qualified separately in the later W19 delivery.
 
 ## Where Loom stands (source review, 2026-10-04)
 
@@ -48,7 +59,7 @@ classification, durable budget reservations, local capacity slots, attempt
 recovery, approval gates, scoped instances, recurring UTC schedules, bulk controls,
 an event stream, an Elixir SDK, and a dashboard.
 
-The current service and independent client cover all 51 main SDK methods and seven
+At the preceding S2b release, the service and independent client covered all 51 main SDK methods and seven
 worker methods (57 HTTP operations including capabilities). The packaged PostgreSQL
 host and separate worker VMs have explicit recovery and opt-in remote-only
 reattachment profiles. Workers discover scoped work, renew independently of callbacks,
@@ -210,10 +221,11 @@ existing dashboard onto W1 to W5 data.
 
 ## Sequence
 
-The complete programme adds a central authoring track to these backbone milestones:
-W19 AF1/A0–A3 starts alongside the remaining M1/S2c work; authoring examples guide M2
-semantics; full tools/deployment and applicable agent acceptance gates precede cutover.
-The W19 number is an identifier, not a lower priority or a post-M6 placement.
+The owner-confirmed sequence finishes S2c and then continues the infrastructure and
+integration milestones before dedicated W19 authoring tooling. Agent-first remains
+a central design requirement for public contracts throughout. AF1/A0–A3, full tools
+and measured authoring acceptance follow infrastructure delivery; they are not
+prerequisites for the backbone cutover milestones.
 
 
 1. **M1, walking skeleton:** W1 and W2 plus W9 identity/isolation foundations.
@@ -265,9 +277,7 @@ The W19 number is an identifier, not a lower priority or a post-M6 placement.
   cancellation intent with independent coding/non-coding worker fixtures.
 - [x] Scoped discovery/static operation routing, bounded supervision, opt-in
   reattachment, independent capacity and observed cleanup (S2b).
-- [ ] W19 AF1 authoring baseline alongside S2c: discovery, composition, validation,
-  fixture development tools and measured agent-created coding/non-coding workflows.
-- [ ] Dynamic worker presence and W15 trace propagation (S2c).
+- [x] Dynamic worker presence and W15 trace propagation (S2c); see [delivery evidence](s2c-s3-delivery.md).
 - [ ] Add deployment secret rotation/issuer integration, production ingress and
   retention policy. The fixture's scoped tokens and loopback listener are examples.
 
