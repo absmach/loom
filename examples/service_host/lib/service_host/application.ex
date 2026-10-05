@@ -8,11 +8,15 @@ defmodule ServiceHost.Application do
       Application.fetch_env!(:service_host, :postgres)
       |> Map.put(:password, fn -> System.fetch_env!("LOOM_PG_PASSWORD") end)
 
-    app_token = System.fetch_env!("LOOM_APP_TOKEN")
-    worker_token = System.fetch_env!("LOOM_WORKER_TOKEN")
+    authenticate =
+      case System.get_env("LOOM_CREDENTIAL_FILE") do
+        nil ->
+          legacy_credentials()
 
-    true =
-      byte_size(app_token) >= 24 and byte_size(worker_token) >= 24 and app_token != worker_token
+        file ->
+          {:ok, _} = Loom.Server.Credentials.inspect_file(file)
+          Loom.Server.Credentials.resolver(file)
+      end
 
     ServiceHost.TraceFixture.start()
 
@@ -35,19 +39,29 @@ defmodule ServiceHost.Application do
       server: [
         http: [ip: {127, 0, 0, 1}, port: Application.fetch_env!(:service_host, :http_port)],
         workflows: ServiceHost.Fixture.workflows(),
-        authenticate: fn token ->
-          cond do
-            Plug.Crypto.secure_compare(token, app_token) ->
-              ServiceHost.Fixture.principal(:application)
-
-            Plug.Crypto.secure_compare(token, worker_token) ->
-              ServiceHost.Fixture.principal(:worker)
-
-            true ->
-              :error
-          end
-        end
+        authenticate: authenticate
       ]
     )
+  end
+
+  defp legacy_credentials do
+    app_token = System.fetch_env!("LOOM_APP_TOKEN")
+    worker_token = System.fetch_env!("LOOM_WORKER_TOKEN")
+
+    true =
+      byte_size(app_token) >= 24 and byte_size(worker_token) >= 24 and app_token != worker_token
+
+    fn token ->
+      cond do
+        Plug.Crypto.secure_compare(token, app_token) ->
+          ServiceHost.Fixture.principal(:application)
+
+        Plug.Crypto.secure_compare(token, worker_token) ->
+          ServiceHost.Fixture.principal(:worker)
+
+        true ->
+          :error
+      end
+    end
   end
 end

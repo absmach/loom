@@ -1,0 +1,124 @@
+{
+  "result": "passed",
+  "profile": "S6 operational lifecycle and single-owner release",
+  "source_sha256": "0840a0a1565fa32ac22823ed79a26ab487e14ada9d07cb39dc03236ff7a6e18c",
+  "airlock": {
+    "path": "/src/airlock",
+    "base_revision": "3dce2eee77705c663a18c5bbe3eb1f44be391ce2",
+    "source_sha256": "16c915e27bb08ecb5bed10da501ad60036d79760b93411bc99f594c2c71af390"
+  },
+  "fixture_sha256": "4dcf461f6708b754229102061d13e5e44f4b346702cd0df5b45c8072ce52714e",
+  "runner_sha256": "83452753920ef855aed0f53d33091ed21a3721a8dd9084245258e72d4cf60441",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 1.92
+    },
+    {
+      "name": "create-database",
+      "result": "passed",
+      "seconds": 0.23
+    },
+    {
+      "name": "schema",
+      "result": "passed",
+      "seconds": 1.38
+    },
+    {
+      "name": "authority-database",
+      "result": "passed",
+      "seconds": 0.21
+    },
+    {
+      "name": "authority-schema",
+      "result": "passed",
+      "seconds": 1.26
+    },
+    {
+      "name": "lifecycle-http",
+      "result": "passed",
+      "seconds": 12.58
+    },
+    {
+      "name": "restore-seed",
+      "result": "passed",
+      "seconds": 2.8
+    },
+    {
+      "name": "restore-advance",
+      "result": "passed",
+      "seconds": 2.03
+    },
+    {
+      "name": "drop-owned-engine",
+      "result": "passed",
+      "seconds": 0.23
+    },
+    {
+      "name": "recreate-owned-engine",
+      "result": "passed",
+      "seconds": 0.22
+    },
+    {
+      "name": "restore-reconcile",
+      "result": "passed",
+      "seconds": 2.25
+    },
+    {
+      "name": "restore-reopen",
+      "result": "passed",
+      "seconds": 3.83
+    },
+    {
+      "name": "load-soak",
+      "result": "passed",
+      "seconds": 68.38
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.47
+    }
+  ],
+  "cleanup": "passed",
+  "checkpoint_sha256": "a038c45b2c7dfd39c81578cbdc9bce5293395169408272c80d207d3ecf129e50",
+  "database_restore": "pg_dump archive restored into recreated engine database; authority untouched",
+  "recovery": {
+    "applications": 2,
+    "result": "passed",
+    "server_vms": 4,
+    "active_checkpoint": true,
+    "physical_rollback": true,
+    "retired_namespace_survived_rollback": true,
+    "external_effects": 3,
+    "stale_writer_rejected": true,
+    "late_completion_rejected": true,
+    "counter_advanced": true
+  },
+  "load": {
+    "machine": "x86_64-pc-linux-gnu",
+    "seconds": 60.992,
+    "otp": "29",
+    "schedulers": 22,
+    "applications": 2,
+    "requests": 3695,
+    "result": "passed",
+    "runs": 263,
+    "submitters": 8,
+    "historical_calls": 1024,
+    "request_p95_ms": 273.856,
+    "runs_per_second": 4.31204092339979,
+    "retained_memory_growth_bytes": 12425296,
+    "duplicate_effects": 0,
+    "duplicate_charges": 0,
+    "cross_scope_reads": 0,
+    "thresholds": {
+      "minimum_runs": 256,
+      "minimum_seconds": 60,
+      "maximum_p95_ms": 2000,
+      "minimum_runs_per_second": 2,
+      "maximum_retained_memory_growth_bytes": 134217728
+    }
+  }
+}

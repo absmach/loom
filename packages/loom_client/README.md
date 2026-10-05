@@ -198,3 +198,8 @@ for schema 12, public APIs, configuration and supported qualification limits.
 S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
 historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
 for client examples, host configuration and the settled-checkpoint restore boundary.
+
+S6 extends `Loom.Client.Lifecycle` to 27 operations and adds `Loom.Client.Service`
+for liveness/readiness probes. The generated contract now has 102 HTTP operations.
+See [service operations](../../docs/service-operations.md) for command examples,
+credential rotation, active restore settlement and permanent namespace retirement.

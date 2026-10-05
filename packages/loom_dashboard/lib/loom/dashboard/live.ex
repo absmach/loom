@@ -42,6 +42,9 @@ defmodule Loom.Dashboard.Live do
        discovery: nil,
        administration: nil,
        lifecycle: nil,
+       operations: nil,
+       operations_pending: nil,
+       operations_notice: nil,
        admin_pending: nil,
        admin_notice: nil,
        overview_attention_error: nil,
@@ -414,6 +417,15 @@ defmodule Loom.Dashboard.Live do
   def handle_event("admin_preview", %{"admin" => fields}, socket) do
     {:noreply, Administration.preview(socket, fields)}
   end
+
+  def handle_event("operations_preview", %{"operation" => fields}, socket),
+    do: {:noreply, Loom.Dashboard.Operations.preview(socket, fields)}
+
+  def handle_event("operations_confirm", _, socket),
+    do: {:noreply, Loom.Dashboard.Operations.confirm(socket)}
+
+  def handle_event("operations_cancel", _, socket),
+    do: {:noreply, assign(socket, operations_pending: nil)}
 
   def handle_event("admin_confirm", _, socket), do: {:noreply, Administration.confirm(socket)}
   def handle_event("admin_cancel", _, socket), do: {:noreply, assign(socket, admin_pending: nil)}
@@ -1396,6 +1408,9 @@ defmodule Loom.Dashboard.Live do
       discovery: nil,
       administration: nil,
       lifecycle: nil,
+      operations: nil,
+      operations_pending: nil,
+      operations_notice: nil,
       admin_pending: nil,
       admin_notice: nil,
       sessions: nil,
@@ -1891,6 +1906,12 @@ defmodule Loom.Dashboard.Live do
             health={@overview_health}
             params={@params}
             base={@base_path}
+          />
+          <Loom.Dashboard.Operations.page
+            :if={is_nil(@error) && @live_action == :storage && @operations}
+            data={@operations}
+            pending={@operations_pending}
+            notice={@operations_notice}
           />
           <Loom.Dashboard.Lifecycle.page
             :if={is_nil(@error) && @live_action == :storage && @lifecycle}

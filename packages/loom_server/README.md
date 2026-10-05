@@ -154,7 +154,7 @@ workflows can opt into reattachment of their original attempts after restart. Se
 presence, trace propagation, bounded composition, stable-call accounting and resource
 fencing are implemented. S4 adds named-pool fairness and the Airlock integration;
 production cutover still needs the later storage/recovery, operating-envelope and
-product integration gates. Deploy schema 13 explicitly before starting this version.
+product integration gates. Deploy schema 14 explicitly before starting this version.
 
 ## Packaged durable host
 
@@ -194,3 +194,8 @@ for schema 12, public APIs, configuration and supported qualification limits.
 S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
 historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
 for client examples, host configuration and the settled-checkpoint restore boundary.
+
+S6 adds durable drain/readiness, file-backed credential rotation, active-checkpoint
+settlement, permanent namespace retirement and resumable archive GC. See the
+[service operations runbook](../../docs/service-operations.md) for deployment,
+upgrade, recovery, operator controls and the bounded single-owner profile.

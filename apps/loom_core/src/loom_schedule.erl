@@ -162,7 +162,7 @@ history(Options, Context, Key, S, Q) ->
     {ok, #{schema_version => 1, schedule_id => element(2, Key), occurrences => Entries,
         next_cursor => max(After, Through), has_more => Through < Last}}.
 public_occurrence(Options, Context, O) ->
-    Public = maps:without([version, context, submission, trigger_command], O),
+    Public = maps:without([version, context, submission, trigger_command, expired_workflow_id], O),
     case maps:get(workflow_id, O, null) of
         null -> Public;
         Id -> case authorize(Options, read, Context, #{workflow_id => Id}) of

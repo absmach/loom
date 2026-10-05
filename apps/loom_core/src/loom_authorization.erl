@@ -11,7 +11,8 @@ check(Options, Action, Context, Resource) ->
         false -> ok
     end,
     case loom_recovery:check(Options,Action) of
-        ok -> policy(Options,Action,Context,Resource);
+        ok -> case loom_recovery:check_scope(Options,Action,Context) of
+            ok->policy(Options,Action,Context,Resource); ScopeError->ScopeError end;
         Error -> Error
     end.
 

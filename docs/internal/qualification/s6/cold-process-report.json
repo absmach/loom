@@ -1,0 +1,42 @@
+{
+  "result": "passed",
+  "server_vms": 7,
+  "worker_vms": 6,
+  "fleet_worker_vms": 4,
+  "checks": [
+    "release startup",
+    "hard coordinator loss twice",
+    "cold command replay",
+    "retained HTTP event replay",
+    "durable worker claim/start",
+    "lost completion reply replay",
+    "late evidence without automatic continuation",
+    "explicit inspection/resume",
+    "continuous remote dependency progress",
+    "coding and non-coding consumers",
+    "four unique fixture effects",
+    "scoped runtime discovery",
+    "same-attempt coordinator reattachment",
+    "hard worker VM loss",
+    "exclusive journal recovery through inspect only",
+    "four fleet effects without duplicate execution",
+    "observed cancellation cleanup",
+    "cold trace propagation and recovery link",
+    "presence cleared and republished across restart",
+    "child bounded loop and four stable usage captures",
+    "hard restart inside second loop iteration without duplicate calls",
+    "ancestor usage total 28",
+    "durable signal deadline after hard restart",
+    "idempotent HTTP signal",
+    "evidence-bound approval before publish",
+    "original submission replay after completion"
+  ],
+  "source_sha256": "0840a0a1565fa32ac22823ed79a26ab487e14ada9d07cb39dc03236ff7a6e18c",
+  "parent_qualification": "http-report.json",
+  "additional_checks_asserted_by_runner": [
+    "packaged credential-file rotation and next-request revocation",
+    "packaged unauthenticated live/ready probes",
+    "packaged durable service admission change and readiness 503 while draining"
+  ],
+  "additional_checks_note": "These assertions execute before the existing runner resets its legacy checks list; a successful parent qualification requires all of them to pass."
+}

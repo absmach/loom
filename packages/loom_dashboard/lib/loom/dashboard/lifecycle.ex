@@ -13,6 +13,7 @@ defmodule Loom.Dashboard.Lifecycle do
         end
 
       assign(socket,
+        operations: Loom.Dashboard.Operations.load(socket.assigns.resolver, access),
         lifecycle: %{status: status, archives: archives, recovery: recovery},
         error: nil,
         run: nil,
@@ -20,16 +21,26 @@ defmodule Loom.Dashboard.Lifecycle do
       )
     else
       {:error, error} ->
-        assign(socket, lifecycle: nil, error: error, run: nil, page_title: "Loom · Storage")
+        assign(socket,
+          lifecycle: nil,
+          operations: nil,
+          error: error,
+          run: nil,
+          page_title: "Loom · Storage"
+        )
     end
   end
 
   # Remote hosts may supply this callback using Loom.Client.Lifecycle and a
   # credential resolved from access. Browser parameters never supply a credential.
   defp read(resolver, access, action, command) do
-    if function_exported?(resolver, :lifecycle_read, 3),
-      do: resolver.lifecycle_read(access, action, command),
-      else: apply(Loom.Lifecycle, action, [access.instance, access.context, command])
+    if function_exported?(resolver, :service_client, 1) do
+      Loom.Dashboard.Operations.call(resolver, access, :lifecycle, action, command)
+    else
+      if function_exported?(resolver, :lifecycle_read, 3),
+        do: resolver.lifecycle_read(access, action, command),
+        else: apply(Loom.Lifecycle, action, [access.instance, access.context, command])
+    end
   rescue
     _ -> {:error, %{code: :unavailable}}
   end

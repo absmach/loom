@@ -33,9 +33,12 @@ S5 implements archive/retention, historical accounting and a controlled restore
 profile with an independent recovery authority, plus account quotas and a storage
 operator view. Schema 13 and 18 lifecycle endpoints bring the catalogue to **91 HTTP
 operations**. See the [S5 design and qualification record](s5-storage-lifecycle.md)
-for evidence and limits: settled checkpoints are supported; active/unresolved
-checkpoint recovery and safe expiry of accepted identities remain open. S6 follows
-with the single-owner service release, workload qualification and operating runbooks.
+for its original evidence and limits. S6 now implements explicit active-checkpoint
+settlement, independent permanent namespace retirement and safe identity expiry,
+resumable archive GC, durable drain/readiness, credential rotation and remote operator
+controls. Schema 14 and 11 additional HTTP operations bring the catalogue to **102**.
+The [S6 delivery record](s6-service-release.md) tracks the source-bound release gates
+and measured two-application operating envelope; it does not authorize Atomic cutover.
 Production Atomic cutover and dedicated W19 tooling retain their later sequence.
 
 ## Central product goal: agents are the primary users
@@ -323,3 +326,17 @@ does not satisfy completion. The AF-01–AF-10 agent-authoring gates must also h
 measured evidence: public entry points, working tools/examples, coding and non-coding
 consumer workflows, two agent-client integrations, fixed benchmark thresholds and
 reported failures. Agent-first usability is a product release criterion.
+
+## S5/S6 delivery checkpoint — 2026-10-05
+
+The combined operational lifecycle/service release is implemented and qualified.
+See [S6 delivery and retained evidence](s6-service-release.md): schema 14, 102 HTTP
+operations, active-checkpoint closeout, retired-namespace identity expiry, resumable
+GC, credential rotation, durable drain/readiness, reviewed remote operator controls,
+measured two-application load and the full native/SDK/HTTP/Airlock/release gates.
+The supported profile and remaining scale/provider boundaries are explicit.
+
+Next: S7 offline replay and shadow integration in Atomic through `loom_client`.
+Preserve a durable single owner per request and independently verify product effects,
+usage and fencing before moving production traffic or deleting the old orchestrator.
+Dedicated W19 authoring tools retain their later sequence.

@@ -58,6 +58,22 @@ defmodule Loom.Server.Router do
   end
 
   @impl true
+  def call(%{method: "GET", path_info: ["health", "live"]} = conn, _config) do
+    conn
+    |> put_resp_header("cache-control", "no-store")
+    |> put_resp_content_type("application/json")
+    |> send_resp(200, ~s({"live":true}))
+  end
+
+  def call(%{method: "GET", path_info: ["health", "ready"]} = conn, config) do
+    ready = Loom.Service.ready?(config.instance)
+
+    conn
+    |> put_resp_header("cache-control", "no-store")
+    |> put_resp_content_type("application/json")
+    |> send_resp(if(ready, do: 200, else: 503), Jason.encode!(%{ready: ready}))
+  end
+
   def call(conn, config) do
     conn = put_resp_header(conn, "cache-control", "no-store")
 
@@ -634,6 +650,12 @@ defmodule Loom.Server.Router do
         when code in [
                :archived,
                :archive_ineligible,
+               :namespace_retired,
+               :namespace_open,
+               :service_draining,
+               :recovery_settled,
+               :invalid_recovery_evidence,
+               :retired_call,
                :archive_unsettled,
                :archive_not_verified,
                :archive_corrupt,

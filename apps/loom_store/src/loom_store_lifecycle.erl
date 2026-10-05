@@ -77,7 +77,7 @@ imported({loom_store_pg,#{instance:=I}}=S) -> loom_store:read_transaction(S,fun(
     #{unknown=>Unknown,total=>binary_to_integer(N)}
 end);
 imported(S) ->
-    Values=[maps:get(microunits,D)||#lifecycle{id={_,history,_},data=#{activated:=true}=D}<-loom_store:list(S,lifecycle)],
+    Values=[maps:get(microunits,D)||#lifecycle{id={_,history,_},data=#{activated:=true}=D}<-loom_store:list(S,lifecycle),maps:get(accounting_included,D,true)],
     #{unknown=>lists:member(null,Values),total=>lists:sum([N||N<-Values,is_integer(N)])}.
 
 counter_floor({loom_store_pg,#{instance:=I}}=S,N) ->

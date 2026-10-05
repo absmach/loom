@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cold-VM service/worker qualification inside check_postgres_server's owned database."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,22 @@ def main():
                LOOM_PG_TLS="local", LOOM_APP_TOKEN=app_token, LOOM_WORKER_TOKEN=worker_token,
                MIX_ENV="prod", MIX_DEPS_PATH=str(ROOT / "packages/loom_server/deps"),
                ERL_FLAGS="+S 4:4", HEX_OFFLINE="1", LOOM_TRACE_FILE=str(output / "server-traces.jsonl"))
+    credential_file = output / "credentials.json"
+    env["LOOM_CREDENTIAL_FILE"] = str(credential_file)
+
+    def credentials(application_token):
+        rows = []
+        for token, actor, roles in [(application_token, "application", ["application", "operator"]), (worker_token, "worker", ["worker"])]:
+            rows.append({"token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+                         "scope": {"application": "fixture", "tenant": "fixture", "resource": "runs"},
+                         "actor": {"id": actor, "authority_ref": "fixture-v1"}, "roles": roles,
+                         "workflows": [[name, "1"] for name in ["fixture-code", "fixture-text", "fixture-integrated"]]})
+        staging = credential_file.with_suffix(".new")
+        staging.write_text(json.dumps({"version": 1, "credentials": rows}))
+        os.chmod(staging, 0o600)
+        staging.replace(credential_file)
+
+    credentials(app_token)
     base = f"http://127.0.0.1:{port}"
     host = None
     fleet = None
@@ -140,6 +157,26 @@ def main():
     try:
         run("release", ["mix", "release", "--overwrite"], ROOT / "examples/service_host")
         start()
+        assert request("/health/live") == {"live": True}
+        assert request("/health/ready") == {"ready": True}
+        replacement = secrets.token_hex(24)
+        credentials(replacement)
+        try:
+            request("/v1/capabilities")
+            raise RuntimeError("revoked release credential remained valid")
+        except urllib.error.HTTPError as error:
+            assert error.code == 401
+        app_token = replacement
+        assert request("/v1/capabilities")["api_version"] == "1"
+        drained = request("/v1/lifecycle/service_configure", {"command_id": "release-drain", "expected_revision": 0, "state": "draining"})
+        assert drained["state"] == "draining"
+        try:
+            request("/health/ready")
+            raise RuntimeError("drained service remained ready")
+        except urllib.error.HTTPError as error:
+            assert error.code == 503
+        request("/v1/lifecycle/service_configure", {"command_id": "release-open", "expected_revision": 1, "state": "open"})
+        report["checks"] += ["packaged credential rotation and immediate revocation", "packaged live/ready probes and durable drain"]
         code, body = submit("code", "code")
         saved = worker(code, "code-first", "prepare")
         before = request(f"/v1/runs/{code}/events")["events"]

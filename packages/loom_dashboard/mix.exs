@@ -9,6 +9,7 @@ defmodule LoomDashboard.MixProject do
 
   defp deps do
     [
+      {:loom_client, path: Path.expand("../loom_client", __DIR__)},
       {:loom_elixir, path: Path.expand("../loom_elixir", __DIR__)},
       {:phoenix, "~> 1.8.0"},
       {:phoenix_live_view, "~> 1.2.0"},

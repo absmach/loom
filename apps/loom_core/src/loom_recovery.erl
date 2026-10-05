@@ -1,10 +1,15 @@
 %% Controlled restore across independent stores. Evidence is host-verified.
 -module(loom_recovery).
 -include_lib("loom_store/include/loom_store.hrl").
--export([boot/2,check/2,admit/2,status/1,run/4]).
+-export([boot/2,check/2,admit/2,status/1,run/4,call/3,scope_status/2,check_scope/3]).
 
 boot(_S,undefined)->#{};
 boot({loom_store_pg,#{pool:=#{config:=EngineConfig}}}=S,#{module:=M,options:=Opts}=Config)->
+    {module,M}=code:ensure_loaded(M),
+    case lists:all(fun({F,A})->erlang:function_exported(M,F,A) end,
+            [{status,2},{admit,6},{scope_status,3},{retire,4},{forget,4},{begin_recovery,4},{reopen,4},{verify,4},{verify_workflow,5}]) of
+        true->ok;false->error({loom_lifecycle,incompatible_recovery_adapter})
+    end,
     case maps:get(pool,Opts,undefined) of
         #{config:=#{database:=Database}} when Database=:=map_get(database,EngineConfig)->
             error({loom_lifecycle,independent_recovery_database_required});
@@ -39,7 +44,7 @@ status(#{recovery:=#{module:=M,options:=Opts},instance_id:=Id})->
     try M:status(Id,Opts) catch _:_->{error,recovery_authority_unavailable} end;
 status(_)->{ok,#{state=>unconfigured,epoch=>0}}.
 admit(#{recovery:=#{module:=M,options:=Opts},instance_id:=Id,recovery_epoch:=Epoch},P)->
-    try M:admit(Id,P#project.id,maps:get(digest,loom_workflow:metadata(P)),Epoch,Opts) of
+    try M:admit(Id,P#project.id,maps:get(digest,loom_workflow:metadata(P)),Epoch,maps:get(scope,maps:get(context,loom_workflow:metadata(P))),Opts) of
         {ok,new}->ok;
         {error,Code}->err(Code);
         _->err(recovery_required)
@@ -145,3 +150,14 @@ restore_call(S,#{scope:=Sc,call_id:=Id}=Row)->
     end.
 integer(N)->is_integer(N) andalso N>=0 andalso N=<9007199254740991.
 err(C)->loom_workflow:error_result(C).
+
+scope_status(#{recovery:=_}=O,Scope)->call(O,scope_status,[Scope]);
+scope_status(_,_) -> {ok,#{state=>open}}.
+
+check_scope(O,Action,#{scope:=Scope})->
+    case lists:member(Action,[submit,execute,submit_operation,worker_claim,worker_start,worker_heartbeat,
+            reserve_usage,lease_prepare,lease_activate,runtime_prepare,runtime_bound,run_schedule,
+            trigger_schedule,resume,retry,schedule_retry,create_schedule]) of
+        false->ok;
+        true->case scope_status(O,Scope) of {ok,#{state:=open}}->ok;{ok,#{state:=retired}}->err(namespace_retired);_->err(recovery_required) end
+    end.

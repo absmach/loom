@@ -167,6 +167,13 @@ def generate():
     life_page = {"after_id": string(256), "limit": integer(1, 32)}
     life_fields = {
         "status": {}, "policy_get": {},
+        "archive_gc_preview": {"after_id": string(256), "limit": integer(1, 32), "min_age_ms": integer(3600000, 315360000000)},
+        "archive_gc_prune": {"command_id": ID, "after_id": string(256), "limit": integer(1, 32), "min_age_ms": integer(3600000, 315360000000), "digest": string(64)},
+        "restore_preview": {"workflow_id": ID},
+        "restore_settle": {"command_id": ID, "workflow_id": ID, "expected_revision": integer(), "expected_epoch": integer(), "receipt_ref": ID},
+        "scope_status": {}, "scope_retire": {"command_id": ID},
+        "scope_expire": {"command_id": ID, "limit": integer(1, 8)},
+        "service_status": {}, "service_configure": {"command_id": ID, "expected_revision": integer(), "state": {"enum": ["open", "draining"], "type": "string"}},
         "policy_set": {**REV, "min_age_ms": integer(0, 315360000000), "max_workflows": integer(0, 1000000),
                        "max_hot_workflows": integer(0, 1000000), "max_history_rows": integer(0, 1000000), "max_lifecycle_rows": integer(100, 1000000)},
         "archive_prepare": {**REV, "workflow_id": ID},
@@ -249,6 +256,11 @@ def generate():
             optional = ["usage_microunits", "progress"]
         add("worker_" + action, "post", "/v1/worker/" + action, body=obj(fields, optional), role="worker")
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
+    for action in ["live", "ready"]:
+        add("service_" + action, "get", "/health/" + action)
+        op = paths["/health/" + action]["get"]
+        op.update({"x-client-module": "Loom.Client.Service", "security": [], "x-service-role": "unauthenticated minimal health probe", "x-native-authorization": "No operational data or mutation"})
+        op["responses"]["503"]["content"]["application/json"]["schema"] = {"type": "object", "properties": {"ready": {"type": "boolean"}}}
     return {"openapi": "3.1.0", "info": {"title": "Loom HTTP API", "version": "1.0.0",
             "description": "Trusted credential scope; stable command identities and reviewed revisions. No executable uploads or caller-supplied context. Native policies remain authoritative. See API.md for recovery/receipt semantics and supported limits."},
             "security": [{"bearerAuth": []}], "paths": paths,

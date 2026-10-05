@@ -75,6 +75,7 @@ defmodule ServiceHost.Fixture do
     ]
 
     app_actions = [
+      :lifecycle_admin,
       :observe_workers,
       :child_start,
       :signal,

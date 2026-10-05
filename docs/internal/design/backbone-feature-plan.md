@@ -1,6 +1,6 @@
 # Loom as the backbone for agentic applications: feature plan
 
-**Status:** Active programme; S2c/S3 and S4 delivered; S5 implemented within the recorded bounded profile
+**Status:** Active programme; S2c/S3 and S4 delivered; S5/S6 implemented and qualified within the recorded bounded single-owner profile
 **Date:** 2026-10-04
 **Programme:** [Complete implementation roadmap](loom-completion-plan.md) — owns
 sequencing across this W1–W11 plan, older deferred W12–W18 work and central W19
@@ -30,9 +30,12 @@ S5 implements archive/retention, historical accounting and a controlled restore
 profile with an independent recovery authority, plus account quotas and a storage
 operator view. Schema 13 and 18 lifecycle endpoints bring the catalogue to **91 HTTP
 operations**. See the [S5 design and qualification record](s5-storage-lifecycle.md)
-for evidence and limits: settled checkpoints are supported; active/unresolved
-checkpoint recovery and safe expiry of accepted identities remain open. S6 follows
-with the single-owner service release, workload qualification and operating runbooks.
+for its original evidence and limits. S6 now implements explicit active-checkpoint
+settlement, independent permanent namespace retirement and safe identity expiry,
+resumable archive GC, durable drain/readiness, credential rotation and remote operator
+controls. Schema 14 and 11 additional HTTP operations bring the catalogue to **102**.
+The [S6 delivery record](s6-service-release.md) tracks the source-bound release gates
+and measured two-application operating envelope; it does not authorize Atomic cutover.
 Production Atomic cutover and dedicated W19 tooling retain their later sequence.
 
 ## Goal and principle
@@ -292,8 +295,10 @@ prerequisites for the backbone cutover milestones.
 - [x] Scoped discovery/static operation routing, bounded supervision, opt-in
   reattachment, independent capacity and observed cleanup (S2b).
 - [x] Dynamic worker presence and W15 trace propagation (S2c); see [delivery evidence](s2c-s3-delivery.md).
-- [ ] Add deployment secret rotation/issuer integration, production ingress and
-  retention policy. The fixture's scoped tokens and loopback listener are examples.
+- [x] Add file-backed credential rotation, probes, durable drain, explicit upgrade
+  procedure and bounded lifecycle operations (S6). Hosts own their issuer and ingress.
+- [ ] Qualify the production identity issuer, ingress, real provider adapters and
+  product retention/effect policies during the target deployment integration.
 
 S2c closed the dynamic fleet presence and trace propagation work. The
 [qualification record](../service-worker-qualification.md) specifies the earlier

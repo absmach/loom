@@ -65,6 +65,7 @@ run(import_activate,S,Sc,Cmd,_) ->
 run(history_correct,S,Sc,Cmd,C) ->
     Id=maps:get(call_id,Cmd),
     case get(S,Sc,history,Id) of
+        #{accounting_included:=false}->err(retired_call);
         #{revision:=Rev,corrections:=History}=D ->
             case maps:get(expected_revision,Cmd)=:=Rev andalso length(History)<32 of
                 false->err(stale_revision);

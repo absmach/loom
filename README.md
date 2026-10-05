@@ -109,3 +109,10 @@ for schema 12, public APIs, configuration and supported qualification limits.
 S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
 historical accounting imports and controlled restore. See [storage lifecycle](docs/storage-lifecycle.md)
 for client examples, host configuration and the settled-checkpoint restore boundary.
+
+S6 adds schema 14, active-checkpoint settlement, permanent namespace retirement,
+safe identity expiry, resumable archive cleanup, durable service drain/readiness,
+file-backed credential rotation and remote operator controls. The public catalogue
+has 102 HTTP operations. See the [operations runbook](docs/service-operations.md)
+and [S6 delivery record](docs/internal/design/s6-service-release.md) for the qualified
+single-owner envelope and remaining product integration work.

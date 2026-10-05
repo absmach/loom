@@ -9,7 +9,7 @@ request(Instance,A,C,Cmd)->
             O0=loom_instance:options(Instance),
             O=O0#{project_manager=>loom_instance:service(Instance,loom_project_sup_sup)},S=loom_services:store(O),Sc=maps:get(scope,C),
             case lists:member(A,[archive_prepare,archive_prune,archive_read,archive_list,
-                    restore_status,restore_begin,restore_reconcile,restore_open]) of
+                    restore_status,restore_begin,restore_reconcile,restore_open,restore_preview,restore_settle,scope_status,scope_retire,scope_expire,archive_gc_preview,archive_gc_prune]) of
                 true->external(A,O,C,Cmd);
                 false->loom_store:authorized_transaction(S,
                     fun()->evidence(S,Sc,A,Cmd) end,
@@ -22,10 +22,18 @@ external(A,O,C,Cmd)->
     S=loom_services:store(O),Sc=maps:get(scope,C),
     E=loom_store:read_transaction(S,fun()->evidence(S,Sc,A,Cmd) end),
     case loom_authorization:check(O,permission(A),C,#{command=>Cmd,evidence=>E}) of
-        ok->external_receipt(S,Sc,A,C,Cmd,fun()->case lists:member(A,[restore_status,restore_begin,restore_reconcile,restore_open]) of
-            true->loom_recovery:run(A,O,C,Cmd);
-            false->loom_archive:run(A,O,C,Cmd)
-        end end);
+        ok->external_receipt(S,Sc,A,C,Cmd,fun()->
+            case A of
+                X when X=:=restore_preview;X=:=restore_settle->loom_restore_active:run(A,O,C,Cmd);
+                X when X=:=scope_status;X=:=scope_retire;X=:=scope_expire->loom_retirement:run(A,O,C,Cmd);
+                X when X=:=restore_status;X=:=restore_begin;X=:=restore_reconcile;X=:=restore_open->loom_recovery:run(A,O,C,Cmd);
+                _->global:trans({{loom_archive,maps:get(instance_id,O)},self()},fun()->
+                    case A of
+                        X when X=:=archive_gc_preview;X=:=archive_gc_prune->loom_archive_gc:run(A,O,C,Cmd);
+                        _->loom_archive:run(A,O,C,Cmd)
+                    end end,[node()])
+            end
+        end);
         Error->Error
     end.
 external_receipt(S,Sc,A,C,Cmd,F)->
@@ -39,7 +47,7 @@ external_receipt(S,Sc,A,C,Cmd,F)->
                     #{digest:=Hash,state:=pending}->proceed;
                     none->
                         case maps:get(lifecycle_rows,loom_store_lifecycle:account_counts(S,Sc))<maps:get(max_lifecycle_rows,policy(S,Sc))-2
-                                orelse lists:member(A,[restore_begin,restore_reconcile,restore_open]) of
+                                orelse lists:member(A,[restore_begin,restore_reconcile,restore_open,restore_settle,scope_retire,scope_expire,archive_gc_prune]) of
                             true->loom_store_lifecycle:put(S,Sc,receipt,Id,#{digest=>Hash,state=>pending}),proceed;
                             false->err(quota_exceeded)
                         end;
@@ -58,8 +66,8 @@ external_receipt(S,Sc,A,C,Cmd,F)->
     end.
 permission(A) when A=:=import_open;A=:=import_chunk;A=:=import_preview;A=:=import_activate;
     A=:=history_list;A=:=history_correct ->lifecycle_accounting;
-permission(A) when A=:=restore_status;A=:=restore_begin;A=:=restore_reconcile;A=:=restore_open ->lifecycle_recovery;
-permission(A) when A=:=archive_read;A=:=archive_list;A=:=archive_prepare;A=:=archive_prune ->lifecycle_archive;
+permission(A) when A=:=restore_preview;A=:=restore_settle;A=:=restore_status;A=:=restore_begin;A=:=restore_reconcile;A=:=restore_open ->lifecycle_recovery;
+permission(A) when A=:=archive_gc_preview;A=:=archive_gc_prune;A=:=archive_read;A=:=archive_list;A=:=archive_prepare;A=:=archive_prune ->lifecycle_archive;
 permission(_)->lifecycle_admin.
 evidence(S,Sc,_,Cmd)->
     #{policy=>policy(S,Sc),batch=>case maps:find(batch_id,Cmd) of
@@ -75,7 +83,7 @@ receipt(S,Sc,A,C,Cmd,F)->
             case loom_store_lifecycle:get(S,Sc,receipt,Id) of
                 #{digest:=Hash,reply:=Reply}->{ok,Reply};
                 none->
-                    case A=:=policy_set orelse maps:get(lifecycle_rows,loom_store_lifecycle:account_counts(S,Sc))<maps:get(max_lifecycle_rows,policy(S,Sc))-2 of
+                    case lists:member(A,[policy_set,service_configure]) orelse maps:get(lifecycle_rows,loom_store_lifecycle:account_counts(S,Sc))<maps:get(max_lifecycle_rows,policy(S,Sc))-2 of
                         false->err(quota_exceeded);
                         true->case F() of
                             {ok,Reply}->loom_store_lifecycle:put(S,Sc,receipt,Id,#{digest=>Hash,reply=>Reply}),{ok,Reply};
@@ -86,6 +94,7 @@ receipt(S,Sc,A,C,Cmd,F)->
             end
     end.
 
+local(A,O,C,Cmd) when A=:=service_status;A=:=service_configure->loom_service_control:run(A,O,C,Cmd);
 local(policy_get,O,C,_)->{ok,policy(loom_services:store(O),maps:get(scope,C))};
 local(policy_set,O,C,Cmd)->
     S=loom_services:store(O),Sc=maps:get(scope,C),Old=policy(S,Sc),
@@ -122,6 +131,8 @@ policy(S,Sc)->case loom_store_lifecycle:get(S,loom_store_lifecycle:account_scope
         max_hot_workflows=>10000,max_history_rows=>10000,max_lifecycle_rows=>100000};
     D->D end.
 admission(S,P)->
+    case loom_service_control:admit(S,P) of ok->admission_quota(S,P);Error->Error end.
+admission_quota(S,P)->
     Sc=maps:get(scope,maps:get(context,loom_workflow:metadata(P))),
     Policy=policy(S,Sc),Counts=loom_store_lifecycle:account_counts(S,Sc),
     case maps:get(workflows,Counts)<maps:get(max_workflows,Policy) andalso
@@ -131,7 +142,7 @@ admission(S,P)->
 scoped_accounting(S,Sc,After,Acc)->
     Rows=loom_store_lifecycle:page(S,Sc,history,After,128),
     Next=lists:foldl(fun(#lifecycle{data=D},A)->
-        U=maps:get(microunits,D),T=maps:get(tokens,D),
+        U=case maps:get(accounting_included,D,true) of true->maps:get(microunits,D);false->0 end,T=maps:get(tokens,D),
         A#{rows=>maps:get(rows,A)+1,microunits=>maps:get(microunits,A)+number(U),
           tokens=>maps:get(tokens,A)+number(T),unknown=>maps:get(unknown,A) orelse U=:=null orelse T=:=null}
     end,Acc,Rows),
@@ -147,8 +158,19 @@ valid(A,C,Cmd) when is_map(C),is_map(Cmd)->
     Fields=fields(A),
     Fields=/=invalid andalso element(1,loom_protocol:validate(context,C))=:=ok andalso
     lists:sort(maps:keys(Cmd))=:=lists:sort(Fields) andalso
+    (A=/=scope_expire orelse maps:get(limit,Cmd)=<8) andalso
+    (not lists:member(A,[archive_gc_preview,archive_gc_prune]) orelse maps:get(min_age_ms,Cmd)>=3600000) andalso
     lists:all(fun(K)->field(K,maps:get(K,Cmd)) end,Fields);
 valid(_,_,_)->false.
+fields(archive_gc_preview)->[after_id,limit,min_age_ms];
+fields(archive_gc_prune)->[command_id,after_id,limit,min_age_ms,digest];
+fields(restore_preview)->[workflow_id];
+fields(restore_settle)->[command_id,workflow_id,expected_revision,expected_epoch,receipt_ref];
+fields(scope_status)->[];
+fields(scope_retire)->[command_id];
+fields(scope_expire)->[command_id,limit];
+fields(service_status)->[];
+fields(service_configure)->[command_id,expected_revision,state];
 fields(status)->[];
 fields(policy_get)->[];
 fields(policy_set)->[command_id,expected_revision,min_age_ms,max_workflows,max_hot_workflows,max_history_rows,max_lifecycle_rows];
@@ -165,6 +187,7 @@ fields(restore_status)->[];
 fields(restore_begin)->[command_id,expected_epoch];
 fields(A) when A=:=restore_reconcile;A=:=restore_open->[command_id,expected_epoch,receipt_ref];
 fields(_)->invalid.
+field(state,V)->lists:member(V,[open,draining]);
 field(rows,V)->loom_history_import:valid_rows(V);
 field(after_id,<<>>)->true;
 field(limit,N)->integer(N,1,32);

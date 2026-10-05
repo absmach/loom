@@ -1,0 +1,76 @@
+{
+  "result": "passed",
+  "source_sha256": "0840a0a1565fa32ac22823ed79a26ab487e14ada9d07cb39dc03236ff7a6e18c",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 2.98
+    },
+    {
+      "name": "create-test",
+      "result": "passed",
+      "seconds": 0.22
+    },
+    {
+      "name": "create-retention",
+      "result": "passed",
+      "seconds": 0.19
+    },
+    {
+      "name": "create-recovery",
+      "result": "passed",
+      "seconds": 0.2
+    },
+    {
+      "name": "create-retry",
+      "result": "passed",
+      "seconds": 0.2
+    },
+    {
+      "name": "create-scheduled_retry",
+      "result": "passed",
+      "seconds": 0.18
+    },
+    {
+      "name": "create-repair",
+      "result": "passed",
+      "seconds": 0.21
+    },
+    {
+      "name": "create-recurring",
+      "result": "passed",
+      "seconds": 0.2
+    },
+    {
+      "name": "create-browser",
+      "result": "passed",
+      "seconds": 0.18
+    },
+    {
+      "name": "create-lifecycle",
+      "result": "passed",
+      "seconds": 0.19
+    },
+    {
+      "name": "create-package",
+      "result": "passed",
+      "seconds": 0.2
+    },
+    {
+      "name": "migrate",
+      "result": "passed",
+      "seconds": 3.7
+    },
+    {
+      "name": "package",
+      "result": "passed",
+      "seconds": 37.57
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.62
+    }
+  ]
+}

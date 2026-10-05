@@ -123,6 +123,16 @@ account quotas, historical accounting and the restore runbook. The restore profi
 requires an independently administered recovery database and a settled checkpoint.
 Close every affected namespace before restoring; keep external writers fenced,
 reconcile missing calls and counter/fence floors, then restart before reopening.
-An active/unresolved checkpoint remains blocked. The archive file adapter verifies
-bytes and survives process-level interrupted publication; host storage durability,
-backup and archive-object garbage collection remain deployment responsibilities.
+This original S5 procedure blocks an active/unresolved checkpoint. The S6 extension
+below adds verified active closeout and bounded archive-object garbage collection.
+The archive file adapter verifies bytes and survives process-level interrupted
+publication; hosts still own storage durability and backups.
+
+## Single-owner service operations (S6)
+
+The [service operations runbook](service-operations.md) extends the original S5
+settled-checkpoint procedure with explicit active-checkpoint closeout. It also
+covers permanent namespace retirement, identity expiry, archive GC, credential
+rotation, durable drain, health probes and schema 14 upgrades. Recovery closes
+interrupted workflows as cancelled while retaining verified effects and charges;
+automatic replay of uncertain effects remains prohibited.

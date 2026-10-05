@@ -2,6 +2,7 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([run/4]).
 
+run(archive_read,O,C,Cmd)->read(O,loom_services:store(O),maps:get(scope,C),maps:get(workflow_id,Cmd));
 run(archive_list,O,C,Cmd)->
     S=loom_services:store(O),Sc=maps:get(scope,C),
     Rows=loom_store_lifecycle:page(S,Sc,archive,maps:get(after_id,Cmd),maps:get(limit,Cmd)),
@@ -99,7 +100,7 @@ verify(O,Hash,Sc,Id)->
     end.
 write_all(_,[])->ok;
 write_all(#{archive:=#{module:=M,options:=Opts}}=O,[{H,B}|Rest])->
-    try M:put(H,B,Opts) of
+    try M:put(H,B,Opts#{instance_id=>maps:get(instance_id,O)}) of
         ok->case fetch(O,H) of {ok,B}->write_all(O,Rest);_->err(archive_corrupt) end;
         _->err(archive_unavailable)
     catch _:_ ->err(archive_unavailable) end;

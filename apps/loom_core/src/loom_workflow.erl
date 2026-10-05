@@ -81,6 +81,7 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     Expected = case loom_store:get(Store, projects, Project#project.id) of
         {error, not_found} when Type =:= workflow_submitted -> {error, not_found};
         {ok, Existing} ->
+            case maps:is_key(recovery_settled,metadata(Existing)) of true->error({loom_lifecycle,recovery_settled});false->ok end,
             case maps:is_key(archive_digest,metadata(Existing)) of true->error({loom_lifecycle,archived});false->ok end,
             case maps:get(revision, metadata(Existing)) =:= maps:get(revision, W) of
                 true -> {ok, Existing}; false -> error(stale_revision)

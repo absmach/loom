@@ -1,0 +1,17 @@
+{
+  "result": "passed",
+  "source_sha256": "0840a0a1565fa32ac22823ed79a26ab487e14ada9d07cb39dc03236ff7a6e18c",
+  "architecture": "passed",
+  "openapi_operations": 102,
+  "openapi_generation": "current",
+  "dashboard_tests": 115,
+  "client_tests": 4,
+  "diff_whitespace": "passed",
+  "environment": {
+    "architecture": "x86_64",
+    "platform": "Linux-x86_64-with-glibc2.44",
+    "cpu_model": "Intel(R) Core(TM) Ultra 9 185H",
+    "host_memory": "32450624 kB",
+    "regression_concurrency": "Independent native, HTTP and lifecycle qualification databases ran concurrently on this host; package builds finished before the final traffic phase."
+  }
+}

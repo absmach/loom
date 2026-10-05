@@ -49,7 +49,7 @@ From the repository root, with Docker and package dependencies available:
 python3 scripts/check_postgres_server.py --output /tmp/loom-service-qualification
 ```
 
-The runner owns a unique PostgreSQL Compose project, qualifies schema 9→11, runs
+The runner owns a unique PostgreSQL Compose project, qualifies schema 9→13→14, runs
 server tests and builds this release. The original explicit-recovery profile uses
 three cold server VMs and six independent worker VMs. It kills the coordinator,
 replays submission/events and completion receipts, then reconciles/resumes.
@@ -94,3 +94,8 @@ verified child's stale publish and a released grant's activation replay. Those
 product tables belong to the disposable test database, outside Loom's migrations.
 See [execution primitives](../../docs/execution-primitives.md) for production host
 responsibilities and [delivery evidence](../../docs/internal/design/s2c-s3-delivery.md).
+
+S6 adds durable drain/readiness, file-backed credential rotation, active-checkpoint
+settlement, permanent namespace retirement and resumable archive GC. See the
+[service operations runbook](../../docs/service-operations.md) for deployment,
+upgrade, recovery, operator controls and the bounded single-owner profile.

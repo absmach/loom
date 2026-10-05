@@ -972,3 +972,14 @@ unavailable outcome retains the identical command for explicit retry. Reads neve
 perform edits. Omitted callbacks show an unconfigured state; they never fabricate
 members, endpoints or settings. The PostgreSQL example host implements both
 callbacks and a signed incoming webhook endpoint.
+
+## Service operations
+
+The Storage page includes reviewed drain, recovery and namespace controls plus
+worker, pool, capacity, budget and attention views. A trusted resolver can implement
+`service_client(access)` returning `{:ok, %{url: ..., token: ...}}` to use the public
+remote client. The token is resolved on every call and never assigned to the socket.
+`pool_names` in trusted resolved access selects up to 16 named pools. Embedded hosts
+use the SDK. Confirmations re-resolve workspace identity and native authorization;
+unknown outcomes preserve the identical command for retry. See the
+[operations runbook](../../docs/service-operations.md).

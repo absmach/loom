@@ -62,6 +62,18 @@ manual_pause_and_replay_test_() -> {timeout, 30, fun() -> each(fun(I, T) ->
     ?assertMatch({ok, #{workflow_id := Id}}, loom_query:get(I, context(), #{schema_version => 1, workflow_id => Id}))
 end) end}.
 
+expired_identity_is_private_test_() -> {timeout, 30, fun() -> each(fun(I, T) ->
+    {ok, _} = loom_control:create_schedule(I, context(), create(<<"expired">>, false)),
+    {ok, _} = loom_control:trigger_schedule(I, context(), trigger(<<"expired">>, <<"once">>, 1)),
+    [R=#schedule_occurrence{data=D}]=loom_store:list(store(I),schedule_occurrences),
+    Original=maps:get(workflow_id,D),
+    loom_store:put(store(I),schedule_occurrences,R#schedule_occurrence{data=D#{workflow_id=>null,expired_workflow_id=>Original}}),
+    ets:insert(T,{read,deny}),
+    {ok,#{occurrences:=[Public]}}=history(I,<<"expired">>),
+    ?assertEqual(null,maps:get(workflow_id,Public)),
+    ?assertNot(maps:is_key(expired_workflow_id,Public))
+end) end}.
+
 current_authority_and_independent_submit_test_() -> {timeout, 30, fun() -> each(fun(I, T) ->
     {ok, _} = loom_control:create_schedule(I, context(), create(<<"auth">>, false)),
     ets:insert(T, {trigger_schedule, deny}),

@@ -186,7 +186,7 @@ No automatic witness expiry or reset is offered.
    engine owners. A closed authority alone cannot revoke an already issued external
    effect grant; receiver enforcement remains essential.
 2. Restore only the engine database into the controlled deployment and migrate it to
-   schema 13. Retain the independent authority, archive bytes and provider/receiver
+   the compatible schema (14 for the S6 release). Retain the independent authority, archive bytes and provider/receiver
    evidence. Startup sees a closed/stale epoch and suppresses automatic reconciliation
    and schedule execution.
 3. Have the trusted host verifier audit the missing interval, receiver fencing and
@@ -233,3 +233,11 @@ stale revision, unsettled archive, import conflict or recovery precondition, and
 quota exceeded. `call_conflict` on native reservation retains its existing 422 contract.
 Other validation/adapter failures follow the service error envelope; inspect the
 machine-readable `error.code`. Never treat an error/timeout as proof of no prior write.
+
+## S6 operational extension
+
+Schema 14 extends the settled-checkpoint profile described above with explicit
+active-checkpoint closeout, independent permanent namespace retirement, safe
+identity expiry, and reviewed resumable archive GC. The nine additional lifecycle
+methods bring this API family to 27 operations. See the [service operations
+runbook](service-operations.md) for the newer contract and limits.

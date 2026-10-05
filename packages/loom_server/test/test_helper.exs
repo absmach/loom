@@ -19,3 +19,6 @@ if System.get_env("LOOM_SERVER_PG_TEST") == "1" do
 else
   ExUnit.start(exclude: [:postgres])
 end
+
+if System.get_env("LOOM_S6_PG_TEST") != "1",
+  do: ExUnit.configure(exclude: [:s6_postgres | ExUnit.configuration()[:exclude]])

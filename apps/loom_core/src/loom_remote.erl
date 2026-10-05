@@ -63,6 +63,7 @@ action(runtime_prepare) -> runtime_prepare;
 action(runtime_bound) -> runtime_bound;
 action(runtime_stopped) -> runtime_stopped;
 action(runtime_status) -> runtime_status.
+update(A, _, _, _, _, #execution{result=#{recovery_settled:=_}}) when A=/=status,A=/=runtime_status -> err(recovery_settled);
 update(A, O, C, Cmd, P, E) ->
     R = maps:get(remote_worker, E#execution.result),
     Actor = maps:get(id, maps:get(actor, C)), Claim = maps:get(claim_id, Cmd),

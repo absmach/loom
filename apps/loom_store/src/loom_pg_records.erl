@@ -32,7 +32,7 @@ key(schedule_occurrences,{{Scope,Id},N})->[encode(Scope),Id,N];
 key(_,Id)->[Id].
 
 row(_,lifecycle,#lifecycle{id={Scope,Kind,Id},data=D}) ->
-    {["scope","account_scope","kind","entry_id","active","charge"],[encode(Scope),account(Scope),atom_to_binary(Kind),Id,maps:get(activated,D,false),maps:get(microunits,D,null)]};
+    {["scope","account_scope","kind","entry_id","active","charge"],[encode(Scope),account(Scope),atom_to_binary(Kind),Id,maps:get(activated,D,false),case maps:get(accounting_included,D,true) of true->maps:get(microunits,D,null);false->0 end]};
 row(_,projects,P = #project{id=Id,status=S,planning_context=C}) ->
     W=maps:get(workflow,C,#{}), Context=maps:get(context,W,#{}),
     Scope=case maps:find(scope,Context) of {ok,V}->encode(V);error->null end,

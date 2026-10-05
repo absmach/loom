@@ -36,7 +36,7 @@ def main():
         scratch = Path(temporary)
         source = scratch / "source"
         source.mkdir()
-        roots = ["apps/loom_store", "apps/loom_core", "packages/loom_elixir",
+        roots = ["apps/loom_store", "apps/loom_core", "apps/loom_trace", "packages/loom_client", "packages/loom_elixir",
                  "packages/loom_dashboard", "examples/dashboard_host", "rebar.config"]
         paths = subprocess.check_output(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots], cwd=ROOT

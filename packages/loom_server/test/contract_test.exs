@@ -16,7 +16,8 @@ defmodule Loom.Server.ContractTest do
             "Loom.Client.Worker",
             "Loom.Client.Leases",
             "Loom.Client.Pools",
-            "Loom.Client.Lifecycle"
+            "Loom.Client.Lifecycle",
+            "Loom.Client.Service"
           ],
           do: operation["operationId"]
 
@@ -66,7 +67,20 @@ defmodule Loom.Server.ContractTest do
       for {f, _} <- Loom.Client.Lifecycle.__info__(:functions), do: "lifecycle_" <> to_string(f)
 
     assert Enum.sort(lifecycle_operations) == Enum.sort(lifecycle_client)
-    assert length(lifecycle_operations) == 18
+    assert length(lifecycle_operations) == 27
+
+    service_operations =
+      for {_, path} <- spec["paths"],
+          {_, op} <- path,
+          op["x-client-module"] == "Loom.Client.Service",
+          do: op["operationId"]
+
+    assert Enum.sort(service_operations) ==
+             Enum.sort(
+               for {f, _} <- Loom.Client.Service.__info__(:functions),
+                   do: "service_" <> to_string(f)
+             )
+
     consumers = Map.keys(spec["x-client-consumers"])
 
     facade =
@@ -89,7 +103,7 @@ defmodule Loom.Server.ContractTest do
     assert spec["security"] == [%{"bearerAuth" => []}]
 
     for {path, methods} <- spec["paths"], {method, operation} <- methods do
-      assert String.starts_with?(path, "/v1/")
+      assert String.starts_with?(path, "/v1/") or path in ["/health/live", "/health/ready"]
       assert method in ["get", "post"]
 
       if method == "post" do

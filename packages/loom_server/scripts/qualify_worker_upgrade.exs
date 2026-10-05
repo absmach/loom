@@ -1,4 +1,4 @@
-# Owned disposable database only. Qualify schema 9 -> 13 without loading host atoms.
+# Owned disposable database only. Qualify schema 9 -> 14 without loading host atoms.
 "1" = System.fetch_env!("LOOM_SERVER_PG_TEST")
 
 config = %{
@@ -69,7 +69,12 @@ rows =
 {:ok, 1} =
   q.("DELETE FROM loom.attempts WHERE instance_id=$1 AND attempt_id='broken'", [instance])
 
-{:ok, %{schema_version: 13}} = Loom.Postgres.migrate(config)
+{:ok, %{schema_version: 13}} = :loom_pg_migrations.migrate(config, 13)
+{:ok, _, [{:null}]} = q.("SELECT to_regclass('loom.recovery_retired_scopes')", [])
+{:ok, %{schema_version: 14}} = Loom.Postgres.migrate(config)
+
+{:ok, _, [{"loom.recovery_retired_scopes"}]} =
+  q.("SELECT to_regclass('loom.recovery_retired_scopes')::text", [])
 
 {:ok, _, [{account_bytes}]} =
   q.("SELECT account_scope FROM loom.workflows WHERE instance_id=$1", [instance])
@@ -115,5 +120,5 @@ end
 :epgsql.close(conn)
 
 IO.puts(
-  "schema 9 -> 13: rollback, inline/split backfill, unknown host atoms, unchanged payloads and indexes passed"
+  "schema 9 -> 14: rollback, inline/split backfill, unknown host atoms, unchanged payloads and indexes passed"
 )

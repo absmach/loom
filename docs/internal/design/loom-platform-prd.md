@@ -274,7 +274,30 @@ HTTP/OpenAPI and operator observations ship together; there are now 91 HTTP oper
 Agent operators must preserve command IDs, inspect preview digests and revisions,
 and leave unknown effects/charges unresolved. They must never infer that a timeout,
 a restored database, or an absent workflow means an external effect did not occur.
-The current restore profile requires a settled checkpoint and independent authority;
-active/unresolved checkpoint recovery, expiry of accepted identities and HA remain
-explicit later gates. The [S5 record](s5-storage-lifecycle.md) defines these limits.
+The original S5 restore profile required a settled checkpoint and independent
+authority. S6 below extends active-checkpoint closeout and identity expiry; HA
+remains a later gate. The [S5 record](s5-storage-lifecycle.md) defines these limits.
 Dedicated W19 tooling and measured authoring follow the infrastructure sequence.
+
+### Infrastructure delivery update — S6
+
+Operational contracts must remain easy for application agents to discover and safe
+to retry. Schema 14 adds explicit active-checkpoint settlement, permanent namespace
+retirement with safe identity expiry, resumable archive cleanup, durable service
+drain/readiness and rotatable scoped credentials. Native SDK, independent client,
+strict OpenAPI and reviewed operator controls ship together: 102 HTTP operations,
+including 27 lifecycle contracts and two unauthenticated minimal health probes.
+
+Recovery is evidence-driven closeout: the interrupted workflow becomes cancelled,
+verified effects and charges remain, and new execution requires a new authorized
+submission. An agent must never interpret a transport timeout as evidence that an
+effect failed. Permanent namespace retirement survives engine rollback. Financial
+history and independent tombstones remain intentionally retained.
+
+The single-owner envelope is qualified using two applications, eight submitters,
+1,024 historical calls and a predeclared 60-second traffic profile, plus actual
+active-database rollback, cold release/worker recovery and compatibility gates.
+See [S6](s6-service-release.md) and the [operations runbook](../../service-operations.md)
+for measurements and bounds. This is not HA, production provider certification or
+Atomic cutover. S7 still owns Atomic's shadow migration and business invariants;
+W19 authoring tooling remains after infrastructure, as agreed.

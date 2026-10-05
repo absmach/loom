@@ -1,6 +1,6 @@
 %% Independent host recovery authority. Never restore this database with Loom.
 -module(loom_recovery_pg).
--export([initialize/3,status/2,begin_recovery/4,admit/5,reopen/4,verify/4]).
+-export([initialize/3,status/2,begin_recovery/4,admit/5,admit/6,reopen/4,verify/4,scope_status/3,retire/4,forget/4,verify_workflow/5]).
 
 initialize(Id,Limit,#{pool:=Pool}) when is_integer(Limit),Limit>0,Limit=<1000000 ->
     loom_pg_host_tx:run(Pool,fun(T)->
@@ -29,9 +29,11 @@ begin_recovery(Id,Command,Expected,#{pool:=Pool}) ->
             Reply->Reply
         end
     end).
-admit(Id,Workflow,Digest,Epoch,#{pool:=Pool}) ->
+admit(Id,Workflow,Digest,Epoch,Opts) -> admit(Id,Workflow,Digest,Epoch,#{},Opts).
+admit(Id,Workflow,Digest,Epoch,Scope,#{pool:=Pool}) ->
     loom_pg_host_tx:run(Pool,fun(T)->
         lock(T,Id),require(T,Id,Epoch,open),
+        case retired(T,Id,Scope) of none->ok;_->loom_pg_host_tx:abort(namespace_retired) end,
         case q(T,"SELECT digest FROM loom.recovery_submissions WHERE namespace=$1 AND workflow_id=$2",[Id,Workflow]) of
             {ok,_,[]}->
                 {ok,_,[{N,Limit}]}=q(T,"SELECT (SELECT count(*) FROM loom.recovery_submissions WHERE namespace=$1),capacity FROM loom.recovery_authorities WHERE namespace=$1",[Id]),
@@ -69,3 +71,22 @@ receipt(T,Id,Command,Hash)->
 save(T,Id,Command,Hash,Reply)->
     q(T,"INSERT INTO loom.recovery_commands(namespace,command_id,digest,payload) VALUES($1,$2,$3,$4)",[Id,Command,Hash,loom_pg_records:encode(Reply)]).
 q(T,Sql,Args)->loom_pg_host_tx:query(T,Sql,Args).
+
+scope_status(Id,Scope,#{pool:=Pool})->loom_pg_host_tx:run(Pool,fun(T)->
+    case retired(T,Id,Scope) of none->#{state=>open};D->D end end).
+retired(T,Id,Scope)->
+    case q(T,"SELECT receipt FROM loom.recovery_retired_scopes WHERE namespace=$1 AND scope=$2",[Id,loom_pg_records:encode(Scope)]) of
+        {ok,_,[]}->none;{ok,_,[{B}]}->loom_pg_records:decode(B) end.
+retire(Id,Scope,Command,#{pool:=Pool})->loom_pg_host_tx:run(Pool,fun(T)->
+    lock(T,Id),
+    case retired(T,Id,Scope) of
+        none->Reply=#{state=>retired,command_id=>Command},
+            q(T,"INSERT INTO loom.recovery_retired_scopes(namespace,scope,command_id,receipt) VALUES($1,$2,$3,$4)",
+                [Id,loom_pg_records:encode(Scope),Command,loom_pg_records:encode(Reply)]),Reply;
+        Reply->Reply
+    end end).
+forget(Id,Scope,Ids,#{pool:=Pool}) when length(Ids)=<8 ->loom_pg_host_tx:run(Pool,fun(T)->
+    lock(T,Id),case retired(T,Id,Scope) of none->loom_pg_host_tx:abort(namespace_open);_->ok end,
+    q(T,"DELETE FROM loom.recovery_submissions WHERE namespace=$1 AND workflow_id=ANY($2::bytea[])",[Id,Ids]),#{forgotten=>length(Ids)} end).
+verify_workflow(Id,Epoch,Workflow,Ref,#{verifier:=M,verifier_options:=O})->
+    M:verify_workflow_recovery(Id,Epoch,Workflow,Ref,O).
