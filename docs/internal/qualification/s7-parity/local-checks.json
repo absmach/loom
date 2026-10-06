@@ -1,0 +1,34 @@
+{
+  "precommit": {
+    "atomic": 1260,
+    "atomic_web": 373,
+    "controller": 87,
+    "billing": 6,
+    "excluded": 1
+  },
+  "python_tests": 16,
+  "replay_boundary_tests": 4,
+  "prior_failed_run": "A wall-clock jump expired an existing lost-completion workflow; unchanged source passed the subsequent full run.",
+  "local_artifacts": {
+    "/tmp/atomic-parity-qualified-v3/execution/atomic-precommit.log": {
+      "sha256": "2c211db185e4eb42bb248210e76f57f1ffebc2bfdf28c2579004a3ab5714e4bc",
+      "bytes": 54973
+    },
+    "/tmp/atomic-parity-qualified-v3/captured-legacy.json": {
+      "sha256": "abda5e6c89b10c3625666e5238b0f94a66d0de475f87d821ccd028f12071adf0",
+      "bytes": 161201
+    },
+    "/tmp/atomic-parity-qualified-v2/execution/atomic-precommit.log": {
+      "sha256": "04b2b4d91a2287439017f96ff207dd28db131269b3c277e3267039f1972ae4c8",
+      "bytes": 60580
+    },
+    "/tmp/atomic-parity-release/build.log": {
+      "sha256": "359c2666d66b1953422bf15cc73b6a55ce649aa87b23b026c4819bb2b86f6f51",
+      "bytes": 6888
+    },
+    "/tmp/atomic-parity-release/fresh-migrations.log": {
+      "sha256": "134b3054507f477282265d63674c77d1eadcb0645219f83b46309a1112cdffcc",
+      "bytes": 49387
+    }
+  }
+}

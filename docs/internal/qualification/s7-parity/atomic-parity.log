@@ -1,0 +1,8 @@
+==> atomic
+Running ExUnit with seed: 138302, max_cases: 8
+Excluding tags: [:provider_cli, :atom_integration, :sql_integration, :atom_live]
+
+.
+Finished in 53.3 seconds (0.00s async, 53.3s sync)
+
+Result: 1 passed

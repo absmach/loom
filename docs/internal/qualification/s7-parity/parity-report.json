@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "execution_profile": "atomic-boundary-v1",
+  "result": "different",
+  "production_cutover": false,
+  "real_history_parity": "not_qualified",
+  "external_provider_calls": 0,
+  "provider_cleanup": "synthetic",
+  "provider_cost": "not_qualified",
+  "cases": [
+    {
+      "id": "resumed",
+      "provenance": "synthetic",
+      "scenarios": [
+        "resumed_conversation"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "unchanged",
+      "provenance": "synthetic",
+      "scenarios": [
+        "no_changes"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "cancelled",
+      "provenance": "synthetic",
+      "scenarios": [
+        "cancelled"
+      ],
+      "result": "different",
+      "differences": [
+        {
+          "path": "/state",
+          "expected": "cancelled",
+          "actual": "running"
+        },
+        {
+          "path": "/unresolved",
+          "expected": false,
+          "actual": true
+        },
+        {
+          "path": "/state",
+          "expected": "cancelled",
+          "actual": "running",
+          "comparison": "loom_scenario"
+        }
+      ]
+    },
+    {
+      "id": "verified",
+      "provenance": "synthetic",
+      "scenarios": [
+        "verified_generation"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "repair",
+      "provenance": "synthetic",
+      "scenarios": [
+        "repair_success"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "exhausted",
+      "provenance": "synthetic",
+      "scenarios": [
+        "repair_exhaustion"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "restore",
+      "provenance": "synthetic",
+      "scenarios": [
+        "restore_success",
+        "preview_cache"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "publish",
+      "provenance": "synthetic",
+      "scenarios": [
+        "publication_success",
+        "rollback_success"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "reject",
+      "provenance": "synthetic",
+      "scenarios": [
+        "publication_rejected"
+      ],
+      "result": "matched",
+      "differences": []
+    }
+  ],
+  "corpus_sha256": "a67386e0fed5ab3dbf074c2f3eca7e2f1c088a7f32f8f959bd7f2e81b90c0460",
+  "missing_recorded_scenarios": [
+    "cancelled",
+    "no_changes",
+    "preview_cache",
+    "publication_rejected",
+    "publication_success",
+    "repair_exhaustion",
+    "repair_success",
+    "restore_success",
+    "resumed_conversation",
+    "rollback_success",
+    "verified_generation"
+  ],
+  "execution": {
+    "result": "passed",
+    "profile": "synthetic replay and offline product-operation contracts",
+    "atomic_client": "pinned",
+    "real_history_parity": "not_run",
+    "real_provider_cleanup": "not_run",
+    "real_provider_cost": "not_run",
+    "production_cutover": false,
+    "provider_calls": 0,
+    "steps": [
+      {
+        "name": "database",
+        "passed": true
+      },
+      {
+        "name": "engine-database",
+        "passed": true
+      },
+      {
+        "name": "atomic-drop-empty",
+        "passed": true
+      },
+      {
+        "name": "atomic-create",
+        "passed": true
+      },
+      {
+        "name": "atomic-fresh-migrate",
+        "passed": true
+      },
+      {
+        "name": "atomic-parity",
+        "passed": true
+      },
+      {
+        "name": "atomic-precommit",
+        "passed": true
+      },
+      {
+        "name": "atomic-boundaries",
+        "passed": true
+      }
+    ],
+    "cleanup": "passed",
+    "atomic_source_sha256": "04bd83548aedddaea7d22034571e3bd97043abe73fcd74ad605c56eeb4eca70e",
+    "dependency_pins": {
+      "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+      "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+      "airlock": "934eeffffce1f92772a0ddc1a20823524cc84de6"
+    },
+    "loom_source_sha256": "2f547ac79024b73cfc27fd0430a1e4fe3aa9727bde84d264ad26d4412c9193ef",
+    "runner_sha256": "8a8560d1a69082e0f096f4e00d34a1c49c331bfebabfb470fc96913e8e892f0a",
+    "qualification_sha256": "71b7523711f5cceacd9b42070140bbe404b422e66fedafc879c22a915101d5f8",
+    "atomic_base_revision": "01ce8c07ab9d4230c6db2841218978613ecec788",
+    "loom_base_revision": "66eddc74b2fa6fd1831970331847b7223d4e1b69"
+  },
+  "observations_sha256": "88154270d0370fcd0d5572a667bfe45ec9b23b84cdec547e47890d867aa2e336"
+}

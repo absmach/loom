@@ -294,3 +294,15 @@ caller of shared orchestration (including publication/restore interactions), the
 remove the replaced dispatcher, reconciler and execution paths. Preserve the
 single-owner service and managed-workspace operating limits until separately
 qualified. W19 agent-authoring tooling remains after infrastructure migration.
+
+## Executable boundary replay checkpoint
+
+The [parity pipeline](atomic-parity.md) adds sanitized capture packaging, ordered
+OpenCode/verification replay, source and effect comparisons, conversation recovery
+after worker restart, and hash-bound reports. It complements the original pure
+shadow outcome adapter. The supplied corpus remains synthetic; reviewed real
+histories and provider evidence remain required. Its first runs identified and
+fixed backend-name inconsistencies that prevented Loom from checkpointing/resuming
+OpenCode conversations. Queued cancellation remains an explicit parity difference:
+legacy retires locally, while a dispatched unclaimed Loom operation can remain
+suspended awaiting reconciliation.

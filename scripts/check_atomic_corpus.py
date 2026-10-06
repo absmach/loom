@@ -13,7 +13,7 @@ import stat
 REQUIRED = {"input", "workspace_before", "workspace_after", "model_tool_history",
             "verification", "legacy_observation", "provider_usage"}
 SCENARIOS = {"verified_generation", "repair_success", "repair_exhaustion",
-             "resumed_conversation", "preview_cache", "publication_success", "publication_rejected"}
+             "resumed_conversation", "preview_cache", "publication_success", "publication_rejected", "no_changes", "rollback_success", "restore_success", "cancelled"}
 MAX_TOTAL = 256 * 1024 * 1024
 MAX_ARTIFACT = 64 * 1024 * 1024
 

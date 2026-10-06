@@ -1,0 +1,1245 @@
+[
+  {
+    "id": "resumed",
+    "legacy": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        },
+        {
+          "role": "assistant",
+          "text": "Repaired the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 3,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 1\n"
+      }
+    },
+    "loom": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        },
+        {
+          "role": "assistant",
+          "text": "Repaired the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 3,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 1\n"
+      }
+    }
+  },
+  {
+    "id": "unchanged",
+    "legacy": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 1,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const baseline = true;\n"
+      }
+    },
+    "loom": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 1,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const baseline = true;\n"
+      }
+    }
+  },
+  {
+    "id": "cancelled",
+    "legacy": {
+      "actions": [],
+      "conversation": {},
+      "conversation_backend": null,
+      "conversation_session": null,
+      "messages": [],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "cancelled",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [],
+      "usage_facts": [],
+      "version_count": 1,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const baseline = true;\n"
+      }
+    },
+    "loom": {
+      "actions": [],
+      "conversation": {},
+      "conversation_backend": null,
+      "conversation_session": null,
+      "messages": [],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "running",
+      "suggestions": [],
+      "unresolved": true,
+      "usage": [],
+      "usage_facts": [],
+      "version_count": 1,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const baseline = true;\n"
+      }
+    }
+  },
+  {
+    "id": "verified",
+    "legacy": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    },
+    "loom": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    }
+  },
+  {
+    "id": "repair",
+    "legacy": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Repaired the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 1\n"
+      }
+    },
+    "loom": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Repaired the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 11,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 1\n"
+      }
+    }
+  },
+  {
+    "id": "exhausted",
+    "legacy": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "**Not verified.** The app reaches its data in a way Atomic does not allow. Atomic could not fix it automatically, so this version is kept but not marked verified. Tell me what you'd like changed, or ask me to try again.\n\n**What the agent attempted:**\n\nBuilt the app."
+        }
+      ],
+      "preview_status": "failed",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "failed",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 11,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 13,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 11,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 13,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 1,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 3\n"
+      }
+    },
+    "loom": {
+      "actions": [],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "**Not verified.** The app reaches its data in a way Atomic does not allow. Atomic could not fix it automatically, so this version is kept but not marked verified. Tell me what you'd like changed, or ask me to try again.\n\n**What the agent attempted:**\n\nBuilt the app."
+        }
+      ],
+      "preview_status": "failed",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "failed",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 11,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        {
+          "input_tokens": 13,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 11,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 13,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 1,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 3\n"
+      }
+    }
+  },
+  {
+    "id": "restore",
+    "legacy": {
+      "actions": [
+        {
+          "action": "restore",
+          "state": "succeeded",
+          "target_matches": true,
+          "versions": 3
+        },
+        {
+          "action": "preview_cache",
+          "source_matches": true,
+          "synchronized": true
+        }
+      ],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    },
+    "loom": {
+      "actions": [
+        {
+          "action": "restore",
+          "state": "succeeded",
+          "target_matches": true,
+          "versions": 3
+        },
+        {
+          "action": "preview_cache",
+          "source_matches": true,
+          "synchronized": true
+        }
+      ],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    }
+  },
+  {
+    "id": "publish",
+    "legacy": {
+      "actions": [
+        {
+          "action": "publish",
+          "state": "succeeded",
+          "target_matches": true
+        },
+        {
+          "action": "restore",
+          "state": "succeeded",
+          "target_matches": true,
+          "versions": 3
+        },
+        {
+          "action": "publish",
+          "state": "succeeded",
+          "target_matches": true
+        },
+        {
+          "action": "rollback",
+          "state": "succeeded",
+          "target_matches": true
+        }
+      ],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    },
+    "loom": {
+      "actions": [
+        {
+          "action": "publish",
+          "state": "succeeded",
+          "target_matches": true
+        },
+        {
+          "action": "restore",
+          "state": "succeeded",
+          "target_matches": true,
+          "versions": 3
+        },
+        {
+          "action": "publish",
+          "state": "succeeded",
+          "target_matches": true
+        },
+        {
+          "action": "rollback",
+          "state": "succeeded",
+          "target_matches": true
+        }
+      ],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    }
+  },
+  {
+    "id": "reject",
+    "legacy": {
+      "actions": [
+        {
+          "action": "reject_publication",
+          "rejected": ":verified_version_required"
+        }
+      ],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    },
+    "loom": {
+      "actions": [
+        {
+          "action": "reject_publication",
+          "rejected": ":verified_version_required"
+        }
+      ],
+      "conversation": {
+        "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+      },
+      "conversation_backend": "Elixir.Atomic.Generation.Backend.OpenCode",
+      "conversation_session": "ses_recorded",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "Built the app."
+        }
+      ],
+      "preview_status": "verified",
+      "remaining_calls": 0,
+      "remaining_checks": 0,
+      "replay_errors": [],
+      "state": "succeeded",
+      "suggestions": [],
+      "unresolved": false,
+      "usage": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "usage_facts": [
+        {
+          "kind": "invocation_outcome",
+          "outcome": "succeeded",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "invocation_started",
+          "outcome": null,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        {
+          "kind": "model_call",
+          "outcome": null,
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      ],
+      "version_count": 2,
+      "workspace": {
+        ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+        ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+        "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+        "src/App.tsx": "export const result = true;\n// round 0\n"
+      }
+    }
+  }
+]

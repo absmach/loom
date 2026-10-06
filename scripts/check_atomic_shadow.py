@@ -57,7 +57,11 @@ def main():
     parser.add_argument("--recovery", action="store_true", help="Exercise accounting recovery across fresh Atomic VMs and a Loom outage/restart")
     parser.add_argument("--precommit", action="store_true", help="Run Atomic's full required precommit checks on the owned database")
     parser.add_argument("--cohort", action="store_true", help="Exercise cohort acceptance and routing rollback across three fresh Atomic VMs")
+    parser.add_argument("--parity-input", type=Path, help="Validated data-only cases prepared by check_atomic_parity.py")
+    parser.add_argument("--parity-only", action="store_true", help="Run only the executable parity harness")
     args = parser.parse_args()
+    if args.parity_only and not args.parity_input:
+        parser.error("--parity-only requires --parity-input")
     atomic, output = args.atomic.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     name = "loom-s7-" + secrets.token_hex(6)
@@ -85,6 +89,12 @@ def main():
                LOOM_S7_PORT=str(port), LOOM_S7_PGPORT=str(pgport), LOOM_S7_READY=str(output / "ready"),
                LOOM_S7_CREDENTIALS=str(output / "credentials.json"), LOOM_S7_REPORT=str(output / "shadow.json"),
                ATOMIC_LOOM_CATALOGUE=str(atomic / "apps/atomic/lib/atomic/orchestration/loom/catalogue.ex"))
+    if args.parity_input:
+        env["LOOM_PARITY_INPUT"] = str(args.parity_input.resolve())
+        env["LOOM_PARITY_OUTPUT"] = str(output / "parity-observations.json")
+    else:
+        env.pop("LOOM_PARITY_INPUT", None)
+        env.pop("LOOM_PARITY_OUTPUT", None)
     for key in ["MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "MIX_TEST_PARTITION"]:
         env.pop(key, None)
     if not args.local_client:
@@ -161,13 +171,16 @@ def main():
         run("atomic-create", ["mix", "ecto.create", "-r", "Atomic.Repo"], atomic)
         run("atomic-fresh-migrate", ["mix", "ecto.migrate", "-r", "Atomic.Repo"], atomic)
         start_host()
-        run("atomic-contracts", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom",
-            "apps/atomic/test/atomic/versions_test.exs", "apps/atomic/test/atomic/deployment_rollback_test.exs",
-            "apps/atomic/test/atomic/preview/borrowed_session_test.exs",
-            "apps/atomic/test/atomic/local_cache_test.exs",
-            "apps/atomic/test/atomic/generation/operation_boundary_test.exs",
-            "apps/atomic/test/atomic_billing/reservations_test.exs",
-            "apps/atomic_workspace_controller/test/atomic_workspace_controller/app_runtime_test.exs"], atomic)
+        if args.parity_only:
+            run("atomic-parity", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom/parity_service_test.exs"], atomic, timeout=900)
+        else:
+            run("atomic-contracts", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom",
+                "apps/atomic/test/atomic/versions_test.exs", "apps/atomic/test/atomic/deployment_rollback_test.exs",
+                "apps/atomic/test/atomic/preview/borrowed_session_test.exs",
+                "apps/atomic/test/atomic/local_cache_test.exs",
+                "apps/atomic/test/atomic/generation/operation_boundary_test.exs",
+                "apps/atomic/test/atomic_billing/reservations_test.exs",
+                "apps/atomic_workspace_controller/test/atomic_workspace_controller/app_runtime_test.exs"], atomic)
         if args.precommit:
             # Some browser suite cases intentionally exercise the documented test port.
             env["ATOMIC_TEST_HTTPPORT"] = "4002"

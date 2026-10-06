@@ -1,0 +1,878 @@
+{
+  "cases": [
+    {
+      "id": "resumed",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "resumed_conversation"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": [],
+          "follow_up": "Change the title"
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const result = true;\n// round 1\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {
+              "src/App.tsx": "export const result = true;\n// round 0\n"
+            },
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "request_contains": "Change the title",
+            "reply": "Repaired the app.",
+            "files": {
+              "src/App.tsx": "export const result = true;\n// round 1\n"
+            },
+            "conversation_before": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": "ses_recorded",
+            "usage": {
+              "input_tokens": 11,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "node",
+              "check.mjs",
+              "/workspace/dist",
+              "20000",
+              "public_no_login",
+              "127.0.0.1"
+            ],
+            "status": 0,
+            "output": "{\"ok\":true}",
+            "files": {}
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "node",
+              "check.mjs",
+              "/workspace/dist",
+              "20000",
+              "public_no_login",
+              "127.0.0.1"
+            ],
+            "status": 0,
+            "output": "{\"ok\":true}",
+            "files": {}
+          }
+        ],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          },
+          {
+            "input_tokens": 11,
+            "output_tokens": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "unchanged",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "no_changes"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": []
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {},
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "cancelled",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "cancelled"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": [],
+          "cancel_before_dispatch": true
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "model_tool_history": [],
+        "verification": [],
+        "conversation_before": {},
+        "conversation_after": {},
+        "legacy_observation": {},
+        "provider_usage": []
+      }
+    },
+    {
+      "id": "verified",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "verified_generation"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": []
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const result = true;\n// round 0\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {
+              "src/App.tsx": "export const result = true;\n// round 0\n"
+            },
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "node",
+              "check.mjs",
+              "/workspace/dist",
+              "20000",
+              "public_no_login",
+              "127.0.0.1"
+            ],
+            "status": 0,
+            "output": "{\"ok\":true}",
+            "files": {}
+          }
+        ],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "repair",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "repair_success"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": []
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const result = true;\n// round 1\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {
+              "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 0\n"
+            },
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "request_contains": "Fix it.",
+            "reply": "Repaired the app.",
+            "files": {
+              "src/App.tsx": "export const result = true;\n// round 1\n"
+            },
+            "conversation_before": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": "ses_recorded",
+            "usage": {
+              "input_tokens": 11,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "node",
+              "check.mjs",
+              "/workspace/dist",
+              "20000",
+              "public_no_login",
+              "127.0.0.1"
+            ],
+            "status": 0,
+            "output": "{\"ok\":true}",
+            "files": {}
+          }
+        ],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          },
+          {
+            "input_tokens": 11,
+            "output_tokens": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "exhausted",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "repair_exhaustion"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": []
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 3\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {
+              "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 0\n"
+            },
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "request_contains": "Fix it.",
+            "reply": "Repaired the app.",
+            "files": {
+              "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 1\n"
+            },
+            "conversation_before": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": "ses_recorded",
+            "usage": {
+              "input_tokens": 11,
+              "output_tokens": 5
+            }
+          },
+          {
+            "request_contains": "Fix it.",
+            "reply": "Repaired the app.",
+            "files": {
+              "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 2\n"
+            },
+            "conversation_before": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": "ses_recorded",
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "request_contains": "Fix it.",
+            "reply": "Repaired the app.",
+            "files": {
+              "src/App.tsx": "const token = import.meta.env.VITE_ATOM_TOKEN;\n// round 3\n"
+            },
+            "conversation_before": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": "ses_recorded",
+            "usage": {
+              "input_tokens": 13,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          },
+          {
+            "input_tokens": 11,
+            "output_tokens": 5
+          },
+          {
+            "input_tokens": 12,
+            "output_tokens": 5
+          },
+          {
+            "input_tokens": 13,
+            "output_tokens": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "restore",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "restore_success",
+        "preview_cache"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": [
+            "restore",
+            "preview_cache"
+          ]
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const result = true;\n// round 0\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {
+              "src/App.tsx": "export const result = true;\n// round 0\n"
+            },
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "node",
+              "check.mjs",
+              "/workspace/dist",
+              "20000",
+              "public_no_login",
+              "127.0.0.1"
+            ],
+            "status": 0,
+            "output": "{\"ok\":true}",
+            "files": {}
+          }
+        ],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "publish",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "publication_success",
+        "rollback_success"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": [
+            "publish",
+            "restore",
+            "publish",
+            "rollback"
+          ]
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const result = true;\n// round 0\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {
+              "src/App.tsx": "export const result = true;\n// round 0\n"
+            },
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "node",
+              "check.mjs",
+              "/workspace/dist",
+              "20000",
+              "public_no_login",
+              "127.0.0.1"
+            ],
+            "status": 0,
+            "output": "{\"ok\":true}",
+            "files": {}
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          }
+        ],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject",
+      "execution_profile": "atomic-boundary-v1",
+      "scenarios": [
+        "publication_rejected"
+      ],
+      "provenance": {
+        "kind": "synthetic",
+        "source_revision": "fixture-v1",
+        "capture_ref": "built-in-boundary-fixtures",
+        "sanitization_review_ref": "synthetic-no-private-data"
+      },
+      "data": {
+        "input": {
+          "mode": "build",
+          "prompt": "Build an app",
+          "actions": [
+            "reject_publication"
+          ]
+        },
+        "workspace_before": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const baseline = true;\n"
+        },
+        "workspace_after": {
+          "package.json": "{\"name\": \"parity-app\", \"version\": \"0.0.0\", \"scripts\": {\"build\": \"never executed\"}}",
+          ".gitignore": "node_modules/\n/.env\n/.atomic-generation.log\n/.atomic-opencode/\n/dist/\n/.atomic/fence\n",
+          ".atomic/schema.json": "{\"format\": 1, \"appId\": \"{{APP_ID}}\", \"objectGroup\": null, \"resourceKinds\": []}",
+          "src/App.tsx": "export const result = true;\n// round 0\n"
+        },
+        "model_tool_history": [
+          {
+            "request_contains": "Build",
+            "reply": "Built the app.",
+            "files": {
+              "src/App.tsx": "export const result = true;\n// round 0\n"
+            },
+            "conversation_before": {},
+            "conversation_after": {
+              "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+            },
+            "session_id": "ses_recorded",
+            "resume_session_id": null,
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "verification": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "status": 0,
+            "output": "built",
+            "files": {
+              "dist/index.html": "<html>Recorded build</html>"
+            }
+          },
+          {
+            "argv": [
+              "node",
+              "check.mjs",
+              "/workspace/dist",
+              "20000",
+              "public_no_login",
+              "127.0.0.1"
+            ],
+            "status": 0,
+            "output": "{\"ok\":true}",
+            "files": {}
+          }
+        ],
+        "conversation_before": {},
+        "conversation_after": {
+          "opencode.db": "cmVjb3JkZWQgY29udmVyc2F0aW9u"
+        },
+        "legacy_observation": {},
+        "provider_usage": [
+          {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+Atomic parity: different
+Real history: not_qualified
+resumed: matched (synthetic)
+unchanged: matched (synthetic)
+cancelled: different (synthetic)
+  {"path": "/state", "expected": "cancelled", "actual": "running"}
+  {"path": "/unresolved", "expected": false, "actual": true}
+  {"path": "/state", "expected": "cancelled", "actual": "running", "comparison": "loom_scenario"}
+verified: matched (synthetic)
+repair: matched (synthetic)
+exhausted: matched (synthetic)
+restore: matched (synthetic)
+publish: matched (synthetic)
+reject: matched (synthetic)

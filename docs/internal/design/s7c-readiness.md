@@ -193,3 +193,12 @@ still-open production gates.
 
 The latest rollback/restore evidence is retained in
 [the mutation qualification report](../qualification/s7c-restorations/README.md).
+
+## Executable parity
+
+The [boundary parity runbook](atomic-parity.md) describes the data-only capture
+exporter and executable legacy/native comparison. It runs the actual Atomic
+operation paths with recorded OpenCode and verifier observations, and retains
+field-level differences. A synthetic match does not satisfy real-history parity;
+a suspended cancellation is reported as a difference rather than normalized to a
+completed legacy cancellation.

@@ -1,0 +1,23 @@
+{
+  "precommit": {
+    "atomic": 1259,
+    "atomic_web": 373,
+    "controller": 87,
+    "billing": 6,
+    "excluded": 1
+  },
+  "local_artifacts": {
+    "/tmp/atomic-parity-main-rebased/execution/atomic-precommit.log": {
+      "sha256": "4c1c71e5defbfa243a69d8a05d704789c13ccba165d86e5b03f1d71f3977fe69",
+      "bytes": 56253
+    },
+    "/tmp/atomic-parity-main-release/build.log": {
+      "sha256": "924bdb52a9bd0bffbe6b84bbbcc0f744886182fc414ffa27ee65bd7eec0d4eae",
+      "bytes": 81570
+    },
+    "/tmp/atomic-parity-main-release/fresh-migrations.log": {
+      "sha256": "626d222cd28a90e6e0f19b2475daedd5de20a5a84aa7b925fc4f4691ebd97d9f",
+      "bytes": 49387
+    }
+  }
+}
