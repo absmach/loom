@@ -174,7 +174,11 @@ cancel_step(Id, S) ->
     end.
 cancel_operation(Id, S) ->
     Matches=[E || E<-maps:values(S#state.workers), maps:get(task_id,E)=:=Id, maps:get(dispatch,E,execute)=:=remote],
-    case Matches=/=[] andalso maps:get(cancel_grace_ms,maps:get(remote,S#state.options,#{}),0)>0 of
+    Unstarted = lists:any(fun(E) ->
+        {ok, Current} = loom_store:get(store(S), executions, maps:get(execution_id,E)),
+        loom_remote:unstarted_cancellation(Current) =/= false
+    end, Matches),
+    case Matches=/=[] andalso not Unstarted andalso maps:get(cancel_grace_ms,maps:get(remote,S#state.options,#{}),0)>0 of
         true -> lists:foreach(fun(E)->loom_remote:request_cancel(S#state.options,maps:get(execution_id,E)) end,Matches), S;
         false -> cancel_immediate(Id,S)
     end.
@@ -185,8 +189,13 @@ cancel_immediate(Id, S) ->
             demonitor(maps:get(monitor, E), [flush]),
             loom_remote:request_cancel(S#state.options, maps:get(execution_id, E)),
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
-            case {maps:get(effect, E), maps:get(dispatch, E, execute)} of
-                {read_only, execute} -> settle(E, cancelled, #{}, cancel, S);
+            {ok, Current} = loom_store:get(store(S), executions, maps:get(execution_id,E)),
+            case {loom_remote:unstarted_cancellation(Current), maps:get(effect, E), maps:get(dispatch, E, execute)} of
+                {{ok, Proof}, _, remote} ->
+                    Details = #{operation_result => Proof, budget_usage => 0,
+                        budget_receipt => maps:get(receipt_ref, Proof)},
+                    settle(E, cancelled, Details, {complete_running, Details}, S);
+                {_, read_only, execute} -> settle(E, cancelled, #{}, cancel, S);
                 _ -> settle(E, uncertain, #{}, {fail_running, interrupted_effect}, S)
             end,
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = maps:remove(Pid, S#state.workers)};

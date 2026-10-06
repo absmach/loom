@@ -1,0 +1,33 @@
+{
+  "result": "passed",
+  "container": "loom-measurement-diag-63b4566cdc1d",
+  "scheduler_flags": "+S 4:4",
+  "source_limits": "unchanged",
+  "source_sha256": "46ef0677afbd6bb61d7293589d29fa8d2a7ddc2cc1b96d1ac21c713c0ff1eda0",
+  "exit_code": 0,
+  "seconds": 76.0,
+  "cleanup": "passed",
+  "source_unchanged": false,
+  "qualification": false,
+  "source_change_note": "The cancellation runner gained worker_recovery_test.exs while this diagnostic ran; measurement implementation and test limits were unchanged. Full qualification follows on a frozen source.",
+  "tests": 7,
+  "observed_burst_seconds": {
+    "approximately": 17,
+    "unchanged_timeout": 80
+  },
+  "postgres_samples": {
+    "count": 15,
+    "deadlocks": 0,
+    "blocked_sessions": 0
+  },
+  "logs": {
+    "measurements.log": {
+      "path": "/tmp/loom-measurement-diagnostic2/measurements.log",
+      "sha256": "b1cb6264cc5bfb5fda559ce23c233cb728db74d43fd991dcedd9e1fee56f94ad"
+    },
+    "postgres-samples.jsonl": {
+      "path": "/tmp/loom-measurement-diagnostic2/postgres-samples.jsonl",
+      "sha256": "cb0d19737f4e5c6de52681abf38467f016e888721236bb59f7c475d7fd77c77f"
+    }
+  }
+}

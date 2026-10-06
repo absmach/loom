@@ -358,6 +358,12 @@ profile/version bindings, new-request routing rollback, conservative drain repor
 and generation/publication/restore restart drills. The caller audit retains
 publication rollback and direct version restore as explicit legacy dependencies.
 Production routing and deletion still require the external evidence above.
+The [cancellation and recovery slice](atomic-cancellation.md) adds durable no-start
+proof, cleanup-backed reconciliation, explicit retirement after service restart,
+worker recovery and settlement of late usage. Its
+[qualification record](../qualification/s7-cancellation/README.md) tracks the
+synthetic parity corpus and final local drain; live-history and provider evidence
+remain separate gates.
 Preserve a durable single owner per request and independently verify product effects,
 usage and fencing before moving production traffic or deleting the old orchestrator.
 Dedicated W19 authoring tools retain their later sequence.

@@ -183,6 +183,18 @@ command(Type, Instance, Context, Command) ->
                                 %% an identical command receipt remains queryable.
                                 case loom_workflow:prepare_command(Type, Project, Context, Command, Options) of
                                     {ok, Reply, _, replay} -> {ok, Reply};
+                                    {ok, Reply, Prepared, cancel_admission} ->
+                                        %% Suspended runs have no coordinator after
+                                        %% restart. Retirement needs only the durable
+                                        %% revision and settled-effect checks.
+                                        Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
+                                            <<"command_id">> => maps:get(command_id, Command),
+                                            <<"expected_revision">> => maps:get(expected_revision, Command),
+                                            <<"reason">> => maps:get(reason, Command)},
+                                        case loom_admission_hold:cancel(Prepared, Options, Audit) of
+                                            {ok, _} -> {ok, Reply};
+                                            Error -> Error
+                                        end;
                                     {error, _} = Error -> Error;
                                     _ -> loom_workflow:error_result(unavailable)
                                 end

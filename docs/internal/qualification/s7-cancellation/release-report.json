@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "result": "passed",
+  "steps": [
+    {
+      "name": "build",
+      "passed": true
+    },
+    {
+      "name": "nonroot-writable-state",
+      "passed": true
+    },
+    {
+      "name": "network",
+      "passed": true
+    },
+    {
+      "name": "database",
+      "passed": true
+    },
+    {
+      "name": "fresh-migrations",
+      "passed": true
+    },
+    {
+      "name": "release-controls",
+      "passed": true
+    }
+  ],
+  "cleanup": "passed",
+  "atomic_source_sha256": "483c17d985c585032695637b2d740c3937ea36e78871d6f6be4ab37284d3c99e",
+  "image_tag": "atomic:atomic-s7c-58b2bae3c9",
+  "dependency_pins": {
+    "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+    "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+    "airlock": "139a1c1a7ff05dfada55d2aea3ae736c2594d309"
+  },
+  "atomic_base_revision": "8b4470c0b03e3e59542450e191347d3453dcc14e",
+  "dockerfile_sha256": "b582404d0f98271c1a056a80a82123b62c011aba5b82647b13fc2ab933ab5872",
+  "lock_sha256": "8cc34211be67e55fa9f6fff9da9ff478a2be0a54ec4a6f67ff34f5fe1b49273a",
+  "production_cutover": false,
+  "image_id": "sha256:34451a0528cef6628ef37ad8f6442393d1d4ad03a2bd595f8415875580dfe086"
+}

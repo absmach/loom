@@ -1,0 +1,218 @@
+{
+  "provisioning": {
+    "state": "cancelled",
+    "operations": 1,
+    "drain": {
+      "accounts": [
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "billing": {
+        "status": "clear",
+        "held": 0,
+        "pricing": "disabled"
+      },
+      "cohort_revision": 0,
+      "checks": {
+        "cleanup": {
+          "count": 0,
+          "sample": []
+        },
+        "commands": {
+          "count": 0,
+          "sample": []
+        },
+        "active_jobs": {
+          "count": 0,
+          "sample": []
+        },
+        "projections": {
+          "count": 0,
+          "sample": []
+        },
+        "effects": {
+          "count": 0,
+          "sample": []
+        },
+        "credit_releases": {
+          "count": 0,
+          "sample": []
+        },
+        "gateway_usage": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_leases": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_cleanup_unproven": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_running": {
+          "count": 0,
+          "sample": []
+        }
+      },
+      "limits": [
+        "Observations can change while writers run; repeat after quiescing admissions.",
+        "Legacy sandbox cleanup needs separate provider evidence.",
+        "Previously accepted Atomic jobs and synchronous restore compatibility callers still require proven legacy drain."
+      ],
+      "local_obligations_clear": true,
+      "production_cutover": false,
+      "new_loom_routing_closed": false,
+      "legacy_retirement_ready": false,
+      "schema_version": 1,
+      "observed_at": "2026-10-06T22:27:39.840416Z"
+    },
+    "scenario": "provisioning",
+    "provider_evidence": "synthetic",
+    "production_cutover": false,
+    "sandbox_starts": 1
+  },
+  "running": {
+    "drain": {
+      "accounts": [
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "billing": {
+        "held": 0,
+        "pricing": "disabled",
+        "status": "clear"
+      },
+      "checks": {
+        "active_jobs": {
+          "count": 0,
+          "sample": []
+        },
+        "cleanup": {
+          "count": 0,
+          "sample": []
+        },
+        "commands": {
+          "count": 0,
+          "sample": []
+        },
+        "credit_releases": {
+          "count": 0,
+          "sample": []
+        },
+        "effects": {
+          "count": 0,
+          "sample": []
+        },
+        "gateway_usage": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_cleanup_unproven": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_leases": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_running": {
+          "count": 0,
+          "sample": []
+        },
+        "projections": {
+          "count": 0,
+          "sample": []
+        }
+      },
+      "cohort_revision": 0,
+      "legacy_retirement_ready": false,
+      "limits": [
+        "Observations can change while writers run; repeat after quiescing admissions.",
+        "Legacy sandbox cleanup needs separate provider evidence.",
+        "Previously accepted Atomic jobs and synchronous restore compatibility callers still require proven legacy drain."
+      ],
+      "local_obligations_clear": true,
+      "new_loom_routing_closed": false,
+      "observed_at": "2026-10-06T22:27:36.015959Z",
+      "production_cutover": false,
+      "schema_version": 1
+    },
+    "operations": 1,
+    "production_cutover": false,
+    "provider_evidence": "synthetic",
+    "sandbox_starts": 1,
+    "scenario": "running",
+    "state": "cancelled"
+  },
+  "unclaimed": {
+    "drain": {
+      "accounts": [
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "billing": {
+        "held": 0,
+        "pricing": "disabled",
+        "status": "clear"
+      },
+      "checks": {
+        "active_jobs": {
+          "count": 0,
+          "sample": []
+        },
+        "cleanup": {
+          "count": 0,
+          "sample": []
+        },
+        "commands": {
+          "count": 0,
+          "sample": []
+        },
+        "credit_releases": {
+          "count": 0,
+          "sample": []
+        },
+        "effects": {
+          "count": 0,
+          "sample": []
+        },
+        "gateway_usage": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_cleanup_unproven": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_leases": {
+          "count": 0,
+          "sample": []
+        },
+        "legacy_running": {
+          "count": 0,
+          "sample": []
+        },
+        "projections": {
+          "count": 0,
+          "sample": []
+        }
+      },
+      "cohort_revision": 0,
+      "legacy_retirement_ready": false,
+      "limits": [
+        "Observations can change while writers run; repeat after quiescing admissions.",
+        "Legacy sandbox cleanup needs separate provider evidence.",
+        "Previously accepted Atomic jobs and synchronous restore compatibility callers still require proven legacy drain."
+      ],
+      "local_obligations_clear": true,
+      "new_loom_routing_closed": false,
+      "observed_at": "2026-10-06T22:27:37.107668Z",
+      "production_cutover": false,
+      "schema_version": 1
+    },
+    "operations": 0,
+    "production_cutover": false,
+    "provider_evidence": "synthetic",
+    "sandbox_starts": 0,
+    "scenario": "unclaimed",
+    "state": "cancelled"
+  }
+}

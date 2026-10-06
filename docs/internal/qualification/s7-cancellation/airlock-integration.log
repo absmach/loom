@@ -1,0 +1,46 @@
+==> loom_core
+Compiling 1 file (.erl)
+==> loom_airlock
+Running ExUnit with seed: 526168, max_cases: 8
+
+    warning: unused alias W
+    │
+ 11 │   alias Loom.Client.Worker, as: W
+    │   ~
+    │
+    └─ /src/loom/docs/internal/qualification/s4/cross_application_test.exs:11:3
+
+
+00:21:36.220 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:33333 (http)
+.
+00:21:42.017 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36721 (http)
+.
+00:21:47.765 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39877 (http)
+.
+00:21:48.473 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46185 (http)
+.
+00:21:48.511 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:41399 (http)
+.
+00:21:48.682 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:34661 (http)
+.
+00:21:49.299 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:33783 (http)
+.
+00:21:51.157 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44055 (http)
+.
+00:21:53.462 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44519 (http)
+.
+00:21:53.642 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36863 (http)
+.
+00:21:55.420 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:41111 (http)
+
+00:21:55.536 [info] Running Loom.Airlock.IntegrationTest.ModelProvider with Bandit 1.12.5 at 127.0.0.1:39025 (http)
+.
+00:21:55.651 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46041 (http)
+.
+00:21:55.813 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35631 (http)
+.
+00:21:55.854 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:42169 (http)
+.
+Finished in 38.3 seconds (0.00s async, 38.3s sync)
+
+Result: 14 passed

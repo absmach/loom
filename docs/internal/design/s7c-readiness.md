@@ -202,3 +202,10 @@ operation paths with recorded OpenCode and verifier observations, and retains
 field-level differences. A synthetic match does not satisfy real-history parity;
 a suspended cancellation is reported as a difference rather than normalized to a
 completed legacy cancellation.
+
+The cancellation implementation is described in
+[cancellation and recovery](atomic-cancellation.md): no-start cancellation,
+cleanup-backed reconciliation, durable relay commands and final drain. Its
+[retained qualification](../qualification/s7-cancellation/README.md) supersedes
+the cancellation discrepancy retained in the initial parity checkpoint;
+production evidence gates remain independent.

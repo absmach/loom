@@ -62,9 +62,20 @@ projection(P, Options, Attempts) ->
         holds => holds(P, Options), cancellable => cancellable(P, Attempts)}.
 
 cancellable(P, Attempts) ->
+    W = loom_workflow:metadata(P),
     P#project.status =:= suspended andalso
-        map_size(maps:get(admission_holds, loom_workflow:metadata(P), #{})) > 0 andalso
-        lists:all(fun(E) -> not lists:member(E#execution.status, [queued, running, uncertain]) end, Attempts).
+        %% A parent with an unresolved child has effects outside its own attempt
+        %% list. Never let an empty local list certify that child's cleanup.
+        lists:all(fun(Task) -> lists:member(maps:get(Task, maps:get(statuses, W), uncertain),
+            [completed, failed, cancelled, rejected]) end, maps:keys(maps:get(children, W, #{}))) andalso
+        lists:all(fun(E) ->
+            lists:member(E#execution.status, [completed, failed, cancelled, denied, superseded]) andalso
+            case maps:get(runtime_session, maps:get(remote_worker, E#execution.result, #{}), none) of
+                none -> true;
+                #{state := stopped} -> true;
+                _ -> false
+            end
+        end, Attempts).
 
 cancel(Project, Options, Audit) ->
     Store = loom_services:store(Options),

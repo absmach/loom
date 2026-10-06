@@ -1,7 +1,7 @@
 %% Durable remote-worker mailbox. Never reassign an uncertain execution.
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").
--export([request/4, initialize/2, await/2, inspect/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3]).
+-export([request/4, initialize/2, await/2, inspect/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1]).
 initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
 initialize(_, R) -> R.
 request(Instance, Action, Context, Command) ->
@@ -139,7 +139,9 @@ complete(O, Cmd, P, E, R) ->
     I = maps:get(intent, E#execution.result),
     Result = maps:merge(identity(I), maps:with([outcome, output, receipt_ref, usage_microunits, progress], Cmd)),
     case maps:find(reported_result, R) of
-        {ok, Result} -> {ok, maps:get(completion_reply, R)};
+        %% No-start proofs belong to the service, not to a worker completion.
+        %% Echoing one must not try to replay a nonexistent completion receipt.
+        {ok, Result} when is_map_key(completion_reply, R) -> {ok, maps:get(completion_reply, R)};
         {ok, _} -> err(idempotency_conflict);
         error -> case {maps:is_key(start_reply, R), loom_protocol:validate_result(I, Result)} of
             {true, {ok, _}} ->
@@ -161,14 +163,28 @@ await(O, I) ->
         {Execution, Project}
     end),
     R = maps:get(remote_worker, E#execution.result),
-    case {observable(P, E, R), maps:find(reported_result, R)} of
-        {true, {ok, Result}} -> Result;
-        {false, _} -> uncertain(I);
+    %% Cooperative cancellation may report before runtime cleanup finishes. Keep
+    %% watching within the grace window, then preserve uncertainty if it expires.
+    CleanupPending = maps:get(cancel_requested, R, false) andalso not runtime_stopped(R),
+    case {unstarted_cancellation(E), observable(P, E, R), maps:find(reported_result, R)} of
+        {{ok, Proof}, _, _} -> Proof;
+        {_, true, {ok, Result}} when not CleanupPending -> Result;
+        {_, false, _} -> uncertain(I);
         _ -> receive after 100 -> await(O, I) end
     end.
 inspect(O, I) ->
     {ok, E} = loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, I)),
-    maps:get(reported_result, maps:get(remote_worker, E#execution.result), uncertain(I)).
+    R = maps:get(remote_worker, E#execution.result),
+    case runtime_stopped(R) of
+        false -> uncertain(I);
+        true -> maps:get(reported_result, R, uncertain(I))
+    end.
+runtime_stopped(R) ->
+    case maps:get(runtime_session, R, none) of
+        none -> true;
+        #{state := stopped} -> true;
+        _ -> false
+    end.
 identity(I) -> maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id, operation_id, generation, input_digest], I).
 uncertain(I) -> (identity(I))#{outcome => uncertain, output => null}.
 request_cancel(O, Id) ->
@@ -177,8 +193,25 @@ request_cancel(O, Id) ->
         {ok, E = #execution{result = #{remote_worker := R}}} ->
             Grace=maps:get(cancel_grace_ms,maps:get(remote,O,#{}),0),
             Deadline=maps:get(cancel_until,R,min(now_ms()+Grace,maps:get(lease_until,R,now_ms()+Grace))),
-            save(O, E, R#{cancel_requested => true,cancel_until=>Deadline});
+            %% Claim/start and cancellation serialize under the same writer lock.
+            %% Without a start receipt the worker never had permission to execute.
+            Next = R#{cancel_requested => true,cancel_until=>Deadline},
+            case maps:is_key(start_reply, R) of
+                false ->
+                    I = maps:get(intent, E#execution.result),
+                    Proof = (identity(I))#{outcome => cancelled, output => null,
+                        receipt_ref => <<"loom:not-started:", Id/binary>>, usage_microunits => 0},
+                    NoUsage = E#execution{result = (E#execution.result)#{budget_usage => 0,
+                        budget_receipt => maps:get(receipt_ref, Proof)}},
+                    save(O, NoUsage, Next#{not_started => true, reported_result => Proof});
+                true -> save(O, E, Next)
+            end;
         _ -> ok end end).
+
+unstarted_cancellation(#execution{result = #{remote_worker :=
+        #{not_started := true, cancel_requested := true, reported_result := Proof} = R}}) ->
+    case maps:is_key(start_reply, R) of false -> {ok, Proof}; true -> false end;
+unstarted_cancellation(_) -> false.
 %% Settlement must preserve a concurrently committed worker receipt.
 merge(E = #execution{id = Id}, Store) ->
     case loom_store:get(Store, executions, Id) of

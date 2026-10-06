@@ -1,0 +1,214 @@
+Running ExUnit with seed: 158706, max_cases: 8
+Excluding tags: [:s6_postgres]
+
+..
+00:19:06.619 [info] Exporter :otel_exporter_pid successfully initialized
+
+00:19:06.628 [notice] Application opentelemetry exited: :stopped
+.
+00:19:06.629 [info] Exporter Loom.Server.TraceTest.UnavailableExporter successfully initialized
+trace overhead fixture: disabled=63us enabled=8850us spans=2000
+
+00:19:11.795 [notice] Application opentelemetry exited: :stopped
+.
+00:19:11.814 [info] Running Loom.Server.SubscriptionTransportTest.Fixture with Bandit 1.12.5 at 127.0.0.1:32887 (http)
+.
+00:19:13.017 [info] Running Loom.Server.SubscriptionTransportTest.Fixture with Bandit 1.12.5 at 127.0.0.1:39127 (http)
+.
+00:19:13.123 [info] Running Loom.Server.SubscriptionTransportTest.Fixture with Bandit 1.12.5 at 127.0.0.1:38649 (http)
+.
+00:19:13.200 [info] Running Loom.Server.SubscriptionTransportTest.Fixture with Bandit 1.12.5 at 127.0.0.1:33463 (http)
+.........
+00:19:22.668 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37165 (http)
+.
+00:19:23.945 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44717 (http)
+.
+00:19:29.674 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:41013 (http)
+.
+00:19:30.802 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43033 (http)
+.
+00:19:31.062 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37663 (http)
+.
+00:19:31.385 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:42935 (http)
+.
+00:19:31.683 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44511 (http)
+.
+00:19:31.934 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36185 (http)
+.
+00:19:32.246 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39199 (http)
+.
+00:19:33.098 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46319 (http)
+.
+00:19:33.149 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35159 (http)
+.
+00:19:33.877 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35765 (http)
+.
+00:19:34.352 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46657 (http)
+.
+00:19:34.628 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39437 (http)
+.
+00:19:34.892 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43295 (http)
+
+00:19:34.893 [info] Exporter :otel_exporter_pid successfully initialized
+
+00:19:35.738 [notice] Application opentelemetry exited: :stopped
+.
+00:19:35.772 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36493 (http)
+.
+00:20:06.285 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:41983 (http)
+.
+00:20:06.319 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38035 (http)
+.
+00:20:06.605 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35381 (http)
+.
+00:20:07.092 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39783 (http)
+.
+00:20:07.446 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38419 (http)
+.
+00:20:07.809 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36703 (http)
+.
+00:20:09.501 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44793 (http)
+.
+00:20:09.535 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38031 (http)
+.
+00:20:09.842 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45253 (http)
+.
+00:20:10.066 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43547 (http)
+.
+00:20:10.300 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37205 (http)
+.
+00:20:10.389 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38569 (http)
+.
+00:20:10.623 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37417 (http)
+.
+00:20:11.153 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46137 (http)
+.
+00:20:11.705 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45873 (http)
+.
+00:20:12.208 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44215 (http)
+.
+00:20:12.247 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44275 (http)
+.
+00:20:12.745 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36543 (http)
+.
+00:20:13.190 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39705 (http)
+.
+00:20:13.861 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38399 (http)
+.
+00:20:14.381 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:33811 (http)
+.
+00:20:14.819 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44507 (http)
+.
+00:20:15.803 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:32815 (http)
+.
+00:20:16.143 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:33339 (http)
+.
+00:20:16.901 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38149 (http)
+.
+00:20:16.933 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37063 (http)
+.
+00:20:17.345 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:41755 (http)
+
+00:20:17.345 [error] GenServer {Loom.Server.Host.Storage, :host_test_pool} terminating
+** (stop) :postgres_pool_lost
+Last message: {:DOWN, #Reference<0.3465506294.3192127491.201025>, :process, #PID<0.24163.0>, :shutdown}
+State: %{monitor: #Reference<0.3465506294.3192127491.201025>, pool: %{name: :host_test_pool, config: %{port: 55489, host: ~c"127.0.0.1", password: #Function<1.102509310/0 in :loom_pg_config.validate/1>, tls: :local, database: ~c"loom_pg_server", username: ~c"loom_runtime", connect_timeout_ms: 5000, statement_timeout_ms: 5000, lock_timeout_ms: 2000, checkout_timeout_ms: 1000, transaction_timeout_ms: 15000, pool_size: 4, queue_max: 32}}}
+
+00:20:17.345 [error] GenServer #PID<0.24192.0> terminating
+** (stop) {:postgres, :commit_unknown}
+    (loom_store 0.1.0) src/loom_pg_tx.erl:117: :loom_pg_tx.fail/1
+    (loom_store 0.1.0) src/loom_pg_tx.erl:72: :loom_pg_tx.attempt/6
+    (loom_store 0.1.0) src/loom_pg_pool.erl:39: :loom_pg_pool.with_connection/2
+    (loom_store 0.1.0) src/loom_pg_tx.erl:28: :loom_pg_tx.outer/3
+    (loom_core 0.1.0) src/loom_schedule.erl:11: :loom_schedule.schedules/1
+    (loom_core 0.1.0) src/loom_schedule.erl:24: :loom_schedule.initialize/1
+    (loom_core 0.1.0) src/loom_instance_recovery.erl:12: :loom_instance_recovery.handle_continue/2
+    (stdlib 8.0) gen_server.erl:2424: :gen_server.try_handle_continue/3
+    (stdlib 8.0) gen_server.erl:2291: :gen_server.loop/4
+    (stdlib 8.0) proc_lib.erl:333: :proc_lib.init_p_do_apply/3
+Last message: {:continue, :recover}
+State: {#Reference<0.3465506294.3192258563.201140>, %{profile: :embedded, archive: :undefined, remote: %{}, store: {:loom_store_pg, %{owner: #PID<0.24177.0>, session: 802, instance: "host-test-3620", pool: %{name: :host_test_pool, config: %{port: 55489, host: ~c"127.0.0.1", password: #Function<1.102509310/0 in :loom_pg_config.validate/1>, tls: :local, database: ~c"loom_pg_server", username: ~c"loom_runtime", connect_timeout_ms: 5000, statement_timeout_ms: 5000, lock_timeout_ms: 2000, checkout_timeout_ms: 1000, transaction_timeout_ms: 15000, pool_size: 4, queue_max: 32}}, lock_id: 64, epoch: 1}}, telemetry: :undefined, activity: :undefined, instance_id: "host-test-3620", operations: %{}, authorization: %{module: Loom.Server.HostTest, options: %{}}, budget_microunits: :undefined, job_sup: {:loom_service, #Reference<0.3465506294.3192258563.201140>, :loom_job_sup}, tracing: false, executor_inventory: :undefined, event_history_limit: :undefined, capacity_manager: {:loom_service, #Reference<0.3465506294.3192258563.201140>, :loom_capacity_manager}, notification_server: {:loom_service, #Reference<0.3465506294.3192258563.201140>, :loom_notification_service}, operation_limit: :infinity, service_resources: :undefined}}
+.
+00:20:17.377 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:33423 (http)
+.
+00:20:17.791 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36907 (http)
+.
+00:20:18.611 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39233 (http)
+.
+00:20:19.081 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38395 (http)
+.
+00:20:19.284 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44881 (http)
+.
+00:20:19.536 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45563 (http)
+.
+00:20:19.985 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40529 (http)
+.
+00:20:20.428 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45929 (http)
+.
+00:20:21.126 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37887 (http)
+.
+00:20:21.388 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40729 (http)
+.
+00:20:21.872 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45049 (http)
+.
+00:20:46.893 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45937 (http)
+.
+00:20:47.202 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46345 (http)
+.
+00:20:47.683 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40339 (http)
+.
+00:20:47.876 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45621 (http)
+.
+00:20:48.580 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:42035 (http)
+.
+00:20:49.242 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40531 (http)
+.
+00:20:49.404 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46871 (http)
+.
+00:20:50.608 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46011 (http)
+.
+00:20:50.643 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40209 (http)
+.
+00:20:51.687 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40067 (http)
+.
+00:20:52.555 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:41343 (http)
+.
+00:20:53.650 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37495 (http)
+.
+00:20:54.412 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:42699 (http)
+.
+00:20:54.757 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:33797 (http)
+.
+00:20:55.844 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:32777 (http)
+.
+00:20:55.930 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46333 (http)
+.
+00:20:56.752 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:32859 (http)
+.
+00:20:57.150 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44509 (http)
+.
+00:20:59.172 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43651 (http)
+.
+00:21:29.541 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43643 (http)
+.
+00:21:29.801 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:34393 (http)
+.
+00:21:31.175 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40125 (http)
+.
+00:21:31.645 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37771 (http)
+.
+00:21:32.115 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38577 (http)
+.
+00:21:32.730 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40233 (http)
+.
+00:21:33.248 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:34613 (http)
+.
+00:21:33.419 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43477 (http)
+.
+00:21:33.765 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44505 (http)
+.
+00:21:34.029 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:42659 (http)
+.
+Finished in 150.3 seconds (2.4s async, 147.9s sync)
+
+Result: 99 passed, 5 excluded

@@ -303,6 +303,20 @@ after worker restart, and hash-bound reports. It complements the original pure
 shadow outcome adapter. The supplied corpus remains synthetic; reviewed real
 histories and provider evidence remain required. Its first runs identified and
 fixed backend-name inconsistencies that prevented Loom from checkpointing/resuming
-OpenCode conversations. Queued cancellation remains an explicit parity difference:
-legacy retires locally, while a dispatched unclaimed Loom operation can remain
-suspended awaiting reconciliation.
+OpenCode conversations. Those runs also exposed a queued-cancellation difference:
+legacy retired locally while an unclaimed Loom operation remained suspended.
+
+## Cancellation and drain recovery checkpoint
+
+The [cancellation slice](atomic-cancellation.md) closes that difference using
+durable no-start proof, then extends started-operation recovery through worker
+restart, authoritative cleanup, exact-attempt reconciliation and explicit workflow
+retirement. A suspended workflow can be cancelled after service restart without
+resuming execution. Atomic rejects late product/failure writes and retains
+provider-call reservations until their original usage receipts settle.
+
+The [qualification evidence](../qualification/s7-cancellation/README.md) includes
+the nine-case parity corpus, provisioning/running cancellation recovery, duplicate
+completion and late usage checks, final local drain and coordinated release checks.
+Cleanup providers and receipts are synthetic; the external S7b acceptance gates
+and production/legacy-retirement boundaries remain open.

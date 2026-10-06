@@ -20,6 +20,7 @@ the current guides for commands and runtime setup.
 | [Complete implementation programme](design/loom-completion-plan.md) | Current roadmap for backbone, deferred work and foundational agent authoring, with dependencies, release gates and next tasks |
 | [Service API coverage](design/service-api-coverage.md) | All 51 facade functions, 57 HTTP routes, worker contracts and remaining client/server coverage |
 | [Backbone feature plan](design/backbone-feature-plan.md) | W1–W11 requirements for shared orchestration and Atomic migration |
+| [Atomic cancellation and recovery](design/atomic-cancellation.md) | No-start receipts, cleanup-backed reconciliation, restart recovery, late usage and local drain qualification |
 | [Hatchet and agentic AI coverage — October 1](design/hatchet-agentic-coverage-2026-10-01.md) | Public feature comparison, implemented versus mocked coverage, agent-runtime gaps and proposed UI priorities |
 | [Dashboard concept and mockups — October 1](design/dashboard-concept/README.md) | Proposed complete UI, one operator story, interactive mockups and a screenshot/PDF review pack |
 | [Dashboard implementation plan](design/dashboard-implementation-plan.md) | Accepted delivery slices, dependencies, acceptance checks and first execution milestone |

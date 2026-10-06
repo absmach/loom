@@ -12,8 +12,10 @@ recorded commands or contact a model provider. It supplies command results to th
 actual verifier; it does not prove that a recorded build or browser observation
 was truthful. Provider cleanup and costs still need their own live evidence.
 
-The [retained checkpoint](../qualification/s7-parity/README.md) records eight
-synthetic matches and the remaining queued-cancellation difference.
+The [initial checkpoint](../qualification/s7-parity/README.md) records eight
+synthetic matches and a queued-cancellation difference. The subsequent
+[cancellation qualification](../qualification/s7-cancellation/README.md) closes
+that difference and adds worker/service recovery and final drain evidence.
 
 ## Run the synthetic regression corpus
 

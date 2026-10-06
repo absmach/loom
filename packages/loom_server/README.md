@@ -93,7 +93,13 @@ different runs. Keep the original scope on retries; an application-wide key dire
 spanning scopes is not implemented. Credentials may rotate without changing scope.
 `host_run_id` is product correlation, not the idempotency key.
 
-Cancellation records intent, not proof that external execution stopped. Gate decisions
+Cancellation revokes further starts. For a remote attempt without a start
+acknowledgement, the engine records a durable no-start receipt and settles its
+reservation at zero. Started external execution requires cleanup evidence;
+cancellation intent alone cannot prove it stopped. After reconciliation settles
+every attempt and runtime binding, a suspended run whose `admission_hold.cancellable`
+is true accepts explicit cancellation, including after service restart. Outstanding
+provider-call reservations still require their own usage receipts. Gate decisions
 are `"approve"` or `"reject"`. Copy the revision and gate evidence fields from the
 reviewed snapshot; the server never substitutes a newer revision to make stale
 commands succeed. Native product policy must validate approval receipts.

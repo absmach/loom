@@ -1,0 +1,7 @@
+{
+  "container": "loom-pg3-9f8e910c86e8-postgres-1",
+  "project": "loom-pg3-9f8e910c86e8",
+  "ownership_log": "/tmp/loom-cancellation-engine4/database.log",
+  "connected_clients": 0,
+  "result": "passed"
+}

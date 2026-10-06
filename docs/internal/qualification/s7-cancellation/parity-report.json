@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "execution_profile": "atomic-boundary-v1",
+  "result": "passed",
+  "production_cutover": false,
+  "real_history_parity": "not_qualified",
+  "external_provider_calls": 0,
+  "provider_cleanup": "synthetic",
+  "provider_cost": "not_qualified",
+  "cases": [
+    {
+      "id": "resumed",
+      "provenance": "synthetic",
+      "scenarios": [
+        "resumed_conversation"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "unchanged",
+      "provenance": "synthetic",
+      "scenarios": [
+        "no_changes"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "cancelled",
+      "provenance": "synthetic",
+      "scenarios": [
+        "cancelled"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "verified",
+      "provenance": "synthetic",
+      "scenarios": [
+        "verified_generation"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "repair",
+      "provenance": "synthetic",
+      "scenarios": [
+        "repair_success"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "exhausted",
+      "provenance": "synthetic",
+      "scenarios": [
+        "repair_exhaustion"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "restore",
+      "provenance": "synthetic",
+      "scenarios": [
+        "restore_success",
+        "preview_cache"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "publish",
+      "provenance": "synthetic",
+      "scenarios": [
+        "publication_success",
+        "rollback_success"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "reject",
+      "provenance": "synthetic",
+      "scenarios": [
+        "publication_rejected"
+      ],
+      "result": "matched",
+      "differences": []
+    }
+  ],
+  "corpus_sha256": "a67386e0fed5ab3dbf074c2f3eca7e2f1c088a7f32f8f959bd7f2e81b90c0460",
+  "missing_recorded_scenarios": [
+    "cancelled",
+    "no_changes",
+    "preview_cache",
+    "publication_rejected",
+    "publication_success",
+    "repair_exhaustion",
+    "repair_success",
+    "restore_success",
+    "resumed_conversation",
+    "rollback_success",
+    "verified_generation"
+  ],
+  "execution": {
+    "result": "passed",
+    "profile": "synthetic replay and offline product-operation contracts",
+    "atomic_client": "pinned",
+    "real_history_parity": "not_run",
+    "real_provider_cleanup": "not_run",
+    "real_provider_cost": "not_run",
+    "production_cutover": false,
+    "provider_calls": 0,
+    "steps": [
+      {
+        "name": "database",
+        "passed": true
+      },
+      {
+        "name": "engine-database",
+        "passed": true
+      },
+      {
+        "name": "atomic-drop-empty",
+        "passed": true
+      },
+      {
+        "name": "atomic-create",
+        "passed": true
+      },
+      {
+        "name": "atomic-fresh-migrate",
+        "passed": true
+      },
+      {
+        "name": "atomic-parity",
+        "passed": true
+      },
+      {
+        "name": "atomic-precommit",
+        "passed": true
+      },
+      {
+        "name": "atomic-boundaries",
+        "passed": true
+      }
+    ],
+    "cleanup": "passed",
+    "atomic_source_sha256": "483c17d985c585032695637b2d740c3937ea36e78871d6f6be4ab37284d3c99e",
+    "dependency_pins": {
+      "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+      "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+      "airlock": "139a1c1a7ff05dfada55d2aea3ae736c2594d309"
+    },
+    "loom_source_sha256": "363a9b539de09c5d3142d72f3ae797715c2f226d14e6355924106fc707de9057",
+    "runner_sha256": "69db74cb98ba769e9c43f2df8f0542f2e7521d93ccf30557e6df7338d4bf663a",
+    "qualification_sha256": "71b7523711f5cceacd9b42070140bbe404b422e66fedafc879c22a915101d5f8",
+    "atomic_base_revision": "8b4470c0b03e3e59542450e191347d3453dcc14e",
+    "loom_base_revision": "29649b01c3d3dfec56e220aa7da0eeb9e55173ef",
+    "cancellation_sha256": "f4e2a957cec8e055821c02a7b64e1186af1fa3301601f5d44fa845c36d13dc24"
+  },
+  "observations_sha256": "d9712c0498313cbf2e23485d06ec41dc235f9ab18794ba3e4a98b7757fd97572"
+}

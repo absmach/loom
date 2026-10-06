@@ -913,8 +913,10 @@ and current limit probe; `run.continuation` supplies actual resume eligibility.
 Changing limits does not resume a hold. Explicit resume checks current authority,
 revision, original limits and all prior outcomes, then performs fresh admission.
 Denied attempts consume the original attempt allowance; rejected resume checks do
-not. A suspended hold may also be cancelled through `Loom.cancel/3` when its
-projection says `cancellable`; unresolved external effects must first be reconciled.
+not. A suspended run may also be cancelled through `Loom.cancel/3` when its
+`admission_hold` projection says `cancellable`, including after a service restart.
+All attempts must be settled, runtime bindings stopped, and orchestrated child
+obligations resolved. Unresolved external effects must first be reconciled.
 Workflow budget ceilings remain immutable, and ordinary worker queueing creates no
 attention issue. No database migration is required.
 

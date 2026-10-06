@@ -1,0 +1,42 @@
+{
+  "prior_attempts": {
+    "interrupted_engine": {
+      "path": "/tmp/loom-cancellation-engine4/report.json",
+      "sha256": "17c5f5f58f41b241e3b99cab1bb5bd783e90f608878f7bd846a28bf4f332a06c"
+    },
+    "native_timeout": {
+      "path": "/tmp/loom-cancellation-engine3/report.json",
+      "sha256": "c6e50fad543d3584a82c5e10ac5df4db18e062b4707c13d89a7a8d5fd1706c79"
+    },
+    "latest_native_timeout": {
+      "path": "/tmp/loom-cancellation-engine-final/report.json",
+      "sha256": "35bca77b4f4c3f9ca81b07e8c3c83b950fdab221709a406645ce47b4c59caff1"
+    },
+    "browser_network_failure": {
+      "path": "/tmp/atomic-cancellation-qualified1/report.json",
+      "sha256": "8c123c6205096592ade43497385b0e0358e7694e00d3416a0a4487dd046ee88a"
+    }
+  },
+  "no_start_receipt_regression": {
+    "test": "packages/loom_server/test/worker_test.exs:192",
+    "before": "failed: worker echo returned HTTP 503 instead of 409",
+    "after": "passed: HTTP 409 idempotency conflict",
+    "local_worker_suite": {
+      "passed": 9,
+      "postgres_excluded": 2
+    },
+    "postgres_regression": "included in http-tests.log"
+  },
+  "scheduler_flags": "+S 4:4",
+  "grace_period_regression": {
+    "before": "prepared/running runtime settled during cancellation before stop evidence",
+    "after": "waits within grace; suspends when grace expires; reconciles after stopped receipt",
+    "tests": 2,
+    "preservation_checks_passed": 3
+  },
+  "atomic_worker_recovery": {
+    "claim_starvation": "claim-only sessions yield to saved inspection or completion delivery",
+    "cancelled_start": "acknowledged start with denied first heartbeat only inspects on cancellation"
+  },
+  "release_rebuilt": "Atomic recovery fixes require a fresh release matched to final qualification source"
+}

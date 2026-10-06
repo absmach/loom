@@ -12,26 +12,37 @@ defmodule Loom.Server.WorkerTest do
     def execute(_, _), do: raise("remote dispatch invoked local executor")
   end
 
-  setup do
+  setup tags do
     table = :ets.new(:worker_policy, [:public])
-    entry = %{module: NeverExecute, options: %{}, effect: :idempotent_mutation, dispatch: :remote}
+
+    entry = %{
+      module: NeverExecute,
+      options: %{},
+      effect: :idempotent_mutation,
+      dispatch: :remote,
+      reserve_microunits: 100
+    }
 
     options = [
       id: "worker-#{System.unique_integer([:positive])}",
       name: __MODULE__.Instance,
       storage: Loom.ServerTestStorage.storage(),
+      budget_microunits: 1000,
+      remote: %{cancel_grace_ms: tags[:cancel_grace_ms] || 0},
       authorization: %{module: Policy, options: %{table: table}},
       operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
     ]
 
     start_supervised!({Loom, options})
+    fixture = Loom.Testing.fixture()
+    fixture = %{fixture | limits: %{fixture.limits | max_cost_microunits: 1000}}
 
     server =
       start_supervised!(
         {Loom.Server,
          [
            instance: __MODULE__.Instance,
-           workflows: %{{"draft-review", "1"} => Loom.Testing.fixture()},
+           workflows: %{{"draft-review", "1"} => fixture},
            http: [port: 0],
            authenticate: fn token ->
              if token in ["app", "worker", "other-worker", "other-scope"] do
@@ -150,6 +161,241 @@ defmodule Loom.Server.WorkerTest do
     assert {:ok, %{"status" => "suspended"}} = Loom.Client.get(c.app, c.id)
     assert {:ok, %{"completion_recorded" => true}} = W.status(c.worker, command)
     reconcile(c, command)
+  end
+
+  test "cancellation before claim proves no execution and closes the workflow", c do
+    attempt =
+      eventually(fn ->
+        case W.pending(c.worker, %{"workflow_id" => c.id}) do
+          {:ok, %{"attempts" => [a | _]}} -> a
+          _ -> false
+        end
+      end)
+
+    cancel(c, "unclaimed")
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :cancelled)
+
+    identity = %{
+      "workflow_id" => c.id,
+      "attempt_id" => attempt["attempt_id"],
+      "claim_id" => "late"
+    }
+
+    assert {:error, %{status: 409}} = W.claim(c.worker, identity)
+    assert {:ok, %{"attempts" => []}} = W.pending(c.worker, %{"workflow_id" => c.id})
+
+    assert {:ok, %{"budget" => %{"status" => "settled", "usage_microunits" => 0}}} =
+             Loom.Client.attempt(c.app, c.id, "draft", attempt["attempt_id"])
+  end
+
+  test "cancellation after claim fences a delayed start", c do
+    identity = claim(c)
+    cancel(c, "claimed")
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :cancelled)
+
+    assert {:error, %{status: 409}} = W.start(c.worker, identity)
+    assert {:error, %{status: 409}} = W.complete(c.worker, completion(identity))
+
+    # A service-owned no-start proof is not a worker completion receipt, even
+    # when a delayed worker submits exactly the same result.
+    no_start =
+      Map.merge(identity, %{
+        "outcome" => "cancelled",
+        "output" => nil,
+        "receipt_ref" => "loom:not-started:" <> identity["attempt_id"],
+        "usage_microunits" => 0
+      })
+
+    assert {:error, %{status: 409}} = W.complete(c.worker, no_start)
+    assert {:ok, %{"cancel_requested" => true}} = W.status(c.worker, identity)
+  end
+
+  test "suspended cancellation requires stopped runtime evidence before explicit retirement", c do
+    identity = claim(c)
+    assert {:ok, _} = W.start(c.worker, identity)
+    runtime = Map.put(identity, "session_id", "runtime")
+    assert {:ok, _} = W.runtime_prepare(c.worker, runtime)
+    assert {:ok, _} = W.runtime_bound(c.worker, runtime)
+    cancel(c, "running")
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :suspended)
+
+    assert {:ok, receipt} = W.complete(c.worker, completion(identity))
+    assert receipt["requires_reconciliation"]
+    {:ok, snapshot} = Loom.Client.get(c.app, c.id)
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.cancel(c.app, c.id, %{
+               "command_id" => "too-early",
+               "expected_revision" => snapshot["revision"],
+               "reason" => "still uncertain"
+             })
+
+    check = %{
+      "command_id" => "before-stop",
+      "expected_revision" => snapshot["revision"],
+      "step_id" => "draft",
+      "attempt_id" => identity["attempt_id"]
+    }
+
+    assert {:ok, _} = Loom.Client.reconcile(c.app, c.id, check)
+
+    eventually(fn ->
+      {:ok, a} = Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"])
+      a["reconciliation"]["status"] == "checked" and a["status"] == "uncertain"
+    end)
+
+    stopped = Map.put(runtime, "receipt_ref", "stopped-runtime")
+    assert {:ok, stop_receipt} = W.runtime_stopped(c.worker, stopped)
+    assert {:ok, ^stop_receipt} = W.runtime_stopped(c.worker, stopped)
+    assert {:ok, ^receipt} = W.complete(c.worker, completion(identity))
+    reconcile(c, identity)
+    command = cancel(c, "retire")
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :cancelled)
+
+    assert {:ok, _} = Loom.Client.cancel(c.app, c.id, command)
+    assert {:ok, %{"attempts" => []}} = W.pending(c.worker, %{"workflow_id" => c.id})
+    assert {:ok, ^receipt} = W.complete(c.worker, completion(identity))
+    assert {:ok, %{"status" => "cancelled"}} = Loom.Client.get(c.app, c.id)
+  end
+
+  @tag cancel_grace_ms: 8000
+  test "cooperative cancellation waits for prepared runtime cleanup before settling", c do
+    identity = claim(c)
+    assert {:ok, _} = W.start(c.worker, identity)
+    runtime = Map.put(identity, "session_id", "prepared-runtime")
+    assert {:ok, _} = W.runtime_prepare(c.worker, runtime)
+    cancel(c, "prepared-during-grace")
+    assert {:ok, receipt} = W.complete(c.worker, completion(identity))
+
+    assert {:error, %{code: :await_timeout, last_status: :cancelling}} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :cancelled,
+               timeout: 250
+             )
+
+    assert {:ok, %{"status" => "running"}} =
+             Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"])
+
+    assert {:ok, _} =
+             W.runtime_stopped(c.worker, Map.put(runtime, "receipt_ref", "prepared-stopped"))
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :cancelled)
+
+    assert {:ok, ^receipt} = W.complete(c.worker, completion(identity))
+
+    assert {:ok, %{"status" => "completed"}} =
+             Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"])
+  end
+
+  @tag cancel_grace_ms: 1000
+  test "cooperative cancellation suspends when runtime cleanup outlasts the grace period", c do
+    identity = claim(c)
+    assert {:ok, _} = W.start(c.worker, identity)
+    runtime = Map.put(identity, "session_id", "running-runtime")
+    assert {:ok, _} = W.runtime_prepare(c.worker, runtime)
+    assert {:ok, _} = W.runtime_bound(c.worker, runtime)
+    cancel(c, "running-during-grace")
+    assert {:ok, receipt} = W.complete(c.worker, completion(identity))
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :suspended)
+
+    assert {:ok, %{"status" => "uncertain"}} =
+             Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"])
+
+    assert {:ok, _} =
+             W.runtime_stopped(c.worker, Map.put(runtime, "receipt_ref", "running-stopped"))
+
+    reconcile(c, identity)
+    cancel(c, "retire-after-grace")
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :cancelled)
+
+    assert {:ok, ^receipt} = W.complete(c.worker, completion(identity))
+  end
+
+  defp cancel(c, id) do
+    {:ok, snapshot} = Loom.Client.get(c.app, c.id)
+
+    command = %{
+      "command_id" => id,
+      "expected_revision" => snapshot["revision"],
+      "reason" => "test"
+    }
+
+    assert {:ok, _} = Loom.Client.cancel(c.app, c.id, command)
+    command
+  end
+
+  @tag :postgres
+  test "service restart retains cancelled work and late usage until exact receipts settle", c do
+    identity = claim(c)
+    assert {:ok, _} = W.start(c.worker, identity)
+    runtime = Map.put(identity, "session_id", "restart-runtime")
+    assert {:ok, _} = W.runtime_prepare(c.worker, runtime)
+    assert {:ok, _} = W.runtime_bound(c.worker, runtime)
+
+    call =
+      Map.merge(identity, %{
+        "call_id" => "cancelled-call",
+        "max_microunits" => 10,
+        "max_tokens" => 20
+      })
+
+    assert {:ok, _} = W.reserve_usage(c.worker, call)
+    cancel(c, "before-restart")
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :suspended)
+
+    stop_supervised!({Loom.Instance, c.options[:id]})
+    start_supervised!({Loom, c.options})
+    assert {:ok, %{"cancel_requested" => true}} = W.status(c.worker, identity)
+    stopped = Map.put(runtime, "receipt_ref", "restart-stopped")
+    assert {:ok, stopped_reply} = W.runtime_stopped(c.worker, stopped)
+    result = completion(identity) |> Map.put("usage_microunits", 0)
+    assert {:ok, completion_reply} = W.complete(c.worker, result)
+    assert completion_reply["requires_reconciliation"]
+    reconcile(c, identity)
+    cancel(c, "after-restart")
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :cancelled)
+
+    # Aggregate zero never discards a reserved provider call.
+    assert {:ok, %{"budget" => %{"status" => "reserved"}}} =
+             Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"])
+
+    usage =
+      Map.merge(identity, %{
+        "call_id" => "cancelled-call",
+        "microunits" => 3,
+        "tokens" => 4,
+        "receipt_ref" => "provider-final"
+      })
+
+    assert {:ok, usage_reply} = W.capture_usage(c.worker, usage)
+    stop_supervised!({Loom.Instance, c.options[:id]})
+    start_supervised!({Loom, c.options})
+    assert {:ok, ^usage_reply} = W.capture_usage(c.worker, usage)
+    assert {:ok, ^stopped_reply} = W.runtime_stopped(c.worker, stopped)
+    assert {:ok, ^completion_reply} = W.complete(c.worker, result)
+    assert {:error, %{status: 409}} = W.capture_usage(c.worker, %{usage | "microunits" => 4})
+
+    assert {:ok, %{"budget" => %{"status" => "settled", "usage_microunits" => 3}}} =
+             Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"])
+
+    assert {:ok, %{"status" => "cancelled"}} = Loom.Client.get(c.app, c.id)
+    assert {:ok, %{"attempts" => []}} = W.pending(c.worker, %{"workflow_id" => c.id})
   end
 
   @tag timeout: 45_000

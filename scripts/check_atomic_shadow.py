@@ -59,6 +59,7 @@ def main():
     parser.add_argument("--cohort", action="store_true", help="Exercise cohort acceptance and routing rollback across three fresh Atomic VMs")
     parser.add_argument("--parity-input", type=Path, help="Validated data-only cases prepared by check_atomic_parity.py")
     parser.add_argument("--parity-only", action="store_true", help="Run only the executable parity harness")
+    parser.add_argument("--cancellation", action="store_true", help="Run focused cancellation, recovery and receiver contracts")
     args = parser.parse_args()
     if args.parity_only and not args.parity_input:
         parser.error("--parity-only requires --parity-input")
@@ -87,6 +88,7 @@ def main():
                LOOM_S7_RECEIVER_KEY=secrets.token_hex(32),
                LOOM_S7_APP_TOKEN=tokens[0], LOOM_S7_WORKER_TOKEN=tokens[1], LOOM_S7_OTHER_TOKEN=tokens[2],
                LOOM_S7_PORT=str(port), LOOM_S7_PGPORT=str(pgport), LOOM_S7_READY=str(output / "ready"),
+               LOOM_CANCELLATION_REPORT=str(output / "cancellation.json"),
                LOOM_S7_CREDENTIALS=str(output / "credentials.json"), LOOM_S7_REPORT=str(output / "shadow.json"),
                ATOMIC_LOOM_CATALOGUE=str(atomic / "apps/atomic/lib/atomic/orchestration/loom/catalogue.ex"))
     if args.parity_input:
@@ -173,6 +175,12 @@ def main():
         start_host()
         if args.parity_only:
             run("atomic-parity", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom/parity_service_test.exs"], atomic, timeout=900)
+        elif args.cancellation:
+            run("atomic-cancellation", ["mix", "test",
+                "apps/atomic/test/atomic/orchestration/loom/cancellation_service_test.exs",
+                "apps/atomic/test/atomic/orchestration/loom/worker_recovery_test.exs",
+                "apps/atomic/test/atomic/orchestration/loom/integration_test.exs",
+                "apps/atomic/test/atomic/orchestration/loom/operations_test.exs"], atomic)
         else:
             run("atomic-contracts", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom",
                 "apps/atomic/test/atomic/versions_test.exs", "apps/atomic/test/atomic/deployment_rollback_test.exs",
@@ -211,6 +219,9 @@ def main():
             report["cohort_recovery"] = {"result": "passed", "atomic_vms": 3,
                 "generation_publication_owners_retained": True, "rollback_restore_owners_retained": True, "restore_fences_retained": True,
                 "rollback_only_new_routing": True, "drain_correctly_blocked": True}
+        cancellation = output / "cancellation.json"
+        if cancellation.exists():
+            report["cancellation_sha256"] = hashlib.sha256(cancellation.read_bytes()).hexdigest()
         if digest(atomic, atomic_sources) != report["atomic_source_sha256"] or source_digest() != report["loom_source_sha256"]:
             raise RuntimeError("Atomic integration source changed during qualification")
         report["result"] = "passed"
