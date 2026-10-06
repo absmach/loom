@@ -20,6 +20,7 @@ from check_d3_release import source_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 ATOMIC_SOURCES = ["apps/atomic/lib", "apps/atomic/test", "apps/atomic/priv/repo/migrations",
+                 "apps/atomic_web/lib", "apps/atomic_web/test",
                  "apps/atomic_billing/lib", "apps/atomic_workspace_controller/lib",
                  "apps/atomic_workspace_controller/test", "apps/atomic/priv/loom", "config",
                  "apps/atomic/mix.exs", "mix.exs", "mix.lock"]
@@ -95,7 +96,7 @@ def main():
             "scope": {"application": "atomic", "tenant": "11111111-1111-4111-8111-111111111111" if i < 2 else "other", "resource": "runs"},
             "actor": {"id": "worker" if i == 1 else "application", "authority_ref": "shadow-v1"},
             "roles": ["worker"] if i == 1 else ["application"],
-            "workflows": [[name, version] for name in ["atomic.generation", "atomic.publication"] for version in ["1", "2"]]})
+            "workflows": [[name, version] for name in ["atomic.generation", "atomic.publication", "atomic.rollback", "atomic.restore"] for version in ["1", "2"]]})
     credential_file = output / "credentials.json"
     credential_file.write_text(json.dumps({"version": 1, "credentials": credentials}))
     credential_file.chmod(0o600)
@@ -161,6 +162,9 @@ def main():
         run("atomic-fresh-migrate", ["mix", "ecto.migrate", "-r", "Atomic.Repo"], atomic)
         start_host()
         run("atomic-contracts", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom",
+            "apps/atomic/test/atomic/versions_test.exs", "apps/atomic/test/atomic/deployment_rollback_test.exs",
+            "apps/atomic/test/atomic/preview/borrowed_session_test.exs",
+            "apps/atomic/test/atomic/local_cache_test.exs",
             "apps/atomic/test/atomic/generation/operation_boundary_test.exs",
             "apps/atomic/test/atomic_billing/reservations_test.exs",
             "apps/atomic_workspace_controller/test/atomic_workspace_controller/app_runtime_test.exs"], atomic)
@@ -180,12 +184,19 @@ def main():
             run("accounting-verify-fresh-vm", ["mix", "run", fixture, "verify", state], atomic)
             report["accounting_recovery"] = {"result": "passed", "atomic_vms": 4, "loom_restart": True, "receipt_provenance": "synthetic"}
         if args.cohort:
+            fixture = str(ROOT / "scripts/qualification/atomic_restore_recovery.exs")
+            state = str(output / "restore-state.json")
+            for phase in ("seed", "verify"):
+                run("restore-" + phase, ["mix", "run", fixture, phase, state], atomic)
+            report["restore_recovery"] = {"result": "passed", "atomic_vms": 2,
+                "committed_receipt_recovered": True, "local_caches_removed": True,
+                "duplicate_checkpoints": 0, "provider_stop_evidence": "not_claimed"}
             fixture = str(ROOT / "scripts/qualification/atomic_cohort_recovery.exs")
             state = str(output / "cohort-state.json")
             for phase in ("seed", "rollback", "verify"):
                 run("cohort-" + phase, ["mix", "run", fixture, phase, state], atomic)
             report["cohort_recovery"] = {"result": "passed", "atomic_vms": 3,
-                "generation_publication_owners_retained": True, "restore_fences_retained": True,
+                "generation_publication_owners_retained": True, "rollback_restore_owners_retained": True, "restore_fences_retained": True,
                 "rollback_only_new_routing": True, "drain_correctly_blocked": True}
         if digest(atomic, atomic_sources) != report["atomic_source_sha256"] or source_digest() != report["loom_source_sha256"]:
             raise RuntimeError("Atomic integration source changed during qualification")

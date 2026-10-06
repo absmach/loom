@@ -16,7 +16,7 @@ defmodule AtomicCohortRecovery do
     {:ok, %{revision: 1}} = Controls.configure(0, %{enabled: true, accounts: [owner],
       profile: "restart-cohort", workflow_version: "2", operator: "qualification", reason: "restart drill"})
 
-    jobs = for kind <- ~w(generation publication) do
+    jobs = for kind <- ~w(generation publication rollback restore) do
       {:ok, app} = Atomic.Apps.create_app(%{tenant_id: tenant.id, name: "Cohort restart #{kind}"})
       {:ok, job} = Jobs.enqueue(kind, app.id, %{}, actor: owner, idempotency_key: kind <> app.id)
       "loom" = job.orchestration_owner
@@ -29,7 +29,7 @@ defmodule AtomicCohortRecovery do
     end
 
     File.write!(path, Jason.encode!(%{owner: owner, jobs: jobs}))
-    IO.puts("PASS cohort accepted generation and publication before VM exit")
+    IO.puts("PASS cohort accepted generation, publication, rollback and restore before VM exit")
   end
 
   def run("rollback", path) do
@@ -43,9 +43,9 @@ defmodule AtomicCohortRecovery do
     report = Drain.report([state["owner"]])
     true = report.new_loom_routing_closed
     false = report.local_obligations_clear
-    2 = report.checks.active_jobs.count
-    2 = report.checks.commands.count
-    2 = report.checks.effects.count
+    4 = report.checks.active_jobs.count
+    4 = report.checks.commands.count
+    4 = report.checks.effects.count
     File.write!(path <> ".drain.json", Jason.encode!(report, pretty: true))
     IO.puts("PASS fresh VM rollback retains owners, exact commands and restore fences; drain remains blocked")
   end
@@ -55,7 +55,7 @@ defmodule AtomicCohortRecovery do
     %{revision: 2, enabled: false} = Controls.current()
     verify(state)
     Repo.transaction(fn -> %{owner: "atomic"} = Controls.route("generation", state["owner"]) end)
-    IO.puts("PASS second restart retains rollback and original generation/publication bindings")
+    IO.puts("PASS second restart retains rollback and all four original workflow bindings")
   end
 
   defp verify(state) do

@@ -1,0 +1,84 @@
+{
+  "billing": {
+    "status": "clear",
+    "held": 0,
+    "pricing": "disabled"
+  },
+  "cohort_revision": 2,
+  "checks": {
+    "cleanup": {
+      "count": 0,
+      "sample": []
+    },
+    "commands": {
+      "count": 4,
+      "sample": [
+        "6861bc07-9165-4bdd-be0d-3b859966850a",
+        "6b385e17-d38f-4aeb-b74a-a36879c3ae0b",
+        "8fb65e6a-bb63-4e6f-b278-75d23b6520c4",
+        "fe239400-997a-470f-aa9f-f749cd4b70dc"
+      ]
+    },
+    "active_jobs": {
+      "count": 4,
+      "sample": [
+        "6861bc07-9165-4bdd-be0d-3b859966850a",
+        "6b385e17-d38f-4aeb-b74a-a36879c3ae0b",
+        "8fb65e6a-bb63-4e6f-b278-75d23b6520c4",
+        "fe239400-997a-470f-aa9f-f749cd4b70dc"
+      ]
+    },
+    "effects": {
+      "count": 4,
+      "sample": [
+        "266e5462-ea03-4805-bfc8-f0a02d0708da",
+        "64e0c862-089c-43dc-917a-1696a20205b0",
+        "a7b1f87e-997b-4957-ad57-ee49d52f9c8d",
+        "aa3b2567-9d90-451f-be25-efa996bfd36f"
+      ]
+    },
+    "credit_releases": {
+      "count": 0,
+      "sample": []
+    },
+    "gateway_usage": {
+      "count": 0,
+      "sample": []
+    },
+    "legacy_cleanup_unproven": {
+      "count": 0,
+      "sample": []
+    },
+    "legacy_leases": {
+      "count": 0,
+      "sample": []
+    },
+    "legacy_running": {
+      "count": 0,
+      "sample": []
+    },
+    "projections": {
+      "count": 4,
+      "sample": [
+        "6861bc07-9165-4bdd-be0d-3b859966850a",
+        "6b385e17-d38f-4aeb-b74a-a36879c3ae0b",
+        "8fb65e6a-bb63-4e6f-b278-75d23b6520c4",
+        "fe239400-997a-470f-aa9f-f749cd4b70dc"
+      ]
+    }
+  },
+  "accounts": [
+    "0bb33106-7852-4837-a3a3-b89a59d44fbe"
+  ],
+  "new_loom_routing_closed": true,
+  "local_obligations_clear": false,
+  "limits": [
+    "Observations can change while writers run; repeat after quiescing admissions.",
+    "Legacy sandbox cleanup needs separate provider evidence.",
+    "Previously accepted Atomic jobs and synchronous restore compatibility callers still require proven legacy drain."
+  ],
+  "legacy_retirement_ready": false,
+  "observed_at": "2026-10-06T18:13:34.130288Z",
+  "production_cutover": false,
+  "schema_version": 1
+}

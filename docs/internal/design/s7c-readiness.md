@@ -18,7 +18,9 @@ functions, not product-facing APIs or an authentication substitute.
 Job acceptance takes a shared transaction advisory lock; cohort changes take the
 exclusive form of that lock. A rollback is therefore ordered against concurrent
 acceptance. The job, binding and submit command commit together. Generation and
-publication are eligible; publication rollback remains Atomic-owned.
+publication are eligible. Workflow version `2` also admits publication rollback
+and version restore; older workflow profiles retain Atomic ownership for those
+two kinds.
 
 Bindings retain profile, scope, workflow version and cohort revision. Database
 triggers reject changes to those fields and an already assigned workflow ID.
@@ -31,6 +33,13 @@ compatibility source for account selection. Once a revision exists, its state
 takes precedence over configured accounts, including a disabled revision after
 restart. Profiles must continue to identify the same service/scope across
 deployments; credential rotation must not repoint an existing profile.
+
+Before admitting version-two mutation requests, load the updated
+`Catalogue.live_workflows/0` definitions into that service registry and deploy
+workers registering `atomic.rollback` and `atomic.restore`. Keep application and
+worker credential workflow allowlists in step with the registry. The qualification
+host exercises these exact definitions; changing a cohort cannot update a remote
+registry or retarget a request that was already accepted.
 
 ## Operator use
 
@@ -107,25 +116,58 @@ The audit covers all production calls to `Jobs.enqueue/4`,
 | --- | --- |
 | `Generation.Turns.enqueue/5` | Generation requests use the common acceptance transaction and selected cohort. |
 | `Publications` publication enqueue | Publication requests use the same transaction and selected cohort. |
-| `Publications` rollback enqueue | Kind `rollback` remains Atomic-owned; it still needs `RollbackWorker`, dispatcher and reconciler. |
-| `Versions.restore/3` | Direct synchronous legacy lease; must coexist with retained Loom fences, and needs its own migration before lease deletion. |
-| `Orchestration.Execution` | Acquires legacy leases for Atomic-owned jobs; cannot be removed while rollback or old accepted jobs remain. |
+| `Publications` rollback enqueue | Version-two selected cohorts use `atomic.rollback`; other cohorts and previously accepted jobs retain `RollbackWorker`. |
+| `Versions.Restores.request/3` | The UI accepts a durable `restore` job; selected version-two cohorts use `atomic.restore`, otherwise `RestoreWorker`. |
+| `Versions.restore/3` | Retained synchronous compatibility API. The production UI no longer calls it; removal still requires a compatibility-caller audit. |
+| `Versions.Restores.prepare_preview/1` | After product retirement, a short legacy lease synchronizes the disposable preview cache and retires its old session; this compatibility cache path must also migrate before lease deletion. |
+| `Orchestration.Execution` | Acquires legacy leases for Atomic-owned jobs; cannot be removed while Atomic-owned jobs or compatibility callers remain. |
 | `Jobs.Dispatcher` / `Jobs.Reconciler` | Claim/reconcile filters retain owner isolation; rollback must not rewrite these owners. |
 
-The new tests exercise both eligible job kinds, legacy rollback selection, replay
-after cohort rollback, database immutability, and direct `Versions.restore/3`
-refusal under an expired but unrevoked Loom fence. A three-VM drill retains
-generation/publication bindings, exact pending commands and restore exclusion
-across routing rollback and another restart. It deliberately reports pending
-drain obligations; it does not invent completed provider work. The separate
-four-VM accounting drill proves hold visibility, outage recovery, pricing and
-idempotent settlement using explicit process-free fixtures.
+The cohort drill retains all four workflow kinds, exact pending commands and
+restore exclusion across routing rollback and another restart. It deliberately
+reports pending drain obligations. A two-VM restore drill commits the actual restore receipt, removes local caches,
+and recovers the same checkpoint after restart with cancellation and routing
+disabled. It does not claim provider stop evidence. The separate accounting drill proves hold
+visibility, outage recovery, pricing and idempotent settlement with synthetic
+receipts.
 
-Actual publication rollback and direct restore migration, production cohort drain,
-and deletion remain later work. Retain Loom's existing single-owner service limit.
-Atomic's managed workspace hosting was removed upstream; this qualification does
-not expand Loom's supported topology. Do not collapse the three external S7b gates—recorded-history
-parity, real provider cleanup and real provider cost—into these fixture results.
+## Durable rollback and restore
+
+`atomic.rollback` pins the deployment's artifact and provenance fields plus the
+expected live deployment. It verifies the retained bundle and current public
+configuration before issuing an ordered runtime release. Promotion rechecks the
+target and live pointer under the app lock, current manager permission and Loom
+receiver fence. The deployment, pointer and effect receipt commit together.
+Receipt recovery returns the same deployment without another pointer write.
+
+If the runtime accepted a rollback but its product receipt is absent, recovery
+first requires sandbox stop evidence. The host then restores the database's
+committed release under the still-current receiver floor, using a higher runtime
+sequence. Cancellation or builder suspension cannot prevent cleanup; a newer
+floor does prevent an older operation from changing the runtime. The repair
+acknowledgment is durable. Unknown runtime outcomes keep the operation unresolved
+and the writer floor unreleased. Repairs replay their stable intent within a
+minute and can receive a fresh bounded deadline in a later minute.
+
+`Versions.Restores.request/3` captures the exact version/source/artifact metadata,
+current version and access mode. The worker restores immutable source, checks its
+schema and any retained preview artifact, then commits the restored checkpoint, app access/preview state, progress
+and receipt in one fenced transaction. Stale targets, concurrent accepted work,
+cancellation and revoked builder authority cannot commit a new restore. A
+committed result remains replayable after those conditions change.
+
+The UI displays durable queued/running/terminal status and cancellation, including
+after refresh. Loom uses a private operation cache; the source bundle and copied
+preview artifact remain the durable result. If routing later returns to Atomic,
+a legacy generation worker aligns its disposable cache under its own lease before
+starting a sandbox. Preview reconnection likewise aligns its local cache after
+the product writer retires and stops the old preview session before reuse. That
+cache synchronization still uses a short legacy lease during coexistence.
+The synchronous restore helper remains available during
+migration. No legacy worker or lease code is removed by this slice.
+
+Production cohort drain, real-history parity, provider cleanup/cost evidence and
+legacy deletion remain gated independently of these local contracts.
 
 ## Reproduce qualification
 
@@ -148,3 +190,6 @@ control/drain commands. No image is pushed. Reports bind the tested Atomic sourc
 digest and dependency revisions to the immutable local image ID. Add
 `--require-cutover-ready` to the acceptance command to fail explicitly on the
 still-open production gates.
+
+The latest rollback/restore evidence is retained in
+[the mutation qualification report](../qualification/s7c-restorations/README.md).

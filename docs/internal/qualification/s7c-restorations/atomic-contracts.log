@@ -1,0 +1,32 @@
+==> atomic_workspace_controller
+Running ExUnit with seed: 935024, max_cases: 8
+
+......................
+Finished in 0.3 seconds (0.00s async, 0.3s sync)
+
+Result: 22 passed
+==> atomic
+Running ExUnit with seed: 935024, max_cases: 8
+Excluding tags: [:provider_cli, :atom_integration, :sql_integration, :atom_live]
+
+......................................................................................20:10:45.361 [error] Task #PID<0.1968.0> started from Atomic.LocalCache.Published terminating
+** (RuntimeError) unpack exploded
+    test/atomic/local_cache_test.exs:223: anonymous fn/1 in Atomic.LocalCacheTest."test a rebuild that fails that raises leaves nothing behind"/1
+    (atomic 0.1.0) lib/atomic/local_cache.ex:314: Atomic.LocalCache.build/3
+    (elixir 1.20.2) lib/task/supervised.ex:105: Task.Supervised.invoke_mfa/2
+    (elixir 1.20.2) lib/task/supervised.ex:40: Task.Supervised.reply/4
+Function: #Function<10.86658861/0 in Atomic.LocalCache.start_flight/4>
+    Args: []
+20:10:45.364 [warning] could not rebuild published cache entry broken: {:crashed, {%RuntimeError{message: "unpack exploded"}, [{Atomic.LocalCacheTest, :"-test a rebuild that fails that raises leaves nothing behind/1-fun-0-", 1, [file: ~c"test/atomic/local_cache_test.exs", line: 223, error_info: %{module: Exception}]}, {Atomic.LocalCache, :build, 3, [file: ~c"lib/atomic/local_cache.ex", line: 314]}, {Task.Supervised, :invoke_mfa, 2, [file: ~c"lib/task/supervised.ex", line: 105]}, {Task.Supervised, :reply, 4, [file: ~c"lib/task/supervised.ex", line: 40]}]}}
+..20:10:45.571 [warning] could not rebuild published cache entry flaky: :storage_down
+.......20:10:47.322 [error] app runtime e7214677-8f14-406f-9873-2f83152d53f1: release (operation 3cd539ad-5029-5273-ba09-0c376f47f650) failed: {:controller_operation_failed, "simulated"}
+20:10:47.324 [error] app runtime e7214677-8f14-406f-9873-2f83152d53f1: release (operation 3cd539ad-5029-5273-ba09-0c376f47f650) failed: {:controller_operation_failed, "simulated"}
+..20:10:47.616 [warning] rollback 61473385-d999-48b6-a0f9-7fbc5fb32521 of app 830f4fbd-e137-4fc5-81fd-9e59cde26946 failed: :artifact_unavailable
+..20:10:47.906 [warning] rollback e627125f-3b81-4b8f-b3e3-d5291dc5e22a of app 81aa6ccd-1d8e-4578-8b7f-bedfbcf99824 failed: :public_config_changed
+...20:10:48.328 [warning] rollback 034c5601-e5a2-43cb-b31d-dd9139f40604 of app 5e17aae5-2dda-43cd-ad61-75f0f9d5bea8 failed: :artifact_unavailable
+.....20:10:49.086 [warning] rollback 0bfbc426-cea4-4c81-9426-036b51d357d7 of app 0f53b1f4-1056-435b-8950-50526ece06ba failed: :deployment_missing
+.........20:10:51.163 [warning] reaping preview session a5535135-26f9-460d-a3a4-7f62db445a89 for app=840ae07d-252c-411d-b9cf-635d5cf16915: its owner exited (:normal)
+..............
+Finished in 37.0 seconds (0.8s async, 36.2s sync)
+
+Result: 130 passed

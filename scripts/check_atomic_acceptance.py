@@ -36,7 +36,7 @@ def summarize(integration, release):
         "real_history_parity": "Complete sanitized recorded legacy histories and comparable replay results are still required.",
         "real_provider_cleanup": "Run the retained Kubernetes cleanup probe in the intended provider environment.",
         "real_provider_cost": "Compare retained gateway facts with actual provider usage and cost receipts.",
-        "legacy_callers": "Publication rollback and direct version restore still depend on legacy execution/leases.",
+        "legacy_callers": "Previously accepted Atomic jobs and the synchronous restore compatibility API still require proven legacy drain before retirement.",
         "production_drain": "No live cohort cutover or production drain has been performed."
     }
     return {"schema_version": 1, "status": "blocked", "readiness_qualified": not issues,

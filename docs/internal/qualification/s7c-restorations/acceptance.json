@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "status": "blocked",
+  "readiness_qualified": true,
+  "production_cutover": false,
+  "legacy_retirement_ready": false,
+  "qualification_issues": [],
+  "blockers": {
+    "real_history_parity": "Complete sanitized recorded legacy histories and comparable replay results are still required.",
+    "real_provider_cleanup": "Run the retained Kubernetes cleanup probe in the intended provider environment.",
+    "real_provider_cost": "Compare retained gateway facts with actual provider usage and cost receipts.",
+    "legacy_callers": "Previously accepted Atomic jobs and the synchronous restore compatibility API still require proven legacy drain before retirement.",
+    "production_drain": "No live cohort cutover or production drain has been performed."
+  },
+  "atomic_source_sha256": "e648a2c4db732671536902c9eb539f6dc54c755e720250b92719ffc9fd8b8014",
+  "dependency_pins": {
+    "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+    "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+    "airlock": "934eeffffce1f92772a0ddc1a20823524cc84de6"
+  },
+  "image_id": "sha256:fbd25e1a5b809f311fed0d245bb0924dbe70d47d9412e0674a81a803310ca473",
+  "atomic_base_revision": "01ce8c07ab9d4230c6db2841218978613ecec788",
+  "loom_base_revision": "a94532b60e342c206162845921750d4c74222e58",
+  "loom_source_sha256": "5403d89bb8d9ed0625ff45318ac1d2f06a24811869eea15a708053c8cc9d8e7c",
+  "evidence_scope": "Isolated fixtures, fresh VM drills and local release packaging; no paid provider calls.",
+  "evidence": {
+    "integration": {
+      "file": "integration-report.json",
+      "sha256": "7fb5fa6568448ec8d0233e326f2408fa4790999305c57d27c67affdea53c451f"
+    },
+    "release": {
+      "file": "release-report.json",
+      "sha256": "6980433031502e5853836180f88f8cfd4875c1cc92bc082d8b749d735d835909"
+    }
+  }
+}

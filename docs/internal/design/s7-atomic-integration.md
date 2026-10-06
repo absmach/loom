@@ -280,8 +280,11 @@ existing callers while the migration gate remains closed:
 The [S7c readiness implementation](s7c-readiness.md) now provides append-only
 isolated cohort controls, immutable accepted bindings, rollback of new routing,
 account drain observations, a caller audit and restart drills. Coordinated release
-packaging pins the published Loom/Airlock recovery revisions. This prepares the
-migration; it does not satisfy the external S7b gates or authorize production
+packaging pins the published Loom/Airlock recovery revisions. Version-two isolated
+cohorts now include native publication rollback and durable version restore, with
+receipt recovery, runtime reconciliation and refresh-safe UI status. Preview cache
+synchronization and the synchronous restore compatibility API still use legacy
+leases during coexistence. This prepares the migration; it does not satisfy the external S7b gates or authorize production
 cutover and legacy deletion.
 
 After S7b acceptance, enable a reviewed cohort of new requests. Persist their owner

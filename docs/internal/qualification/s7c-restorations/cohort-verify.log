@@ -1,0 +1,1 @@
+PASS second restart retains rollback and all four original workflow bindings

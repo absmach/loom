@@ -1,0 +1,40 @@
+{
+  "atomic_source_sha256": "e648a2c4db732671536902c9eb539f6dc54c755e720250b92719ffc9fd8b8014",
+  "logs": {
+    "atomic-precommit.log": {
+      "local_path": "/tmp/loom-restorations-main-integration/atomic-precommit.log",
+      "sha256": "539cabe213bbe420ef3b62aca6402b61dd8588786403176615862acad372df59",
+      "bytes": 54974
+    },
+    "atomic-fresh-migrate.log": {
+      "local_path": "/tmp/loom-restorations-main-integration/atomic-fresh-migrate.log",
+      "sha256": "8aa0b3f6f8b534eb58d94b870f3940ca27a0f70d46c6cadcd4ec25a951e82f55",
+      "bytes": 50232
+    },
+    "build.log": {
+      "local_path": "/tmp/loom-restorations-main-release/build.log",
+      "sha256": "487e9193f2b9e154a2d9ae07b0cc2d17f07a31ce69da5017183b9e7dbc216616",
+      "bytes": 6890
+    },
+    "fresh-migrations.log": {
+      "local_path": "/tmp/loom-restorations-main-release/fresh-migrations.log",
+      "sha256": "d0f717878603a30a97bc250e9d0d8365a29da0f4e8bd7e25e899c873dee45fc6",
+      "bytes": 46082
+    }
+  },
+  "full_suite": {
+    "atomic_workspace_controller": "87 passed",
+    "atomic_billing": "6 passed",
+    "atomic": "1255 passed, 1 excluded",
+    "atomic_web": "373 passed"
+  },
+  "focused": {
+    "atomic_workspace_controller": "22 passed",
+    "atomic": "130 passed"
+  },
+  "evidence_tooling": {
+    "acceptance_tests": 3,
+    "corpus_tests": 4,
+    "result": "passed"
+  }
+}
