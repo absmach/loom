@@ -41,6 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--atomic", type=Path, default=ROOT.parent / "atomic")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--local-client", action="store_true", help="Use sibling packages instead of Atomic's pinned dependencies")
     args = parser.parse_args()
     atomic, output = args.atomic.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -48,6 +49,7 @@ def main():
     pgport, port = free_port(), free_port()
     tokens = [secrets.token_hex(24) for _ in range(3)]
     report = {"result": "running", "profile": "synthetic replay and offline product-operation contracts",
+              "atomic_client": "local" if args.local_client else "pinned",
               "production_cutover": False, "provider_calls": 0, "steps": [], "cleanup": "pending"}
     atomic_sources = ["apps/atomic/lib", "apps/atomic/test", "apps/atomic/priv/repo/migrations",
                       "apps/atomic_billing/lib", "apps/atomic_workspace_controller/lib",
@@ -62,12 +64,16 @@ def main():
                ATOMIC_LOOM_AIRLOCK_PATH=str(ROOT / "packages/loom_airlock"),
                ATOMIC_TEST_PGPORT=str(pgport), ATOMIC_TEST_HTTPPORT=str(free_port()),
                LOOM_S7_QUALIFICATION="1", LOOM_S7_URL=f"http://127.0.0.1:{port}",
+               LOOM_S7_RECEIVER_KEY=secrets.token_hex(32),
                LOOM_S7_APP_TOKEN=tokens[0], LOOM_S7_WORKER_TOKEN=tokens[1], LOOM_S7_OTHER_TOKEN=tokens[2],
                LOOM_S7_PORT=str(port), LOOM_S7_PGPORT=str(pgport), LOOM_S7_READY=str(output / "ready"),
                LOOM_S7_CREDENTIALS=str(output / "credentials.json"), LOOM_S7_REPORT=str(output / "shadow.json"),
                ATOMIC_LOOM_CATALOGUE=str(atomic / "apps/atomic/lib/atomic/orchestration/loom/catalogue.ex"))
     for key in ["MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS", "MIX_TEST_PARTITION"]:
         env.pop(key, None)
+    if not args.local_client:
+        env.pop("ATOMIC_LOOM_CLIENT_PATH", None)
+        env.pop("ATOMIC_LOOM_AIRLOCK_PATH", None)
     credentials = []
     for i, token in enumerate(tokens):
         credentials.append({"token_sha256": hashlib.sha256(token.encode()).hexdigest(),

@@ -2,8 +2,11 @@
 # policy or fixture credential file for a production service.
 "1" = System.fetch_env!("LOOM_S7_QUALIFICATION")
 Code.require_file(System.fetch_env!("ATOMIC_LOOM_CATALOGUE"))
+Code.require_file(Path.join(Path.dirname(System.fetch_env!("ATOMIC_LOOM_CATALOGUE")), "lease_attestation.ex"))
 
 defmodule AtomicShadowHostPolicy do
+  def authorize(action, context, resource, options) when action in [:lease_activate, :lease_release],
+    do: Atomic.Orchestration.Loom.LeaseAttestation.authorize(action, context, resource, options)
   def authorize(_, _, _, _), do: :allow
   def execute(_, _), do: raise("remote operation executed in service")
 end
@@ -23,7 +26,7 @@ end
   instance: [id: "atomic-shadow-qualification", name: AtomicShadowInstance,
     budget_microunits: 1_000_000, operations: operations,
     remote: %{recovery: :reattach, max_outstanding: 64},
-    authorization: %{module: AtomicShadowHostPolicy, options: %{}}],
+    authorization: %{module: AtomicShadowHostPolicy, options: %{receiver_key: System.fetch_env!("LOOM_S7_RECEIVER_KEY")}}],
   server: [http: [ip: {127, 0, 0, 1}, port: String.to_integer(System.fetch_env!("LOOM_S7_PORT"))],
     workflows: workflows,
     authenticate: Loom.Server.Credentials.resolver(System.fetch_env!("LOOM_S7_CREDENTIALS"))])

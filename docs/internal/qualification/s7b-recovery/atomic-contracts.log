@@ -1,0 +1,15 @@
+==> atomic_workspace_controller
+Running ExUnit with seed: 800554, max_cases: 8
+
+......................
+Finished in 0.7 seconds (0.00s async, 0.7s sync)
+
+Result: 22 passed
+==> atomic
+Running ExUnit with seed: 800554, max_cases: 8
+Excluding tags: [:provider_cli, :atom_integration, :sql_integration, :atom_live]
+
+.........................................................
+Finished in 32.6 seconds (0.5s async, 32.1s sync)
+
+Result: 57 passed

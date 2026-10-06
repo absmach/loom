@@ -163,27 +163,58 @@ still expects HTTP 502 and receives 404, as recorded in S7a. Precommit is theref
 not green. The later unchanged-repair fix has its own regression in the final
 67-test qualification; the full suite counts precede that last test.
 
-This is **not full S7b acceptance**. The six replay scenarios remain synthetic;
-the product no-change test uses a deterministic process-free runner. They do not
-prove generated-code, browser, publication or production sandbox parity. Close
-these gates before S7c:
+### Recovery and deployment checkpoint — 2026-10-06
 
-1. Qualify real generate/verify/repair/save and publication end to end from sanitized
-   legacy recordings, including exhausted-loop drafts, first-reply presentation,
-   resumed conversations and preview/cache behavior. Extraction alone does not
-   establish equivalent product behavior for these cases.
-2. Supply and test the deployment's authenticated receiver-attestation policy and
-   independent sandbox-stop evidence. The permissive qualification policy is not
-   a production implementation. Exercise paused writers and preview lending with
-   the actual configured provider.
-3. Qualify restart at each external-effect boundary, including lost lease-prepare
-   replies and runtime deployment before pointer commit. Unknown outcomes currently
-   remain blocked for reconciliation; they must not be replayed as fresh effects.
-4. Qualify actual provider/model bounds and cost evidence, unknown-call resolution,
-   and pricing/credit settlement across process restarts. Missing provider cost is
-   deliberately unresolved, never zero-priced.
-5. Publish/pin the new independent client/Airlock adapter revision and qualify
-   Atomic's release/Docker packaging without sibling checkout paths.
+The next batch implements durable lease-command replay, atomic pre-start
+abandonment, scoped receiver HMAC acknowledgements, and a persistent runtime
+revocation barrier. The barrier also rejects delayed first-provision commands
+and survives runtime purge. It gates command admission; it does not prove that
+a provider has stopped an already in-flight external mutation.
+
+Atomic now has reviewed unknown-usage resolution with retained original reports,
+authenticated reviewer identity, evidence references and conflict checks. Resolution
+uses the existing outbox and call identity; it never calls a provider again.
+Exhausted-loop projection preserves the first reply and unverified verdict behind
+the final receiver floor. Candidate drafts use fenced product writes. Garbage
+collection retains source, build and conversation objects referenced by operation
+evidence. OpenCode conversation checkpoints carry only the exported SQLite store
+and WAL/SHM, with scope, digest, path and size checks; auth/config files are excluded.
+
+Atomic pins both independent Loom packages to
+`66d343c5b3bda485f389735c35877483b932fcf6`, retaining Airlock `518a19c`.
+The harness defaults to those pins; `--local-client` explicitly selects sibling
+packages. The Dockerfile fetches private dependencies with BuildKit SSH/known-host
+mounts and creates a writable state directory for its non-root runtime user.
+The image builds without sibling checkouts; release contents and state permissions
+are smoke-tested. The earlier HTTP-502 test failure was caused by an uncontrolled
+ambient shim port; its test now reserves an unused port. An unrelated invitation
+assertion now waits for LiveView's asynchronous refresh.
+
+[Retained recovery qualification](../qualification/s7b-recovery/integration-report.json)
+passes **79 tests** (57 Atomic, 22 controller), fresh migrations and cleanup.
+[Local/deployment checks](../qualification/s7b-recovery/local-checks.json) record a
+green full precommit: **1,268 core, 389 web, 100 controller and 6 billing tests**
+(8 excluded core cases), architecture checks, the pinned image digest, release
+smoke and all migrations run from the production image against an empty database.
+
+This is **not full S7b acceptance**. Three external qualification gates remain:
+
+1. Run real generated-code/browser/publication parity from sanitized legacy
+   histories, including resumed conversations and preview/cache behavior. The
+   existing real CLI stream fixtures lack corresponding workspace, input and tool
+   histories. Synthetic operation fixtures and byte-level store transfer tests
+   cannot substitute for that corpus.
+2. Qualify the deployment's authoritative sandbox-stop observer, ambiguous creation
+   handling and paused external writers. The fixture runner is process-free. SQL
+   receiver signatures and controller command barriers are not provider cleanup
+   evidence; the non-lease fixture policy remains permissive.
+3. Qualify actual provider/model bounds and cost evidence, reviewed unknown-call
+   settlement and pricing-cursor release across process restarts. Ambiguous calls
+   without a service reservation or provider evidence retain liability.
+
+See Atomic's `docs/loom-integration.md` for deployment key configuration, reviewer
+authorization and the container build command. Production routing and S7c legacy
+removal remain gated on the evidence above.
 
 The remaining acceptance work below is retained as the original S7b checklist.
 

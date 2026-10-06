@@ -1,0 +1,34 @@
+{
+  "result": "passed",
+  "atomic_precommit": {
+    "exit_code": 0,
+    "core_passed": 1268,
+    "core_excluded": 8,
+    "web_passed": 389,
+    "controller_passed": 100,
+    "billing_passed": 6,
+    "log_sha256": "e646ed91c0575caeb2090b94ee7495b55d97d23786bb8e0235dc358eb057a80a"
+  },
+  "atomic_boundaries": "passed",
+  "cross_service": {
+    "atomic_passed": 57,
+    "controller_passed": 22,
+    "client": "pinned",
+    "fresh_migrations": "passed",
+    "cleanup": "passed"
+  },
+  "deployment": {
+    "image_id": "sha256:e7951d503c28af3212e2a32edd4fa9049ccbcdcf53393938f4e2cb44f031bc32",
+    "loom_revision": "66d343c5b3bda485f389735c35877483b932fcf6",
+    "airlock_revision": "518a19c1761fc277bc3bcb5f05c856810b257f6e",
+    "build": "passed",
+    "non_root_state_and_modules_smoke": "passed",
+    "fresh_production_release_migrations": "passed",
+    "dockerfile_sha256": "b582404d0f98271c1a056a80a82123b62c011aba5b82647b13fc2ab933ab5872",
+    "build_log_sha256": "5a84ddde4fa0776dc122e649ce777e281ac9a434856d644f2aa6305aef3afcc1",
+    "migration_log_sha256": "7e64f305b13aec1696e570431770cc2f579e1b4f572a6802beb2eee0cbd30c3f"
+  },
+  "production_cutover": false,
+  "real_provider_cleanup_qualified": false,
+  "full_legacy_pipeline_parity_qualified": false
+}

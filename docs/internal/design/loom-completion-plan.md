@@ -343,8 +343,11 @@ recordings are synthetic contract fixtures; live pipeline parity is still open.
 S7b now implements the product operation entry points, durable evidence and gateway
 credit bridge, private workspace caches and ordered publication effects. Its
 no-change product path and generic Airlock callbacks have offline coverage;
-recorded product parity, real provider cleanup/attestation and pinned release
-packaging remain acceptance gates. S7c then owns selected traffic, drain and deletion.
+durable lease recovery, receiver attestations, runtime revocation barriers,
+reviewed unknown-call resolution and private conversation checkpoints are also
+implemented. Independent packages are pinned and the Docker release builds.
+Recorded product parity, real provider cleanup and provider accounting evidence
+remain acceptance gates. S7c then owns selected traffic, drain and deletion.
 Preserve a durable single owner per request and independently verify product effects,
 usage and fencing before moving production traffic or deleting the old orchestrator.
 Dedicated W19 authoring tools retain their later sequence.

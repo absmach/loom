@@ -1,0 +1,505 @@
+=ESOCK WARNING MSG==== 05-Oct-2026::23:46:12.037187 ===
+[UNIX-ESSIO] Failed open sctp dynamic library: libsctp.so.1
+23:46:13.811 [info] == Running 20260821232245 Atomic.Repo.Migrations.CreateTenants.change/0 forward
+23:46:13.813 [info] create table tenants
+23:46:13.818 [info] create index tenants_database_name_index
+23:46:13.820 [info] create index tenants_container_name_index
+23:46:13.821 [info] create index tenants_host_port_index
+23:46:13.823 [info] == Migrated 20260821232245 in 0.0s
+23:46:13.844 [info] == Running 20260821234731 Atomic.Repo.Migrations.AddOwnerEntityIdToTenants.change/0 forward
+23:46:13.844 [info] alter table tenants
+23:46:13.846 [info] create index tenants_owner_entity_id_index
+23:46:13.848 [info] == Migrated 20260821234731 in 0.0s
+23:46:13.850 [info] == Running 20260822103617 Atomic.Repo.Migrations.CreateApps.change/0 forward
+23:46:13.851 [info] create table apps
+23:46:13.858 [info] create index apps_tenant_id_index
+23:46:13.859 [info] == Migrated 20260822103617 in 0.0s
+23:46:13.861 [info] == Running 20260822155842 Atomic.Repo.Migrations.RelaxTenantFieldsAddAtomTenantId.change/0 forward
+23:46:13.862 [info] alter table tenants
+23:46:13.865 [info] create index tenants_atom_tenant_id_index
+23:46:13.866 [info] == Migrated 20260822155842 in 0.0s
+23:46:13.868 [info] == Running 20260822220000 Atomic.Repo.Migrations.CreateAppMessages.change/0 forward
+23:46:13.868 [info] create table app_messages
+23:46:13.869 [info] create index app_messages_app_id_index
+23:46:13.870 [info] == Migrated 20260822220000 in 0.0s
+23:46:13.872 [info] == Running 20260823010000 Atomic.Repo.Migrations.AddGenerationSessionToApps.change/0 forward
+23:46:13.872 [info] alter table apps
+23:46:13.872 [info] == Migrated 20260823010000 in 0.0s
+23:46:13.873 [info] == Running 20260823020000 Atomic.Repo.Migrations.AddAtomAccessTokenToTenants.change/0 forward
+23:46:13.873 [info] alter table tenants
+23:46:13.874 [info] == Migrated 20260823020000 in 0.0s
+23:46:13.874 [info] == Running 20260823171038 Atomic.Repo.Migrations.AddPreviewVerificationToApps.change/0 forward
+23:46:13.875 [info] alter table apps
+23:46:13.875 [info] == Migrated 20260823171038 in 0.0s
+23:46:13.876 [info] == Running 20260823211541 Atomic.Repo.Migrations.AddAccessModeToApps.change/0 forward
+23:46:13.876 [info] alter table apps
+23:46:13.877 [info] create check constraint apps_access_mode_must_be_valid on table apps
+23:46:13.877 [info] == Migrated 20260823211541 in 0.0s
+23:46:13.878 [info] == Running 20260823212644 Atomic.Repo.Migrations.CreateAppUsersAndInvitations.change/0 forward
+23:46:13.878 [info] create table app_users
+23:46:13.881 [info] create index app_users_app_id_atom_entity_id_index
+23:46:13.882 [info] create index app_users_app_id_email_index
+23:46:13.883 [info] create check constraint app_users_role_must_be_valid on table app_users
+23:46:13.884 [info] create check constraint app_users_status_must_be_valid on table app_users
+23:46:13.884 [info] create table app_user_invitations
+23:46:13.887 [info] create index app_user_invitations_app_id_index
+23:46:13.887 [info] create index app_user_invitations_token_hash_index
+23:46:13.888 [info] create index app_user_invitations_one_pending_email
+23:46:13.888 [info] create check constraint app_user_invitations_role_must_be_valid on table app_user_invitations
+23:46:13.889 [info] create check constraint app_user_invitations_status_must_be_valid on table app_user_invitations
+23:46:13.889 [info] == Migrated 20260823212644 in 0.0s
+23:46:13.890 [info] == Running 20260823214149 Atomic.Repo.Migrations.AddGenerationSessionModeToApps.change/0 forward
+23:46:13.890 [info] alter table apps
+23:46:13.891 [info] create check constraint apps_generation_session_mode_must_be_valid on table apps
+23:46:13.892 [info] == Migrated 20260823214149 in 0.0s
+23:46:13.892 [info] == Running 20260824170240 Atomic.Repo.Migrations.CreateBuilderIdentities.change/0 forward
+23:46:13.893 [info] create table builder_identities
+23:46:13.894 [info] create index builder_identities_atom_entity_id_index
+23:46:13.895 [info] create index builder_identities_email_index
+23:46:13.895 [info] == Migrated 20260824170240 in 0.0s
+23:46:13.896 [info] == Running 20260824200121 Atomic.Repo.Migrations.CreateCollaboratorsAndInvitations.change/0 forward
+23:46:13.896 [info] create table app_collaborators
+23:46:13.899 [info] create index app_collaborators_app_id_atom_entity_id_index
+23:46:13.900 [info] create index app_collaborators_app_id_email_index
+23:46:13.900 [info] create check constraint app_collaborators_role_must_be_valid on table app_collaborators
+23:46:13.901 [info] create check constraint app_collaborators_status_must_be_valid on table app_collaborators
+23:46:13.901 [info] create table collaborator_invitations
+23:46:13.904 [info] create index collaborator_invitations_app_id_index
+23:46:13.905 [info] create index collaborator_invitations_token_hash_index
+23:46:13.905 [info] create index collaborator_invitations_one_pending_email
+23:46:13.906 [info] create check constraint collaborator_invitations_role_must_be_valid on table collaborator_invitations
+23:46:13.906 [info] create check constraint collaborator_invitations_status_must_be_valid on table collaborator_invitations
+23:46:13.906 [info] == Migrated 20260824200121 in 0.0s
+23:46:13.907 [info] == Running 20260824215350 Atomic.Repo.Migrations.AllowAdminCollaboratorRole.up/0
+23:46:13.907 [info] drop constraint app_collaborators_role_must_be_valid from table app_collaborators
+23:46:13.908 [info] create check constraint app_collaborators_role_must_be_valid on table app_collaborators
+23:46:13.908 [info] == Migrated 20260824215350 in 0.0s
+23:46:13.910 [info] == Running 20260824222346 Atomic.Repo.Migrations.AllowAdminCollaboratorInvitations.up/0
+23:46:13.910 [info] drop constraint collaborator_invitations_role_must_be_valid from table collaborator_invitations
+23:46:13.911 [info] create check constraint collaborator_invitations_role_must_be_valid on table collaborator_invitations
+23:46:13.911 [info] == Migrated 20260824222346 in 0.0s
+23:46:13.913 [info] == Running 20260824225936 Atomic.Repo.Migrations.CreateAppVersions.change/0 forward
+23:46:13.913 [info] create table app_versions
+23:46:13.921 [info] create index app_versions_app_id_sequence_index
+23:46:13.923 [info] create index app_versions_app_id_inserted_at_index
+23:46:13.924 [info] == Migrated 20260824225936 in 0.0s
+23:46:13.928 [info] == Running 20260825001146 Atomic.Repo.Migrations.AddAtomObjectGroupToApps.change/0 forward
+23:46:13.929 [info] alter table apps
+23:46:13.929 [info] create index apps_atom_object_group_id_index
+23:46:13.930 [info] == Migrated 20260825001146 in 0.0s
+23:46:13.933 [info] == Running 20260825141313 Atomic.Repo.Migrations.AddSourceBundleToAppVersions.change/0 forward
+23:46:13.933 [info] alter table app_versions
+23:46:13.934 [info] create index app_versions_source_object_key_index
+23:46:13.934 [info] == Migrated 20260825141313 in 0.0s
+23:46:13.936 [info] == Running 20260825142851 Atomic.Repo.Migrations.CreateAppMutationLeases.change/0 forward
+23:46:13.936 [info] create table app_mutation_leases
+23:46:13.939 [info] create index app_mutation_leases_expires_at_index
+23:46:13.941 [info] == Migrated 20260825142851 in 0.0s
+23:46:13.945 [info] == Running 20260825143611 Atomic.Repo.Migrations.CreateAppDeployments.change/0 forward
+23:46:13.945 [info] create table app_deployments
+23:46:13.952 [info] create index app_deployments_app_id_inserted_at_index
+23:46:13.953 [info] create index app_deployments_version_id_index
+23:46:13.954 [info] alter table apps
+23:46:13.956 [info] create index apps_published_slug_index
+23:46:13.957 [info] == Migrated 20260825143611 in 0.0s
+23:46:13.960 [info] == Running 20260826134541 Atomic.Repo.Migrations.CreateGenerationUsageEvents.change/0 forward
+23:46:13.961 [info] create table generation_usage_events
+23:46:13.966 [info] create index generation_usage_events_account_entity_id_inserted_at_index
+23:46:13.968 [info] create index generation_usage_events_app_id_inserted_at_index
+23:46:13.968 [info] create check constraint generation_usage_events_mode_must_be_valid on table generation_usage_events
+23:46:13.970 [info] create check constraint generation_usage_events_status_must_be_valid on table generation_usage_events
+23:46:13.971 [info] == Migrated 20260826134541 in 0.0s
+23:46:13.975 [info] == Running 20260909120000 Atomic.Repo.Migrations.CreateGenerationJobs.change/0 forward
+23:46:13.976 [info] create table generation_jobs
+23:46:13.980 [info] create index generation_jobs_app_id_inserted_at_DESC_index
+23:46:13.982 [info] create index generation_jobs_state_inserted_at_index
+23:46:13.983 [info] create index generation_jobs_active_app_index
+23:46:13.983 [info] create index generation_jobs_active_idempotency_index
+23:46:13.985 [info] create table generation_job_attempts
+23:46:13.989 [info] create index generation_job_attempts_job_id_number_index
+23:46:13.991 [info] create index generation_job_attempts_state_heartbeat_at_index
+23:46:13.992 [info] == Migrated 20260909120000 in 0.0s
+23:46:13.994 [info] == Running 20260909130000 Atomic.Repo.Migrations.AddFenceToAppMutationLeases.change/0 forward
+23:46:13.994 [info] alter table app_mutation_leases
+23:46:13.995 [info] == Migrated 20260909130000 in 0.0s
+23:46:13.996 [info] == Running 20260909140000 Atomic.Repo.Migrations.CreateExecutionSlots.change/0 forward
+23:46:13.997 [info] create table execution_slots
+23:46:13.999 [info] create index execution_slots_pool_holder_id_index
+23:46:13.999 [info] create index execution_slots_pool_expires_at_index
+23:46:14.000 [info] create index execution_slots_pool_account_key_expires_at_index
+23:46:14.000 [info] create index execution_slots_app_id_index
+23:46:14.001 [info] alter table generation_jobs
+23:46:14.001 [info] create index generation_jobs_account_key_state_index
+23:46:14.002 [info] == Migrated 20260909140000 in 0.0s
+23:46:14.003 [info] == Running 20260910000000 Atomic.Repo.Migrations.RecordRepairAndAmbiguousCalls.up/0
+23:46:14.003 [info] alter table generation_jobs
+23:46:14.005 [info] alter table generation_usage_events
+23:46:14.006 [info] drop constraint generation_usage_events_status_must_be_valid from table generation_usage_events
+23:46:14.007 [info] create check constraint generation_usage_events_status_must_be_valid on table generation_usage_events
+23:46:14.008 [info] create index generation_usage_events_status_inserted_at_index
+23:46:14.010 [info] create index generation_usage_events_attempt_id_index
+23:46:14.011 [info] == Migrated 20260910000000 in 0.0s
+23:46:14.014 [info] == Running 20260910010000 Atomic.Repo.Migrations.CreateGenerationJobEvents.change/0 forward
+23:46:14.015 [info] create table generation_job_events
+23:46:14.017 [info] create index generation_job_events_job_id_sequence_index
+23:46:14.018 [info] create index generation_job_events_job_id_sequence_DESC_index
+23:46:14.018 [info] == Migrated 20260910010000 in 0.0s
+23:46:14.020 [info] == Running 20260910020000 Atomic.Repo.Migrations.RecordAdapterPerAttempt.change/0 forward
+23:46:14.020 [info] alter table generation_job_attempts
+23:46:14.020 [info] == Migrated 20260910020000 in 0.0s
+23:46:14.021 [info] == Running 20260910030000 Atomic.Repo.Migrations.CreateAppDraftCheckpoints.change/0 forward
+23:46:14.021 [info] create table app_draft_checkpoints
+23:46:14.024 [info] create index app_draft_checkpoints_app_id_inserted_at_DESC_index
+23:46:14.024 [info] create index app_draft_checkpoints_app_id_revision_index
+23:46:14.025 [info] == Migrated 20260910030000 in 0.0s
+23:46:14.026 [info] == Running 20260910120000 Atomic.Repo.Migrations.AddPreviewHostIdToApps.change/0 forward
+23:46:14.026 [info] alter table apps
+23:46:14.026 [info] create index apps_preview_host_id_index
+23:46:14.027 [info] == Migrated 20260910120000 in 0.0s
+23:46:14.030 [info] == Running 20260911000000 Atomic.Repo.Migrations.RecordModelCallTokens.change/0 forward
+23:46:14.031 [info] create table model_calls
+23:46:14.032 [info] create index model_calls_attempt_id_index
+23:46:14.033 [info] create index model_calls_inserted_at_index
+23:46:14.034 [info] create check constraint model_calls_tokens_must_not_be_negative on table model_calls
+23:46:14.034 [info] == Migrated 20260911000000 in 0.0s
+23:46:14.036 [info] == Running 20260914111502 Atomic.Repo.Migrations.CreateExecutionArtifacts.change/0 forward
+23:46:14.037 [info] create table execution_artifacts
+23:46:14.039 [info] create index execution_artifacts_kind_cache_key_index
+23:46:14.039 [info] create index execution_artifacts_object_key_index
+23:46:14.040 [info] == Migrated 20260914111502 in 0.0s
+23:46:14.043 [info] == Running 20260915100000 Atomic.Repo.Migrations.CreateBuilderSessions.change/0 forward
+23:46:14.044 [info] create table builder_sessions
+23:46:14.047 [info] create index builder_sessions_atom_entity_id_index
+23:46:14.049 [info] create index builder_sessions_expires_at_index
+23:46:14.050 [info] == Migrated 20260915100000 in 0.0s
+23:46:14.052 [info] == Running 20260915100100 Atomic.Repo.Migrations.AddStatusToBuilderIdentities.change/0 forward
+23:46:14.053 [info] alter table builder_identities
+23:46:14.053 [info] == Migrated 20260915100100 in 0.0s
+23:46:14.055 [info] == Running 20260915100200 Atomic.Repo.Migrations.AddAtomCheckFailedAtToBuilderSessions.change/0 forward
+23:46:14.055 [info] alter table builder_sessions
+23:46:14.056 [info] == Migrated 20260915100200 in 0.0s
+23:46:14.058 [info] == Running 20260916090000 Atomic.Repo.Migrations.AddActorToGenerationJobs.up/0
+23:46:14.058 [info] alter table generation_jobs
+23:46:14.060 [info] execute "UPDATE generation_jobs\nSET actor_entity_id = (args->>'created_by_entity_id')::uuid\nWHERE args->>'created_by_entity_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'\n"
+23:46:14.061 [info] create index generation_jobs_active_actor_index
+23:46:14.062 [info] == Migrated 20260916090000 in 0.0s
+23:46:14.063 [info] == Running 20260917090000 Atomic.Repo.Migrations.MakePublicationAJob.change/0 forward
+23:46:14.063 [info] alter table generation_jobs
+23:46:14.064 [info] alter table app_deployments
+23:46:14.066 [info] create index app_deployments_job_id_index
+23:46:14.066 [info] == Migrated 20260917090000 in 0.0s
+23:46:14.068 [info] == Running 20260918090000 Atomic.Repo.Migrations.RecordDeploymentProvenance.change/0 forward
+23:46:14.068 [info] alter table app_versions
+23:46:14.069 [info] alter table app_deployments
+23:46:14.070 [info] == Migrated 20260918090000 in 0.0s
+23:46:14.072 [info] == Running 20260919090000 Atomic.Repo.Migrations.NameOrchestrationTablesGenerically.up/0
+23:46:14.072 [info] execute "ALTER TABLE generation_jobs RENAME COLUMN app_id TO subject_id"
+23:46:14.072 [info] execute "ALTER TABLE generation_jobs RENAME TO orchestration_jobs"
+23:46:14.073 [info] execute "DO $$\nDECLARE\n  entry record;\nBEGIN\n  FOR entry IN\n    SELECT conname AS name FROM pg_constraint\n    WHERE conrelid = 'orchestration_jobs'::regclass\n      AND contype NOT IN ('p', 'u', 'x')\n      AND conname LIKE 'generation_jobs\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER TABLE %I RENAME CONSTRAINT %I TO %I',\n      'orchestration_jobs',\n      entry.name,\n      'orchestration_jobs' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 16)\n    );\n  END LOOP;\n\n  FOR entry IN\n    SELECT indexname AS name FROM pg_indexes\n    WHERE tablename = 'orchestration_jobs'\n      AND indexname LIKE 'generation_jobs\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER INDEX %I RENAME TO %I',\n      entry.name,\n      'orchestration_jobs' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 16)\n    );\n  END LOOP;\nEND\n$$;\n"
+23:46:14.079 [info] execute "ALTER TABLE generation_job_attempts RENAME TO orchestration_job_attempts"
+23:46:14.080 [info] execute "DO $$\nDECLARE\n  entry record;\nBEGIN\n  FOR entry IN\n    SELECT conname AS name FROM pg_constraint\n    WHERE conrelid = 'orchestration_job_attempts'::regclass\n      AND contype NOT IN ('p', 'u', 'x')\n      AND conname LIKE 'generation_job_attempts\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER TABLE %I RENAME CONSTRAINT %I TO %I',\n      'orchestration_job_attempts',\n      entry.name,\n      'orchestration_job_attempts' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 24)\n    );\n  END LOOP;\n\n  FOR entry IN\n    SELECT indexname AS name FROM pg_indexes\n    WHERE tablename = 'orchestration_job_attempts'\n      AND indexname LIKE 'generation_job_attempts\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER INDEX %I RENAME TO %I',\n      entry.name,\n      'orchestration_job_attempts' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 24)\n    );\n  END LOOP;\nEND\n$$;\n"
+23:46:14.084 [info] execute "ALTER TABLE generation_job_events RENAME TO orchestration_job_events"
+23:46:14.085 [info] execute "DO $$\nDECLARE\n  entry record;\nBEGIN\n  FOR entry IN\n    SELECT conname AS name FROM pg_constraint\n    WHERE conrelid = 'orchestration_job_events'::regclass\n      AND contype NOT IN ('p', 'u', 'x')\n      AND conname LIKE 'generation_job_events\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER TABLE %I RENAME CONSTRAINT %I TO %I',\n      'orchestration_job_events',\n      entry.name,\n      'orchestration_job_events' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 22)\n    );\n  END LOOP;\n\n  FOR entry IN\n    SELECT indexname AS name FROM pg_indexes\n    WHERE tablename = 'orchestration_job_events'\n      AND indexname LIKE 'generation_job_events\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER INDEX %I RENAME TO %I',\n      entry.name,\n      'orchestration_job_events' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 22)\n    );\n  END LOOP;\nEND\n$$;\n"
+23:46:14.088 [info] execute "ALTER TABLE execution_slots RENAME COLUMN app_id TO subject_id"
+23:46:14.088 [info] execute "ALTER TABLE execution_slots RENAME TO orchestration_slots"
+23:46:14.089 [info] execute "DO $$\nDECLARE\n  entry record;\nBEGIN\n  FOR entry IN\n    SELECT conname AS name FROM pg_constraint\n    WHERE conrelid = 'orchestration_slots'::regclass\n      AND contype NOT IN ('p', 'u', 'x')\n      AND conname LIKE 'execution_slots\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER TABLE %I RENAME CONSTRAINT %I TO %I',\n      'orchestration_slots',\n      entry.name,\n      'orchestration_slots' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 16)\n    );\n  END LOOP;\n\n  FOR entry IN\n    SELECT indexname AS name FROM pg_indexes\n    WHERE tablename = 'orchestration_slots'\n      AND indexname LIKE 'execution_slots\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER INDEX %I RENAME TO %I',\n      entry.name,\n      'orchestration_slots' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 16)\n    );\n  END LOOP;\nEND\n$$;\n"
+23:46:14.092 [info] execute "ALTER TABLE app_mutation_leases RENAME COLUMN app_id TO subject_id"
+23:46:14.092 [info] execute "ALTER TABLE app_mutation_leases RENAME TO orchestration_leases"
+23:46:14.093 [info] execute "DO $$\nDECLARE\n  entry record;\nBEGIN\n  FOR entry IN\n    SELECT conname AS name FROM pg_constraint\n    WHERE conrelid = 'orchestration_leases'::regclass\n      AND contype NOT IN ('p', 'u', 'x')\n      AND conname LIKE 'app_mutation_leases\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER TABLE %I RENAME CONSTRAINT %I TO %I',\n      'orchestration_leases',\n      entry.name,\n      'orchestration_leases' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 20)\n    );\n  END LOOP;\n\n  FOR entry IN\n    SELECT indexname AS name FROM pg_indexes\n    WHERE tablename = 'orchestration_leases'\n      AND indexname LIKE 'app_mutation_leases\\_%'\n  LOOP\n    EXECUTE format(\n      'ALTER INDEX %I RENAME TO %I',\n      entry.name,\n      'orchestration_leases' || substr(replace(replace(entry.name, 'app_id', 'subject_id'), 'active_app', 'active_subject'), 20)\n    );\n  END LOOP;\nEND\n$$;\n"
+23:46:14.095 [info] == Migrated 20260919090000 in 0.0s
+23:46:14.097 [info] == Running 20260919192347 Atomic.Repo.Migrations.EncryptStoredAtomCredentials.up/0
+23:46:14.097 [info] alter table tenants
+23:46:14.097 [info] alter table builder_sessions
+23:46:14.099 [info] alter table tenants
+23:46:14.100 [info] alter table builder_sessions
+23:46:14.100 [info] rename column atom_access_token_encrypted to atom_access_token on table tenants
+23:46:14.100 [info] rename column atom_token_encrypted to atom_token on table builder_sessions
+23:46:14.101 [info] create index tenants_atom_access_token_key_version_index
+23:46:14.101 [info] create index builder_sessions_atom_token_key_version_index
+23:46:14.102 [info] == Migrated 20260919192347 in 0.0s
+23:46:14.103 [info] == Running 20260920090000 Atomic.Repo.Migrations.RecordUsageAsLedgerFacts.up/0
+23:46:14.104 [info] create table usage_facts
+23:46:14.106 [info] create index usage_facts_sequence_index
+23:46:14.106 [info] create index usage_facts_idempotency_key_index
+23:46:14.107 [info] create index usage_facts_account_key_occurred_at_index
+23:46:14.107 [info] create index usage_facts_app_id_occurred_at_index
+23:46:14.108 [info] create index usage_facts_attempt_id_index
+23:46:14.108 [info] create index usage_facts_invocation_index
+23:46:14.109 [info] create check constraint usage_facts_kind_must_be_valid on table usage_facts
+23:46:14.109 [info] create check constraint usage_facts_outcome_must_be_valid on table usage_facts
+23:46:14.109 [info] create check constraint usage_facts_kind_must_be_complete on table usage_facts
+23:46:14.110 [info] create check constraint usage_facts_counts_must_not_be_negative on table usage_facts
+23:46:14.111 [info] execute "CREATE FUNCTION usage_facts_are_immutable() RETURNS trigger AS $$\nBEGIN\n  RAISE EXCEPTION 'usage facts are append-only';\nEND;\n$$ LANGUAGE plpgsql\n"
+23:46:14.112 [info] execute "CREATE TRIGGER usage_facts_are_immutable\nBEFORE UPDATE OR DELETE ON usage_facts\nFOR EACH ROW EXECUTE FUNCTION usage_facts_are_immutable()\n"
+23:46:14.112 [info] execute "INSERT INTO usage_facts (\n  id, sequence, idempotency_key, kind, account_key, actor_entity_id, app_id, job_id,\n  attempt_id, invocation_id, backend, mode, provider, model, outcome, input_tokens,\n  output_tokens, duration_ms, occurred_at, inserted_at\n)\nSELECT\n  gen_random_uuid(),\n  row_number() OVER (ORDER BY occurred_at, idempotency_key),\n  idempotency_key, kind, account_key, actor_entity_id, app_id, job_id, attempt_id,\n  invocation_id, backend, mode, provider, model, outcome, input_tokens, output_tokens,\n  duration_ms, occurred_at, now()\nFROM (\n  SELECT\n    'invocation:' || event.id || ':started' AS idempotency_key,\n    'invocation_started' AS kind,\n    event.account_entity_id AS account_key,\n    job.actor_entity_id,\n    event.app_id,\n    job.id AS job_id,\n    event.attempt_id,\n    event.id AS invocation_id,\n    event.backend,\n    event.mode,\n    NULL AS provider,\n    NULL AS model,\n    NULL AS outcome,\n    NULL::bigint AS input_tokens,\n    NULL::bigint AS output_tokens,\n    NULL::bigint AS duration_ms,\n    event.inserted_at AS occurred_at\n  FROM generation_usage_events event\n  LEFT JOIN orchestration_job_attempts attempt ON attempt.id = event.attempt_id\n  LEFT JOIN orchestration_jobs job ON job.id = attempt.job_id\n\n  UNION ALL\n\n  SELECT\n    'invocation:' || event.id || ':outcome',\n    'invocation_outcome',\n    event.account_entity_id,\n    job.actor_entity_id,\n    event.app_id,\n    job.id,\n    event.attempt_id,\n    event.id,\n    NULL, NULL, NULL, NULL,\n    event.status,\n    NULL, NULL,\n    event.duration_ms,\n    event.updated_at\n  FROM generation_usage_events event\n  LEFT JOIN orchestration_job_attempts attempt ON attempt.id = event.attempt_id\n  LEFT JOIN orchestration_jobs job ON job.id = attempt.job_id\n  WHERE event.status <> 'started'\n\n  UNION ALL\n\n  -- Recorded before cache reads were told apart, so input already includes\n  -- them and the cache columns stay unreported. A call whose job is gone\n  -- cannot be attributed to anyone and is not carried over.\n  SELECT\n    'model_call:gateway:' || call.id,\n    'model_call',\n    job.account_key,\n    job.actor_entity_id,\n    job.subject_id,\n    job.id,\n    call.attempt_id,\n    NULL,\n    NULL, NULL,\n    call.provider,\n    call.model,\n    NULL,\n    call.input_tokens,\n    call.output_tokens,\n    NULL,\n    call.inserted_at\n  FROM model_calls call\n  JOIN orchestration_job_attempts attempt ON attempt.id = call.attempt_id\n  JOIN orchestration_jobs job ON job.id = attempt.job_id\n  WHERE job.account_key IS NOT NULL\n) facts\n"
+23:46:14.116 [info] drop table model_calls
+23:46:14.117 [info] drop table generation_usage_events
+23:46:14.119 [info] == Migrated 20260920090000 in 0.0s
+23:46:14.122 [info] == Running 20260921090000 Atomic.Repo.Migrations.CreateAppDeletions.change/0 forward
+23:46:14.123 [info] create table app_deletions
+23:46:14.127 [info] create index app_deletions_app_id_index
+23:46:14.128 [info] create index app_deletions_pending_index
+23:46:14.129 [info] create index app_deletions_requested_at_index
+23:46:14.129 [info] == Migrated 20260921090000 in 0.0s
+23:46:14.132 [info] == Running 20260922090000 Atomic.Repo.Migrations.CreateObjectUploads.change/0 forward
+23:46:14.132 [info] create table object_uploads
+23:46:14.134 [info] create index object_uploads_object_key_index
+23:46:14.135 [info] create index object_uploads_started_at_index
+23:46:14.136 [info] create index object_uploads_referenced_at_index
+23:46:14.137 [info] create index object_uploads_deleted_at_index
+23:46:14.137 [info] create check constraint object_uploads_kind_must_be_valid on table object_uploads
+23:46:14.138 [info] create index app_deployments_artifact_object_key_index
+23:46:14.139 [info] create index app_draft_checkpoints_source_object_key_index
+23:46:14.140 [info] == Migrated 20260922090000 in 0.0s
+23:46:14.141 [info] == Running 20260923090000 Atomic.Repo.Migrations.CreateBilling.change/0 forward
+23:46:14.143 [info] create table billing_accounts
+23:46:14.144 [info] create index billing_accounts_account_key_index
+23:46:14.145 [info] create index billing_accounts_stripe_customer_id_index
+23:46:14.145 [info] create table billing_plans
+23:46:14.147 [info] create index billing_plans_name_version_index
+23:46:14.148 [info] create index billing_plans_effective_from_index
+23:46:14.148 [info] create table billing_subscriptions
+23:46:14.151 [info] create index billing_subscriptions_billing_account_id_index
+23:46:14.151 [info] create index billing_subscriptions_stripe_subscription_id_index
+23:46:14.152 [info] create check constraint billing_subscriptions_state_must_be_valid on table billing_subscriptions
+23:46:14.152 [info] create table billing_rated_usage
+23:46:14.154 [info] create index billing_rated_usage_usage_fact_id_index
+23:46:14.155 [info] create index billing_rated_usage_billing_account_id_occurred_at_index
+23:46:14.156 [info] create index billing_rated_usage_app_id_occurred_at_index
+23:46:14.156 [info] create table billing_standing
+23:46:14.158 [info] create index billing_standing_billing_account_id_index
+23:46:14.159 [info] create table billing_stripe_events
+23:46:14.161 [info] create index billing_stripe_events_stripe_event_id_index
+23:46:14.162 [info] create index billing_stripe_events_received_at_index
+23:46:14.162 [info] create table billing_cursors
+23:46:14.164 [info] == Migrated 20260923090000 in 0.0s
+23:46:14.166 [info] == Running 20260924090000 Atomic.Repo.Migrations.RecordAllowanceWarnings.change/0 forward
+23:46:14.166 [info] alter table billing_standing
+23:46:14.167 [info] == Migrated 20260924090000 in 0.0s
+23:46:14.169 [info] == Running 20260925090000 Atomic.Repo.Migrations.RecordDeploymentRollbacks.change/0 forward
+23:46:14.169 [info] alter table app_deployments
+23:46:14.172 [info] create index app_deployments_restored_from_deployment_id_index
+23:46:14.172 [info] == Migrated 20260925090000 in 0.0s
+23:46:14.175 [info] == Running 20260930090000 Atomic.Repo.Migrations.CreateRateLimitCounters.change/0 forward
+23:46:14.175 [info] create table rate_limit_counters
+23:46:14.177 [info] create index rate_limit_counters_window_start_index
+23:46:14.177 [info] == Migrated 20260930090000 in 0.0s
+23:46:14.178 [info] == Running 20261001090000 Atomic.Repo.Migrations.CreateAuditEvents.up/0
+23:46:14.179 [info] create table audit_events
+23:46:14.181 [info] create index audit_events_idempotency_key_index
+23:46:14.181 [info] create index audit_events_app_id_occurred_at_DESC_index
+23:46:14.182 [info] create index audit_events_tenant_id_occurred_at_DESC_index
+23:46:14.182 [info] create index audit_events_occurred_at_index
+23:46:14.183 [info] execute "CREATE FUNCTION audit_events_are_immutable() RETURNS trigger AS $$\nBEGIN\n  RAISE EXCEPTION 'audit events cannot be changed once recorded';\nEND;\n$$ LANGUAGE plpgsql\n"
+23:46:14.185 [info] execute "CREATE TRIGGER audit_events_are_immutable\nBEFORE UPDATE ON audit_events\nFOR EACH ROW EXECUTE FUNCTION audit_events_are_immutable()\n"
+23:46:14.185 [info] == Migrated 20261001090000 in 0.0s
+23:46:14.187 [info] == Running 20261002090000 Atomic.Repo.Migrations.SuspendAnAppsServing.change/0 forward
+23:46:14.187 [info] alter table apps
+23:46:14.188 [info] create index apps_serving_suspended_at_index
+23:46:14.188 [info] create check constraint apps_suspension_must_say_why on table apps
+23:46:14.189 [info] == Migrated 20261002090000 in 0.0s
+23:46:14.191 [info] == Running 20261003090000 Atomic.Repo.Migrations.RecordWhatAModelCallCost.up/0
+23:46:14.191 [info] alter table usage_facts
+23:46:14.192 [info] drop constraint usage_facts_counts_must_not_be_negative from table usage_facts
+23:46:14.192 [info] create check constraint usage_facts_counts_must_not_be_negative on table usage_facts
+23:46:14.193 [info] == Migrated 20261003090000 in 0.0s
+23:46:14.194 [info] == Running 20261004090000 Atomic.Repo.Migrations.ReserveCreditBeforeWork.change/0 forward
+23:46:14.194 [info] create table billing_reservations
+23:46:14.197 [info] create index billing_reservations_run_id_index
+23:46:14.198 [info] create index billing_reservations_held_index
+23:46:14.198 [info] create index billing_reservations_expires_at_index
+23:46:14.199 [info] create check constraint billing_reservations_state_must_be_valid on table billing_reservations
+23:46:14.199 [info] create check constraint billing_reservations_amounts_must_not_be_negative on table billing_reservations
+23:46:14.200 [info] create check constraint billing_reservations_release_must_say_why on table billing_reservations
+23:46:14.200 [info] alter table billing_rated_usage
+23:46:14.200 [info] create index billing_rated_usage_run_id_index
+23:46:14.201 [info] == Migrated 20261004090000 in 0.0s
+23:46:14.203 [info] == Running 20261005090000 Atomic.Repo.Migrations.WhatAPlanAllowsAndWhatHappensPastIt.change/0 forward
+23:46:14.203 [info] alter table billing_plans
+23:46:14.203 [info] alter table billing_subscriptions
+23:46:14.204 [info] alter table billing_standing
+23:46:14.205 [info] == Migrated 20261005090000 in 0.0s
+23:46:14.206 [info] == Running 20261006090000 Atomic.Repo.Migrations.QueueBillingDiscrepancies.change/0 forward
+23:46:14.207 [info] create table billing_discrepancies
+23:46:14.209 [info] create index billing_discrepancies_open_index
+23:46:14.209 [info] create index billing_discrepancies_billing_account_id_index
+23:46:14.210 [info] create index billing_discrepancies_detected_at_index
+23:46:14.210 [info] create check constraint billing_discrepancies_resolution_must_say_who on table billing_discrepancies
+23:46:14.211 [info] == Migrated 20261006090000 in 0.0s
+23:46:14.212 [info] == Running 20261007090000 Atomic.Repo.Migrations.AllowAnAdjustmentThatCorrectsAnAccount.up/0
+23:46:14.212 [info] drop constraint usage_facts_kind_must_be_complete from table usage_facts
+23:46:14.212 [info] create check constraint usage_facts_kind_must_be_complete on table usage_facts
+23:46:14.213 [info] == Migrated 20261007090000 in 0.0s
+23:46:14.214 [info] == Running 20261008090000 Atomic.Repo.Migrations.OneTenantPerOwnerAndARecordBeforeTheRemoteCall.up/0
+23:46:14.214 [info] alter table tenants
+23:46:14.215 [info] execute "UPDATE tenants\n   SET status = 'error',\n       provisioning_error = 'parked by migration 20261008090000: this owner had more than one tenant',\n       updated_at = now()\n WHERE id IN (\n   SELECT id\n     FROM (\n       SELECT t.id,\n              row_number() OVER (\n                PARTITION BY t.owner_entity_id\n                ORDER BY (t.status = 'ready') DESC,\n                         (SELECT count(*) FROM apps a WHERE a.tenant_id = t.id) DESC,\n                         t.inserted_at ASC,\n                         t.id ASC\n              ) AS seniority\n         FROM tenants t\n        WHERE t.status <> 'error'\n     ) ranked\n    WHERE ranked.seniority > 1\n )\n"
+23:46:14.217 [info] drop index if exists tenants_owner_entity_id_index
+23:46:14.217 [info] create index tenants_one_live_tenant_per_owner
+23:46:14.218 [info] create index tenants_incomplete_provisioning_index
+23:46:14.218 [info] == Migrated 20261008090000 in 0.0s
+23:46:14.219 [info] == Running 20261009090000 Atomic.Repo.Migrations.ParkATenantAtomKeepsRefusing.change/0 forward
+23:46:14.220 [info] alter table tenants
+23:46:14.220 [info] == Migrated 20261009090000 in 0.0s
+23:46:14.221 [info] == Running 20261010090000 Atomic.Repo.Migrations.PageABuildersApps.change/0 forward
+23:46:14.221 [info] create index apps_tenant_newest_index
+23:46:14.222 [info] create index app_collaborators_membership_index
+23:46:14.223 [info] == Migrated 20261010090000 in 0.0s
+23:46:14.224 [info] == Running 20261011090000 Atomic.Repo.Migrations.SendAnInvitationThatSurvivesABadMoment.change/0 forward
+23:46:14.224 [info] create table mail_deliveries
+23:46:14.227 [info] create index mail_deliveries_idempotency_key_index
+23:46:14.227 [info] create index mail_deliveries_pending_index
+23:46:14.228 [info] create index mail_deliveries_subject_id_index
+23:46:14.228 [info] create check constraint mail_deliveries_known_status on table mail_deliveries
+23:46:14.229 [info] create check constraint mail_deliveries_sent_keeps_no_secret on table mail_deliveries
+23:46:14.229 [info] == Migrated 20261011090000 in 0.0s
+23:46:14.230 [info] == Running 20261012090000 Atomic.Repo.Migrations.KeepTheBuildATurnAlreadyMade.change/0 forward
+23:46:14.230 [info] alter table app_versions
+23:46:14.231 [info] create index app_versions_artifact_object_key_index
+23:46:14.231 [info] drop constraint object_uploads_kind_must_be_valid from table object_uploads
+23:46:14.232 [info] create check constraint object_uploads_kind_must_be_valid on table object_uploads
+23:46:14.232 [info] == Migrated 20261012090000 in 0.0s
+23:46:14.233 [info] == Running 20261013090000 Atomic.Repo.Migrations.SuggestWhatToBuildNext.change/0 forward
+23:46:14.233 [info] alter table apps
+23:46:14.234 [info] == Migrated 20261013090000 in 0.0s
+23:46:14.235 [info] == Running 20261014090000 Atomic.Repo.Migrations.AddWorkspacesAndDeployments.up/0
+23:46:14.235 [info] create table workspaces
+23:46:14.237 [info] create index workspaces_personal_owner_id_index
+23:46:14.237 [info] create table workspace_memberships
+23:46:14.239 [info] create index workspace_memberships_workspace_id_entity_id_index
+23:46:14.239 [info] create check constraint workspace_role on table workspace_memberships
+23:46:14.239 [info] create table workspace_deployments
+23:46:14.241 [info] create index workspace_deployments_workspace_id_index
+23:46:14.242 [info] create index workspace_deployments_neon_tenant_id_index
+23:46:14.242 [info] create index workspace_deployments_neon_timeline_id_index
+23:46:14.242 [info] create table workspace_invitations
+23:46:14.245 [info] create index workspace_invitations_token_hash_index
+23:46:14.246 [info] alter table apps
+23:46:14.249 [info] create index apps_workspace_id_index
+23:46:14.251 [info] alter table tenants
+23:46:14.254 [info] execute "INSERT INTO workspaces(id, name, owner_entity_id, personal_owner_id, inserted_at, updated_at)\nSELECT DISTINCT ON (owner_entity_id) id, 'Personal', owner_entity_id, owner_entity_id, NOW(), NOW()\nFROM tenants WHERE owner_entity_id IS NOT NULL ORDER BY owner_entity_id, inserted_at\n"
+23:46:14.256 [info] execute "INSERT INTO workspace_memberships(id, workspace_id, entity_id, role, inserted_at, updated_at)\nSELECT id, id, owner_entity_id, 'owner', NOW(), NOW() FROM workspaces\n"
+23:46:14.257 [info] execute "UPDATE apps SET workspace_id = w.id FROM tenants t, workspaces w\nWHERE apps.tenant_id = t.id AND w.personal_owner_id = t.owner_entity_id\n"
+23:46:14.259 [info] == Migrated 20261014090000 in 0.0s
+23:46:14.263 [info] == Running 20261015090000 Atomic.Repo.Migrations.MoveWorkspaceAuthorityToBuilderAtom.change/0 forward
+23:46:14.264 [info] alter table workspaces
+23:46:14.265 [info] alter table workspace_invitations
+23:46:14.265 [info] == Migrated 20261015090000 in 0.0s
+23:46:14.268 [info] == Running 20261016090000 Atomic.Repo.Migrations.DecoupleExternalWorkspaceReferences.change/0 forward
+23:46:14.268 [info] drop constraint apps_workspace_id_fkey from table apps
+23:46:14.269 [info] drop constraint tenants_workspace_deployment_id_fkey from table tenants
+23:46:14.270 [info] == Migrated 20261016090000 in 0.0s
+23:46:14.273 [info] == Running 20261017090000 Atomic.Repo.Migrations.ScopeOwnerTenantUniquenessToLegacy.up/0
+23:46:14.273 [info] drop index tenants_one_live_tenant_per_owner
+23:46:14.274 [info] create index tenants_one_live_tenant_per_owner
+23:46:14.276 [info] == Migrated 20261017090000 in 0.0s
+23:46:14.278 [info] == Running 20261018090000 Atomic.Repo.Migrations.AddWorkspaceOwnerGuard.change/0 forward
+23:46:14.278 [info] create table workspace_owner_guard
+23:46:14.280 [info] create check constraint single_workspace_owner on table workspace_owner_guard
+23:46:14.280 [info] == Migrated 20261018090000 in 0.0s
+23:46:14.282 [info] == Running 20261019090000 Atomic.Repo.Migrations.GiveAnAppItsOwnAtomTenant.change/0 forward
+23:46:14.282 [info] alter table tenants
+23:46:14.284 [info] drop index tenants_one_live_tenant_per_owner
+23:46:14.285 [info] create index tenants_one_live_account_tenant_per_owner
+23:46:14.285 [info] create index tenants_one_live_tenant_per_app
+23:46:14.287 [info] == Migrated 20261019090000 in 0.0s
+23:46:14.289 [info] == Running 20261020090000 Atomic.Repo.Migrations.TakeAnAppsOwnAtomTenantWithIt.change/0 forward
+23:46:14.289 [info] alter table app_deletions
+23:46:14.290 [info] == Migrated 20261020090000 in 0.0s
+23:46:14.294 [info] == Running 20261021090000 Atomic.Repo.Migrations.LetAnAppKeepThePromptThatMadeIt.change/0 forward
+23:46:14.295 [info] alter table apps
+23:46:14.296 [info] == Migrated 20261021090000 in 0.0s
+23:46:14.300 [info] == Running 20261022090000 Atomic.Repo.Migrations.PlaceASubjectOnANode.change/0 forward
+23:46:14.300 [info] create table orchestration_placements
+23:46:14.304 [info] == Migrated 20261022090000 in 0.0s
+23:46:14.308 [info] == Running 20261023090000 Atomic.Repo.Migrations.KeepAnAppsLatestPreviewScreenshot.change/0 forward
+23:46:14.308 [info] create table app_preview_shots
+23:46:14.311 [info] == Migrated 20261023090000 in 0.0s
+23:46:14.314 [info] == Running 20261024090000 Atomic.Repo.Migrations.LetAnAppShowItsUnverifiedBuild.change/0 forward
+23:46:14.314 [info] alter table apps
+23:46:14.315 [info] == Migrated 20261024090000 in 0.0s
+23:46:14.318 [info] == Running 20261025090000 Atomic.Repo.Migrations.SellTokenTopUps.change/0 forward
+23:46:14.319 [info] alter table billing_standing
+23:46:14.320 [info] create table billing_token_purchases
+23:46:14.324 [info] create index billing_token_purchases_stripe_session_id_index
+23:46:14.326 [info] create index billing_token_purchases_billing_account_id_index
+23:46:14.327 [info] == Migrated 20261025090000 in 0.0s
+23:46:14.330 [info] == Running 20261026090000 Atomic.Repo.Migrations.KeepAnAppsRunLogs.change/0 forward
+23:46:14.330 [info] create table app_logs
+23:46:14.335 [info] create index app_logs_app_id_id_index
+23:46:14.336 [info] create index app_logs_app_id_level_id_index
+23:46:14.336 [info] == Migrated 20261026090000 in 0.0s
+23:46:14.339 [info] == Running 20261027090000 Atomic.Repo.Migrations.KeepTheImagesABuilderAttaches.up/0
+23:46:14.339 [info] create table message_attachments
+23:46:14.343 [info] create index message_attachments_message_id_index
+23:46:14.343 [info] create index message_attachments_app_id_index
+23:46:14.344 [info] create index message_attachments_object_key_index
+23:46:14.345 [info] drop constraint object_uploads_kind_must_be_valid from table object_uploads
+23:46:14.346 [info] create check constraint object_uploads_kind_must_be_valid on table object_uploads
+23:46:14.346 [info] == Migrated 20261027090000 in 0.0s
+23:46:14.348 [info] == Running 20261028090000 Atomic.Repo.Migrations.ConnectABuilderToFigma.change/0 forward
+23:46:14.348 [info] create table figma_connections
+23:46:14.351 [info] create index figma_connections_entity_id_index
+23:46:14.351 [info] == Migrated 20261028090000 in 0.0s
+23:46:14.354 [info] == Running 20261029090000 Atomic.Repo.Migrations.DropFigmaConnections.up/0
+23:46:14.354 [info] drop table figma_connections
+23:46:14.355 [info] == Migrated 20261029090000 in 0.0s
+23:46:14.357 [info] == Running 20261030090000 Atomic.Repo.Migrations.RunPublishedAppsInTheirRuntimes.up/0
+23:46:14.358 [info] create table app_runtimes
+23:46:14.361 [info] create index app_runtimes_app_id_index
+23:46:14.362 [info] create index app_runtimes_admin_token_hash_index
+23:46:14.363 [info] create check constraint app_runtimes_status_must_be_valid on table app_runtimes
+23:46:14.363 [info] alter table app_deployments
+23:46:14.364 [info] create check constraint app_deployments_served_by_must_be_valid on table app_deployments
+23:46:14.365 [info] alter table app_deletions
+23:46:14.365 [info] drop constraint object_uploads_kind_must_be_valid from table object_uploads
+23:46:14.366 [info] create check constraint object_uploads_kind_must_be_valid on table object_uploads
+23:46:14.367 [info] == Migrated 20261030090000 in 0.0s
+23:46:14.369 [info] == Running 20261031090000 Atomic.Repo.Migrations.RemoveSharedAppBackends.up/0
+23:46:14.369 [info] execute "DO $$ BEGIN\n  IF EXISTS (\n    SELECT 1 FROM apps a JOIN tenants t ON t.id = a.tenant_id WHERE t.app_id IS NOT NULL\n  ) THEN\n    RAISE EXCEPTION 'an app belongs to a per-app tenant; removing those tenants would delete it';\n  END IF;\nEND $$;\n"
+23:46:14.373 [info] execute "DELETE FROM tenants WHERE app_id IS NOT NULL"
+23:46:14.373 [info] drop index tenants_one_live_tenant_per_app
+23:46:14.374 [info] drop index tenants_one_live_account_tenant_per_owner
+23:46:14.375 [info] alter table tenants
+23:46:14.377 [info] create index tenants_one_live_account_tenant_per_owner
+23:46:14.378 [info] drop table app_user_invitations
+23:46:14.381 [info] drop table app_users
+23:46:14.385 [info] alter table apps
+23:46:14.387 [info] alter table app_deletions
+23:46:14.388 [info] drop constraint app_deployments_served_by_must_be_valid from table app_deployments
+23:46:14.389 [info] alter table app_deployments
+23:46:14.389 [info] == Migrated 20261031090000 in 0.0s
+23:46:14.393 [info] == Running 20261101090000 Atomic.Repo.Migrations.StopProvisioningAccountTenants.up/0
+23:46:14.393 [info] execute "UPDATE tenants SET status = 'ready' WHERE status IN ('provisioning', 'stopped')"
+23:46:14.395 [info] alter table tenants
+23:46:14.398 [info] == Migrated 20261101090000 in 0.0s
+23:46:14.401 [info] == Running 20261102090000 Atomic.Repo.Migrations.AddLoomRequestBindings.change/0 forward
+23:46:14.402 [info] alter table orchestration_jobs
+23:46:14.403 [info] create check constraint orchestration_owner_valid on table orchestration_jobs
+23:46:14.404 [info] execute "CREATE FUNCTION atomic_keep_orchestration_owner() RETURNS trigger AS $$\nBEGIN\n  IF NEW.orchestration_owner IS DISTINCT FROM OLD.orchestration_owner THEN\n    RAISE EXCEPTION 'orchestration owner is immutable';\n  END IF;\n  RETURN NEW;\nEND; $$ LANGUAGE plpgsql\n"
+23:46:14.405 [info] execute "CREATE TRIGGER atomic_keep_orchestration_owner BEFORE UPDATE ON orchestration_jobs\nFOR EACH ROW EXECUTE FUNCTION atomic_keep_orchestration_owner()\n"
+23:46:14.406 [info] create table loom_bindings
+23:46:14.409 [info] create index loom_bindings_profile_scope_workflow_id_index
+23:46:14.410 [info] create table loom_commands
+23:46:14.412 [info] create index loom_commands_state_inserted_at_index
+23:46:14.413 [info] create check constraint loom_command_state on table loom_commands
+23:46:14.413 [info] create check constraint loom_command_action on table loom_commands
+23:46:14.414 [info] create table loom_effect_fences
+23:46:14.416 [info] create table loom_effect_receipts
+23:46:14.417 [info] == Migrated 20261102090000 in 0.0s
+23:46:14.420 [info] == Running 20261103090000 Atomic.Repo.Migrations.AddLoomOperationEvidence.change/0 forward
+23:46:14.421 [info] alter table billing_reservations
+23:46:14.422 [info] create table app_runtime_release_intents
+23:46:14.424 [info] create index app_runtime_release_intents_sequence_index
+23:46:14.426 [info] create table loom_operation_records
+23:46:14.428 [info] create index loom_operation_records_job_id_attempt_id_index
+23:46:14.428 [info] create index loom_operation_records_job_id_operation_id_index
+23:46:14.429 [info] create check constraint loom_operation_state on table loom_operation_records
+23:46:14.429 [info] create check constraint loom_completed_has_result on table loom_operation_records
+23:46:14.430 [info] create table loom_gateway_calls
+23:46:14.431 [info] create index loom_gateway_calls_state_index
+23:46:14.432 [info] create check constraint loom_gateway_state on table loom_gateway_calls
+23:46:14.432 [info] == Migrated 20261103090000 in 0.0s
+23:46:14.434 [info] == Running 20261104090000 Atomic.Repo.Migrations.AddLoomRecoveryEvidence.change/0 forward
+23:46:14.434 [info] alter table loom_operation_records
+23:46:14.435 [info] alter table loom_gateway_calls
+23:46:14.436 [info] == Migrated 20261104090000 in 0.0s
