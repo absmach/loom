@@ -216,6 +216,32 @@ See Atomic's `docs/loom-integration.md` for deployment key configuration, review
 authorization and the container build command. Production routing and S7c legacy
 removal remain gated on the evidence above.
 
+### Operation recovery qualification continuation — 2026-10-06
+
+The [next qualification record](../qualification/s7b-operations/README.md) adds
+prepared-session cleanup after ambiguous provisioning, interrupted-callback
+recovery, and cancellation between sandbox creation and runtime binding.
+The matching Airlock Kubernetes change retains terminal Pods as session identity
+tombstones and derives stop receipts from complete container termination records.
+It preserves network policy until observed termination. Its live-cluster probe
+remains unrun; namespace retirement is required before removing evidence Pods.
+
+Atomic now rejects mismatched receipt models and incomplete model-bound policies.
+The accounting fixture uses the actual billing adapter and public Loom service
+across four fresh Atomic VMs, a service outage and restart. Unknown usage keeps
+its hold; reviewed resolution persists during the outage; receipt delivery settles
+once, and credits release only after pricing catches up. Provider receipts and
+cleanup in this fixture remain synthetic.
+
+Retained results: **82 cross-service tests**, **44 adapter/provider regressions**,
+**14 provider ownership tests**, **4 corpus validation tests**, and a green Atomic
+precommit (**1,277 core, 389 web, 100 controller, 6 billing; 2 core exclusions**).
+The corpus tool validates complete artifact references and their integrity; it
+does not execute parity or certify provenance. Real histories, target-provider
+cleanup and real cost evidence remain the three acceptance gates above. The new
+Loom/Airlock changes require coordinated publication and package pinning before
+deployment; no production routing or legacy deletion is enabled.
+
 The remaining acceptance work below is retained as the original S7b checklist.
 
 ## S7b acceptance checklist

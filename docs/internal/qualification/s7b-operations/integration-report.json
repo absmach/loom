@@ -1,0 +1,69 @@
+{
+  "result": "passed",
+  "profile": "synthetic replay and offline product-operation contracts",
+  "atomic_client": "local",
+  "real_history_parity": "not_run",
+  "real_provider_cleanup": "not_run",
+  "real_provider_cost": "not_run",
+  "production_cutover": false,
+  "provider_calls": 0,
+  "steps": [
+    {
+      "name": "database",
+      "passed": true
+    },
+    {
+      "name": "engine-database",
+      "passed": true
+    },
+    {
+      "name": "atomic-create",
+      "passed": true
+    },
+    {
+      "name": "atomic-fresh-migrate",
+      "passed": true
+    },
+    {
+      "name": "atomic-contracts",
+      "passed": true
+    },
+    {
+      "name": "atomic-precommit",
+      "passed": true
+    },
+    {
+      "name": "atomic-boundaries",
+      "passed": true
+    },
+    {
+      "name": "accounting-seed",
+      "passed": true
+    },
+    {
+      "name": "accounting-resolve-during-outage",
+      "passed": true
+    },
+    {
+      "name": "accounting-settle-after-restart",
+      "passed": true
+    },
+    {
+      "name": "accounting-verify-fresh-vm",
+      "passed": true
+    }
+  ],
+  "cleanup": "passed",
+  "atomic_source_sha256": "4443e43318ca9b0f7bc9b8be9123840a4a142e68aa3d8668c4e62090536dd534",
+  "loom_source_sha256": "fd00fe0932732c9827ddabf5ffc844809bee795228313e2c66f4aa291b528b94",
+  "runner_sha256": "8c547d41a36c85322a7aaf39fdc837ef59849f9b4ade01fd4243b885ffd18494",
+  "qualification_sha256": "826d0e4816ed3f7c824e4f527c98d1142c69653589b1ca829a78dd8b3ce625cc",
+  "atomic_base_revision": "904b3b14df05578e855b4461f01c5d5fa04863f1",
+  "loom_base_revision": "df8fb671a4d04f8599022cc5bb6bf0bda0c4c600",
+  "accounting_recovery": {
+    "result": "passed",
+    "atomic_vms": 4,
+    "loom_restart": true,
+    "receipt_provenance": "synthetic"
+  }
+}

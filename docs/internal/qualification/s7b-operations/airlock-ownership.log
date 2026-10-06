@@ -1,0 +1,23 @@
+[33mnote:[0m no airlock-tap devices on this host, so guest-networking tests
+are excluded. Run `sudo ./priv/sandbox/host-setup.sh --user $USER` to enable them.
+
+Running ExUnit with seed: 141203, max_cases: 8
+Excluding tags: [:sandbox, :provider_cli, :kubernetes, :network_policy, :northflank_live, :sprites_live, :network]
+
+..
+03:05:35.176 [warning] could not renew ownership of session 680ba012-a8f0-4773-9fd3-fde92165e2ad: :timeout
+
+03:05:35.477 [warning] reaping generation session 680ba012-a8f0-4773-9fd3-fde92165e2ad: its owner exited (:shutdown)
+.
+03:05:35.478 [warning] reaping generation session 7abae181-4ee5-44aa-a266-10a7be947aad: its owner exited (:shutdown)
+...........
+Finished in 0.6 seconds (0.00s async, 0.6s sync)
+
+Result: 14 passed
+Running ExUnit with seed: 141203, max_cases: 8
+Excluding tags: [:sandbox, :provider_cli, :kubernetes, :network_policy, :northflank_live, :sprites_live, :network]
+
+
+Finished in 0.6 seconds (0.6s on load, 0.00s async, 0.00s sync)
+
+Result: 0 tests

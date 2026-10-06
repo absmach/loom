@@ -1,0 +1,36 @@
+Running ExUnit with seed: 950926, max_cases: 8
+
+.................
+03:06:47.613 [warning] the Airlock.Runner.Kubernetes runner is not enforcing resource budgets on this host: CPU, memory and process limits are not being applied to generated code
+..............
+03:06:47.697 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44447 (http)
+.
+03:06:49.526 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39335 (http)
+.
+03:06:55.221 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44075 (http)
+.
+03:06:56.979 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:33009 (http)
+.
+03:06:57.004 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44951 (http)
+.
+03:06:57.048 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38969 (http)
+.
+03:06:57.072 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36029 (http)
+.
+03:06:58.190 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37675 (http)
+.
+03:06:58.227 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:37085 (http)
+.
+03:06:58.274 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35763 (http)
+
+03:06:58.304 [info] Running Loom.Airlock.IntegrationTest.ModelProvider with Bandit 1.12.5 at 127.0.0.1:33251 (http)
+.
+03:06:58.376 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:36073 (http)
+.
+03:06:58.920 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44491 (http)
+.
+03:06:59.465 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:39079 (http)
+.
+Finished in 18.0 seconds (0.6s async, 17.4s sync)
+
+Result: 44 passed

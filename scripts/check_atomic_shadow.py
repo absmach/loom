@@ -42,6 +42,8 @@ def main():
     parser.add_argument("--atomic", type=Path, default=ROOT.parent / "atomic")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--local-client", action="store_true", help="Use sibling packages instead of Atomic's pinned dependencies")
+    parser.add_argument("--recovery", action="store_true", help="Exercise accounting recovery across fresh Atomic VMs and a Loom outage/restart")
+    parser.add_argument("--precommit", action="store_true", help="Run Atomic's full required precommit checks on the owned database")
     args = parser.parse_args()
     atomic, output = args.atomic.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -50,6 +52,7 @@ def main():
     tokens = [secrets.token_hex(24) for _ in range(3)]
     report = {"result": "running", "profile": "synthetic replay and offline product-operation contracts",
               "atomic_client": "local" if args.local_client else "pinned",
+              "real_history_parity": "not_run", "real_provider_cleanup": "not_run", "real_provider_cost": "not_run",
               "production_cutover": False, "provider_calls": 0, "steps": [], "cleanup": "pending"}
     atomic_sources = ["apps/atomic/lib", "apps/atomic/test", "apps/atomic/priv/repo/migrations",
                       "apps/atomic_billing/lib", "apps/atomic_workspace_controller/lib",
@@ -57,6 +60,8 @@ def main():
                       "apps/atomic/priv/loom", "config", "apps/atomic/mix.exs", "mix.exs", "mix.lock"]
     report["atomic_source_sha256"] = digest(atomic, atomic_sources)
     report["loom_source_sha256"] = source_digest()
+    report["runner_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    report["qualification_sha256"] = digest(ROOT, ["scripts/qualification/atomic_shadow_host.exs", "scripts/qualification/atomic_accounting_recovery.exs"])
     report["atomic_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=atomic, text=True).strip()
     report["loom_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     env = dict(os.environ, ERL_FLAGS="+S 4:4", MIX_ENV="test", HEX_OFFLINE="1",
@@ -106,6 +111,27 @@ def main():
     def interrupted(signum, _frame):
         raise KeyboardInterrupt(f"Interrupted by signal {signum}")
 
+    def start_host():
+        nonlocal host
+        (output / "ready").unlink(missing_ok=True)
+        with open(output / "service.log", "a") as log:
+            host = subprocess.Popen(["mix", "run", str(ROOT / "scripts/qualification/atomic_shadow_host.exs")],
+                cwd=ROOT / "packages/loom_server", env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        deadline = time.monotonic() + 60
+        while not (output / "ready").exists():
+            if host.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("service did not start; see service.log")
+            time.sleep(.1)
+
+    def stop_host():
+        if host and host.poll() is None:
+            os.killpg(host.pid, signal.SIGTERM)
+            try:
+                host.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                os.killpg(host.pid, signal.SIGKILL)
+                host.wait(timeout=5)
+
     previous_handler = signal.signal(signal.SIGTERM, interrupted)
     try:
         run("database", ["docker", "run", "--detach", "--rm", "--name", name, "--publish",
@@ -122,32 +148,33 @@ def main():
             "-c", "CREATE DATABASE loom_s7"])
         run("atomic-create", ["mix", "ecto.create", "-r", "Atomic.Repo"], atomic)
         run("atomic-fresh-migrate", ["mix", "ecto.migrate", "-r", "Atomic.Repo"], atomic)
-        log = open(output / "service.log", "w")
-        host = subprocess.Popen(["mix", "run", str(ROOT / "scripts/qualification/atomic_shadow_host.exs")],
-            cwd=ROOT / "packages/loom_server", env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        log.close()
-        deadline = time.monotonic() + 60
-        while not (output / "ready").exists():
-            if host.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError("service did not start; see service.log")
-            time.sleep(.1)
+        start_host()
         run("atomic-contracts", ["mix", "test", "apps/atomic/test/atomic/orchestration/loom",
             "apps/atomic/test/atomic/generation/operation_boundary_test.exs",
             "apps/atomic/test/atomic_billing/reservations_test.exs",
             "apps/atomic_workspace_controller/test/atomic_workspace_controller/app_runtime_test.exs"], atomic)
+        if args.precommit:
+            # Some browser suite cases intentionally exercise the documented test port.
+            env["ATOMIC_TEST_HTTPPORT"] = "4002"
+            run("atomic-precommit", ["mix", "precommit"], atomic, timeout=1200)
+            run("atomic-boundaries", ["mix", "atomic.boundaries"], atomic)
+        if args.recovery:
+            fixture = str(ROOT / "scripts/qualification/atomic_accounting_recovery.exs")
+            state = str(output / "accounting-state.json")
+            run("accounting-seed", ["mix", "run", fixture, "seed", state], atomic)
+            stop_host()
+            run("accounting-resolve-during-outage", ["mix", "run", fixture, "resolve", state], atomic)
+            start_host()
+            run("accounting-settle-after-restart", ["mix", "run", fixture, "settle", state], atomic)
+            run("accounting-verify-fresh-vm", ["mix", "run", fixture, "verify", state], atomic)
+            report["accounting_recovery"] = {"result": "passed", "atomic_vms": 4, "loom_restart": True, "receipt_provenance": "synthetic"}
         if digest(atomic, atomic_sources) != report["atomic_source_sha256"] or source_digest() != report["loom_source_sha256"]:
             raise RuntimeError("Atomic integration source changed during qualification")
         report["result"] = "passed"
     except (Exception, KeyboardInterrupt) as error:
         report.update(result="failed", error=str(error))
     finally:
-        if host and host.poll() is None:
-            os.killpg(host.pid, signal.SIGTERM)
-            try:
-                host.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                os.killpg(host.pid, signal.SIGKILL)
-                host.wait(timeout=5)
+        stop_host()
         if container_started:
             result = subprocess.run(["docker", "rm", "--force", name], capture_output=True)
             report["cleanup"] = "passed" if result.returncode == 0 else "failed"

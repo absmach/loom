@@ -19,7 +19,7 @@ config = %{
 workflows = Map.merge(Atomic.Orchestration.Loom.Catalogue.workflows(), Atomic.Orchestration.Loom.Catalogue.live_workflows())
 operations = for name <- Atomic.Orchestration.Loom.Catalogue.operation_names(), version <- ["1", "2"], into: %{} do
   {{name, version}, %{module: AtomicShadowHostPolicy, options: %{}, dispatch: :remote,
-    effect: :billable, reserve_microunits: 10}}
+    effect: :billable, reserve_microunits: if(version == "2", do: 1000, else: 10)}}
 end
 {:ok, _} = Loom.Server.Host.start_link(
   pool_name: :atomic_shadow_pool, postgres: config,

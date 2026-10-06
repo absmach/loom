@@ -400,7 +400,10 @@ defmodule Loom.Airlock.IntegrationTest do
     submit(c, "callback-error", %{"root" => c.root, "raise" => true})
     eventually(fn -> Runtime.status(__MODULE__.Worker).blocked == 1 end)
     assert [%{stopped: true}] = Agent.get(Provider, &Map.values/1)
-    assert [%{"phase" => "running"}] = Journal.records(c.journal)
+    assert [%{"phase" => "finishing"}] = Journal.records(c.journal)
+
+    assert %{"outcome" => "uncertain"} =
+             Loom.Airlock.Operation.recover_entry(hd(Journal.records(c.journal)), opts)
   end
 
   test "callback cancellation stops its task and observes session cleanup", c do
@@ -436,6 +439,37 @@ defmodule Loom.Airlock.IntegrationTest do
 
     assert [%{stopped: true}] = Agent.get(Provider, &Map.values/1)
     refute File.exists?(Path.join([c.root, "callback", "evidence"]))
+  end
+
+  test "ambiguous creation is stopped from prepared state without re-execution", c do
+    id = submit(c, "ambiguous-create", %{})
+    identity = claim(c, id)
+    session_id = "12345678-1234-1234-1234-123456789abc"
+    assert {:ok, _} = W.runtime_prepare(c.client, Map.put(identity, "session_id", session_id))
+    assert {:ok, _} = Provider.start_session(%{session_id: session_id, workspace: c.root})
+    # The provider accepted creation but its reply never reached runtime_bound.
+    entry = %{"identity" => identity, "session_id" => session_id, "phase" => "finishing"}
+    assert :ok = Journal.put(c.journal, entry)
+    assert %{"outcome" => "uncertain"} = Loom.Airlock.Operation.recover_entry(entry, c.opts)
+    assert [%{stopped: true, executions: 0}] = Agent.get(Provider, &Map.values/1)
+
+    assert {:ok, %{"runtime_session" => %{"state" => "stopped"}}} =
+             W.runtime_status(c.client, identity)
+  end
+
+  test "an absent ambiguous creation remains unresolved until authoritative evidence", c do
+    id = submit(c, "absent-create", %{})
+    identity = claim(c, id)
+    session_id = "12345678-1234-1234-1234-123456789abc"
+    assert {:ok, _} = W.runtime_prepare(c.client, Map.put(identity, "session_id", session_id))
+    entry = %{"identity" => identity, "session_id" => session_id, "phase" => "finishing"}
+    assert :ok = Journal.put(c.journal, entry)
+    assert :unknown = Loom.Airlock.Operation.recover_entry(entry, c.opts)
+
+    assert {:ok, %{"runtime_session" => %{"state" => "prepared"}}} =
+             W.runtime_status(c.client, identity)
+
+    assert Agent.get(Provider, &map_size/1) == 0
   end
 
   test "gateway outbox retains lost capture replies and unknown liabilities", c do

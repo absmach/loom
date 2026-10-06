@@ -1,0 +1,40 @@
+{
+  "result": "passed",
+  "atomic_precommit": {
+    "exit_code": 0,
+    "core_passed": 1277,
+    "core_excluded": 2,
+    "web_passed": 389,
+    "controller_passed": 100,
+    "billing_passed": 6,
+    "log_sha256": "a60798864fd572e70dc3a020160155f4ba7f883fc45d388b65174fc5ab730519"
+  },
+  "cross_service": {
+    "atomic_passed": 60,
+    "controller_passed": 22,
+    "atomic_vms": 4,
+    "loom_outage_and_restart": "passed",
+    "fixture_provider_calls": 0
+  },
+  "airlock": {
+    "path": "/src/airlock",
+    "base_revision": "518a19c1761fc277bc3bcb5f05c856810b257f6e",
+    "source_sha256": "28c46e2ab70b25963c04e7fd716b71107d357e164a3d11356c57b2c53a60445b"
+  },
+  "airlock_regressions": 44,
+  "airlock_ownership": 14,
+  "corpus_validator": 4,
+  "live_kubernetes_probe": "not_run",
+  "recorded_pipeline_parity": "not_run",
+  "real_provider_cost": "not_run",
+  "production_cutover": false,
+  "airlock_main_revalidation": {
+    "candidate": {
+      "path": "/src/airlock",
+      "base_revision": "6b67e3eb5d7755f5deb15fcbaec6578f40800a68",
+      "source_sha256": "ad00f96ba8dcfba2255fa4ecdb5dd65225ae562f3e4dbe8673b3c087ae903523"
+    },
+    "adapter_provider_tests_passed": 44,
+    "log": "airlock-main.log"
+  }
+}

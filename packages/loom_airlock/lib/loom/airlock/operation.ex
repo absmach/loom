@@ -33,7 +33,8 @@ defmodule Loom.Airlock.Operation do
          {:ok, plan} <- opts.handler.prepare(envelope),
          true <- valid_plan?(plan),
          true <- Runtime.allowed?(control),
-         {:ok, session} <- Runner.start_session(Map.put(plan.spec, :session_id, id)) do
+         {:ok, session} <-
+           Runner.start_session(Map.merge(plan.spec, %{session_id: id, cleanup_evidence: true})) do
       if session.id != id do
         Runner.stop_session(session)
         :unknown
@@ -41,7 +42,11 @@ defmodule Loom.Airlock.Operation do
         run(envelope, control, opts, plan, session, entry)
       end
     else
-      _ -> :unknown
+      _ ->
+        # A failed reply can still have created a sandbox. Retire this invocation
+        # durably; recovery may inspect/stop it but must never provision again.
+        Journal.put(opts.journal, Map.put(entry, "phase", "finishing"))
+        :unknown
     end
   end
 
@@ -67,7 +72,7 @@ defmodule Loom.Airlock.Operation do
          true <-
            is_map(runtime) and
              (runtime["state"] == "stopped" or
-                (runtime["state"] == "running" and
+                (runtime["state"] in ["prepared", "running"] and
                    (not allowed or entry["phase"] in ["finishing", "stopped"]))),
          :ok <- stop_existing(entry, runtime),
          {:ok, _} <- acknowledge_stop(entry, opts) do
@@ -118,13 +123,31 @@ defmodule Loom.Airlock.Operation do
           _ -> :unknown
         end
       else
+        Journal.put(opts.journal, Map.put(entry, "phase", "finishing"))
         Runner.stop_session(session)
         :unknown
       end
     else
       _ ->
+        # Cancellation can arrive between provider creation and runtime_bound.
+        # No callback has started here; retain that cancellation before cleanup.
+        completion =
+          if not Runtime.allowed?(control),
+            do: %{
+              "outcome" => "cancelled",
+              "output" => nil,
+              "receipt_ref" => "cancel-" <> session.id
+            }
+
+        entry = Map.put(entry, "phase", "finishing")
+        entry = if completion, do: Map.put(entry, "result", completion), else: entry
+        Journal.put(opts.journal, entry)
         Runner.stop_session(session)
-        :unknown
+
+        case acknowledge_stop(entry, Map.put(opts, :client, control.client)) do
+          {:ok, _} when is_map(completion) -> completion
+          _ -> :unknown
+        end
     end
   end
 
