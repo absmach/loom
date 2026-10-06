@@ -70,7 +70,7 @@
     }
   ],
   "cleanup": "passed",
-  "atomic_source_sha256": "b6941bc98a3da96dc04cb47c83cbba361e5366904de8c8d52dd2d62953090ff3",
+  "atomic_source_sha256": "350bd1e5ed7ff8b87f6ead8c5afdb9307042e004684aaac0f207dbc8eaf1b241",
   "dependency_pins": {
     "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
     "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
@@ -79,8 +79,8 @@
   "loom_source_sha256": "8bea4c75e19f01ee2c939641b9524da86a63b93c851b0c593e7ce1d556a9af9d",
   "runner_sha256": "c7acc11634e37f512a629e938a5c6959d457786cbf7b69ff54be4f4d8f56f2ba",
   "qualification_sha256": "eab5c89073a25a2e31a913e1cf26fe082aeaa917250322de9399e7d179eb581c",
-  "atomic_base_revision": "2823d8af580998d77907df9a0fc65071c5930976",
-  "loom_base_revision": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+  "atomic_base_revision": "6ec5f126e987d7e2c7a9058d490f71c7260c6598",
+  "loom_base_revision": "47ec7cf7cdcf4ee96a72d19fb33245a0f219bd55",
   "accounting_recovery": {
     "result": "passed",
     "atomic_vms": 4,

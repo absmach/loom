@@ -8,14 +8,14 @@ exit status 1 as expected.
 
 ## Qualified candidate
 
-- Atomic qualified revision: `2823d8af580998d77907df9a0fc65071c5930976`, rebased onto
-  upstream `eee3a2b5`; tested source digest
-  `b6941bc98a3da96dc04cb47c83cbba361e5366904de8c8d52dd2d62953090ff3`.
+- Atomic qualified revision: `6ec5f126e987d7e2c7a9058d490f71c7260c6598`, rebased onto
+  upstream `c9c7c6bf`; tested source digest
+  `350bd1e5ed7ff8b87f6ead8c5afdb9307042e004684aaac0f207dbc8eaf1b241`.
 - Loom client and Airlock adapter pins:
   `95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281`.
 - Airlock pin: `934eeffffce1f92772a0ddc1a20823524cc84de6`.
-- Local image: `atomic:atomic-s7c-628f294369`, immutable ID
-  `sha256:9788bf7fbe2d9932b6408023a2762496e628ebf60f25dd7164563d0e9f72186e`.
+- Local image: `atomic:atomic-s7c-baa9004b92`, immutable ID
+  `sha256:1392665fa48b2f46893e99de1d3589ec52a26914822816ba3b77c6aef13943f2`.
 
 Reports record Git HEAD at qualification time and digests of the tested files.
 The Loom harness digest includes its working-tree changes at that point. No image
@@ -26,7 +26,7 @@ was published or deployed.
 | Check | Result |
 | --- | --- |
 | Pinned cross-service contracts | 64 Atomic + 22 controller tests passed |
-| Required Atomic precommit | 1279 core, 389 web, 117 controller, 6 billing passed; 2 excluded |
+| Required Atomic precommit | 1244 core, 372 web, 117 controller, 6 billing passed; 1 excluded |
 | Module boundaries | Passed |
 | Accounting recovery | Four fresh Atomic VMs, Loom outage/restart; holds retained until usage is priced; repeat settlement unchanged |
 | Cohort recovery | Three fresh Atomic VMs; generation/publication ownership and exact commands survive routing rollback; restore fences retained |
@@ -53,13 +53,17 @@ accounting or a real Kubernetes stop observation.
 
 ## Main revalidation
 
-The final run includes upstream Fly.io runtime and team workspace changes. The
-Airlock pin contains upstream main's required Fly.io fixes. All focused checks,
-full precommit, restart drills and Docker smoke checks were rerun on that source.
-One earlier browser run reported `ERR_NETWORK_CHANGED` while the independent
-release check changed Docker networking; the complete qualification passed when
-rerun without concurrent network changes. This is regression coverage, not live
-Fly.io provider qualification.
+The final run includes upstream Fly.io runtime support, team workspaces,
+removal of managed workspace hosting, and account consolidation. The Airlock pin
+contains main's required Fly.io fixes. Focused contracts, full precommit, restart
+drills and Docker smoke checks were rerun on the combined committed source.
+
+Concurrent branches introduced duplicate migration versions. The existing Loom
+recovery migration retains `20261104090000`, and the account consolidation retains
+`20261105090000`. The workspace-owner drop now runs idempotently at
+`20261106090000`; the new cohort migration follows at `20261107090000`.
+Both the integration harness and production release passed fresh migrations.
+This is regression coverage, not live Fly.io provider qualification.
 
 ## Reproduction and boundaries
 

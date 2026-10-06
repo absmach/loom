@@ -13,22 +13,22 @@
     "commands": {
       "count": 2,
       "sample": [
-        "97992715-3eab-4462-bb2f-c1046a01356d",
-        "ee219d8f-f022-4dc6-9875-00b9e4bc2eac"
+        "8c7ee48f-2f98-4421-9619-21f5e6f3123c",
+        "e4bd77e2-380e-4992-b1f4-e88e6a45cebe"
       ]
     },
     "active_jobs": {
       "count": 2,
       "sample": [
-        "97992715-3eab-4462-bb2f-c1046a01356d",
-        "ee219d8f-f022-4dc6-9875-00b9e4bc2eac"
+        "8c7ee48f-2f98-4421-9619-21f5e6f3123c",
+        "e4bd77e2-380e-4992-b1f4-e88e6a45cebe"
       ]
     },
     "effects": {
       "count": 2,
       "sample": [
-        "c38dd2ca-174a-4bca-b290-92e65991be7e",
-        "c3db296f-a66e-4f05-9e64-47e30e9894ce"
+        "164596ac-75b0-4746-b8fd-0baeefc418f2",
+        "adcf704a-ddd7-41e0-8a36-bf805212bc05"
       ]
     },
     "credit_releases": {
@@ -54,13 +54,13 @@
     "projections": {
       "count": 2,
       "sample": [
-        "97992715-3eab-4462-bb2f-c1046a01356d",
-        "ee219d8f-f022-4dc6-9875-00b9e4bc2eac"
+        "8c7ee48f-2f98-4421-9619-21f5e6f3123c",
+        "e4bd77e2-380e-4992-b1f4-e88e6a45cebe"
       ]
     }
   },
   "accounts": [
-    "1b1911f2-0012-4f62-80c3-6dbf611baacb"
+    "8a99fd2c-298f-4b29-a488-776decd14652"
   ],
   "new_loom_routing_closed": true,
   "local_obligations_clear": false,
@@ -70,7 +70,7 @@
     "Publication rollback and direct version restore still require legacy leases/execution."
   ],
   "legacy_retirement_ready": false,
-  "observed_at": "2026-10-06T17:01:46.353969Z",
+  "observed_at": "2026-10-06T17:10:02.895304Z",
   "production_cutover": false,
   "schema_version": 1
 }

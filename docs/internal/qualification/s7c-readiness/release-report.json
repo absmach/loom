@@ -28,16 +28,16 @@
     }
   ],
   "cleanup": "passed",
-  "atomic_source_sha256": "b6941bc98a3da96dc04cb47c83cbba361e5366904de8c8d52dd2d62953090ff3",
-  "image_tag": "atomic:atomic-s7c-628f294369",
+  "atomic_source_sha256": "350bd1e5ed7ff8b87f6ead8c5afdb9307042e004684aaac0f207dbc8eaf1b241",
+  "image_tag": "atomic:atomic-s7c-baa9004b92",
   "dependency_pins": {
     "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
     "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
     "airlock": "934eeffffce1f92772a0ddc1a20823524cc84de6"
   },
-  "atomic_base_revision": "2823d8af580998d77907df9a0fc65071c5930976",
+  "atomic_base_revision": "6ec5f126e987d7e2c7a9058d490f71c7260c6598",
   "dockerfile_sha256": "b582404d0f98271c1a056a80a82123b62c011aba5b82647b13fc2ab933ab5872",
   "lock_sha256": "1729531062a12cdde9a91e3fc2ba55225a24a1798bfb13efd1fa9fa7ad3a1df8",
   "production_cutover": false,
-  "image_id": "sha256:9788bf7fbe2d9932b6408023a2762496e628ebf60f25dd7164563d0e9f72186e"
+  "image_id": "sha256:1392665fa48b2f46893e99de1d3589ec52a26914822816ba3b77c6aef13943f2"
 }

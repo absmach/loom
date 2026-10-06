@@ -12,25 +12,25 @@
     "legacy_callers": "Publication rollback and direct version restore still depend on legacy execution/leases.",
     "production_drain": "No live cohort cutover or production drain has been performed."
   },
-  "atomic_source_sha256": "b6941bc98a3da96dc04cb47c83cbba361e5366904de8c8d52dd2d62953090ff3",
+  "atomic_source_sha256": "350bd1e5ed7ff8b87f6ead8c5afdb9307042e004684aaac0f207dbc8eaf1b241",
   "dependency_pins": {
     "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
     "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
     "airlock": "934eeffffce1f92772a0ddc1a20823524cc84de6"
   },
-  "image_id": "sha256:9788bf7fbe2d9932b6408023a2762496e628ebf60f25dd7164563d0e9f72186e",
-  "atomic_base_revision": "2823d8af580998d77907df9a0fc65071c5930976",
-  "loom_base_revision": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+  "image_id": "sha256:1392665fa48b2f46893e99de1d3589ec52a26914822816ba3b77c6aef13943f2",
+  "atomic_base_revision": "6ec5f126e987d7e2c7a9058d490f71c7260c6598",
+  "loom_base_revision": "47ec7cf7cdcf4ee96a72d19fb33245a0f219bd55",
   "loom_source_sha256": "8bea4c75e19f01ee2c939641b9524da86a63b93c851b0c593e7ce1d556a9af9d",
   "evidence_scope": "Isolated fixtures, fresh VM drills and local release packaging; no paid provider calls.",
   "evidence": {
     "integration": {
       "file": "integration-report.json",
-      "sha256": "f4c13923347654778278da32530b1d8cd06f53ca9e10f730ae05e2a3ba41753c"
+      "sha256": "a668897302b6a29f516d70a95b8ee0affb693357578bff0344f078eebeeae58c"
     },
     "release": {
       "file": "release-report.json",
-      "sha256": "acaad9a5994b83a0cdeed61a5dcf36a257402286d18c521166d4c51868ec951b"
+      "sha256": "b8c7ec63f793e129cafe713d700184a7de51677e71966aed122a0eefbd6ce705"
     }
   }
 }

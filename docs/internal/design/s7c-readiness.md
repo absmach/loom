@@ -122,8 +122,9 @@ four-VM accounting drill proves hold visibility, outage recovery, pricing and
 idempotent settlement using explicit process-free fixtures.
 
 Actual publication rollback and direct restore migration, production cohort drain,
-and deletion remain later work. Retain existing single-owner service and managed
-workspace limits. Do not collapse the three external S7b gates—recorded-history
+and deletion remain later work. Retain Loom's existing single-owner service limit.
+Atomic's managed workspace hosting was removed upstream; this qualification does
+not expand Loom's supported topology. Do not collapse the three external S7b gates—recorded-history
 parity, real provider cleanup and real provider cost—into these fixture results.
 
 ## Reproduce qualification
