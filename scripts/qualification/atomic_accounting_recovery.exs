@@ -142,11 +142,13 @@ defmodule AtomicAccountingRecovery do
     :ok = Gateway.release_settled()
     false = Repo.reload!(record).credits_released
     "held" = AtomicBilling.Reservations.for_run(record.id).state
+    %{status: "pending", held: 1} = Atomic.Entitlements.drain_status([owner], 0)
 
     File.write!(
       path,
       Jason.encode!(%{
         record_id: record.id,
+        owner: owner,
         call_id: call.call_id,
         original: Repo.get!(GatewayCall, call.call_id).report
       })
@@ -168,6 +170,7 @@ defmodule AtomicAccountingRecovery do
     {:ok, %{state: "received"}} = Gateway.resolve_call(row.id, evidence, :qualified_reviewer)
     :ok = Gateway.release_settled()
     false = Repo.get!(OperationRecord, data["record_id"]).credits_released
+    %{status: "pending", held: 1} = Atomic.Entitlements.drain_status([data["owner"]], 0)
     "held" = AtomicBilling.Reservations.for_run(data["record_id"]).state
   end
 
@@ -191,6 +194,8 @@ defmodule AtomicAccountingRecovery do
     "released" = AtomicBilling.Reservations.for_run(data["record_id"]).state
     id = data["record_id"]
     1 = Repo.aggregate(from(f in Atomic.Usage.Fact, where: f.attempt_id == ^id), :count)
+    sequence = Repo.one!(from(f in Atomic.Usage.Fact, where: f.attempt_id == ^id, select: f.sequence))
+    %{status: "clear", held: 0} = Atomic.Entitlements.drain_status([data["owner"]], sequence)
   end
 
   defp pending(_, _, 0), do: raise("no remote attempt")

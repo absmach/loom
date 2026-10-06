@@ -277,6 +277,13 @@ existing callers while the migration gate remains closed:
 
 ## S7c: selected traffic, drain and deletion — still required
 
+The [S7c readiness implementation](s7c-readiness.md) now provides append-only
+isolated cohort controls, immutable accepted bindings, rollback of new routing,
+account drain observations, a caller audit and restart drills. Coordinated release
+packaging pins the published Loom/Airlock recovery revisions. This prepares the
+migration; it does not satisfy the external S7b gates or authorize production
+cutover and legacy deletion.
+
 After S7b acceptance, enable a reviewed cohort of new requests. Persist their owner
 and profile permanently; rollback changes new routing only. Observe and settle all
 in-flight effects, cleanup and accounting before retiring any owner. Migrate every

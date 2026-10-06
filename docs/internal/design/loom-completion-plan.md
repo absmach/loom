@@ -353,6 +353,11 @@ qualifies ambiguous prepared-session recovery and accounting across four fresh
 Atomic VMs with a Loom outage/restart. A Kubernetes stop observer and live probe
 are implemented; live provider qualification and complete real-history replay
 remain open. Local tests and full Atomic precommit pass for the recorded candidate.
+The [S7c readiness slice](s7c-readiness.md) adds durable isolated cohorts, immutable
+profile/version bindings, new-request routing rollback, conservative drain reports,
+and generation/publication/restore restart drills. The caller audit retains
+publication rollback and direct version restore as explicit legacy dependencies.
+Production routing and deletion still require the external evidence above.
 Preserve a durable single owner per request and independently verify product effects,
 usage and fencing before moving production traffic or deleting the old orchestrator.
 Dedicated W19 authoring tools retain their later sequence.

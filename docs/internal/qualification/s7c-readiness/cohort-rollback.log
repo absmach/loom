@@ -1,0 +1,1 @@
+PASS fresh VM rollback retains owners, exact commands and restore fences; drain remains blocked

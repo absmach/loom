@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import re
 import signal
 import socket
 import subprocess
@@ -18,6 +19,16 @@ import time
 from check_d3_release import source_digest
 
 ROOT = Path(__file__).resolve().parents[1]
+ATOMIC_SOURCES = ["apps/atomic/lib", "apps/atomic/test", "apps/atomic/priv/repo/migrations",
+                 "apps/atomic_billing/lib", "apps/atomic_workspace_controller/lib",
+                 "apps/atomic_workspace_controller/test", "apps/atomic/priv/loom", "config",
+                 "apps/atomic/mix.exs", "mix.exs", "mix.lock"]
+
+
+def dependency_pins(atomic):
+    lock = (atomic / "mix.lock").read_text()
+    return {name: re.search(r'"' + name + r'": \{:git, "[^"]+", "([0-9a-f]{40})"', lock).group(1)
+            for name in ("loom_client", "loom_airlock", "airlock")}
 
 
 def free_port():
@@ -44,6 +55,7 @@ def main():
     parser.add_argument("--local-client", action="store_true", help="Use sibling packages instead of Atomic's pinned dependencies")
     parser.add_argument("--recovery", action="store_true", help="Exercise accounting recovery across fresh Atomic VMs and a Loom outage/restart")
     parser.add_argument("--precommit", action="store_true", help="Run Atomic's full required precommit checks on the owned database")
+    parser.add_argument("--cohort", action="store_true", help="Exercise cohort acceptance and routing rollback across three fresh Atomic VMs")
     args = parser.parse_args()
     atomic, output = args.atomic.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -54,14 +66,12 @@ def main():
               "atomic_client": "local" if args.local_client else "pinned",
               "real_history_parity": "not_run", "real_provider_cleanup": "not_run", "real_provider_cost": "not_run",
               "production_cutover": False, "provider_calls": 0, "steps": [], "cleanup": "pending"}
-    atomic_sources = ["apps/atomic/lib", "apps/atomic/test", "apps/atomic/priv/repo/migrations",
-                      "apps/atomic_billing/lib", "apps/atomic_workspace_controller/lib",
-                      "apps/atomic_workspace_controller/test",
-                      "apps/atomic/priv/loom", "config", "apps/atomic/mix.exs", "mix.exs", "mix.lock"]
+    atomic_sources = ATOMIC_SOURCES
     report["atomic_source_sha256"] = digest(atomic, atomic_sources)
+    report["dependency_pins"] = dependency_pins(atomic)
     report["loom_source_sha256"] = source_digest()
     report["runner_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    report["qualification_sha256"] = digest(ROOT, ["scripts/qualification/atomic_shadow_host.exs", "scripts/qualification/atomic_accounting_recovery.exs"])
+    report["qualification_sha256"] = digest(ROOT, ["scripts/qualification/atomic_shadow_host.exs", "scripts/qualification/atomic_accounting_recovery.exs", "scripts/qualification/atomic_cohort_recovery.exs"])
     report["atomic_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=atomic, text=True).strip()
     report["loom_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     env = dict(os.environ, ERL_FLAGS="+S 4:4", MIX_ENV="test", HEX_OFFLINE="1",
@@ -146,6 +156,7 @@ def main():
             time.sleep(.1)
         run("engine-database", ["docker", "exec", name, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1",
             "-c", "CREATE DATABASE loom_s7"])
+        run("atomic-drop-empty", ["mix", "ecto.drop", "-r", "Atomic.Repo"], atomic)
         run("atomic-create", ["mix", "ecto.create", "-r", "Atomic.Repo"], atomic)
         run("atomic-fresh-migrate", ["mix", "ecto.migrate", "-r", "Atomic.Repo"], atomic)
         start_host()
@@ -168,6 +179,14 @@ def main():
             run("accounting-settle-after-restart", ["mix", "run", fixture, "settle", state], atomic)
             run("accounting-verify-fresh-vm", ["mix", "run", fixture, "verify", state], atomic)
             report["accounting_recovery"] = {"result": "passed", "atomic_vms": 4, "loom_restart": True, "receipt_provenance": "synthetic"}
+        if args.cohort:
+            fixture = str(ROOT / "scripts/qualification/atomic_cohort_recovery.exs")
+            state = str(output / "cohort-state.json")
+            for phase in ("seed", "rollback", "verify"):
+                run("cohort-" + phase, ["mix", "run", fixture, phase, state], atomic)
+            report["cohort_recovery"] = {"result": "passed", "atomic_vms": 3,
+                "generation_publication_owners_retained": True, "restore_fences_retained": True,
+                "rollback_only_new_routing": True, "drain_correctly_blocked": True}
         if digest(atomic, atomic_sources) != report["atomic_source_sha256"] or source_digest() != report["loom_source_sha256"]:
             raise RuntimeError("Atomic integration source changed during qualification")
         report["result"] = "passed"

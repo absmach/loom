@@ -1,0 +1,76 @@
+{
+  "billing": {
+    "status": "clear",
+    "held": 0,
+    "pricing": "disabled"
+  },
+  "cohort_revision": 2,
+  "checks": {
+    "cleanup": {
+      "count": 0,
+      "sample": []
+    },
+    "commands": {
+      "count": 2,
+      "sample": [
+        "97992715-3eab-4462-bb2f-c1046a01356d",
+        "ee219d8f-f022-4dc6-9875-00b9e4bc2eac"
+      ]
+    },
+    "active_jobs": {
+      "count": 2,
+      "sample": [
+        "97992715-3eab-4462-bb2f-c1046a01356d",
+        "ee219d8f-f022-4dc6-9875-00b9e4bc2eac"
+      ]
+    },
+    "effects": {
+      "count": 2,
+      "sample": [
+        "c38dd2ca-174a-4bca-b290-92e65991be7e",
+        "c3db296f-a66e-4f05-9e64-47e30e9894ce"
+      ]
+    },
+    "credit_releases": {
+      "count": 0,
+      "sample": []
+    },
+    "gateway_usage": {
+      "count": 0,
+      "sample": []
+    },
+    "legacy_cleanup_unproven": {
+      "count": 0,
+      "sample": []
+    },
+    "legacy_leases": {
+      "count": 0,
+      "sample": []
+    },
+    "legacy_running": {
+      "count": 0,
+      "sample": []
+    },
+    "projections": {
+      "count": 2,
+      "sample": [
+        "97992715-3eab-4462-bb2f-c1046a01356d",
+        "ee219d8f-f022-4dc6-9875-00b9e4bc2eac"
+      ]
+    }
+  },
+  "accounts": [
+    "1b1911f2-0012-4f62-80c3-6dbf611baacb"
+  ],
+  "new_loom_routing_closed": true,
+  "local_obligations_clear": false,
+  "limits": [
+    "Observations can change while writers run; repeat after quiescing admissions.",
+    "Legacy sandbox cleanup needs separate provider evidence.",
+    "Publication rollback and direct version restore still require legacy leases/execution."
+  ],
+  "legacy_retirement_ready": false,
+  "observed_at": "2026-10-06T17:01:46.353969Z",
+  "production_cutover": false,
+  "schema_version": 1
+}

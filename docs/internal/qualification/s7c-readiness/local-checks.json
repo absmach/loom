@@ -1,0 +1,45 @@
+{
+  "result": "passed",
+  "python_tests": {
+    "acceptance": 3,
+    "corpus": 4
+  },
+  "integration_results": [
+    "Result: 22 passed",
+    "Result: 64 passed"
+  ],
+  "precommit_results": [
+    "Result: 117 passed",
+    "Result: 6 passed",
+    "Result: 1279 passed, 2 excluded",
+    "Result: 389 passed"
+  ],
+  "logs": {
+    "atomic_precommit": {
+      "sha256": "856a466f52e7560e772dda23a714d9c63c809999c6f9552095872b257b100fca",
+      "local_path": "/tmp/loom-s7c-main-qualification-2/atomic-precommit.log"
+    },
+    "atomic_fresh_migrations": {
+      "sha256": "cd1d026bb2983a9176ad635a90e295f169b653949d1b1cc5e0ac2333bcf2f28c",
+      "local_path": "/tmp/loom-s7c-main-qualification-2/atomic-fresh-migrate.log"
+    },
+    "release_build": {
+      "sha256": "35e5438a3ae55990e9c1033f3a0b5f91b3c19f54aa64c7bb8da7a4e081f6a518",
+      "local_path": "/tmp/loom-s7c-main-release/build.log"
+    },
+    "release_fresh_migrations": {
+      "sha256": "034f3894fa7b52778bb3a6927b3d26494ee39cc32118e07c2d190ed7b5bd9ad6",
+      "local_path": "/tmp/loom-s7c-main-release/fresh-migrations.log"
+    }
+  },
+  "provider_calls": 0,
+  "production_cutover": false,
+  "main_revalidation": {
+    "atomic_revision": "2823d8af580998d77907df9a0fc65071c5930976",
+    "upstream_commits": [
+      "018e9841",
+      "eee3a2b5"
+    ],
+    "initial_browser_failure": "ERR_NETWORK_CHANGED during concurrent release networking; full qualification rerun serially"
+  }
+}
