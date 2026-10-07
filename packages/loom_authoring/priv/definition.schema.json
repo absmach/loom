@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "admission_policy": {
+      "enum": [
+        "fail",
+        "suspend"
+      ]
+    },
+    "definition_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string",
+      "x-max-utf8-bytes": 256
+    },
+    "limits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_attempts": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_cost_microunits": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_duration_ms": {
+          "maximum": 604800000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_output_bytes": {
+          "maximum": 1048576,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_steps": {
+          "maximum": 1024,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_attempts",
+        "max_cost_microunits",
+        "max_duration_ms",
+        "max_output_bytes",
+        "max_steps"
+      ],
+      "type": "object"
+    },
+    "name": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string",
+      "x-max-utf8-bytes": 256
+    },
+    "policy_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string",
+      "x-max-utf8-bytes": 256
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "steps": {
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "dependencies": {
+                "items": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-max-utf8-bytes": 256
+                },
+                "maxItems": 256,
+                "minItems": 0,
+                "type": "array"
+              },
+              "id": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 256
+              },
+              "input": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "kind": {
+                "enum": [
+                  "operation"
+                ]
+              },
+              "operation": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 256
+              },
+              "operation_version": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 256
+              },
+              "repair": {
+                "additionalProperties": false,
+                "properties": {
+                  "evidence_step": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-max-utf8-bytes": 256
+                  },
+                  "group_id": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-max-utf8-bytes": 256
+                  },
+                  "max_no_progress": {
+                    "maximum": 32,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "max_repairs": {
+                    "maximum": 32,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "evidence_step",
+                  "group_id",
+                  "max_no_progress",
+                  "max_repairs"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "dependencies",
+              "id",
+              "input",
+              "kind",
+              "operation",
+              "operation_version"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "dependencies": {
+                "items": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-max-utf8-bytes": 256
+                },
+                "maxItems": 256,
+                "minItems": 0,
+                "type": "array"
+              },
+              "id": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 256
+              },
+              "kind": {
+                "enum": [
+                  "gate"
+                ]
+              },
+              "policy": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 256
+              }
+            },
+            "required": [
+              "dependencies",
+              "id",
+              "kind",
+              "policy"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "definition_version",
+    "limits",
+    "name",
+    "policy_version",
+    "schema_version",
+    "steps"
+  ],
+  "title": "Loom fixed workflow v1",
+  "type": "object",
+  "x-max-bytes": 131072
+}

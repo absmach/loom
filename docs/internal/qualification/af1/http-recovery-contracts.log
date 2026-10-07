@@ -1,0 +1,45 @@
+Running ExUnit with seed: 935943, max_cases: 44
+Excluding tags: [:s6_postgres, :postgres]
+
+..
+01:32:45.948 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44835 (http)
+.
+01:32:46.061 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40293 (http)
+.
+01:32:46.085 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40705 (http)
+.
+01:32:46.099 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35531 (http)
+.
+01:32:46.111 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:44089 (http)
+.
+01:32:46.272 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35759 (http)
+.
+01:32:46.284 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43461 (http)
+.
+01:32:51.898 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45007 (http)
+.
+01:32:52.224 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43825 (http)
+.
+01:32:53.271 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:46625 (http)
+.
+01:32:53.293 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45411 (http)
+
+01:32:53.335 [info] Exporter :otel_exporter_pid successfully initialized
+
+01:32:53.581 [notice] Application opentelemetry exited: :stopped
+.
+01:32:53.597 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:38771 (http)
+.
+01:32:53.663 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:41331 (http)
+.
+01:32:53.797 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:35879 (http)
+.
+01:32:53.837 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:43209 (http)
+.
+01:32:54.578 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:45891 (http)
+.
+01:32:55.627 [info] Running Loom.Server.Router with Bandit 1.12.5 at 127.0.0.1:40469 (http)
+.
+Finished in 10.8 seconds (0.9s async, 9.9s sync)
+
+Result: 19 passed, 6 excluded

@@ -1,0 +1,1 @@
+{"profile":"fixed-v1","valid":false,"diagnostics":[{"code":"input_mismatch","message":"Match the declared operation input type and bounds.","path":"/steps/0/input/source"}],"schema_version":1,"truncated":false,"definition_digest":"9c311ced3e07c4210bc496ca6649a67ead5e320f14b0e09afa26ddea35a5f3fc","checks":"structure_and_catalogue"}

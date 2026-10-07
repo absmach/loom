@@ -1,0 +1,1 @@
+{"profile":"fixed-v1","valid":false,"diagnostics":[{"code":"operation_unavailable","message":"Operation is unknown or not visible in this catalogue.","path":"/steps/0/operation"}],"schema_version":1,"truncated":false,"definition_digest":"b97ccb1103f4ae2b22ca58746b272f2bcbee7679f3610b81e294d7493056af70","checks":"structure_and_catalogue"}

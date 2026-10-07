@@ -54,7 +54,7 @@ defmodule Loom.Server.Router do
       {:ok, _} = Loom.Workflow.validate(definition)
     end
 
-    config
+    Loom.Server.Authoring.init(config)
   end
 
   @impl true
@@ -158,6 +158,35 @@ defmodule Loom.Server.Router do
   end
 
   defp body(conn), do: {:ok, conn, %{}}
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "authoring", "schema"]} = conn, _config, _p, _) do
+    query(conn, :none, fn _ ->
+      {:ok,
+       %{
+         schema_version: 1,
+         capabilities: Loom.Authoring.capabilities(),
+         definition: Loom.Authoring.schema()
+       }}
+    end)
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "authoring", "catalogue"]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :authoring, fn opts -> Loom.Server.Authoring.catalogue(config, p, opts) end)
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "authoring", "validate"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    result(conn, Loom.Server.Authoring.validate(config, p, body))
+  end
 
   defp dispatch(%{method: "POST", path_info: ["v1", "worker", action]} = conn, config, p, body) do
     result(conn, Loom.Server.Workers.request(config.instance, p.context, action, body))
@@ -535,11 +564,27 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  defp definition_digest(%{"expected_definition_digest" => digest}, definition) do
+    cond do
+      not is_binary(digest) -> {:error, %{code: :invalid_request}}
+      not Regex.match?(~r/\A[0-9a-f]{64}\z/, digest) -> {:error, %{code: :invalid_request}}
+      Loom.Workflow.digest(definition) == {:ok, digest} -> :ok
+      true -> {:error, %{code: :definition_version_conflict}}
+    end
+  end
+
+  defp definition_digest(_, _), do: :ok
+
   defp submission(config, p, body) do
-    with :ok <- keys(body, ~w(command_id workflow version host_run_id input), ["session"]),
+    with :ok <-
+           keys(body, ~w(command_id workflow version host_run_id input), [
+             "session",
+             "expected_definition_digest"
+           ]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
          {:ok, definition} <- Map.fetch(config.workflows, key),
+         :ok <- definition_digest(body, definition),
          {:ok, input} <- Command.input(body["input"]),
          {:ok, session} <- session(body) do
       command =
@@ -673,6 +718,7 @@ defmodule Loom.Server.Router do
                :stale_sequence,
                :lease_expired,
                :idempotency_conflict,
+               :definition_version_conflict,
                :command_conflict,
                :stale_revision,
                :cursor_expired,

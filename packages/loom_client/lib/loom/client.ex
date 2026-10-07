@@ -20,6 +20,14 @@ defmodule Loom.Client do
 
   def submit(client, command), do: request(client, :post, "/v1/runs", command)
   def capabilities(client), do: request(client, :get, "/v1/capabilities")
+  def authoring_schema(client), do: request(client, :get, "/v1/authoring/schema")
+
+  def authoring_catalogue(client, options \\ []),
+    do: query(client, "/v1/authoring/catalogue", options)
+
+  def validate_definition(client, definition),
+    do: request(client, :post, "/v1/authoring/validate", %{"definition" => definition})
+
   def capacity(client), do: request(client, :get, "/v1/admin/capacity")
   def set_capacity(client, command), do: request(client, :post, "/v1/admin/capacity", command)
 

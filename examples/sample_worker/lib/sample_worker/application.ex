@@ -26,7 +26,8 @@ defmodule SampleWorker.Application do
            concurrency: 2,
            operations:
              Map.new(
-               ["sample.draft", "sample.review"],
+               ["sample.draft", "sample.review"] ++
+                 Enum.map(Map.keys(AuthoringWorker.Contracts.all()), &elem(&1, 0)),
                &{{&1, "1"}, {SampleWorker.Operation, %{directory: effects}}}
              )
          ]}

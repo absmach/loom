@@ -97,7 +97,12 @@ defmodule Loom.Server.ContractTest do
       |> Enum.map(&to_string/1)
 
     assert Enum.sort(operations ++ consumers) == Enum.sort(client)
-    assert Enum.sort(facade ++ ["capabilities"]) == Enum.sort(client)
+
+    assert Enum.sort(
+             facade ++
+               ["capabilities", "authoring_schema", "authoring_catalogue", "validate_definition"]
+           ) == Enum.sort(client)
+
     assert length(operations) == length(Enum.uniq(operations))
     assert spec["openapi"] == "3.1.0"
     assert spec["security"] == [%{"bearerAuth" => []}]
@@ -111,7 +116,7 @@ defmodule Loom.Server.ContractTest do
         refute schema["additionalProperties"]
 
         unless operation["x-client-module"] in ["Loom.Client.Worker", "Loom.Client.Lifecycle"] or
-                 operation["operationId"] in ["lease_get", "pool_get"],
+                 operation["operationId"] in ["lease_get", "pool_get", "validate_definition"],
                do: assert("command_id" in schema["required"])
 
         refute Map.has_key?(schema["properties"], "scope")

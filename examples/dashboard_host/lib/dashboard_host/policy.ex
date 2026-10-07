@@ -19,6 +19,8 @@ defmodule DashboardHost.Policy do
         :deny
 
       action in [
+        :observe_authoring,
+        :observe_operation,
         :observe_resources,
         :observe_service,
         :observe_workflow_definition,
@@ -192,6 +194,8 @@ defmodule DashboardHost.Policy do
       :read,
       :list,
       :read_bulk,
+      :observe_authoring,
+      :observe_operation,
       :observe_resources,
       :observe_service,
       :observe_workflow_definition,

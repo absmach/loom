@@ -5,8 +5,8 @@
 
 There are 52 distinct public function names in the main `Loom` facade, excluding
 lifecycle delegates. The independent main client adds capability discovery. Two
-methods are SSE consumers over existing routes. The catalogue has 102 HTTP operations:
-51 application/operator operations including capabilities, 15 worker commands,
+methods are SSE consumers over existing routes. The catalogue has 105 HTTP operations:
+54 application/operator operations including capabilities and authoring, 15 worker commands,
 one fleet inventory, four resource-lease operations, two pool operations and
 27 lifecycle operations and two minimal health probes. Worker, pool and lease APIs have
 separate client/SDK modules. Definition builders and host SQL helpers retain their
@@ -19,7 +19,7 @@ generated OpenAPI and module-by-module conformance test cover both.
 The [platform PRD](loom-platform-prd.md) makes agents the primary authors/operators.
 W19's [implementation plan](agent-authoring-plan.md) builds a small common path over
 this surface: scoped catalogues, versioned schemas, precise validation, composable
-builders, development fixtures and CLI/MCP tools. The 102-operation inventory measures
+builders, development fixtures and CLI/MCP tools. The 105-operation inventory measures
 coverage; it does not qualify agent authoring. Planned discovery/deployment/tool
 contracts must be added to this ledger with current authority, compatibility and
 conformance checks when they are designed and implemented.
@@ -261,7 +261,7 @@ independent client methods: `restore_preview`, `restore_settle`, `scope_status`,
 `archive_gc_preview`, and `archive_gc_prune`. Together the lifecycle family has
 27 operations. `Loom.Client.Service.live/1` and `ready/1` cover `/health/live` and
 `/health/ready`; these deliberately return minimal unauthenticated booleans.
-The complete generated catalogue contains **102 HTTP operations**. Contract tests
+The complete generated catalogue contains **105 HTTP operations**. Contract tests
 compare exported client functions, methods and routes against the OpenAPI catalogue.
 Host-only helpers include `Loom.Service.ready?/1` and the file-backed
 `Loom.Server.Credentials` resolver. Custom independent recovery adapters must support
@@ -269,3 +269,8 @@ scoped admission and retirement; incompatible adapters are rejected at boot.
 
 See [service operations](../../service-operations.md) for fields, deployment and
 recovery procedures and [S6](s6-service-release.md) for qualification evidence.
+
+AF1 adds `authoring_schema`, `authoring_catalogue` and `validate_definition` through
+`Loom.Client`, backed by `Loom.Authoring` SDK contracts. Validation is a read-only
+POST without command identity; submission optionally binds the reviewed definition
+digest. Generated response models cover catalogue/diagnostic envelopes.

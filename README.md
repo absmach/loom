@@ -15,6 +15,8 @@ current foundations and planned tooling.
 
 ## Start here
 
+- [Author a workflow](docs/authoring.md): scaffold, validate, test, register, run and inspect fixed workflows.
+
 - [Run the local Docker Compose stack](docs/docker-compose.md): API, dashboard, PostgreSQL and an independent sample worker.
 - [Try Loom in a browser](docs/getting-started.md): a local PostgreSQL demo with no model account.
 - [Use the shared service](packages/loom_server/README.md): authenticated APIs, an independent client and supervised remote workers.
@@ -27,6 +29,7 @@ current foundations and planned tooling.
 
 | Package | Responsibility |
 | --- | --- |
+| `loom_authoring` | Development commands and deterministic authoring fixtures; [quickstart](docs/authoring.md). |
 | `apps/loom_core` | Generic workflow execution, authorization and scheduling |
 | `apps/loom_store` | Generic workflow storage and instance isolation |
 | [Loom Elixir SDK](packages/loom_elixir/README.md) | Elixir supervision, Control API, queries and subscriptions |

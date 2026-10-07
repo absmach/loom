@@ -1,0 +1,1 @@
+{"profile":"fixed-v1","valid":false,"diagnostics":[{"code":"unsupported_feature","message":"fixed-v1 supports operation and gate steps; use the native SDK for other kinds.","path":"/steps/0/kind"}],"schema_version":1,"truncated":false,"checks":"structure"}

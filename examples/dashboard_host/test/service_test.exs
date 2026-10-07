@@ -87,10 +87,44 @@ defmodule DashboardHost.ServiceTest do
     for {_, definition} <- Service.workflows(),
         do: assert({:ok, _} = Loom.Workflow.validate(definition))
 
-    assert map_size(Service.operations()) == 2
+    assert map_size(Service.operations()) == 8
     Application.delete_env(:dashboard_host, :service)
     assert Service.children() == []
     assert Service.operations() == %{}
     assert :deny = Service.authorize_worker(:worker_discover, Service.worker_context(), %{})
+  end
+
+  test "trusted authoring directory loads bounded definitions and rejects version conflicts" do
+    directory =
+      Path.join(System.tmp_dir!(), "loom-registration-#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(directory)
+    previous = System.get_env("LOOM_AUTHORING_DIRECTORY")
+    System.put_env("LOOM_AUTHORING_DIRECTORY", directory)
+
+    on_exit(fn ->
+      if previous,
+        do: System.put_env("LOOM_AUTHORING_DIRECTORY", previous),
+        else: System.delete_env("LOOM_AUTHORING_DIRECTORY")
+
+      File.rm_rf!(directory)
+    end)
+
+    definition = Loom.Testing.fixture()
+
+    definition = %{
+      definition
+      | name: "authored",
+        steps: [%{hd(definition.steps) | operation: "authoring.extract", input: %{}}]
+    }
+
+    {:ok, bytes} = Loom.Authoring.encode(definition)
+    File.write!(Path.join(directory, "one.json"), bytes)
+    assert Service.development_workflows()[{"authored", "1"}] == definition
+    File.write!(Path.join(directory, "duplicate.json"), bytes)
+    assert_raise MatchError, fn -> Service.development_workflows() end
+    File.rm!(Path.join(directory, "duplicate.json"))
+    File.write!(Path.join(directory, "one.json"), "{}")
+    assert_raise MatchError, fn -> Service.development_workflows() end
   end
 end

@@ -1,0 +1,3 @@
+=ESOCK WARNING MSG==== 07-Oct-2026::23:33:53.057090 ===
+
+[UNIX-ESSIO] Failed open sctp dynamic library: libsctp.so.1

@@ -123,6 +123,602 @@
         }
       }
     },
+    "/v1/authoring/schema": {
+      "get": {
+        "operationId": "authoring_schema",
+        "summary": "Authoring schema",
+        "parameters": [],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthoringSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/authoring/catalogue": {
+      "get": {
+        "operationId": "authoring_catalogue",
+        "summary": "Authoring catalogue",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 128,
+              "x-max-utf8-bytes": 128
+            }
+          }
+        ],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthoringCatalogue"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/authoring/validate": {
+      "post": {
+        "operationId": "validate_definition",
+        "summary": "Validate definition",
+        "parameters": [],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthoringValidation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "definition": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "additionalProperties": false,
+                    "properties": {
+                      "admission_policy": {
+                        "enum": [
+                          "fail",
+                          "suspend"
+                        ]
+                      },
+                      "definition_version": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "limits": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max_attempts": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "max_cost_microunits": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "max_duration_ms": {
+                            "maximum": 604800000,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "max_output_bytes": {
+                            "maximum": 1048576,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "max_steps": {
+                            "maximum": 1024,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "max_tokens": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "max_attempts",
+                          "max_cost_microunits",
+                          "max_duration_ms",
+                          "max_output_bytes",
+                          "max_steps"
+                        ],
+                        "type": "object"
+                      },
+                      "name": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "policy_version": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "schema_version": {
+                        "const": 1
+                      },
+                      "steps": {
+                        "items": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dependencies": {
+                                  "items": {
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "type": "string",
+                                    "x-max-utf8-bytes": 256
+                                  },
+                                  "maxItems": 256,
+                                  "minItems": 0,
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                },
+                                "input": {
+                                  "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "operation"
+                                  ]
+                                },
+                                "operation": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                },
+                                "operation_version": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                },
+                                "repair": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "evidence_step": {
+                                      "maxLength": 256,
+                                      "minLength": 1,
+                                      "type": "string",
+                                      "x-max-utf8-bytes": 256
+                                    },
+                                    "group_id": {
+                                      "maxLength": 256,
+                                      "minLength": 1,
+                                      "type": "string",
+                                      "x-max-utf8-bytes": 256
+                                    },
+                                    "max_no_progress": {
+                                      "maximum": 32,
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "max_repairs": {
+                                      "maximum": 32,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "evidence_step",
+                                    "group_id",
+                                    "max_no_progress",
+                                    "max_repairs"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "dependencies",
+                                "id",
+                                "input",
+                                "kind",
+                                "operation",
+                                "operation_version"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dependencies": {
+                                  "items": {
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "type": "string",
+                                    "x-max-utf8-bytes": 256
+                                  },
+                                  "maxItems": 256,
+                                  "minItems": 0,
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "gate"
+                                  ]
+                                },
+                                "policy": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                }
+                              },
+                              "required": [
+                                "dependencies",
+                                "id",
+                                "kind",
+                                "policy"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 256,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "definition_version",
+                      "limits",
+                      "name",
+                      "policy_version",
+                      "schema_version",
+                      "steps"
+                    ],
+                    "title": "Loom fixed workflow v1",
+                    "type": "object",
+                    "x-max-bytes": 131072
+                  }
+                },
+                "required": [
+                  "definition"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "x-max-bytes": 131072
+        }
+      }
+    },
     "/v1/runs": {
       "post": {
         "operationId": "submit",
@@ -288,6 +884,12 @@
                       "id"
                     ],
                     "additionalProperties": false
+                  },
+                  "expected_definition_digest": {
+                    "type": "string",
+                    "minLength": 64,
+                    "maxLength": 64,
+                    "x-max-utf8-bytes": 64
                   }
                 },
                 "required": [
@@ -1899,6 +2501,12 @@
                       "id"
                     ],
                     "additionalProperties": false
+                  },
+                  "expected_definition_digest": {
+                    "type": "string",
+                    "minLength": 64,
+                    "maxLength": 64,
+                    "x-max-utf8-bytes": 64
                   },
                   "span_id": {
                     "type": "string",
@@ -16152,6 +16760,229 @@
             "additionalProperties": true
           }
         }
+      },
+      "AuthoringSchema": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "capabilities": {
+            "type": "object"
+          },
+          "definition": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "schema_version",
+          "capabilities",
+          "definition"
+        ],
+        "additionalProperties": false
+      },
+      "AuthoringCatalogue": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "profile": {
+            "const": "fixed-v1"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "operation"
+                    },
+                    "operation": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "x-max-utf8-bytes": 256
+                    },
+                    "version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "x-max-utf8-bytes": 256
+                    },
+                    "effect": {
+                      "type": "string",
+                      "enum": [
+                        "read_only",
+                        "billable",
+                        "idempotent_mutation",
+                        "uncertain_mutation"
+                      ]
+                    },
+                    "dispatch": {
+                      "type": "string",
+                      "enum": [
+                        "execute",
+                        "submit",
+                        "remote"
+                      ]
+                    },
+                    "reserve_microunits": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "contract": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "operation",
+                    "version",
+                    "effect",
+                    "dispatch",
+                    "reserve_microunits",
+                    "contract"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "workflow"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "x-max-utf8-bytes": 256
+                    },
+                    "version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "x-max-utf8-bytes": 256
+                    },
+                    "definition_digest": {
+                      "type": "string",
+                      "minLength": 64,
+                      "maxLength": 64,
+                      "x-max-utf8-bytes": 64
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "version",
+                    "definition_digest"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 20
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "schema_version",
+          "profile",
+          "entries",
+          "has_more",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "AuthoringValidation": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "profile": {
+            "const": "fixed-v1"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "x-max-utf8-bytes": 256
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 131072,
+                  "x-max-utf8-bytes": 131072
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 512,
+                  "x-max-utf8-bytes": 512
+                }
+              },
+              "required": [
+                "code",
+                "path",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 32
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "checks": {
+            "type": "string",
+            "enum": [
+              "structure",
+              "structure_and_catalogue",
+              "structure_and_visible_catalogue"
+            ]
+          },
+          "definition_digest": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "x-max-utf8-bytes": 64
+          }
+        },
+        "required": [
+          "schema_version",
+          "profile",
+          "valid",
+          "diagnostics",
+          "truncated",
+          "checks"
+        ],
+        "additionalProperties": false
       }
     }
   },

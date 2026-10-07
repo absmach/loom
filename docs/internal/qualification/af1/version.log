@@ -1,0 +1,1 @@
+{"profile":"fixed-v1","valid":false,"diagnostics":[{"code":"incompatible_operation_version","message":"Select a discoverable operation version.","path":"/steps/0/operation_version"}],"schema_version":1,"truncated":false,"definition_digest":"84464c4cc76fe06e34b7ea81b87ee24bada1b3db4a1aa54a16cfaf0dc77a35cf","checks":"structure_and_catalogue"}

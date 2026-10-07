@@ -52,3 +52,13 @@ for path in (ROOT / 'packages/loom_airlock/lib').rglob('*.ex'):
     assert not re.search(r':loom_(?!trace\b)\w+\s*\.', path.read_text()), f'Airlock adapter bypasses HTTP: {path}'
     assert not re.search(r'\bLoom\.(?:Postgres|Workflow|Pools|Workers)\b', path.read_text()), f'Airlock adapter imports embedded SDK: {path}'
 print('Airlock adapter consumes independent client contracts')
+
+# Development tools exercise public contracts; fixture workers stay engine-independent.
+for path in (ROOT / 'packages/loom_authoring/lib').rglob('*.ex'):
+    assert not re.search(r':loom_\w+\s*\.', path.read_text()), f'Authoring tool bypasses SDK: {path}'
+for package in ['examples/authoring_worker', 'examples/sample_worker']:
+    assert not re.search(r'loom_(?:core|store|elixir|server)', (ROOT/package/'mix.exs').read_text())
+    for directory in ['lib', 'priv']:
+        for path in (ROOT/package/directory).rglob('*.ex'):
+            assert not re.search(r':loom_\w+\s*\.', path.read_text()), f'Example worker bypasses HTTP: {path}'
+print('Authoring tools use public SDK/client; example workers remain independent')

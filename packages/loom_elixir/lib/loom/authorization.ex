@@ -57,6 +57,11 @@ defmodule Loom.Authorization do
   `:read_schedule` permits state/history and the creating actor's scoped command
   receipts. Occurrence workflow links additionally require ordinary `:read`.
   Schedule callbacks must not reenter the instance recovery owner.
+  `:observe_authoring` permits the bounded operation catalogue for this scope;
+  each entry also requires `:observe_operation` with instance_id, scope, operation
+  and operation_version. `:observe_workflow_definition` also governs the service's
+  registered workflow summaries, with name and definition_version. These read
+  permissions never grant submission, execution or access to private options.
   This synchronous callback must return promptly; it must not call back into the
   workflow owner while that owner is evaluating a command.
   """

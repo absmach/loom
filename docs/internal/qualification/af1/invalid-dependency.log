@@ -1,0 +1,1 @@
+{"profile":"fixed-v1","valid":false,"diagnostics":[{"code":"unknown_dependency","message":"Reference an existing step ID.","path":"/steps/1/dependencies/0"}],"schema_version":1,"truncated":false,"checks":"structure"}

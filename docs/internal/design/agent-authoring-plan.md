@@ -1,9 +1,17 @@
 # Agent authoring and operation implementation plan
 
-**Status:** Accepted priority and planned implementation; no new tooling is claimed shipped.
+**Status:** AF1 A0–A3 tooling implemented and deterministically qualified. Model-based authoring baseline and A4–A6 remain open.
 **Date:** 2026-10-05. **Baseline:** `8f1ea21`.
 **Requirements:** [Platform PRD](loom-platform-prd.md), AF-01–AF-10.
 **Programme:** [Complete implementation programme](loom-completion-plan.md), W19.
+
+**Delivery update — 2026-10-08:** AF1 now provides the [authoring quickstart](../../authoring.md),
+native-derived fixed-v1 schema and diagnostics, scoped HTTP discovery/validation,
+minimal development CLI, coding/document scaffolds, public SDK fixtures and trusted
+Compose registration. See the [contract and baseline](authoring-v1.md) and
+[qualification](../qualification/af1/README.md). This supersedes the implementation
+status in the historical restart note below. The model-based baseline is explicitly
+unsupported by the available evaluation environment; it is not replaced by test timing.
 
 **Next-session update — 2026-10-08:** the local Compose deployment is complete at
 `7993fda`. The next retained slice is AF1/A0–A3, brought forward ahead of HA and
@@ -60,28 +68,28 @@ minimum development command surface from A3. Begin with fixed-workflow examples;
 extends the tools and evaluations to the completed loop/wait/child semantics.
 Do not label AF1 a complete deployment platform or a completed W19.
 
-- [ ] Audit the current authoring journey from a clean consumer repository, including
+- [x] Audit the current authoring journey from a clean consumer repository, including
   source, docs, schemas, SDK builders, registration and fixture execution. Record gaps
   against AF-01–AF-10; distinguish platform tooling from historical coding interfaces.
-- [ ] Define the versioned authoring contract, structured diagnostic envelope, catalogue
+- [x] Define the versioned authoring contract, structured diagnostic envelope, catalogue
   scope and package ownership. Record how local validation differs from authorized
   server/environment checks. Preserve existing native and registered-workflow semantics.
-- [ ] Provide one agent starting document and a discoverable capability/operation
+- [x] Provide one agent starting document and a discoverable capability/operation
   catalogue. Bound summaries and page larger results; keep secret options and private
   policies out of discovery. Add response schemas needed for this common path.
-- [ ] Generate/check structural definition and operation schemas against native
+- [x] Generate/check structural definition and operation schemas against native
   fixtures. Return stable error codes and source paths for unknown operations, invalid
   dependencies, cycles, input mismatches, incompatible versions and unsupported features.
-- [ ] Ship coding and non-coding scaffolds with small operation implementations,
+- [x] Ship coding and non-coding scaffolds with small operation implementations,
   explicit limits/effects and deterministic fixtures. Document reusable composition
   and how to revise an operation or workflow version without changing old runs.
-- [ ] Implement the minimal scriptable discover/scaffold/validate/test/run/inspect
+- [x] Implement the minimal scriptable discover/scaffold/validate/test/run/inspect
   path. Select exact command names and package layout in A0; names in this plan are
   capabilities, not a promise that a `loom` executable currently exists.
-- [ ] Exercise an owned development host with definitions registered through its
+- [x] Exercise an owned development host with definitions registered through its
   trusted configuration. Generate the required configuration/artifact and expose
   prerequisites; do not make runtime executable uploads an AF1 shortcut.
-- [ ] Check contract/schema freshness, bounded diagnostic output, denied scope,
+- [x] Check contract/schema freshness, bounded diagnostic output, denied scope,
   deterministic fixture results and independent client use in CI or the repository's
   conformance runner. Avoid mandatory GUI actions and private engine/store access.
 - [ ] Run the baseline agent-authoring evaluation; publish all attempts, interventions
@@ -157,7 +165,8 @@ Report unsuccessful and interrupted attempts with their reason and denominator.
 ## Completion and status
 
 - [x] Record the owner-approved platform goal, PRD, delivery slices and programme gates.
-- [ ] A0–A3 / AF1 implemented and measured against today's supported fixed workflows.
+- [x] A0–A3 / AF1 tools implemented and deterministic fixed-workflow development cycle measured.
+- [ ] Reproducible model-based E1–E4 authoring baseline and numeric model budgets (AF-09).
 - [ ] A4 full tools and versioned deployment cycle qualified with two agent clients.
 - [ ] A5 new engine semantics have equally usable authoring and recovery interfaces.
 - [ ] A6 benchmark thresholds, manifests and reproducible evidence published.

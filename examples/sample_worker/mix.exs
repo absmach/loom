@@ -7,7 +7,10 @@ defmodule SampleWorker.MixProject do
       version: "0.1.0",
       elixir: "~> 1.17",
       start_permanent: Mix.env() == :prod,
-      deps: [{:loom_client, path: Path.expand("../../packages/loom_client", __DIR__)}],
+      deps: [
+        {:loom_client, path: Path.expand("../../packages/loom_client", __DIR__)},
+        {:authoring_worker, path: "../authoring_worker"}
+      ],
       releases: [sample_worker: []]
     ]
   end

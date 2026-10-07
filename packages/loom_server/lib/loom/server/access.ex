@@ -64,6 +64,8 @@ defmodule Loom.Server.Access do
     %{
       schema_version: 1,
       api_version: "1",
+      authoring_methods:
+        if(worker?(principal), do: [], else: ["schema", "catalogue", "validate"]),
       methods: methods,
       worker_methods:
         if(worker?(principal),

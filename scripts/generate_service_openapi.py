@@ -50,7 +50,7 @@ for evidence_schema, collection in [(MEASUREMENTS, "counters"), (ATTRIBUTION, "i
                                  "then": {"properties": {collection: {"minItems": 1}}},
                                  "else": {"properties": {collection: {"maxItems": 0}}}}]
 SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID,
-              "input": JSON_VALUE, "session": SESSION}, ["session"])
+              "input": JSON_VALUE, "session": SESSION, "expected_definition_digest": string(64, 64)}, ["session", "expected_definition_digest"])
 STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
 LIST = {**PAGE, "after_id": string(), "order": enum("workflow_id", "created_desc"),
@@ -69,6 +69,24 @@ RESPONSES = {
             "properties": {"code": {"type": "string"}, "path": {"type": "array", "items": {}},
                            "reason": {"type": "string"}, "oldest_cursor": integer(), "latest_cursor": integer()}, "additionalProperties": True}}},
 }
+
+
+AUTHORING_DEFINITION = json.loads((ROOT / "packages/loom_authoring/priv/definition.schema.json").read_text())
+RESPONSES.update({
+    "AuthoringSchema": obj({"schema_version": {"const": 1}, "capabilities": {"type": "object"}, "definition": {"type": "object"}}),
+    "AuthoringCatalogue": obj({"schema_version": {"const": 1}, "profile": {"const": "fixed-v1"},
+        "entries": array({"oneOf": [
+            obj({"kind": {"const": "operation"}, "operation": ID, "version": ID,
+                 "effect": enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation"),
+                 "dispatch": enum("execute", "submit", "remote"), "reserve_microunits": integer(),
+                 "contract": {"type": ["object", "null"]}}),
+            obj({"kind": {"const": "workflow"}, "name": ID, "version": ID, "definition_digest": string(64, 64)})]}, 0, 20),
+        "has_more": BOOL, "next_cursor": {"type": ["string", "null"], "maxLength": 128}}),
+    "AuthoringValidation": obj({"schema_version": {"const": 1}, "profile": {"const": "fixed-v1"},
+        "valid": BOOL, "diagnostics": array(obj({"code": ID, "path": string(131072), "message": string(512)}), 0, 32),
+        "truncated": BOOL, "checks": enum("structure", "structure_and_catalogue", "structure_and_visible_catalogue"),
+        "definition_digest": string(64, 64)}, ["definition_digest"]),
+})
 
 
 def generate():
@@ -105,6 +123,9 @@ def generate():
     run = "/v1/runs/{run}"
     attempt = run + "/steps/{step}/attempts/{attempt}"
     add("capabilities", "get", "/v1/capabilities")
+    add("authoring_schema", "get", "/v1/authoring/schema", schema="AuthoringSchema")
+    add("authoring_catalogue", "get", "/v1/authoring/catalogue", {"limit": integer(1, 20), "cursor": string(128)}, schema="AuthoringCatalogue")
+    add("validate_definition", "post", "/v1/authoring/validate", body=obj({"definition": AUTHORING_DEFINITION}), schema="AuthoringValidation")
     add("submit", "post", "/v1/runs", body=SUBMIT)
     add("get", "get", run)
     add("list", "get", "/v1/runs", LIST)

@@ -1,0 +1,148 @@
+{
+  "profile": "af1-development-v1",
+  "kind": "deterministic",
+  "model_evaluation": {
+    "status": "unsupported",
+    "reason": "No instrumented independent agent-client benchmark configured"
+  },
+  "revision": "4441428bb7843a39617fe6614817d5e368ace6ed",
+  "steps": [
+    {
+      "name": "coding-scaffold",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.355,
+      "passed": true
+    },
+    {
+      "name": "coding-validate",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.162,
+      "passed": true
+    },
+    {
+      "name": "coding-fixture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.746,
+      "passed": true
+    },
+    {
+      "name": "coding-registration",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.765,
+      "passed": true
+    },
+    {
+      "name": "document-scaffold",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.988,
+      "passed": true
+    },
+    {
+      "name": "document-validate",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.054,
+      "passed": true
+    },
+    {
+      "name": "document-fixture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.102,
+      "passed": true
+    },
+    {
+      "name": "document-registration",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.936,
+      "passed": true
+    },
+    {
+      "name": "invalid-dependency",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.034,
+      "passed": true
+    },
+    {
+      "name": "dependency-repair",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.127,
+      "passed": true
+    },
+    {
+      "name": "failed-check",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 6.082,
+      "passed": true
+    },
+    {
+      "name": "candidate-repair",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.303,
+      "passed": true
+    },
+    {
+      "name": "unsupported",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.119,
+      "passed": true
+    },
+    {
+      "name": "unavailable",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.053,
+      "passed": true
+    },
+    {
+      "name": "version",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.182,
+      "passed": true
+    },
+    {
+      "name": "input",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 0.962,
+      "passed": true
+    },
+    {
+      "name": "database",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 3.869,
+      "passed": true
+    },
+    {
+      "name": "migrations",
+      "returncode": 1,
+      "expected": 0,
+      "seconds": 0.073,
+      "passed": false
+    },
+    {
+      "name": "cleanup",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.305,
+      "passed": true
+    }
+  ],
+  "result": "failed",
+  "cleanup": "passed",
+  "error": "migrations: unexpected exit 1",
+  "total_seconds": 28.221
+}

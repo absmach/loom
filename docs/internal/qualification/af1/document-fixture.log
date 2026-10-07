@@ -1,0 +1,1 @@
+{"profile":"fixed-v1","status":"completed","valid":true,"diagnostics":[],"outputs":{"check":{"length":16,"passed":true},"extract":{"source":"fixture","text":"Example document"},"label":{"label":"reviewed"},"publish":{"destination":"fixture-only","published":true}},"schema_version":1,"truncated":false,"elapsed_ms":87,"approval_replay":true,"submission_replay":true}

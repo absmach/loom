@@ -1,6 +1,9 @@
 defmodule DashboardHost.Service do
   @moduledoc "Optional local sample API on the dashboard's existing coordinator."
   @operations ["sample.draft", "sample.review"]
+  def operation_names,
+    do: @operations ++ Enum.map(Map.keys(AuthoringWorker.Contracts.all()), &elem(&1, 0))
+
   @worker_actions [
     :worker_discover,
     :worker_presence,
@@ -17,7 +20,7 @@ defmodule DashboardHost.Service do
   def operations do
     if enabled?() do
       Map.new(
-        @operations,
+        operation_names(),
         &{{&1, "1"},
          %{
            module: __MODULE__,
@@ -44,10 +47,42 @@ defmodule DashboardHost.Service do
 
     base = %{base | steps: steps, limits: %{base.limits | max_duration_ms: 3_600_000}}
 
-    %{
+    Map.merge(development_workflows(), %{
       {"compose-sample", "1"} => %{base | name: "compose-sample"},
       {"compose-smoke", "1"} => %{base | name: "compose-smoke", steps: Enum.take(steps, 2)}
-    }
+    })
+  end
+
+  # This directory is trusted host configuration, mounted read-only. The API
+  # never uploads code or writes registrations. Invalid/conflicting entries fail startup.
+  def development_workflows do
+    case System.get_env("LOOM_AUTHORING_DIRECTORY") do
+      nil ->
+        %{}
+
+      directory ->
+        files = Path.wildcard(Path.join(directory, "*.json")) |> Enum.sort()
+        true = length(files) <= 32
+
+        Enum.reduce(files, %{}, fn file, acc ->
+          true = File.stat!(file).size <= 131_072
+          {:ok, definition} = Loom.Authoring.decode(File.read!(file))
+
+          report =
+            Loom.Authoring.validate(
+              File.read!(file),
+              Enum.map(AuthoringWorker.Contracts.all(), fn {{name, version}, contract} ->
+                Map.merge(contract, %{"operation" => name, "version" => version})
+              end)
+            )
+
+          true = report.valid
+          key = {definition.name, definition.definition_version}
+          false = Map.has_key?(acc, key)
+          false = definition.name in ["compose-sample", "compose-smoke"]
+          Map.put(acc, key, definition)
+        end)
+    end
   end
 
   def children do
@@ -61,6 +96,7 @@ defmodule DashboardHost.Service do
            instance: DashboardHost.Loom,
            http: options[:http],
            workflows: workflows(),
+           operation_contracts: AuthoringWorker.Contracts.all(),
            authenticate: &authenticate/1
          ]}
       ]
@@ -107,7 +143,7 @@ defmodule DashboardHost.Service do
     operation = Map.get(resource, :operation)
 
     if enabled?() and context == worker_context() and action in @worker_actions and
-         (operation == nil or operation in @operations), do: :allow, else: :deny
+         (operation == nil or operation in operation_names()), do: :allow, else: :deny
   end
 
   def submit_sample do

@@ -1,0 +1,6 @@
+%{
+  "epgsql": {:hex, :epgsql, "4.8.0", "c491b141b8c37bce7b67f2079f168f339bb374a7cf9a286cb3b40ad1cd3fabe5", [:rebar3], [], "hexpm", "00e550006a62fb439fc7e879419443c889c34605e9b9dc406029d8baa1ad79d8"},
+  "jason": {:hex, :jason, "1.4.5", "2e3a008590b0b8d7388c20293e9dcc9cf3e5d642fd2a114e4cbbb52e595d940a", [:mix], [{:decimal, "~> 1.0 or ~> 2.0 or ~> 3.0", [hex: :decimal, repo: "hexpm", optional: true]}], "hexpm", "b0c823996102bcd0239b3c2444eb00409b72f6a140c1950bc8b457d836b30684"},
+  "opentelemetry_api": {:hex, :opentelemetry_api, "1.5.0", "1a676f3e3340cab81c763e939a42e11a70c22863f645aa06aafefc689b5550cf", [:mix, :rebar3], [], "hexpm", "f53ec8a1337ae4a487d43ac89da4bd3a3c99ddf576655d071deed8b56a2d5dda"},
+  "pooler": {:hex, :pooler, "1.7.0", "68e8ca39ecc8cb912c0f82817840afde397582961d945b2f9c78a284ed9062e7", [:rebar3], [], "hexpm", "bf1aa2e94a7086f97cfa1b9ceebc462e6437ee7961d016d1384e4845e82b3ae5"},
+}

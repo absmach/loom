@@ -5,12 +5,15 @@ defmodule SampleWorker.Operation do
 
     case recover(envelope, options) do
       :unknown ->
-        result = %{
-          "outcome" => "completed",
-          "usage_microunits" => 0,
-          "receipt_ref" => "sample:" <> envelope["operation_id"],
-          "output" => %{"text" => text(envelope["operation"]), "mode" => "deterministic"}
-        }
+        result =
+          if String.starts_with?(envelope["operation"], "authoring."),
+            do: AuthoringWorker.Operation.result(envelope),
+            else: %{
+              "outcome" => "completed",
+              "usage_microunits" => 0,
+              "receipt_ref" => "sample:" <> envelope["operation_id"],
+              "output" => %{"text" => text(envelope["operation"]), "mode" => "deterministic"}
+            }
 
         # The only effect is this receipt. Publish a flushed file atomically;
         # a leftover temporary file never counts as observed completion.

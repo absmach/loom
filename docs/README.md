@@ -10,6 +10,7 @@ are useful for disposable tests.
 
 | You want to… | Start here |
 | --- | --- |
+| Create and diagnose a workflow as an agent | [Authoring quickstart](authoring.md) |
 | Try a workflow in a browser without a model account | [Getting started](getting-started.md) |
 | Understand runs, attempts, gates and recovery | [Core concepts](concepts.md) |
 | Use the shared service and independent workers | [Server](../packages/loom_server/README.md) and [client](../packages/loom_client/README.md) |
@@ -22,6 +23,9 @@ are useful for disposable tests.
 | Change Loom itself | [Developer guide](internal/development.md) |
 
 ## What is shipped
+
+- **Workflow authoring:** schemas, scoped operation discovery, structured diagnostics,
+  development commands and deterministic coding/document fixtures. See [Authoring](authoring.md).
 
 - **Loom engine:** Erlang/OTP applications `loom_core` and `loom_store`.
 - **Elixir SDK:** builders, commands, queries, subscriptions, effects and outbox

@@ -28,3 +28,10 @@ and map public receipts/errors to the client. Do not expose arbitrary operation
 modules, database credentials or Erlang distribution credentials to users.
 A shared remote Loom service/API is planned; it is not an available endpoint in
 this release. See [MCP integration](mcp.md) for the same boundary over that transport.
+
+## Workflow development commands
+
+AF1 supplies `python3 scripts/loom_dev.py` (or `mix loom.dev` in
+`packages/loom_authoring`) for discover/scaffold/validate/test/register/run/inspect
+and canonical source diff. Start with [Authoring](authoring.md). It is a development
+tool package; the historical standalone runtime executable remains removed.

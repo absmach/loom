@@ -114,3 +114,13 @@ interactive sample, approves it through the UI and checks completion after reloa
 Credential initialization can be checked without Docker with
 `python3 scripts/test_compose.py`. It verifies repeated initialization, preservation
 of retained secrets, and TLS certificate hostname validation.
+
+## Authoring development workflows
+
+The Compose host and independent worker include the six deterministic `authoring.*`
+operations. Initialize the stack, then export definitions with
+`python3 scripts/loom_dev.py register WORKFLOW.json .local/compose/authoring`.
+The directory is mounted read-only and loaded at host startup. Restart the host to
+load a new version; rebuild the worker when changing reviewed operation code.
+No runtime executable upload is exposed. See [Authoring](authoring.md) for the full
+scaffold, fixture, registration and API journey.

@@ -1,0 +1,302 @@
+{
+  "profile": "af1-development-v1",
+  "kind": "deterministic",
+  "model_evaluation": {
+    "status": "unsupported",
+    "reason": "No instrumented independent agent-client benchmark configured"
+  },
+  "revision": "4441428bb7843a39617fe6614817d5e368ace6ed",
+  "source_sha256": "5d65045074f54593f877590e5808b50080dfd3003afe4913184413137bd0db81",
+  "toolchain": "Erlang/OTP 29 [erts-17.0.1] [source] [64-bit] [smp:22:22] [ds:22:22:10] [async-threads:1] [jit:ns]\n\nElixir 1.20.2 (compiled with Erlang/OTP 29)\n",
+  "images": {
+    "loom-af1-host": "sha256:9db5f019d449b07597847efef7e5c297971cd2062af0ad65819b96374acf8879",
+    "loom-af1-worker": "sha256:d812cbf97ccd50bb99a86bc436fa3684cf535972c7b263b6328ea9d3a1eec8bd"
+  },
+  "steps": [
+    {
+      "name": "sdk-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.095,
+      "passed": true
+    },
+    {
+      "name": "http-recovery-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 11.925,
+      "passed": true
+    },
+    {
+      "name": "cli-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 6.599,
+      "passed": true
+    },
+    {
+      "name": "independent-worker-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.089,
+      "passed": true
+    },
+    {
+      "name": "schema-conformance",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.157,
+      "passed": true
+    },
+    {
+      "name": "schema-freshness",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.084,
+      "passed": true
+    },
+    {
+      "name": "architecture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.127,
+      "passed": true
+    },
+    {
+      "name": "coding-scaffold",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.562,
+      "passed": true
+    },
+    {
+      "name": "coding-validate",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.915,
+      "passed": true
+    },
+    {
+      "name": "coding-fixture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.176,
+      "passed": true
+    },
+    {
+      "name": "coding-registration",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.988,
+      "passed": true
+    },
+    {
+      "name": "document-scaffold",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.996,
+      "passed": true
+    },
+    {
+      "name": "document-validate",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.029,
+      "passed": true
+    },
+    {
+      "name": "document-fixture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.141,
+      "passed": true
+    },
+    {
+      "name": "document-registration",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.01,
+      "passed": true
+    },
+    {
+      "name": "invalid-dependency",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.129,
+      "passed": true
+    },
+    {
+      "name": "dependency-repair",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.001,
+      "passed": true
+    },
+    {
+      "name": "failed-check",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 6.196,
+      "passed": true
+    },
+    {
+      "name": "candidate-repair",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.092,
+      "passed": true
+    },
+    {
+      "name": "unsupported",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 0.973,
+      "passed": true
+    },
+    {
+      "name": "unavailable",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.057,
+      "passed": true
+    },
+    {
+      "name": "version",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.031,
+      "passed": true
+    },
+    {
+      "name": "input",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.045,
+      "passed": true
+    },
+    {
+      "name": "database",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 3.916,
+      "passed": true
+    },
+    {
+      "name": "migrations",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 2.621,
+      "passed": true
+    },
+    {
+      "name": "host-worker",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 12.32,
+      "passed": true
+    },
+    {
+      "name": "discovery",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.148,
+      "passed": true
+    },
+    {
+      "name": "coding-remote-validation",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.166,
+      "passed": true
+    },
+    {
+      "name": "coding-run",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.229,
+      "passed": true
+    },
+    {
+      "name": "coding-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.184,
+      "passed": true
+    },
+    {
+      "name": "document-remote-validation",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.238,
+      "passed": true
+    },
+    {
+      "name": "document-run",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.394,
+      "passed": true
+    },
+    {
+      "name": "document-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.142,
+      "passed": true
+    },
+    {
+      "name": "trusted-approval",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.739,
+      "passed": true
+    },
+    {
+      "name": "restart",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.708,
+      "passed": true
+    },
+    {
+      "name": "restart-ready",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 5.687,
+      "passed": true
+    },
+    {
+      "name": "coding-inspect",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.116,
+      "passed": true
+    },
+    {
+      "name": "document-inspect",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.185,
+      "passed": true
+    },
+    {
+      "name": "cleanup",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.162,
+      "passed": true
+    }
+  ],
+  "result": "passed",
+  "cleanup": "passed",
+  "remote_journey_seconds": 19.139,
+  "runs": {
+    "coding": "wf-22f7911156e8df1f3529da071ab985136a374afb2fbbafd6c99d0835b00b6ec3",
+    "document": "wf-f9056c46ae559ba9d2054c12cfc09c0b644d39571aab18be5a769c23b7a8a8d4"
+  },
+  "receipt_count": 6,
+  "receipt_reexecution": false,
+  "gate_blocked_publication": true,
+  "deliberate_repairs": 2,
+  "total_seconds": 82.607
+}

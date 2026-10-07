@@ -44,10 +44,12 @@ def initialize():
                      "app.token", "worker.token", "postgres-ca.crt", "postgres.crt", "postgres.key"):
             if not (STATE / name).is_file():
                 raise RuntimeError(f"Missing {name}; restore the existing credentials, do not regenerate them")
+        (STATE / "authoring").mkdir(exist_ok=True, mode=0o700)
         return
     if STATE.exists() and any(STATE.iterdir()):
         raise RuntimeError("Incomplete initialization; inspect .local/compose before retrying")
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (STATE / "authoring").mkdir(exist_ok=True, mode=0o700)
     os.chmod(STATE, 0o700)
     for name in ("admin.password", "runtime.password", "receipt.key", "session.key", "app.token", "worker.token"):
         with (STATE / name).open("x") as stream:

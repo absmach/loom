@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "expected_status": "completed",
+  "approve_gates": [
+    "approve"
+  ],
+  "outputs": {
+    "extract": {
+      "text": "Example document",
+      "source": "fixture"
+    },
+    "check": {
+      "passed": true,
+      "length": 16
+    },
+    "label": {
+      "label": "reviewed"
+    },
+    "publish": {
+      "published": true,
+      "destination": "fixture-only"
+    }
+  }
+}

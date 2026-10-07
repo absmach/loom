@@ -13,6 +13,7 @@ COPY packages/loom_server packages/loom_server
 COPY packages/loom_dashboard packages/loom_dashboard
 COPY examples/dashboard_host examples/dashboard_host
 COPY examples/sample_worker examples/sample_worker
+COPY examples/authoring_worker examples/authoring_worker
 
 FROM source AS host-build
 WORKDIR /src/examples/dashboard_host

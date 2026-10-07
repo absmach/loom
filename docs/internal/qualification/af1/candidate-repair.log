@@ -1,0 +1,1 @@
+{"profile":"fixed-v1","status":"completed","valid":true,"diagnostics":[],"outputs":{"generate":{"language":"elixir","source":"def hello, do: :world"},"verify":{"passed":true}},"schema_version":1,"truncated":false,"elapsed_ms":62,"approval_replay":false,"submission_replay":true}

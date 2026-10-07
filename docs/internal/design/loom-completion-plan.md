@@ -1,5 +1,21 @@
 # Loom complete implementation programme
 
+## AF1 delivery — 2026-10-08
+
+The next Loom-only slice from the restart handoff is implemented: native-derived
+fixed-workflow schemas, bounded source diagnostics, scoped operation/workflow
+catalogue, development commands, coding/document scaffolds, deterministic SDK
+fixtures, immutable local registration and Compose worker execution. Submissions
+can bind an expected definition digest. Existing execution and recovery ownership
+remain in the engine and independent worker runtime.
+
+Start with [Authoring](../../authoring.md). The [contract and baseline](authoring-v1.md)
+and [qualification record](../qualification/af1/README.md) distinguish deterministic
+acceptance from the unmeasured model-based authoring baseline. AF1 tooling delivery
+does not close AF-09, full W19, A4–A6, HA or external integrations. The historical
+restart section below records the starting state; its “implementation has not
+started” statement is superseded by this delivery.
+
 ## Resume after PC restart — 2026-10-08
 
 The user requested this handoff before resetting their PC. Stop after saving and
@@ -403,9 +419,10 @@ not merely an empty worker queue.
 - [x] S4 (bounded single-owner profile): W4 pools/fairness, W7 Airlock execution
   and usage bridge, required W8 maintenance/overlap prevention, schema 12 and
   public SDK/client/API contracts. See [delivery and qualification](s4-runtime-admission.md).
-- [ ] AF1 / W19 A0–A3 (after infrastructure milestones): clean-repository baseline,
+- [x] AF1 / W19 A0–A3 tooling: clean-repository deterministic baseline,
   discoverable schemas/catalogues, composition/scaffolding, structured diagnostics,
   deterministic fixture harness and minimal discover/validate/test/run/inspect tools.
+- [ ] AF-09 reproducible model-based baseline, model budgets and subsequent A4–A6 qualification.
 
 Workers can discover workflows automatically and waiting attempts no longer consume
 local execution slots. Restart reattachment preserves original attempt identity and

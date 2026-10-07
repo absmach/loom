@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "definition_version": "1",
+  "policy_version": "1",
+  "limits": {
+    "max_steps": 8,
+    "max_attempts": 1,
+    "max_duration_ms": 60000,
+    "max_output_bytes": 4096,
+    "max_cost_microunits": 0
+  },
+  "name": "authoring-code",
+  "steps": [
+    {
+      "id": "generate",
+      "kind": "operation",
+      "operation": "authoring.generate",
+      "operation_version": "1",
+      "dependencies": [],
+      "input": {
+        "source": "def hello, do: :world"
+      }
+    },
+    {
+      "id": "verify",
+      "kind": "operation",
+      "operation": "authoring.verify",
+      "operation_version": "1",
+      "dependencies": [
+        "generate"
+      ],
+      "input": {
+        "contains": ":world"
+      }
+    }
+  ]
+}

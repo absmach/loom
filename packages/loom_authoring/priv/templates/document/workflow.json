@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "definition_version": "1",
+  "policy_version": "1",
+  "limits": {
+    "max_steps": 8,
+    "max_attempts": 1,
+    "max_duration_ms": 60000,
+    "max_output_bytes": 4096,
+    "max_cost_microunits": 0
+  },
+  "name": "authoring-document",
+  "steps": [
+    {
+      "id": "extract",
+      "kind": "operation",
+      "operation": "authoring.extract",
+      "operation_version": "1",
+      "dependencies": [],
+      "input": {}
+    },
+    {
+      "id": "check",
+      "kind": "operation",
+      "operation": "authoring.check",
+      "operation_version": "1",
+      "dependencies": [
+        "extract"
+      ],
+      "input": {
+        "min_length": 3
+      }
+    },
+    {
+      "id": "label",
+      "kind": "operation",
+      "operation": "authoring.label",
+      "operation_version": "1",
+      "dependencies": [
+        "extract"
+      ],
+      "input": {
+        "label": "reviewed"
+      }
+    },
+    {
+      "id": "approve",
+      "kind": "gate",
+      "policy": "fixture-approval-v1",
+      "dependencies": [
+        "check",
+        "label"
+      ]
+    },
+    {
+      "id": "publish",
+      "kind": "operation",
+      "operation": "authoring.publish",
+      "operation_version": "1",
+      "dependencies": [
+        "approve"
+      ],
+      "input": {}
+    }
+  ]
+}

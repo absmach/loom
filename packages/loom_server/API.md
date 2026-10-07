@@ -555,3 +555,24 @@ schemas in [OpenAPI](priv/openapi.json). Native SDK methods are
 See [storage lifecycle](../../docs/storage-lifecycle.md) for all action fields,
 roles, examples, bounds and the controlled restore procedure. Server credentials
 resolve scope and actor; clients cannot supply either in the body.
+
+## Fixed-workflow authoring (AF1)
+
+- `GET /v1/authoring/schema`: fixed-v1 capabilities and the native-derived structural definition schema.
+- `GET /v1/authoring/catalogue?limit=20&cursor=...`: at most 20 currently visible operation/workflow summaries. Native `observe_authoring`, per-operation `observe_operation`, and per-workflow `observe_workflow_definition` checks apply; workflows are also restricted by the credential allowlist. Follow `next_cursor` while `has_more`; refresh after `stale_cursor`.
+- `POST /v1/authoring/validate` with `{ "definition": {...} }`: native structural/semantic validation plus available step-input contracts. Returns `valid`, `diagnostics`, `truncated`, `checks` and, for a structurally valid definition, `definition_digest`. Invalid authored source is a successful validation response with `valid: false`; authentication/request failures retain normal HTTP errors. This read-only POST needs no command ID.
+
+Worker credentials cannot use these routes. Schema is generic public contract data;
+catalogue and validation require current host permissions. Validation does not grant
+execution authority. Unknown and invisible operations are both `operation_unavailable`.
+Diagnostic paths use JSON Pointer with zero-based indices; at most 32 are returned.
+`operation_contracts` is optional trusted server configuration keyed by
+`{operation, version}`. Its bounded JSON-keyed description/input_schema/output_schema
+metadata is separate from private operation options. Effects/dispatch/reservations
+always come from the actual engine registry. See [the authoring contract](../../docs/internal/design/authoring-v1.md).
+
+Submission and child submission optionally accept `expected_definition_digest`.
+The service compares it to the exact registered definition before native admission;
+a mismatch returns HTTP 409 `definition_version_conflict`. This prevents a registry
+restart/change between CLI discovery and submission from silently selecting different
+source. The existing native command still owns idempotency and frozen run definitions.

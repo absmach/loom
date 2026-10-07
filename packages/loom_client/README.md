@@ -203,3 +203,11 @@ S6 extends `Loom.Client.Lifecycle` to 27 operations and adds `Loom.Client.Servic
 for liveness/readiness probes. The generated contract now has 102 HTTP operations.
 See [service operations](../../docs/service-operations.md) for command examples,
 credential rotation, active restore settlement and permanent namespace retirement.
+
+## Workflow authoring discovery
+
+`authoring_schema(client)`, `authoring_catalogue(client, limit: 20, cursor: "")`
+and `validate_definition(client, json_definition)` expose the AF1 authoring path.
+These calls neither register code nor grant execution permission. Submission can
+include `"expected_definition_digest"` to bind it to reviewed registered source.
+See [Authoring](../../docs/authoring.md) for tools and examples.
