@@ -5,6 +5,13 @@
 **Requirements:** [Platform PRD](loom-platform-prd.md), AF-01–AF-10.
 **Programme:** [Complete implementation programme](loom-completion-plan.md), W19.
 
+**Next-session update — 2026-10-08:** the local Compose deployment is complete at
+`7993fda`. The next retained slice is AF1/A0–A3, brought forward ahead of HA and
+external product integrations, and confined to the Loom repository. Implementation
+has not started. The [restart handoff](loom-completion-plan.md#resume-after-pc-restart--2026-10-08)
+records the scope, acceptance boundary, repository restrictions and startup commands.
+This update supersedes the older delivery order below where it conflicts.
+
 W19 makes agents the primary authors and operators of Loom workflows. The owner
 confirmed infrastructure-first delivery: finish S2c, continue the infrastructure and
 integration milestones, then build dedicated authoring tooling and evaluations.

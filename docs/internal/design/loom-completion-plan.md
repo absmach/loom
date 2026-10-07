@@ -1,5 +1,65 @@
 # Loom complete implementation programme
 
+## Resume after PC restart — 2026-10-08
+
+The user requested this handoff before resetting their PC. Stop after saving and
+pushing the handoff; resume implementation when they return.
+
+**Repository boundary:** work only in `/src/loom`, remote
+`git@github.com:absmach/loom.git`, branch `main`. Commit/push instructions apply only
+to this repository. Never edit, commit, push, deploy, or attempt cleanup in Atomic,
+Airlock or any other repository without explicit repository-specific authorization.
+Earlier cross-repository work was outside the user's intended scope. Do not repeat
+it or interpret historical integration plans below as permission.
+
+**Completed:** commit `7993fda` on Loom `main` delivers the local Compose stack.
+It includes the API/dashboard on one coordinator, PostgreSQL with verified TLS,
+an independent deterministic worker, persistent state, explicit migrations,
+credential initialization and health checks. Validation: 190 dashboard tests passed
+(6 configured exclusions), 3 credential tests passed, existing browser regressions
+and restart checks passed, and Compose workflow/approval/persistence checks passed.
+One database-timeout/ownership-loss shutdown was recovered by deliberate restart;
+the approved workflow remained completed. See the delivery notes below.
+
+**Next slice:** W19 / AF1, A0–A3: workflow authoring and development tools, entirely
+inside Loom. Bring this existing milestone forward ahead of HA and external product
+integration. This sequencing update supersedes the older infrastructure-first order
+where it conflicts; it does not mark the wider roadmap complete.
+
+- Discoverable operation definitions and workflow schemas.
+- Structured validation diagnostics with exact source locations.
+- A minimal scaffold/validate/test/run/inspect development command surface.
+- Coding and non-coding examples with deterministic workers.
+- Trusted development-workflow registration in the local Compose host.
+- Record the authoring baseline, unsupported cases and fixture/evaluation results
+  required by [the A0–A3 plan](agent-authoring-plan.md).
+
+**Finish line:** an agent starts with a fresh example, authors a workflow, fixes a
+validation error, executes it and inspects results using documented public
+interfaces, without reading engine internals or copying a scheduler. A0 is a short
+audit within this batch. Reuse existing builders, validators and service/client
+contracts. Full MCP/deployment tooling and A4–A6 remain later work; do not silently
+expand this batch or claim all of W19 complete.
+
+After Docker is available again, restart the existing local images from the Loom
+repository root:
+
+```sh
+docker compose --env-file .local/compose/compose.env up -d --no-build --wait loom worker
+python3 scripts/compose.py status
+```
+
+Dashboard: `http://localhost:4116/loom`; API: `http://localhost:4117`.
+For a fresh checkout or rebuilding, use `python3 scripts/compose.py up` and the
+[Compose guide](../../docker-compose.md). No authoring implementation has started.
+
+`.local/compose` contains credentials, receipt authority and worker state;
+`loom-local_postgres` is the persistent Docker database volume. Both stay local and
+out of Git. Preserve them across a machine reset; the Git repository is not a backup
+of runtime data or secrets. `/tmp` regression logs may disappear after reboot; the
+validation summary above remains versioned. Do not regenerate missing credentials
+against an existing database.
+
 ## Repository scope — 2026-10-07
 
 Current work is authorized only in this Loom repository. References below to
