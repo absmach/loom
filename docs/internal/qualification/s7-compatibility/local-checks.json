@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "atomic_precommit": {
+    "passed": 1745,
+    "skipped": 1,
+    "excluded": 1
+  },
+  "focused_contracts": {
+    "passed": 177,
+    "skipped": 1
+  },
+  "evidence_tooling": {
+    "passed": 24
+  },
+  "logs": {
+    "atomic-precommit": {
+      "path": "/tmp/atomic-compat-final-oct7/atomic-precommit.log",
+      "sha256": "7d41dd121ec7ce7abd074854d74e230ac9f9c1f2808d2746cc88138c3f03be8f"
+    },
+    "atomic-contracts": {
+      "path": "/tmp/atomic-compat-final-oct7/atomic-contracts.log",
+      "sha256": "98a0e1e316390c535ddaf57c8b7d10010427746f93272e75742c19cad9aa7fb6"
+    },
+    "atomic-boundaries": {
+      "path": "/tmp/atomic-compat-final-oct7/atomic-boundaries.log",
+      "sha256": "20d14498c8ab4c1172b904877e8fa2a85cd3dfbe240aa352dd89710923de80dd"
+    },
+    "restore-verify": {
+      "path": "/tmp/atomic-compat-final-oct7/restore-verify.log",
+      "sha256": "82f9a4b412bf467b36fb9418306a3fb65d326876f5028b602775c1367c9eaa82"
+    },
+    "atomic-parity": {
+      "path": "/tmp/atomic-compat-parity-oct7/execution/atomic-parity.log",
+      "sha256": "dc359491fce5b76df1f7c4443c38b26f94962a3eb78b8715775ab369c2a02d63"
+    },
+    "release-build": {
+      "path": "/tmp/atomic-compat-release-oct7/build.log",
+      "sha256": "1beba41ea1a8f81e59eb1e6d4471314f62758b60771ba75ba1d2c2981d4ce01e"
+    },
+    "release-fresh-migrations": {
+      "path": "/tmp/atomic-compat-release-oct7/fresh-migrations.log",
+      "sha256": "a5f9fb9b70e279b659e48f4a5a8515e189016152c1e99b73bf29d6af487c6528"
+    },
+    "release-nonroot-writable-state": {
+      "path": "/tmp/atomic-compat-release-oct7/nonroot-writable-state.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "release-release-controls": {
+      "path": "/tmp/atomic-compat-release-oct7/release-controls.log",
+      "sha256": "206ee524ac11993b9a6f652b3e09cd369116b5994f2d85fcdce4f9d8ea53225e"
+    }
+  },
+  "source_note": "After the integration run, only the acceptance checker blocker description changed to remove the deleted synchronous restore API. Its 24 Python contracts passed afterward. Parity binds the updated Loom tooling digest; all reports bind the same Atomic source."
+}

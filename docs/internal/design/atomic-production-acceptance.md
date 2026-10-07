@@ -24,7 +24,7 @@ owners through rollback, revocation, expiry and configuration changes.
 Monitoring reports the acceptance status, consumed admissions and existing drain
 obligations. Routing rollback remains available even when acceptance fails.
 Neither a clear local drain nor a validated activation package authorizes legacy
-deletion. Legacy cleanup receipts, remaining compatibility callers and production
+deletion. Legacy cleanup receipts, Atomic-owned work and production
 drain need their own review after admissions are quiesced.
 
 Live qualification requires a reviewed sanitized corpus, an explicitly selected
@@ -207,20 +207,18 @@ not a global consistent snapshot or authorization to retire services.
 
 ## Legacy boundary and outstanding live work
 
-The production source audit finds three remaining legacy lease entry points:
-`Orchestration.Execution`, synchronous `Versions.restore/3`, and
-`Versions.Restores.prepare_preview/1`. The UI uses durable restore requests;
-there are no production callers of the synchronous restore helper in the checked
-Atomic applications. External consumers still need an explicit compatibility
-audit. The preview reconnect path still calls `prepare_preview/1`, which excludes
-other writers while stopping the previous preview and aligning its mutable cache.
+The production source audit now finds one legacy lease-acquisition entry point:
+`Orchestration.Execution`, for Atomic-owned jobs. The unused synchronous
+`Versions.restore/3` helper is removed; callers use `Versions.Restores.request/3`.
+Restored preview reconnect reads immutable version source into a separate session
+workspace, without mutating the generation directory or acquiring a legacy lease.
+It waits for writer retirement and serializes preview retirement against session
+lending. See the updated [caller audit](s7c-readiness.md#caller-audit-and-deletion-boundary).
 
-Removing that lease requires migrating preview-session ownership and cache
-reconnection together. Replacing it with a local mutex, deleting its lock, or
-reusing the completed restore's revoked grant would weaken cross-node exclusion.
-The lease and existing workers therefore remain during the bounded cohort. Their
-removal is a later retirement change with its own cache/session migration and
-production drain evidence; activation does not silently authorize deletion.
+The existing dispatcher, reconciler, leases and workers remain during the bounded
+cohort. Removing them still requires production drain evidence; activation does
+not silently authorize deletion. The compatibility code migration is complete,
+so no further preview/cache framework is a prerequisite for the live rollout.
 
 To finish live acceptance, supply the reviewed complete recording corpus,
 authorized target runtime, real provider usage/cleanup evidence and cohort

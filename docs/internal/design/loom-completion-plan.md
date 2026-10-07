@@ -15,6 +15,23 @@ documentation and acceptance evidence. An Atomic cutover milestone is an earlier
 release gate, not completion of this entire programme. No time estimates are set
 before the relevant design and measured work are available.
 
+## Atomic release finish line — 2026-10-07
+
+The remaining S7 scope is fixed:
+
+- Compatibility code: synchronous restore is removed; restored preview reconnect
+  uses immutable source and a separate session workspace without legacy leases.
+- Live acceptance: replay the reviewed real histories and validate target-provider
+  cleanup and usage using the existing qualification tools.
+- Rollout and retirement: activate the selected bounded cohort, observe and settle
+  its work, drain Atomic-owned jobs, then delete the replaced legacy scheduler,
+  reconciler and lease execution paths.
+
+No additional control framework or feature slice is required before these gates.
+The current live blockers are the reviewed corpus, target runtime/provider
+evidence and cohort account selection. S8, S9, W19 and deferred timezone work are
+the broader roadmap below; they are not prerequisites for finishing Atomic S7.
+
 ## Current infrastructure batch — 2026-10-05
 
 S2c/S3 were delivered at `0de6567`, with worker presence/tracing, bounded execution
@@ -355,8 +372,10 @@ are implemented; live provider qualification and complete real-history replay
 remain open. Local tests and full Atomic precommit pass for the recorded candidate.
 The [S7c readiness slice](s7c-readiness.md) adds durable isolated cohorts, immutable
 profile/version bindings, new-request routing rollback, conservative drain reports,
-and generation/publication/restore restart drills. The caller audit retains
-publication rollback and direct version restore as explicit legacy dependencies.
+and generation/publication/restore restart drills. Version-two cohorts cover
+publication rollback and durable version restore. The compatibility caller audit
+has removed synchronous restore and migrated preview reconnect off legacy leases;
+only execution of Atomic-owned jobs still acquires those leases.
 Production routing and deletion still require the external evidence above.
 The [cancellation and recovery slice](atomic-cancellation.md) adds durable no-start
 proof, cleanup-backed reconciliation, explicit retirement after service restart,

@@ -123,9 +123,9 @@ The audit covers all production calls to `Jobs.enqueue/4`,
 | `Publications` publication enqueue | Publication requests use the same transaction and selected cohort. |
 | `Publications` rollback enqueue | Version-two selected cohorts use `atomic.rollback`; other cohorts and previously accepted jobs retain `RollbackWorker`. |
 | `Versions.Restores.request/3` | The UI accepts a durable `restore` job; selected version-two cohorts use `atomic.restore`, otherwise `RestoreWorker`. |
-| `Versions.restore/3` | Retained synchronous compatibility API. The production UI no longer calls it; removal still requires a compatibility-caller audit. |
-| `Versions.Restores.prepare_preview/1` | After product retirement, a short legacy lease synchronizes the disposable preview cache and retires its old session; this compatibility cache path must also migrate before lease deletion. |
-| `Orchestration.Execution` | Acquires legacy leases for Atomic-owned jobs; cannot be removed while Atomic-owned jobs or compatibility callers remain. |
+| `Versions.restore/3` | Removed after a repository caller audit. Product tests now exercise durable restore requests and the worker path. |
+| `Preview.reconnect_restore/1` | Reads the committed version through the existing bounded cache, then boots a separate mutable workspace with its pinned build. No legacy lease or generation-directory mutation. Session retirement is serialized against lending. |
+| `Orchestration.Execution` | Acquires legacy leases for Atomic-owned jobs; cannot be removed while new routing or accepted work still needs Atomic ownership. |
 | `Jobs.Dispatcher` / `Jobs.Reconciler` | Claim/reconcile filters retain owner isolation; rollback must not rewrite these owners. |
 
 The cohort drill retains all four workflow kinds, exact pending commands and
@@ -165,11 +165,18 @@ The UI displays durable queued/running/terminal status and cancellation, includi
 after refresh. Loom uses a private operation cache; the source bundle and copied
 preview artifact remain the durable result. If routing later returns to Atomic,
 a legacy generation worker aligns its disposable cache under its own lease before
-starting a sandbox. Preview reconnection likewise aligns its local cache after
-the product writer retires and stops the old preview session before reuse. That
-cache synchronization still uses a short legacy lease during coexistence.
-The synchronous restore helper remains available during
-migration. No legacy worker or lease code is removed by this slice.
+starting a sandbox. Preview reconnection instead reads immutable source after
+the product writer retires. It checks the current restore before use and before
+publishing the upstream address. An expired but unrevoked grant still blocks
+reconnect. The preview owns a separate mutable directory, preserving the cached
+source and generation directory; lending transfers that session to the next turn.
+
+The remaining production lease-acquisition entry point is
+`Orchestration.Execution`, for Atomic-owned jobs. Removing it, the dispatcher,
+reconciler and their worker dependencies requires actual production cutover and
+drain. The two compatibility paths above are no longer separate retirement work.
+The unused synchronous helper is removed; legacy workers and lease execution
+remain for accepted work and routing outside the Loom cohort.
 
 Production cohort drain, real-history parity, provider cleanup/cost evidence and
 legacy deletion remain gated independently of these local contracts.

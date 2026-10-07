@@ -7,6 +7,10 @@ contract, trusted operator boundary, bounded activation, monitoring and rollback
 This checkpoint implements the acceptance and rollout controls. It does not
 record a live production activation or authorize legacy retirement.
 
+This is a historical candidate record. The subsequent
+[compatibility closure](../s7-compatibility/README.md) removes synchronous restore
+and the preview reconnect lease; its evidence binds the updated source candidate.
+
 | Check | Result |
 | --- | --- |
 | Python corpus, parity and acceptance contracts | 24 passed |

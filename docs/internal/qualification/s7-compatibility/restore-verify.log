@@ -1,0 +1,2 @@
+PASS fresh VM recovers exact committed result despite cancellation and disabled routing, without workspace or duplicate checkpoint; stop proof remains required
+PASS cold restored-preview source rebuilt from its immutable bundle without a generation workspace or legacy lease

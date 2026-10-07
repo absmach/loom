@@ -67,6 +67,22 @@ defmodule AtomicRestoreRecovery do
     false = Workspace.seeded?(job.subject_id)
     {:error, {:already_locked, "loom"}} = Atomic.Orchestration.Leases.acquire(job.subject_id, "restore")
     IO.puts("PASS fresh VM recovers exact committed result despite cancellation and disabled routing, without workspace or duplicate checkpoint; stop proof remains required")
+
+    # This fixture never started a provider session. Explicitly retire its
+    # synthetic grant before testing a cold preview-source reconstruction.
+    {:ok, _} = Receiver.revoke(binding, record.data["grant"])
+    Repo.update!(Ecto.Changeset.change(Jobs.get_job!(job.id), state: "succeeded"))
+    lease_before = Repo.get(Atomic.Orchestration.Leases.Lease, job.subject_id)
+    :ok = Restores.with_preview_workspace(Apps.get_app!(job.subject_id), fn _, restored_job, version, directory ->
+      true = restored_job.id == job.id
+      true = version.id == result["version_id"]
+      "first" = File.read!(Path.join(directory, "version.txt"))
+      true = Workspace.current_revision(job.subject_id) == version.revision
+      :ok
+    end)
+    false = Workspace.seeded?(job.subject_id)
+    ^lease_before = Repo.get(Atomic.Orchestration.Leases.Lease, job.subject_id)
+    IO.puts("PASS cold restored-preview source rebuilt from its immutable bundle without a generation workspace or legacy lease")
   end
 end
 
