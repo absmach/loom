@@ -1,8 +1,26 @@
 import Config
 
+{:ok, http_ip} =
+  System.get_env("LOOM_HTTP_IP", "127.0.0.1") |> String.to_charlist() |> :inet.parse_address()
+
 config :dashboard_host, DashboardHost.Endpoint,
   server: System.get_env("PHX_SERVER") in ["1", "true"],
-  http: [ip: {127, 0, 0, 1}, port: String.to_integer(System.get_env("PORT", "4105"))]
+  http: [ip: http_ip, port: String.to_integer(System.get_env("PORT", "4105"))]
+
+if port = System.get_env("LOOM_SERVICE_PORT") do
+  # The local Compose profile only exposes durable workspaces.
+  config :dashboard_host, hidden_workspaces: ["sandbox"]
+
+  config :dashboard_host, :service,
+    http: [ip: http_ip, port: String.to_integer(port)],
+    app_token_file: System.fetch_env!("LOOM_APP_TOKEN_FILE"),
+    worker_token_file: System.fetch_env!("LOOM_WORKER_TOKEN_FILE")
+end
+
+if file = System.get_env("LOOM_SESSION_KEY_FILE") do
+  config :dashboard_host, DashboardHost.Endpoint,
+    secret_key_base: file |> File.read!() |> String.trim()
+end
 
 # PostgreSQL is the durable runtime.
 case System.get_env("LOOM_STORAGE", "postgres") do
@@ -17,14 +35,18 @@ case System.get_env("LOOM_STORAGE", "postgres") do
     config :dashboard_host,
       storage: :postgres,
       postgres_password_file: System.get_env("LOOM_PG_PASSWORD_FILE"),
-      postgres: %{
-        host: System.fetch_env!("LOOM_PG_HOST"),
-        port: String.to_integer(System.get_env("LOOM_PG_PORT", "5432")),
-        database: System.fetch_env!("LOOM_PG_DATABASE"),
-        username: System.fetch_env!("LOOM_PG_USERNAME"),
-        tls: tls,
-        pool_size: 8
-      }
+      postgres:
+        Map.merge(
+          %{
+            host: System.fetch_env!("LOOM_PG_HOST"),
+            port: String.to_integer(System.get_env("LOOM_PG_PORT", "5432")),
+            database: System.fetch_env!("LOOM_PG_DATABASE"),
+            username: System.fetch_env!("LOOM_PG_USERNAME"),
+            tls: tls,
+            pool_size: 8
+          },
+          if(ca = System.get_env("LOOM_PG_CA_FILE"), do: %{cacertfile: ca}, else: %{})
+        )
 
   _ ->
     raise "LOOM_STORAGE must be postgres"

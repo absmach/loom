@@ -1,5 +1,9 @@
 defmodule DashboardHost.Policy do
   @behaviour Loom.Authorization
+  def authorize(action, %{actor: %{authority_ref: "compose-worker"}} = context, resource, _) do
+    DashboardHost.Service.authorize_worker(action, context, resource)
+  end
+
   def authorize(
         action,
         %{

@@ -27,3 +27,4 @@ deps/
 examples/embedded_host/data/
 node_modules/
 examples/dashboard_host/data/
+.local/

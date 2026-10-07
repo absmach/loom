@@ -1,5 +1,34 @@
 # Loom complete implementation programme
 
+## Repository scope — 2026-10-07
+
+Current work is authorized only in this Loom repository. References below to
+Atomic, Airlock or other products describe integration requirements, not permission
+to edit, commit, push or deploy those repositories. Such work belongs to their
+maintainers and requires separate, explicit authorization.
+
+The current Loom-only delivery is [local Docker Compose packaging](../../docker-compose.md):
+one API/dashboard coordinator, persistent PostgreSQL, an independent deterministic
+sample worker, explicit migrations and restart verification. It reuses the existing
+service and dashboard foundations; external product cutovers are not its exit gate.
+
+Delivered and locally verified on 2026-10-08: both release images build; all three
+runtime containers become healthy; TLS database access and migration/runtime role
+separation pass; API submissions execute in the independent worker and remain
+unchanged after container recreation. Browser submission, approval and reload pass.
+Validation includes 190 dashboard tests (6 configured exclusions), 3 credential
+initialization tests, architecture/format checks and the existing five browser
+checks, including cold-host restart. Local evidence is retained in
+`.local/compose/{smoke-report,browser-report}.json`; regression logs are in
+`/tmp/loom-compose-host-check` and `/tmp/loom-compose-browser-regression`.
+
+During concurrent regression execution, PostgreSQL statement timeouts triggered
+the configured ownership-loss shutdown. Deliberate restart restored the service
+and the previously approved workflow remained completed. Worker health now checks
+API readiness as well as its own process; the outage/recreation check passes.
+This remains a manual-restart, single-owner local profile, not automatic failover.
+The observed recovery is recorded in `.local/compose/recovery-report.json`.
+
 **Status:** Active implementation programme; completed slices and evidence are recorded
 below. **Date:** 2026-10-04; updated 2026-10-05 for the central agent-first product goal.
 **Historical baseline:** `0cb142b`. **Latest worker slice:** `8f1ea21`.

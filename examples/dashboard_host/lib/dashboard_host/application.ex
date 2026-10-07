@@ -24,55 +24,67 @@ defmodule DashboardHost.Application do
         limit -> [event_history_limit: limit]
       end
 
-    children = [
-      DashboardHost.Storage,
-      {Phoenix.PubSub, name: DashboardHost.PubSub},
-      {Task.Supervisor, name: DashboardHost.Fixtures},
-      DashboardHost.Storage.instance(
-        [
-          id: "dashboard-demo",
-          name: DashboardHost.Loom,
-          capacity: Application.get_env(:dashboard_host, :capacity, %{}),
-          authorization: %{module: DashboardHost.Policy, options: %{}},
-          activity: %{module: DashboardHost.Redactor, options: %{}},
-          telemetry: true,
-          service_resources: %{module: DashboardHost.ServiceResources, options: %{}},
-          executor_inventory: %{module: DashboardHost.ExecutorInventory, options: %{}},
-          operations: %{
-            {"fixture.repair_assess", "1"} => %{entry | module: DashboardHost.RepairOperation},
-            {"fixture.repair_apply", "1"} => %{entry | module: DashboardHost.RepairOperation},
-            {"fixture.draft", "1"} => entry,
-            {"fixture.review", "1"} => entry,
-            {"fixture.effect", "1"} => %{
-              entry
-              | effect: :idempotent_mutation,
-                reserve_microunits: 20
-            },
-            {"fixture.remote", "1"} => %{
-              module: DashboardHost.RemoteOperation,
-              options: %{},
-              effect: :idempotent_mutation,
-              dispatch: :submit,
-              reserve_microunits: 20
-            }
-          }
-        ] ++ budget ++ history
-      ),
-      Supervisor.child_spec(
-        {Loom,
-         [
-           id: "dashboard-sandbox",
-           name: DashboardHost.Sandbox,
-           storage: :ets,
-           authorization: %{module: DashboardHost.Policy, options: %{}},
-           telemetry: true,
-           operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
-         ]},
-        id: DashboardHost.Sandbox
-      ),
-      DashboardHost.EffectReceipts,
-      DashboardHost.Endpoint
-    ]
+    children =
+      [
+        DashboardHost.Storage,
+        {Phoenix.PubSub, name: DashboardHost.PubSub},
+        {Task.Supervisor, name: DashboardHost.Fixtures},
+        DashboardHost.Storage.instance(
+          [
+            id: "dashboard-demo",
+            name: DashboardHost.Loom,
+            capacity: Application.get_env(:dashboard_host, :capacity, %{}),
+            authorization: %{module: DashboardHost.Policy, options: %{}},
+            activity: %{module: DashboardHost.Redactor, options: %{}},
+            telemetry: true,
+            service_resources: %{module: DashboardHost.ServiceResources, options: %{}},
+            executor_inventory: %{module: DashboardHost.ExecutorInventory, options: %{}},
+            remote: %{recovery: :reattach, max_outstanding: 64},
+            operations:
+              Map.merge(
+                %{
+                  {"fixture.repair_assess", "1"} => %{
+                    entry
+                    | module: DashboardHost.RepairOperation
+                  },
+                  {"fixture.repair_apply", "1"} => %{
+                    entry
+                    | module: DashboardHost.RepairOperation
+                  },
+                  {"fixture.draft", "1"} => entry,
+                  {"fixture.review", "1"} => entry,
+                  {"fixture.effect", "1"} => %{
+                    entry
+                    | effect: :idempotent_mutation,
+                      reserve_microunits: 20
+                  },
+                  {"fixture.remote", "1"} => %{
+                    module: DashboardHost.RemoteOperation,
+                    options: %{},
+                    effect: :idempotent_mutation,
+                    dispatch: :submit,
+                    reserve_microunits: 20
+                  }
+                },
+                DashboardHost.Service.operations()
+              )
+          ] ++ budget ++ history
+        ),
+        Supervisor.child_spec(
+          {Loom,
+           [
+             id: "dashboard-sandbox",
+             name: DashboardHost.Sandbox,
+             storage: :ets,
+             authorization: %{module: DashboardHost.Policy, options: %{}},
+             telemetry: true,
+             operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}
+           ]},
+          id: DashboardHost.Sandbox
+        ),
+        DashboardHost.EffectReceipts,
+        DashboardHost.Endpoint
+      ] ++ DashboardHost.Service.children()
 
     with {:ok, pid} <-
            Supervisor.start_link(children,

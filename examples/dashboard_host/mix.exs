@@ -8,6 +8,7 @@ defmodule DashboardHost.MixProject do
       elixir: "~> 1.17",
       deps: [
         {:loom_dashboard, path: Path.expand("../../packages/loom_dashboard", __DIR__)},
+        {:loom_server, path: Path.expand("../../packages/loom_server", __DIR__)},
         {:bandit, "~> 1.12"},
         {:lazy_html, "~> 0.1", only: :test}
       ],

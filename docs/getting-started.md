@@ -1,5 +1,9 @@
 # Getting started
 
+For a containerized setup with the API, dashboard and a separate worker, use the
+[Docker Compose guide](docker-compose.md). The manual walkthrough below remains
+available for developing the embedded dashboard host.
+
 This walkthrough runs the PostgreSQL-backed dashboard demo. It uses deterministic
 local operations and calls no model provider. You will create a run, inspect its
 steps, approve its gate and reopen its retained evidence.

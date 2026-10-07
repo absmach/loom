@@ -4,7 +4,11 @@ defmodule DashboardHost.DemoController do
 
   def create(conn, _) do
     if get_session(conn, :demo_user) == "operator" do
-      id = DashboardHost.Demo.launch("Live draft · New sample", "stream", 3000)
+      id =
+        if DashboardHost.Service.enabled?(),
+          do: DashboardHost.Service.submit_sample(),
+          else: DashboardHost.Demo.launch("Live draft · New sample", "stream", 3000)
+
       redirect(conn, to: "/loom/runs/" <> id)
     else
       send_resp(conn, 403, "Demo access denied")

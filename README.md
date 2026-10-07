@@ -15,6 +15,7 @@ current foundations and planned tooling.
 
 ## Start here
 
+- [Run the local Docker Compose stack](docs/docker-compose.md): API, dashboard, PostgreSQL and an independent sample worker.
 - [Try Loom in a browser](docs/getting-started.md): a local PostgreSQL demo with no model account.
 - [Use the shared service](packages/loom_server/README.md): authenticated APIs, an independent client and supervised remote workers.
 - [Embed a workflow](docs/embedding.md): runnable SDK tutorial and durable host integration.

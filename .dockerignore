@@ -1,0 +1,8 @@
+.git
+.local
+**/_build
+**/deps
+**/node_modules
+**/data
+**/__pycache__
+**/erl_crash.dump
