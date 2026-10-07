@@ -1,5 +1,9 @@
 # Atomic restore compatibility closure
 
+The subsequent [fixed rollout candidate](rollout-candidate/README.md) requalifies
+newer Atomic changes and its updated Airlock pin. This page retains the original
+compatibility-closure evidence.
+
 Qualified on 7 October 2026; Atomic candidate committed as `8e123f50`.
 The two remaining compatibility paths are closed:
 the unused synchronous `Versions.restore/3` API is removed, and restored preview

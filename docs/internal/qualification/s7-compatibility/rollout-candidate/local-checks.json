@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "atomic_precommit": {
+    "passed": 1769,
+    "skipped": 1,
+    "excluded": 1
+  },
+  "focused_contracts": {
+    "passed": 178,
+    "skipped": 1
+  },
+  "parity": {
+    "matched": 9,
+    "provenance": "synthetic"
+  },
+  "logs": {
+    "atomic-precommit": {
+      "path": "/tmp/atomic-s7-candidate-oct7/atomic-precommit.log",
+      "sha256": "455f0f00e7d1437014ce8d84fa0d751e9fbe89f3aa8b4c44afd212c30f4d0d28"
+    },
+    "atomic-contracts": {
+      "path": "/tmp/atomic-s7-candidate-oct7/atomic-contracts.log",
+      "sha256": "0190d828310ff9f1f93bee60d41aa281fa0bc832906d3661edfd8cc700b26db5"
+    },
+    "atomic-boundaries": {
+      "path": "/tmp/atomic-s7-candidate-oct7/atomic-boundaries.log",
+      "sha256": "20d14498c8ab4c1172b904877e8fa2a85cd3dfbe240aa352dd89710923de80dd"
+    },
+    "restore-verify": {
+      "path": "/tmp/atomic-s7-candidate-oct7/restore-verify.log",
+      "sha256": "82f9a4b412bf467b36fb9418306a3fb65d326876f5028b602775c1367c9eaa82"
+    },
+    "atomic-parity": {
+      "path": "/tmp/atomic-s7-current-parity-fixed-oct7/execution/atomic-parity.log",
+      "sha256": "9cb4c5de2dedf1da9375970fea213b4f0fb5e990f865b31192b03d8d1aa8ab4f"
+    },
+    "differences": {
+      "path": "/tmp/atomic-s7-current-parity-oct7/differences.txt",
+      "sha256": "0cdaac99a8f4982ab4062057a324a4266ca7be0d5aee8aafc26de527b943eeb9"
+    },
+    "release-build": {
+      "path": "/tmp/atomic-s7-candidate-release-oct7/build.log",
+      "sha256": "1f5aa51d7189c261fb580b75a8e97f71e5caad57bc1d311987b1761d6a983685"
+    },
+    "release-nonroot-writable-state": {
+      "path": "/tmp/atomic-s7-candidate-release-oct7/nonroot-writable-state.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "release-fresh-migrations": {
+      "path": "/tmp/atomic-s7-candidate-release-oct7/fresh-migrations.log",
+      "sha256": "2913da0496a21cfa0ccb51e6b17bc5676a99aaa73684e905140e31b4173828b5"
+    },
+    "release-release-controls": {
+      "path": "/tmp/atomic-s7-candidate-release-oct7/release-controls.log",
+      "sha256": "e3e8a1256bb0c5d4086d58bfb03e5f1e364f68014deed393599d3c870a26d055"
+    }
+  },
+  "atomic_candidate": "65d18fbe"
+}

@@ -123,7 +123,9 @@ facts are compared; this is not gateway admission or real-cost qualification.
 
 Tool version probes, dependency-presence probes, local configuration writes and
 optional screenshot/stat probes have explicitly synthetic infrastructure
-responses. Build/browser results consume the ordered recording. Synthetic stop
+responses. A startup screenshot's build is reported unavailable only for its
+exact session scratch directory; it does not consume an application verifier
+recording. Build/browser verification results consume the ordered recording. Synthetic stop
 receipts establish test lifecycle ordering only, never real provider cleanup.
 
 Exit zero means all supplied cases matched within this profile. Missing tapes,
