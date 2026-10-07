@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Assemble S7c readiness evidence. Synthetic checks never authorize cutover.
-
-This is an evidence index, not an operator authorization or real-history replay.
---require-cutover-ready fails while any migration gate remains open.
-"""
+"""Validate readiness and optional reviewed activation evidence; never activate a cohort."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atomic_acceptance_evidence import validate_package
+from atomic_parity import read_json
 
 
-def summarize(integration, release):
+def summarize(integration, release, package=None, now=None):
     issues = []
     for label, report, required in (
         ("integration", integration, {"atomic-fresh-migrate", "atomic-contracts", "atomic-precommit", "atomic-boundaries",
-                                     "cohort-seed", "cohort-rollback", "cohort-verify", "accounting-verify-fresh-vm"}),
+                                     "cohort-seed", "cohort-rollback", "cohort-verify", "accounting-verify-fresh-vm",
+                                     "acceptance-seed", "acceptance-race", "acceptance-revoke", "acceptance-verify"}),
         ("release", release, {"build", "nonroot-writable-state", "fresh-migrations", "release-controls"}),
     ):
         steps = {s["name"] for s in report.get("steps", []) if s.get("passed") is True}
@@ -39,7 +41,8 @@ def summarize(integration, release):
         "legacy_callers": "Previously accepted Atomic jobs and the synchronous restore compatibility API still require proven legacy drain before retirement.",
         "production_drain": "No live cohort cutover or production drain has been performed."
     }
-    return {"schema_version": 1, "status": "blocked", "readiness_qualified": not issues,
+    report = {"schema_version": 2, "status": "blocked", "readiness_qualified": not issues,
+            "activation_ready": False,
             "production_cutover": False, "legacy_retirement_ready": False,
             "qualification_issues": issues, "blockers": gates,
             "atomic_source_sha256": source, "dependency_pins": pins,
@@ -48,6 +51,17 @@ def summarize(integration, release):
             "loom_base_revision": integration.get("loom_base_revision"),
             "loom_source_sha256": integration.get("loom_source_sha256"),
             "evidence_scope": "Isolated fixtures, fresh VM drills and local release packaging; no paid provider calls."}
+    if package is not None:
+        try:
+            activation = validate_package(package, report, now)
+            if not issues:
+                report.update(activation=activation, activation_ready=True, status="activation_ready",
+                              evidence_scope="Reviewed artifact package; provenance requires release-operator attestation.")
+                for gate in activation["gates"]:
+                    gates.pop(gate)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, OverflowError) as error:
+            issues.append("activation package: " + str(error))
+    return report
 
 
 def main():
@@ -55,14 +69,18 @@ def main():
     parser.add_argument("--integration", type=Path, required=True)
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--require-cutover-ready", action="store_true")
+    parser.add_argument("--package", type=Path, help="Reviewed, hash-bound external evidence manifest")
+    parser.add_argument("--require-cutover-ready", "--require-activation-ready", action="store_true")
     args = parser.parse_args()
-    report = summarize(json.loads(args.integration.read_text()), json.loads(args.release.read_text()))
+    report = summarize(read_json(args.integration), read_json(args.release), args.package)
     report["evidence"] = {label: {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
                           for label, path in (("integration", args.integration), ("release", args.release))}
+    if args.package and args.package.is_file():
+        report["evidence"]["package"] = {"file": args.package.name,
+                                        "sha256": hashlib.sha256(args.package.read_bytes()).hexdigest()}
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    print("BLOCKED: " + str(args.output))
-    return 1 if args.require_cutover_ready or not report["readiness_qualified"] else 0
+    print(report["status"].upper() + ": " + str(args.output))
+    return 1 if report["qualification_issues"] or (args.require_cutover_ready and not report["activation_ready"]) else 0
 
 
 if __name__ == "__main__":

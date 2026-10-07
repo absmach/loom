@@ -1,0 +1,23 @@
+{
+  "provenance": "local synthetic qualification; no live production activation",
+  "python_contracts": {
+    "command": "python3 -m unittest discover -s scripts/qualification -p 'test_atomic_*.py'",
+    "passed": 24
+  },
+  "atomic_contracts": [
+    "Result: 22 passed",
+    "Result: 152 passed, 1 skipped"
+  ],
+  "atomic_precommit": [
+    "Result: 87 passed",
+    "Result: 6 passed",
+    "Result: 1276 passed, 1 skipped, 1 excluded",
+    "Result: 373 passed"
+  ],
+  "raw_log_sha256": {
+    "atomic-contracts": "1e2dcff24126b660794d7814e6b3ab7ba80a50d68c9c7065c0f647a93368728d",
+    "atomic-precommit": "6299d47393397bc679b7596c7e1a322d352223d64fe826702fce53450ec264e2",
+    "atomic-boundaries": "20d14498c8ab4c1172b904877e8fa2a85cd3dfbe240aa352dd89710923de80dd",
+    "atomic-fresh-migrate": "44f1bb5847c8d8086548f3124d7a80174b3fff26181b46fc78c89f3b79c9461a"
+  }
+}

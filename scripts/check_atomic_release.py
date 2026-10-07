@@ -83,10 +83,13 @@ def main():
         run("fresh-migrations", command + ["--entrypoint", "/app/bin/migrate", image], env)
         probe = '''
         for module <- [Atomic.Orchestration.Loom.Controls, Atomic.Orchestration.Loom.Drain,
+          Atomic.Orchestration.Loom.Acceptance,
           Loom.Client, Loom.Airlock.Operation, Airlock.Runner.Kubernetes.Cleanup], do: Code.ensure_loaded!(module)
         nil = Atomic.Release.loom_cohort()
         {:ok, %{revision: 1, enabled: false}} = Atomic.Release.rollback_loom_cohort(0, "release-probe", "new routing disabled")
         {:error, :stale_revision} = Atomic.Release.rollback_loom_cohort(0, "release-probe", "stale rollback")
+        {:error, :invalid_acceptance} = Atomic.Release.accept_loom_evidence("{}", "release-probe", "incomplete evidence")
+        %{routing_open: false, legacy_retirement_ready: false} = Atomic.Release.loom_monitor()
         report = Atomic.Release.loom_drain(["11111111-1111-4111-8111-111111111111"])
         true = report.new_loom_routing_closed
         false = report.production_cutover

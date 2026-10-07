@@ -1,0 +1,95 @@
+{
+  "expires_at": "2026-10-07T00:43:52.465359Z",
+  "drain": {
+    "billing": {
+      "status": "clear",
+      "held": 0,
+      "pricing": "disabled"
+    },
+    "cohort_revision": 4,
+    "checks": {
+      "cleanup": {
+        "count": 0,
+        "sample": []
+      },
+      "commands": {
+        "count": 2,
+        "sample": [
+          "3ebd0795-57fa-4475-bfd7-3153c2e44d78",
+          "99fa5d2a-2d82-4e41-bb92-a544130c33c8"
+        ]
+      },
+      "active_jobs": {
+        "count": 3,
+        "sample": [
+          "2fd5c262-8e49-4160-b790-7ccfaeeab78a",
+          "3ebd0795-57fa-4475-bfd7-3153c2e44d78",
+          "99fa5d2a-2d82-4e41-bb92-a544130c33c8"
+        ]
+      },
+      "credit_releases": {
+        "count": 0,
+        "sample": []
+      },
+      "effects": {
+        "count": 0,
+        "sample": []
+      },
+      "gateway_usage": {
+        "count": 0,
+        "sample": []
+      },
+      "legacy_cleanup_unproven": {
+        "count": 0,
+        "sample": []
+      },
+      "legacy_leases": {
+        "count": 0,
+        "sample": []
+      },
+      "legacy_running": {
+        "count": 0,
+        "sample": []
+      },
+      "projections": {
+        "count": 2,
+        "sample": [
+          "3ebd0795-57fa-4475-bfd7-3153c2e44d78",
+          "99fa5d2a-2d82-4e41-bb92-a544130c33c8"
+        ]
+      }
+    },
+    "accounts": [
+      "b8c6f2f9-3e32-4cbd-9d61-d89dda517789"
+    ],
+    "local_obligations_clear": false,
+    "legacy_retirement_ready": false,
+    "limits": [
+      "Observations can change while writers run; repeat after quiescing admissions.",
+      "Legacy sandbox cleanup needs separate provider evidence.",
+      "Previously accepted Atomic jobs and synchronous restore compatibility callers still require proven legacy drain."
+    ],
+    "new_loom_routing_closed": true,
+    "observed_at": "2026-10-06T23:43:56.107380Z",
+    "production_cutover": false,
+    "schema_version": 1
+  },
+  "cohort": {
+    "enabled": false,
+    "profile": null,
+    "reason": "stop admissions",
+    "operator": "qualification",
+    "revision": 4,
+    "inserted_at": "2026-10-06T23:43:56.004813Z",
+    "workflow_version": null,
+    "acceptance_id": "27be36fd-7a2e-427c-bf8c-a203b8a730bd",
+    "accounts": [
+      "b8c6f2f9-3e32-4cbd-9d61-d89dda517789"
+    ]
+  },
+  "acceptance_status": "acceptance_revoked",
+  "routing_open": false,
+  "admission_limit": 2,
+  "admitted_jobs": 2,
+  "legacy_retirement_ready": false
+}

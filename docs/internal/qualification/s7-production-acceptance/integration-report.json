@@ -1,0 +1,138 @@
+{
+  "result": "passed",
+  "profile": "synthetic replay and offline product-operation contracts",
+  "atomic_client": "pinned",
+  "real_history_parity": "not_run",
+  "real_provider_cleanup": "not_run",
+  "real_provider_cost": "not_run",
+  "production_cutover": false,
+  "provider_calls": 0,
+  "steps": [
+    {
+      "name": "database",
+      "passed": true
+    },
+    {
+      "name": "engine-database",
+      "passed": true
+    },
+    {
+      "name": "atomic-drop-empty",
+      "passed": true
+    },
+    {
+      "name": "atomic-create",
+      "passed": true
+    },
+    {
+      "name": "atomic-fresh-migrate",
+      "passed": true
+    },
+    {
+      "name": "atomic-contracts",
+      "passed": true
+    },
+    {
+      "name": "atomic-precommit",
+      "passed": true
+    },
+    {
+      "name": "atomic-boundaries",
+      "passed": true
+    },
+    {
+      "name": "accounting-seed",
+      "passed": true
+    },
+    {
+      "name": "accounting-resolve-during-outage",
+      "passed": true
+    },
+    {
+      "name": "accounting-settle-after-restart",
+      "passed": true
+    },
+    {
+      "name": "accounting-verify-fresh-vm",
+      "passed": true
+    },
+    {
+      "name": "restore-seed",
+      "passed": true
+    },
+    {
+      "name": "restore-verify",
+      "passed": true
+    },
+    {
+      "name": "cohort-seed",
+      "passed": true
+    },
+    {
+      "name": "cohort-rollback",
+      "passed": true
+    },
+    {
+      "name": "cohort-verify",
+      "passed": true
+    },
+    {
+      "name": "acceptance-seed",
+      "passed": true
+    },
+    {
+      "name": "acceptance-race",
+      "passed": true
+    },
+    {
+      "name": "acceptance-revoke",
+      "passed": true
+    },
+    {
+      "name": "acceptance-verify",
+      "passed": true
+    }
+  ],
+  "cleanup": "passed",
+  "atomic_source_sha256": "c07973394dd981c1c9cc2181d459aa2fe06e475adcec171ab71a296ee49b4863",
+  "dependency_pins": {
+    "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+    "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+    "airlock": "139a1c1a7ff05dfada55d2aea3ae736c2594d309"
+  },
+  "loom_source_sha256": "4161b132cbb8e074b1381dd1df9fbbbe5445dd5e151c2f954db5c80429b87a51",
+  "runner_sha256": "f855f1613b55a4724475ec0feeab7a375bad0ebab29bc9f036e3a9d4b4f8662c",
+  "qualification_sha256": "064f086b5fbe4b73a94d828f2c6fedd6ea4293049fb75c3289a5318c44974ac6",
+  "atomic_base_revision": "2f19ac601e14eedb258fc5c8a127b2d51946cda2",
+  "loom_base_revision": "9c9cf8d19b4c08486b35bfae01c3416364828edd",
+  "accounting_recovery": {
+    "result": "passed",
+    "atomic_vms": 4,
+    "loom_restart": true,
+    "receipt_provenance": "synthetic"
+  },
+  "restore_recovery": {
+    "result": "passed",
+    "atomic_vms": 2,
+    "committed_receipt_recovered": true,
+    "local_caches_removed": true,
+    "duplicate_checkpoints": 0,
+    "provider_stop_evidence": "not_claimed"
+  },
+  "cohort_recovery": {
+    "result": "passed",
+    "atomic_vms": 3,
+    "generation_publication_owners_retained": true,
+    "rollback_restore_owners_retained": true,
+    "restore_fences_retained": true,
+    "rollback_only_new_routing": true,
+    "drain_correctly_blocked": true
+  },
+  "acceptance_recovery": {
+    "result": "passed",
+    "atomic_vms": 4,
+    "evidence_provenance": "synthetic",
+    "production_activated": false
+  },
+  "cancellation_sha256": "27a7254ad41a249089cc406700bfef26a1d23952c48e26c23da2887bff59dd17"
+}

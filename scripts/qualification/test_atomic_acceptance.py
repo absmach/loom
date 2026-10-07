@@ -13,7 +13,8 @@ class AcceptanceTest(unittest.TestCase):
                   "dependency_pins": {name: "b" * 40 for name in ("loom_client", "loom_airlock", "airlock")}}
         integration = dict(common, atomic_client="pinned", steps=[{"name": name, "passed": True} for name in (
             "atomic-fresh-migrate", "atomic-contracts", "atomic-precommit", "atomic-boundaries", "cohort-seed",
-            "cohort-rollback", "cohort-verify", "accounting-verify-fresh-vm")])
+            "cohort-rollback", "cohort-verify", "accounting-verify-fresh-vm",
+            "acceptance-seed", "acceptance-race", "acceptance-revoke", "acceptance-verify")])
         release = dict(common, image_id="sha256:" + "c" * 64, steps=[{"name": name, "passed": True} for name in (
             "build", "nonroot-writable-state", "fresh-migrations", "release-controls")])
         return integration, release

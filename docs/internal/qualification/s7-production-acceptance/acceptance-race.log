@@ -1,0 +1,1 @@
+PASS concurrent fresh-VM admission consumes exactly the remaining budget

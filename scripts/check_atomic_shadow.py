@@ -57,6 +57,7 @@ def main():
     parser.add_argument("--recovery", action="store_true", help="Exercise accounting recovery across fresh Atomic VMs and a Loom outage/restart")
     parser.add_argument("--precommit", action="store_true", help="Run Atomic's full required precommit checks on the owned database")
     parser.add_argument("--cohort", action="store_true", help="Exercise cohort acceptance and routing rollback across three fresh Atomic VMs")
+    parser.add_argument("--acceptance", action="store_true", help="Exercise synthetic production acceptance, concurrent budget and revocation across four fresh VMs")
     parser.add_argument("--parity-input", type=Path, help="Validated data-only cases prepared by check_atomic_parity.py")
     parser.add_argument("--parity-only", action="store_true", help="Run only the executable parity harness")
     parser.add_argument("--cancellation", action="store_true", help="Run focused cancellation, recovery and receiver contracts")
@@ -77,7 +78,7 @@ def main():
     report["dependency_pins"] = dependency_pins(atomic)
     report["loom_source_sha256"] = source_digest()
     report["runner_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    report["qualification_sha256"] = digest(ROOT, ["scripts/qualification/atomic_shadow_host.exs", "scripts/qualification/atomic_accounting_recovery.exs", "scripts/qualification/atomic_cohort_recovery.exs"])
+    report["qualification_sha256"] = digest(ROOT, ["scripts/qualification/atomic_shadow_host.exs", "scripts/qualification/atomic_accounting_recovery.exs", "scripts/qualification/atomic_cohort_recovery.exs", "scripts/qualification/atomic_acceptance_recovery.exs"])
     report["atomic_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=atomic, text=True).strip()
     report["loom_base_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     env = dict(os.environ, ERL_FLAGS="+S 4:4", MIX_ENV="test", HEX_OFFLINE="1",
@@ -219,6 +220,14 @@ def main():
             report["cohort_recovery"] = {"result": "passed", "atomic_vms": 3,
                 "generation_publication_owners_retained": True, "rollback_restore_owners_retained": True, "restore_fences_retained": True,
                 "rollback_only_new_routing": True, "drain_correctly_blocked": True}
+        if args.acceptance:
+            fixture = str(ROOT / "scripts/qualification/atomic_acceptance_recovery.exs")
+            state = str(output / "acceptance-state.json")
+            for phase in ("seed", "race", "revoke", "verify"):
+                run("acceptance-" + phase, ["mix", "run", fixture, phase, state], atomic)
+            report["acceptance_recovery"] = {"result": "passed", "atomic_vms": 4,
+                                             "evidence_provenance": "synthetic", "production_activated": False}
+
         cancellation = output / "cancellation.json"
         if cancellation.exists():
             report["cancellation_sha256"] = hashlib.sha256(cancellation.read_bytes()).hexdigest()
