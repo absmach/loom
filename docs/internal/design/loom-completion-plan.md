@@ -72,6 +72,18 @@ and 2,273 workflows over ten minutes at 164 ms request p95. The bounded two-proc
 profile is qualified. Multi-host infrastructure and database promotion remain deployment
 qualification boundaries; this profile does not manage PostgreSQL HA.
 
+## Batch 4 — provider acceptance and Atomic migration
+
+The owner requested starting batch 4 after the batch 3 checkpoint. The
+[batch 4 record](providers-atomic-batch4.md) tracks current-candidate compatibility
+checks, live inputs and the remaining rollout/retirement sequence. Existing
+acceptance controls and synthetic fixtures are preparation; real-history parity,
+target-provider cleanup/accounting and observed production drain still require
+their own evidence. Batch 1's independent-client model trials remain open.
+The refreshed local baseline passes 178 focused contracts, all 1,769 precommit
+tests, the recovery/acceptance drills and nine synthetic parity cases. This does
+not activate a cohort or close batch 4; its live inputs are still pending.
+
 ## AF1 delivery — 2026-10-08
 
 The next Loom-only slice from the restart handoff is implemented: native-derived

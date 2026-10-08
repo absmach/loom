@@ -1,0 +1,16 @@
+{
+  "checks": {
+    "atomic_source_matches": true,
+    "dependency_pins_match": true,
+    "dockerfile_matches": true,
+    "lock_matches": true
+  },
+  "current_loom_source_sha256": "9d9f3c73ad572bb200ebdef9414229b686186839de7061cff8aa0d985a3413c7",
+  "atomic_revision": "65d18fbe021e2ececc1af7e4b52ac5092738d31b",
+  "loom_revision": "cf7b959367850a1b32c97dc479011e25f0360cdb",
+  "release_evidence": {
+    "path": "docs/internal/qualification/s7-compatibility/rollout-candidate/release-report.json",
+    "sha256": "739598a5e72780efb29ded7fd13a1a713c682661c3ee3cb765df932dab514c62",
+    "image_id": "sha256:0b4e0bc9fdcfd2e52e2ee24af0dcdbfea7dd3d5870090563552ba45e6bcc72fa"
+  }
+}

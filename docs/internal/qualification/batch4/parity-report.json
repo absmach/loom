@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "execution_profile": "atomic-boundary-v1",
+  "result": "passed",
+  "production_cutover": false,
+  "real_history_parity": "not_qualified",
+  "external_provider_calls": 0,
+  "provider_cleanup": "synthetic",
+  "provider_cost": "not_qualified",
+  "cases": [
+    {
+      "id": "resumed",
+      "provenance": "synthetic",
+      "scenarios": [
+        "resumed_conversation"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "unchanged",
+      "provenance": "synthetic",
+      "scenarios": [
+        "no_changes"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "cancelled",
+      "provenance": "synthetic",
+      "scenarios": [
+        "cancelled"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "verified",
+      "provenance": "synthetic",
+      "scenarios": [
+        "verified_generation"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "repair",
+      "provenance": "synthetic",
+      "scenarios": [
+        "repair_success"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "exhausted",
+      "provenance": "synthetic",
+      "scenarios": [
+        "repair_exhaustion"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "restore",
+      "provenance": "synthetic",
+      "scenarios": [
+        "restore_success",
+        "preview_cache"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "publish",
+      "provenance": "synthetic",
+      "scenarios": [
+        "publication_success",
+        "rollback_success"
+      ],
+      "result": "matched",
+      "differences": []
+    },
+    {
+      "id": "reject",
+      "provenance": "synthetic",
+      "scenarios": [
+        "publication_rejected"
+      ],
+      "result": "matched",
+      "differences": []
+    }
+  ],
+  "corpus_sha256": "a67386e0fed5ab3dbf074c2f3eca7e2f1c088a7f32f8f959bd7f2e81b90c0460",
+  "missing_recorded_scenarios": [
+    "cancelled",
+    "no_changes",
+    "preview_cache",
+    "publication_rejected",
+    "publication_success",
+    "repair_exhaustion",
+    "repair_success",
+    "restore_success",
+    "resumed_conversation",
+    "rollback_success",
+    "verified_generation"
+  ],
+  "execution": {
+    "result": "passed",
+    "profile": "synthetic replay and offline product-operation contracts",
+    "atomic_client": "pinned",
+    "real_history_parity": "not_run",
+    "real_provider_cleanup": "not_run",
+    "real_provider_cost": "not_run",
+    "production_cutover": false,
+    "provider_calls": 0,
+    "steps": [
+      {
+        "name": "database",
+        "passed": true
+      },
+      {
+        "name": "engine-database",
+        "passed": true
+      },
+      {
+        "name": "atomic-drop-empty",
+        "passed": true
+      },
+      {
+        "name": "atomic-create",
+        "passed": true
+      },
+      {
+        "name": "atomic-fresh-migrate",
+        "passed": true
+      },
+      {
+        "name": "atomic-parity",
+        "passed": true
+      }
+    ],
+    "cleanup": "passed",
+    "atomic_source_sha256": "3cfe53d107e40d5f3a3defba1811af6a30335ca9ce38eb0b3df50d19e4b826ee",
+    "dependency_pins": {
+      "loom_client": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+      "loom_airlock": "95bd8c62cd6cda3d006cb2cf9a7ec00c20d5c281",
+      "airlock": "1fe2f4313aa145fc5e706ccc05d84cdcd3ff9ea6"
+    },
+    "loom_source_sha256": "9d9f3c73ad572bb200ebdef9414229b686186839de7061cff8aa0d985a3413c7",
+    "runner_sha256": "f855f1613b55a4724475ec0feeab7a375bad0ebab29bc9f036e3a9d4b4f8662c",
+    "qualification_sha256": "064f086b5fbe4b73a94d828f2c6fedd6ea4293049fb75c3289a5318c44974ac6",
+    "atomic_base_revision": "65d18fbe021e2ececc1af7e4b52ac5092738d31b",
+    "loom_base_revision": "cf7b959367850a1b32c97dc479011e25f0360cdb"
+  },
+  "observations_sha256": "d9712c0498313cbf2e23485d06ec41dc235f9ab18794ba3e4a98b7757fd97572"
+}

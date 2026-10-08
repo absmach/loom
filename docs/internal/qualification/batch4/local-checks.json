@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "python_contracts": {
+    "command": "python3 -m unittest discover -s scripts/qualification -p 'test_atomic_*.py'",
+    "passed": 24
+  },
+  "focused_contracts": {
+    "summaries": [
+      "22 passed",
+      "156 passed, 1 skipped"
+    ],
+    "log_sha256": "2f0af9a2a4978a33f69ade2baef284ff0b1046335badae59c416fbe15ff7345d"
+  },
+  "external_provider_calls": 0,
+  "production_cutover": false,
+  "initial_precommit": {
+    "result": "failed",
+    "summaries": [
+      "87 passed",
+      "6 passed",
+      "1297/1300 passed, 1 skipped, 1 excluded",
+      "376 passed"
+    ],
+    "failed_tests": [
+      "Atomic.Generation.SmokeTestScriptTest:44",
+      "Atomic.Generation.SmokeTestScriptTest:56",
+      "Atomic.Generation.SmokeTestScriptTest:67"
+    ],
+    "log_sha256": "e685970688fad091d3c2f32a8578913c24e7083d4eef87359842d824a3d820bf",
+    "diagnosis": "Isolated copy lacked the original installed browser dependencies; restored node_modules and the tracked lockfile before repeating on unchanged source."
+  },
+  "precommit": {
+    "result": "passed",
+    "summaries": [
+      "87 passed",
+      "6 passed",
+      "1300 passed, 1 skipped, 1 excluded",
+      "376 passed"
+    ]
+  },
+  "logs": {
+    "acceptance-race": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/acceptance-race.log",
+      "sha256": "ea82abbfee306c8b5d19564a554aee7ff217fcb8a52de9be2e117951fef4bab8"
+    },
+    "acceptance-revoke": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/acceptance-revoke.log",
+      "sha256": "280575d220edcc1fd6d8075a4b6afbfd9289fda202c641285aa241b5ca3b4229"
+    },
+    "acceptance-seed": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/acceptance-seed.log",
+      "sha256": "83982108e3c707e5ef12cf485d27e5828b2b409beb151af682e18f32f34ff838"
+    },
+    "acceptance-verify": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/acceptance-verify.log",
+      "sha256": "253eba3150a0b386a19c0ae0805a674d9076d9e7ac3348a65bd54bca7a811a90"
+    },
+    "accounting-resolve-during-outage": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/accounting-resolve-during-outage.log",
+      "sha256": "a21f5f18f6d7b520d162f5abbad88248de3fbb4d313de4c0c7e43ff277c77f6d"
+    },
+    "accounting-seed": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/accounting-seed.log",
+      "sha256": "74e7731e92862f96b1f3f3385d21b4efb60210eaa7aaa74b4cf5819a1b685dc7"
+    },
+    "accounting-settle-after-restart": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/accounting-settle-after-restart.log",
+      "sha256": "1b42d4f354995644ae37cd808a311f3d161ed7d7bdc1804b8a3aa065e261833b"
+    },
+    "accounting-verify-fresh-vm": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/accounting-verify-fresh-vm.log",
+      "sha256": "6a901f71960f5fcddd6bd47c02ee260091dd60c5065da6be838b975239b29881"
+    },
+    "atomic-boundaries": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/atomic-boundaries.log",
+      "sha256": "20d14498c8ab4c1172b904877e8fa2a85cd3dfbe240aa352dd89710923de80dd"
+    },
+    "atomic-contracts": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/atomic-contracts.log",
+      "sha256": "330dab3d938812a804fc1cb873511e14d3098fb0190e14e79c0818db3cf6a812"
+    },
+    "atomic-create": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/atomic-create.log",
+      "sha256": "c53cef00ad05e5f160b19e1354af8cedc5daf4e56ef2bcd4b9a53a53f80bb084"
+    },
+    "atomic-drop-empty": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/atomic-drop-empty.log",
+      "sha256": "9d67794cf17c24e988b8a0f1b51b7fdde4bbcb677ceb34deeef38233258133af"
+    },
+    "atomic-fresh-migrate": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/atomic-fresh-migrate.log",
+      "sha256": "53350ec880fdcf669ab342d472a2b57ed3160d0fefb249f5ddb911794ea784a6"
+    },
+    "atomic-precommit": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/atomic-precommit.log",
+      "sha256": "053fec265efde4e51ef73b946a89677e13e4a0b1774bb193212060d6e6374bd8"
+    },
+    "cohort-rollback": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/cohort-rollback.log",
+      "sha256": "417081d9db29af2ad11ef35102653119aad641dea69149da9f5cb29f88e2351a"
+    },
+    "cohort-seed": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/cohort-seed.log",
+      "sha256": "3be67a78b19c9db7043110cc5cdb143d35098e7dabb526935c43ce5d3a5bba4e"
+    },
+    "cohort-verify": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/cohort-verify.log",
+      "sha256": "3eaa597df726f81c4ce266e2b556268f922c2c3152e70298691d98097af48ac3"
+    },
+    "database": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/database.log",
+      "sha256": "52695b1a8b475299b34b13375b77d931f88448bd92787467b37c5d431310d5d3"
+    },
+    "engine-database": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/engine-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7"
+    },
+    "restore-seed": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/restore-seed.log",
+      "sha256": "1230781ee23e537e36aa48efb19b1fe7b7e1b8fe58e81ed0b4ec1c04d46a6561"
+    },
+    "restore-verify": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/restore-verify.log",
+      "sha256": "82f9a4b412bf467b36fb9418306a3fb65d326876f5028b602775c1367c9eaa82"
+    },
+    "service": {
+      "path": "/tmp/loom-batch4-43fid1ql/integration-browser-ready/service.log",
+      "sha256": "9c9ac2056927c5296be8d14f53da57643a8b7a884679be13e5d6556cc67a2777"
+    }
+  },
+  "candidate_source_sha256": "9d9f3c73ad572bb200ebdef9414229b686186839de7061cff8aa0d985a3413c7",
+  "image_evidence": "Carried forward from the unchanged Atomic candidate after source, pins, Dockerfile, lockfile and local immutable-image verification; not rebuilt or deployed in this run.",
+  "require_activation_ready": {
+    "expected_exit_code": 1,
+    "actual_exit_code": 1,
+    "production_cutover": false
+  },
+  "parity": {
+    "result": "passed",
+    "matched": 9,
+    "provenance": "synthetic",
+    "real_history_parity": "not_qualified",
+    "log_sha256": "63b5b6fb5857c0571b408e29604773420cddf4300945c0fc934c65e217386ebe",
+    "cleanup": "passed"
+  },
+  "whitespace_check": "passed",
+  "original_atomic_checkout": "No changes made; original untracked priv/ left untouched.",
+  "local_image_inspection": {
+    "matched": true,
+    "image_id": "sha256:0b4e0bc9fdcfd2e52e2ee24af0dcdbfea7dd3d5870090563552ba45e6bcc72fa"
+  }
+}
