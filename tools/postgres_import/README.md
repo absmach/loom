@@ -102,7 +102,7 @@ The runner creates only disposable databases and source fixtures. It checks
 concurrent registration/replay, a killed VM inside a chunk transaction, a lost
 confirmed COMMIT reply, exact retained bytes, blocked execution ownership, private
 runtime grants, conflict/nonempty-target rejection, schema drift and corrupt staged
-rows. See the [checkpoint record](../../docs/internal/pg5-archive-staging.md).
+rows. See the [checkpoint record](../../docs/archive/pg5-archive-staging.md).
 
 ## Native projection checkpoint
 
@@ -128,7 +128,7 @@ custom host atoms within core records and individual values outside native codec
 bounds are explicitly rejected. Original import receipts, physical index records
 and host rows remain preserved in the archive. `projection_complete` indicates a
 completed copy only: semantic validation, host migration and activation remain
-pending. See the [projection checkpoint](../../docs/internal/pg5-native-projection.md)
+pending. See the [projection checkpoint](../../docs/archive/pg5-native-projection.md)
 for preservation rules and qualification.
 
 
@@ -150,7 +150,7 @@ Host receipt authenticity/current authority and public-view comparison remain
 explicitly pending. Chunks use separate snapshots: quiesce all administrative
 writers and re-run after any target change. This diagnostic is not an activation
 token or a substitute for the later final atomic verification gate. See the
-[preflight checkpoint](../../docs/internal/pg5-engine-preflight.md) for exact limits.
+[preflight checkpoint](../../docs/archive/pg5-engine-preflight.md) for exact limits.
 
 
 ## Host migration, final verification and activation
@@ -161,7 +161,7 @@ These require a separate trusted host authority snapshot and retain explicit
 host-state obligations. Final activation re-verifies the whole frozen target;
 passing the earlier per-chunk `verify` command never authorizes it.
 
-See the [complete procedure, authority format and supported limits](../../docs/internal/pg5-migration-rehearsal.md).
+See the [complete procedure, authority format and supported limits](../../docs/archive/pg5-migration-rehearsal.md).
 The completion gate is bounded to 10,000 archive rows / 64 MiB, rejects unsupported
 host namespaces and external state, and requires paused schedules. No owner or
 worker is started by these administration commands. A custom host requires its

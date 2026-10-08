@@ -1,13 +1,17 @@
 # Current architecture
 
-Loom is a generic Erlang/OTP workflow engine embedded in a host. The Elixir SDK,
-optional Phoenix dashboard and Loom Code product build on that engine. PostgreSQL
+Loom is a generic Erlang/OTP workflow engine used through an embedded Elixir SDK
+or an authenticated shared HTTP service. The dashboard, authoring tools, independent
+client/worker runtime, optional Airlock adapter and Loom Code build on those interfaces. PostgreSQL
 is the only durable backend; explicit ETS instances support disposable tests.
 The PostgreSQL transition is complete for the
-[recorded development scope](pg6-release-qualification.md).
+[recorded development scope](../archive/pg6-release-qualification.md).
 
 ```mermaid
 flowchart TD
+    Client[Independent application / CLI / MCP] --> Server[Loom Server: HTTP and scoped credentials]
+    Server --> SDK
+    Remote[Independent worker / optional Airlock] --> Server
     User[User or host integration] --> Host[Authenticated host application]
     Host --> SDK[Loom Elixir SDK]
     Dashboard[Loom Dashboard in host Phoenix endpoint] --> SDK
@@ -20,12 +24,12 @@ flowchart TD
     Operations --> External[Business systems, agents and Git]
 ```
 
-The diagram shows the implemented in-process path. HTTP, MCP, webhooks or a CLI
-can be host-owned consumers; a generic shared Loom Server is planned, not shipped.
-The engine does not own an HTTP endpoint, authentication service or agent provider.
-The accepted [Loom, Airlock and Atomic design](design/loom-airlock-atomic.md) describes
-the future shared platform and Atomic API client; it does not change this current
-implementation status.
+Both paths use the same native execution and storage contracts. `loom_server` owns
+HTTP authentication and protocol handling; trusted host policy still authorizes
+native operations. The generic engine owns no HTTP endpoint or provider account.
+The CLI/MCP adapter uses published service/authoring interfaces, and remote workers
+retain their own journals and effect evidence. Application migrations are separate
+from availability of the shared service.
 
 ## OTP applications and package ownership
 
@@ -33,12 +37,18 @@ implementation status.
 | --- | --- | --- |
 | `loom_core` | Protocol validation, authorization boundaries, graph execution, scheduling, command/query behavior, gates, capacity and retained evidence. | Repository policy, model/provider choices, UI or coding-specific state. |
 | `loom_store` | Store records, transactions, codecs, SQL schema, pools, ownership and explicit ETS. | Product workflows or user authentication. |
+| `loom_trace` | Optional OpenTelemetry context and spans. | A separate execution or accounting authority. |
+| `loom_server` | Authenticated HTTP APIs, worker protocol, packaged host and optional HA wrapper. | Product-specific planning or a second scheduler. |
+| `loom_client` | Independent application/worker clients and worker journals. | Native engine/store access. |
+| `loom_authoring` | Development commands, diagnostics and deterministic fixtures. | Runtime upload of arbitrary executable source. |
+| `loom_airlock` | Airlock execution and gateway integration. | Workflow ownership or invented cleanup/accounting evidence. |
 | `loom_elixir` | Public Elixir facades, builders, behaviours, subscriptions and helper interfaces. | A second workflow state machine. |
 | `loom_dashboard` | Scoped LiveViews/components, host callback interfaces and packaged assets. | A scheduler, database, independent authentication or a second LiveView client. |
 | `loom_code` | Finite coding graph, trusted repository configuration, agent/process/Git operations, candidate evidence and local publication. | Private workflow persistence, bypassing the SDK, or automatic main-branch merge. |
 | Host application | Authentication, authority, instance/pool lifecycle, operations, business data, transport, artifacts and deployment. | Treating user input as trusted module/command configuration. |
 
-The root `rebar.config` builds `apps/*` with `epgsql` and `pooler`. Each native
+The root `rebar.config` builds `apps/*` with `epgsql`, `pooler` and `opentelemetry_api`, including the optional
+`loom_trace` application. Each native
 application also has a Mix project so SDK consumers build the same sources through
 normal dependencies. Loom Code alone builds the Linux C process guard.
 
@@ -67,8 +77,10 @@ shape/limits and evaluates current host authorization. The state owner checks
 identity, expected revision, replay receipts and eligibility, then commits the
 transition, associated events and command receipt atomically.
 
-A workflow is a fixed DAG with registered operation/version pairs. Its coordinator
-and supervised task/worker processes use dependency outputs and bounded inputs.
+A workflow retains an immutable versioned definition with registered operations,
+dependencies and bounded loop, signal and child-workflow constructs. Local workers
+or authenticated remote workers execute admitted attempts; the coordinator owns
+their durable lifecycle. See [execution primitives](../execution-primitives.md).
 Admission observes local capacity, outstanding reservations, budgets and policy.
 Before an effectful invocation, the engine persists the exact dispatch intention.
 Worker results are correlated to instance/scope/workflow/task/attempt/operation,
@@ -80,7 +92,7 @@ and external side effects do not belong inside retryable SQL transactions.
 
 ## Database and instance ownership
 
-Core schema 9 includes durable workflow/attempt records, retained collections,
+Core schema 15 includes durable workflow/attempt records, retained collections,
 command receipts, effects, accounting, schedules and query projections. Typed SQL
 columns/indexes support bounded queries; canonical payloads preserve authoritative
 records. The codec uses a versioned tagged representation with existing-atom,
@@ -94,7 +106,10 @@ implicit replacement database or selects another backend after failure.
 Each durable instance has one active owner, with database ownership fencing and
 epoch-bound handles. PostgreSQL instances are temporary supervisor children.
 Ownership loss stops local work instead of automatically reacquiring and replaying.
-The host owns pool monitoring and the explicit recovery/restart decision.
+The fail-stop host requires an explicit restart. The opt-in `Loom.Server.HA` wrapper
+can acquire ownership through the same PostgreSQL fences and recover the original
+instance. Only one candidate owns it at a time; failover never authorizes replay of
+unknown effects. See [HA operations](../high-availability.md) for the tested topology.
 
 Separate IDs isolate instances. Context scopes and per-workflow authorization
 further restrict reads and commands inside an instance. Shared capacity/telemetry
@@ -137,10 +152,11 @@ remote push and merge remain host integrations.
 
 ## Current limits and historical material
 
-OpenTelemetry integration and a shared remote service are accepted directions with
-implementation still pending. Large retained-history tiers, HA and one-hour soaks
-are not qualified by the migration closure smoke. See
-[the transition record](design/postgresql-transition.md) and [operations](../operations.md).
+OpenTelemetry, the shared service and coordinator HA are implemented. Qualification
+is bounded: separate-host redundancy, PostgreSQL promotion, large retained-history
+tiers, longer soaks and live provider acceptance need their own evidence. See
+[current status](roadmap.md), [release evidence](qualification/v0.1.0/README.md) and
+[operations](../operations.md).
 
 Mnesia runtime modules, release dependencies and `Loom.Import` are removed. Only
 pinned offline exporter/source-fixture tooling still uses the old runtime in an

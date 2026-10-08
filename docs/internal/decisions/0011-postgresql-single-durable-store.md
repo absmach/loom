@@ -1,9 +1,13 @@
 # ADR 0011 — PostgreSQL as Loom's single durable store
 
-**Status:** Accepted target architecture; PG-1/PG-2 implemented, engine wiring and runtime migration pending
+**Status:** Accepted; implemented, durable runtime transition complete
 **Date:** 2026-09-22
-**Supersedes:** [ADR 0007](0007-mnesia-storage-and-growth-boundaries.md) as the future storage direction
-**Implementation plan:** [PostgreSQL transition](../design/postgresql-transition.md)
+**Supersedes:** [ADR 0007](../../archive/decisions/0007-mnesia-storage-and-growth-boundaries.md) as the future storage direction
+**Implementation plan:** [PostgreSQL transition](../../archive/design/postgresql-transition.md)
+
+
+> Status update, 8 October 2026: PostgreSQL is the only durable runtime, currently schema 15. Legacy import/export is isolated offline tooling. See [Configuration](../../configuration.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Context
 
@@ -46,7 +50,7 @@ directly. Transaction and missing-key locking behavior must be preserved explici
 
 The supported initial database profile is PostgreSQL 18.6, pinned to a tested
 container digest. PG-1 qualifies native Erlang driver `epgsql` 4.8.0 with
-`pooler` 1.7.0. See the [foundation evidence](../pg1-qualification.md). Deployment may use
+`pooler` 1.7.0. See the [foundation evidence](../../archive/pg1-qualification.md). Deployment may use
 a local container or an externally managed PostgreSQL service with the same qualified
 settings. A second PostgreSQL major or connection proxy requires explicit qualification.
 

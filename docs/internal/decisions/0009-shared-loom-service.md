@@ -1,24 +1,28 @@
 # ADR 0009 — Offer a shared Loom service alongside embedded Loom
 
-**Status:** Product evolution accepted; service implementation and qualification pending
+**Status:** Accepted; implemented
 **Date:** 2026-09-21
 **Extends:** [ADR 0004](0004-embedded-engine-and-public-interfaces.md)'s deployment options;
 the embedded engine and public-interface boundaries remain in force.
-**Related:** [Product architecture](../design/loom-product.md),
-[dashboard roadmap](../design/dashboard-roadmap.md),
-[storage boundaries](0007-mnesia-storage-and-growth-boundaries.md),
+**Related:** [Product architecture](../../archive/design/loom-product.md),
+[dashboard roadmap](../../archive/design/dashboard-roadmap.md),
+[storage boundaries](../../archive/decisions/0007-mnesia-storage-and-growth-boundaries.md),
 [optional tracing](0008-optional-opentelemetry-tracing.md)
 
 **Storage update, 2026-09-25:** [ADR 0011](0011-postgresql-single-durable-store.md)
 is implemented: PostgreSQL is the only durable runtime. The
-[transition](../design/postgresql-transition.md) is complete for its revised scope.
+[transition](../../archive/design/postgresql-transition.md) is complete for its revised scope.
 The Mnesia paragraph below preserves the original decision and is superseded.
 
 **Atomic integration update, 2026-09-25:** [ADR 0012](0012-atomic-as-loom-service-client.md)
 selects Atomic as an API client of Loom plus Airlock, with removal of Atomic
-orchestration after cutover. The [integration design](../design/loom-airlock-atomic.md)
+orchestration after cutover. The [integration design](../../archive/design/loom-airlock-atomic.md)
 records ownership, diagrams and delivery slices. Product workers and credentials
 may be hosted by the platform or application; product policy remains product-owned.
+
+
+> Status update, 8 October 2026: The shared server, independent client and remote worker runtime are implemented. See [Loom Server](../../../packages/loom_server/README.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Context
 
@@ -132,7 +136,7 @@ required before service implementation is scheduled.
 ## Competitive research input
 
 Kestra is an explicit competitor to study for the future service/SaaS variant.
-The [roadmap research note](../design/dashboard-roadmap.md#product-evolution--shared-loom-service-planned)
+The [roadmap research note](../../archive/design/dashboard-roadmap.md#product-evolution--shared-loom-service-planned)
 records areas to learn from and a proposed failure/recovery comparison. Evaluate
 useful ideas against Loom's contracts and deployment needs, with release/edition
 boundaries stated. This later research does not interrupt current D6 delivery.

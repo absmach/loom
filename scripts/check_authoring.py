@@ -33,7 +33,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     def fingerprint():
         files = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=ROOT, text=True).splitlines()
-        sources = sorted(set(p for p in files if p.startswith(('apps/', 'packages/', 'examples/', 'scripts/', 'docker/')) or p in ['compose.yaml', '.dockerignore', 'docs/internal/design/authoring-v1.md']))
+        sources = sorted(set(p for p in files if p.startswith(('apps/', 'packages/', 'examples/', 'scripts/', 'docker/')) or p in ['compose.yaml', '.dockerignore', 'docs/archive/design/authoring-v1.md']))
         digest = hashlib.sha256()
         for name in sources:
             path = ROOT / name

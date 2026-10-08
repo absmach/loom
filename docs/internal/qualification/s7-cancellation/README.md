@@ -86,7 +86,7 @@ All supplied histories and stop receipts remain explicitly synthetic.
 
 The exact execution, PostgreSQL and release reports are retained here. Hashes and
 local paths for larger logs are listed in [local-checks.json](local-checks.json).
-See the [recovery runbook](../../design/atomic-cancellation.md) to reproduce them.
+See the [recovery runbook](../../../archive/design/atomic-cancellation.md) to reproduce them.
 
 ## Interrupted and failed runs
 

@@ -16,7 +16,7 @@ that exercises the failure; a full release qualification is not the first step.
 | Missing database environment in dashboard host | Start through the preview launcher or supply the host's required PostgreSQL/secret-file settings. The host has no durable fallback. |
 | `invalid_postgres_config` | Check required keys, numeric bounds and TLS settings. Plaintext `:local` accepts only literal loopback addresses, not `localhost`. |
 | Schema mismatch or missing tables | Use migration credentials for explicit core migration/runtime grants, plus host business migrations. Runtime credentials cannot repair schema. |
-| Pool or instance ownership lost | Inspect PostgreSQL availability and the original host. Restore connectivity and explicitly restart; do not override temporary children with automatic ownership reacquisition. |
+| Pool or instance ownership lost | Inspect PostgreSQL availability and the original host. For the default fail-stop host, restore connectivity and explicitly restart. For opt-in HA, follow the [ownership/fencing protocol](high-availability.md); never start an independent replacement owner. |
 | Preview initialization says already initialized | Reuse `start`/`status` for that state directory. Use a different empty directory for a new preview. |
 | Preview rejects filesystem | Choose persistent disk-backed state; the helper rejects tmpfs, ramfs and overlay. |
 | Receipt key/identity mismatch | Restore the original private key and matching manifest from the same deployment. Do not replace them with freshly generated authority. |
@@ -78,7 +78,7 @@ provider fixtures do not guarantee every future version's wire format.
 `invalid_agent_response` means the final response did not satisfy the stage's JSON
 contract. `incomplete_agent_response` means the stream lacked required completion
 evidence. Earlier valid-looking output does not override a later failure. Check the
-[agent contract](agents.md) and sanitized process reason/exit status.
+[agent contract](coding-workflows.md#agent-adapters) and sanitized process reason/exit status.
 
 A timeout or output-limit failure can follow worktree changes or charges. Preserve
 the worktree and inspect the exact attempt before another invocation. The process

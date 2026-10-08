@@ -1,74 +1,65 @@
 # Loom documentation
 
-Loom is a workflow engine and shared service for applications that coordinate agents,
-services and human decisions. Your application owns authentication, workers and
-business data. Loom owns workflow state, scheduling, approval gates and retained
-execution evidence. PostgreSQL is the only durable backend; explicit ETS instances
-are useful for disposable tests.
+These guides describe the current checkout. The latest tagged release is
+[v0.1.0](releases/v0.1.0.md); its notes and retained evidence describe that release,
+not later changes on `main`.
 
-The first platform tag is **v0.1.0**. Read its
-[release notes](releases/v0.1.0.md) for installation, upgrades and qualification limits.
+## Use Loom
 
-## Choose a starting point
-
-| You want to… | Start here |
+| Task | Canonical guide |
 | --- | --- |
-| Create and diagnose a workflow as an agent | [Authoring quickstart](authoring.md) |
-| Try a workflow in a browser without a model account | [Getting started](getting-started.md) |
-| Understand runs, attempts, gates and recovery | [Core concepts](concepts.md) |
-| Use the shared service and independent workers | [Server](../packages/loom_server/README.md) and [client](../packages/loom_client/README.md) |
-| Build your first workflow and host operation | [Embedding Loom](embedding.md) |
-| Operate runs and inspect evidence | [Dashboard guide](dashboard.md) |
-| Connect PostgreSQL and configure an instance | [Configuration](configuration.md) |
-| Run coding agents against a repository | [Loom Code](coding-workflows.md) and [agent adapters](agents.md) |
-| Deploy, back up or recover a host | [Operations](operations.md) |
-| Diagnose a failure | [Troubleshooting](troubleshooting.md) |
-| Change Loom itself | [Developer guide](internal/development.md) |
+| Run the complete local demo | [Getting started](getting-started.md) |
+| Understand the execution model | [Concepts](concepts.md) |
+| Author, validate, test and deploy workflows | [Authoring](authoring.md) |
+| Connect CLI or MCP clients | [CLI and MCP tools](tools.md) |
+| Operate the dashboard and settings | [Dashboard](dashboard.md) |
+| Embed Loom in an Elixir host | [Embedding](embedding.md) |
+| Run coding workflows and configure agent adapters | [Loom Code](coding-workflows.md) |
+| Configure PostgreSQL and host instances | [Configuration](configuration.md) |
+| Use loops, signals, children, leases and tracing | [Execution primitives](execution-primitives.md) |
+| Configure pools, runtime bindings and Airlock | [Runtime admission](runtime-admission.md) |
+| Schedule recurring work and handle timezones | [Scheduling](scheduling.md) |
+| Deploy, back up and recover a host | [Operations](operations.md) |
+| Drain a service, rotate credentials or retire namespaces | [Service operations](service-operations.md) |
+| Archive, prune, import accounting or restore state | [Storage lifecycle](storage-lifecycle.md) |
+| Deploy coordinator failover | [High availability](high-availability.md) |
+| Diagnose failures | [Troubleshooting](troubleshooting.md) |
 
-## What is shipped
+The quickstart is the recommended first run. A native Mix-based dashboard preview
+is documented in [Development](internal/development.md#native-dashboard-preview).
+The demo has synthetic operations and local authentication; it requires no model account.
 
-- **Workflow authoring:** schemas, scoped operation discovery, structured diagnostics,
-  development commands and deterministic coding/document fixtures. See [Authoring](authoring.md).
+## API and integration references
 
-- **Loom engine:** Erlang/OTP applications `loom_core` and `loom_store`.
-- **Elixir SDK:** builders, commands, queries, subscriptions, effects and outbox
-  helpers. See the [SDK reference](../packages/loom_elixir/README.md).
-- **Loom Server and Client:** authenticated application/worker APIs, a packaged
-  PostgreSQL host and independent supervised workers. See the [service reference](../packages/loom_server/README.md).
-- **Loom Dashboard:** optional Phoenix LiveView views mounted inside your host.
-  See the [integration reference](../packages/loom_dashboard/README.md).
-- **Loom Code:** an Elixir application using the SDK for finite coding workflows.
-  See the [package reference](../packages/loom_code/README.md).
+Package READMEs own their exact API and integration contracts. The guides above
+explain tasks and link to these references instead of duplicating complete APIs.
 
-The embedded SDK is called inside your application's BEAM VM. Loom Server exposes
-registered workflows through HTTP/JSON and bounded SSE; the independent client
-works without linking the engine. The Python JSON CLI and stdio MCP adapter expose
-the current tool catalogue. The former Erlang `loom` CLI, TUI and objective-intake
-service are retired; see [CLI](cli.md), [TUI](tui.md) and [MCP](mcp.md).
+- [SDK](../packages/loom_elixir/README.md)
+- [Server integration](../packages/loom_server/README.md) and [HTTP API](../packages/loom_server/API.md)
+- [Independent client and workers](../packages/loom_client/README.md)
+- [Dashboard integration](../packages/loom_dashboard/README.md)
+- [Authoring package](../packages/loom_authoring/README.md)
+- [Airlock adapter](../packages/loom_airlock/README.md)
+- [Loom Code package](../packages/loom_code/README.md)
+- [PostgreSQL fixture](../examples/postgres/README.md)
+- [Offline legacy migration](../tools/postgres_import/README.md)
 
-Agents are the primary authors/operators in the [platform product direction](internal/design/loom-platform-prd.md).
-The platform CLI/MCP tools support discovery, authoring, validation, testing,
-reviewed deployment and inspection. Their deterministic qualification is complete;
-independent model-driven authoring trials remain deferred. See
-[the authoring record](internal/design/authoring-batch1.md).
+## Develop and maintain Loom
 
-The packages are consumed from this repository through local paths, the `v0.1.0`
-Git tag or a pinned Git revision; separate Hex packages are not published. The declared
-SDK baseline is Elixir 1.17+ and OTP 27+, with the recorded qualification environment
-using Elixir 1.20.2 and OTP 29. Minimum-version coverage is not a tested matrix.
-The repository's PostgreSQL fixture pins PostgreSQL 18.6; current configuration
-requires major 18 and a writable primary with direct sessions.
+[Internal documentation](internal/README.md) contains the current architecture,
+development workflow, extension contracts, testing and one consolidated roadmap.
+[Architecture decisions](internal/decisions/README.md) explain enduring choices.
+[Qualification evidence](internal/qualification/README.md) retains dated test results.
 
-Migration to PostgreSQL is complete for the [recorded development scope](internal/pg6-release-qualification.md).
-Large retained-history tiers, hour-long soaks and unrestricted production capacity
-claims remain outside that evidence. Coordinator HA now has its own bounded
-[two-candidate qualification](high-availability.md), with one PostgreSQL primary;
-separate-host redundancy and database promotion need deployment-specific evidence.
-The current runtime does not load
-Mnesia. Existing legacy data uses the separate [offline migration tools](../tools/postgres_import/README.md).
+Completed implementation plans, superseded designs and old rollout instructions
+are in the [archive](archive/README.md). Archive documents explain history and
+are not setup instructions or a current backlog. Retired CLI/TUI entry points are
+summarized in [Retired interfaces](tools.md#retired-interfaces).
 
-Maintainer references, decisions and dated implementation history live in
-[Internal documentation](internal/README.md). Those historical records do not
-replace the current usage guides above.
+## Compatibility
 
-[Storage lifecycle](storage-lifecycle.md) covers verified archives, retention, historical imports and controlled restore.
+The declared SDK baseline is Elixir 1.17+ / OTP 27+. Recorded release qualification
+uses Elixir 1.20.2, OTP 29 and PostgreSQL 18.6; minimum-version coverage is not a
+separate tested matrix. Current runtime storage requires schema **15**, a writable
+PostgreSQL 18 primary and direct sessions. Mnesia is absent from runtime packages.
+Optional integrations have their own prerequisites and evidence limits.

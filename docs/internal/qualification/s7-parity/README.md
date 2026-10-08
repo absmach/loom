@@ -90,7 +90,7 @@ The local release image is `atomic:atomic-s7c-a396483f54`, immutable ID
 `sha256:bbf85a62eb81d806714330a7bcd91e32c6aa841402c9beb955795e81442a0b2d`.
 The image was not pushed.
 
-See the [runbook](../../design/atomic-parity.md) for reproduction, supported
+See the [runbook](../../../archive/design/atomic-parity.md) for reproduction, supported
 recording format and the comparison boundary. The exporter packages already
 collected, reviewed captures; it does not install a live production recorder.
 Verifier results and provider responses in this corpus are synthetic data. No

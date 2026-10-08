@@ -1,10 +1,14 @@
 # ADR 0008 — Add optional OpenTelemetry tracing alongside existing metrics
 
-**Status:** Direction accepted; tracing implementation and qualification pending
+**Status:** Accepted; implemented
 **Date:** 2026-09-19
-**Related:** [API telemetry](../design/api-telemetry.md),
-[D4 qualification](../d4-qualification.md),
-[embedded implementation backlog](../design/embedded-implementation-plan.md)
+**Related:** [API telemetry](../../archive/design/api-telemetry.md),
+[D4 qualification](../../archive/d4-qualification.md),
+[embedded implementation backlog](../../archive/design/embedded-implementation-plan.md)
+
+
+> Status update, 8 October 2026: Optional OpenTelemetry propagation and execution spans ship in `loom_trace`. See [Execution primitives](../../execution-primitives.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Context
 

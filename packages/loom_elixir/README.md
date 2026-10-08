@@ -110,8 +110,8 @@ An unavailable/timeout response can have committed: retain the exact command ID
 and payload and inspect/replay its existing receipt after recovery. Never create
 a fresh command identity merely because an acknowledgement was lost.
 
-[PG-3 qualification](../../docs/internal/pg3-qualification.md) records engine/SDK
-coverage. The [PostgreSQL transition](../../docs/internal/design/postgresql-transition.md)
+[PG-3 qualification](../../docs/archive/pg3-qualification.md) records engine/SDK
+coverage. The [PostgreSQL transition](../../docs/archive/design/postgresql-transition.md)
 is complete for its recorded scope; existing legacy data still requires explicit
 offline migration.
 
@@ -147,7 +147,7 @@ an action, trusted context, resource and configured policy options, and returns
 your product. The callback must return promptly and must not synchronously call
 back into the same workflow owner. Missing policy, errors and all other return
 values deny access. Read, execute and complete authority are rechecked each time.
-See the [native policy contract](../../docs/internal/design/embedded-contracts-v1.md#implemented-native-apis)
+See the [historical native policy contract](../../docs/archive/design/embedded-contracts-v1.md#implemented-native-apis)
 for exact action/resource shapes.
 
 ## Effectful operations
@@ -185,7 +185,7 @@ require a host receipt. Checks run asynchronously in supervised jobs (five secon
 eight concurrent per instance, 32 per attempt). An accepted request never resumes the
 run. Identical replay does not invoke the inspector twice. Restart interrupts pending
 checks; a fresh command ID and revision are required for a new check. See the
-[outcome inspection contract](../../docs/internal/design/effect-reconciliation.md).
+[historical outcome inspection contract](../../docs/archive/design/effect-reconciliation.md).
 
 External cancellation is a separate explicit action:
 
@@ -230,7 +230,7 @@ Verified work references persist privately and reach `inspect/2` / `cancel/3` as
 identity. A different returned reference is rejected. Reference IDs must be opaque,
 not credentials. Attempt `submission` evidence exposes confirmation status and reference
 availability only. Local worker slots do not account for remote capacity or cost.
-See [remote submission](../../docs/internal/design/remote-submission.md) for the
+See [historical remote submission](../../docs/archive/design/remote-submission.md) for the
 contract and the deterministic fixture's qualification boundary.
 
 ## Offline legacy migration
@@ -297,7 +297,7 @@ death preserve uncertainty and consumed attempts. A queued snapshot is not a rem
 receipt. Destination aliases must remain pinned to the same receiver ledger. This
 helper supports only qualified `:idempotent_mutation` operations and does not change
 workflow state or atomically enqueue an unrelated host mutation. See the
-[sender contract](../../docs/internal/design/durable-outbox.md) for bounds, races and
+[historical sender contract](../../docs/archive/design/durable-outbox.md) for bounds, races and
 restart qualification.
 
 ## Submit and inspect
@@ -388,7 +388,7 @@ stopped. Preserve the original command after a timeout or disconnect: its derive
 per-run receipts prevent duplicate transitions. No background process resumes
 pending batches. The dashboard optionally exposes selection, confirmation and
 receipt inspection through this contract. See the
-[bulk contract](../../docs/internal/design/bulk-cancellation.md) for recovery,
+[historical bulk contract](../../docs/archive/design/bulk-cancellation.md) for recovery,
 retention, execution-budget and authorization details.
 
 ## Runtime local worker capacity
@@ -415,7 +415,7 @@ PostgreSQL persists the ceiling and receipts across restart/restore using store 
 override stored settings. ETS is ephemeral after full instance loss. Outstanding
 reservations, deadlines, budgets, remote work and suspended workflow recovery keep
 their existing semantics. The dashboard currently observes the limit; edit controls
-are a separate next slice. See the [capacity contract](../../docs/internal/design/runtime-capacity.md).
+are a separate next slice. See the [historical capacity contract](../../docs/archive/design/runtime-capacity.md).
 
 ## Bulk retries
 
@@ -439,7 +439,7 @@ reused for a different operation. Exact replay recovers outcomes without repeati
 accepted admissions. `:accepted` does not prove dispatch or success; a restarted
 run may remain suspended. Pending items require explicit identical resubmission.
 The dashboard supports opt-in retry selection, exact preview and typed receipts. See the
-[bulk retry contract](../../docs/internal/design/bulk-retry.md).
+[historical bulk retry contract](../../docs/archive/design/bulk-retry.md).
 
 ## Subscribe with bounded delivery
 
@@ -474,7 +474,7 @@ Snapshots and event pages expose `event_history` with the retained cursor bounds
 a subscription reports the error and stops. Read a fresh snapshot and subscribe
 from its revision, or query from `oldest_cursor` to inspect retained events.
 Command receipts/audit evidence and accounting records remain retained after events
-expire. See [event history](../../docs/internal/design/event-history.md) for recovery,
+expire. See [event history](../../docs/archive/design/event-history.md) for recovery,
 backup cursor assumptions and storage bounds.
 
 For host supervision, `Loom.Subscription.child_spec/1` requires an explicit
@@ -512,7 +512,7 @@ and `:capture_limit_reached`. Retention is by record count, not wall-clock age;
 completed-attempt cleanup remains host lifecycle work. Total storage across an
 unbounded number of workflows is not bounded by these per-attempt limits.
 
-Hosts may use the dashboard's optional [execution metadata convention](../../docs/internal/design/model-activity.md)
+Hosts may use the dashboard's optional [historical execution metadata convention](../../docs/archive/design/model-activity.md)
 for agent/model/tool events and individual reported token counts. These stay
 host-owned JSON and pass through the same redactor. Activity retention is not a
 durable usage ledger; missing usage stays unknown and reports never settle charges.
@@ -541,12 +541,12 @@ Missing finishes remain unknown. Raw reports distinguish `producer_unix_ms` from
 `adapter_observed_unix_ms`; observed intervals include event buffering/delivery.
 `Loom.spans/6` uses fresh scope/read authorization;
 `after_sequence` pages insertion ordinals, so refresh from zero to see updated
-endpoints. See the [explicit span contract](../../docs/internal/design/attempt-spans.md).
+endpoints. See the [historical explicit span contract](../../docs/archive/design/attempt-spans.md).
 
 For counters that must survive the rolling window, use `Loom.Measurements.report/2`
 during the local operation and `Loom.measurements/5` to inspect all retained attempts
 of a workflow. `Loom.attempt/5` includes the retained report. This optional
-[absolute measurement contract](../../docs/internal/design/attempt-measurements.md)
+[historical absolute measurement contract](../../docs/archive/design/attempt-measurements.md)
 requires `:report_measurements` authority; repeated identical reports are idempotent
 and contradictory reports make coverage unknown. Reports remain unverified and do
 not affect budget settlement. Late reporting and corrections are not supported yet.
@@ -626,7 +626,7 @@ Coding belongs to [Loom Code](../loom_code/README.md), not an engine profile. Ge
 instances reject `profile: :coding`. SDK dependencies contain no repository, agent,
 review, merge or coding-context modules. Existing native workflows keep the same
 public API. Legacy data requires the explicit offline migration procedure. See
-[ADR 0005](../../docs/internal/decisions/0005-loom-code-application.md).
+[ADR 0005](../../docs/archive/decisions/0005-loom-code-application.md).
 
 ### Outstanding operation capacity
 
@@ -640,7 +640,7 @@ settlement releases capacity. Retry-safe but unresolved attempts retain their sl
 Attempt summaries and `Loom.attempt/5` expose `capacity.status` (`:held`, `:released`,
 `:denied`), `reason` and `limit_at_admission` (integer or `:null`). Changing the host's
 startup ceiling affects new admissions. This is operation accounting; unknown usage
-and provider costs remain unknown. See the [capacity contract](../../docs/internal/design/operation-capacity.md)
+and provider costs remain unknown. See the [historical capacity contract](../../docs/archive/design/operation-capacity.md)
 for restart, legacy records, scope and current scan-based admission limits.
 
 ### Durable operation budgets
@@ -655,7 +655,7 @@ The separate `:settle_usage` policy must verify its final total. Verified usage 
 the reservation once; unknown usage keeps it reserved and overruns count in full.
 `Loom.reconcile/3` can also check missing usage for a terminal attempt without changing
 its accepted result or rerunning work. Attempt `budget` evidence distinguishes unknown
-from verified zero and exposes no receipts. See the [budget contract](../../docs/internal/design/operation-budgets.md)
+from verified zero and exposes no receipts. See the [historical budget contract](../../docs/archive/design/operation-budgets.md)
 for examples, legacy-history admission denial, restart and current limitations.
 
 For an already verified charge, use `Loom.Workflow.usage_correction(snapshot, step_id,
@@ -683,7 +683,7 @@ cumulative attempts and budget charges are preserved. `snapshot.continuation` ex
 eligibility and remaining limits. Unknown/failed/cancelled dispatched work cannot be
 resumed. Restart requires another explicit command; old receipt replay starts no work.
 Hosts must retain compatible versioned registrations; older runs without the initial
-registration pin cannot resume. See [workflow continuation](../../docs/internal/design/workflow-continuation.md).
+registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
 ## Explicit retry
 
@@ -703,7 +703,7 @@ The original attempt is retained as `:superseded`; the new attempt gets its own 
 generation and reservation. Prior charges, unknown usage, attempt limits and the
 original deadline remain in force. One retry target is supported per command; other
 unresolved dispatched work blocks acceptance. This command creates no retry schedule.
-See [explicit retry](../../docs/internal/design/explicit-retry.md).
+See [historical explicit retry](../../docs/archive/design/explicit-retry.md).
 
 
 ## Delayed retry
@@ -726,7 +726,7 @@ before the original deadline; polling and admission can delay execution.
 Cancellation needs separate `:cancel_retry` authority and wins only before activation.
 A consumed schedule interrupted by restart needs fresh recovery; receipt replay
 never reactivates it. Inspect `snapshot.continuation.retry_schedule` for its status,
-time, reason and lifetime count (maximum 32). See [delayed retry](../../docs/internal/design/delayed-retry.md)
+time, reason and lifetime count (maximum 32). See [historical delayed retry](../../docs/archive/design/delayed-retry.md)
 for clock, discovery and backup/restore boundaries.
 
 
@@ -746,7 +746,7 @@ The completed source result supplies `progress` fingerprints and a `:repair` or
 Loom counts persisted admissions, blocks repeated candidates/unchanged progress and
 preserves those bounds through retries/restart. Satisfied steps carry the exact
 source output forward without invoking an executor or reserving new cost; approval
-gates remain. See [repair progress](../../docs/internal/design/repair-progress.md)
+gates remain. See [historical repair progress](../../docs/archive/design/repair-progress.md)
 for the evidence schema, ordering, authority resource and conservative failure rules.
 
 ## Creation-cohort aggregates
@@ -758,19 +758,19 @@ current `:list` and per-workflow `:read` authority. `Loom.list/3` accepts the sa
 optional pair of bounds and includes `aggregate` across all matching pages,
 independent of `after_id` and `limit`. Missing durations remain unknown.
 
-See the [contract, consistency boundaries and measured costs](../../docs/internal/design/workflow-aggregates.md).
+See the [historical contract, consistency boundaries and measured costs](../../docs/archive/design/workflow-aggregates.md).
 Collection reads use the transactional creation index with a candidate `scan_limit`
 of at most 10,000 (also the default), before search/status/read filtering. Oversized
 ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_desc`
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-Durable stores now use schema 4 and include `loom_workflow_index`,
-`loom_execution_index` and `loom_finish_index` (with per-instance readiness markers) in full backups.
-Existing nonempty namespaces receive a pre-migration backup and an atomic index
-build on opening. Quiesce writers during upgrade; schema-1/2/3 binaries cannot reopen
-the upgraded namespace. API envelope versions remain 1. See the linked contract
-for restore and migration boundaries.
+The PostgreSQL runtime requires schema 15. Apply migrations and runtime grants
+explicitly before startup; opening an instance does not migrate or create a backup.
+Back up the entire engine schema, host tables and external evidence together.
+See [Configuration](../../docs/configuration.md#durable-storage) and
+[Operations](../../docs/operations.md#first-deployment-and-upgrades). Historical
+Mnesia index names and automatic opening-time upgrades do not apply to this runtime.
 
 ## Execution cohort observations
 
@@ -791,9 +791,9 @@ attempt counts and its own timestamp. `attempt_scan_limit` (1..10,000, default
 Overflow gives that subprojection `:query_limit_exceeded` without partial counts.
 The shared outstanding-operation ceiling uses the same `:observe_capacity`
 authority, with explicit finite/unlimited/hidden states. See the
-[reservation and schema-3 contract](../../docs/internal/design/reservation-observability.md).
+[original reservation design](../../docs/archive/design/reservation-observability.md).
 Hidden/out-of-range work can use the shared pool; visible counts cannot establish
-free capacity. See the [contract](../../docs/internal/design/execution-observability.md).
+free capacity. See the [historical contract](../../docs/archive/design/execution-observability.md).
 
 ## Finish-time observations
 
@@ -814,7 +814,7 @@ bound (default/max 10,000) includes terminal candidates with missing finish time
 from all time in that scope/status, before search/read filtering. Such readable
 matching records appear in `unplaced_terminal_count`, make `complete` false and are
 excluded from interval totals. Overflow returns an error without partial counts.
-See the [finish-time and schema-4 contract](../../docs/internal/design/finish-time-observability.md).
+See the [original finish-time design](../../docs/archive/design/finish-time-observability.md).
 
 ## Host-reported executor inventory
 
@@ -833,7 +833,7 @@ counts remain `:null`; a failed query does not reuse an old healthy report.
 A successful empty result means no visible reported entries, not an empty physical
 fleet. Providers own trusted collection, identities, clocks, caching and probe limits.
 This API neither dispatches work nor changes reservations. No storage upgrade is
-introduced. See the [contract](../../docs/internal/design/executor-inventory.md).
+introduced. See the [historical contract](../../docs/archive/design/executor-inventory.md).
 
 ## Creation-cohort usage
 
@@ -844,7 +844,7 @@ superseded retries. Reservations stay separate; a total remains unknown until ev
 stored attempt has accounted usage or was released/denied before dispatch.
 The workflow creation range selects the cohort; these are current charges, not
 spending during that interval. Existing list/read permissions apply, and bounded
-refusals preserve run totals. See the [usage contract](../../docs/internal/design/usage-observability.md)
+refusals preserve run totals. See the [historical usage contract](../../docs/archive/design/usage-observability.md)
 for coverage, integer limits, recovery and measurements.
 
 ## API telemetry and Prometheus
@@ -859,7 +859,7 @@ supervisor restart and are not restored with durable workflows.
 `{:ok, text}` or an error with no samples. Use `Loom.Telemetry.content_type/0` for
 the host's scrape response. The SDK starts no exporter or HTTP endpoint; the host
 owns scrape authentication, transport and target labels. See the
-[telemetry contract](../../docs/internal/design/api-telemetry.md) for fixed labels,
+[historical telemetry contract](../../docs/archive/design/api-telemetry.md) for fixed labels,
 reply-versus-workflow semantics, excluded observations, overflow and measurements.
 
 
@@ -885,8 +885,9 @@ replay returns its receipt without restoring its limit. Local worker slots and
 budgets remain independent. The dashboard reservation panel observes the effective
 limit; hosts can separately opt into its dashboard editor with finite/zero/unlimited
 previews, required reasons and passive receipt links. See the
-[admission contract](../../docs/internal/design/runtime-outstanding-capacity.md)
-for transaction ordering, schema-9 upgrade/restore and recovery boundaries.
+[historical admission contract](../../docs/archive/design/runtime-outstanding-capacity.md)
+for the original transaction ordering and recovery rationale. Current upgrade and
+restore instructions are in [Operations](../../docs/operations.md).
 
 
 ## Admission holds and the attention inbox
@@ -908,7 +909,7 @@ The all-age, authorized inbox supports `:all`, `:approval_needed`, `:outcome_unk
 `:recovery_required`, `:cleanup_unconfirmed`, `:capacity_blocked`, and `:budget_blocked`.
 Rows carry stable issue IDs, exact step/attempt targets, recorded issue/run ages and
 bounded keyset pagination. Counts exclude unauthorized workflows. Query-bound errors
-never return partial totals. See the [issue contract](../../docs/internal/design/dashboard-attention-inbox.md).
+never return partial totals. See the [historical issue contract](../../docs/archive/design/dashboard-attention-inbox.md).
 
 A denied attempt has not dispatched. `run.admission_hold` supplies the recorded hold
 and current limit probe; `run.continuation` supplies actual resume eligibility.
@@ -945,7 +946,7 @@ not retry denials or resume workflows. Enabling after unaccounted work fails clo
 Switching accounting mode also retains the existing continuation compatibility check.
 The dashboard now offers a separately opted-in budget editor with finite/disabled
 choices, exact confirmation and passive historical receipts. See the
-[runtime budget contract](../../docs/internal/design/runtime-budget.md).
+[historical runtime budget contract](../../docs/archive/design/runtime-budget.md).
 
 
 ## Recurring workflow schedules
@@ -972,12 +973,15 @@ create = Loom.Schedule.create(definition, "hourly-report", "create-hourly", %{},
 ```
 
 Use `Loom.Schedule.cron(definition, id, command_id, input, "0 */2 * * *", options)`
-for a numeric five-field UTC calendar. Pass the same start, misfire, grace and reason
-options, without `interval_ms`. Cron supports wildcards, ranges, lists and steps;
+for a numeric five-field calendar. Set `timezone: "Europe/Paris"` (or another
+bundled IANA name); UTC is the default. Pass the same start, misfire, grace and
+reason options, without `interval_ms`. Cron supports wildcards, ranges, lists and steps;
 Sunday is 0 or 7. Restricted day-of-month and weekday fields use OR, while wildcard
 fields use AND. Dates are bounded through 2199 and impossible calendars are rejected.
-`Loom.Schedule.next_cron(expression, timestamp_ms)` previews the next matching UTC
-minute, inclusive and rounded up. Cron grace must be less than 60 seconds; missed
+`Loom.Schedule.next_cron(expression, timestamp_ms, timezone)` previews the next
+matching occurrence as a UTC instant, inclusive and rounded up. The two-argument
+form uses UTC. See [Scheduling](../../docs/scheduling.md) for DST behavior and
+retained timezone rules. Cron grace must be less than 60 seconds; missed
 slots coalesce without replaying every minute.
 
 To pause, fetch a fresh snapshot and use `Loom.Schedule.change(current, new_id,
@@ -988,9 +992,10 @@ same command returns its original receipt; reads and receipt replay create no wo
 `coalesce` submits only the latest due slot after an outage or pause. `skip` also
 discards that latest slot if its lateness exceeds `misfire_grace_ms`. Both record
 missed counts and advance the persisted cursor. Grace must be smaller than the
-interval. The supported interval range is 1 second through 365 days; timezone is
-explicitly UTC, without local-timezone/DST interpretation. Runs may overlap subject
-to normal admission, worker, workflow and budget limits. Definitions/input and
+interval. Fixed intervals span 1 second through 365 days and require UTC; they
+measure elapsed time rather than a local calendar. Cron supports IANA timezones.
+The schedule overlap policy and normal admission, worker, workflow and budget
+limits determine whether another occurrence can run. Definitions/input and
 timing are immutable; pause and create a new schedule to change them.
 
 Hosts map separate `:manage_schedules`, `:trigger_schedule`, `:run_schedule`,
@@ -998,8 +1003,9 @@ Hosts map separate `:manage_schedules`, `:trigger_schedule`, `:run_schedule`,
 `:submit`. Automatic occurrences recheck current authority using the creating actor's
 context. Trigger history hides workflow links without normal `:read` permission.
 At most 128 schedules per instance are retained in this local profile; history and
-receipts have no expiry. See the [recurring schedule contract](../../docs/internal/design/recurring-schedules.md)
-for delivery, schema-9 upgrade and restore boundaries.
+receipts have no expiry. See the [historical recurring schedule contract](../../docs/archive/design/recurring-schedules.md)
+for original delivery semantics. [Scheduling](../../docs/scheduling.md) owns the
+current timezone and schema upgrade contract.
 
 Test from the repository root with `python3 scripts/check_host_recurring_schedule.py`.
 It runs deterministic workflows across four disposable VMs and checks both submission
@@ -1018,10 +1024,10 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
-See the [complete command example, lifecycle and testing guide](../../docs/internal/design/attempt-reports.md).
-PostgreSQL schema 11 is installed through explicit host administration.
+See the [historical complete command example, lifecycle and testing guide](../../docs/archive/design/attempt-reports.md).
+The current PostgreSQL schema 15 is installed through explicit host administration.
 
-### PostgreSQL host effect receipts (PG-4)
+### PostgreSQL host effect receipts
 
 `Loom.Effects.open({:postgres, pool, namespace}, limit)` enables PostgreSQL receipts
 and cancellation fences. Its `complete/3` callback takes a transaction context:
@@ -1029,12 +1035,12 @@ use `Loom.Effects.query(tx, sql, params)` for host SQL so business writes and th
 receipt commit together. Callbacks do not retry automatically. Inspect the original
 operation after `{:error, :durability_unknown}`; do not assume the write rolled back.
 
-See the [callback migration example and disposable database test](../../docs/internal/pg4-effects.md).
+See the [callback migration example and disposable database test](../../docs/archive/pg4-effects.md).
 `Loom.Outbox.open({:postgres, pool,
 namespace}, options)` now persists sender claims and attempt bounds in PostgreSQL;
-see the [outbox callback contract and recovery tests](../../docs/internal/pg4-outbox.md).
+see the [outbox callback contract and recovery tests](../../docs/archive/pg4-outbox.md).
 `Loom.Effects.open_receiver/2` and `receiver_identity/1` now pin a durable receiver
-ledger identity ([schema-8 upgrade and tests](../../docs/internal/pg4-receiver-identity.md)).
+ledger identity ([schema-8 upgrade and tests](../../docs/archive/pg4-receiver-identity.md)).
 The example hosts and selected preview use PostgreSQL.
 
 ### Retained attempt history
@@ -1072,7 +1078,7 @@ compatible, including their latest-wait fields.
 The query rechecks scope and current read authority on every page. Retry insertion
 or retention changes return `:stale_cursor`; restart with an empty cursor.
 `:query_limit_exceeded` means the bounded scan could not establish a complete
-retained set. See the [paging and clock contract](../../docs/internal/design/dashboard-timing-contract.md#retained-attempt-paging-contract).
+retained set. See the [historical paging and clock contract](../../docs/archive/design/dashboard-timing-contract.md#retained-attempt-paging-contract).
 
 Submit an independent child workflow with
 `Loom.submit_child(instance, context, submission, %{workflow_id: parent_id,
@@ -1081,7 +1087,7 @@ parent must be a running attempt in the same scope and instance. Creation and th
 immutable relationship commit together. `Loom.child_runs/6` pages up to 64 retained
 children per attempt; `Loom.get/3` includes the authorized `parent_run` backlink.
 Parent cancellation, retry and costs do not propagate. See
-[child-run semantics](../../docs/internal/design/child-runs.md).
+[historical child-run semantics](../../docs/archive/design/child-runs.md).
 
 ## Conversation and request sessions
 
@@ -1107,7 +1113,7 @@ Queries require `:list` and current `:read` on each member before counts/paginat
 Default/max discovery scan is 10,000 scoped workflows; pages contain 1–100 entries.
 Use `next_cursor` only while `has_more`; `:stale_cursor` requires an empty-cursor
 refresh. Unknown/inaccessible sessions return `:not_found`. No amounts or durations
-are summed. See the [complete contract](../../docs/internal/design/dashboard-sessions.md).
+are summed. See the [historical complete contract](../../docs/archive/design/dashboard-sessions.md).
 
 
 ### Service resource catalogs
@@ -1124,7 +1130,7 @@ Collection permission is `:observe_resources`; row permissions are
 attempt reads still enforce native scope and current `:read` authority. Provider
 failures, invalid reports, stale timestamps and unconfigured catalogs are explicit.
 This is a read-only observation API, with no resource creation or cleanup commands.
-See the [full contract](../../docs/internal/design/dashboard-service-resources.md).
+See the [historical full contract](../../docs/archive/design/dashboard-service-resources.md).
 
 
 ## Cross-run discovery
@@ -1139,10 +1145,8 @@ to 10,000 and return `:query_limit_exceeded` instead of partial totals.
 See [execution primitives](../../docs/execution-primitives.md) for loop/wait/child builders,
 usage capture, leases, dynamic worker observations and optional tracing.
 
-S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
-adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
-for schema 12, public APIs, configuration and supported qualification limits.
-
-S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
-historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
-for client examples, host configuration and the settled-checkpoint restore boundary.
+Current operation guides: [runtime admission](../../docs/runtime-admission.md),
+[storage lifecycle](../../docs/storage-lifecycle.md),
+[service operations](../../docs/service-operations.md) and
+[coordinator HA](../../docs/high-availability.md). The current runtime requires
+PostgreSQL schema **15**; migrations are explicit administration.

@@ -27,7 +27,7 @@ Loom.Client.cancel(client, id, %{
 })
 ```
 
-The client covers all 52 existing main SDK methods, including administrative controls,
+The client covers the public workflow and administrative APIs, including controls,
 attempt reports, measurements, usage corrections, child submission and acknowledged
 event/activity subscriptions. `capabilities/1` is an additional service method.
 Worker methods and the supervised worker runtime are supplied separately below.
@@ -35,8 +35,8 @@ Bounded loop, wait and child contracts are described in the execution-primitives
 Options may be keyword lists or string-keyed maps; structured `session`, `types` and `metrics`
 options are JSON-encoded automatically. Path components are URL-encoded. See the
 [API reference](../loom_server/API.md) for every method, body, filter, pagination
-rule and error, and the [coverage ledger](../../docs/internal/design/service-api-coverage.md)
-for precise coverage and planned contracts. The independent package shares trace
+rule and error, and the [coverage ledger](../../docs/archive/design/service-api-coverage.md)
+for the original qualification scope. The independent package shares trace
 propagation with the server but does not link the engine.
 
 ```elixir
@@ -125,7 +125,7 @@ these clients against real engine operations and a disposable PostgreSQL fixture
 
 `Loom.Client.Worker` adds seven methods without an engine dependency: `discover`, `pending`,
 `claim`, `start`, `heartbeat`, `complete`, `status`. Use a separate worker credential
-and JSON-keyed commands from the [worker contract](../loom_server/API.md#remote-worker-protocol-s2a).
+and JSON-keyed commands from the [worker contract](../loom_server/API.md#remote-worker-protocol).
 The frozen envelope carries generation and operation identity. Keep the claim ID,
 effect receipt and exact completion body durably in the worker host; replay an HTTP
 failure with those same values. The kit performs no automatic effect retries.
@@ -193,18 +193,11 @@ host storage. Provider idempotency and resource fencing remain adapter obligatio
 See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
 workflows, stable-call accounting, resource fencing, worker inventory and tracing.
 
-S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
-adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
-for schema 12, public APIs, configuration and supported qualification limits.
-
-S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
-historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
-for client examples, host configuration and the settled-checkpoint restore boundary.
-
-S6 extends `Loom.Client.Lifecycle` to 27 operations and adds `Loom.Client.Service`
-for liveness/readiness probes. The generated contract now has 102 HTTP operations.
-See [service operations](../../docs/service-operations.md) for command examples,
-credential rotation, active restore settlement and permanent namespace retirement.
+Current operation guides: [runtime admission](../../docs/runtime-admission.md),
+[storage lifecycle](../../docs/storage-lifecycle.md),
+[service operations](../../docs/service-operations.md) and
+[coordinator HA](../../docs/high-availability.md). The current runtime requires
+PostgreSQL schema **15**; migrations are explicit administration.
 
 ## Workflow authoring discovery
 

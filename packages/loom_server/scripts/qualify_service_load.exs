@@ -1,4 +1,4 @@
-# Thresholds declared in docs/internal/design/s6-service-release.md before measurement.
+# Thresholds declared in docs/archive/design/s6-service-release.md before measurement.
 defmodule S6Load do
   alias Loom.Client.{Lifecycle, Worker}
   def authorize(_, _, _, _), do: :allow

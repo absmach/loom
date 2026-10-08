@@ -46,5 +46,5 @@ unmeasured; AF-09 and A4–A6 stay open. The four-case completion rate in the re
 is explicitly deterministic. No paid provider or production effect was used.
 
 Reproduce with [the authoring guide](../../../authoring.md#reproduce-deterministic-acceptance).
-The [contract and predeclared thresholds](../../design/authoring-v1.md) define the
+The [contract and predeclared thresholds](../../../archive/design/authoring-v1.md) define the
 profile and distinguish this delivery from full W19 release acceptance.

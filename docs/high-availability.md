@@ -108,7 +108,7 @@ growth after collection. Recovery after that load took 1.21 seconds. These are
 observations for this bounded workload, not capacity guarantees for other deployments.
 
 [ADR 0013](internal/decisions/0013-coordinator-failover.md) records the accepted design
-and predeclared thresholds. The [batch record](internal/design/ha-scale-batch3.md)
+and predeclared thresholds. The [batch record](archive/design/ha-scale-batch3.md)
 publishes hardware, all failure drills, evidence and limits. Separate machines,
 production routing, database promotion and multi-day load need target-environment
 qualification.

@@ -1,12 +1,11 @@
 # HTTP application and administration API v1
 
-This reference covers the existing application and administration surface. The
-[coverage ledger](../../docs/internal/design/service-api-coverage.md) distinguishes
-it from future worker and orchestration contracts. Setup and command bodies are in the
-[package guide](README.md). No endpoint here bypasses native authorization.
-The [OpenAPI 3.1 document](priv/openapi.json) describes all 50 HTTP operations
-(49 engine adapters plus capability discovery) and the two client subscription
-consumers. Generate/check it with `python3 scripts/generate_service_openapi.py --check`.
+This reference covers application, administration, worker, lifecycle and authoring
+APIs. Setup is in the [package guide](README.md); the
+[OpenAPI 3.1 document](priv/openapi.json) is the complete route and request-schema
+catalogue. No endpoint bypasses native authorization. Two client subscription
+consumers build on existing read routes. Check the machine catalogue with
+`python3 scripts/generate_service_openapi.py --check`.
 Response projections are deliberately extensible objects; the contracts below and
 the public SDK describe their native evidence/coverage fields. The specification
 does not promise that generated clients can infer every projection's concrete type.
@@ -20,7 +19,8 @@ does not promise that generated clients can infer every projection's concrete ty
   credential. All reads recheck the corresponding native action; list membership
   and cursor possession confer no access. Query fields cannot select trusted scope.
 - Sensitive administration/reporting routes additionally require explicit service
-  roles supplied by the credential resolver. Worker authority is a future contract.
+  roles supplied by the credential resolver. Worker-only credentials use the separate
+  worker routes described below and cannot call application routes.
   Production hosts must provide action-specific policies, not an allow-all policy.
 - GET options are URL-encoded parameters. `session`, `types` and `metrics` contain one JSON
   value each; the client encodes maps/lists automatically. Booleans are exactly `true`/`false`,
@@ -205,8 +205,10 @@ pending items; neither reading a receipt nor restarting the service drives a bat
 ## Recurring schedules
 
 Schedules are immutable workflow/input templates referencing trusted registration.
-Their execution uses the existing bounded native UTC interval/cron scheduler. This
-does not add local-timezone/DST scheduling, remote-worker execution or overlap policy.
+Their execution uses the bounded native scheduler with fixed UTC intervals or
+IANA-timezone cron expressions. Registered operations may execute locally or through
+remote workers. The immutable overlap policy controls concurrent occurrences; see
+[Scheduling](../../docs/scheduling.md) for DST and retained timezone rules.
 
 | Method | POST route | Required body |
 | --- | --- | --- |
@@ -216,9 +218,9 @@ does not add local-timezone/DST scheduling, remote-worker execution or overlap p
 
 `workflow`/`version` must be allowlisted for the principal and registered by the host;
 the API accepts no executable definition. `input` is bounded JSON, preserving nulls.
-`timezone` must be `"UTC"`; `enabled` is a boolean; `misfire` is `"skip"` or
-`"coalesce"`. `interval_ms` is 1000–31536000000; `cron` is the engine's five-field
-UTC expression (≤256 bytes). `start_at_unix_ms` is a positive JSON-safe integer;
+`timezone` must be `"UTC"` for intervals, or a bundled IANA name for cron;
+`enabled` is a boolean; `misfire` is `"skip"` or `"coalesce"`. `interval_ms` is
+1000–31536000000; `cron` is a numeric five-field expression (≤256 bytes). `start_at_unix_ms` is a positive JSON-safe integer;
 `misfire_grace_ms` is 0–31535999999, subject to native schedule validation. `reason`
 is text ≤4096 bytes. The current engine bounds stored templates at 128 per instance.
 
@@ -427,7 +429,7 @@ For cursor recovery, read the current snapshot and deliberately restart the
 applicable query. Do not silently skip retained-history gaps. An HTTP timeout on a
 command leaves its outcome unknown; replay the identical command and scope.
 
-## Remote worker protocol (S2a)
+## Remote worker protocol
 
 Worker credentials have exactly `roles: [:worker]`; combining that role with
 application/operator roles is rejected. They can access capabilities and the seven
@@ -473,7 +475,7 @@ to explicit recovery. Late completion remains available to `reconcile`, then
 `resume` when eligible. `cancel_effect` records cancellation intent; only a verified
 worker result establishes cleanup. Live completion advances dependencies.
 
-### Discoverable workers and reattachment (S2b)
+### Discoverable workers and reattachment
 
 Discovery scans at most `limit` candidate attempts, default 32, within the exact
 credential scope. Operation/version filters and native `worker_pending` checks may
@@ -499,17 +501,17 @@ Cancellation grace is 0–30000 milliseconds, default zero. It allows verified c
 to settle while cancelling and never extends the original lease. No observed result
 means uncertainty. Independent worker supervision and receipt recovery are available
 in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
-S2b introduced schema 10; the current host requires schema 12. Worker presence,
-named pools, resource fences and tracing are implemented by S2c/S3/S4. See the [S2b design](../../docs/internal/design/worker-fleet-plan.md).
+The current host requires schema 15. Worker presence, named pools, resource fences
+and tracing are implemented; the [original fleet design](../../docs/archive/design/worker-fleet-plan.md)
+records the initial recovery rationale.
 
 
 ## Execution primitives and observations
 
-The catalogue now has 73 HTTP operations. The main facade has 52 methods (including
-`signal`), plus capability discovery in the independent client. `Loom.Client.Worker`
-has 15 worker command methods and application-facing `inventory`; `Loom.Client.Leases`
-has four methods and `Loom.Client.Pools` has two. [Execution primitives](../../docs/execution-primitives.md) specifies
-their command fields, authority, replay, bounds and recovery semantics.
+`Loom.Client.Worker` provides worker commands and application-facing `inventory`;
+`Loom.Client.Leases` provides resource-fence methods and `Loom.Client.Pools` provides
+named-pool controls. [Execution primitives](../../docs/execution-primitives.md)
+specifies command fields, authority, replay, bounds and recovery semantics.
 
 | Route | Contract | Native authority |
 | --- | --- | --- |
@@ -530,7 +532,7 @@ Loop/wait/child definitions remain host-deployed, not uploaded executable workfl
 Worker completion additionally accepts verifier `progress` evidence. Optional
 `traceparent` correlation has no effect on command identity or effect authority.
 
-## S4 runtime admission
+## Runtime admission
 
 - Operator: `POST /v1/pools/get`, `POST /v1/pools/configure` via `Loom.Client.Pools`.
   Native `observe_pool`/`manage_pool` permissions remain mandatory.
@@ -543,12 +545,12 @@ Worker completion additionally accepts verifier `progress` evidence. Optional
   retain `allow`. Manual overlap is 409 `schedule_overlap`; automatic overlap
   records a skipped occurrence. The policy is immutable in that schedule template.
 
-The catalogue now has 73 operations. See [runtime admission](../../docs/runtime-admission.md)
+See [runtime admission](../../docs/runtime-admission.md)
 for exact bounds, grants, stop-proof requirements and the Airlock accounting bridge.
 
-## Storage lifecycle (S5)
+## Storage lifecycle
 
-All 18 lifecycle actions use `POST /v1/lifecycle/<action>` and the strict command
+All lifecycle actions use `POST /v1/lifecycle/<action>` and the strict command
 schemas in [OpenAPI](priv/openapi.json). Native SDK methods are
 `Loom.Lifecycle.<action>(instance, context, command)`; independent client methods are
 `Loom.Client.Lifecycle.<action>(client, command)`. Even reads take a JSON object body.
@@ -556,9 +558,10 @@ See [storage lifecycle](../../docs/storage-lifecycle.md) for all action fields,
 roles, examples, bounds and the controlled restore procedure. Server credentials
 resolve scope and actor; clients cannot supply either in the body.
 
-## Fixed-workflow authoring (AF1)
+## Workflow authoring
 
-- `GET /v1/authoring/schema`: fixed-v1 capabilities and the native-derived structural definition schema.
+- `GET /v1/authoring/schema`: `workflow-v1` capabilities and the native-derived structural definition schema,
+  including loops, waits and children. Existing `fixed-v1` definitions remain supported.
 - `GET /v1/authoring/catalogue?limit=20&cursor=...`: at most 20 currently visible operation/workflow summaries. Native `observe_authoring`, per-operation `observe_operation`, and per-workflow `observe_workflow_definition` checks apply; workflows are also restricted by the credential allowlist. Follow `next_cursor` while `has_more`; refresh after `stale_cursor`.
 - `POST /v1/authoring/validate` with `{ "definition": {...} }`: native structural/semantic validation plus available step-input contracts. Returns `valid`, `diagnostics`, `truncated`, `checks` and, for a structurally valid definition, `definition_digest`. Invalid authored source is a successful validation response with `valid: false`; authentication/request failures retain normal HTTP errors. This read-only POST needs no command ID.
 
@@ -569,7 +572,7 @@ Diagnostic paths use JSON Pointer with zero-based indices; at most 32 are return
 `operation_contracts` is optional trusted server configuration keyed by
 `{operation, version}`. Its bounded JSON-keyed description/input_schema/output_schema
 metadata is separate from private operation options. Effects/dispatch/reservations
-always come from the actual engine registry. See [the authoring contract](../../docs/internal/design/authoring-v1.md).
+always come from the actual engine registry. See [Authoring](../../docs/authoring.md).
 
 Submission and child submission optionally accept `expected_definition_digest`.
 The service compares it to the exact registered definition before native admission;

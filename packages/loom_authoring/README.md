@@ -15,5 +15,5 @@ Run `mix test` for fresh-scaffold, validation repair, replay and version-conflic
 
 Batch 1 adds `package`, `promote`, `diagnose`, the `agentic` scaffold and custom
 `--catalogue` inputs. The engine-independent `scripts/loom.py` CLI/MCP adapter exposes
-these commands and all published service operations. See [MCP](../../docs/mcp.md)
+these commands and all published service operations. See [MCP](../../docs/tools.md)
 for installation, scoped host configuration and local-code execution boundaries.

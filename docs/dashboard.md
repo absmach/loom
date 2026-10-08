@@ -69,10 +69,10 @@ A host can increase trusted bounds, but doing so is not a capacity qualification
 
 Runs opens **All runs** by default. **Metrics** contains cohort outcomes and
 finish-time history; **Usage** contains cohort accounting and authorized instance
-budget controls. The **Execution** link opens the standalone Execution page,
-carrying the selected workspace and cohort to its Capacity tab.
+budget controls. The **Execution** link opens Capacity and limits, carrying the selected workspace
+and cohort.
 
-Execution has **Workers | Sandboxes | Capacity**. Workers separates reported health,
+The main sidebar has separate **Workers**, **Sandboxes**, and **Capacity and limits** pages. Workers separates reported health,
 connectivity and operation eligibility. Sandboxes links host-reported resources to
 exact readable attempts, with separate lifecycle and cleanup observations. Stale
 or missing observations have unknown current state; a cleanup request is not proof
@@ -90,7 +90,7 @@ resource catalogs are stated explicitly.
 The library uses compact cards with optional host descriptions and step/gate
 counts. Activity bars count the last 24 hours of creation times in that linked
 sample. Expand **Definition identity & input schema** to inspect registration
-details. The [preview implementation audit](internal/design/dashboard-product-parity.md)
+details. The [preview implementation audit](archive/design/dashboard-product-parity.md)
 maps every concept screen to its live surface and qualification checks. The
 concept's rate-policy editor remains proposed; current controls cover worker
 capacity, outstanding operations and accounting budget.
@@ -191,7 +191,7 @@ Selecting an attempt in Timeline reveals any explicitly instrumented model/tool
 calls beneath it. Select a call to inspect its reported outcome, endpoints and
 parent. These records cover only instrumented calls, with a limit of 64 per
 attempt. Missing finishes remain unknown after the attempt ends; reports outside
-the engine's timing range show a notice instead of a bar. Selected [CLI adapters](internal/design/provider-spans.md) supply explicit spans.
+the engine's timing range show a notice instead of a bar. Selected [CLI adapters](archive/design/provider-spans.md) supply explicit spans.
 Codex/Claude intervals are labeled observed and include event buffering/delivery;
 OpenCode uses reported tool endpoints. Arbitrary activity and child runs are not
 converted into spans. The demo's **Start a sample run**
@@ -301,7 +301,7 @@ parent step, attempt and optional model/tool span. Child timelines stay in their
 own run, because they can continue after the parent finishes. The sample includes
 nested and failed child runs. Links require explicit host submission references;
 legacy runs and arbitrary CLI subagents are not backfilled. See the
-[child-run contract](internal/design/child-runs.md).
+[child-run contract](archive/design/child-runs.md).
 
 ## Storage lifecycle
 

@@ -44,7 +44,7 @@ Do not create a fresh ID to retry a timed-out submission.
 
 ## Run against the local Compose host
 
-The [Compose stack](docker-compose.md) provides PostgreSQL, the API/dashboard and an
+The [Compose stack](getting-started.md) provides PostgreSQL, the API/dashboard and an
 independent deterministic worker. These six `authoring.*` operation versions are
 already packaged. Register your workflow as trusted local host configuration:
 
@@ -125,7 +125,7 @@ these are ceilings and metadata, not a prediction of cost or a grant of authorit
 ## CLI and MCP
 
 Install `scripts/requirements-authoring.txt` into your Python environment. The shared
-JSON CLI and [stdio MCP server](mcp.md) expose the same tools:
+JSON CLI and [stdio MCP server](tools.md) expose the same tools:
 
 ```sh
 python3 scripts/loom.py tools
@@ -209,7 +209,7 @@ These are explicit local test inputs. Real signals use `loom_api_signal` with th
 observed revision and stable command ID; real gates require host-issued evidence.
 
 Deterministic qualification and model-based authoring quality are separate. The
-[batch 1 delivery record](internal/design/authoring-batch1.md) records the current gates;
+[batch 1 delivery record](archive/design/authoring-batch1.md) records the current gates;
 no independent-agent completion claim follows from successful scripted tests.
 
 ## Reproduce deterministic acceptance

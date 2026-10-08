@@ -8,8 +8,9 @@ restore or incompatible upgrade.
 Loom's service profile uses one coordinator owner per instance, PostgreSQL schema
 15 and independent application/worker credentials. Schema migrations are an explicit
 administrative deployment step. The runtime never migrates or silently takes over a
-lost owner. This profile adds operational settlement, retirement and service controls
-to [storage lifecycle](storage-lifecycle.md); it does not move Atomic production traffic.
+lost owner. Use this runbook for operational settlement, retirement and service controls.
+[Storage lifecycle](storage-lifecycle.md) owns archive/restore contracts;
+[Operations](operations.md) owns deployment inventory and database backup procedures.
 
 ## Deploy, drain and upgrade
 
@@ -146,8 +147,9 @@ for retry. Existing workflow-detail pages still require their normal host integr
 
 Run `python3 scripts/check_service_release.py --output /tmp/loom-s6` for disposable
 PostgreSQL HTTP, active rollback and measured two-application load/soak qualification.
-The [S6 record](internal/design/s6-service-release.md) defines the workload, thresholds
+The [S6 record](archive/design/s6-service-release.md) defines the workload, thresholds
 and evidence. Full PostgreSQL HTTP/Airlock, packaged release, native engine and SDK
 checks are separate required gates. These local deterministic measurements are not
-production throughput or paid-provider compatibility guarantees. Atomic shadow and
-cutover work remains S7; dedicated agent-authoring tooling follows infrastructure.
+production throughput or paid-provider compatibility guarantees. External application cutovers and live provider qualification remain separate
+work in their owning deployments. [Agent authoring tooling](authoring.md) is
+implemented; see the [current roadmap](internal/roadmap.md) for remaining evidence gates.

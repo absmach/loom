@@ -1,8 +1,12 @@
 # ADR 0006 — Loom Code consumes the public SDK in Elixir
 
-**Status:** Implemented, bounded synchronous execution profile
+**Status:** Accepted; implemented
 **Date:** 2026-09-17
 **Supersedes:** ADR 0005's temporary mixed-language compatibility runner
+
+
+> Status update, 8 October 2026: The bounded Loom Code package consumes the public SDK. See [Coding workflows](../../coding-workflows.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Decision
 

@@ -1,7 +1,7 @@
 # Production acceptance controls — local qualification
 
 Qualified on 7 October 2026 (Europe/Paris) across Loom and Atomic. The
-[runbook](../../design/atomic-production-acceptance.md) describes the evidence
+[runbook](../../../archive/design/atomic-production-acceptance.md) describes the evidence
 contract, trusted operator boundary, bounded activation, monitoring and rollback.
 
 This checkpoint implements the acceptance and rollout controls. It does not

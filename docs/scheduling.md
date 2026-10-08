@@ -76,7 +76,7 @@ PostgreSQL schema **15** fences binaries that would interpret timezone cron as U
 Stop old coordinators, back up, run the explicit migration, and start the new binary.
 The migration does not rewrite existing schedules. Old binaries reject the upgraded
 database; rollback requires the matching pre-upgrade backup and the normal external
-effect reconciliation. See [Compose upgrades](docker-compose.md).
+effect reconciliation. See [Compose upgrades](getting-started.md).
 
 The bundled data derives from the public-domain
 [IANA timezone database](https://data.iana.org/time-zones/tz-link.html).
@@ -87,4 +87,4 @@ deterministic. Commit the reviewed data and rerun the focused qualification; nor
 builds consume the committed artifact.
 
 Validation and measured evidence are recorded in
-[batch 2](internal/design/timezone-batch2.md).
+[batch 2](archive/design/timezone-batch2.md).

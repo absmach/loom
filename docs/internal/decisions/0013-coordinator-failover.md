@@ -1,6 +1,10 @@
 # ADR 0013: PostgreSQL-arbitrated coordinator failover
 
-Status: accepted for batch 3 implementation; measured limits belong to the batch record.
+**Status:** Accepted; implemented with bounded qualification
+
+
+> Status update, 8 October 2026: Opt-in coordinator HA is implemented and qualified on two processes sharing one machine and one PostgreSQL primary. Separate-host/database-promotion qualification remains open. See [High availability](../../high-availability.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Topology and authority
 

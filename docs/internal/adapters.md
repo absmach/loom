@@ -81,7 +81,7 @@ invocation/decoding and uses `Loom.Code.Process` for bounded process execution.
 Do not forward raw transcripts or private reasoning into activity. Custom agents
 own redaction, measurement coverage and external request idempotency.
 
-See [Agent adapters](../agents.md) for user configuration and
+See [Agent adapters](../coding-workflows.md#agent-adapters) for user configuration and
 [the coding package](../../packages/loom_code/README.md) for the live/offline evidence boundary.
 
 ## Focused extension tests

@@ -62,11 +62,11 @@ a production credential issuer remains host-owned.
 ## Version 1 routes
 
 The [API reference](API.md) defines read options, pagination, validation errors and
-compatibility conventions. The server/client now cover all 52 existing facade methods,
-plus capability discovery. Two facade methods are client subscription consumers over
-existing read routes. Eleven worker command methods, one fleet inventory method and four lease methods extend that surface. The
-[OpenAPI document](priv/openapi.json) inventories all 105 HTTP operations; its projection responses remain extensible. See its route and command
-tables for these families; the original core routes are listed below.
+compatibility conventions. The client exposes workflow and administrative calls,
+capability discovery and acknowledged subscription consumers over read routes.
+Worker, fleet inventory, lease, pool, lifecycle and authoring routes extend that
+surface. The [OpenAPI document](priv/openapi.json) inventories all 105 HTTP operations;
+response projections remain extensible. The original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require
 `Content-Type: application/json`, are limited to 128 KiB, and reject missing or
@@ -157,11 +157,11 @@ use [loom_client](../loom_client/README.md) without linking the engine.
 Workers have scoped discovery across workflows, independent bounded remote admission,
 a supervised client runtime and observed cancellation cleanup. Compatible remote-only
 workflows can opt into reattachment of their original attempts after restart. See the
-[worker contract](API.md#discoverable-workers-and-reattachment-s2b). Dynamic worker
+[worker contract](API.md#discoverable-workers-and-reattachment). Dynamic worker
 presence, trace propagation, bounded composition, stable-call accounting and resource
-fencing are implemented. S4 adds named-pool fairness and the Airlock integration;
-production cutover still needs the later storage/recovery, operating-envelope and
-product integration gates. Deploy schema 15 explicitly before starting this version.
+fencing, named-pool fairness and the Airlock integration are implemented. Storage
+lifecycle and service recovery are also shipped; production use still needs
+deployment-specific operating and provider evidence. Deploy schema 15 explicitly before starting this version.
 
 ## Packaged durable host
 
@@ -191,22 +191,15 @@ Remote operation entries add `dispatch: :remote`. A worker principal has exactly
 `roles: [:worker]` and a stable actor ID. That credential can only use capability
 and worker routes; application credentials cannot use worker routes. Use
 `Loom.Workers` in process or `Loom.Client.Worker` independently, with the
-[worker protocol](API.md#remote-worker-protocol-s2a). Live completions advance the
+[worker protocol](API.md#remote-worker-protocol). Live completions advance the
 graph. Expiry preserves uncertainty. Restart defaults to explicit reconciliation;
 `remote.recovery: :reattach` enables the eligible remote-only profile.
 
 See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
 workflows, stable-call accounting, resource fencing, worker inventory and tracing.
 
-S4 adds named remote pools, durable runtime bindings, the Airlock worker/gateway
-adapter and schedule overlap prevention. See [runtime admission](../../docs/runtime-admission.md)
-for schema 12, public APIs, configuration and supported qualification limits.
-
-S5 adds schema 13 and 18 lifecycle methods for verified archives, account quotas,
-historical accounting imports and controlled restore. See [storage lifecycle](../../docs/storage-lifecycle.md)
-for client examples, host configuration and the settled-checkpoint restore boundary.
-
-S6 adds durable drain/readiness, file-backed credential rotation, active-checkpoint
-settlement, permanent namespace retirement and resumable archive GC. See the
-[service operations runbook](../../docs/service-operations.md) for deployment,
-upgrade, recovery, operator controls and the bounded single-owner profile.
+Current operation guides: [runtime admission](../../docs/runtime-admission.md),
+[storage lifecycle](../../docs/storage-lifecycle.md),
+[service operations](../../docs/service-operations.md) and
+[coordinator HA](../../docs/high-availability.md). The current runtime requires
+PostgreSQL schema **15**; migrations are explicit administration.

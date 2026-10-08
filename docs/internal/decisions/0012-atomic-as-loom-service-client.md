@@ -1,12 +1,16 @@
 # ADR 0012 — Atomic consumes Loom and Airlock as a shared execution platform
 
-**Status:** Direction accepted; implementation pending
+**Status:** Accepted direction; production migration deferred
 **Date:** 2026-09-25
 **Extends:** [Shared Loom service](0009-shared-loom-service.md) and
 [Airlock execution](0010-airlock-agent-execution.md)
 **Updates:** Atomic's deployment and ownership direction in the
-[product architecture](../design/loom-product.md)
-**Design:** [Loom, Airlock and Atomic](../design/loom-airlock-atomic.md)
+[product architecture](../../archive/design/loom-product.md)
+**Design:** [Loom, Airlock and Atomic](../../archive/design/loom-airlock-atomic.md)
+
+
+> Status update, 8 October 2026: Compatibility controls have recorded qualification, but this Loom release does not require an Atomic production migration or legacy retirement. That work belongs in the owning application repository. See [Current roadmap](../roadmap.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Context
 

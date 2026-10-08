@@ -55,7 +55,7 @@ From the repository root, with Docker and package dependencies available:
 python3 scripts/check_postgres_server.py --output /tmp/loom-service-qualification
 ```
 
-The runner owns a unique PostgreSQL Compose project, qualifies schema 9→13→14, runs
+The runner owns a unique PostgreSQL Compose project, checks the retained upgrade paths and current schema, runs
 server tests and builds this release. The original explicit-recovery profile uses
 three cold server VMs and six independent worker VMs. It kills the coordinator,
 replays submission/events and completion receipts, then reconciles/resumes.
@@ -74,12 +74,12 @@ and `LOOM_WORKER_TOKEN` as the fixture script requires. The host accepts
 `explicit`. Linux `flock`/`cat` and a persistent journal directory are required.
 
 This qualifies one coordinator owner and bounded workers, without HA or Atomic
-cutover. The S2c/S3 additions below extend presence and execution semantics. See the
-[S2b design](../../docs/internal/design/worker-fleet-plan.md) for supported recovery
+cutover. The integrated profile below extends presence and execution semantics. See the
+[S2b design](../../docs/archive/design/worker-fleet-plan.md) for supported recovery
 and capacity semantics.
 
 
-## S2c/S3 integrated profile
+## Integrated execution profile
 
 `fixture-integrated` adds a native child generate/verify loop, stable usage capture,
 a durable named signal, evidence-bound approval and final publish. The runner
@@ -99,9 +99,9 @@ The server suite additionally tests product-side PostgreSQL fence CAS, including
 verified child's stale publish and a released grant's activation replay. Those
 product tables belong to the disposable test database, outside Loom's migrations.
 See [execution primitives](../../docs/execution-primitives.md) for production host
-responsibilities and [delivery evidence](../../docs/internal/design/s2c-s3-delivery.md).
+responsibilities and [delivery evidence](../../docs/archive/design/s2c-s3-delivery.md).
 
-S6 adds durable drain/readiness, file-backed credential rotation, active-checkpoint
+The service supports durable drain/readiness, file-backed credential rotation, active-checkpoint
 settlement, permanent namespace retirement and resumable archive GC. See the
 [service operations runbook](../../docs/service-operations.md) for deployment,
 upgrade, recovery, operator controls and the bounded single-owner profile.

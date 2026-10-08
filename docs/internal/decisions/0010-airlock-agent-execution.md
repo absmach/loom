@@ -1,19 +1,23 @@
 # ADR 0010 — Integrate Airlock for sandboxed agent execution
 
-**Status:** Direction accepted; integration and qualification pending
+**Status:** Accepted; adapter implemented, live provider qualification deferred
 **Date:** 2026-09-22
 **Related:** [Generic engine boundaries](0004-embedded-engine-and-public-interfaces.md),
 [shared service evolution](0009-shared-loom-service.md),
-[product architecture](../design/loom-product.md),
-[D6 scope](../design/dashboard-roadmap.md#d6--agent-operations-and-product-extensions)
+[product architecture](../../archive/design/loom-product.md),
+[D6 scope](../../archive/design/dashboard-roadmap.md#d6--agent-operations-and-product-extensions)
 
 **Integration update, 2026-09-25:** [ADR 0012](0012-atomic-as-loom-service-client.md)
 selects Loom plus Airlock as Atomic's shared execution platform. Atomic will call
 Loom APIs and retire its replaced scheduler. The
-[integration design](../design/loom-airlock-atomic.md) includes a refreshed source
+[integration design](../../archive/design/loom-airlock-atomic.md) includes a refreshed source
 review at Airlock `b0712c66fe2cb3cec98af1b58300314e03e129ea`, target diagrams,
 worker/gateway authority and the durable usage-capture gap. The inspection below
 is retained as the original basis for this decision.
+
+
+> Status update, 8 October 2026: The Airlock adapter and deterministic contracts are implemented. Production provider execution, cancellation and accounting still require deployment evidence. See [Airlock](../../../packages/loom_airlock/README.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Context
 

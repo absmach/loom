@@ -123,8 +123,8 @@ server availability. Restoring stale databases, cluster failover, power-loss
 guarantees, encrypted transport and arbitrary external
 executor cleanup remain outside this qualification. Enqueue is not atomic with an
 unrelated business transaction. Polling never resets outbox limits or automatically
-resumes a Loom workflow. See the [outbox contract](../../docs/internal/design/durable-outbox.md)
-and [receiver boundary](../../docs/internal/design/remote-effect-boundary.md).
+resumes a Loom workflow. See the [historical outbox contract](../../docs/archive/design/durable-outbox.md)
+and [historical receiver boundary](../../docs/archive/design/remote-effect-boundary.md).
 
 ## Read-only receiver health
 
@@ -143,4 +143,4 @@ probes on demand under the native callback deadline; production providers should
 serve cached observations and own probe rate limits. The loopback/no-encryption
 boundary still applies. Integration tests cover wrong keys/pins, authority and
 receiver loss; every sender boot in the multi-VM fixture observes the pinned receiver
-across its restart. See the [inventory contract](../../docs/internal/design/executor-inventory.md).
+across its restart. See the [historical inventory contract](../../docs/archive/design/executor-inventory.md).

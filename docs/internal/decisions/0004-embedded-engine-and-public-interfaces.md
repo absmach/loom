@@ -1,13 +1,17 @@
 # ADR 0004: Separate the Loom engine from clients and execution adapters
 
-**Status:** Accepted; implementation pending
+**Status:** Accepted; implemented
 **Date:** 2026-09-16
 **Supersedes:** ADR 0003's standalone-only application boundary. Preserve the
 standalone coding product and its regression coverage.
 **Extension (2026-09-21):** [ADR 0009](0009-shared-loom-service.md) accepts a shared
-service as a planned deployment option alongside embedded Loom. The original
+service as a deployment option alongside embedded Loom. The original
 initial-delivery scope below remains historical; the engine and interface boundaries
 remain in force.
+
+
+> Status update, 8 October 2026: Embedded engine, public SDK and shared service interfaces are implemented. See [Architecture](../architecture.md).
+> The original decision context and acceptance criteria below are retained as history.
 
 ## Context
 
@@ -96,7 +100,7 @@ as extraction proceeds. FluxMQ and Propeller remain explicitly deferred.
 
 ## Supporting plans
 
-- [Sequenced embedded implementation backlog](../design/embedded-implementation-plan.md)
-- [Embedded integration requirements and milestones](../design/embedded-loom.md)
-- [Canonical product architecture, SDK and dashboard design](../design/loom-product.md)
-- [Original Lydian and Synth briefs](../design/integration-briefs/README.md)
+- [Sequenced embedded implementation backlog](../../archive/design/embedded-implementation-plan.md)
+- [Embedded integration requirements and milestones](../../archive/design/embedded-loom.md)
+- [Canonical product architecture, SDK and dashboard design](../../archive/design/loom-product.md)
+- [Original Lydian and Synth briefs](../../archive/design/integration-briefs/README.md)

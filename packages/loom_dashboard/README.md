@@ -20,7 +20,7 @@ member rows and counts. Catalog and member pages are bounded, show observation
 freshness, and clear stale cursors with a refresh link. Run headers link to their
 session, with return context preserved through tabs and reload. No shared execution
 state, inherited child membership or cross-run cost totals are inferred. Existing
-runs without a declaration stay ungrouped. See the [session contract](../../docs/internal/design/dashboard-sessions.md)
+runs without a declaration stay ungrouped. See the [historical session contract](../../docs/archive/design/dashboard-sessions.md)
 and `Loom.sessions/3`. No additional dashboard callback is required.
 
 Runs shows totals across all matching authorized pages and terminal-duration
@@ -30,9 +30,9 @@ runs. Search, status and newest-first pagination preserve the range in bookmarks
 Equal creation timestamps use workflow ID as a stable tie-breaker. Oversized ranges
 show a request to narrow the time range, never partial totals; controls remain usable. These are
 current outcomes of the creation cohort, not completions during the interval.
-See the [aggregate contract and measured scan costs](../../docs/internal/design/workflow-aggregates.md).
+See the [historical aggregate contract and measured scan costs](../../docs/archive/design/workflow-aggregates.md).
 
-Execution → Capacity shows **Execution and local capacity** for the entire matching cohort:
+Capacity and limits shows **Execution and local capacity** for the entire matching cohort:
 operation/version step states, active local workers, queued local work and waiting
 gates. The instance-wide worker limit requires separate native `:observe_capacity`
 permission; denial hides that limit while preserving authorized counts. Local
@@ -46,21 +46,18 @@ with the dashboard using the 10,000-attempt default unless its host explicitly
 configures a larger bound. Reservation limit/ownership
 errors show unknown totals without clearing the rest of the execution panel.
 Reservation counts do not infer remote health; the separate executor inventory
-displays host-reported health when available. See the [reservation contract](../../docs/internal/design/reservation-observability.md).
+displays host-reported health when available. See the [historical reservation contract](../../docs/archive/design/reservation-observability.md).
 Projection limits preserve run totals and offer narrowing the range or filters.
-See the [execution contract](../../docs/internal/design/execution-observability.md).
+See the [historical execution contract](../../docs/archive/design/execution-observability.md).
 
 When the instance enables event retention, run detail shows where retained history
 starts. Expired event URLs recover to the available history with a notice; cursors
 ahead of storage also show a reset notice. Subscription expiry refreshes the run
 without removing its approval controls. Retention does not erase command receipts
-or accounting evidence. See the [event contract](../../docs/internal/design/event-history.md).
+or accounting evidence. See the [historical event contract](../../docs/archive/design/event-history.md).
 
-The [dashboard implementation plan](../../docs/internal/design/dashboard-implementation-plan.md)
-records completed UX-01–09 scope and validation. The
-[dashboard and engine roadmap](../../docs/internal/design/dashboard-roadmap.md)
-preserves D-series completion records, dated competitive comparisons and the
-separate planned shared-service track.
+The [current roadmap](../../docs/internal/roadmap.md) records shipped behavior and
+remaining work. Earlier design and UX checkpoints are [archived](../../docs/archive/README.md).
 
 Try the [runnable host](../../examples/dashboard_host/README.md). Current qualification:
 Elixir 1.20.2 / OTP 29, Phoenix 1.8.14 and LiveView 1.2.12.
@@ -287,7 +284,7 @@ checks `:reconcile` and `:reconcile_complete`. The action binds to the exact sel
 attempt and reviewed revision. It starts a bounded host lookup, never resubmits work,
 and leaves the workflow suspended. The outcome panel shows progress, failure and
 verified observations after reconnect. Read-only integrations gain no actions by
-upgrading. See [outcome inspection](../../docs/internal/design/effect-reconciliation.md).
+upgrading. See [historical outcome inspection](../../docs/archive/design/effect-reconciliation.md).
 
 Remote adapters registered with `dispatch: :submit` add a **Remote submission** panel
 to attempt evidence. It distinguishes unconfirmed, acknowledged and recovered work;
@@ -330,7 +327,7 @@ Return `{:ok, links}` with at most 20 entries, each containing a display
 (nonnegative JSON-safe integer) and `sha256` (64 lowercase hex characters) appear
 in **File details**. `status: :omitted | :expired | :unavailable` entries must omit
 paths and file metadata; they show a state without a download link. See the
-[availability contract and lifecycle](../../docs/internal/design/artifact-availability.md). The
+[historical availability contract and lifecycle](../../docs/archive/design/artifact-availability.md). The
 dashboard rejects external URLs, protocol-relative URLs, backslashes, whitespace,
 control characters and fragments; it also checks decoded paths. Malformed or
 oversized catalogs, errors and exceptions clear links and show an unavailable
@@ -397,7 +394,7 @@ catalogs and can link full artifacts stored under their own policies.
   endpoints/outcomes; missing finishes stay unknown, and producer times outside
   the engine axis remain unplotted. Adapter-observed CLI intervals are labeled separately from producer-reported
   timestamps. Ordinary activity and child-run relationships are not reconstructed
-  into spans. See the [span contract](../../docs/internal/design/attempt-spans.md).
+  into spans. See the [historical span contract](../../docs/archive/design/attempt-spans.md).
   Selecting an attempt reads `Loom.attempt/5` with fresh native authorization.
   Inputs and outputs each have a 16 KiB inline limit; omitted values show a digest.
   Input is the persisted dispatch envelope's input, never reconstructed from the
@@ -412,17 +409,17 @@ catalogs and can link full artifacts stored under their own policies.
   retained attempts, with known sums and explicit unknown/conflicting/pending
   coverage. **Retained token report** follows the selected attempt. These views
   survive rolling activity pruning and remain separate from verified charges;
-  see the [measurement contract](../../docs/internal/design/attempt-measurements.md).
+  see the [historical measurement contract](../../docs/archive/design/attempt-measurements.md).
   **Cache write input** is a separate dimension already included in normalized
   input, never an extra amount to add. Missing fields stay Unknown. On mobile,
   token tables scroll inside their panels and support keyboard arrow keys.
 - **Model and tool activity** summarizes optional structured execution metadata
   from the same retained attempt window. Individual token reports preserve unknown
   fields and explicit zero; they are unverified, never summed or priced. Model
-  configuration and [reported models](../../docs/internal/design/model-attribution.md)
+  configuration and [historical reported models](../../docs/archive/design/model-attribution.md)
   appear separately. Missing attribution stays Unknown; invocation totals are not
   allocated to individual models. Read revocation and step/attempt changes
-  clear the view. See the [metadata convention and coverage bounds](../../docs/internal/design/model-activity.md).
+  clear the view. See the [historical metadata convention and coverage bounds](../../docs/archive/design/model-activity.md).
 - Live activity uses the separate authorized `Loom.activity/6` cursor query on each
   refresh. The view retains at most 64 records, deduplicated by attempt/sequence,
   with text and level filters over that window. Pause freezes the displayed records
@@ -437,14 +434,14 @@ catalogs and can link full artifacts stored under their own policies.
   Bulk targets and action revisions stay frozen during review; queries and receipt
   reloads never dispatch commands. The sample launch button belongs to the demo host.
 - Atomic PostgreSQL transitions, reconciliation, verified retry, runtime limits and
-  recurring UTC scheduling are qualified under the [D5 supported profile](../../docs/internal/d5-qualification.md).
+  recurring timezone scheduling are shipped; see [scheduling](../../docs/scheduling.md).
   Interrupted workflows recover conservatively and may need explicit continuation;
   schedule recovery never restarts an already-created workflow just to repair its
   occurrence acknowledgement.
-- Rich agent/tool and product evidence views are D6 work. Cron/local-calendar
-  scheduling, distributed ownership, archival/receipt expiry and broader throughput
-  qualification remain separate profiles. Existing historical metrics and accounting
-  show authorized evidence and preserve unknown usage as unknown.
+- Agent/tool evidence views, timezone schedules, archives, identity retirement and
+  opt-in coordinator failover are implemented. Their qualification boundaries are
+  documented in the [current roadmap](../../docs/internal/roadmap.md). Missing
+  evidence and unverified usage remain unknown.
 
 ## Develop and check
 
@@ -465,14 +462,14 @@ The attempt **Operation capacity** panel displays durable held/released/denied
 reservations and the finite limit recorded at admission. It explains capacity denial
 before dispatch and preserves a held reservation while remote outcomes are unresolved.
 The current host-wide count and other scopes' workflows are not exposed. See the
-[capacity contract](../../docs/internal/design/operation-capacity.md).
+[historical capacity contract](../../docs/archive/design/operation-capacity.md).
 
 Opt-in engine budgets add an **Operation budget** panel with admission reservation,
 limits, verified microunits, unknown usage and overruns. **Check usage** reuses host-
 authorized `:reconcile` for a terminal attempt with pending usage; it preserves the
 accepted result and gate. Hosts without inspection/actions gain no controls. Unknown
 usage retains budget even when operation capacity has been released. See the
-[budget contract](../../docs/internal/design/operation-budgets.md).
+[historical budget contract](../../docs/archive/design/operation-budgets.md).
 
 ### Resume after verified success
 
@@ -526,11 +523,11 @@ coverage notices, and failed queries show unavailable totals.
 These are current retained terminal outcomes; retries can change prior buckets.
 The finish query has its own snapshot time and is independent of the creation cohort,
 reservations and local worker observations. See the
-[contract and schema-4 upgrade requirements](../../docs/internal/design/finish-time-observability.md).
+[original finish-time design](../../docs/archive/design/finish-time-observability.md).
 
 ## Remote executor observations
 
-Execution → Workers is an independently authorized view
+Workers is an independently authorized view
 of the host's `Loom.ExecutorInventory` provider. It shows current and last-reported
 health, freshness, observation time and optional reported activity/limit. Workflow
 search/status/time filters do not filter inventory. Stale or missing evidence shows
@@ -540,7 +537,7 @@ separate states. Refresh/reconnect reauthorize and remove revoked rows.
 Hosts must grant collection/per-executor visibility separately from workflow reads
 and local capacity visibility. Executor limits may be shared across scopes; visible
 activity cannot establish free capacity or prove an operation stopped. See the
-[inventory contract](../../docs/internal/design/executor-inventory.md).
+[historical inventory contract](../../docs/archive/design/executor-inventory.md).
 
 ## Creation-cohort usage
 
@@ -551,12 +548,12 @@ superseded retries. Reservations stay separate; a total remains unknown until ev
 stored attempt has accounted usage or was released/denied before dispatch.
 The workflow creation range selects the cohort; these are current charges, not
 spending during that interval. Existing list/read permissions apply, and bounded
-refusals preserve run totals. See the [usage contract](../../docs/internal/design/usage-observability.md)
+refusals preserve run totals. See the [historical usage contract](../../docs/archive/design/usage-observability.md)
 for coverage, integer limits, recovery and measurements.
 
 ## Instance API telemetry
 
-Execution → Capacity shows **API telemetry** when reading the instance's telemetry status. Hosts
+Capacity and limits shows **API telemetry** when reading the instance's telemetry status. Hosts
 opt in with `telemetry: true` and grant the separate native `:observe_telemetry`
 permission only to identities allowed to see instance-wide counters across scopes.
 The expandable table shows call outcomes and mean API latency since startup,
@@ -564,7 +561,7 @@ independently of run filters or the selected interval. It preserves its open sta
 while polling and clears revoked/unavailable observations. These counters describe
 API replies, not completed workflows, persisted billing or physical worker health.
 The package mounts no scrape route; the runnable host demonstrates an authorized
-Prometheus endpoint. See the [contract](../../docs/internal/design/api-telemetry.md).
+Prometheus endpoint. See the [historical contract](../../docs/archive/design/api-telemetry.md).
 
 ## Optional workspace and instance navigation
 
@@ -581,7 +578,7 @@ Switching returns to Runs and clears selections and pending actions. Catalogs an
 resolutions are checked on every refresh and action; revoked/unknown targets fail
 closed. Artifact endpoints must independently resolve the current selector/session
 and enforce native attempt plus artifact permission before serving bytes.
-See the [contract and host integration guidance](../../docs/internal/design/host-scoped-navigation.md).
+See the [historical contract and host integration guidance](../../docs/archive/design/host-scoped-navigation.md).
 
 ## Bulk cancellation
 
@@ -618,7 +615,7 @@ Completed items do not need to offer cancellation again. Closing the panel keeps
 the durable receipt. Unconfirmed selection is lost on reload or workspace change;
 the confirmation form never auto-submits through form recovery. Switching workspace
 stops the local worker but cannot undo commands already committed by the engine.
-See the [bulk contract](../../docs/internal/design/bulk-cancellation.md) for limits,
+See the [historical bulk contract](../../docs/archive/design/bulk-cancellation.md) for limits,
 recovery, authorization and retention semantics.
 
 ## Bulk retries
@@ -641,7 +638,7 @@ Saved links render either cancellation or retry receipts according to their nati
 reconnect are read-only; **Continue this batch** rechecks authority and preserves
 the original operation, targets and reason. A host without retry opt-in can still
 inspect an authorized retry receipt but cannot continue it. See the
-[bulk retry contract](../../docs/internal/design/bulk-retry.md) for bounds and recovery.
+[historical bulk retry contract](../../docs/archive/design/bulk-retry.md) for bounds and recovery.
 
 
 ## Instance-wide local worker controls
@@ -678,7 +675,7 @@ a command. Historical receipts are distinct from the current limit. An interrupt
 request can be explicitly retried only while its exact command remains in the
 current session; reconnects cannot reconstruct it. Closing the request does not
 remove its receipt or undo the setting. See the
-[runtime capacity contract](../../docs/internal/design/runtime-capacity.md#dashboard-contract).
+[historical runtime capacity contract](../../docs/archive/design/runtime-capacity.md#dashboard-contract).
 
 
 ## Instance-wide operation admission controls
@@ -715,7 +712,7 @@ receipt separately from the current limit. Reload and reconnect never reapply it
 An interrupted local request can explicitly retry its identical command while retained
 in that session; a bookmark cannot reconstruct it. Worker and admission drafts and
 receipt links are independent. See the
-[dashboard admission contract](../../docs/internal/design/runtime-outstanding-capacity.md#dashboard-contract).
+[historical dashboard admission contract](../../docs/archive/design/runtime-outstanding-capacity.md#dashboard-contract).
 
 
 ## Instance-wide budget controls
@@ -756,11 +753,12 @@ changes clear drafts. A `budget` bookmark reads the saved creator/scoped receipt
 separately from the current setting. Reload and reconnect never reapply it. An
 uncertain request permits explicit identical retry only while retained locally.
 Worker, admission and budget drafts and receipt links are independent. See the
-[runtime budget dashboard contract](../../docs/internal/design/runtime-budget.md#dashboard-contract).
+[historical runtime budget dashboard contract](../../docs/archive/design/runtime-budget.md#dashboard-contract).
 
 ## Recurring schedule controls
 
-The optional **Schedules** page at `<mount>/schedules` manages numeric five-field UTC cron expressions and fixed intervals.
+The optional **Cron jobs** page at `<mount>/schedules` manages numeric five-field
+cron expressions in a bundled IANA timezone and fixed UTC intervals.
 It has its own authorization and does not depend on access to the workflow list.
 Legacy hosts neither display its navigation link nor poll schedule APIs.
 
@@ -786,8 +784,9 @@ again against the current host catalog before dispatch. Native schedule-manageme
 manual-trigger, automatic-creator and normal workflow submission permissions still
 apply independently.
 
-**New schedule** asks for an approved template, cron expression or whole-second interval, first UTC
-slot, skip/coalesce policy and reason. Cron supports numbers, wildcards, ranges, lists and steps through 2199; grace must be less than 60 seconds. It always creates paused. Grace is visible
+**New schedule** asks for an approved template, cron expression and timezone or
+whole-second UTC interval, first UTC slot, overlap policy, skip/coalesce policy
+and reason. Cron supports numbers, wildcards, ranges, lists and steps through 2199; grace must be less than 60 seconds. It always creates paused. Grace is visible
 only for **Skip if too late**. Timing, template and input are immutable afterward.
 **Resume schedule**, **Pause schedule** and **Trigger now** show exact reviewed
 revisions before asynchronous confirmation. Pausing does not cancel claimed work;
@@ -802,8 +801,9 @@ An interrupted caller permits an explicit identical retry only while its command
 remains in the current LiveView. Reloading, reconnecting or visiting an unknown
 receipt never dispatches work. Workspace changes clear drafts and pending callers.
 Catalog and occurrence history pages contain up to 20 entries; latest history follows
-new occurrences until an older page is selected. This profile does not provide cron,
-local-calendar/DST rules, editing immutable templates, deletion or receipt expiry.
+new occurrences until an older page is selected. See [Scheduling](../../docs/scheduling.md) for DST rules and retained timezone
+snapshots. Editing immutable templates, schedule deletion and receipt expiry are
+not exposed by these controls.
 
 ## Approval history
 
@@ -812,7 +812,7 @@ host decisions separately from general events and provides exact `decision` book
 recorded actor/outcome/fingerprints, current-gate links and surrounding event context.
 History is read-only and may be incomplete after event expiry; unavailable bookmarks
 never substitute a later decision. Waiting approvals link to the exact latest
-completed candidate dependency attempts. See [approval navigation](../../docs/internal/design/approval-history.md).
+completed candidate dependency attempts. See [historical approval navigation](../../docs/archive/design/approval-history.md).
 
 ## Inline product evidence
 
@@ -842,14 +842,14 @@ Only the declared keys are accepted. All content is escaped; no raw HTML or rend
 module is executed. Empty, partial, unknown and unavailable states remain explicit.
 
 Check panels may add `provenance: nil` or the exact
-[evaluation provenance map](../../docs/internal/design/evaluation-provenance.md).
+[historical evaluation provenance map](../../docs/archive/design/evaluation-provenance.md).
 The **Evaluation details** disclosure shows the recorded evaluator/version, subject
 fingerprint, originating attempt and UTC time. Omitted metadata stays Unknown; do
 not replace it with current configuration or the time of inspection. The host owns
 the record's meaning and subject binding; displaying a passed check does not approve
 the workflow.
 
-Provenance may also contain an optional [environment inventory](../../docs/internal/design/evaluation-environment.md):
+Provenance may also contain an optional [historical environment inventory](../../docs/archive/design/evaluation-environment.md):
 up to eight entries with string keys `kind`, `name`, `version`, `source`, unique by
 kind/name and bounded to 2048 JSON bytes. Kinds are runtime/tool/dependency/image;
 sources are observed/declared. Names are nonblank UTF-8 up to 64 bytes and versions
@@ -862,7 +862,7 @@ reload and live updates preserve the selection. Panels match by ID and checks by
 unique exact label: keep those identities stable within an evaluator version.
 Improvement/regression requires matching recorded evaluator/version and candidate
 type. Unknown provenance, ambiguous labels, missing checks and changed evaluators
-remain explicit. See [comparison semantics and bounds](../../docs/internal/design/evaluation-comparison.md).
+remain explicit. See [historical comparison semantics and bounds](../../docs/archive/design/evaluation-comparison.md).
 Known environment differences also prevent trend claims. Matching inventories are
 explicitly partial, and unknown inventory stays visible alongside outcome comparison.
 Comparison makes one additional authorized host inspection per refresh while a
@@ -877,14 +877,14 @@ Downloads through `artifact_links/2` remain separate.
 
 Loom Code hosts may call `Loom.Code.Inspection.fetch/4` inside their authorized
 callback with their trusted repository catalog. The dashboard has no dependency on
-Loom Code. See [the product inspection contract](../../docs/internal/design/product-inspection.md)
+Loom Code. See [historical the product inspection contract](../../docs/archive/design/product-inspection.md)
 for exact limits, Git behavior, qualification and deferred scope.
 
 Declared children use `Loom.child_runs/6` for the explicitly selected timeline
 attempt only (maximum 64 targets, each with fresh read authorization). Child rows
 navigate to independent run pages; the header backlink restores exact parent
 step/attempt/span selection. No child durations are squeezed into the parent
-attempt axis. See [child runs](../../docs/internal/design/child-runs.md).
+attempt axis. See [historical child runs](../../docs/archive/design/child-runs.md).
 
 ### Needs attention
 
@@ -898,7 +898,7 @@ URLs remain run-list filters. Definitions opting into `admission_policy: :suspen
 retain capacity/budget admission holds until explicit authorized resume or guarded
 cancellation; raising limits does not resume work. Legacy terminal admission
 failures are not reclassified as open issues. See the
-[attention contract](../../docs/internal/design/dashboard-attention-inbox.md).
+[historical attention contract](../../docs/archive/design/dashboard-attention-inbox.md).
 Discovery and attempt bounds each cap at 10,000; bound failures
 show unavailable data rather than partial totals. Later pages are live keyset
 observations; Refresh inbox returns to the first page for newly arriving issues.
@@ -910,16 +910,16 @@ Configure the native instance's optional `service_resources` provider to expose
 trusted application/environment mappings, a read-only workflow/version registry
 and exact Airlock or other sandbox-to-attempt mappings. Implement
 `Loom.ServiceResources.snapshot/2` and read it through `Loom.resources/2`.
-The [service-resource contract](../../docs/internal/design/dashboard-service-resources.md)
+The [historical service-resource contract](../../docs/archive/design/dashboard-service-resources.md)
 describes the bounded schemas, per-resource authorization and timestamp rules.
 Use `Loom.Workflow.digest/1` for registry definitions: only currently readable runs
 with the exact content digest become links. No definitions or sandbox identities
 are inferred from names or existing run history.
 
-Workflows lives at `/workflows`; Execution lives at
-`/execution?resource_tab=workers|sandboxes|capacity`. Old Runs Execution/receipt
+Workflows lives at `/workflows`. Separate sidebar pages for Workers, Sandboxes
+and Capacity and limits use `/execution?resource_tab=workers|sandboxes|capacity`. Old Runs Execution/receipt
 bookmarks redirect with the workspace and cohort intact. Capacity/outstanding
-forms exist only on Execution; budgets remain in Runs → Usage. Host visibility
+forms exist only on Capacity and limits; budgets remain in Runs → Usage. Host visibility
 and control permissions remain independent, and receipt reads never submit work.
 
 Worker inventory can also report `connectivity`, `eligible_operations` (name/version

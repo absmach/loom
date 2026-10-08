@@ -44,7 +44,7 @@ def prepare(output):
         'clients': [{'name': 'codex', 'model': None, 'version': None, 'transport': 'cli'},
                     {'name': 'claude', 'model': None, 'version': None, 'transport': 'mcp'}],
         'billing': {'authorization_ref': None, 'hard_cap_ref': None, 'cap_usd': None},
-        'public_sources': {p: sha(ROOT / p) for p in ['docs/authoring.md', 'docs/mcp.md',
+        'public_sources': {p: sha(ROOT / p) for p in ['docs/authoring.md', 'docs/tools.md',
             'packages/loom_authoring/priv/definition.schema.json', 'packages/loom_server/priv/openapi.json']},
         'cases': []}
     for case, objective in CASES.items():

@@ -50,6 +50,6 @@ The remaining S7 work is finite: reviewed real-history and provider evidence,
 the selected bounded live cohort, observed drain, then deletion of the replaced
 legacy dispatcher, reconciler and lease execution paths. `Orchestration.Execution`
 is the only remaining production lease-acquisition entry point. The
-[caller audit](../../design/s7c-readiness.md#caller-audit-and-deletion-boundary) and
-[fixed finish line](../../design/loom-completion-plan.md#atomic-release-finish-line--2026-10-07)
+[caller audit](../../../archive/design/s7c-readiness.md#caller-audit-and-deletion-boundary) and
+[fixed finish line](../../../archive/design/loom-completion-plan.md#atomic-release-finish-line--2026-10-07)
 record that boundary. No additional compatibility framework is pending.

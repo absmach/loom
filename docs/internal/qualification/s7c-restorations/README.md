@@ -69,6 +69,6 @@ Real recorded-history parity, provider cleanup/cost receipts, production drain
 and the remaining compatibility-caller audit are still required. A green fixture
 run never enables production or authorizes deleting legacy orchestration.
 
-Reproduce using the [operator runbook](../../design/s7c-readiness.md). The local
+Reproduce using the [operator runbook](../../../archive/design/s7c-readiness.md). The local
 build used `/tmp/docker-buildx-s7b`; integration and release were run serially to
 avoid disturbing browser network checks.

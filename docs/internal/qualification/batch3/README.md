@@ -1,6 +1,6 @@
 # Batch 3 retained qualification evidence
 
-The [batch record](../../design/ha-scale-batch3.md) describes the supported topology,
+The [batch record](../../../archive/design/ha-scale-batch3.md) describes the supported topology,
 workload, thresholds and limits. Reproduce from the repository root with:
 
 ```sh

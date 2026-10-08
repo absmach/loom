@@ -67,7 +67,7 @@ This is regression coverage, not live Fly.io provider qualification.
 
 ## Reproduction and boundaries
 
-See the [operator runbook and caller audit](../../design/s7c-readiness.md) for
+See the [operator runbook and caller audit](../../../archive/design/s7c-readiness.md) for
 commands and interpretation. This run used `/tmp/docker-buildx-s7b`, the existing
 standalone Buildx v0.29.1 binary, checked against its retained release checksum
 `7d2d7d6d4680aa349614965aaa33ccec43f1a9a21e908a5ce4cb6adfa5ad5141`.

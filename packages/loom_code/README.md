@@ -21,7 +21,7 @@ stderr. Provider JSON uses separately bounded framing (up to 64 KiB) before safe
 field selection; plain validation logs remain limited to 2048 bytes per line.
 The process output cap remains 64 KiB total, and native activity limits are unchanged.
 
-Qualified [CLI span mappings](../../docs/internal/design/provider-spans.md) additionally
+Qualified [historical CLI span mappings](../../docs/archive/design/provider-spans.md) additionally
 retain Codex/Claude tool calls and OpenCode tool snapshots through `Loom.Span`.
 Claude model-message intervals are available with trusted
 `extra_args: ["--include-partial-messages"]`; this optional output consumes the
@@ -33,11 +33,11 @@ of spans. Capture remains host-redacted, bounded and independent of verified usa
 Mistral, Antigravity and custom commands have no automatic span mapping.
 
 Classified events also carry the dashboard's optional
-[structured activity metadata](../../docs/internal/design/model-activity.md).
+[historical structured activity metadata](../../docs/archive/design/model-activity.md).
 Codex CLI completion reports allowlist bounded input, cached-input, output and
-reasoning-output token counts. [Claude CLI reports](../../docs/internal/design/claude-token-reporting.md)
+reasoning-output token counts. [historical Claude CLI reports](../../docs/archive/design/claude-token-reporting.md)
 use bounded final `modelUsage` totals including subagents, with cache-inclusive
-input and separate cache-read/write counts. [OpenCode CLI reports](../../docs/internal/design/opencode-token-reporting.md)
+input and separate cache-read/write counts. [historical OpenCode CLI reports](../../docs/archive/design/opencode-token-reporting.md)
 provide individual step counters, including cache-inclusive input and separate
 reasoning output. They cannot establish whole-attempt/subagent coverage, so retained
 absolute usage stays unknown. Missing dimensions and crash totals stay unknown;
@@ -46,12 +46,12 @@ Reports remain visible even if the CLI subsequently fails. These are individual,
 unverified activity records, not durable totals, cost estimates or budget receipts.
 Only host-verified budget evidence settles a charge. The model label is the
 configured value; it does not assert which model the provider actually used.
-[Reported model attribution](../../docs/internal/design/model-attribution.md) separately
+[historical Reported model attribution](../../docs/archive/design/model-attribution.md) separately
 allowlists up to eight model identities from supported Claude invocation results.
 Unknown/oversized attribution does not discard valid token counts. Other providers
 keep unknown attribution; this rolling evidence does not survive activity expiry.
 
-The adapter also submits one [absolute retained report](../../docs/internal/design/attempt-measurements.md)
+The adapter also submits one [historical absolute retained report](../../docs/archive/design/attempt-measurements.md)
 through `Loom.Measurements.report/2`, independently of activity capture. Grant
 `:report_measurements` in the host policy. Multiple terminal reports/turns or an
 incomplete stream make coverage unknown rather than increasing totals. Non-agent
@@ -69,7 +69,7 @@ flowchart LR
 ```
 
 For setup and daily use, start with [Coding workflows](../../docs/coding-workflows.md)
-and [Agent adapters](../../docs/agents.md). This page covers the detailed product contracts.
+and [Agent adapters](../../docs/coding-workflows.md#agent-adapters). This page covers the detailed product contracts.
 
 ## Use from an Elixir host
 
@@ -182,7 +182,7 @@ message as a successful result. Custom commands retain their direct JSON contrac
 
 All five profiles have offline process-contract tests. Codex CLI 0.153.4 also
 passed a live three-stage workflow using a ChatGPT login; see the
-[D2 qualification matrix](../../docs/internal/d2-qualification.md). Other providers
+[D2 qualification matrix](../../docs/archive/d2-qualification.md). Other providers
 and versions are not claimed as live-qualified. To repeat the opt-in live check:
 
 ```sh
@@ -248,7 +248,7 @@ process-tree cleanup and abrupt-VM PostgreSQL recovery. No paid agents are invok
 The root Rebar project builds only the generic Erlang library.
 
 
-The native [repair progress contract](../../docs/internal/design/repair-progress.md)
+The native [historical repair progress contract](../../docs/archive/design/repair-progress.md)
 uses a conservative validation/approval metric; it does not infer semantic progress
 from model feedback. Workflow/policy/operation registrations are version 2. Existing
 version-1 runs remain readable and require their original compatible deployment for
@@ -265,22 +265,22 @@ and after extraction. A two-second/256 KiB bound rejects incomplete exports, and
 publicly omitted output cannot be bypassed. No approval, publication or archival is
 performed. Git repositories must be retained separately from native backups.
 
-See [candidate patch export](../../docs/internal/design/candidate-patch-export.md)
+See [historical candidate patch export](../../docs/archive/design/candidate-patch-export.md)
 for integration, supported formats and a deterministic CLI check that retains sample
 patches. The non-coding demo does not automatically gain a coding download route.
 
 ## Dashboard product evidence
 
-Validation output also retains [evaluation provenance](../../docs/internal/design/evaluation-provenance.md):
+Validation output also retains [historical evaluation provenance](../../docs/archive/design/evaluation-provenance.md):
 the configured-check fingerprint, tree recorded after validation, original attempt
 and timestamp. Candidate handoff preserves it, repairs record new executions, and
 inspection never reruns checks. Legacy results show unknown provenance. The fingerprint
 does not establish installed tool or dependency versions.
 
-Validation also records a partial [environment inventory](../../docs/internal/design/evaluation-environment.md)
+Validation also records a partial [historical environment inventory](../../docs/archive/design/evaluation-environment.md)
 before checks: Erlang/OTP, Elixir, the loaded Loom Code package version and Git's
 reported version when available. Inspection preserves these recorded values through
-repairs and candidate handoff. Optional [dependency/image evidence](../../docs/internal/design/evaluation-dependencies.md)
+repairs and candidate handoff. Optional [dependency/image evidence](../../docs/archive/design/evaluation-dependencies.md)
 adds up to three selected root lockfile blob identities from the recorded candidate
 tree after checks, plus a host-declared `evaluation_image_digest` (`sha256:` and 64
 lowercase hex digits). These do not prove installed dependencies or a running image.
@@ -314,4 +314,4 @@ budget, and recheck product/native access when serving it. The dashboard package
 no dependency on Loom Code. From the repository root, run
 `python3 scripts/check_code_inspection.py` to qualify both coding and non-coding
 workflows against the shared renderer with real temporary Git and no model calls.
-See the [inspection contract](../../docs/internal/design/product-inspection.md).
+See the [historical inspection contract](../../docs/archive/design/product-inspection.md).

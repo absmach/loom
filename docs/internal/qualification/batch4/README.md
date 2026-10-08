@@ -59,7 +59,7 @@ owned resources. The initial full-suite log hash is in `local-checks.json`.
 No reviewed real-history corpus, target runtime, cohort accounts or live provider
 evidence package was supplied. There were no paid provider calls, production
 activation or legacy deletions. See the
-[batch 4 record](../../design/providers-atomic-batch4.md) for the concrete live
+[batch 4 record](../../../archive/design/providers-atomic-batch4.md) for the concrete live
 inputs and remaining rollout/retirement sequence.
 
 Raw run directory: `/tmp/loom-batch4-43fid1ql`. Integration uses

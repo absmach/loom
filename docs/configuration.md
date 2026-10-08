@@ -22,11 +22,11 @@ option for tests and demos. Missing storage and Mnesia selection are rejected.
 The dashboard example defaults to PostgreSQL; the generic SDK does not choose a
 backend or start a database automatically.
 
-Current core schema is **9**. Administrative setup is explicit:
+Current core schema is **15**. Administrative setup is explicit:
 
 ```elixir
 {:ok, _} = Application.ensure_all_started(:loom_elixir)
-{:ok, %{schema_version: 9}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 15}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 {:ok, pool} = Loom.Postgres.start_pool(:my_app_loom_pool, runtime_config)
 ```
@@ -106,28 +106,15 @@ A new setting does not reset attempts, recover unknown effects or replenish budg
 
 ## Dashboard example environment
 
-These variables belong to `examples/dashboard_host`, not the generic SDK:
+The [example host runtime reference](../examples/dashboard_host/README.md#runtime-configuration)
+owns its database, secret-file, port, application/environment label, budget and
+fixture variables. These configure `examples/dashboard_host`, not the generic SDK.
+The [Compose quickstart](getting-started.md) explains the persisted local settings.
 
-| Variable | Purpose |
-| --- | --- |
-| `LOOM_STORAGE` | Must be `postgres`; that is also the default. |
-| `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | Required database identity. |
-| `LOOM_PG_PORT` | Database port, default 5432. |
-| `LOOM_PG_TLS` | `verify` by default; `local` for literal loopback fixtures. |
-| `LOOM_PG_PASSWORD_FILE` | Private runtime password file; an invalid configured file does not fall back. |
-| `LOOM_PG_PASSWORD` | Supported only when no password file is configured. |
-| `LOOM_RECEIPT_KEY_FILE` | Private, stable 64-character lowercase hex receipt key. |
-| `PHX_SERVER` | `true` or `1` starts the HTTP server. |
-| `PORT` | HTTP port; raw host default 4105, preview launcher default 4116. |
-| `LOOM_DEMO_SEED` | `false` by default; explicit `true` adds demo fixtures. |
-| `LOOM_BUDGET_MICROUNITS` | Optional demo budget. |
-| `LOOM_EVENT_HISTORY_LIMIT` | Optional event window for new runs. |
-
-The preview launcher supplies file-backed secrets, loopback database settings and
-`LOOM_DEMO_SEED=false`. It deliberately strips inherited `LOOM_*` environment before
-building that configuration. Setting an extra variable in the launching shell does
-not override the launcher's managed values. For a customized host, use explicit
-host runtime configuration and its documented environment.
+The native preview launcher supplies file-backed secrets, loopback database settings
+and `LOOM_DEMO_SEED=false`. It deliberately strips inherited `LOOM_*` variables;
+extra shell variables do not override its managed values. A separately provisioned
+host receives the documented runtime environment directly.
 
 ## Dashboard collection limits
 
@@ -147,22 +134,6 @@ receipt key of at least 32 bytes and a process timeout. See
 Repository paths, executable names, environment and agent permissions belong to
 trusted host configuration, not objectives or workflow inputs.
 
-### Local command output and cleanup
-
-Loom Code defaults to a 300,000 ms per-command timeout and a 64 KiB output cap.
-Its Linux process guard cleans up descendants; it is not a sandbox for untrusted
-repository code. A timeout/output-limit error can follow external side effects.
-Inspect the original attempt instead of automatically starting another command.
-
-### Automatic repair and replanning
-
-Current Loom Code uses a fixed graph with 1–5 explicit code/validate/review rounds
-(default 2), native progress guards and a mandatory publication gate. It does not
-implement the former standalone `repair_planner` or dynamic task-graph replanning.
-
-### Objective acceptance
-
-Current completion means that the configured fixed workflow, checks, review and
-gate succeeded. The old standalone independent objective-acceptance/intake service
-is not shipped. Hosts can implement additional acceptance as registered operations
-and gates within the supported workflow contract.
+Process limits, provider profiles, repair rounds and publication behavior are
+covered in [Coding workflows](coding-workflows.md#process-behavior). The shared
+service/worker host has its own [configuration reference](../examples/service_host/README.md).

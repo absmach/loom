@@ -13,7 +13,7 @@ establish that a live deployment is ready for cutover.
 
 ## Export a backup
 
-Follow the [offline source procedure](../../docs/internal/design/postgresql-transition.md#source-support-and-export):
+Follow the [offline source procedure](../../docs/archive/design/postgresql-transition.md#source-support-and-export):
 stop every writer, account for external workers, retain matching host state and
 artifacts, and create/verify a complete backup with the pinned legacy release.
 Older Mnesia layouts need their compatible upgrade procedure in an isolated clone
@@ -110,7 +110,7 @@ The runner creates a disposable two-instance dashboard backup, verifies every
 exported value against the source with an independent test decoder, exercises
 lossless binary/atom/NUL/large values, and rejects malformed sources and bundles.
 It deletes private fixture backups and bundles, retaining only logs, counts and
-digests. See the [checkpoint evidence](../../docs/internal/pg5-offline-export.md).
+digests. See the [checkpoint evidence](../../docs/archive/pg5-offline-export.md).
 
 ## PG-8 offline boundary
 

@@ -15,7 +15,7 @@ defmodule Loom.Activity do
 
   The dashboard optionally interprets JSON metadata `execution` version 1 for
   agent/model/tool event summaries and individual reported token counts. See
-  `docs/internal/design/model-activity.md` for that host-owned convention. Reports
+  `docs/archive/design/model-activity.md` for that host-owned convention. Reports
   are unverified, retained only with activity, and never settle budget usage.
 
   Only the current worker may use the injected callback, during `execute/2`.

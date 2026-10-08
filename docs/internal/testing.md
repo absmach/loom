@@ -11,12 +11,13 @@ This page describes current commands; dated D/PG reports retain historical scena
 From the repository root:
 
 ```sh
+python3 scripts/check_docs.py
 python3 scripts/check_architecture.py
 git diff --check
 rebar3 eunit --module=loom_protocol_tests,loom_job_sup_tests,loom_query_projection_tests,loom_store_generic_tests
 ```
 
-These cover architectural boundaries and selected pure native contracts. They do
+These check local documentation links, architectural boundaries and selected pure native contracts. They do
 not establish durable PostgreSQL integration. Many native workflow recovery tests
 need the engine runner's pool fixture; bare `rebar3 eunit` is not its replacement.
 
@@ -118,6 +119,19 @@ CHROMIUM_PATH=/path/to/chrome node scripts/check_dashboard_shell.cjs
 Omit `CHROMIUM_PATH` when the matching Playwright browser is installed. Set
 `LOOM_SCREENSHOTS` to change the default `/tmp/loom-dashboard-shell` output directory.
 
+The Settings section has a separate read-only browser check. It verifies section
+navigation and browser-local theme/sidebar preferences without changing server data:
+
+```sh
+LOOM_DASHBOARD_URL=http://127.0.0.1:4116 \
+CHROMIUM_PATH=/path/to/chrome node scripts/check_dashboard_settings.cjs
+```
+
+The documentation checker validates repository-relative links and Markdown heading
+anchors across active guides and the archive. It does not fetch external URLs.
+Original Synth brief links are upstream repository references, preserved verbatim
+and reported separately from Loom links.
+
 ## Small end-to-end smoke
 
 When a compact overall sanity check is warranted, the existing persistent probe
@@ -137,7 +151,7 @@ expanding the profile or relaxing a threshold.
 
 The report deliberately retains `qualification: false`: this probe does not certify
 1k/10k/100k workloads or hour-long stability. PG-6 was closed under a separately
-recorded reduced scope; see [the evidence](pg6-release-qualification.md).
+recorded reduced scope; see [the evidence](../archive/pg6-release-qualification.md).
 
 ## Broad checks, only when explicitly needed
 
@@ -197,7 +211,7 @@ remain dated evidence, not an instruction to run providers or a present-day clai
 that the removed interfaces exist.
 
 
-## UX-09 resource qualification
+## Resource and capacity qualification
 
 Run `mix test test/resources_test.exs` in `packages/loom_elixir` on ETS and the
 existing disposable SDK PostgreSQL fixture. Run the dashboard host resource,

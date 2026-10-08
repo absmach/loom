@@ -15,3 +15,9 @@ or recovery implications, include focused evidence and update the affected usage
 reference. Do not change unrelated files, regenerate assets without a source change,
 include credentials, or claim a test profile that was not run. Ordinary changes do
 not require the full qualification matrix or live model calls.
+
+Current user guides live in `docs/`; package READMEs own API contracts. Keep one
+[active roadmap](docs/internal/roadmap.md). Completed plans belong in the
+[archive](docs/archive/README.md), while immutable qualification reports and corpora
+remain in their evidence directories. Run `python3 scripts/check_docs.py` after
+moving or editing documentation; it checks local paths and heading anchors.

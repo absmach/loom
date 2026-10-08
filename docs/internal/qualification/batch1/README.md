@@ -41,4 +41,4 @@ completion rate, usability claim or full batch-completion claim follows from thi
 
 Reproduce with `python3 scripts/check_authoring.py --batch1 --output /tmp/UNIQUE`
 after building the host/worker images as described in
-[the delivery record](../../design/authoring-batch1.md).
+[the delivery record](../../../archive/design/authoring-batch1.md).

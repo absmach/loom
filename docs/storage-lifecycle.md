@@ -1,8 +1,8 @@
 # Storage lifecycle
 
-Schema 13 adds verified archives, account retention quotas, historical accounting
-imports and controlled restore. `Loom.Lifecycle` exposes the native contract;
-`Loom.Client.Lifecycle` exposes the same 18 actions over HTTP without an engine
+Loom supports verified archives, account retention quotas, historical accounting
+imports and controlled restore on the current schema **15** runtime. `Loom.Lifecycle` exposes the native contract;
+`Loom.Client.Lifecycle` exposes the same lifecycle contract (27 actions) over HTTP without an engine
 dependency. Each HTTP action is `POST /v1/lifecycle/<action>` with a JSON object.
 The [OpenAPI document](../packages/loom_server/priv/openapi.json) specifies request
 schemas. Responses remain extensible projections.
@@ -44,8 +44,10 @@ The file adapter syncs a temporary file and publishes with an atomic hard link,
 without overwriting an existing object. Interrupted/repeated publication is safe at
 the process-crash boundary. It does not promise directory-fsync or power-loss
 persistence on arbitrary filesystems. Qualify your storage and backup method before
-production pruning. Orphan objects/temporary files require host garbage collection;
-there is no automatic archive-object deletion or accepted-identity expiry in S5.
+production pruning. Temporary-file cleanup remains a host responsibility. Reviewed archive garbage
+collection and permanent identity expiry are supported through the
+[service operations runbook](service-operations.md#retire-identities-and-clean-archives);
+they are explicit operations, not an automatic consequence of archiving.
 
 `policy_get` takes `{}`. `policy_set` takes all of:
 
@@ -67,8 +69,8 @@ quota so an exhausted account cannot prevent closing/reconciling the instance.
 Separate recovery-authority capacity also bounds accepted submission witnesses.
 
 These controls bound the covered record families, not every database table or total
-physical bytes. Per-record and per-workflow limits apply in addition. S6 workload
-qualification must measure practical storage and latency envelopes.
+physical bytes. Per-record and per-workflow limits apply in addition. The [recorded service qualification](archive/design/s6-service-release.md) covers
+a bounded workload; measure practical storage and latency for your deployment.
 
 ## Archive, verify, then prune
 
@@ -186,7 +188,7 @@ No automatic witness expiry or reset is offered.
    engine owners. A closed authority alone cannot revoke an already issued external
    effect grant; receiver enforcement remains essential.
 2. Restore only the engine database into the controlled deployment and migrate it to
-   the compatible schema (14 for the S6 release). Retain the independent authority, archive bytes and provider/receiver
+   the compatible schema (15 for the current runtime). Retain the independent authority, archive bytes and provider/receiver
    evidence. Startup sees a closed/stale epoch and suppresses automatic reconciliation
    and schedule execution.
 3. Have the trusted host verifier audit the missing interval, receiver fencing and
@@ -234,10 +236,9 @@ quota exceeded. `call_conflict` on native reservation retains its existing 422 c
 Other validation/adapter failures follow the service error envelope; inspect the
 machine-readable `error.code`. Never treat an error/timeout as proof of no prior write.
 
-## S6 operational extension
+## Active recovery and retirement
 
-Schema 14 extends the settled-checkpoint profile described above with explicit
+The current runtime also supports explicit
 active-checkpoint closeout, independent permanent namespace retirement, safe
-identity expiry, and reviewed resumable archive GC. The nine additional lifecycle
-methods bring this API family to 27 operations. See the [service operations
+identity expiry, and reviewed resumable archive GC. The complete lifecycle API contains 27 operations. See the [service operations
 runbook](service-operations.md) for the newer contract and limits.
