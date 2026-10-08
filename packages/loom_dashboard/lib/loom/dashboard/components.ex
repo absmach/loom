@@ -1280,7 +1280,6 @@ defmodule Loom.Dashboard.Components do
     end
   end
 
-  defp collection_reason(:waiting_for_approval), do: "Approval required"
   defp collection_reason(:suspended), do: "Inspect recovery evidence"
   defp collection_reason(:failed), do: "Inspect history for the cause"
   defp collection_reason(_), do: nil
