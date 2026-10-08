@@ -4,14 +4,24 @@
 
 -export([validate/2, validate_definition/2, validate_result/2, digest/2, definition_descriptor/0, step_descriptor/1]).
 
-%% Shared structural source for the fixed-workflow authoring wire contract.
+%% Shared structural source for the workflow authoring wire contract.
 definition_descriptor() -> schema(definition).
 step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     dependencies => {list, id, 0, 256}, operation => id, operation_version => id, input => json,
     repair => {optional, object(#{group_id => id, evidence_step => id,
         max_repairs => {integer, 0, 32}, max_no_progress => {integer, 1, 32}})}});
 step_descriptor(gate) -> object(#{id => id, kind => {enum, [gate]},
-    dependencies => {list, id, 0, 256}, policy => id}).
+    dependencies => {list, id, 0, 256}, policy => id});
+step_descriptor(child) -> object(#{id => id, kind => {enum, [child]},
+    dependencies => {list, id, 0, 256}, definition => definition, input => json});
+step_descriptor(wait) -> object(#{id => id, kind => {enum, [wait]},
+    dependencies => {list, id, 0, 256}, signal_name => id,
+    timeout_ms => {integer, 1, 604800000}});
+step_descriptor(loop) ->
+    Op = object(#{operation => id, operation_version => id, input => json}),
+    object(#{id => {text, 128}, kind => {enum, [loop]},
+        dependencies => {list, id, 0, 256}, generate => Op, verify => Op,
+        max_iterations => {integer, 1, 32}, max_no_progress => {integer, 1, 32}}).
 
 -define(MAX_BYTES, 1048576).
 -define(MAX_NODES, 16384).
@@ -414,18 +424,14 @@ check({list, Kind, Min, Max}, Values, Path) when is_list(Values) ->
     require(length(Values) >= Min andalso length(Values) =< Max, Path, invalid_length),
     lists:foldl(fun(Value, Index) -> check(Kind, Value, Path ++ [Index]), Index + 1 end, 0, Values),
     ok;
+check(definition, Value, Path) -> check(schema(definition), Value, Path);
 check(step, Value = #{kind := child}, Path) ->
-    check(object(#{id => id, kind => {enum, [child]}, dependencies => {list, id, 0, 256},
-        definition => schema(definition), input => json}), Value, Path),
+    check(step_descriptor(child), Value, Path),
     topology(maps:get(definition, Value));
 check(step, Value = #{kind := wait}, Path) ->
-    check(object(#{id => id, kind => {enum, [wait]}, dependencies => {list, id, 0, 256},
-        signal_name => id, timeout_ms => {integer, 1, 604800000}}), Value, Path);
+    check(step_descriptor(wait), Value, Path);
 check(step, Value = #{kind := loop}, Path) ->
-    Op = object(#{operation => id, operation_version => id, input => json}),
-    check(object(#{id => {text, 128}, kind => {enum, [loop]},
-        dependencies => {list, id, 0, 256}, generate => Op, verify => Op,
-        max_iterations => {integer, 1, 32}, max_no_progress => {integer, 1, 32}}), Value, Path),
+    check(step_descriptor(loop), Value, Path),
     require(byte_size(maps:get(id, Value)) > 0, Path ++ [id], empty_id);
 check(step, Value = #{kind := Kind}, Path) when Kind =:= operation; Kind =:= gate ->
     check(step_descriptor(Kind), Value, Path);

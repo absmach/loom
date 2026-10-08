@@ -1,0 +1,5 @@
+Architecture boundary passed: 116 Erlang engine modules; 16 Elixir product modules, public SDK only
+PostgreSQL-only durable runtime and release declarations passed
+Service SDK boundary and engine-independent client passed
+Airlock adapter consumes independent client contracts
+Authoring tools use public SDK/client; example workers remain independent

@@ -44,7 +44,7 @@ defmodule Loom.AuthoringTest do
     assert Enum.any?(A.validate(duplicate).diagnostics, &(&1.code == "duplicate_step"))
 
     assert [%{code: "unsupported_feature", path: "/steps/0/kind"}] =
-             A.validate(put_in(source(), ["steps", Access.at(0), "kind"], "loop")).diagnostics
+             A.validate(put_in(source(), ["steps", Access.at(0), "kind"], "unknown")).diagnostics
 
     assert [%{code: "unsupported_version", path: "/schema_version"}] =
              A.validate(Map.put(source(), "schema_version", 2)).diagnostics
@@ -105,5 +105,50 @@ defmodule Loom.AuthoringTest do
              A.validate(source(), catalogue).diagnostics
 
     refute A.Schema.valid_contract?(%{"type" => "string", "$ref" => "unknown"})
+  end
+
+  test "loop phases and child definitions share native contracts and precise nested diagnostics" do
+    base = Loom.Testing.fixture()
+
+    loop =
+      %{base | steps: [], limits: %{base.limits | max_steps: 20}}
+      |> Loom.Workflow.loop(
+        "repair",
+        %{operation: "fixture.draft", operation_version: "1", input: %{}},
+        %{operation: "fixture.review", operation_version: "1", input: %{}}, max_iterations: 3)
+      |> Loom.Workflow.wait("wait", "reviewed", 1000, ["repair"])
+
+    parent = %{base | steps: []} |> Loom.Workflow.child("child", loop, %{})
+    {:ok, bytes} = A.encode(parent)
+    assert {:ok, ^parent} = A.decode(bytes)
+    raw = :json.decode(bytes)
+    assert A.validate(raw).valid
+
+    assert Enum.any?(
+             A.validate(raw, []).diagnostics,
+             &(&1.path == "/steps/0/definition/steps/0/verify/operation")
+           )
+
+    bad =
+      put_in(raw, ["steps", Access.at(0), "definition", "steps", Access.at(1), "dependencies"], [
+        "missing"
+      ])
+
+    refute A.validate(bad).valid
+
+    assert [%{path: "/steps/0/definition/steps/1/dependencies/0", code: "unknown_dependency"}] =
+             A.validate(bad).diagnostics
+
+    invalid =
+      put_in(
+        raw,
+        ["steps", Access.at(0), "definition", "steps", Access.at(0), "max_iterations"],
+        0
+      )
+
+    assert [%{path: "/steps/0/definition/steps/0/max_iterations"}] =
+             A.validate(invalid).diagnostics
+
+    assert [%{kind: :child}, %{kind: :loop}, %{kind: :wait}] = A.summary(parent).controls
   end
 end

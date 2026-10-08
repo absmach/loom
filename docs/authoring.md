@@ -1,7 +1,7 @@
 # Author a Loom workflow
 
-Start here to create and diagnose a fixed workflow through public contracts.
-You need Elixir 1.17+, OTP 27+ and Python 3. Docker is needed only for the remote
+Start here to create, deploy and diagnose a workflow through public contracts.
+You need Elixir 1.17+, OTP 27+ and Python 3.9+ on the supported Linux host. Docker is needed only for the remote
 Compose development host. No model provider, UI action or production service is
 required. Current verification uses Elixir 1.20.2 / OTP 29.
 
@@ -16,7 +16,8 @@ python3 scripts/loom_dev.py validate /tmp/my-workflow/workflow.json
 python3 scripts/loom_dev.py test /tmp/my-workflow/workflow.json
 ```
 
-Use `scaffold document DIRECTORY` for extraction, parallel check/label branches,
+Use `scaffold agentic DIRECTORY` for a bounded repair loop, named signal wait,
+child workflow, approval and fixture publication. Use `scaffold document DIRECTORY` for extraction, parallel check/label branches,
 approval and fixture publication. Destination directories must not already exist.
 The scaffold contains a workflow definition, input, exact fixture expectations and
 an editable operation module. The coding fixture checks source text without executing
@@ -76,15 +77,17 @@ receipts. The local fixture test remains entirely scriptable.
 
 ## Contracts and versions
 
-`fixed-v1` supports operation/gate steps, dependencies, finite limits and native
-repair declarations. Native loop/wait/child semantics remain available in the SDK,
-but this authoring profile returns `unsupported_feature` for them. Fetch the schema
+`workflow-v1` supports operation, gate, loop, wait and child steps, dependencies,
+finite limits and native repair declarations. Existing `fixed-v1` definitions remain
+valid without source changes. Child definitions use the same schema recursively. Fetch the schema
 for precise fields; native validation also enforces graph and byte limits that JSON
 Schema alone cannot express. UTF-8 byte limits may be stricter than character limits.
 Definitions are limited to 128 KiB, 256 authored steps, and 32 returned diagnostics.
 Paths use JSON Pointer with zero-based array indices.
 
-Local validation uses the example contracts. Remote validation uses currently visible
+Local validation uses the example contracts; pass `--catalogue FILE` to validate
+and test your own public operation contracts (a JSON array with operation/version
+and optional effect, reserve_microunits, input_schema and output_schema). Remote validation uses currently visible
 registered operations and host-published step-input schemas. Neither grants runtime
 permission or guarantees valid workflow-level input. Inspect the operation module's
 handling of `input.workflow`, `input.step` and `input.dependencies`. Outputs are
@@ -114,9 +117,100 @@ operation. Missing receipts remain `unknown`. Follow the existing
 [client recovery contract](../packages/loom_client/README.md) for explicit inspection
 and recovery. Local fixture success alone is not proof an external effect happened.
 
-Full MCP tools, artifact promotion, broader authoring semantics, two-client
-portability and model-quality qualification remain A4–A6. See the
-[AF1 contract and measured evidence](internal/design/authoring-v1.md).
+`diagnose RUN` reports the authorized revision, continuation, gates and exact-attempt
+evidence references without changing state. Unknown outcomes remain unknown. Validation
+and packaged artifacts include declared limits, nested controls and catalogue effects;
+these are ceilings and metadata, not a prediction of cost or a grant of authority.
+
+## CLI and MCP
+
+Install `scripts/requirements-authoring.txt` into your Python environment. The shared
+JSON CLI and [stdio MCP server](mcp.md) expose the same tools:
+
+```sh
+python3 scripts/loom.py tools
+python3 scripts/loom.py tools loom_api_signal
+python3 scripts/loom.py call loom_api_get arguments.json
+python3 scripts/loom.py mcp
+```
+
+HTTP tools use `loom_api_` plus the published OpenAPI operation ID, including signals,
+approvals, recovery, schedules and administration. Arguments separate `path`, `query`,
+`header` and `body`; `tools NAME` gives the exact schema. For example:
+`{"path":{"run":"RUN_ID"}}` is the input for `loom_api_get`.
+Development tools use `loom_dev_` names; `loom_dev_validate` takes `{"file":"workflow.json"}`.
+Credentials come from host configuration, never tool arguments. The server rechecks
+roles, scopes, evidence and revisions. Tool discovery is an interface catalogue;
+it does not assert that the current credential may execute every listed action.
+
+## Reviewed artifact deployment
+
+`register` remains a trusted development shortcut. For a reviewed deployment:
+
+```sh
+python3 scripts/loom_dev.py package workflow.json artifact.json --remote
+python3 scripts/loom_dev.py promote artifact.json
+# With an operator-configured activation command:
+python3 scripts/loom_dev.py deploy artifact.json
+```
+
+Packaging binds the canonical definition, its native digest, operation versions,
+published input/output contracts, effects and reservation metadata. It writes a new
+artifact file and prints its `artifact_digest`. Packaging does not approve deployment.
+
+The host operator reviews this artifact and provisions `LOOM_PROMOTION_POLICY_FILE`
+outside the agent's writable workspace. Example host-owned policy:
+
+```json
+{
+  "schema_version": 1,
+  "target": "owned-development",
+  "registry_directory": "/absolute/trusted/authoring",
+  "approved": [{
+    "artifact_digest": "DIGEST_FROM_PACKAGE",
+    "receipt_ref": "HOST_REVIEW_REFERENCE",
+    "expires_at_unix_ms": 1900000000000
+  }]
+}
+```
+
+The target service uses `LOOM_URL` and `LOOM_TOKEN_FILE`. Promotion rechecks its current
+schema and visible operation contracts, verifies an unexpired exact-artifact review,
+and atomically stages immutable JSON in the configured registry. Changed contracts,
+tampering, expired/missing review and version conflicts are rejected. The review file
+and registry must be writable only by the trusted deployment operator; a filename or
+agent-authored review is not an authorization boundary. Use a separate deployment
+process/user when the author can execute local code or shell commands.
+
+For scripted activation, the operator may add `"activation_command":
+["/absolute/trusted/deploy-script"]` to the policy. This fixed command must return
+only after the service is ready and be safe to re-invoke after an ambiguous result.
+`deploy ARTIFACT` first rechecks promotion, runs this command if the exact version
+is not already visible, and reports `active` only after checking the live digest.
+Transport errors/timeouts remain unknown; inspect before repeating deployment.
+
+A `staged` receipt is not activation. Use the host's deployment/restart procedure,
+then check discovery for the exact name/version/digest. `run` checks that binding again.
+Retain earlier registered versions while their runs or schedules need them. Staging
+a new version neither rewrites waiting runs nor replaces worker executables. Worker
+code changes still require a reviewed worker build and new operation version.
+
+## Advanced fixtures
+
+Loops require explicit `max_iterations` and `max_no_progress`. A verification operation
+returns receipt-backed progress with candidate/progress digests and a `satisfied` or
+`repair` decision; the engine and host policy decide whether repair is allowed. The
+agentic example makes one repair, then skips the unused tail. Children share ancestor
+spending and deadline constraints. Waits need a named signal and finite timeout.
+
+Fixture `signals` maps step IDs to `{"name":"reviewed","value":{"approved":true}}`.
+Fixture `children` maps child step IDs to their own fixture decisions when needed.
+These are explicit local test inputs. Real signals use `loom_api_signal` with the
+observed revision and stable command ID; real gates require host-issued evidence.
+
+Deterministic qualification and model-based authoring quality are separate. The
+[batch 1 delivery record](internal/design/authoring-batch1.md) records the current gates;
+no independent-agent completion claim follows from successful scripted tests.
 
 ## Reproduce deterministic acceptance
 

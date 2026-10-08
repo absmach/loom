@@ -74,7 +74,7 @@ RESPONSES = {
 AUTHORING_DEFINITION = json.loads((ROOT / "packages/loom_authoring/priv/definition.schema.json").read_text())
 RESPONSES.update({
     "AuthoringSchema": obj({"schema_version": {"const": 1}, "capabilities": {"type": "object"}, "definition": {"type": "object"}}),
-    "AuthoringCatalogue": obj({"schema_version": {"const": 1}, "profile": {"const": "fixed-v1"},
+    "AuthoringCatalogue": obj({"schema_version": {"const": 1}, "profile": {"const": "workflow-v1"},
         "entries": array({"oneOf": [
             obj({"kind": {"const": "operation"}, "operation": ID, "version": ID,
                  "effect": enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation"),
@@ -82,10 +82,10 @@ RESPONSES.update({
                  "contract": {"type": ["object", "null"]}}),
             obj({"kind": {"const": "workflow"}, "name": ID, "version": ID, "definition_digest": string(64, 64)})]}, 0, 20),
         "has_more": BOOL, "next_cursor": {"type": ["string", "null"], "maxLength": 128}}),
-    "AuthoringValidation": obj({"schema_version": {"const": 1}, "profile": {"const": "fixed-v1"},
+    "AuthoringValidation": obj({"schema_version": {"const": 1}, "profile": {"const": "workflow-v1"},
         "valid": BOOL, "diagnostics": array(obj({"code": ID, "path": string(131072), "message": string(512)}), 0, 32),
         "truncated": BOOL, "checks": enum("structure", "structure_and_catalogue", "structure_and_visible_catalogue"),
-        "definition_digest": string(64, 64)}, ["definition_digest"]),
+        "definition_digest": string(64, 64), "summary": {"type": "object"}}, ["definition_digest", "summary"]),
 })
 
 

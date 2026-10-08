@@ -1,6 +1,6 @@
 defmodule Mix.Tasks.Loom.Dev do
   use Mix.Task
-  @shortdoc "Scaffold, validate, test and operate fixed Loom workflows"
+  @shortdoc "Author, test, deploy and inspect Loom workflows"
   def run(args) do
     Mix.Task.run("app.start")
     Logger.configure(level: :emergency)

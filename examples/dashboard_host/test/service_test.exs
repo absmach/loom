@@ -127,4 +127,27 @@ defmodule DashboardHost.ServiceTest do
     File.write!(Path.join(directory, "one.json"), "{}")
     assert_raise MatchError, fn -> Service.development_workflows() end
   end
+
+  test "authoring repair evidence matches the deterministic operation and rejects tampering" do
+    envelope = %{
+      operation: "authoring.verify",
+      operation_id: "owned-fixture",
+      loop: %{phase: :verify, iteration: 1},
+      input: %{
+        "step" => %{"contains" => ":world"},
+        "dependencies" => %{"candidate" => %{"source" => "def hello, do: :world"}}
+      }
+    }
+
+    wire = envelope |> :json.encode() |> IO.iodata_to_binary() |> Jason.decode!()
+    result = AuthoringWorker.Operation.result(wire)
+    assert Service.authoring_result_valid?(envelope, result)
+
+    refute Service.authoring_result_valid?(
+             envelope,
+             put_in(result, ["progress", "decision"], "repair")
+           )
+
+    refute Service.authoring_result_valid?(envelope, Map.put(result, "receipt_ref", "forged"))
+  end
 end

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "expected_status": "completed",
+  "approve_gates": [
+    "approve"
+  ],
+  "signals": {
+    "review": {
+      "name": "reviewed",
+      "value": {
+        "approved": true
+      }
+    }
+  },
+  "outputs": {
+    "repair": {
+      "passed": true
+    },
+    "review": {
+      "approved": true
+    },
+    "child": {
+      "generate": {
+        "source": "def hello, do: :world",
+        "language": "elixir"
+      }
+    },
+    "publish": {
+      "published": true,
+      "destination": "fixture-only"
+    }
+  }
+}

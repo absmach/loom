@@ -1,6 +1,8 @@
 # Agent authoring and operation implementation plan
 
-**Status:** AF1 A0–A3 tooling implemented and deterministically qualified. Model-based authoring baseline and A4–A6 remain open.
+**Status:** AF1 delivered; batch 1 A4/A5 tooling implemented and deterministically qualified; A6 evaluation runner prepared. Independent-client model qualification remains open.
+
+**Current delivery:** [Batch 1 implementation and qualification](authoring-batch1.md), following the owner-agreed four-batch release scope. This supersedes historical sequencing below.
 **Date:** 2026-10-05. **Baseline:** `8f1ea21`.
 **Requirements:** [Platform PRD](loom-platform-prd.md), AF-01–AF-10.
 **Programme:** [Complete implementation programme](loom-completion-plan.md), W19.

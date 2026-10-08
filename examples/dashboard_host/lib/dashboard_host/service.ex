@@ -15,6 +15,14 @@ defmodule DashboardHost.Service do
     :worker_status
   ]
 
+  def authoring_result_valid?(envelope, result) do
+    wire = fn value -> value |> :json.encode() |> IO.iodata_to_binary() |> Jason.decode!() end
+    expected = AuthoringWorker.Operation.result(wire.(envelope))
+    Map.take(wire.(result), Map.keys(expected)) == expected
+  rescue
+    _ -> false
+  end
+
   def enabled?, do: Application.get_env(:dashboard_host, :service) != nil
 
   def operations do

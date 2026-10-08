@@ -1,6 +1,6 @@
 defmodule Loom.Authoring do
   @moduledoc """
-  Fixed-workflow authoring v1. JSON decoding and structural schemas share the
+  Workflow authoring v1. JSON decoding and structural schemas share the
   native definition descriptors; native validation remains authoritative.
   Diagnostic paths are JSON Pointers (array indices are zero-based).
   Validation does not grant permission, register code or execute operations.
@@ -11,9 +11,10 @@ defmodule Loom.Authoring do
   def capabilities do
     %{
       schema_version: 1,
-      profile: "fixed-v1",
-      step_kinds: ["operation", "gate"],
-      unsupported: ["loop", "wait", "child"],
+      profile: "workflow-v1",
+      step_kinds: ["operation", "gate", "loop", "wait", "child"],
+      compatible_profiles: ["fixed-v1"],
+      unsupported: [],
       max_bytes: @max_bytes,
       max_diagnostics: 32,
       authorization: "validation_is_not_authorization"
@@ -27,9 +28,11 @@ defmodule Loom.Authoring do
 
   def schema do
     Schema.project(:loom_protocol.definition_descriptor())
+    |> Map.put("$id", "urn:loom:definition:workflow-v1")
     |> Map.put("$schema", "https://json-schema.org/draft/2020-12/schema")
-    |> Map.put("title", "Loom fixed workflow v1")
+    |> Map.put("title", "Loom workflow v1")
     |> Map.put("x-max-bytes", @max_bytes)
+    |> Map.put("$defs", %{"definition" => Schema.project(:loom_protocol.definition_descriptor())})
   end
 
   @doc "Decode bounded JSON text, or a JSON-keyed map, without interning atoms."
@@ -67,7 +70,8 @@ defmodule Loom.Authoring do
 
         report(diagnostics,
           definition_digest: digest,
-          checks: if(catalogue == nil, do: "structure", else: "structure_and_catalogue")
+          checks: if(catalogue == nil, do: "structure", else: "structure_and_catalogue"),
+          summary: summary(definition, catalogue || [])
         )
 
       {:error, diagnostics} ->
@@ -94,7 +98,7 @@ defmodule Loom.Authoring do
   def report(diagnostics, fields \\ []) do
     Map.merge(Map.new(fields), %{
       schema_version: 1,
-      profile: "fixed-v1",
+      profile: "workflow-v1",
       valid: diagnostics == [],
       diagnostics: Enum.take(diagnostics, 32),
       truncated: length(diagnostics) > 32
@@ -157,7 +161,41 @@ defmodule Loom.Authoring do
 
   defp walk(_, _, _), do: throw(:authoring_json)
 
-  defp native_diagnostics(%{reason: {:invalid_graph, _}}, definition) do
+  defp native_diagnostics(error, definition) do
+    nested =
+      Enum.with_index(definition.steps)
+      |> Enum.find_value(fn
+        {%{kind: :child, definition: child}, index} ->
+          case Loom.Workflow.validate(child) do
+            {:error, child_error} ->
+              Enum.map(native_diagnostics(child_error, child), fn diagnostic ->
+                %{diagnostic | path: pointer([:steps, index, :definition]) <> diagnostic.path}
+              end)
+
+            _ ->
+              nil
+          end
+
+        _ ->
+          nil
+      end)
+
+    case nested || explain_native(error, definition) do
+      [] ->
+        [
+          diagnostic(
+            :invalid_graph,
+            [:steps],
+            "Native expanded graph is invalid; check loop IDs and dependencies."
+          )
+        ]
+
+      diagnostics ->
+        diagnostics
+    end
+  end
+
+  defp explain_native(%{reason: {:invalid_graph, _}}, definition) do
     steps = definition.steps
     ids = Enum.map(steps, & &1.id)
 
@@ -197,11 +235,18 @@ defmodule Loom.Authoring do
     end
   end
 
-  defp native_diagnostics(%{reason: reason, path: path}, definition) do
+  defp explain_native(%{reason: reason, path: path}, definition) do
     path =
       case path do
         [:steps, id | rest] when is_binary(id) ->
-          [:steps, Enum.find_index(definition.steps, &(&1.id == id)) | rest]
+          case Enum.find_index(
+                 definition.steps,
+                 &(&1.id == id or
+                     (&1.kind == :loop and String.starts_with?(id, "@loop/" <> &1.id <> "/")))
+               ) do
+            nil -> [:steps]
+            index -> [:steps, index | rest]
+          end
 
         _ ->
           path
@@ -223,41 +268,114 @@ defmodule Loom.Authoring do
     end
   end
 
-  defp operation_diagnostics(definition, catalogue) do
+  @doc "Source-addressable operation uses, including nested children and loop phases."
+  def operation_uses(definition, prefix \\ []) do
     Enum.with_index(definition.steps)
-    |> Enum.flat_map(fn
-      {%{kind: :operation} = step, index} ->
+    |> Enum.flat_map(fn {step, index} ->
+      path = prefix ++ [:steps, index]
+
+      case step.kind do
+        :operation -> [{step, path}]
+        :loop -> [{step.generate, path ++ [:generate]}, {step.verify, path ++ [:verify]}]
+        :child -> operation_uses(step.definition, path ++ [:definition])
+        _ -> []
+      end
+    end)
+  end
+
+  @doc "Declared limits and catalogue effects, never a prediction of spend or authorization."
+  def summary(definition, catalogue \\ []) do
+    effects =
+      Enum.map(operation_uses(definition), fn {op, path} ->
         contract =
           Enum.find(
             catalogue,
-            &(&1["operation"] == step.operation and &1["version"] == step.operation_version)
-          )
+            &(&1["operation"] == op.operation and
+                &1["version"] == op.operation_version)
+          ) || %{}
 
-        cond do
-          contract != nil ->
-            Schema.check_input(step.input, contract["input_schema"], [:steps, index, :input])
+        %{
+          path: pointer(path),
+          operation: op.operation,
+          version: op.operation_version,
+          effect: contract["effect"],
+          reserve_microunits: contract["reserve_microunits"]
+        }
+      end)
 
-          Enum.any?(catalogue, &(&1["operation"] == step.operation)) ->
-            [
-              diagnostic(
-                :incompatible_operation_version,
-                [:steps, index, :operation_version],
-                "Select a discoverable operation version."
-              )
-            ]
+    %{
+      limits: definition.limits,
+      operations: effects,
+      controls: controls(definition, []),
+      budget_semantics:
+        "Children share ancestor budget and deadline; limits are ceilings, not cost estimates.",
+      authorization: "Current host policy and evidence remain authoritative."
+    }
+  end
 
-          true ->
-            [
-              diagnostic(
-                :operation_unavailable,
-                [:steps, index, :operation],
-                "Operation is unknown or not visible in this catalogue."
-              )
-            ]
-        end
+  defp controls(definition, prefix) do
+    Enum.with_index(definition.steps)
+    |> Enum.flat_map(fn {step, i} ->
+      path = prefix ++ [:steps, i]
 
-      _ ->
-        []
+      item =
+        Map.take(step, [
+          :kind,
+          :id,
+          :max_iterations,
+          :max_no_progress,
+          :timeout_ms,
+          :signal_name,
+          :policy
+        ])
+        |> Map.put(:path, pointer(path))
+
+      case step.kind do
+        :operation ->
+          []
+
+        :child ->
+          [
+            Map.put(item, :limits, step.definition.limits)
+            | controls(step.definition, path ++ [:definition])
+          ]
+
+        _ ->
+          [item]
+      end
+    end)
+  end
+
+  defp operation_diagnostics(definition, catalogue) do
+    Enum.flat_map(operation_uses(definition), fn {step, path} ->
+      contract =
+        Enum.find(
+          catalogue,
+          &(&1["operation"] == step.operation and &1["version"] == step.operation_version)
+        )
+
+      cond do
+        contract != nil ->
+          Schema.check_input(step.input, contract["input_schema"], path ++ [:input])
+
+        Enum.any?(catalogue, &(&1["operation"] == step.operation)) ->
+          [
+            diagnostic(
+              :incompatible_operation_version,
+              path ++ [:operation_version],
+              "Select a discoverable operation version."
+            )
+          ]
+
+        true ->
+          [
+            diagnostic(
+              :operation_unavailable,
+              path ++ [:operation],
+              "Operation is unknown or not visible in this catalogue."
+            )
+          ]
+      end
     end)
   end
 end

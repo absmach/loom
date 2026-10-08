@@ -1,5 +1,5 @@
 defmodule Loom.Dev do
-  @moduledoc "Minimal scriptable AF1 development surface. Remote actions use Loom.Client only."
+  @moduledoc "Workflow development and reviewed deployment. Remote actions use Loom.Client only."
   alias Loom.Authoring
 
   def execute(args) do
@@ -13,7 +13,8 @@ defmodule Loom.Dev do
           command_id: :string,
           host_run_id: :string,
           step: :string,
-          attempt: :string
+          attempt: :string,
+          catalogue: :string
         ]
       )
 
@@ -52,10 +53,11 @@ defmodule Loom.Dev do
     if opts[:remote],
       do: Loom.Client.authoring_catalogue(client(), Keyword.take(opts, [:limit, :cursor])),
       else:
-        {:ok, %{schema_version: 1, profile: "fixed-v1", entries: contracts(), has_more: false}}
+        {:ok, %{schema_version: 1, profile: "workflow-v1", entries: contracts(), has_more: false}}
   end
 
-  defp dispatch(["scaffold", profile, directory], _) when profile in ["coding", "document"] do
+  defp dispatch(["scaffold", profile, directory], _)
+       when profile in ["coding", "document", "agentic"] do
     directory = path(directory)
     if File.exists?(directory), do: fail("destination_exists", "Choose a new scaffold directory.")
     template = Path.join([:code.priv_dir(:loom_authoring), "templates", profile])
@@ -81,12 +83,12 @@ defmodule Loom.Dev do
 
     if opts[:remote],
       do: Loom.Client.validate_definition(client(), Jason.decode!(source)),
-      else: {:ok, Authoring.validate(source, contracts())}
+      else: {:ok, Authoring.validate(source, local_contracts(opts))}
   end
 
-  defp dispatch(["test", file], _) do
+  defp dispatch(["test", file], opts) do
     source = read(file)
-    report = Authoring.validate(source, contracts())
+    report = Authoring.validate(source, local_contracts(opts))
 
     if report.valid do
       {:ok, definition} = Authoring.decode(source)
@@ -94,59 +96,109 @@ defmodule Loom.Dev do
       Code.compile_file(Path.join(directory, "operation.ex"))
       input = json(Path.join(directory, "input.json"))
       fixture = json(Path.join(directory, "fixtures.json"))
-      {:ok, Loom.Dev.Fixtures.run(definition, input, fixture, WorkflowOperation)}
+
+      {:ok,
+       Loom.Dev.Fixtures.run(definition, input, fixture, WorkflowOperation, local_contracts(opts))}
     else
       {:ok, report}
     end
   end
 
-  defp dispatch(["register", file, directory], _) do
+  defp dispatch(["register", file, directory], opts) do
     source = read(file)
-    report = Authoring.validate(source, contracts())
+    report = Authoring.validate(source, local_contracts(opts))
 
     if report.valid do
       {:ok, definition} = Authoring.decode(source)
       {:ok, bytes} = Authoring.encode(definition)
 
-      identity =
-        :crypto.hash(:sha256, definition.name <> "\0" <> definition.definition_version)
-        |> Base.encode16(case: :lower)
+      case Loom.Dev.Deployment.register(definition, bytes, path(directory)) do
+        {:error, _} = error ->
+          error
 
-      directory = path(directory)
-      File.mkdir_p!(directory)
-      target = Path.join(directory, identity <> ".json")
-      temporary = target <> "." <> Base.encode16(:crypto.strong_rand_bytes(8)) <> ".tmp"
-      File.write!(temporary, bytes, [:exclusive, :sync])
-
-      try do
-        case File.ln(temporary, target) do
-          :ok ->
-            :ok
-
-          {:error, :eexist} ->
-            if File.read!(target) != bytes,
-              do:
-                fail(
-                  "immutable_version_conflict",
-                  "Choose a new definition_version for changed content."
-                )
-
-          {:error, reason} ->
-            raise File.Error, reason: reason, action: "register definition"
-        end
-      after
-        File.rm(temporary)
+        {:ok, target} ->
+          {:ok,
+           %{
+             schema_version: 1,
+             registration: target,
+             definition_digest: report.definition_digest,
+             next: "Restart the trusted development host to load this definition."
+           }}
       end
-
-      {:ok,
-       %{
-         schema_version: 1,
-         registration: target,
-         definition_digest: report.definition_digest,
-         next: "Restart the trusted development host to load this definition."
-       }}
     else
       {:ok, report}
+    end
+  end
+
+  defp dispatch(["package", file, output], opts) do
+    with {:ok, catalogue} <- selected_catalogue(opts),
+         {:ok, artifact} <- Loom.Dev.Deployment.artifact(read(file), catalogue) do
+      if artifact[:valid] == false do
+        {:ok, artifact}
+      else
+        File.write!(path(output), Jason.encode!(artifact, pretty: true), [:exclusive, :sync])
+
+        {:ok,
+         %{
+           schema_version: 1,
+           artifact: path(output),
+           artifact_digest: Loom.Dev.Deployment.digest(artifact),
+           definition_digest: artifact.definition_digest,
+           summary: artifact.summary
+         }}
+      end
+    end
+  end
+
+  defp dispatch(["promote", file], _) do
+    policy = System.fetch_env!("LOOM_PROMOTION_POLICY_FILE") |> json()
+
+    with {:ok, schema} <- Loom.Client.authoring_schema(client()),
+         {:ok, catalogue} <- remote_contracts() do
+      Loom.Dev.Deployment.promote(json(file), policy, schema["capabilities"], catalogue)
+    end
+  end
+
+  defp dispatch(["deploy", file], opts) do
+    policy = System.fetch_env!("LOOM_PROMOTION_POLICY_FILE") |> json()
+    artifact = json(file)
+
+    with {:ok, staged} <- dispatch(["promote", file], opts),
+         {:ok, rows} <- all_rows(client(), "", [], 0) do
+      if registered_artifact?(rows, artifact) do
+        {:ok, Map.put(staged, :state, "active")}
+      else
+        case policy["activation_command"] do
+          [executable | args] when is_binary(executable) and is_list(args) ->
+            true = Enum.all?(args, &is_binary/1)
+            # Executable and arguments are trusted host policy, never tool input.
+            # Stream logs to stderr; they are not API responses or retained secrets.
+            case System.cmd(executable, args,
+                   into: IO.stream(:stderr, :line),
+                   stderr_to_stdout: true
+                 ) do
+              {_, 0} ->
+                with {:ok, current} <- all_rows(client(), "", [], 0) do
+                  if registered_artifact?(current, artifact),
+                    do: {:ok, Map.put(staged, :state, "active")},
+                    else:
+                      {:error, %{error: %{code: "activation_not_observed", outcome: "unknown"}}}
+                end
+
+              _ ->
+                {:error, %{error: %{code: "activation_failed", outcome: "unknown"}}}
+            end
+
+          _ ->
+            {:error, %{error: %{code: "activation_not_configured", state: "staged"}}}
+        end
+      end
+    end
+  end
+
+  defp dispatch(["diagnose", id], _) do
+    with {:ok, snapshot} <- Loom.Client.get(client(), id) do
+      {:ok, Loom.Dev.Diagnosis.explain(snapshot)}
     end
   end
 
@@ -223,13 +275,17 @@ defmodule Loom.Dev do
            commands: [
              "schema",
              "discover [--remote]",
-             "scaffold coding|document DIRECTORY",
+             "scaffold coding|document|agentic DIRECTORY",
              "validate WORKFLOW [--remote]",
              "test WORKFLOW",
              "register WORKFLOW DIRECTORY",
              "run WORKFLOW --command-id ID --host-run-id ID",
              "inspect RUN [--step STEP --attempt ATTEMPT]",
-             "diff BEFORE AFTER"
+             "diff BEFORE AFTER",
+             "package WORKFLOW ARTIFACT [--remote | --catalogue FILE]",
+             "promote ARTIFACT",
+             "deploy ARTIFACT",
+             "diagnose RUN"
            ]
          }
        }}
@@ -241,9 +297,37 @@ defmodule Loom.Dev do
           "operation" => name,
           "version" => version,
           "effect" => "idempotent_mutation",
-          "dispatch" => "remote"
+          "dispatch" => "remote",
+          "reserve_microunits" => 0
         })
       end)
+
+  defp registered_artifact?(rows, artifact) do
+    Enum.any?(
+      rows,
+      &(&1["kind"] == "workflow" and
+          &1["name"] == artifact["definition"]["name"] and
+          &1["version"] == artifact["definition"]["definition_version"] and
+          &1["definition_digest"] == artifact["definition_digest"])
+    )
+  end
+
+  defp local_contracts(opts),
+    do: if(opts[:catalogue], do: json(opts[:catalogue]), else: contracts())
+
+  defp selected_catalogue(opts),
+    do: if(opts[:remote], do: remote_contracts(), else: {:ok, local_contracts(opts)})
+
+  defp remote_contracts do
+    with {:ok, rows} <- all_rows(client(), "", [], 0) do
+      {:ok,
+       for(
+         row <- rows,
+         row["kind"] == "operation",
+         do: row |> Map.drop(["kind", "contract"]) |> Map.merge(row["contract"] || %{})
+       )}
+    end
+  end
 
   defp client do
     token = System.fetch_env!("LOOM_TOKEN_FILE") |> File.read!() |> String.trim()

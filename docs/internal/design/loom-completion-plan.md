@@ -1,5 +1,54 @@
 # Loom complete implementation programme
 
+## Agreed release scope — four remaining batches — 2026-10-08
+
+The owner agreed these four batches as the remaining scope for the next Loom
+release. This is the authoritative release checklist and supersedes older
+sequencing and statements below that require every platform workstream or named
+product integration before a release. The wider programme remains historical
+context and a later backlog; it must not silently expand this release.
+
+Existing completed engine, service, worker, dashboard, lifecycle, Compose and AF1
+work is the starting point. The batches below are not yet complete.
+
+| Batch | Remaining work | Completion evidence |
+| --- | --- | --- |
+| 1 — Finish agent authoring | Full CLI/MCP coverage; reviewed deployment/promotion and immutable versions; authoring for loops, waits/signals and children; budget/effect summaries and recovery diagnostics | Two independent agent clients complete the documented development/deployment cycle; reproducible model-based evaluations publish thresholds, budgets, all attempts and results; deterministic execution and authorization checks pass |
+| 2 — Finish timezone scheduling | Local-timezone and daylight-saving behavior alongside existing UTC scheduling | Skipped/repeated times, restart, catch-up and overlap behavior pass deterministic tests |
+| 3 — Deliver HA and qualify scale | Coordinator failover and fencing on a specified supported topology; larger-history, sustained-load and soak qualification | Owner crashes, partitions and recovery preserve execution/accounting guarantees; published workload, capacity and recovery limits are supported by retained evidence |
+| 4 — Qualify providers and migrate Atomic | Actual provider execution, cleanup, cancellation and usage accounting; reviewed real-history replay; selected bounded production cohort; observation, settlement, legacy drain and removal | Target-environment evidence confirms effects and accounting; rollout and recovery gates pass; replaced Atomic execution paths are retired |
+
+Release closure is included in these batches: fix blockers exposed by acceptance,
+reconcile public documentation with shipped behavior, finish installation and
+upgrade/recovery instructions, verify release packaging and compatibility, record
+known limits and release notes, and tag the tested candidate. This is not a fifth
+feature batch. Release readiness requires passing evidence for the final candidate,
+not implementation checkmarks alone.
+
+External dependencies remain explicit: model access and an agreed evaluation
+spending budget; the HA target environment; provider infrastructure and credentials;
+reviewed Atomic histories and cohort selection. This scope agreement does not
+authorize edits, deployments or production actions in other repositories. Atomic
+and Airlock changes still require repository-specific authorization under the
+repository boundary below. Record blocked gates honestly; fixtures cannot replace
+live qualification.
+
+Further Lydian, Synth, Clara and Parallax integrations (W18/S8) are outside this
+release. New capabilities require an explicit scope decision from the owner;
+necessary fixes and evidence for the four agreed batches remain in scope. Once
+these batches and release closure pass, the release can ship without another
+platform feature milestone.
+
+## Batch 1 delivery status — 2026-10-08
+
+The first agreed batch now implements advanced JSON authoring, generated CLI/MCP
+coverage, reviewed immutable artifact staging/activation and evidence-linked
+inspection. Deterministic SDK/HTTP/worker and isolated PostgreSQL/Compose acceptance
+has passed; final evidence and limits are tracked in
+[the batch 1 record](authoring-batch1.md). The independent-client evaluation runner
+is prepared, but model trials, their fixture/judge configuration and account/spend
+authorization remain open. Do not mark batch 1 complete or start batch 2 by inference.
+
 ## AF1 delivery — 2026-10-08
 
 The next Loom-only slice from the restart handoff is implemented: native-derived
@@ -438,6 +487,9 @@ S6/S9 explicitly own the larger qualification campaigns. Do not rerun historical
 release matrices merely to validate a documentation update.
 
 ## Programme completion
+
+This section describes the original wider programme, not the next release gate.
+The agreed four-batch release scope at the top of this document takes precedence.
 
 All W1–W19 acceptance gates must have evidence, all applicable API families must be
 complete, and the independent client/worker packages must be usable without private

@@ -19,7 +19,7 @@ defmodule Loom.DevTest do
   test "fresh consumer scaffolds test coding and parallel gated publication with exact replay", %{
     root: root
   } do
-    for profile <- ["coding", "document"] do
+    for profile <- ["coding", "document", "agentic"] do
       dir = Path.join(root, profile)
       assert {:ok, _} = Loom.Dev.execute(["scaffold", profile, dir])
       file = Path.join(dir, "workflow.json")
@@ -28,7 +28,7 @@ defmodule Loom.DevTest do
       assert {:ok, %{valid: true, submission_replay: true} = report} =
                Loom.Dev.execute(["test", file])
 
-      if profile == "document", do: assert(report.approval_replay)
+      if profile in ["document", "agentic"], do: assert(report.approval_replay)
       assert {:error, _} = Loom.Dev.execute(["scaffold", profile, dir])
     end
   end

@@ -90,8 +90,13 @@ defmodule DashboardHost.Policy do
       action == :repair ->
         %{envelope: envelope, result: result} = resource.evidence
 
-        if envelope.operation == "fixture.repair_assess" and
-             DashboardHost.RepairOperation.valid?(envelope, result), do: :allow, else: :deny
+        valid =
+          (envelope.operation == "fixture.repair_assess" and
+             DashboardHost.RepairOperation.valid?(envelope, result)) or
+            (envelope.operation == "authoring.verify" and
+               DashboardHost.Service.authoring_result_valid?(envelope, result))
+
+        if valid, do: :allow, else: :deny
 
       action in [:retry, :schedule_retry] ->
         original = Map.drop(resource, [:result, :command, :definition])

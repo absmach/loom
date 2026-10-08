@@ -1,0 +1,28 @@
+    warning: redefining module WorkflowOperation (current version defined in memory)
+    │
+  1 │ defmodule WorkflowOperation do
+    │ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    │
+    └─ /tmp/loom-dev-271/document/operation.ex:1: WorkflowOperation (module)
+
+    warning: redefining module WorkflowOperation (current version defined in memory)
+    │
+  1 │ defmodule WorkflowOperation do
+    │ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    │
+    └─ /tmp/loom-dev-271/agentic/operation.ex:1: WorkflowOperation (module)
+
+    warning: redefining module WorkflowOperation (current version defined in memory)
+    │
+  1 │ defmodule WorkflowOperation do
+    │ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    │
+    └─ /tmp/loom-dev-66/operation.ex:1: WorkflowOperation (module)
+
+    warning: redefining module WorkflowOperation (current version defined in memory)
+    │
+  1 │ defmodule WorkflowOperation do
+    │ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    │
+    └─ /tmp/loom-dev-335/coding/operation.ex:1: WorkflowOperation (module)
+

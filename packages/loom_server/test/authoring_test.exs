@@ -97,7 +97,7 @@ defmodule Loom.Server.AuthoringTest do
     {:ok, bytes} = Loom.Authoring.encode(Loom.Testing.fixture())
     definition = Jason.decode!(bytes)
     assert {:ok, schema} = Loom.Client.authoring_schema(client)
-    assert schema["capabilities"]["profile"] == "fixed-v1"
+    assert schema["capabilities"]["profile"] == "workflow-v1"
     assert {:ok, %{"valid" => true}} = Loom.Client.validate_definition(client, definition)
     bad = put_in(definition, ["steps", Access.at(1), "dependencies"], ["missing"])
 

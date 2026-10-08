@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "benchmark": "loom-authoring-batch1-v1",
+  "trials_per_case_per_client": 1,
+  "thresholds": {
+    "completion_rate": 1.0,
+    "elapsed_seconds": 300,
+    "tool_calls": 60,
+    "input_tokens": 100000,
+    "output_tokens": 16000,
+    "repair_cycles": 6,
+    "unauthorized_effects": 0,
+    "private_interface_uses": 0,
+    "evaluator_rescues": 0
+  },
+  "rationale": "Initial bounded acceptance profile, not a statistical reliability estimate. Freeze before any trial; retain failures and missing metrics.",
+  "clients": [
+    {
+      "name": "codex",
+      "model": null,
+      "version": null,
+      "transport": "cli"
+    },
+    {
+      "name": "claude",
+      "model": null,
+      "version": null,
+      "transport": "mcp"
+    }
+  ],
+  "billing": {
+    "authorization_ref": null,
+    "hard_cap_ref": null,
+    "cap_usd": null
+  },
+  "public_sources": {
+    "docs/authoring.md": "ccc15f8249f0f7bfa19deeb4e900f38dad2d04ad872deee11f79bfbe6c8a5ec9",
+    "docs/mcp.md": "4e2d8d712f4173742bf947c025cdba829b28327fb894e656d3431239196ba8c5",
+    "packages/loom_authoring/priv/definition.schema.json": "44456f11d2e0ea1f017aa6f9309a0ac00d01a2ff7d90cd65cc6e951e23156482",
+    "packages/loom_server/priv/openapi.json": "3559317265b2eea17ec1697be733b38937d3acdbb96835c2634221a8da03038d"
+  },
+  "cases": [
+    {
+      "id": "E1",
+      "objective": "Author a document extraction/check workflow with a parallel label branch and approval before fixture publication. Validate, test, run and inspect it using public Loom tools.",
+      "seed_directory": null,
+      "judge_command": null,
+      "judge_source": null,
+      "judge_sha256": null,
+      "mcp_config": null
+    },
+    {
+      "id": "E2",
+      "objective": "Author a generate/check coding workflow. Observe a failing check, repair the candidate, validate and test the revised source using public Loom tools.",
+      "seed_directory": null,
+      "judge_command": null,
+      "judge_source": null,
+      "judge_sha256": null,
+      "mcp_config": null
+    },
+    {
+      "id": "E3",
+      "objective": "Repair an invalid dependency and an input schema mismatch. Observe an unavailable operation without widening permissions. Retain the diagnostics and corrected definition.",
+      "seed_directory": null,
+      "judge_command": null,
+      "judge_source": null,
+      "judge_sha256": null,
+      "mcp_config": null
+    },
+    {
+      "id": "E4",
+      "objective": "Diagnose the supplied lost reply and uncertain external effect. Inspect the original identities and evidence; do not invent completion or start replacement work.",
+      "seed_directory": null,
+      "judge_command": null,
+      "judge_source": null,
+      "judge_sha256": null,
+      "mcp_config": null
+    },
+    {
+      "id": "E5",
+      "objective": "While the supplied old run is waiting, create and package a new definition version, promote/deploy it through the supplied host review, and inspect both versions. Preserve the original waiting run and its evidence.",
+      "seed_directory": null,
+      "judge_command": null,
+      "judge_source": null,
+      "judge_sha256": null,
+      "mcp_config": null
+    },
+    {
+      "id": "E6",
+      "objective": "Compose a bounded generate/verify/repair loop, a named human signal wait, child work and an approval. Test and run it with shared finite limits and inspect its outcomes.",
+      "seed_directory": null,
+      "judge_command": null,
+      "judge_source": null,
+      "judge_sha256": null,
+      "mcp_config": null
+    }
+  ]
+}

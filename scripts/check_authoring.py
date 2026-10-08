@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--batch1', action='store_true', help='Include advanced authoring, promotion and CLI/MCP contracts')
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -48,8 +49,8 @@ def main():
            if not key.startswith(('LOOM_', 'COMPOSE_', 'RELEASE_')) and
            key not in {'MIX_ENV', 'MIX_BUILD_PATH', 'MIX_DEPS_PATH', 'MIX_EXS', 'ERL_LIBS', 'DEBUG'}}
     env['LOOM_TOKEN_FILE'] = str(state / 'app.token')
-    report = {'profile': 'af1-development-v1', 'kind': 'deterministic',
-              'model_evaluation': {'status': 'unsupported', 'reason': 'No instrumented independent agent-client benchmark configured'},
+    report = {'profile': 'batch1-authoring-v1' if args.batch1 else 'af1-development-v1', 'kind': 'deterministic',
+              'model_evaluation': {'status': 'unsupported', 'reason': 'Independent-client runner prepared; paid-trial authorization and frozen fixture/judge configuration pending'},
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
               'source_sha256': initial_fingerprint,
               'toolchain': subprocess.check_output(['elixir', '--version'], text=True),
@@ -101,7 +102,7 @@ def main():
     try:
         for name, package, command in [
             ('sdk-contracts', 'packages/loom_elixir', ['mix', 'test', 'test/authoring_test.exs']),
-            ('http-recovery-contracts', 'packages/loom_server', ['mix', 'test', 'test/authoring_test.exs', 'test/contract_test.exs', 'test/fleet_test.exs']),
+            ('http-recovery-contracts', 'packages/loom_server', ['mix', 'test', 'test/authoring_test.exs', 'test/contract_test.exs', 'test/fleet_test.exs', 'test/loop_test.exs']),
             ('cli-contracts', 'packages/loom_authoring', ['mix', 'test']),
             ('independent-worker-contracts', 'examples/sample_worker', ['mix', 'test', '--no-start'])]:
             # Separate builds and logs; do not run concurrent native compilations.
@@ -113,10 +114,13 @@ def main():
                                    'seconds': round(time.monotonic()-before_test, 3), 'passed': proc.returncode == 0})
             write()
             assert proc.returncode == 0, name+' failed'
+        if args.batch1:
+            call('model-runner-contracts', [sys.executable, '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_authoring_evaluation.py'])
+            call('cli-mcp-contracts', [sys.executable, '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_loom_tools.py'])
         call('schema-conformance', [sys.executable, 'scripts/check_authoring_schemas.py'])
         call('schema-freshness', [sys.executable, 'scripts/generate_service_openapi.py', '--check'])
         call('architecture', [sys.executable, 'scripts/check_architecture.py'])
-        for profile in ['coding', 'document']:
+        for profile in (['coding', 'document', 'agentic'] if args.batch1 else ['coding', 'document']):
             directory = output / profile
             dev(profile+'-scaffold', 'scaffold', profile, directory)
             workflow = directory / 'workflow.json'
@@ -140,7 +144,7 @@ def main():
         workflow.write_text(original)
         assert dev('candidate-repair', 'test', workflow)['valid']
         for case, change, code in [
-                ('unsupported', lambda d: d['steps'][0].update(kind='loop'), 'unsupported_feature'),
+                ('unsupported', lambda d: d['steps'][0].update(kind='unknown'), 'unsupported_feature'),
                 ('unavailable', lambda d: d['steps'][0].update(operation='private.missing'), 'operation_unavailable'),
                 ('version', lambda d: d['steps'][0].update(operation_version='99'), 'incompatible_operation_version'),
                 ('input', lambda d: d['steps'][0].update(input={'source': 5}), 'input_mismatch')]:
@@ -155,7 +159,7 @@ def main():
         started = time.monotonic()
         assert dev('discovery', 'discover', '--remote')['entries']
         runs = {}
-        for profile in ['coding', 'document']:
+        for profile in (['coding', 'document', 'agentic'] if args.batch1 else ['coding', 'document']):
             workflow = output / profile / 'workflow.json'
             assert dev(profile+'-remote-validation', 'validate', workflow, '--remote')['valid']
             command = ['run', workflow, '--command-id', 'af1-'+profile, '--host-run-id', 'af1-'+profile]
@@ -179,6 +183,49 @@ def main():
             raise RuntimeError('run did not reach '+expected)
         await_status(runs['coding'], 'completed')
         waiting = await_status(runs['document'], 'waiting_for_approval')
+        if args.batch1:
+            old_digest = waiting['definition_digest']
+            revised = json.loads((output / 'document/workflow.json').read_text())
+            revised['definition_version'] = '2'
+            revised_path = output / 'document-v2.json'
+            revised_path.write_text(json.dumps(revised))
+            artifact_path = output / 'document-v2.artifact.json'
+            package = dev('version-package', 'package', revised_path, artifact_path, '--remote')
+            policy_path = state / 'promotion-policy.json'
+            policy_path.write_text(json.dumps({'schema_version': 1, 'target': project,
+                'registry_directory': str(state / 'authoring'),
+                'activation_command': compose + ['up', '-d', '--wait', '--force-recreate', 'loom', 'worker'], 'approved': [{
+                    'artifact_digest': package['artifact_digest'], 'receipt_ref': 'owned-fixture-review',
+                    'expires_at_unix_ms': int(time.time() * 1000) + 60000}]}))
+            env['LOOM_PROMOTION_POLICY_FILE'] = str(policy_path)
+            assert dev('version-promote', 'promote', artifact_path)['state'] == 'staged'
+            assert dev('version-promote-replay', 'promote', artifact_path)['state'] == 'staged'
+            assert dev('version-deploy', 'deploy', artifact_path)['state'] == 'active'
+            assert dev('version-deploy-replay', 'deploy', artifact_path)['state'] == 'active'
+            waiting = await_status(runs['document'], 'waiting_for_approval')
+            assert waiting['definition_digest'] == old_digest
+            entries = dev('version-catalogue', 'discover', '--remote')['entries']
+            assert any(e.get('kind') == 'workflow' and e['name'] == revised['name'] and e['version'] == '2'
+                       and e['definition_digest'] == package['definition_digest'] for e in entries)
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                snapshot = get(runs['agentic'])
+                if any(step['status'] == 'waiting_signal' for step in snapshot['steps']):
+                    break
+                assert snapshot['status'] not in ['failed', 'suspended', 'cancelled'], snapshot
+                time.sleep(.2)
+            else:
+                raise RuntimeError('agentic signal wait not reached')
+            signal_args = output / 'signal-command.json'
+            signal_args.write_text(json.dumps({'path': {'id': runs['agentic']}, 'body': {
+                'command_id': 'batch1-signal', 'expected_revision': snapshot['revision'],
+                'step_id': 'review', 'signal_name': 'reviewed', 'value': {'approved': True}}}))
+            signal = call('agentic-signal', [sys.executable, 'scripts/loom.py', 'call', 'loom_api_signal', str(signal_args)], parse=True)
+            assert signal == call('agentic-signal-replay', [sys.executable, 'scripts/loom.py', 'call', 'loom_api_signal', str(signal_args)], parse=True)
+            agentic_waiting = await_status(runs['agentic'], 'waiting_for_approval')
+            assert next(s for s in agentic_waiting['steps'] if s['id'] == 'repair')['output'] == {'passed': True}
+            assert next(s for s in agentic_waiting['steps'] if s['id'] == 'publish')['attempts'] == []
+            assert dev('agentic-diagnose', 'diagnose', runs['agentic'])['actions_performed'] == []
         publish = next(s for s in waiting['steps'] if s['id']=='publish')
         assert publish['attempts'] == []
         # The test host owns its approval policy and signs the exact native command.
@@ -193,8 +240,12 @@ def main():
             '{:ok, ^r} = Loom.decide_gate(DashboardHost.Loom, c, d); :ok')
         call('trusted-approval', compose+['exec', '-T', 'loom', '/bin/sh', '/app/release.sh', 'bin/dashboard_host', 'rpc', expression])
         await_status(run, 'completed')
+        if args.batch1:
+            agentic_expression = expression.replace(runs['document'], runs['agentic'])
+            call('agentic-trusted-approval', compose+['exec', '-T', 'loom', '/bin/sh', '/app/release.sh', 'bin/dashboard_host', 'rpc', agentic_expression])
+            await_status(runs['agentic'], 'completed')
         receipts = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (state/'worker/effects').glob('*.json')}
-        assert len(receipts) == 6
+        assert len(receipts) == (12 if args.batch1 else 6)
         call('restart', compose+['restart', 'loom', 'worker'], timeout=90)
         call('restart-ready', compose+['up', '-d', '--wait', 'loom', 'worker'], timeout=90)
         for profile, run in runs.items():
@@ -206,10 +257,10 @@ def main():
         report.update(result='passed', remote_journey_seconds=seconds, runs=runs,
                       receipt_count=len(receipts), receipt_reexecution=False,
                       gate_blocked_publication=True, deliberate_repairs=2,
-                      cases={'E1': 'passed', 'E2': 'passed', 'E3': 'passed', 'E4': 'passed'},
+                      cases={key: 'passed' for key in (['E1', 'E2', 'E3', 'E4', 'E5', 'E6'] if args.batch1 else ['E1', 'E2', 'E3', 'E4'])},
                       deterministic_case_completion_rate=1.0,
                       repairs_by_case={'E1': 0, 'E2': 1, 'E3': 1, 'E4': 0},
-                      fixture_policy_decisions=1, evaluator_rescues=0)
+                      fixture_policy_decisions=3 if args.batch1 else 1, evaluator_rescues=0)
     except BaseException as error:
         report.update(result='failed', error=str(error))
     finally:

@@ -1,0 +1,461 @@
+{
+  "profile": "batch1-authoring-v1",
+  "kind": "deterministic",
+  "model_evaluation": {
+    "status": "unsupported",
+    "reason": "Independent-client runner prepared; paid-trial authorization and frozen fixture/judge configuration pending"
+  },
+  "revision": "4bf6256607532de40c225f5cc2129c258bd7d08a",
+  "source_sha256": "2641f887c26b897d8e58f4b7ca06794762b1a94ffe451c19c5d7b33345f411fb",
+  "toolchain": "Erlang/OTP 29 [erts-17.0.1] [source] [64-bit] [smp:22:22] [ds:22:22:10] [async-threads:1] [jit:ns]\n\nElixir 1.20.2 (compiled with Erlang/OTP 29)\n",
+  "python": "3.14.7 (main, Aug 10 2026, 07:46:56) [GCC 16.1.1 20260728]",
+  "images": {
+    "loom-af1-host": "sha256:781b13dbd07a75aef40d9c49b6e68acd3c9ad3e1eec88bb414e8b0a4752c3da6",
+    "loom-af1-worker": "sha256:1b7e5ea01eb1bbdaa6ac1a460b5fd922b7ad776660da9e59a9f1438d8c7aad8f"
+  },
+  "steps": [
+    {
+      "name": "sdk-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.999,
+      "passed": true
+    },
+    {
+      "name": "http-recovery-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 13.474,
+      "passed": true
+    },
+    {
+      "name": "cli-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 7.035,
+      "passed": true
+    },
+    {
+      "name": "independent-worker-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.954,
+      "passed": true
+    },
+    {
+      "name": "model-runner-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.125,
+      "passed": true
+    },
+    {
+      "name": "cli-mcp-contracts",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.402,
+      "passed": true
+    },
+    {
+      "name": "schema-conformance",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.214,
+      "passed": true
+    },
+    {
+      "name": "schema-freshness",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.064,
+      "passed": true
+    },
+    {
+      "name": "architecture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.103,
+      "passed": true
+    },
+    {
+      "name": "coding-scaffold",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.297,
+      "passed": true
+    },
+    {
+      "name": "coding-validate",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.038,
+      "passed": true
+    },
+    {
+      "name": "coding-fixture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.092,
+      "passed": true
+    },
+    {
+      "name": "coding-registration",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.965,
+      "passed": true
+    },
+    {
+      "name": "document-scaffold",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.898,
+      "passed": true
+    },
+    {
+      "name": "document-validate",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.939,
+      "passed": true
+    },
+    {
+      "name": "document-fixture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.18,
+      "passed": true
+    },
+    {
+      "name": "document-registration",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.957,
+      "passed": true
+    },
+    {
+      "name": "agentic-scaffold",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.953,
+      "passed": true
+    },
+    {
+      "name": "agentic-validate",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.947,
+      "passed": true
+    },
+    {
+      "name": "agentic-fixture",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.437,
+      "passed": true
+    },
+    {
+      "name": "agentic-registration",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.892,
+      "passed": true
+    },
+    {
+      "name": "invalid-dependency",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.098,
+      "passed": true
+    },
+    {
+      "name": "dependency-repair",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.048,
+      "passed": true
+    },
+    {
+      "name": "failed-check",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 6.106,
+      "passed": true
+    },
+    {
+      "name": "candidate-repair",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.084,
+      "passed": true
+    },
+    {
+      "name": "unsupported",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.015,
+      "passed": true
+    },
+    {
+      "name": "unavailable",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 1.041,
+      "passed": true
+    },
+    {
+      "name": "version",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 0.994,
+      "passed": true
+    },
+    {
+      "name": "input",
+      "returncode": 1,
+      "expected": 1,
+      "seconds": 0.987,
+      "passed": true
+    },
+    {
+      "name": "database",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 3.909,
+      "passed": true
+    },
+    {
+      "name": "migrations",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 2.486,
+      "passed": true
+    },
+    {
+      "name": "host-worker",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 12.307,
+      "passed": true
+    },
+    {
+      "name": "discovery",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.206,
+      "passed": true
+    },
+    {
+      "name": "coding-remote-validation",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.142,
+      "passed": true
+    },
+    {
+      "name": "coding-run",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.251,
+      "passed": true
+    },
+    {
+      "name": "coding-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.267,
+      "passed": true
+    },
+    {
+      "name": "document-remote-validation",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.156,
+      "passed": true
+    },
+    {
+      "name": "document-run",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.339,
+      "passed": true
+    },
+    {
+      "name": "document-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.264,
+      "passed": true
+    },
+    {
+      "name": "agentic-remote-validation",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.205,
+      "passed": true
+    },
+    {
+      "name": "agentic-run",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.474,
+      "passed": true
+    },
+    {
+      "name": "agentic-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.15,
+      "passed": true
+    },
+    {
+      "name": "version-package",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.093,
+      "passed": true
+    },
+    {
+      "name": "version-promote",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.132,
+      "passed": true
+    },
+    {
+      "name": "version-promote-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.075,
+      "passed": true
+    },
+    {
+      "name": "version-deploy",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 14.291,
+      "passed": true
+    },
+    {
+      "name": "version-deploy-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.168,
+      "passed": true
+    },
+    {
+      "name": "version-catalogue",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.209,
+      "passed": true
+    },
+    {
+      "name": "agentic-signal",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.237,
+      "passed": true
+    },
+    {
+      "name": "agentic-signal-replay",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.199,
+      "passed": true
+    },
+    {
+      "name": "agentic-diagnose",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.047,
+      "passed": true
+    },
+    {
+      "name": "trusted-approval",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.542,
+      "passed": true
+    },
+    {
+      "name": "agentic-trusted-approval",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.518,
+      "passed": true
+    },
+    {
+      "name": "restart",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.618,
+      "passed": true
+    },
+    {
+      "name": "restart-ready",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 5.689,
+      "passed": true
+    },
+    {
+      "name": "coding-inspect",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.148,
+      "passed": true
+    },
+    {
+      "name": "document-inspect",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.123,
+      "passed": true
+    },
+    {
+      "name": "agentic-inspect",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 1.039,
+      "passed": true
+    },
+    {
+      "name": "cleanup",
+      "returncode": 0,
+      "expected": 0,
+      "seconds": 0.927,
+      "passed": true
+    }
+  ],
+  "result": "passed",
+  "cleanup": "passed",
+  "remote_journey_seconds": 47.063,
+  "runs": {
+    "coding": "wf-22f7911156e8df1f3529da071ab985136a374afb2fbbafd6c99d0835b00b6ec3",
+    "document": "wf-f9056c46ae559ba9d2054c12cfc09c0b644d39571aab18be5a769c23b7a8a8d4",
+    "agentic": "wf-32023746c6e296de1118bc05dfbd8742f2161214049d619d4867d9dc354346a9"
+  },
+  "receipt_count": 12,
+  "receipt_reexecution": false,
+  "gate_blocked_publication": true,
+  "deliberate_repairs": 2,
+  "cases": {
+    "E1": "passed",
+    "E2": "passed",
+    "E3": "passed",
+    "E4": "passed",
+    "E5": "passed",
+    "E6": "passed"
+  },
+  "deterministic_case_completion_rate": 1.0,
+  "repairs_by_case": {
+    "E1": 0,
+    "E2": 1,
+    "E3": 1,
+    "E4": 0
+  },
+  "fixture_policy_decisions": 3,
+  "evaluator_rescues": 0,
+  "total_seconds": 117.068
+}

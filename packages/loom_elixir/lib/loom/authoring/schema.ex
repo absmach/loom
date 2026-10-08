@@ -56,8 +56,12 @@ defmodule Loom.Authoring.Schema do
 
   def decode({:list, _, _, _}, _, path), do: invalid(path)
 
-  def decode(:step, %{"kind" => kind} = value, path) when kind in ["operation", "gate"] do
-    kind = if kind == "operation", do: :operation, else: :gate
+  def decode(:definition, value, path),
+    do: decode(:loom_protocol.definition_descriptor(), value, path)
+
+  def decode(:step, %{"kind" => kind} = value, path)
+      when kind in ["operation", "gate", "loop", "wait", "child"] do
+    kind = Enum.find([:operation, :gate, :loop, :wait, :child], &(to_string(&1) == kind))
     decode(:loom_protocol.step_descriptor(kind), value, path)
   end
 
@@ -68,7 +72,7 @@ defmodule Loom.Authoring.Schema do
          A.diagnostic(
            :unsupported_feature,
            path ++ [:kind],
-           "fixed-v1 supports operation and gate steps; use the native SDK for other kinds."
+           "workflow-v1 supports operation, gate, loop, wait and child steps."
          )
        ]}
 
@@ -110,7 +114,15 @@ defmodule Loom.Authoring.Schema do
   def project({:optional, kind}), do: project(kind)
 
   def project(:step),
-    do: %{"oneOf" => Enum.map([:operation, :gate], &project(:loom_protocol.step_descriptor(&1)))}
+    do: %{
+      "oneOf" =>
+        Enum.map(
+          [:operation, :gate, :loop, :wait, :child],
+          &project(:loom_protocol.step_descriptor(&1))
+        )
+    }
+
+  def project(:definition), do: %{"$ref" => "#/$defs/definition"}
 
   def project(:version), do: %{"const" => 1}
   def project(:id), do: Map.put(project({:text, 256}), "minLength", 1)

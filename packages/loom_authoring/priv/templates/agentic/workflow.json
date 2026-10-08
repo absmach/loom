@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "definition_version": "1",
+  "policy_version": "1",
+  "limits": {
+    "max_steps": 24,
+    "max_attempts": 1,
+    "max_duration_ms": 60000,
+    "max_output_bytes": 4096,
+    "max_cost_microunits": 0
+  },
+  "name": "authoring-agentic",
+  "steps": [
+    {
+      "id": "repair",
+      "kind": "loop",
+      "dependencies": [],
+      "generate": {
+        "operation": "authoring.generate",
+        "operation_version": "1",
+        "input": {
+          "source": "draft"
+        }
+      },
+      "verify": {
+        "operation": "authoring.verify",
+        "operation_version": "1",
+        "input": {
+          "contains": ":world"
+        }
+      },
+      "max_iterations": 3,
+      "max_no_progress": 2
+    },
+    {
+      "id": "review",
+      "kind": "wait",
+      "dependencies": [
+        "repair"
+      ],
+      "signal_name": "reviewed",
+      "timeout_ms": 30000
+    },
+    {
+      "id": "child",
+      "kind": "child",
+      "dependencies": [
+        "review"
+      ],
+      "definition": {
+        "schema_version": 1,
+        "definition_version": "1",
+        "policy_version": "1",
+        "limits": {
+          "max_steps": 8,
+          "max_attempts": 1,
+          "max_duration_ms": 60000,
+          "max_output_bytes": 4096,
+          "max_cost_microunits": 0
+        },
+        "name": "authoring-child",
+        "steps": [
+          {
+            "id": "generate",
+            "kind": "operation",
+            "operation": "authoring.generate",
+            "operation_version": "1",
+            "dependencies": [],
+            "input": {
+              "source": "def hello, do: :world"
+            }
+          }
+        ]
+      },
+      "input": {}
+    },
+    {
+      "id": "approve",
+      "kind": "gate",
+      "dependencies": [
+        "child"
+      ],
+      "policy": "fixture-review"
+    },
+    {
+      "id": "publish",
+      "kind": "operation",
+      "operation": "authoring.publish",
+      "operation_version": "1",
+      "dependencies": [
+        "approve"
+      ],
+      "input": {}
+    }
+  ]
+}

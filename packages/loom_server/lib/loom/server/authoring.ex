@@ -35,7 +35,7 @@ defmodule Loom.Server.Authoring do
         {:ok,
          %{
            schema_version: 1,
-           profile: "fixed-v1",
+           profile: "workflow-v1",
            entries: page,
            has_more: more,
            next_cursor:
