@@ -183,6 +183,30 @@ defmodule DashboardHost.SchedulesTest do
     refute state(view).snapshot.enabled
   end
 
+  test "local cron review retains its timezone and shows it after creation" do
+    view = open()
+    new(view)
+
+    fields =
+      Map.merge(state(view).fields, %{
+        "cadence" => "cron",
+        "timezone" => "Europe/Paris",
+        "cron" => "30 2 * * *",
+        "start" => "2099-10-25T00:00:00",
+        "reason" => "Local calendar"
+      })
+
+    view |> form("#schedule-form", schedule: fields) |> render_change()
+    assert preview(view, fields) =~ "Europe/Paris"
+    command = state(view).command
+    assert command.timezone == "Europe/Paris"
+    assert command.cron == "30 2 * * *"
+    confirm(view)
+    done(view)
+    assert snapshot(command.schedule_id).timezone == "Europe/Paris"
+    assert render(view) =~ "Europe/Paris"
+  end
+
   test "manual trigger while paused creates one workflow and saved links stay passive" do
     id = seed()
     view = open(%{"schedule" => id})

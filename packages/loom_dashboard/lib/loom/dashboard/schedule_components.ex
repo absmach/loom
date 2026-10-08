@@ -25,7 +25,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
       <header class="loom-schedule-heading">
         <div>
           <p class="loom-eyebrow">WORKFLOW OPERATIONS</p><h1>Cron jobs</h1>
-          <p class="loom-muted">Recurring workflows on UTC cron expressions or fixed intervals.</p>
+          <p class="loom-muted">Recurring workflows on local-timezone cron expressions or UTC fixed intervals.</p>
         </div>
         <button
           :if={:create_schedule in @state.capabilities && idle?(@state, @params)}
@@ -72,7 +72,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
             class={["loom-schedule-row", schedule.schedule_id == @params["schedule"] && "is-selected"]}
           >
             <span><strong>{schedule.name}</strong><small>{schedule.schedule_id}</small></span>
-            <span><code>{cadence(schedule)}</code><small>UTC</small></span>
+            <span><code>{cadence(schedule)}</code><small>{schedule.timezone}</small></span>
             <span><span class={"loom-badge #{if schedule.enabled, do: "status-completed", else: "status-pending"}"}>{enabled(
               schedule.enabled
             )}</span><small>{if schedule.enabled,
@@ -110,7 +110,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
           <strong id="schedule-status">{enabled(@state.snapshot.enabled)}</strong>
         </header>
         <dl class="loom-schedule-facts">
-          <dt>Cadence</dt><dd>{cadence(@state.snapshot)} · UTC</dd>
+          <dt>Cadence</dt><dd>{cadence(@state.snapshot)} · {@state.snapshot.timezone}</dd>
           <dt>Start</dt><dd>{time(@state.snapshot.start_at_unix_ms)}</dd>
           <dt>Next slot</dt><dd>
             {time(@state.snapshot.next_due_unix_ms)}{if !@state.snapshot.enabled, do: " · paused"}
@@ -183,7 +183,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
                 Fixed interval
               </option>
               <option value="cron" selected={@state.fields["cadence"] == "cron"}>
-                Cron expression · UTC
+                Cron expression · local timezone
               </option>
             </select></label>
             <label hidden={@state.fields["cadence"] != "cron"} for="schedule-cron">
@@ -195,7 +195,12 @@ defmodule Loom.Dashboard.ScheduleComponents do
                 value={@state.fields["cron"]}
                 placeholder="0 */2 * * *"
               />
-              <small>Minute, hour, day, month, weekday. Numbers, *, ranges, lists and steps. UTC; dates through 2199.</small>
+              <small>Minute, hour, day, month, weekday. Numbers, *, ranges, lists and steps. Dates through 2199. Missing local times are skipped; repeated times run twice.</small>
+            </label>
+            <label hidden={@state.fields["cadence"] != "cron"} for="schedule-timezone">
+              Timezone<input id="schedule-timezone" name="schedule[timezone]"
+                value={@state.fields["timezone"] || "UTC"} maxlength="128" placeholder="Europe/Paris" />
+              <small>IANA name, for example Europe/Paris or America/New_York. Start and history timestamps are UTC.</small>
             </label>
             <label hidden={@state.fields["cadence"] == "cron"} for="schedule-interval">Interval (seconds)<input
               id="schedule-interval"
@@ -276,7 +281,7 @@ defmodule Loom.Dashboard.ScheduleComponents do
               {@state.command.definition.name}
             </dd>
             <dt>Start (UTC)</dt><dd>{time(@state.command.start_at_unix_ms)}</dd>
-            <dt>Cadence</dt><dd>{cadence(@state.command)} · UTC</dd>
+            <dt>Cadence</dt><dd>{cadence(@state.command)} · {@state.command.timezone}</dd>
             <dt>Missed slots</dt><dd>{policy(@state.command)}</dd><dt>Definition version</dt><dd>
               {@state.command.definition.definition_version}
             </dd><dt>Policy version</dt><dd>{@state.command.definition.policy_version}</dd><dt>

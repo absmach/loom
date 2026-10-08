@@ -71,7 +71,7 @@ rows =
 
 {:ok, %{schema_version: 13}} = :loom_pg_migrations.migrate(config, 13)
 {:ok, _, [{:null}]} = q.("SELECT to_regclass('loom.recovery_retired_scopes')", [])
-{:ok, %{schema_version: 14}} = Loom.Postgres.migrate(config)
+{:ok, %{schema_version: 15}} = Loom.Postgres.migrate(config)
 
 {:ok, _, [{"loom.recovery_retired_scopes"}]} =
   q.("SELECT to_regclass('loom.recovery_retired_scopes')::text", [])

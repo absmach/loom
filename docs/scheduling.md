@@ -1,0 +1,90 @@
+# Timezone scheduling
+
+Create recurring workflows with fixed UTC intervals or numeric five-field cron
+expressions evaluated in an IANA timezone. Both use the existing schedule commands,
+permissions, durable occurrence identities and overlap policy. New schedules default
+to paused.
+
+```elixir
+Loom.Schedule.cron(definition, "paris-daily", "create-paris-daily", %{}, "30 2 * * *",
+  timezone: "Europe/Paris",
+  start_at_unix_ms: DateTime.to_unix(~U[2026-10-24 00:00:00Z], :millisecond),
+  misfire: :coalesce,
+  misfire_grace_ms: 0,
+  overlap: :forbid,
+  reason: "Run the reviewed daily workflow at 02:30 Paris time"
+)
+```
+
+Use `Loom.Schedule.next_cron(expression, instant_ms, timezone)` to preview an
+occurrence, and `Loom.Schedule.timezones()` for the bundled names. HTTP, independent
+client, CLI and MCP schedule creation accept the same `timezone` string; the
+[OpenAPI catalogue](../packages/loom_server/priv/openapi.json) defines the request.
+The dashboard's cron form includes a timezone field. Start, next-due and history
+instants are always UTC, and the cadence is labelled with its timezone.
+
+## Daylight-saving policy
+
+- A local time that does not exist is skipped. Paris `30 2 * * *` has no occurrence
+  on March 29, 2026, when the clock jumps from 02:00 to 03:00.
+- A repeated local time has two occurrences with distinct UTC identities. On
+  October 25, 2026, Paris 02:30 occurs at 00:30Z and again at 01:30Z.
+- Non-hour changes and skipped dates use the same rule. This includes Lord Howe's
+  half-hour changes and Samoa's skipped December 30, 2011.
+- `overlap: :forbid` skips the second occurrence if the preceding workflow remains
+  unresolved. `:allow` permits both. DST policy never bypasses overlap or authority.
+
+These policies are fixed. There is no implicit move to a later local time or
+configurable choice of the first/second repeated occurrence.
+
+`start_at_unix_ms` is an inclusive absolute lower bound. Calendar fields refer to
+local time; offsets are applied before matching them. Dates are bounded to the
+existing 1970–2199 UTC horizon. Cron supports numbers, wildcards, ranges, lists and
+steps with the existing day-of-month/day-of-week semantics. Fixed intervals still
+require `timezone: "UTC"` and measure elapsed milliseconds; a 24-hour interval is
+not a daily local-time calendar.
+
+## Catch-up and restart
+
+The persisted cursor advances through UTC occurrences in increasing order.
+`coalesce` creates only the latest due occurrence and counts older due occurrences
+as missed. `skip` additionally skips the latest occurrence when its lateness exceeds
+`misfire_grace_ms` (strictly less than 60,000 for cron). A nonexistent local time is
+not a due occurrence and does not increase the missed count. Both sides of a repeated
+time count if both are due. Manual triggers do not move this cursor.
+
+Pause/resume, restart and forward clock jumps use the same bounded catch-up policy.
+Backward jumps do not revisit consumed slots. Catch-up counts constant-offset
+calendar ranges; it does not iterate through every missed minute or dispatch every
+missed workflow. Existing intent/acknowledgement recovery and permission checks
+remain in effect. At the end of the supported calendar the schedule disables itself.
+
+## Timezone rules and upgrades
+
+Loom bundles IANA tzdb **2026c**, with 598 names/aliases. Runtime scheduling needs no
+network, system timezone database, Python or timezone environment variable. Every
+new schedule retains its offset periods and database version in its durable record.
+The schedule projection exposes `timezone_database`, `dst_gap: "skip"` and
+`dst_fold: "both"`. Existing UTC schedules remain compatible.
+
+A tzdb update changes the rules available to **new** schedules. Existing schedules
+retain their original calendar across updates, restart and backup/restore. To adopt
+new legal timezone rules, pause the old schedule, review and create a new schedule
+ID with an explicit UTC start. Its previous occurrence history stays available.
+
+PostgreSQL schema **15** fences binaries that would interpret timezone cron as UTC.
+Stop old coordinators, back up, run the explicit migration, and start the new binary.
+The migration does not rewrite existing schedules. Old binaries reject the upgraded
+database; rollback requires the matching pre-upgrade backup and the normal external
+effect reconciliation. See [Compose upgrades](docker-compose.md).
+
+The bundled data derives from the public-domain
+[IANA timezone database](https://data.iana.org/time-zones/tz-link.html).
+Maintainers regenerate it explicitly with `python3 scripts/generate_timezones.py`
+against a reviewed installed tzdb. The generator uses tzcode `zdump` and independently
+checks every extracted offset boundary with Python `zoneinfo`. Its gzip output is
+deterministic. Commit the reviewed data and rerun the focused qualification; normal
+builds consume the committed artifact.
+
+Validation and measured evidence are recorded in
+[batch 2](internal/design/timezone-batch2.md).

@@ -9,7 +9,7 @@ product integration before a release. The wider programme remains historical
 context and a later backlog; it must not silently expand this release.
 
 Existing completed engine, service, worker, dashboard, lifecycle, Compose and AF1
-work is the starting point. The batches below are not yet complete.
+work is the starting point. Delivery status and remaining evidence gates are recorded below.
 
 | Batch | Remaining work | Completion evidence |
 | --- | --- | --- |
@@ -47,7 +47,17 @@ inspection. Deterministic SDK/HTTP/worker and isolated PostgreSQL/Compose accept
 has passed; final evidence and limits are tracked in
 [the batch 1 record](authoring-batch1.md). The independent-client evaluation runner
 is prepared, but model trials, their fixture/judge configuration and account/spend
-authorization remain open. Do not mark batch 1 complete or start batch 2 by inference.
+authorization remain open. Batch 1 is not fully qualified. The owner explicitly
+requested proceeding to batch 2 after committing this delivery.
+
+## Batch 2 delivery — timezone scheduling
+
+The owner explicitly authorized this batch after batch 1 was committed and pushed.
+Named IANA cron timezones, fixed DST gap/fold policy, persisted rule snapshots,
+SDK/API/CLI/MCP/dashboard support and PostgreSQL schema 15 are implemented.
+[The batch 2 record](timezone-batch2.md) tracks the focused acceptance evidence and
+upgrade contract. Batch 1's model evaluation gate remains separately recorded;
+this batch does not expand the agreed release scope.
 
 ## AF1 delivery — 2026-10-08
 
@@ -308,7 +318,7 @@ when design work may begin. Owners are code/repository boundaries, not named peo
 | W5 — Implemented core ledger; provider integration remains host-owned | Stable-call usage capture, reservations, settlement, token ceilings, unknown-usage policy and policy-service integration | W1/W2 | Concurrent admission respects ceiling; duplicate/out-of-order reports settle once; capture failure is recoverable; deny/expiry/revocation blocks spending |
 | W6 — Implemented protocol and PostgreSQL receiver fixture; restore remains W13 | Generic resource leases, monotonic fencing and cross-database revoke/activate handover; product-side transactional enforcement | W2; align recovery with W13 | Stale holder rejected despite still running; lost handover replies reconciled; takeover/restore cannot reactivate old grants |
 | W7 — S4 adapter/bridge implemented; provider rollout qualification remains | Airlock worker adapter, durable session mapping, workspace/artifact access, model gateway authority and durable usage bridge | W2/W5/W6 | Coding and non-coding fixtures; worker loss, reattachment, cancelled sessions, lost gateway callbacks and evidence recovery |
-| W8 — UTC maintenance/overlap implemented; DST remains | Maintenance through existing schedules, bounded catch-up, overlap policy and recovery/retention sweeps; local-timezone/DST extension | W1; W2 for remote jobs | Missed/duplicate occurrences and overlap rules; bounded catch-up; deterministic DST skipped/repeated-time cases |
+| W8 — Maintenance, overlap and timezone scheduling implemented | Maintenance through existing schedules, bounded catch-up, overlap policy and recovery/retention sweeps; local-timezone/DST extension | W1; W2 for remote jobs | Missed/duplicate occurrences and overlap rules; bounded catch-up; deterministic DST skipped/repeated-time cases |
 | W9 — Partial | Application/worker identities, delegated scopes, quotas, retention policy and service operations | Identity starts with W1; quotas W4; retention/recovery W12/W13 | No cross-tenant control/read; revocation during work; noisy tenant cannot exhaust another's admitted share; restore isolation |
 | W10 — Partial | Connect existing dashboard to complete service observations/actions, spend/capacity/uncertainty and operator roles | W1/W2/W4/W5/W9 | Remote deployment dashboard exercises real scoped data and authorized actions; stale observations never grant authority |
 | W11 — Partial | Complete independent client, worker kit, API specification and conformance suite; Atomic single-owner migration/removal | W1–W10 needed by migrated workflows | All applicable ledger capabilities; client/server compatibility; offline shadow; generation/publication cutover; old jobs drained and replaced scheduler removed |

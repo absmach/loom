@@ -183,4 +183,5 @@ to `allow`. A manual trigger is refused with `schedule_overlap` while its previo
 run is unresolved. Automatic occurrences are recorded as skipped with reason
 `overlap`, advancing the cadence without starting another run. Suspended or missing
 previous-run evidence blocks overlap. Existing coalesce/skip semantics bound missed
-runs; local-timezone/DST calendars remain later work.
+runs, including both sides of a repeated local time. See [timezone scheduling](scheduling.md)
+for DST policy and pinned rules.

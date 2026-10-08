@@ -120,7 +120,7 @@ a workflow backup alone cannot recover an external object store.
 
 ## Schedules and retention
 
-Recurring UTC schedules and delayed retries are different mechanisms. A recurring
+Recurring timezone schedules and delayed retries are different mechanisms. A recurring
 schedule submits new workflows under current host authority. A delayed retry is an
 explicit retry of an eligible attempt after a not-before time. Neither makes an
 uncertain effect safe to repeat. See the SDK's [schedule reference](../packages/loom_elixir/README.md).

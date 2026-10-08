@@ -1,0 +1,94 @@
+{
+  "phase": "batch2-timezone-scheduling",
+  "result": "passed",
+  "source_sha256": "56b299a862633a4e3af432c4882e450b69a7a8bb5f4a06a662895b210c8dbcf2",
+  "revision": "4bc9d77874da3a01ccf4f57038b4e8debfc13d0c",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "start-primary",
+      "result": "passed",
+      "log": "start-primary.log",
+      "exit_code": 0,
+      "seconds": 0.363
+    },
+    {
+      "name": "archive-permissions-primary",
+      "result": "passed",
+      "log": "archive-permissions-primary.log",
+      "exit_code": 0,
+      "seconds": 0.089
+    },
+    {
+      "name": "calendar",
+      "result": "passed",
+      "log": "calendar.log",
+      "exit_code": 0,
+      "seconds": 0.827
+    },
+    {
+      "name": "sdk",
+      "result": "passed",
+      "log": "sdk.log",
+      "exit_code": 0,
+      "seconds": 2.829
+    },
+    {
+      "name": "http",
+      "result": "passed",
+      "log": "http.log",
+      "exit_code": 0,
+      "seconds": 3.943
+    },
+    {
+      "name": "cold-vm-first",
+      "result": "passed",
+      "log": "cold-vm-first.log",
+      "exit_code": 0,
+      "seconds": 5.291
+    },
+    {
+      "name": "cold-vm-second",
+      "result": "passed",
+      "log": "cold-vm-second.log",
+      "exit_code": 0,
+      "seconds": 2.342
+    },
+    {
+      "name": "dashboard",
+      "result": "passed",
+      "log": "dashboard.log",
+      "exit_code": 0,
+      "seconds": 22.434
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "log": "cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.313
+    },
+    {
+      "name": "disk-cleanup",
+      "result": "passed",
+      "log": "disk-cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.456
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "timezone-recovery",
+      "result": "passed",
+      "cold_vms": 2,
+      "schema_upgrade": "14 -> 15",
+      "checks": [
+        "fold identities",
+        "overlap",
+        "pause/resume catchup",
+        "skip",
+        "cursor replay"
+      ]
+    }
+  ]
+}

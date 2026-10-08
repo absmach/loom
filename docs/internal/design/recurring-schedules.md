@@ -1,5 +1,9 @@
 # Recurring workflow schedules
 
+**Historical D5 record:** current cron/timezone behavior, PostgreSQL schema 15 and
+upgrade instructions are in [Timezone scheduling](../../scheduling.md). The original
+UTC-only and Mnesia descriptions below document the earlier checkpoint.
+
 D5 native/SDK/dashboard contract. A scoped schedule owns an immutable workflow definition
 and input, a fixed UTC interval, a durable next-due cursor and occurrence history.
 Creation, pause/resume and manual triggers are explicit commands with required

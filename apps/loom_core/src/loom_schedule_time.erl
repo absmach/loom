@@ -1,21 +1,27 @@
-%% UTC cron and fixed intervals, with bounded missed-slot coalescing.
+%% Zoned cron and fixed intervals, with bounded missed-slot coalescing.
 -module(loom_schedule_time).
--export([due/2, first/1]).
+-export([due/2, first/1, rules/1]).
 -define(MAX, 9007199254740991).
 
-first(#{cron := Expression, start_at_unix_ms := Start}) ->
-    {ok, C} = loom_cron:parse(Expression), loom_cron:next(C, Start);
+first(#{cron := Expression, start_at_unix_ms := Start} = Template) ->
+    {ok, C} = loom_cron:parse(Expression), loom_timezone:next(C, Start, rules(Template));
 first(#{start_at_unix_ms := Start}) -> Start.
 
 due(#{next_due := Next}, Now) when Next > Now -> not_due;
-due(#{next_due := First, template := #{cron := Expression} = C}, Now) ->
+due(#{next_due := First, template := #{cron := Expression} = C} = S, Now) ->
     {ok, Cron} = loom_cron:parse(Expression),
-    {Count, Last} = loom_cron:count(Cron, First, Now),
+    Rules = case maps:find(timezone_rules, S) of
+        {ok, Saved} -> Saved;
+        error ->
+            %% Only pre-timezone UTC records may lack a retained ruleset.
+            <<"UTC">> = maps:get(timezone, C, <<"UTC">>), rules(C)
+    end,
+    {Count, Last} = loom_timezone:count(Cron, First, Now, Rules),
     Skip = maps:get(misfire, C) =:= skip andalso Now - Last > maps:get(misfire_grace_ms, C),
     #{first_due_unix_ms => First, scheduled_for_unix_ms => Last,
       missed_count => case Skip of true -> Count; false -> Count - 1 end,
       status => case Skip of true -> skipped; false -> pending end,
-      next_due => loom_cron:next(Cron, Last + 1)};
+      next_due => loom_timezone:next(Cron, Last + 1, Rules)};
 due(#{next_due := First, template := C}, Now) ->
     Interval = maps:get(interval_ms, C),
     Count = (Now - First) div Interval + 1,
@@ -25,3 +31,6 @@ due(#{next_due := First, template := C}, Now) ->
       missed_count => case Skip of true -> Count; false -> Count - 1 end,
       status => case Skip of true -> skipped; false -> pending end,
       next_due => case Last + Interval > ?MAX of true -> null; false -> Last + Interval end}.
+
+rules(Template) ->
+    {ok, Rules} = loom_timezone:rules(maps:get(timezone, Template, <<"UTC">>)), Rules.

@@ -1,0 +1,22 @@
+{
+  "result": "passed",
+  "source_sha256": "6b8cf405ae46946d00d108f5ab1f33ea0ad9752a36dbb5ea9852831faf13fdf2",
+  "integration_report": "integration-report.json",
+  "subsequent_change": "Allow the local calendar to reach January 1, 2200 while enforcing the original UTC horizon; regress positive-offset endpoint calculations. The runner also marks an exception as failed before cleanup.",
+  "subsequent_validation": {
+    "native_calendar_tests": 11,
+    "failures": 0,
+    "log": "final-calendar.txt"
+  },
+  "static_checks": [
+    "architecture boundaries",
+    "git diff --check"
+  ],
+  "timezone_data": {
+    "version": "2026c",
+    "names": 598,
+    "offset_periods": 93801,
+    "json_sha256": "3f505a43b68cfa4f26dc5ec3d2cf91f8cbca7af39799ff9b6d30a25fc5e7a4a5",
+    "boundary_crosscheck": "All extracted transitions checked with Python zoneinfo during generation"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "phase": "batch2-timezone-scheduling",
+  "result": "failed",
+  "source_sha256": "83da3757e852fb101ca1ebf861576c122acfe582ab2158ef52159e8a4e86b9a2",
+  "revision": "4bc9d77874da3a01ccf4f57038b4e8debfc13d0c",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "start-primary",
+      "result": "passed",
+      "log": "start-primary.log",
+      "exit_code": 0,
+      "seconds": 0.331
+    },
+    {
+      "name": "archive-permissions-primary",
+      "result": "passed",
+      "log": "archive-permissions-primary.log",
+      "exit_code": 0,
+      "seconds": 0.083
+    },
+    {
+      "name": "calendar",
+      "result": "passed",
+      "log": "calendar.log",
+      "exit_code": 0,
+      "seconds": 1.185
+    },
+    {
+      "name": "sdk",
+      "result": "passed",
+      "log": "sdk.log",
+      "exit_code": 0,
+      "seconds": 2.784
+    },
+    {
+      "name": "http",
+      "result": "failed",
+      "log": "http.log",
+      "exit_code": 2,
+      "seconds": 3.999
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "log": "cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.331
+    },
+    {
+      "name": "disk-cleanup",
+      "result": "passed",
+      "log": "disk-cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.527
+    }
+  ],
+  "scenarios": [],
+  "status_note": "Runner exited 1 at the HTTP assertion; original aggregate status remained running. Corrected here from the recorded failed step."
+}

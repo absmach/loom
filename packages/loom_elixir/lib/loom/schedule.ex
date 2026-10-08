@@ -1,6 +1,6 @@
 defmodule Loom.Schedule do
   @moduledoc """
-  Commands for scoped UTC cron expressions and fixed intervals. Definitions and input are immutable.
+  Commands for scoped timezone cron expressions and fixed intervals. Definitions and input are immutable.
   Automatic occurrences execute as the creating actor, with fresh host authority.
   Commands keep explicit IDs and reasons; reads and receipt replay do not create
   another workflow. Accepted triggers indicate a durable request, not success.
@@ -10,7 +10,7 @@ defmodule Loom.Schedule do
   Build a paused schedule by default. Explicitly enable it after reviewing its
   start, interval and misfire policy. `:coalesce` submits only the latest due slot;
   `:skip` also skips that slot when it exceeds the configured grace period.
-  This interval builder accepts only UTC. Use `cron/6` for numeric five-field UTC calendars; local timezones and DST rules are not accepted.
+  This interval builder accepts only UTC. Use `cron/6` for numeric five-field calendars with an IANA `:timezone`. Missing local times are skipped; repeated times produce two UTC occurrences.
   """
   def create(definition, schedule_id, command_id, input, options) do
     %{
@@ -34,22 +34,29 @@ defmodule Loom.Schedule do
     end)
   end
 
-  @doc "Create a paused numeric five-field UTC cron schedule, using the existing durable occurrence and receipt contracts."
+  @doc "Create a paused numeric five-field timezone cron schedule, using the existing durable occurrence and receipt contracts."
   def cron(definition, schedule_id, command_id, input, expression, options) do
     create(definition, schedule_id, command_id, input, Keyword.put(options, :interval_ms, 60_000))
     |> Map.delete(:interval_ms)
     |> Map.put(:cron, expression)
   end
 
-  @doc "Validate a cron expression and return its next UTC minute at or after the supplied instant."
-  def next_cron(expression, at_unix_ms) when is_integer(at_unix_ms) and at_unix_ms >= 0 do
-    with {:ok, parsed} <- :loom_cron.parse(expression) do
-      case :loom_cron.next(parsed, at_unix_ms) do
+  @doc "Validate a cron expression and return its next absolute UTC instant at or after the supplied instant."
+  def next_cron(expression, at_unix_ms, timezone \\ "UTC")
+
+  def next_cron(expression, at_unix_ms, timezone)
+      when is_integer(at_unix_ms) and at_unix_ms >= 0 do
+    with {:ok, parsed} <- :loom_cron.parse(expression),
+         {:ok, rules} <- :loom_timezone.rules(timezone) do
+      case :loom_timezone.next(parsed, at_unix_ms, rules) do
         :null -> {:error, :exhausted_cron}
         time -> {:ok, time}
       end
     end
   end
+
+  @doc "List the bundled IANA timezone names available for new schedules."
+  def timezones, do: :loom_timezone.names()
 
   @doc "Validate a create command without authorizing it or dispatching work."
   def validate(command), do: :loom_protocol.validate(:create_schedule, command)

@@ -264,6 +264,7 @@ defmodule Loom.Dashboard.Schedules do
             "interval" => "60",
             "cadence" => "interval",
             "cron" => "0 */2 * * *",
+            "timezone" => "UTC",
             "start" => start,
             "misfire" => "coalesce",
             "grace" => "0",
@@ -338,7 +339,7 @@ defmodule Loom.Dashboard.Schedules do
       _ ->
         notice(
           socket,
-          "Review the template, UTC start and cadence: a numeric five-field cron expression or a whole-second interval (1–31536000). Grace must be shorter than one minute for cron or the interval. A reason is required. Access and the template must still be current."
+          "Review the template, UTC start and cadence: a numeric five-field cron expression with an IANA timezone or a whole-second interval (1–31536000). Grace must be shorter than one minute for cron or the interval. A reason is required. Access and the template must still be current."
         )
     end
   end
@@ -383,9 +384,9 @@ defmodule Loom.Dashboard.Schedules do
 
   defp valid_fields?(fields),
     do:
-      map_size(fields) <= 8 &&
+      map_size(fields) <= 9 &&
         Enum.all?(fields, fn {key, value} ->
-          key in ~w(template interval cadence cron start misfire grace reason) and
+          key in ~w(template interval cadence cron timezone start misfire grace reason) and
             is_binary(value) and byte_size(value) <= 4096 and String.valid?(value)
         end)
 
@@ -421,6 +422,7 @@ defmodule Loom.Dashboard.Schedules do
           id("dashboard-schedule-"),
           template.input,
           interval_ms: seconds * 1000,
+          timezone: if(timing, do: Map.get(fields, "timezone", "UTC"), else: "UTC"),
           start_at_unix_ms: ms,
           misfire: policy,
           misfire_grace_ms: grace * 1000,

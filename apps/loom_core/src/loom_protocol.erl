@@ -48,12 +48,15 @@ validate(Type, Value) ->
                 topology(maps:get(definition, Value)),
                 case {maps:find(interval_ms, Value), maps:find(cron, Value)} of
                     {{ok, Interval}, error} ->
+                        require(maps:get(timezone, Value) =:= <<"UTC">>, [timezone], interval_requires_utc),
                         require(maps:get(misfire_grace_ms, Value) < Interval, [misfire_grace_ms], invalid_grace);
                     {error, {ok, Expression}} ->
+                        Zone = loom_timezone:rules(maps:get(timezone, Value)),
+                        require(element(1, Zone) =:= ok, [timezone], invalid_timezone),
                         Parsed = loom_cron:parse(Expression),
                         require(element(1, Parsed) =:= ok, [cron], invalid_cron),
                         require(maps:get(start_at_unix_ms, Value) =< loom_cron:max_time(), [start_at_unix_ms], invalid_cron_start),
-                        require(loom_cron:next(element(2, Parsed), maps:get(start_at_unix_ms, Value)) =/= null, [cron], exhausted_cron),
+                        require(loom_timezone:next(element(2, Parsed), maps:get(start_at_unix_ms, Value), element(2, Zone)) =/= null, [cron], exhausted_cron),
                         require(maps:get(misfire_grace_ms, Value) < 60000, [misfire_grace_ms], invalid_grace);
                     _ -> invalid([cron], choose_one_cadence)
                 end,
@@ -189,7 +192,7 @@ schema(create_schedule) -> object(#{schema_version => version, command_id => id,
     definition => schema(definition), input => json, reason => {text, 4096},
     interval_ms => {optional, {integer, 1000, 31536000000}}, cron => {optional, {text, 256}}, start_at_unix_ms => {integer, 1, ?MAX_INTEGER},
     overlap => {optional, {enum, [allow, forbid]}},
-    timezone => {enum, [<<"UTC">>]}, misfire => {enum, [skip, coalesce]},
+    timezone => {text, 128}, misfire => {enum, [skip, coalesce]},
     misfire_grace_ms => {integer, 0, 31535999999}, enabled => {enum, [true, false]}});
 schema(set_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
     expected_revision => revision, enabled => {enum, [true, false]}, reason => {text, 4096}});

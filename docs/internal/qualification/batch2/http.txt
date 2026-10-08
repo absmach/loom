@@ -1,0 +1,3 @@
+Excluding tags: [:s6_postgres, :postgres]
+Finished in 2.7 seconds (0.00s async, 2.7s sync)
+Result: 11 passed, 1 excluded

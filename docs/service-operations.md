@@ -18,8 +18,10 @@ to [storage lifecycle](storage-lifecycle.md); it does not move Atomic production
 3. Inspect held attempts, attention, worker inventory and runtime sessions. Resolve
    remaining effects using the normal reconciliation protocol. Stop the old owner.
 4. Back up the engine and archive manifests. Migrate the engine and independent
-   recovery database to schema 14 separately with their administrative credentials.
-   The migration qualification covers 9→13→14 and preserves existing opaque payloads.
+   recovery database to schema 15 separately with their administrative credentials.
+   Existing 9→13→14 qualification is extended by the timezone batch’s 14→15 check;
+   opaque payloads are preserved. Schema 15 fences older UTC-only coordinators.
+   See [timezone scheduling](scheduling.md) for retained-rule and rollback behavior.
 5. Start the new release. Readiness remains false while durable admission is draining.
    Confirm storage ownership, current recovery epoch, credentials, workflow registry
    and worker compatibility. Reopen admission with a new command and current revision.

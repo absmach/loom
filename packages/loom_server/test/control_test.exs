@@ -293,6 +293,39 @@ defmodule Loom.Server.ControlTest do
     for target <- retry_targets, do: await_status(target["workflow_id"], :waiting_for_approval)
   end
 
+  test "timezone schedules cross the independent HTTP client unchanged", t do
+    first = DateTime.to_unix(~U[2099-10-25 00:30:00Z], :millisecond)
+
+    command =
+      schedule_command("local")
+      |> Map.delete("interval_ms")
+      |> Map.merge(%{
+        "cron" => "30 2 * * *",
+        "timezone" => "Europe/Paris",
+        "start_at_unix_ms" => first
+      })
+
+    assert {:ok, receipt} = Loom.Client.create_schedule(t.client, command)
+    assert {:ok, ^receipt} = Loom.Client.create_schedule(t.client, command)
+    assert {:ok, current} = Loom.Client.schedule(t.client, "local")
+    assert current["timezone"] == "Europe/Paris"
+    assert current["next_due_unix_ms"] == first
+    assert current["timezone_database"] == :loom_timezone.version()
+    assert current["dst_gap"] == "skip"
+    assert current["dst_fold"] == "both"
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.create_schedule(
+               t.client,
+               %{
+                 command
+                 | "timezone" => "Made/Up",
+                   "schedule_id" => "invalid",
+                   "command_id" => "invalid"
+               }
+             )
+  end
+
   test "registered schedules support exact triggers, receipts, history and revision checks", t do
     command = schedule_command("daily")
     assert {:ok, receipt} = Loom.Client.create_schedule(t.client, command)

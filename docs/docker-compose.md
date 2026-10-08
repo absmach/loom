@@ -75,6 +75,11 @@ docker compose --env-file .local/compose/compose.env up -d --wait loom worker
 docker compose --env-file .local/compose/compose.env down
 ```
 
+Timezone scheduling requires schema **15**. Stop every old coordinator before
+migration; old binaries reject this schema. Existing schedules keep their UTC
+behavior, and new timezone schedules retain their reviewed timezone rules.
+See [timezone scheduling](scheduling.md) for the calendar and upgrade contract.
+
 Migrations are separate from runtime startup. For an upgrade, stop the stack, back
 up the database and retained local state, build the new images, run `migrate`, then
 start the stack. Do not use `down --volumes` unless deliberately deleting its data.

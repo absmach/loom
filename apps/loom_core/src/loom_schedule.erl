@@ -3,7 +3,7 @@
 %% submission identity, never replays an already-created workflow or its effects.
 -module(loom_schedule).
 -include_lib("loom_store/include/loom_store.hrl").
--export([call/4, query/4, initialize/1, command/5, run_due/2]).
+-export([call/4, query/4, initialize/1, command/5, run_due/2, run_due/3]).
 -define(MAX, 9007199254740991).
 
 %% The existing instance-wide 128-schedule contract also bounds SQL reads.
@@ -27,6 +27,10 @@ initialize(Options) ->
         1 = maps:get(version, S), #{scope := Scope} = maps:get(context, S),
         #{schedule_id := Id} = C = maps:get(template, S),
         {ok, _} = loom_protocol:validate(create_schedule, C),
+        case maps:get(timezone, C) of
+            <<"UTC">> -> ok;
+            _ -> #{version := _, periods := [_ | _]} = maps:get(timezone_rules, S)
+        end,
         {ok, _} = loom_protocol:validate(context, maps:get(context, S))
     end, Schedules), ok.
 
@@ -73,6 +77,7 @@ apply_command(create_schedule, {error, not_found}, Options, Context, C) ->
         {ok, _} -> case length(schedules(Options)) < 128 of
             true -> {ok, #{version => 1, template => C, context => Context, revision => 1,
                 enabled => maps:get(enabled, C), next_due => loom_schedule_time:first(C),
+                timezone_rules => loom_schedule_time:rules(C),
                 last_sequence => 0, pending => null, created_at_unix_ms => utc_ms()}, #{}};
             false -> err(schedule_limit_reached)
         end;
@@ -181,11 +186,15 @@ projection(Options, S) ->
         pending_sequence => maps:get(pending, S), interval_ms => maps:get(interval_ms, C, null),
         cron => maps:get(cron, C, null),
         start_at_unix_ms => maps:get(start_at_unix_ms, C), timezone => maps:get(timezone, C),
+        timezone_database => maps:get(version, maps:get(timezone_rules, S, #{version => <<"UTC">>})),
+        dst_gap => skip, dst_fold => both,
         overlap => maps:get(overlap,C,allow),
         misfire => maps:get(misfire, C), misfire_grace_ms => maps:get(misfire_grace_ms, C)}.
 
-run_due(Registry, Options) ->
-    Now = utc_ms(),
+run_due(Registry, Options) -> run_due(Registry, Options, utc_ms()).
+
+%% Explicit clock for deterministic coordinator qualification.
+run_due(Registry, Options, Now) ->
     Rows = schedules(Options),
     Due = lists:sort([Key || #workflow_schedule{id = Key, data = #{version := 1} = S} <- Rows,
         maps:get(pending, S) =/= null orelse (maps:get(enabled, S) andalso

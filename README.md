@@ -60,7 +60,7 @@ The native executor supports fixed workflows and explicitly classified operation
 Effects have flushed dispatch intentions and conservative suspension on interruption;
 there is no automatic engine replay. Atomic PostgreSQL transitions, explicit reconciliation,
 durable budget reservations and authorized accounting corrections are implemented.
-Bulk controls, runtime limits and recurring UTC schedules are qualified under the
+Bulk controls, runtime limits and recurring timezone schedules are qualified under the
 [D5 supported profile](docs/internal/d5-qualification.md). Full archival and receipt
 expiry remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
 FluxMQ and Propeller remain deferred; the shared-service profile is described below.

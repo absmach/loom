@@ -144,4 +144,110 @@ defmodule Loom.ScheduleTest do
         await_occurrence(instance, context, remaining - 1)
     end
   end
+
+  test "timezone cron persists both fold occurrences and applies overlap after recovery" do
+    {instance, context, definition} = fixture()
+    first = DateTime.to_unix(~U[2099-10-25 00:30:00Z], :millisecond)
+    second = first + 3_600_000
+
+    definition = %{
+      definition
+      | steps: [%{id: "review", kind: :gate, dependencies: [], policy: "review"}]
+    }
+
+    for overlap <- [:allow, :forbid] do
+      id = Atom.to_string(overlap)
+
+      command =
+        Loom.Schedule.cron(definition, id, "create-" <> id, %{}, "30 2 * * *",
+          timezone: "Europe/Paris",
+          start_at_unix_ms: first,
+          misfire: :coalesce,
+          misfire_grace_ms: 1000,
+          enabled: true,
+          overlap: overlap,
+          reason: "DST fixture"
+        )
+
+      assert {:ok, _} = Loom.create_schedule(instance, context, command)
+      assert {:ok, snapshot} = Loom.schedule(instance, context, id)
+      assert snapshot.timezone == "Europe/Paris"
+      assert snapshot.timezone_database == :loom_timezone.version()
+      assert snapshot.next_due_unix_ms == first
+    end
+
+    owner = :loom_instance.service(instance, :loom_instance_recovery)
+    {registry, options} = :sys.get_state(owner)
+    :ok = :sys.suspend(owner)
+
+    try do
+      :ok = :loom_schedule.run_due(registry, options, first)
+    after
+      :sys.resume(owner)
+    end
+
+    Process.exit(owner, :kill)
+    new_owner = await_new_owner(instance, owner, 100)
+    assert :ok = GenServer.call(new_owner, :ready)
+    {registry, options} = :sys.get_state(new_owner)
+    :ok = :sys.suspend(new_owner)
+
+    try do
+      :ok = :loom_schedule.run_due(registry, options, first - 1)
+      :ok = :loom_schedule.run_due(registry, options, second)
+      :ok = :loom_schedule.run_due(registry, options, second)
+
+      for id <- ["allow", "forbid"] do
+        assert {:ok, %{occurrences: [a, b]}} = Loom.schedule_history(instance, context, id)
+        assert a.scheduled_for_unix_ms == first
+        assert b.scheduled_for_unix_ms == second
+        assert a.occurrence_id != b.occurrence_id
+        assert a.status == :accepted
+
+        if id == "allow" do
+          assert b.status == :accepted
+          assert a.workflow_id != b.workflow_id
+        else
+          assert b.status == :skipped
+          assert b.reason == :overlap
+        end
+      end
+    after
+      :sys.resume(new_owner)
+    end
+  end
+
+  test "timezone preview and validation use the same named calendar" do
+    {_, _, definition} = fixture()
+    first = DateTime.to_unix(~U[2099-10-25 00:30:00Z], :millisecond)
+    assert {:ok, next} = Loom.Schedule.next_cron("30 2 * * *", first + 1, "Europe/Paris")
+    assert next == first + 3_600_000
+    assert "Europe/Paris" in Loom.Schedule.timezones()
+
+    command =
+      Loom.Schedule.cron(definition, "zone", "create-zone", %{}, "30 2 * * *",
+        timezone: "Europe/Paris",
+        start_at_unix_ms: first,
+        misfire: :skip,
+        misfire_grace_ms: 0,
+        reason: "Review calendar"
+      )
+
+    assert {:ok, _} = Loom.Schedule.validate(command)
+    assert {:error, _} = Loom.Schedule.validate(%{command | timezone: "../UTC"})
+    assert {:error, :invalid_timezone} = Loom.Schedule.next_cron("* * * * *", first, "Made/Up")
+  end
+
+  defp await_new_owner(_, _, 0), do: flunk("recovery owner did not restart")
+
+  defp await_new_owner(instance, old, tries) do
+    case :loom_instance.service(instance, :loom_instance_recovery) do
+      pid when is_pid(pid) and pid != old ->
+        pid
+
+      _ ->
+        Process.sleep(10)
+        await_new_owner(instance, old, tries - 1)
+    end
+  end
 end

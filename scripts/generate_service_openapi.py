@@ -173,10 +173,10 @@ def generate():
     add("report_attempt", "post", attempt + "/reports", body=report, role="reporter")
     add("correct_usage", "post", attempt + "/usage-corrections", body=obj({**REV, "reason": string(512), "expected_usage_microunits": integer(), "usage_microunits": integer(), "receipt_ref": ID}), role="accounting")
     schedule = obj({"command_id": ID, "schedule_id": ID, "workflow": ID, "version": ID, "input": JSON_VALUE,
-                    "reason": string(4096), "start_at_unix_ms": integer(1), "timezone": enum("UTC"),
+                    "reason": string(4096), "start_at_unix_ms": integer(1), "timezone": {**string(128), "description": "IANA timezone for cron; UTC required for fixed intervals. DST gaps are skipped and folds run twice. Rules are pinned when created."},
                     "misfire": enum("skip", "coalesce"), "misfire_grace_ms": integer(0, 31535999999),
                     "enabled": BOOL, "interval_ms": integer(1000, 31536000000), "cron": string(), "overlap": enum("allow", "forbid")}, ["interval_ms", "cron", "overlap"])
-    schedule["oneOf"] = [{"required": ["interval_ms"], "not": {"required": ["cron"]}}, {"required": ["cron"], "not": {"required": ["interval_ms"]}}]
+    schedule["oneOf"] = [{"required": ["interval_ms"], "properties": {"timezone": {"const": "UTC"}}, "not": {"required": ["cron"]}}, {"required": ["cron"], "not": {"required": ["interval_ms"]}}]
     add("create_schedule", "post", "/v1/schedules", body=schedule)
     add("schedules", "get", "/v1/schedules", {"after_id": string(), "limit": integer(1, 100)})
     add("schedule", "get", "/v1/schedules/{schedule}")

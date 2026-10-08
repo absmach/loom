@@ -1,4 +1,4 @@
-%% Numeric five-field UTC cron. No shell commands, timezone database or atom creation.
+%% Numeric five-field calendar arithmetic; timezone conversion lives in loom_timezone.
 %% Calendar traversal is bounded to 1970..2199; skip/coalesce counts whole days,
 %% rather than replaying every missed minute after an outage.
 -module(loom_cron).
@@ -45,11 +45,11 @@ number(Text) ->
     list_to_integer(Text).
 
 %% Inclusive lower bound, rounded up to a UTC minute.
-next(C, At) when is_integer(At), At >= 0 ->
-    case At > max_time() of
+next(C, At) when is_integer(At), At >= -86400000 ->
+    case At > maps:get(calendar_max, C, max_time()) of
         true -> null;
         false ->
-            Minute = (At + 59999) div 60000,
+            Minute = ceil_minute(At),
             {Date, _} = calendar:system_time_to_universal_time(Minute * 60, second),
             Day = calendar:date_to_gregorian_days(Date),
             find_day(C, Day, Minute, 366 * 8 + 1)
@@ -57,7 +57,7 @@ next(C, At) when is_integer(At), At >= 0 ->
 find_day(_, _, _, 0) -> null;
 find_day(C, Day, Minute, Remaining) ->
     Date = calendar:gregorian_days_to_date(Day),
-    case element(1, Date) > 2199 of
+    case (Day - epoch()) * 86400000 > maps:get(calendar_max, C, max_time()) of
         true -> null;
         false ->
             Base = (Day - epoch()) * 1440,
@@ -73,8 +73,8 @@ find_day(C, Day, Minute, Remaining) ->
 
 %% Number and last slot in an inclusive range. Full days use cardinality only.
 count(C, First, Last) ->
-    A = (First + 59999) div 60000, B = min(Last, max_time()) div 60000,
-    count_days(C, A div 1440 + epoch(), B div 1440 + epoch(), A, B, 0, null).
+    A = ceil_minute(First), B = floor_div(min(Last, maps:get(calendar_max, C, max_time())), 60000),
+    count_days(C, floor_div(A, 1440) + epoch(), floor_div(B, 1440) + epoch(), A, B, 0, null).
 count_days(_, Day, End, _, _, N, Last) when Day > End -> {N, Last};
 count_days(C, Day, End, A, B, N, Last) ->
     Base = (Day - epoch()) * 1440,
@@ -98,3 +98,7 @@ matches(C, {_, Month, Day} = Date) ->
             false -> Dom orelse Dow
         end.
 epoch() -> calendar:date_to_gregorian_days({1970, 1, 1}).
+
+ceil_minute(T) -> -floor_div(-T, 60000).
+floor_div(A, B) when A < 0 -> (A - B + 1) div B;
+floor_div(A, B) -> A div B.

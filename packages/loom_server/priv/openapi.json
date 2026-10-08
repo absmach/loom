@@ -8472,9 +8472,10 @@
                   },
                   "timezone": {
                     "type": "string",
-                    "enum": [
-                      "UTC"
-                    ]
+                    "minLength": 0,
+                    "maxLength": 128,
+                    "x-max-utf8-bytes": 128,
+                    "description": "IANA timezone for cron; UTC required for fixed intervals. DST gaps are skipped and folds run twice. Rules are pinned when created."
                   },
                   "misfire": {
                     "type": "string",
@@ -8529,6 +8530,11 @@
                     "required": [
                       "interval_ms"
                     ],
+                    "properties": {
+                      "timezone": {
+                        "const": "UTC"
+                      }
+                    },
                     "not": {
                       "required": [
                         "cron"

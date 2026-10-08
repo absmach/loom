@@ -264,10 +264,12 @@ Usage panels separate verified accounting from host-reported measurements. Resol
 unknown reservations through the host's evidence/reconciliation process. Changing
 a displayed token report does not settle a financial charge.
 
-The optional **Cron jobs** page manages recurring UTC submissions using numeric five-field cron expressions or fixed intervals. Every new schedule starts paused. Pause a schedule to
+The optional **Cron jobs** page manages recurring submissions using numeric five-field cron expressions in an IANA timezone or fixed UTC intervals. Every new schedule starts paused. Pause a schedule to
 prevent future occurrences; it does not cancel runs already created. Manual trigger
 and automatic occurrence authority are checked separately. Refreshing a schedule
-or command receipt never triggers another occurrence.
+or command receipt never triggers another occurrence. Cron cadence labels show the
+selected timezone; start and history timestamps stay in UTC. See
+[timezone scheduling](scheduling.md) for skipped/repeated local times.
 
 ## Connection and access changes
 

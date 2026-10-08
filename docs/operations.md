@@ -133,6 +133,6 @@ publication; hosts still own storage durability and backups.
 The [service operations runbook](service-operations.md) extends the original S5
 settled-checkpoint procedure with explicit active-checkpoint closeout. It also
 covers permanent namespace retirement, identity expiry, archive GC, credential
-rotation, durable drain, health probes and schema 14 upgrades. Recovery closes
+rotation, durable drain, health probes and schema 15 upgrades. Recovery closes
 interrupted workflows as cancelled while retaining verified effects and charges;
 automatic replay of uncertain effects remains prohibited.

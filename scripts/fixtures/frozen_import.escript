@@ -14,7 +14,7 @@ main([Mode])->
             C=#{host=><<"127.0.0.1">>,port=>list_to_integer(os:getenv("LOOM_IMPORT_PORT")),
                 database=>list_to_binary(os:getenv("LOOM_IMPORT_DATABASE")),username=><<"loom_migrator">>,
                 password=>list_to_binary(os:getenv("LOOM_IMPORT_PASSWORD")),tls=>local},
-            {ok,#{schema_version:=14}}=loom_pg_migrations:migrate(C),
+            {ok,#{schema_version:=15}}=loom_pg_migrations:migrate(C),
             ok=loom_pg_migrations:grant_runtime(C,<<"loom_runtime">>)
     end,
     false=lists:keymember(mnesia,1,application:which_applications()),
