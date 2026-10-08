@@ -178,8 +178,9 @@ const output = process.env.LOOM_SCREENSHOTS || '/tmp/loom-dashboard-shell';
     await page.locator('#overview-inbox').click();
     await page.waitForSelector('#attention-inbox');
     await visit('/loom');
+    assert.deepEqual(await page.locator('#runs-views a').allTextContents(), ['All runs', 'Metrics']);
     for (const view of ['metrics', 'usage']) {
-      await page.locator(`#runs-view-${view}`).click();
+      await page.locator(view === 'usage' ? '#usage-nav' : `#runs-view-${view}`).click();
       await page.waitForSelector(view === 'usage' ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
       await noOverflow();
     }

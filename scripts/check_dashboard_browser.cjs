@@ -42,7 +42,15 @@ const crypto = require("node:crypto");
         await page.waitForSelector("#runs-view-all[aria-current='page']");
       }
       if (await page.locator('#usage-runs-back').count()) await page.locator('#usage-runs-back').click();
-      await page.locator(`#runs-view-${view}`).click();
+      if (['usage', 'execution'].includes(view)) {
+        // Retained collection URLs still carry the exact cohort into these pages.
+        // Their sidebar navigation is covered by check_dashboard_shell.cjs.
+        const target = new URL(page.url());
+        target.searchParams.set('view', view);
+        await visit(target.href);
+      } else {
+        await page.locator(`#runs-view-${view}`).click();
+      }
       await page.waitForSelector(view === "execution" ? "#capacity-nav[aria-current='page']" : view === "usage" ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
     };
     const selectStep = async step => {

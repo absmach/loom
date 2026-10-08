@@ -1,5 +1,6 @@
 defmodule Loom.Dashboard.LifecycleTest do
   use ExUnit.Case, async: true
+  import Phoenix.LiveViewTest
   alias Loom.Dashboard.Lifecycle
 
   defmodule Remote do
@@ -22,5 +23,49 @@ defmodule Loom.Dashboard.LifecycleTest do
     revoked = Lifecycle.load(loaded, %{allowed: false})
     assert revoked.assigns.lifecycle == nil
     assert revoked.assigns.error == %{code: :forbidden}
+  end
+
+  test "missing usage stays unknown while empty archive and import lists explain their state" do
+    html = render_component(&Lifecycle.page/1, data: %{status: %{}, archives: %{}, recovery: %{}})
+    assert html =~ "No archive records"
+    assert html =~ "No import batches"
+    assert html =~ "<dt>Unresolved usage</dt><dd>—</dd>"
+    refute html =~ "<dt>Unresolved usage</dt><dd>No</dd>"
+  end
+
+  test "wire records retain archive and import evidence and distinguish zero from unlimited" do
+    html =
+      render_component(&Lifecycle.page/1,
+        data: %{
+          status: %{
+            "account_usage" => %{"hot_workflows" => 0},
+            "policy" => %{"max_hot_workflows" => "infinity"},
+            "usage" => %{"unknown" => false},
+            "imports" => [
+              %{
+                "batch_id" => "batch-1",
+                "state" => "staged",
+                "received_rows" => 3,
+                "expected_rows" => 8
+              }
+            ]
+          },
+          archives: %{
+            "entries" => [
+              %{"workflow_id" => "<private-run>", "state" => "archived", "bytes" => 512}
+            ]
+          },
+          recovery: %{"state" => "unconfigured"}
+        }
+      )
+
+    assert html =~ "<strong>0</strong>"
+    assert html =~ "limit Unlimited"
+    assert html =~ "<dt>Unresolved usage</dt><dd>No</dd>"
+    assert html =~ "&lt;private-run&gt;"
+    assert html =~ "batch-1"
+    assert html =~ "3 / 8"
+    refute html =~ "No archive records"
+    refute html =~ "No import batches"
   end
 end

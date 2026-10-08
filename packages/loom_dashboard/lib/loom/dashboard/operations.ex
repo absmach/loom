@@ -217,75 +217,132 @@ defmodule Loom.Dashboard.Operations do
 
   def page(assigns) do
     ~H"""
-    <section id="loom-operations" class="loom-panel" aria-label="Service operations">
-      <h2>Service operations</h2>
-      <p>
-        Service admission and recovery controls affect every application on this instance. Namespace controls affect the selected workspace.
-      </p>
-      <p :if={@notice} role="status">{@notice}</p>
-      <dl>
-        <dt>Admission</dt><dd>{(@data.service || %{})["state"] || "Unavailable"}</dd>
-        <dt>Recovery</dt><dd>{(@data.recovery || %{})["state"] || "Unavailable"}</dd>
-        <dt>Namespace</dt><dd>{(@data.namespace || %{})["state"] || "Unavailable"}</dd>
-      </dl>
-      <section :if={@pending} id="operations-confirmation">
-        <h3>Review change</h3><p>{@pending.label}</p>
-        <dl>
-          <div :for={{key, value} <- Enum.sort(@pending.command)}>
-            <dt>{key}</dt><dd>{value}</dd>
+    <section id="loom-operations" class="loom-storage-operations" aria-label="Service operations">
+      <section class="loom-panel loom-admin-card">
+        <header>
+          <h2>Service operations</h2><span class="loom-badge">Operator controls</span>
+        </header>
+        <p class="loom-muted">
+          Admission and recovery changes affect every application on this instance. Namespace changes affect only the selected workspace.
+        </p>
+        <div class="loom-storage-status-grid">
+          <div>
+            <span>Service admission</span><strong>{state_label(@data.service)}</strong><small>All applications</small>
           </div>
-        </dl>
-        <button phx-click="operations_confirm">Confirm change</button><button phx-click="operations_cancel">Cancel</button>
+          <div>
+            <span>Recovery authority</span><strong>{state_label(@data.recovery)}</strong><small>All applications</small>
+          </div>
+          <div>
+            <span>Namespace</span><strong>{state_label(@data.namespace)}</strong><small>Selected workspace</small>
+          </div>
+        </div>
+        <p :if={@notice} class="loom-storage-notice" role="status">{@notice}</p>
+        <section :if={@pending} id="operations-confirmation" class="loom-storage-confirmation">
+          <h3>Review change</h3><p>{@pending.label}</p>
+          <dl class="loom-admin-facts">
+            <div :for={{key, value} <- Enum.sort(@pending.command)}>
+              <dt>{key |> to_string() |> String.replace("_", " ") |> String.capitalize()}</dt><dd>
+                {value}
+              </dd>
+            </div>
+          </dl>
+          <div class="loom-storage-actions">
+            <button class="loom-button loom-button-primary" phx-click="operations_confirm">Confirm change</button>
+            <button class="loom-button" phx-click="operations_cancel">Cancel</button>
+          </div>
+        </section>
+        <form
+          :if={!@pending}
+          id="operations-form"
+          phx-submit="operations_preview"
+          class="loom-admin-form loom-storage-form"
+        >
+          <label>Action<select name="operation[action]">
+            <optgroup label="Service admission · all applications">
+              <option value="draining">Drain service admission</option><option value="open">
+                Open service admission
+              </option>
+            </optgroup>
+            <optgroup label="Recovery · all applications">
+              <option value="restore_begin">Close recovery authority</option><option value="restore_settle">
+                Settle interrupted workflow
+              </option>
+              <option value="restore_reconcile">Reconcile restore evidence</option><option value="restore_open">
+                Reopen recovery authority
+              </option>
+            </optgroup>
+            <optgroup label="Namespace · selected workspace">
+              <option value="scope_retire">Permanently retire namespace</option><option value="scope_expire">
+                Expire archived identities
+              </option>
+            </optgroup>
+          </select><small>Review the scope and details before confirming.</small></label>
+          <label>Workflow for settlement<input
+            name="operation[workflow_id]"
+            maxlength="256"
+            placeholder="Workflow ID"
+          /><small>Only needed to settle an interrupted workflow.</small></label>
+          <label>Verified recovery receipt<input
+            name="operation[receipt_ref]"
+            maxlength="256"
+            placeholder="Receipt reference"
+          /><small>Needed for settlement, reconciliation or reopening recovery.</small></label>
+          <div class="loom-storage-actions">
+            <button class="loom-button loom-button-primary">Review change</button>
+          </div>
+        </form>
       </section>
-      <form :if={!@pending} id="operations-form" phx-submit="operations_preview">
-        <label>Action<select name="operation[action]">
-          <option value="draining">Drain service admission</option><option value="open">
-            Open service admission
-          </option>
-          <option value="restore_begin">Close recovery authority</option><option value="restore_settle">
-            Settle interrupted workflow
-          </option>
-          <option value="restore_reconcile">Reconcile restore evidence</option><option value="restore_open">
-            Reopen recovery authority
-          </option>
-          <option value="scope_retire">Permanently retire namespace</option><option value="scope_expire">
-            Expire archived identities
-          </option>
-        </select></label>
-        <label>Workflow for settlement<input name="operation[workflow_id]" maxlength="256" /></label>
-        <label>Verified recovery receipt<input name="operation[receipt_ref]" maxlength="256" /></label>
-        <button>Review change</button>
-      </form>
-      <section :for={
-        {label, record} <- [
-          {"Budget", @data.budget},
-          {"Capacity", @data.capacity},
-          {"Worker inventory", @data.workers},
-          {"Attention", @data.attention}
-        ]
-      }>
-        <h3>{label}</h3><p :if={is_nil(record)}>Unavailable with current access.</p>
-        <.facts :if={record} value={record} />
-      </section>
-      <section :for={pool <- @data.pools}>
-        <h3>Pool {pool["pool"]}</h3><.facts value={pool} />
-      </section>
+      <details
+        id="storage-diagnostics"
+        class="loom-panel loom-admin-card"
+        phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+      >
+        <summary>Inspect service reports</summary>
+        <p class="loom-muted">
+          Detailed budget, capacity, worker and attention reports returned by this instance.
+        </p>
+        <div class="loom-storage-reports">
+          <section
+            :for={
+              {label, record} <- [
+                {"Budget", @data.budget},
+                {"Capacity", @data.capacity},
+                {"Worker inventory", @data.workers},
+                {"Attention", @data.attention}
+              ]
+            }
+            class="loom-storage-report"
+          >
+            <h3>{label}</h3><p :if={is_nil(record)}>Unavailable with current access.</p>
+            <.facts :if={record} value={record} />
+          </section>
+          <section :for={pool <- @data.pools} class="loom-storage-report">
+            <h3>Pool {pool["pool"]}</h3><.facts value={pool} />
+          </section>
+        </div>
+      </details>
     </section>
     """
   end
+
+  defp state_label(record),
+    do:
+      ((record || %{})["state"] || "unavailable")
+      |> String.replace("_", " ")
+      |> String.capitalize()
 
   attr(:value, :any, required: true)
 
   def facts(assigns) do
     ~H"""
-    <dl :if={is_map(@value)}>
+    <dl :if={is_map(@value)} class="loom-storage-facts">
       <div :for={{key, value} <- Enum.sort(@value)}>
         <dt>{key |> String.replace("_", " ") |> String.capitalize()}</dt><dd>
           <.facts value={value} />
         </dd>
       </div>
     </dl>
-    <ul :if={is_list(@value)}>
+    <ul :if={is_list(@value)} class="loom-storage-fact-list">
       <li :for={value <- @value}><.facts value={value} /></li>
     </ul>
     <span :if={!is_map(@value) and !is_list(@value)}>{if is_nil(@value),

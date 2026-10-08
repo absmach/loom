@@ -1694,6 +1694,7 @@ defmodule Loom.Dashboard.Live do
             ><.icon name="usage" /><span class="loom-nav-text">Usage</span></.link>
             <p class="loom-nav-label">Manage</p>
             <.link
+              id="storage-nav"
               class={["loom-nav-item", @live_action == :storage && "is-active"]}
               navigate={
                 path(
@@ -1701,8 +1702,10 @@ defmodule Loom.Dashboard.Live do
                   Map.take(@params, ["workspace"])
                 )
               }
+              aria-label="Storage"
+              title="Storage"
               aria-current={if @live_action == :storage, do: "page"}
-            >Storage</.link>
+            ><.icon name="storage" /><span class="loom-nav-text">Storage</span></.link>
             <.link
               :for={section <- [:settings, :organization]}
               id={"#{section}-nav"}
@@ -1942,15 +1945,21 @@ defmodule Loom.Dashboard.Live do
             params={@params}
             base={@base_path}
           />
+          <div :if={is_nil(@error) && @live_action == :storage} class="loom-heading">
+            <div>
+              <h1>Storage</h1>
+              <p>Understand retained data, inspect archives and manage service recovery.</p>
+            </div>
+          </div>
+          <Loom.Dashboard.Lifecycle.page
+            :if={is_nil(@error) && @live_action == :storage && @lifecycle}
+            data={@lifecycle}
+          />
           <Loom.Dashboard.Operations.page
             :if={is_nil(@error) && @live_action == :storage && @operations}
             data={@operations}
             pending={@operations_pending}
             notice={@operations_notice}
-          />
-          <Loom.Dashboard.Lifecycle.page
-            :if={is_nil(@error) && @live_action == :storage && @lifecycle}
-            data={@lifecycle}
           />
           <Resources.page
             :if={is_nil(@error) && @live_action in [:workflows, :execution] && @resources}

@@ -50,6 +50,10 @@ defmodule Loom.Dashboard.Components do
       <path :if={@name == "sessions"} d="M4 4h12v11H8l-4 3V4zM9 19h7l4 3V9" />
       <path :if={@name == "workflows"} d="M9 3h6v6H9zM3 15h6v6H3zM15 15h6v6h-6zM12 9v3M6 15v-3h12v3" />
       <path :if={@name == "execution"} d="M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01M11 7h6M11 17h6" />
+      <path
+        :if={@name == "storage"}
+        d="M20 6c0 2-3.6 3-8 3S4 8 4 6s3.6-3 8-3 8 1 8 3ZM4 6v12c0 2 3.6 3 8 3s8-1 8-3V6M4 12c0 2 3.6 3 8 3s8-1 8-3"
+      />
       <path :if={@name == "schedules"} d="M5 5h14v16H5zM8 3v4M16 3v4M5 10h14M9 14h2M13 17h2" />
       <path :if={@name == "runs"} d="M4 5h16v14H4zM8 9h8M8 13h5" />
       <path :if={@name == "attention"} d="M12 3L2 21h20L12 3zM12 9v5m0 3v.2" />
@@ -195,15 +199,7 @@ defmodule Loom.Dashboard.Components do
         <.link
           :for={{view, name} <- Loom.Dashboard.RunsView.tabs()}
           id={"runs-view-#{view}"}
-          patch={
-            if view == "execution",
-              do:
-                Loom.Dashboard.Resources.execution_path(
-                  @base,
-                  Map.put(@params, "resource_tab", "capacity")
-                ),
-              else: Live.path(@base, @params |> Map.delete("id") |> Map.put("view", view))
-          }
+          patch={Live.path(@base, @params |> Map.delete("id") |> Map.put("view", view))}
           aria-current={if @view == view, do: "page"}
           class={[@view == view && "is-active"]}
         >{name}</.link>

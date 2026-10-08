@@ -3,9 +3,7 @@ defmodule Loom.Dashboard.RunsView do
 
   @tabs [
     {"all", "All runs"},
-    {"metrics", "Metrics"},
-    {"usage", "Usage"},
-    {"execution", "Execution"}
+    {"metrics", "Metrics"}
   ]
   def tabs, do: @tabs
 

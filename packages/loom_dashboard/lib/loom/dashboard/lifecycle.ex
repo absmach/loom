@@ -45,8 +45,20 @@ defmodule Loom.Dashboard.Lifecycle do
     _ -> {:error, %{code: :unavailable}}
   end
 
-  def value(map, key, default \\ nil),
-    do: Map.get(map, key, Map.get(map, Atom.to_string(key), default))
+  def value(map, key, default \\ nil)
+  def value(nil, _key, default), do: default
+  def value(map, key, default), do: Map.get(map, key, Map.get(map, Atom.to_string(key), default))
+
+  defp display(nil), do: "—"
+  defp display(value) when value in [:infinity, "infinity"], do: "Unlimited"
+  defp display(true), do: "Yes"
+  defp display(false), do: "No"
+  defp display(value) when is_atom(value), do: value |> Atom.to_string() |> display()
+
+  defp display(value) when is_binary(value),
+    do: value |> String.replace("_", " ") |> String.capitalize()
+
+  defp display(value), do: to_string(value)
 
   attr(:data, :map, required: true)
 
@@ -64,61 +76,110 @@ defmodule Loom.Dashboard.Lifecycle do
       )
 
     ~H"""
-    <section id="loom-storage" class="loom-panel" aria-label="Storage lifecycle">
-      <h2>Storage and recovery</h2>
-      <p>
-        Current workspace totals. Charges include retained reservations; unknown usage remains unresolved.
-      </p>
-      <dl>
-        <dt>Account hot workflows</dt><dd>
-          {value(@quota, :hot_workflows)} / {value(@policy, :max_hot_workflows)}
-        </dd>
-        <dt>Account retained identities</dt><dd>
-          {value(@quota, :workflows)} / {value(@policy, :max_workflows)}
-        </dd>
-        <dt>Archived workflows</dt><dd>{value(@storage, :archived_workflows)}</dd>
-        <dt>Account historical calls</dt><dd>
-          {value(@quota, :history_rows)} / {value(@policy, :max_history_rows)}
-        </dd>
-        <dt>Charged and reserved microunits</dt><dd>{value(@usage, :total_microunits)}</dd>
-        <dt>Unresolved usage</dt><dd>{if value(@usage, :unknown), do: "Yes", else: "No"}</dd>
-        <dt>Held attempts</dt><dd>{value(@usage, :held_attempts)}</dd>
-        <dt>Recovery authority</dt><dd>
-          {value(@data.recovery, :state)} · epoch {value(@data.recovery, :epoch, "—")}
-        </dd>
-      </dl>
-      <h3>Archives</h3>
-      <p>First 32 archive records. Use the lifecycle API to page through the complete history.</p>
-      <table id="loom-storage-archives">
-        <thead>
-          <tr>
-            <th>Workflow</th><th>State</th><th>Archived bytes</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr :for={archive <- @archives}>
-            <td>{value(archive, :workflow_id)}</td><td>{value(archive, :state)}</td><td>
-              {value(archive, :bytes)}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <h3>Historical imports</h3>
-      <p>First 32 batches. Staged rows do not affect spending until activation.</p>
-      <table id="loom-storage-imports">
-        <thead>
-          <tr>
-            <th>Batch</th><th>State</th><th>Rows received</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr :for={batch <- @imports}>
-            <td>{value(batch, :batch_id)}</td><td>{value(batch, :state)}</td><td>
-              {value(batch, :received_rows)} / {value(batch, :expected_rows)}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <section id="loom-storage" class="loom-storage-layout" aria-label="Storage lifecycle">
+      <div class="loom-stats loom-storage-stats">
+        <div class="loom-stat">
+          <span>Hot workflows</span><strong>{display(value(@quota, :hot_workflows))}</strong>
+          <small>Account total · limit {display(value(@policy, :max_hot_workflows))}</small>
+        </div>
+        <div class="loom-stat">
+          <span>Retained identities</span><strong>{display(value(@quota, :workflows))}</strong>
+          <small>Account total · limit {display(value(@policy, :max_workflows))}</small>
+        </div>
+        <div class="loom-stat">
+          <span>Archived workflows</span><strong>{display(value(@storage, :archived_workflows))}</strong>
+          <small>Selected workspace</small>
+        </div>
+        <div class="loom-stat">
+          <span>Historical calls</span><strong>{display(value(@quota, :history_rows))}</strong>
+          <small>Account total · limit {display(value(@policy, :max_history_rows))}</small>
+        </div>
+      </div>
+      <section class="loom-panel loom-admin-card">
+        <header>
+          <h2>Retained usage</h2><span class="loom-badge">Selected workspace</span>
+        </header>
+        <p class="loom-muted">
+          Totals include retained reservations. Unresolved usage stays visible until its outcome is known.
+        </p>
+        <dl class="loom-admin-facts">
+          <div>
+            <dt>Charged and reserved</dt><dd>
+              {display(value(@usage, :total_microunits))} microunits
+            </dd>
+          </div>
+          <div>
+            <dt>Unresolved usage</dt><dd>{display(value(@usage, :unknown))}</dd>
+          </div>
+          <div>
+            <dt>Held attempts</dt><dd>{display(value(@usage, :held_attempts))}</dd>
+          </div>
+          <div>
+            <dt>Recovery authority</dt><dd>
+              {display(value(@data.recovery, :state))} · epoch {display(value(@data.recovery, :epoch))}
+            </dd>
+          </div>
+        </dl>
+      </section>
+      <div class="loom-storage-records">
+        <section class="loom-panel">
+          <div class="loom-panel-title">
+            <h2>Archives</h2><span>Up to 32 records</span>
+          </div>
+          <div :if={@archives == []} class="loom-storage-empty">
+            <Loom.Dashboard.Components.icon name="storage" />
+            <h3>No archive records</h3><p>
+              No archived workflow records are available in this workspace.
+            </p>
+          </div>
+          <div :if={@archives != []} class="loom-table-scroll">
+            <table id="loom-storage-archives" class="loom-table">
+              <thead>
+                <tr>
+                  <th>Workflow</th><th>State</th><th>Archived bytes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={archive <- @archives}>
+                  <td>{value(archive, :workflow_id)}</td><td>{display(value(archive, :state))}</td><td>
+                    {display(value(archive, :bytes))}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="loom-panel">
+          <div class="loom-panel-title">
+            <h2>Historical imports</h2><span>Up to 32 batches</span>
+          </div>
+          <div :if={@imports == []} class="loom-storage-empty">
+            <Loom.Dashboard.Components.icon name="usage" />
+            <h3>No import batches</h3><p>
+              Imported history will appear here. Staged rows count toward spending only after activation.
+            </p>
+          </div>
+          <div :if={@imports != []} class="loom-table-scroll">
+            <table id="loom-storage-imports" class="loom-table">
+              <thead>
+                <tr>
+                  <th>Batch</th><th>State</th><th>Rows received</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={batch <- @imports}>
+                  <td>{value(batch, :batch_id)}</td><td>{display(value(batch, :state))}</td><td>
+                    {display(value(batch, :received_rows))} / {display(value(batch, :expected_rows))}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p :if={@imports != []} class="loom-storage-table-note">
+            Staged rows count toward spending only after activation.
+          </p>
+        </section>
+      </div>
     </section>
     """
   end

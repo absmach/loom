@@ -170,6 +170,8 @@ Use the sidebar for the main areas. **Search pages** or **Ctrl/Cmd+K** finds a p
 
 ### Dates and filters
 
+Runs has two views: **All runs** shows the list; **Metrics** shows outcomes and duration statistics for the same selected group, along with finish-time history. Switching between them keeps your filters. Open **Usage**, **Workers**, **Sandboxes** and **Capacity and limits** from the sidebar.
+
 The Runs page initially uses a fixed recent creation-time range. **Latest 24 hours** moves that range forward. It does not slide forward on every live refresh. A run created before the range may still be active but absent from this list.
 
 Search, status and scope filters narrow the displayed group. Use **Needs attention** for unresolved work across ages. It is not restricted to the Runs date filter.
@@ -539,6 +541,8 @@ Some sections describe a host-owned setting or link to its owning screen. A desc
 Different records have different lifetimes. A short activity or event window does not imply that workflow receipts, financial evidence or downloaded artifacts are retained for the same period.
 
 The Storage screen exposes the host's supported lifecycle controls to authorized operators. Ordinary reviewers usually need to understand availability and history, rather than operate these controls themselves.
+
+Start with the storage totals, retained usage, archives and historical imports. Each total states whether it covers the account or the selected workspace. **Service operations** shows admission, recovery and namespace status, followed by controls that require review before confirmation. **Inspect service reports** expands the underlying budget, capacity, worker and attention reports when you need more detail.
 
 | Concept | Meaning |
 | --- | --- |

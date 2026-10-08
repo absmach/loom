@@ -72,10 +72,11 @@ that finished during it. If a cohort exceeds configured scan bounds, narrow its
 range or filters; Loom reports a limit rather than silently showing partial totals.
 A host can increase trusted bounds, but doing so is not a capacity qualification.
 
-Runs opens **All runs** by default. **Metrics** contains cohort outcomes and
-finish-time history; **Usage** contains cohort accounting and authorized instance
-budget controls. The **Execution** link opens Capacity and limits, carrying the selected workspace
-and cohort.
+Runs has two local views: **All runs** for the list and **Metrics** for cohort
+outcomes and finish-time history. Both retain the selected filters. Open **Usage**
+and **Capacity and limits** from the sidebar; they have their own pages rather
+than duplicate Runs tabs. Existing collection URLs with `view=usage` or
+`view=execution` still open the corresponding page with their selected cohort.
 
 The main sidebar has separate **Workers**, **Sandboxes**, and **Capacity and limits** pages. Workers separates reported health,
 connectivity and operation eligibility. Sandboxes links host-reported resources to

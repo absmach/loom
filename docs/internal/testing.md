@@ -114,6 +114,7 @@ main-page overflow and restricted preference storage, and saves screenshots:
 ```sh
 LOOM_DASHBOARD_URL=http://127.0.0.1:4116 \
 CHROMIUM_PATH=/path/to/chrome node scripts/check_dashboard_shell.cjs
+CHROMIUM_PATH=/path/to/chrome node scripts/check_dashboard_storage.cjs
 ```
 
 Omit `CHROMIUM_PATH` when the matching Playwright browser is installed. Set
