@@ -58,6 +58,12 @@ defmodule DashboardHost.ProductTest do
 
     {:ok, view, _} = live(build_conn(), "/loom/settings?workspace=sandbox")
     assert has_element?(view, "#settings-nav[aria-current=page]")
+    refute has_element?(view, "nav[aria-label=Administration]")
+    assert has_element?(view, "nav[aria-label='Settings sections']")
+    assert has_element?(view, "#settings-section-general[aria-current=page]")
+    assert has_element?(view, "#settings-page dt", "Application ID")
+    assert has_element?(view, "#settings-page dt", "Tenant ID")
+    assert has_element?(view, "#settings-page dt", "Resource ID")
 
     view
     |> form("#admin-form-settings",
@@ -66,10 +72,22 @@ defmodule DashboardHost.ProductTest do
     |> render_submit()
 
     assert has_element?(view, "#admin-confirmation", "Reviewed sandbox")
+    view |> element("#settings-section-appearance") |> render_click()
+    assert has_element?(view, "#settings-appearance")
+    assert has_element?(view, "#admin-confirmation", "Reviewed sandbox")
+    assert {:ok, _, %{"label" => "Product sandbox"}} = Admin.snapshot("sandbox")
+    view |> element("#settings-section-general") |> render_click()
     view |> element("#admin-confirmation button", "Confirm change") |> render_click()
     assert has_element?(view, "[role=status]", "Change saved")
     assert {:ok, _, %{"label" => "Reviewed sandbox"}} = Admin.snapshot("sandbox")
     assert {:ok, _, %{"label" => "Studio demo"}} = Admin.snapshot("studio")
+    view |> element("#settings-section-history") |> render_click()
+    assert has_element?(view, "#settings-recent-changes", "Rename workspace")
+    view |> element("#settings-section-data") |> render_click()
+    assert has_element?(view, "[data-entry=evidence]", "Event retention")
+    refute has_element?(view, "#admin-form-settings")
+    render_patch(view, "/loom/settings?workspace=sandbox&settings_tab=invalid")
+    assert has_element?(view, "#settings-section-general[aria-current=page]")
   end
 
   test "membership controls actual access and revocation clears an open page" do
@@ -89,9 +107,15 @@ defmodule DashboardHost.ProductTest do
              DashboardHost.Access.resolve_target(%{"demo_user" => actor}, "studio")
 
     assert {:ok, %{editable: false}} = Admin.catalog(viewer, :organization)
+    assert {:ok, %{audit_available: false, audit: []}} = Admin.catalog(viewer, :settings)
     assert :deny == DashboardHost.Policy.authorize(:submit, viewer.context, %{}, %{})
     assert :allow == DashboardHost.Policy.authorize(:read, viewer.context, %{}, %{})
     conn = build_conn() |> init_test_session(%{"demo_user" => actor})
+    {:ok, settings, _} = live(conn, "/loom/settings?workspace=sandbox&settings_tab=history")
+    assert has_element?(settings, "#settings-history", "not shared with your current access")
+    refute has_element?(settings, "#settings-recent-changes")
+    settings |> element("#settings-section-general") |> render_click()
+    refute has_element?(settings, "#admin-form-settings")
     {:ok, view, _} = live(conn, "/loom/organization?workspace=sandbox")
     refute has_element?(view, "#admin-form-organization")
 

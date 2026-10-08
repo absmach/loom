@@ -201,7 +201,8 @@ defmodule Loom.Dashboard.Resources do
         class="loom-resource-identity loom-scope-strip"
       >
         <p :for={service <- @resources.services}>
-          <strong>{service.application_name}</strong><span>Environment: {service.environment}</span>
+          <span>Application: <strong>{service.application_name}</strong></span>
+          <span>Environment: <strong>{service.environment}</strong></span>
         </p>
         <p class="loom-muted">
           Report: {label(@resources.freshness)} · {Components.timestamp(
@@ -215,26 +216,6 @@ defmodule Loom.Dashboard.Resources do
       <p :if={@resources.status != :available} id="resources-status" class="loom-muted" role="status">
         {message(@resources.status)}
       </p>
-      <nav
-        :if={@action == :execution}
-        id="execution-tabs"
-        class="loom-view-tabs"
-        aria-label="Execution views"
-      >
-        <.link
-          :for={
-            {tab, name} <- [
-              {"workers", "Workers"},
-              {"sandboxes", "Sandboxes"},
-              {"capacity", "Capacity"}
-            ]
-          }
-          id={"execution-tab-#{tab}"}
-          patch={execution_path(@base, Map.put(@params, "resource_tab", tab))}
-          aria-current={if @tab == tab, do: "page"}
-          class={[@tab == tab && "is-active"]}
-        >{name}</.link>
-      </nav>
       <div :if={@action == :workflows && @resources.status == :available}>
         <div :if={@resources.workflows == []} id="workflows-empty" class="loom-panel loom-empty">
           <Components.icon name="workflows" /><h2>No workflow definitions shared</h2>
@@ -432,7 +413,11 @@ defmodule Loom.Dashboard.Resources do
           <strong>Capacity is a control, not a retry.</strong>
           Changes apply to new admissions. They do not replay denied work, change host-owned pool limits or confirm external cleanup.
         </p>
-        <details class="loom-resource-cohort loom-evidence-disclosure" id="capacity-cohort-details">
+        <details
+          class="loom-resource-cohort loom-evidence-disclosure"
+          id="capacity-cohort-details"
+          phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+        >
           <summary>Inspect selected run cohort · operations and reservations</summary>
           <p :if={@aggregate} id="execution-cohort-total">
             Matching runs: <strong>{@aggregate.total}</strong>
@@ -505,10 +490,6 @@ defmodule Loom.Dashboard.Resources do
     >
       <header>
         <span class="loom-mini-icon"><Components.icon name="workflows" /></span>
-        <span class="loom-badge">{case @resources.services do
-          [service] -> service.application_name
-          _ -> "Host catalog"
-        end}</span>
       </header>
       <h2>{@workflow.name}</h2>
       <p class="loom-workflow-description">

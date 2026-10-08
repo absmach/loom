@@ -64,7 +64,7 @@ defmodule DashboardHost.OverviewTest do
         ] do
       {:ok, view, _} = live(build_conn(), "/loom/execution?workspace=sandbox&resource_tab=#{tab}")
       assert has_element?(view, "##{nav}-nav[aria-current='page'][href*='workspace=sandbox']")
-      assert has_element?(view, "#execution-tab-#{tab}[aria-current='page']")
+      refute has_element?(view, "#execution-tabs")
     end
 
     {:ok, usage, _} = live(build_conn(), "/loom?view=usage&workspace=review")

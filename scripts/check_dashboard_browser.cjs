@@ -43,7 +43,7 @@ const crypto = require("node:crypto");
       }
       if (await page.locator('#usage-runs-back').count()) await page.locator('#usage-runs-back').click();
       await page.locator(`#runs-view-${view}`).click();
-      await page.waitForSelector(view === "execution" ? "#execution-tab-capacity[aria-current='page']" : view === "usage" ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
+      await page.waitForSelector(view === "execution" ? "#capacity-nav[aria-current='page']" : view === "usage" ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
     };
     const selectStep = async step => {
       await page.locator(`[data-step="${step}"]`).click();
@@ -299,14 +299,14 @@ const crypto = require("node:crypto");
     await page.locator('#capacity-cohort-details > summary').click();
     assert((await page.locator("#executor-boundaries").innerText()).includes("do not show available slots"));
     assert.equal(await page.locator("#executor-operations tbody tr").count(), 2);
-    await page.locator("#execution-tab-workers").click();
+    await page.locator("#execution-nav").click();
     await page.waitForSelector("#executor-inventory-table");
     assert.equal(await page.locator("#executor-inventory-table tbody tr").count(), 4);
     assert.equal(await page.locator('[data-executor="demo-healthy"] .health-healthy').innerText(), "Healthy");
     assert.equal(await page.locator('[data-executor="demo-stale"] .health-unknown').innerText(), "Unknown");
     assert.equal(await page.locator('[data-executor="demo-stale"] td').nth(6).innerText(), "—");
     assert((await page.locator("#executor-inventory-boundary").innerText()).includes("time range do not filter this inventory"));
-    await page.locator("#execution-tab-capacity").click();
+    await page.locator("#capacity-nav").click();
     await page.waitForSelector("#api-telemetry-details");
     const telemetry = page.locator("#api-telemetry-details");
     await telemetry.locator("summary").focus();

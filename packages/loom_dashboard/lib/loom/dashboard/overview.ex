@@ -172,7 +172,11 @@ defmodule Loom.Dashboard.Overview do
           <span>Observed {timestamp(@aggregate.as_of_unix_ms)} UTC · latest five in this range</span>
         </div>
       </section>
-      <details class="loom-panel loom-overview-queue loom-evidence-disclosure">
+      <details
+        id="overview-attention-details"
+        class="loom-panel loom-overview-queue loom-evidence-disclosure"
+        phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+      >
         <summary>Needs attention · inspect oldest issues</summary>
         <div class="loom-panel-title">
           <h2>Needs attention</h2><span>Oldest issues first</span>

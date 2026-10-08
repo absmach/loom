@@ -6,6 +6,7 @@ defmodule DashboardHost.ServiceResources do
   def snapshot(context, _) do
     now = System.system_time(:millisecond)
     scope = DashboardHost.Demo.context().scope
+    identity = Application.fetch_env!(:dashboard_host, :service_identity)
     # Templates are explicitly registered here, never inferred from run history.
     templates = [
       {"Product brief · Studio",
@@ -75,7 +76,7 @@ defmodule DashboardHost.ServiceResources do
      %{
        schema_version: 1,
        observed_at_unix_ms: now,
-       services: [%{scope: scope, application_name: "Dashboard demo", environment: "Demo"}],
+       services: [Map.put(identity, :scope, scope)],
        workflows: workflows,
        sandboxes: Application.get_env(:dashboard_host, :sandbox_observations, [])
      }}

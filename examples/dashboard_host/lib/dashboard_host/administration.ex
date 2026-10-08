@@ -98,6 +98,7 @@ defmodule DashboardHost.Administration do
          editable: editable,
          entries: entries,
          audit: audit,
+         audit_available: role == "owner",
          templates:
            Enum.map(
              templates,

@@ -403,8 +403,17 @@ export const LoomRuns = {
 };
 
 // Shell preferences stay local to this dashboard; never modify the host document.
+// Live navigation remounts the shell; retain its menu position for this page session.
+const sidebarScrollPositions = new Map();
+
 export const LoomShell = {
   mounted() {
+    this.sidebarScroll = this.el.querySelector(".loom-sidebar-scroll");
+    this.sidebarScrollKey = this.el.querySelector("#overview-nav").pathname;
+    this.rememberSidebarScroll = () => {
+      if (this.el.isConnected) sidebarScrollPositions.set(this.sidebarScrollKey, this.sidebarScroll.scrollTop);
+    };
+    this.sidebarScroll.addEventListener("scroll", this.rememberSidebarScroll, {passive: true});
     this.command = this.el.querySelector("#loom-command");
     this.commandQuery = this.command.querySelector("input");
     this.searchPages = () => {
@@ -494,6 +503,12 @@ export const LoomShell = {
       this.el.querySelector("[data-sidebar-open]").setAttribute("aria-expanded", String(this.open));
       this.el.querySelector(".loom-main").inert = this.mobile.matches && this.open;
       this.el.querySelector(".loom-sidebar").inert = this.mobile.matches && !this.open;
+      const themePreference = this.el.querySelector('[data-shell-preference="theme"]');
+      if (themePreference) themePreference.value = this.theme;
+      const sidebarPreference = this.el.querySelector('[data-shell-preference="sidebar"]');
+      if (sidebarPreference) sidebarPreference.value = this.collapsed ? "collapsed" : "expanded";
+      const preferenceStatus = this.el.querySelector("#settings-preference-status");
+      if (preferenceStatus) preferenceStatus.textContent = this.preferenceNotice || "";
     };
     this.close = (restore = false) => {
       this.open = false;
@@ -501,6 +516,7 @@ export const LoomShell = {
       if (restore) this.el.querySelector("[data-sidebar-open]").focus();
     };
     this.onClick = (event) => {
+      if (event.target.closest(".loom-sidebar a")) this.rememberSidebarScroll();
       if (event.target.closest("[data-command-open]")) {
         this.openCommand();
       } else if (event.target.closest("[data-command-close], .loom-command a") || event.target === this.command) {
@@ -579,6 +595,25 @@ export const LoomShell = {
     this.onResize = () => { this.endDrag(); this.close(); };
     this.onWorkspaceChange = event => {
       if (event.target.id === "workspace-select" && this.mobile.matches) this.close(true);
+      const preference = event.target.dataset.shellPreference;
+      const value = event.target.value;
+      let key;
+      if (preference === "theme" && ["dark", "light"].includes(value)) {
+        this.theme = value;
+        key = "loom:theme";
+      } else if (preference === "sidebar" && ["expanded", "collapsed"].includes(value)) {
+        this.collapsed = value === "collapsed";
+        key = "loom:sidebar:collapsed";
+      } else {
+        return;
+      }
+      try {
+        localStorage.setItem(key, preference === "theme" ? this.theme : String(this.collapsed));
+        this.preferenceNotice = "Preference saved in this browser.";
+      } catch (_) {
+        this.preferenceNotice = "Preference applied for this page. Browser storage is unavailable.";
+      }
+      this.sync();
     };
     this.el.addEventListener("change", this.onWorkspaceChange);
     this.el.addEventListener("click", this.onClick);
@@ -593,9 +628,11 @@ export const LoomShell = {
     window.addEventListener("blur", this.endDrag);
     this.mobile.addEventListener("change", this.onResize);
     this.sync();
+    this.sidebarScroll.scrollTop = sidebarScrollPositions.get(this.sidebarScrollKey) || 0;
   },
   updated() { this.sync(); if (this.command.open) this.searchPages(); },
   destroyed() {
+    this.sidebarScroll.removeEventListener("scroll", this.rememberSidebarScroll);
     document.removeEventListener("keydown", this.commandKey);
     this.el.removeEventListener("change", this.onWorkspaceChange);
     this.commandQuery.removeEventListener("input", this.commandInput);

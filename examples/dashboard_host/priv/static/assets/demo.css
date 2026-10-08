@@ -1,6 +1,10 @@
 body { --demo-bg: #f7f8fc; --demo-banner: #e8e3fc; --demo-text: #5846b3; --demo-border: #d5cdef; --demo-button: #6d5bd0; --demo-hover: #5846b3; margin: 0; background: var(--demo-bg); }
 body:has(.loom-dashboard[data-theme="dark"]) { --demo-bg: #0b0e15; --demo-banner: #242137; --demo-text: #d2cafa; --demo-border: #796ea3; --demo-button: #6253ab; --demo-hover: #7767c4; }
-.demo-banner { font: 11px/1.5 system-ui; background: var(--demo-banner); color: var(--demo-text); padding: 5px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--demo-border); }
+/* Keep the banner outside the dashboard's independent menu and content scrolling. */
+body:has(.loom-dashboard) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+body > [data-phx-main]:has(.loom-dashboard) { flex: 1; min-height: 0; }
+body > [data-phx-main] .loom-dashboard { height: 100%; }
+.demo-banner { flex-shrink: 0; font: 11px/1.5 system-ui; background: var(--demo-banner); color: var(--demo-text); padding: 5px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--demo-border); }
 .demo-banner form { margin-left: auto; flex-shrink: 0; }
 .demo-banner button { font: inherit; background: var(--demo-button); border: 1px solid var(--demo-button); color: #ffffff; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
 .demo-banner button:hover { background: var(--demo-hover); }

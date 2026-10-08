@@ -1,5 +1,10 @@
 import Config
 
+config :dashboard_host, :service_identity, %{
+  application_name: System.get_env("LOOM_APPLICATION_NAME", "Dashboard demo"),
+  environment: System.get_env("LOOM_ENVIRONMENT", "Demo")
+}
+
 {:ok, http_ip} =
   System.get_env("LOOM_HTTP_IP", "127.0.0.1") |> String.to_charlist() |> :inet.parse_address()
 

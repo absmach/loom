@@ -23,7 +23,7 @@ const output = process.env.LOOM_SCREENSHOTS || '/tmp/loom-dashboard-shell';
       await page.waitForFunction(() => window.loomShellNavigationDone && document.querySelector('.phx-connected'));
     };
     const shellState = (name, value) => page.waitForFunction(([name, value]) => document.querySelector('#loom-dashboard').dataset[name] === value, [name, value]);
-    const noOverflow = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Page must not overflow horizontally: ${page.url()}`);
+    const noOverflow = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.loom-main').scrollWidth <= document.querySelector('.loom-main').clientWidth), `Page must not overflow horizontally: ${page.url()}`);
     await visit('/loom');
     await shellState('theme', 'dark'); // Dark is the default even with a light OS preference.
     const colors = () => page.locator('#loom-dashboard').evaluate(el => {
@@ -100,6 +100,76 @@ const output = process.env.LOOM_SCREENSHOTS || '/tmp/loom-dashboard-shell';
       await noOverflow();
       await page.screenshot({path: `${output}/${section}.png`, fullPage: true});
     }
+    await page.setViewportSize({width: 1440, height: 800});
+    await visit('/loom/execution?workspace=studio&resource_tab=workers&q=shell-navigation');
+    for (const section of ['capacity', 'execution', 'sandboxes', 'settings', 'organization']) {
+      const nav = page.locator(`#${section}-nav`);
+      await nav.scrollIntoViewIfNeeded();
+      const before = await page.locator('.loom-sidebar-scroll').evaluate(el => el.scrollTop);
+      assert(before > 0, 'Exercise navigation with a scrolled sidebar');
+      await navigate(`#${section}-nav`);
+      await page.waitForSelector(`#${section}-nav[aria-current="page"]`);
+      const after = await page.locator('.loom-sidebar-scroll').evaluate(el => el.scrollTop);
+      assert(Math.abs(after - before) <= 1, `${section} reset sidebar scroll from ${before} to ${after}`);
+      if (['capacity', 'execution', 'sandboxes'].includes(section)) {
+        assert.equal(await page.locator('#execution-tabs').count(), 0);
+        assert.equal(new URL(page.url()).searchParams.get('q'), 'shell-navigation');
+        assert.equal(new URL(page.url()).searchParams.get('workspace'), 'studio');
+      }
+    }
+    // Every destination must leave the menu in place, even from a scrolled page.
+    for (const viewport of [{width: 1440, height: 800}, {width: 900, height: 600}, {width: 390, height: 844}]) {
+      await page.setViewportSize(viewport);
+      const mobile = viewport.width <= 760;
+      const labels = await page.locator('.loom-sidebar nav a').allTextContents();
+      for (const label of labels) {
+        if (mobile) await page.getByRole('button', {name: 'Open navigation', exact: true}).click();
+        const link = page.locator('.loom-sidebar nav').getByRole('link', {name: label.trim(), exact: true});
+        await page.locator('.loom-main').evaluate(el => { el.scrollTop = 300; });
+        await link.scrollIntoViewIfNeeded();
+        const position = () => page.locator('.loom-sidebar').evaluate(el => ({
+          top: el.getBoundingClientRect().top,
+          scroll: el.querySelector('.loom-sidebar-scroll').scrollTop,
+          document: window.scrollY,
+        }));
+        const before = await position();
+        // A selected link can be a no-op, so wait for its active state instead of an event.
+        await link.click();
+        await page.waitForFunction(label => [...document.querySelectorAll('.loom-sidebar nav a')]
+          .some(el => el.textContent.trim() === label && el.getAttribute('aria-current') === 'page'), label.trim());
+        await page.waitForTimeout(150);
+        const after = await position();
+        assert.deepEqual(after, before, `${label.trim()} moved the menu at ${viewport.width}px`);
+        assert.equal(after.document, 0, 'The host document must not scroll around the dashboard');
+        if (mobile) await shellState('navOpen', 'false');
+        await noOverflow();
+      }
+    }
+    await page.setViewportSize({width: 1440, height: 800});
+    await visit('/loom/execution?resource_tab=capacity');
+    const refresh = async () => {
+      const before = await page.locator('#telemetry-freshness time').last().getAttribute('datetime');
+      await page.waitForFunction(before => [...document.querySelectorAll('#telemetry-freshness time')].at(-1)?.getAttribute('datetime') !== before, before);
+    };
+    for (const id of ['capacity-cohort-details', 'api-telemetry-details']) {
+      await page.locator(`#${id} > summary`).click();
+      await refresh(); await refresh();
+      assert(await page.locator(`#${id}`).evaluate(el => el.open), `${id} closed during refresh`);
+      await page.locator(`#${id} > summary`).click();
+      await refresh();
+      assert.equal(await page.locator(`#${id}`).evaluate(el => el.open), false, `${id} reopened during refresh`);
+    }
+    await visit('/loom/overview');
+    await page.locator('#overview-attention-details > summary').click();
+    const observed = await page.locator('#overview-recent .loom-pagination').innerText();
+    await page.waitForFunction(before => document.querySelector('#overview-recent .loom-pagination').textContent.trim() !== before, observed.trim());
+    assert(await page.locator('#overview-attention-details').evaluate(el => el.open), 'Overview disclosure closed during refresh');
+    await visit('/loom/settings');
+    assert.equal(await page.locator('nav[aria-label="Administration"]').count(), 0);
+    assert.equal(await page.locator('nav[aria-label="Settings sections"] a').count(), 7);
+    assert.equal(await page.locator('#settings-page dt').filter({hasText: /^Application ID$/}).count(), 1);
+    await page.screenshot({path: `${output}/settings-desktop.png`, fullPage: true});
+    await page.setViewportSize({width: 1440, height: 1080});
     await visit('/loom/overview');
     await page.waitForSelector('#overview-page');
     await noOverflow();

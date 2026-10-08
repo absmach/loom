@@ -100,7 +100,7 @@ defmodule Loom.Dashboard.Administration do
         Map.take(params, ~w(workspace))
       )
 
-  def title(:settings), do: "General settings"
+  def title(:settings), do: "Settings"
   def title(:organization), do: "Organization"
   def title(:webhooks), do: "Webhooks"
 
@@ -176,6 +176,8 @@ defmodule Loom.Dashboard.Administration do
   attr(:notice, :string, default: nil)
 
   def page(assigns) do
+    assigns = assign(assigns, :settings_tab, Loom.Dashboard.Settings.selected(assigns.params))
+
     ~H"""
     <div id={"#{@section}-page"}>
       <div class="loom-heading">
@@ -188,15 +190,13 @@ defmodule Loom.Dashboard.Administration do
           class="loom-button"
         >Manage in host →</.link>
       </div>
-      <div class={if @section == :settings, do: "loom-admin-layout", else: "loom-admin-stack"}>
-        <nav class="loom-view-tabs loom-admin-nav" aria-label="Administration">
-          <.link
-            :for={section <- [:settings, :organization, :webhooks]}
-            navigate={path(@base, section, @params)}
-            aria-current={if section == @section, do: "page"}
-            class={if section == @section, do: "is-active"}
-          >{title(section)}</.link>
-        </nav>
+      <div class={if @section == :settings, do: "loom-settings-layout", else: "loom-admin-stack"}>
+        <Loom.Dashboard.Settings.navigation
+          :if={@section == :settings}
+          base={@base}
+          params={@params}
+          tab={@settings_tab}
+        />
         <div class="loom-admin-content">
           <p :if={@notice} class="loom-callout" role="status">{@notice}</p>
           <section
@@ -224,7 +224,10 @@ defmodule Loom.Dashboard.Administration do
             </div>
           </section>
           <details
-            :if={@state.data && @state.data[:editable] && !@pending}
+            :if={
+              @state.data && @state.data[:editable] && !@pending &&
+                (@section != :settings || @settings_tab == "general")
+            }
             id="admin-editor"
             phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
             open={@section == :settings || @state.data.entries == []}
@@ -279,20 +282,35 @@ defmodule Loom.Dashboard.Administration do
               <button class="loom-button loom-button-primary">Review change</button>
             </form>
           </details>
-          <section :if={@section == :settings} class="loom-panel loom-admin-card">
+          <section
+            :if={@section == :settings && @settings_tab == "general"}
+            id="settings-general"
+            class="loom-panel loom-admin-card"
+          >
             <h2>Workspace identity</h2>
+            <p class="loom-settings-description">
+              Workspace · The display name is editable with permission. These identifiers are assigned by your host application.
+            </p>
             <dl class="loom-admin-facts">
               <div>
                 <dt>Display name</dt><dd>{@access.title}</dd>
               </div>
               <div :for={key <- [:application, :tenant, :resource]}>
-                <dt>{String.capitalize(to_string(key))}</dt><dd>{@access.context.scope[key]}</dd>
+                <dt>{String.capitalize(to_string(key))} ID</dt><dd>{@access.context.scope[key]}</dd>
               </div>
               <div>
                 <dt>Evidence timezone</dt><dd>UTC</dd>
               </div>
             </dl>
           </section>
+          <Loom.Dashboard.Settings.panels
+            :if={@section == :settings}
+            base={@base}
+            params={@params}
+            tab={@settings_tab}
+            state={@state}
+            access={@access}
+          />
           <section :if={@section == :organization} class="loom-panel loom-admin-card">
             <h2>Your access</h2>
             <dl class="loom-admin-facts">
@@ -335,7 +353,13 @@ defmodule Loom.Dashboard.Administration do
             </div>
           </section>
           <div class={@section == :webhooks && "loom-integration-layout"}>
-            <div :if={@state.data && @section != :organization} class="loom-admin-grid">
+            <div
+              :if={
+                @state.data &&
+                  (@section == :webhooks || (@section == :settings && @settings_tab == "data"))
+              }
+              class="loom-admin-grid"
+            >
               <section
                 :for={entry <- @state.data.entries}
                 class="loom-panel loom-admin-card"
@@ -394,7 +418,13 @@ defmodule Loom.Dashboard.Administration do
             </section>
           </div>
           <details
-            :if={@state.data && (@state.data[:audit] || []) != []}
+            :if={
+              @state.data && (@state.data[:audit] || []) != [] &&
+                (@section != :settings || @settings_tab == "history")
+            }
+            id={"#{@section}-recent-changes"}
+            phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+            open={@section == :settings}
             class="loom-panel loom-admin-card"
           >
             <summary>Recent changes</summary><ol class="loom-admin-audit">
@@ -461,7 +491,7 @@ defmodule Loom.Dashboard.Administration do
     """
   end
 
-  defp description(:settings), do: "A place for the essentials. Every setting has an owner."
+  defp description(:settings), do: "Manage your workspace, preferences and operational settings."
   defp description(:organization), do: "The people behind the decisions."
   defp description(:webhooks), do: "Bring product events into the workflow."
   defp empty_title(:settings), do: "No additional settings supplied"

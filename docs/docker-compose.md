@@ -52,6 +52,28 @@ The chosen ports and current user's UID/GID are retained in
 ports later. This profile runs one worker; do not scale workers onto its shared
 journal directory.
 
+### Application and environment labels
+
+The Workflows page shows the application's display name and deployment environment
+separately from the selected workspace. Configure these in
+`.local/compose/compose.env`:
+
+```dotenv
+LOOM_APPLICATION_NAME=My application
+LOOM_ENVIRONMENT=Development
+```
+
+Recreate the dashboard host to apply them:
+
+```sh
+docker compose --env-file .local/compose/compose.env up -d --no-deps --wait loom
+```
+
+The local demo defaults are `Dashboard demo` and `Demo`. These are display metadata;
+changing them does not rename workspace records, application scope IDs or stored
+workflows. Rename a workspace through Settings → General. Environment is supplied
+explicitly, never inferred from a workspace or application name.
+
 ## Stop, reopen and inspect
 
 ```sh

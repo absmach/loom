@@ -254,6 +254,13 @@ See the [telemetry contract](../../docs/internal/design/api-telemetry.md).
 
 ## Workspace selector
 
+Application/environment labels come from runtime `:service_identity` configuration.
+Set `LOOM_APPLICATION_NAME` and `LOOM_ENVIRONMENT` before starting the host; their
+local demo defaults are `Dashboard demo` and `Demo`. The labels describe the
+application that supplies the workflow catalog. They are separate from the saved
+workspace display name and do not change native scope IDs. Compose forwards both
+settings; see [local configuration](../../docs/docker-compose.md#application-and-environment-labels).
+
 The dashboard now offers **Studio demo**, **Review workspace**, and **Sandbox ·
 separate instance**. Studio and Review use different native resource scopes in the
 same durable instance. Sandbox uses its own ephemeral ETS instance and resets when
@@ -476,7 +483,7 @@ webhook delivery records. On an existing preview, stop the host and run
 verifies the existing migration checksum and applies the additive migration; it
 does not reset workflow data. Runtime credentials cannot create tables.
 
-The local fixture account starts as workspace owner. General settings edits its
+The local fixture account starts as workspace owner. Settings → General edits its
 persisted display name. Organization adds/removes actor IDs and grants viewer,
 operator or owner roles; the engine rechecks these grants. Viewers may inspect;
 operators may submit and control workflows/schedules; owners also manage members,

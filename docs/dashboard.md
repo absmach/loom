@@ -24,8 +24,18 @@ an expired discovery cursor when the underlying evidence changes.
 
 ## Workspace administration
 
-In the runnable PostgreSQL host, **General settings** saves the workspace display
-name; **Organization** grants viewer, operator or owner access to an authenticated
+**Settings** has its own section menu: General, Appearance, Members & access,
+Integrations, Execution & limits, Data & retention, and Change history. Sections
+can be bookmarked with `settings_tab` while retaining the selected workspace.
+Appearance changes the theme and desktop navigation style immediately in this
+browser. These preferences persist when browser storage is available; timestamps
+remain in UTC. General saves the workspace display name in the runnable host and
+shows the host-assigned identity. Data & retention reports host configuration and
+links to Storage. Change history shows the recent administration records shared
+with your access. The remaining sections link to the existing management screens,
+with workspace and instance scope stated before opening their controls.
+
+In the runnable PostgreSQL host, **Organization** grants viewer, operator or owner access to an authenticated
 actor ID or removes that access. Every change requires review and a reason.
 The final owner cannot be removed. Role changes affect the next authorization
 check, including an already open dashboard. Adding a member grants access; it does

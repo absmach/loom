@@ -4,6 +4,29 @@ defmodule DashboardHost.ResourcesTest do
   import Phoenix.LiveViewTest
   @endpoint DashboardHost.Endpoint
 
+  test "configured application identity is displayed once and keeps workspace scope" do
+    original = Application.fetch_env!(:dashboard_host, :service_identity)
+    on_exit(fn -> Application.put_env(:dashboard_host, :service_identity, original) end)
+    identity = %{application_name: "Support assistant", environment: "Staging"}
+    Application.put_env(:dashboard_host, :service_identity, identity)
+
+    context = DashboardHost.Demo.context()
+    assert {:ok, catalog} = DashboardHost.ServiceResources.snapshot(context, %{})
+    assert catalog.services == [Map.put(identity, :scope, context.scope)]
+    assert {:ok, resources} = Loom.resources(DashboardHost.Loom, context)
+    assert resources.services == [identity]
+
+    {:ok, view, _} = live(build_conn(), "/loom/workflows?workspace=studio")
+    assert has_element?(view, "#service-identity", "Application: Support assistant")
+    assert has_element?(view, "#service-identity", "Environment: Staging")
+    refute has_element?(view, ".loom-workflow-card header .loom-badge")
+    assert has_element?(view, ".loom-workflow-card", "Product brief · Studio")
+
+    render_patch(view, "/loom/workflows?workspace=review")
+    refute has_element?(view, "#service-identity", "Support assistant")
+    assert has_element?(view, "#workflows-empty")
+  end
+
   test "registry links exact templates and scopes remain distinct" do
     {:ok, %{workflow_id: id}} =
       DashboardHost.Demo.submit("Product brief · Studio", "wait", 0, :suspend)
@@ -116,15 +139,15 @@ defmodule DashboardHost.ResourcesTest do
 
   test "workers and sandboxes remain independent of instance capacity controls" do
     {:ok, view, _} = live(build_conn(), "/loom/execution?workspace=studio&q=no-such-run")
-    assert has_element?(view, "#execution-tab-workers[aria-current='page']")
+    assert has_element?(view, "#execution-nav[aria-current='page']")
     assert has_element?(view, "[data-executor='demo-healthy']", "Connected")
     assert has_element?(view, "[data-executor='demo-healthy']", "fixture.draft")
     assert has_element?(view, "[data-executor='demo-stale']", "Unknown")
     refute has_element?(view, "#capacity-control")
-    view |> element("#execution-tab-sandboxes") |> render_click()
+    view |> element("#sandboxes-nav") |> render_click()
     assert has_element?(view, "#sandboxes-empty", "No authorized sandbox mappings")
     refute has_element?(view, "#executor-inventory")
-    view |> element("#execution-tab-capacity") |> render_click()
+    view |> element("#capacity-nav") |> render_click()
     assert has_element?(view, "#capacity-control")
     assert has_element?(view, "#execution-cohort-total strong", "0")
     assert :sys.get_state(view.pid).socket.assigns.params["workspace"] == "studio"

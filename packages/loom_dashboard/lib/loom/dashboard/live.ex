@@ -214,6 +214,10 @@ defmodule Loom.Dashboard.Live do
           else: if(socket.assigns.live_action == :index, do: RunsView.resolve(params))
         ),
       "resource_tab" => if(socket.assigns.live_action == :execution, do: Resources.tab(params)),
+      "settings_tab" =>
+        if(socket.assigns.live_action == :settings,
+          do: Loom.Dashboard.Settings.selected(params)
+        ),
       "columns" => Map.get(params, "columns"),
       "batch" => text(params["batch"], 256),
       "capacity" => text(params["capacity"], 256),
@@ -1656,10 +1660,16 @@ defmodule Loom.Dashboard.Live do
               }
               id={if tab == "workers", do: "execution-nav", else: tab <> "-nav"}
               navigate={
-                Resources.execution_path(
-                  @base_path,
-                  Map.put(Map.take(@params, ["workspace"]), "resource_tab", tab)
-                )
+                if @live_action != :execution,
+                  do:
+                    Resources.execution_path(
+                      @base_path,
+                      Map.put(Map.take(@params, ["workspace"]), "resource_tab", tab)
+                    )
+              }
+              patch={
+                if @live_action == :execution,
+                  do: Resources.execution_path(@base_path, Map.put(@params, "resource_tab", tab))
               }
               class={[
                 "loom-nav-item",

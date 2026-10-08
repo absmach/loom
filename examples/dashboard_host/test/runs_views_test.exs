@@ -69,14 +69,14 @@ defmodule DashboardHost.RunsViewsTest do
       assert path =~ "#{key}=unknown-receipt"
       assert path =~ "workspace=studio"
       {:ok, view, _} = live(build_conn(), path)
-      assert has_element?(view, "#execution-tab-capacity[aria-current='page']")
+      assert has_element?(view, "#capacity-nav[aria-current='page']")
     end
 
     {:ok, invalid, _} = live(build_conn(), "/loom?view=unknown&budget=receipt")
     assert has_element?(invalid, "#runs-view-all[aria-current='page']")
   end
 
-  test "reviewed control stays bound across tabs without submitting, then clears on scope change" do
+  test "reviewed control stays bound across resource pages without submitting, then clears on scope change" do
     {:ok, view, _} = live(build_conn(), "/loom/execution?resource_tab=capacity")
     view |> element("#capacity-edit") |> render_click()
 
@@ -86,7 +86,7 @@ defmodule DashboardHost.RunsViewsTest do
 
     command = :sys.get_state(view.pid).socket.assigns.capacity.command
     assert command
-    view |> element("#execution-tab-workers") |> render_click()
+    view |> element("#execution-nav") |> render_click()
     send(view.pid, :refresh)
     render(view)
     state = :sys.get_state(view.pid).socket.assigns.capacity
@@ -94,7 +94,7 @@ defmodule DashboardHost.RunsViewsTest do
     refute state.confirmed
     refute state.busy
     refute has_element?(view, "#capacity-control")
-    view |> element("#execution-tab-capacity") |> render_click()
+    view |> element("#capacity-nav") |> render_click()
     assert has_element?(view, "#capacity-preview-panel")
     assert :sys.get_state(view.pid).socket.assigns.capacity.command == command
     render_patch(view, "/loom/execution?resource_tab=capacity&workspace=sandbox")

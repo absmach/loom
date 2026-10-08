@@ -961,6 +961,12 @@ Editable catalogs also provide `editable: true`, a nonnegative `revision`, and
 `templates: [%{id: ..., label: ..., digest: ...}]` for webhook creation. The digest
 must bind both definition and input. Optional `audit` (latest 20) and `deliveries`
 (latest 20) provide the history shown by the shipped host.
+Set `audit_available: false` and omit restricted audit records when history is not
+shared with the current actor; this distinguishes unavailable history from an
+empty history. Settings catalogs display their `entries` under Data & retention.
+The Settings section menu uses the `settings_tab` URL parameter and preserves the
+workspace. Appearance preferences are browser-local; links to access, integrations,
+capacity, budget and storage retain the existing authorization and review flows.
 
 The dashboard reviews the action, fields, workspace and revision, generates a
 command ID, re-resolves access before confirmation and passes `%{command_id: ...,
