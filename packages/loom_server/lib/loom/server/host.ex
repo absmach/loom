@@ -23,16 +23,7 @@ defmodule Loom.Server.Host do
 
   @impl true
   def init(options) do
-    pool_name = Keyword.fetch!(options, :pool_name)
-    true = is_atom(pool_name) and pool_name != nil
-    instance = Keyword.fetch!(options, :instance)
-    name = Keyword.fetch!(instance, :name)
-    true = is_atom(name) and name != nil
-    false = Keyword.has_key?(instance, :storage)
-    %{module: _, options: _} = Keyword.fetch!(instance, :authorization)
-    server = Keyword.put(Keyword.fetch!(options, :server), :instance, name)
-    # Check listener configuration before opening storage.
-    Loom.Server.Router.init(Keyword.delete(server, :http))
+    {pool_name, instance, server} = configuration!(options)
 
     children = [
       {Loom.Server.Host.Storage, {pool_name, Keyword.fetch!(options, :postgres)}},
@@ -51,9 +42,40 @@ defmodule Loom.Server.Host do
   end
 
   @doc false
+  def configuration!(options) do
+    pool_name = Keyword.fetch!(options, :pool_name)
+    true = is_atom(pool_name) and pool_name != nil
+    instance = Keyword.fetch!(options, :instance)
+    name = Keyword.fetch!(instance, :name)
+    true = is_atom(name) and name != nil
+    false = Keyword.has_key?(instance, :storage)
+    %{module: _, options: _} = Keyword.fetch!(instance, :authorization)
+    server = Keyword.put(Keyword.fetch!(options, :server), :instance, name)
+    # Check listener configuration before opening storage.
+    Loom.Server.Router.init(Keyword.delete(server, :http))
+
+    {pool_name, instance, server}
+  end
+
+  @doc false
   def start_instance(options, pool_name) do
     backend = Loom.Server.Host.Storage.backend(pool_name)
-    Loom.start_link(Keyword.put(options, :storage, backend))
+
+    case Loom.start_link(Keyword.put(options, :storage, backend)) do
+      {:ok, instance} ->
+        # Complete native recovery before publishing an HTTP listener.
+        case Loom.Instance.await_recovery(instance) do
+          :ok ->
+            {:ok, instance}
+
+          error ->
+            Supervisor.stop(instance)
+            error
+        end
+
+      error ->
+        error
+    end
   end
 end
 

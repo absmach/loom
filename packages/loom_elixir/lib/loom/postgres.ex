@@ -18,6 +18,10 @@ defmodule Loom.Postgres do
   separate migrated pool. Legacy migration is an explicit offline tool operation.
   """
 
+  @doc "Advisory candidate probe; true does not grant ownership or permission to dispatch."
+  def owner_available?(config, instance_id),
+    do: :loom_pg_owner.available(Map.new(config), instance_id)
+
   def migrate(config), do: :loom_pg_migrations.migrate(Map.new(config))
   def grant_runtime(config, role), do: :loom_pg_migrations.grant_runtime(Map.new(config), role)
   def start_pool(name, config), do: :loom_pg_pool.start(name, Map.new(config))

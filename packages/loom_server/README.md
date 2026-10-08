@@ -160,7 +160,7 @@ workflows can opt into reattachment of their original attempts after restart. Se
 presence, trace propagation, bounded composition, stable-call accounting and resource
 fencing are implemented. S4 adds named-pool fairness and the Airlock integration;
 production cutover still needs the later storage/recovery, operating-envelope and
-product integration gates. Deploy schema 14 explicitly before starting this version.
+product integration gates. Deploy schema 15 explicitly before starting this version.
 
 ## Packaged durable host
 
@@ -181,6 +181,10 @@ Use `Loom.Server.Host` when the service should own its runtime pool and instance
 Migrate separately with administrative credentials. The host stops its listener
 when the pool or instance dies and has a temporary child specification; deliberate
 host restart is required. See the [release example](../../examples/service_host/README.md).
+
+For automatic coordinator failover, use `Loom.Server.HA` with remote-only operations
+and reattachment. The [HA guide](../../docs/high-availability.md) specifies the
+active/standby topology, readiness routing and measured qualification limits.
 
 Remote operation entries add `dispatch: :remote`. A worker principal has exactly
 `roles: [:worker]` and a stable actor ID. That credential can only use capability

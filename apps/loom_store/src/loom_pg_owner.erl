@@ -2,9 +2,32 @@
 %% The parent owns its lifetime. Losing the session is fail-stop, never reconnect.
 -module(loom_pg_owner).
 -behaviour(gen_server).
--export([start/2, stop/1, handle/1, init/1, handle_call/3, handle_cast/2,
+-export([available/2, start/2, stop/1, handle/1, init/1, handle_call/3, handle_cast/2,
     handle_info/2, terminate/2, code_change/3]).
 -define(LOCK_NAMESPACE,2147483101).
+
+%% Advisory probe only. The dedicated lock in acquire/2 remains authoritative.
+available(Config, Id) when is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 256 ->
+    case loom_pg_connection:open(Config) of
+        {ok, P} ->
+            Caller = self(), Token = make_ref(),
+            Watch = spawn(fun() ->
+                Ref = monitor(process, Caller),
+                receive {done, Token} -> demonitor(Ref, [flush]);
+                    {'DOWN', Ref, process, Caller, _} -> exit(P, kill) end
+            end),
+            try loom_pg_connection:query(P,
+                "SELECT NOT EXISTS(SELECT 1 FROM loom.instances i JOIN pg_locks l "
+                "ON l.pid=i.owner_backend_pid AND l.classid=$2::oid AND l.objid=i.owner_lock_id::oid "
+                "AND l.locktype='advisory' AND l.objsubid=2 AND l.granted "
+                "AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database()) "
+                "WHERE i.instance_id=$1)", [Id, ?LOCK_NAMESPACE]) of
+                {ok, _, [{Available}]} -> {ok, Available};
+                {error, Reason} -> {error, Reason}
+            after Watch ! {done, Token}, epgsql:close(P) end;
+        Error -> Error
+    end;
+available(_, _) -> {error, invalid_instance_id}.
 
 start(Id,Pool) -> gen_server:start(?MODULE,{self(),Id,Pool},[]).
 stop(P) -> try gen_server:stop(P) catch exit:_ -> ok end.

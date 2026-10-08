@@ -1,0 +1,646 @@
+{
+  "phase": "batch3-coordinator-ha-scale",
+  "result": "passed",
+  "source_sha256": "9d9f3c73ad572bb200ebdef9414229b686186839de7061cff8aa0d985a3413c7",
+  "revision": "2718f73ba17e99dda8844777f56c5abe01419c89",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "start-primary",
+      "result": "passed",
+      "log": "start-primary.log",
+      "exit_code": 0,
+      "seconds": 0.345
+    },
+    {
+      "name": "archive-permissions-primary",
+      "result": "passed",
+      "log": "archive-permissions-primary.log",
+      "exit_code": 0,
+      "seconds": 0.087
+    },
+    {
+      "name": "filesystem",
+      "result": "passed",
+      "log": "filesystem.log",
+      "exit_code": 0,
+      "seconds": 0.005
+    },
+    {
+      "name": "disk",
+      "result": "passed",
+      "log": "disk.log",
+      "exit_code": 0,
+      "seconds": 0.006
+    },
+    {
+      "name": "cpu",
+      "result": "passed",
+      "log": "cpu.log",
+      "exit_code": 0,
+      "seconds": 0.011
+    },
+    {
+      "name": "memory",
+      "result": "passed",
+      "log": "memory.log",
+      "exit_code": 0,
+      "seconds": 0.004
+    },
+    {
+      "name": "space",
+      "result": "passed",
+      "log": "space.log",
+      "exit_code": 0,
+      "seconds": 0.004
+    },
+    {
+      "name": "load",
+      "result": "passed",
+      "log": "load.log",
+      "exit_code": 0,
+      "seconds": 0.005
+    },
+    {
+      "name": "database-settings",
+      "result": "passed",
+      "log": "database-settings.log",
+      "exit_code": 0,
+      "seconds": 0.134
+    },
+    {
+      "name": "container-limits",
+      "result": "passed",
+      "log": "container-limits.log",
+      "exit_code": 0,
+      "seconds": 0.026
+    },
+    {
+      "name": "schema",
+      "result": "passed",
+      "log": "schema.log",
+      "exit_code": 0,
+      "seconds": 1.772
+    },
+    {
+      "name": "compile",
+      "result": "passed",
+      "log": "compile.log",
+      "exit_code": 0,
+      "seconds": 1.059
+    },
+    {
+      "name": "ha-lifecycle",
+      "result": "passed",
+      "log": "ha-lifecycle.log",
+      "exit_code": 0,
+      "seconds": 1.389
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.149
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.119
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.102
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.136
+    },
+    {
+      "name": "terminate-frozen-session",
+      "result": "passed",
+      "log": "terminate-frozen-session.log",
+      "exit_code": 0,
+      "seconds": 0.119
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.119
+    },
+    {
+      "name": "database-outage",
+      "result": "passed",
+      "log": "database-outage.log",
+      "exit_code": 0,
+      "seconds": 0.359
+    },
+    {
+      "name": "database-return",
+      "result": "passed",
+      "log": "database-return.log",
+      "exit_code": 0,
+      "seconds": 0.219
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.142
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.143
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.158
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "log": "cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.395
+    },
+    {
+      "name": "disk-cleanup",
+      "result": "passed",
+      "log": "disk-cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.635
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "simultaneous-start",
+      "result": "passed",
+      "active": 0
+    },
+    {
+      "name": "process-death",
+      "result": "passed",
+      "takeover_seconds": 0.88,
+      "previous": 0,
+      "active": 1,
+      "same_workflow": true,
+      "same_claim": true,
+      "effect_count": 1,
+      "charge_count": 1
+    },
+    {
+      "name": "database-partition",
+      "result": "passed",
+      "takeover_seconds": 1.061,
+      "previous": 1,
+      "active": 0,
+      "same_workflow": true,
+      "same_claim": true,
+      "effect_count": 1,
+      "charge_count": 1
+    },
+    {
+      "name": "blackhole",
+      "result": "passed",
+      "takeover_seconds": 1.928,
+      "previous": 0,
+      "active": 1,
+      "same_workflow": true,
+      "same_claim": true,
+      "effect_count": 1,
+      "charge_count": 1
+    },
+    {
+      "name": "frozen-stale-owner",
+      "result": "passed",
+      "takeover_seconds": 1.462,
+      "stale_write": {
+        "result": "{:postgres, :stale_owner}",
+        "healthy_connection": true,
+        "alive_borrower": true
+      }
+    },
+    {
+      "name": "database-outage-recovery",
+      "result": "passed",
+      "no_ready_owner_during_outage": true
+    },
+    {
+      "name": "standby-restart",
+      "result": "passed",
+      "active_unchanged": true
+    },
+    {
+      "name": "drained-takeover",
+      "result": "passed",
+      "admission_stayed_closed": true
+    },
+    {
+      "name": "large-history-recovery",
+      "result": "passed",
+      "takeover_seconds": 1.21,
+      "previous": 1,
+      "active": 0,
+      "same_workflow": true,
+      "same_claim": true,
+      "effect_count": 1,
+      "charge_count": 1
+    }
+  ],
+  "media": "/src/loom/_build/loom-pg6-aab2ba9a54ed-acjgusd_",
+  "settings": {
+    "archive_mode": "on",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_connections": "32",
+    "server_version": "18.6 (Debian 18.6-1.pgdg13+2)",
+    "shared_buffers": "32768",
+    "synchronous_commit": "on",
+    "wal_level": "replica",
+    "work_mem": "8192"
+  },
+  "filesystem": {
+    "target": "/",
+    "source": "/dev/nvme0n1p2",
+    "fstype": "ext4",
+    "options": "rw,noatime"
+  },
+  "scale_progress": [
+    {
+      "seconds": 60.02,
+      "counts": {
+        "a": 122,
+        "b": 117
+      },
+      "node": {
+        "memory": 91630368,
+        "processes": 2176,
+        "state": "active",
+        "monotonic_ms": -576460651050,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 120.04,
+      "counts": {
+        "a": 239,
+        "b": 236
+      },
+      "node": {
+        "memory": 106171336,
+        "processes": 3822,
+        "state": "active",
+        "monotonic_ms": -576460590997,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 180.05,
+      "counts": {
+        "a": 357,
+        "b": 354
+      },
+      "node": {
+        "memory": 117540680,
+        "processes": 5488,
+        "state": "active",
+        "monotonic_ms": -576460531001,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 240.07,
+      "counts": {
+        "a": 475,
+        "b": 472
+      },
+      "node": {
+        "memory": 128537552,
+        "processes": 7118,
+        "state": "active",
+        "monotonic_ms": -576460470990,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 300.09,
+      "counts": {
+        "a": 587,
+        "b": 583
+      },
+      "node": {
+        "memory": 150752712,
+        "processes": 8701,
+        "state": "active",
+        "monotonic_ms": -576460410960,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 360.1,
+      "counts": {
+        "a": 697,
+        "b": 693
+      },
+      "node": {
+        "memory": 162782456,
+        "processes": 10233,
+        "state": "active",
+        "monotonic_ms": -576460350947,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 420.12,
+      "counts": {
+        "a": 804,
+        "b": 800
+      },
+      "node": {
+        "memory": 173110800,
+        "processes": 11731,
+        "state": "active",
+        "monotonic_ms": -576460290950,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 480.14,
+      "counts": {
+        "a": 911,
+        "b": 912
+      },
+      "node": {
+        "memory": 179659896,
+        "processes": 13269,
+        "state": "active",
+        "monotonic_ms": -576460230954,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 540.15,
+      "counts": {
+        "a": 1022,
+        "b": 1020
+      },
+      "node": {
+        "memory": 202592848,
+        "processes": 14790,
+        "state": "active",
+        "monotonic_ms": -576460170954,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "seconds": 600.17,
+      "counts": {
+        "a": 1137,
+        "b": 1134
+      },
+      "node": {
+        "memory": 215032064,
+        "processes": 16394,
+        "state": "active",
+        "monotonic_ms": -576460110951,
+        "last_failure": null,
+        "acquisitions": 1,
+        "attempts": 2
+      }
+    }
+  ],
+  "scale": {
+    "runs": 2273,
+    "applications": 2,
+    "submitters": 8,
+    "historical_calls": 10240,
+    "seconds": 601.1695252569998,
+    "request_p95_ms": 164.01514900007896,
+    "requests": 43428,
+    "runs_per_second": 3.7809634462563504,
+    "retained_memory_growth_bytes": 98348920,
+    "counts": {
+      "a": 1140,
+      "b": 1138
+    },
+    "samples": [
+      {
+        "seconds": 60.02,
+        "counts": {
+          "a": 122,
+          "b": 117
+        },
+        "node": {
+          "memory": 91630368,
+          "processes": 2176,
+          "state": "active",
+          "monotonic_ms": -576460651050,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 120.04,
+        "counts": {
+          "a": 239,
+          "b": 236
+        },
+        "node": {
+          "memory": 106171336,
+          "processes": 3822,
+          "state": "active",
+          "monotonic_ms": -576460590997,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 180.05,
+        "counts": {
+          "a": 357,
+          "b": 354
+        },
+        "node": {
+          "memory": 117540680,
+          "processes": 5488,
+          "state": "active",
+          "monotonic_ms": -576460531001,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 240.07,
+        "counts": {
+          "a": 475,
+          "b": 472
+        },
+        "node": {
+          "memory": 128537552,
+          "processes": 7118,
+          "state": "active",
+          "monotonic_ms": -576460470990,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 300.09,
+        "counts": {
+          "a": 587,
+          "b": 583
+        },
+        "node": {
+          "memory": 150752712,
+          "processes": 8701,
+          "state": "active",
+          "monotonic_ms": -576460410960,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 360.1,
+        "counts": {
+          "a": 697,
+          "b": 693
+        },
+        "node": {
+          "memory": 162782456,
+          "processes": 10233,
+          "state": "active",
+          "monotonic_ms": -576460350947,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 420.12,
+        "counts": {
+          "a": 804,
+          "b": 800
+        },
+        "node": {
+          "memory": 173110800,
+          "processes": 11731,
+          "state": "active",
+          "monotonic_ms": -576460290950,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 480.14,
+        "counts": {
+          "a": 911,
+          "b": 912
+        },
+        "node": {
+          "memory": 179659896,
+          "processes": 13269,
+          "state": "active",
+          "monotonic_ms": -576460230954,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 540.15,
+        "counts": {
+          "a": 1022,
+          "b": 1020
+        },
+        "node": {
+          "memory": 202592848,
+          "processes": 14790,
+          "state": "active",
+          "monotonic_ms": -576460170954,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      },
+      {
+        "seconds": 600.17,
+        "counts": {
+          "a": 1137,
+          "b": 1134
+        },
+        "node": {
+          "memory": 215032064,
+          "processes": 16394,
+          "state": "active",
+          "monotonic_ms": -576460110951,
+          "last_failure": null,
+          "acquisitions": 1,
+          "attempts": 2
+        }
+      }
+    ],
+    "duplicate_effects": 0,
+    "duplicate_charges": 0,
+    "held_attempts": 0,
+    "cross_scope_reads": 0,
+    "owner_epochs": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "thresholds": {
+      "minimum_seconds": 600,
+      "minimum_runs": 1024,
+      "minimum_runs_per_second": 2,
+      "maximum_p95_ms": 2000,
+      "maximum_retained_memory_growth_bytes": 268435456
+    },
+    "result": "passed"
+  }
+}

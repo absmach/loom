@@ -1,0 +1,1 @@
+{ "archive_mode" : "on", "fsync" : "on", "full_page_writes" : "on", "max_connections" : "32", "server_version" : "18.6 (Debian 18.6-1.pgdg13+2)", "shared_buffers" : "32768", "synchronous_commit" : "on", "wal_level" : "replica", "work_mem" : "8192" }

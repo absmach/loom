@@ -17,6 +17,7 @@ guides.
 - [ADR 0010: Integrate Airlock for sandboxed agent execution](0010-airlock-agent-execution.md) (direction accepted; integration pending)
 - [ADR 0011: PostgreSQL as Loom's single durable store](0011-postgresql-single-durable-store.md) (implemented; transition complete for the revised development scope)
 - [ADR 0012: Atomic consumes Loom and Airlock as a shared execution platform](0012-atomic-as-loom-service-client.md) (direction accepted; implementation pending)
+- [ADR 0013: PostgreSQL-arbitrated coordinator failover](0013-coordinator-failover.md) (implemented; qualification in batch 3)
 
 ADR 0002 was withdrawn with the external-service migration. Its proposal remains in Git history;
 ADR 0003 records the replacement decision.

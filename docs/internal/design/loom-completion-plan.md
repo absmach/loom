@@ -59,6 +59,19 @@ SDK/API/CLI/MCP/dashboard support and PostgreSQL schema 15 are implemented.
 upgrade contract. Batch 1's model evaluation gate remains separately recorded;
 this batch does not expand the agreed release scope.
 
+## Batch 3 delivery — coordinator HA and scale
+
+The owner authorized this batch after timezone scheduling. The opt-in
+`Loom.Server.HA` wrapper runs two candidates against one authoritative PostgreSQL
+primary, preserving native ownership/transaction fences and conservative remote
+recovery. The fail-stop host and local dashboard Compose deployment remain available.
+[ADR 0013](../decisions/0013-coordinator-failover.md) specifies the topology,
+partitions, deployment/upgrade rules and thresholds declared before measurement.
+[The batch record](ha-scale-batch3.md) records nine passing fault/recovery scenarios
+and 2,273 workflows over ten minutes at 164 ms request p95. The bounded two-process
+profile is qualified. Multi-host infrastructure and database promotion remain deployment
+qualification boundaries; this profile does not manage PostgreSQL HA.
+
 ## AF1 delivery — 2026-10-08
 
 The next Loom-only slice from the restart handoff is implemented: native-derived
@@ -326,8 +339,8 @@ when design work may begin. Owners are code/repository boundaries, not named peo
 | W13 — Partial: settled-checkpoint controlled restore delivered | Recovery across external stores and controlled rollback/restore beyond existing backup/PITR fixtures | W2/W6; archive compatibility W12 | Restore an older Loom snapshot while newer external effects exist; fence old grants, reconcile missing interval and reopen admission only with evidence |
 | W14 — Implemented bounded import/correction profile | Historical accounting import/backfill with provenance, deduplication, corrections and reconciliation | W5/W12 | Import batches resume/replay without double charging, preserve unknowns and original units, reject conflicts; import never starts workflows |
 | W15 — Implemented and qualified in the bounded S2c profile | Optional OpenTelemetry instrumentation and propagation under ADR 0008; host-owned exporter configuration | W1/W2 hooks | API → dispatch → worker → downstream trace; restart/retry links; exporter failure/saturation does not change outcomes or leak sensitive payloads; see S2c/S3 evidence for exporter limits |
-| W16 — Planned | Multi-node coordinator failover and deployment HA with one valid owner per namespace; upgraded worker/receiver fencing | W2/W6/W13; W15 diagnostic support | Kill owner, partition network, reconnect stale owner and fail over database under a specified supported topology; no split-brain acceptance |
-| W17 — Planned | Larger-history/load/soak qualification and documented operating envelope | Single-owner service before first gate; W12/W16 for expanded profiles | Same-candidate throughput/latency/fairness, storage/memory bounds, recovery times and cleanup under published test workload; failures remain failures |
+| W16 — Coordinator failover qualified in ADR 0013's bounded profile | Multi-node coordinator failover and deployment HA with one valid owner per namespace; upgraded worker/receiver fencing | W2/W6/W13; W15 diagnostic support | Kill owner, partition network, reconnect stale owner and fail over database under a specified supported topology; no split-brain acceptance; physical-host and database promotion qualification remain deployment-specific |
+| W17 — Expanded ten-minute profile passed in batch 3 | Larger-history/load/soak qualification and documented operating envelope | Single-owner service before first gate; W12/W16 for expanded profiles | Same-candidate throughput/latency/fairness, storage/memory bounds, recovery times and cleanup under published test workload; failures remain failures |
 | W18 — Planned | Further product integrations: second independent fixture then Lydian, Synth, Clara and Parallax workflows | W11 shared contracts; each product's prerequisites | Product-specific deterministic acceptance, isolated credentials, one owner per run, removal of duplicated orchestration where migrated |
 
 ### W19 — Foundational agent authoring and operation

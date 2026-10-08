@@ -20,7 +20,10 @@ defmodule ServiceHost.Application do
 
     ServiceHost.TraceFixture.start()
 
-    Loom.Server.Host.start_link(
+    supervisor =
+      if Application.fetch_env!(:service_host, :ha), do: Loom.Server.HA, else: Loom.Server.Host
+
+    supervisor.start_link(
       pool_name: :service_host_pool,
       postgres: config,
       instance: [

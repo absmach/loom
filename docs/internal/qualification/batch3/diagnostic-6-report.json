@@ -1,0 +1,134 @@
+{
+  "phase": "batch3-coordinator-ha-scale",
+  "result": "failed",
+  "source_sha256": "3ce68c8255299daac4edbb8c6303c174fc5e104b3e1abed48840981258da9721",
+  "revision": "2718f73ba17e99dda8844777f56c5abe01419c89",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "start-primary",
+      "result": "passed",
+      "log": "start-primary.log",
+      "exit_code": 0,
+      "seconds": 0.333
+    },
+    {
+      "name": "archive-permissions-primary",
+      "result": "passed",
+      "log": "archive-permissions-primary.log",
+      "exit_code": 0,
+      "seconds": 0.071
+    },
+    {
+      "name": "filesystem",
+      "result": "passed",
+      "log": "filesystem.log",
+      "exit_code": 0,
+      "seconds": 0.006
+    },
+    {
+      "name": "disk",
+      "result": "passed",
+      "log": "disk.log",
+      "exit_code": 0,
+      "seconds": 0.003
+    },
+    {
+      "name": "cpu",
+      "result": "passed",
+      "log": "cpu.log",
+      "exit_code": 0,
+      "seconds": 0.015
+    },
+    {
+      "name": "memory",
+      "result": "passed",
+      "log": "memory.log",
+      "exit_code": 0,
+      "seconds": 0.005
+    },
+    {
+      "name": "space",
+      "result": "passed",
+      "log": "space.log",
+      "exit_code": 0,
+      "seconds": 0.002
+    },
+    {
+      "name": "load",
+      "result": "passed",
+      "log": "load.log",
+      "exit_code": 0,
+      "seconds": 0.005
+    },
+    {
+      "name": "database-settings",
+      "result": "passed",
+      "log": "database-settings.log",
+      "exit_code": 0,
+      "seconds": 0.108
+    },
+    {
+      "name": "container-limits",
+      "result": "passed",
+      "log": "container-limits.log",
+      "exit_code": 0,
+      "seconds": 0.026
+    },
+    {
+      "name": "schema",
+      "result": "passed",
+      "log": "schema.log",
+      "exit_code": 0,
+      "seconds": 1.725
+    },
+    {
+      "name": "compile",
+      "result": "passed",
+      "log": "compile.log",
+      "exit_code": 0,
+      "seconds": 1.11
+    },
+    {
+      "name": "ha-lifecycle",
+      "result": "failed",
+      "log": "ha-lifecycle.log",
+      "exit_code": 2,
+      "seconds": 1.132
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "log": "cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.313
+    },
+    {
+      "name": "disk-cleanup",
+      "result": "passed",
+      "log": "disk-cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.531
+    }
+  ],
+  "scenarios": [],
+  "media": "/src/loom/_build/loom-pg6-a5c17966ecfd-ho8e4iqr",
+  "settings": {
+    "archive_mode": "on",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_connections": "32",
+    "server_version": "18.6 (Debian 18.6-1.pgdg13+2)",
+    "shared_buffers": "32768",
+    "synchronous_commit": "on",
+    "wal_level": "replica",
+    "work_mem": "8192"
+  },
+  "filesystem": {
+    "target": "/",
+    "source": "/dev/nvme0n1p2",
+    "fstype": "ext4",
+    "options": "rw,noatime"
+  },
+  "error": "ha-lifecycle failed; see /tmp/loom-batch3-diagnostic-6/ha-lifecycle.log"
+}

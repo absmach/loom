@@ -1,0 +1,208 @@
+{
+  "phase": "batch3-coordinator-ha-scale",
+  "result": "failed",
+  "source_sha256": "4dd705427f9051b6f03398b903a9805d155f25bfbf0dbda738e7d45b3f02b2e2",
+  "revision": "2718f73ba17e99dda8844777f56c5abe01419c89",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "start-primary",
+      "result": "passed",
+      "log": "start-primary.log",
+      "exit_code": 0,
+      "seconds": 0.329
+    },
+    {
+      "name": "archive-permissions-primary",
+      "result": "passed",
+      "log": "archive-permissions-primary.log",
+      "exit_code": 0,
+      "seconds": 0.083
+    },
+    {
+      "name": "filesystem",
+      "result": "passed",
+      "log": "filesystem.log",
+      "exit_code": 0,
+      "seconds": 0.007
+    },
+    {
+      "name": "disk",
+      "result": "passed",
+      "log": "disk.log",
+      "exit_code": 0,
+      "seconds": 0.003
+    },
+    {
+      "name": "cpu",
+      "result": "passed",
+      "log": "cpu.log",
+      "exit_code": 0,
+      "seconds": 0.011
+    },
+    {
+      "name": "memory",
+      "result": "passed",
+      "log": "memory.log",
+      "exit_code": 0,
+      "seconds": 0.005
+    },
+    {
+      "name": "space",
+      "result": "passed",
+      "log": "space.log",
+      "exit_code": 0,
+      "seconds": 0.005
+    },
+    {
+      "name": "load",
+      "result": "passed",
+      "log": "load.log",
+      "exit_code": 0,
+      "seconds": 0.005
+    },
+    {
+      "name": "database-settings",
+      "result": "passed",
+      "log": "database-settings.log",
+      "exit_code": 0,
+      "seconds": 0.14
+    },
+    {
+      "name": "container-limits",
+      "result": "passed",
+      "log": "container-limits.log",
+      "exit_code": 0,
+      "seconds": 0.025
+    },
+    {
+      "name": "schema",
+      "result": "passed",
+      "log": "schema.log",
+      "exit_code": 0,
+      "seconds": 1.562
+    },
+    {
+      "name": "compile",
+      "result": "passed",
+      "log": "compile.log",
+      "exit_code": 0,
+      "seconds": 1.192
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.137
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.132
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.156
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.149
+    },
+    {
+      "name": "terminate-frozen-session",
+      "result": "passed",
+      "log": "terminate-frozen-session.log",
+      "exit_code": 0,
+      "seconds": 0.131
+    },
+    {
+      "name": "owner-epoch",
+      "result": "passed",
+      "log": "owner-epoch.log",
+      "exit_code": 0,
+      "seconds": 0.137
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "log": "cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.326
+    },
+    {
+      "name": "disk-cleanup",
+      "result": "passed",
+      "log": "disk-cleanup.log",
+      "exit_code": 0,
+      "seconds": 0.52
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "simultaneous-start",
+      "result": "passed",
+      "active": 1
+    },
+    {
+      "name": "process-death",
+      "result": "passed",
+      "takeover_seconds": 1.398,
+      "previous": 1,
+      "active": 0,
+      "same_workflow": true,
+      "same_claim": true,
+      "effect_count": 1,
+      "charge_count": 1
+    },
+    {
+      "name": "database-partition",
+      "result": "passed",
+      "takeover_seconds": 1.434,
+      "previous": 0,
+      "active": 1,
+      "same_workflow": true,
+      "same_claim": true,
+      "effect_count": 1,
+      "charge_count": 1
+    },
+    {
+      "name": "blackhole",
+      "result": "passed",
+      "takeover_seconds": 2.535,
+      "previous": 1,
+      "active": 0,
+      "same_workflow": true,
+      "same_claim": true,
+      "effect_count": 1,
+      "charge_count": 1
+    }
+  ],
+  "media": "/src/loom/_build/loom-pg6-d4b75c328889-j0oognrb",
+  "settings": {
+    "archive_mode": "on",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_connections": "32",
+    "server_version": "18.6 (Debian 18.6-1.pgdg13+2)",
+    "shared_buffers": "32768",
+    "synchronous_commit": "on",
+    "wal_level": "replica",
+    "work_mem": "8192"
+  },
+  "filesystem": {
+    "target": "/",
+    "source": "/dev/nvme0n1p2",
+    "fstype": "ext4",
+    "options": "rw,noatime"
+  },
+  "error": "{'result': '{:postgres, :pool_unavailable}'}"
+}

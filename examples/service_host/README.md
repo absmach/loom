@@ -35,6 +35,12 @@ HTTP binds to loopback. The original registered workflows are `fixture-code` and
 Each contains two dependent remote operations. Definitions, policy and operation
 registrations remain trusted deployment configuration.
 
+Set `LOOM_HA=true` with `LOOM_REMOTE_RECOVERY=reattach` to enable automatic
+coordinator candidacy. Run two separate service processes with the same instance
+ID and registry, independent listener addresses, and health-based routing. See the
+[HA guide](../../docs/high-availability.md) for database requirements, deployment
+steps and the separate two-candidate qualification profile.
+
 `worker.exs` runs from `packages/loom_client` in a different VM, with no Loom engine.
 It creates deterministic code/text artifacts, records the operation identity and
 completion body, then deliberately discards/replays completion replies. Its local

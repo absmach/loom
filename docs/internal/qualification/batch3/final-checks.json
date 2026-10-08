@@ -1,0 +1,27 @@
+{
+  "result": "passed",
+  "source_sha256": "9d9f3c73ad572bb200ebdef9414229b686186839de7061cff8aa0d985a3413c7",
+  "checks": [
+    {
+      "command": "python3 scripts/check_architecture.py",
+      "result": "passed"
+    },
+    {
+      "command": "mix format --check-formatted (changed Elixir files)",
+      "result": "passed"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    },
+    {
+      "command": "MIX_ENV=prod ERL_FLAGS=\"+S 4:4\" mix release --overwrite",
+      "cwd": "examples/service_host",
+      "result": "passed"
+    },
+    {
+      "check": "retained latency count/p95 and final source match integration report",
+      "result": "passed"
+    }
+  ]
+}

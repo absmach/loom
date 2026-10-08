@@ -1,6 +1,7 @@
 import Config
 
 config :service_host,
+  ha: System.get_env("LOOM_HA", "false") == "true",
   remote_recovery:
     (case System.get_env("LOOM_REMOTE_RECOVERY", "explicit") do
        "explicit" -> :explicit

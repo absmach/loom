@@ -67,7 +67,9 @@ class PersistentPostgres:
             step.update(result='failed',seconds=round(time.monotonic()-started,3))
             self.write(); raise
 
-    def start(self, name='primary', data=None):
+    def start(self, name='primary', data=None, max_connections=16):
+        assert isinstance(max_connections, int) and 16 <= max_connections <= 128
+        self.connection_limit = max_connections
         with socket.socket() as s:
             s.bind(('127.0.0.1',0)); port=s.getsockname()[1]
         data=Path(data or self.disk/name); data.mkdir(exist_ok=True)
@@ -83,7 +85,7 @@ class PersistentPostgres:
             '-p',f'127.0.0.1:{port}:5432','--env-file',str(private),
             '-v',str(data)+':/var/lib/postgresql/data','-v',str(archive)+':/archive','-v',str(backups)+':/backups',
             '-v',str(ROOT/'examples/postgres/init.sh')+':/docker-entrypoint-initdb.d/10-loom.sh:ro',
-            IMAGE,'postgres','-c','shared_buffers=256MB','-c','work_mem=8MB','-c','max_connections=16',
+            IMAGE,'postgres','-c','shared_buffers=256MB','-c','work_mem=8MB','-c',f'max_connections={max_connections}',
             '-c','fsync=on','-c','synchronous_commit=on','-c','full_page_writes=on',
             '-c','wal_level=replica','-c','archive_mode='+('on' if name=='primary' else 'off'),'-c',"archive_command=(test ! -f /archive/%f && cp %p /archive/%f && sync -f /archive/%f) || cmp -s %p /archive/%f"]
         self.run('start-'+name,command)
@@ -115,7 +117,7 @@ class PersistentPostgres:
         if fs['fstype'] in ('tmpfs','ramfs','overlay'): raise RuntimeError('Persistent disk fixture required')
         settings=json.loads(self.sql('database-settings',"SELECT json_object_agg(name,setting) FROM pg_settings WHERE name IN ('fsync','synchronous_commit','full_page_writes','shared_buffers','work_mem','max_connections','archive_mode','wal_level','server_version');"))
         assert all(settings[k]=='on' for k in ('fsync','synchronous_commit','full_page_writes','archive_mode'))
-        assert settings['shared_buffers']=='32768' and settings['work_mem']=='8192' and settings['max_connections']=='16'
+        assert settings['shared_buffers']=='32768' and settings['work_mem']=='8192' and settings['max_connections']==str(self.connection_limit)
         self.run('container-limits',['docker','inspect','--format',
             '{{json .HostConfig.Memory}} {{json .HostConfig.MemorySwap}} {{json .HostConfig.NanoCpus}} {{json .HostConfig.CpusetCpus}}',self.container])
         self.report['settings']=settings; self.report['filesystem']=fs; self.write()

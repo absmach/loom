@@ -120,3 +120,6 @@ file-backed credential rotation and remote operator controls. The public catalog
 has 102 HTTP operations. See the [operations runbook](docs/service-operations.md)
 and [S6 delivery record](docs/internal/design/s6-service-release.md) for the qualified
 single-owner envelope and remaining product integration work.
+
+Automatic coordinator failover is available through [the HA host](docs/high-availability.md),
+with PostgreSQL ownership fencing and an explicitly qualified deployment profile.

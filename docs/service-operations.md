@@ -1,7 +1,12 @@
 # Operating a single-owner Loom service
 
+For automatic coordinator failover, use the opt-in
+[HA host](high-availability.md). The runbook below still governs drain, recovery,
+credentials and schema upgrades; stop every candidate before an administrative
+restore or incompatible upgrade.
+
 Loom's service profile uses one coordinator owner per instance, PostgreSQL schema
-14 and independent application/worker credentials. Schema migrations are an explicit
+15 and independent application/worker credentials. Schema migrations are an explicit
 administrative deployment step. The runtime never migrates or silently takes over a
 lost owner. This profile adds operational settlement, retirement and service controls
 to [storage lifecycle](storage-lifecycle.md); it does not move Atomic production traffic.
