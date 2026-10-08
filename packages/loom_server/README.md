@@ -1,10 +1,10 @@
 # Loom Server: application, administration and worker APIs
 
 `loom_server` exposes the public Loom SDK through authenticated HTTP/JSON and
-bounded SSE replay. This is the first M1 slice of the
-[backbone plan](../../docs/internal/design/backbone-feature-plan.md), not a completed
-remote-worker fleet. The packaged host, worker protocol, scoped discovery and opt-in reattachment are included;
-Atomic remains service-first under ADR 0012.
+bounded SSE replay. The v0.1.0 platform includes the packaged host, worker fleet
+protocol, scoped discovery, restart reattachment, runtime admission, lifecycle
+controls and opt-in coordinator HA. Target-provider acceptance and application
+production migrations remain separate integration work.
 
 ## Host configuration
 
@@ -55,8 +55,9 @@ Executable definitions cannot be uploaded through the API. The listener starts n
 storage, performs no migrations and never overrides native authorization.
 
 Loopback is the default. Configure Bandit TLS or private TLS ingress for network
-use. Tokens must not appear in URLs or access logs. Admission quotas, worker
-fleet quotas and a production credential issuer remain later work.
+use. Tokens must not appear in URLs or access logs. Configure the available
+[runtime admission controls](../../docs/runtime-admission.md) for the workload;
+a production credential issuer remains host-owned.
 
 ## Version 1 routes
 
@@ -64,7 +65,7 @@ The [API reference](API.md) defines read options, pagination, validation errors 
 compatibility conventions. The server/client now cover all 52 existing facade methods,
 plus capability discovery. Two facade methods are client subscription consumers over
 existing read routes. Eleven worker command methods, one fleet inventory method and four lease methods extend that surface. The
-[OpenAPI document](priv/openapi.json) inventories all 91 HTTP operations; its projection responses remain extensible. See its route and command
+[OpenAPI document](priv/openapi.json) inventories all 105 HTTP operations; its projection responses remain extensible. See its route and command
 tables for these families; the original core routes are listed below.
 
 Every request requires `Authorization: Bearer <credential>`. POST bodies require

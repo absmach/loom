@@ -280,6 +280,12 @@ const crypto = require("node:crypto");
     assert.equal(await page.locator("#reservations-limit strong").innerText(), "Unlimited");
     await switchView("usage");
     await page.locator("#usage-notes > summary").click();
+    const usageObservedAt = await page.locator("#usage-freshness time").getAttribute("datetime");
+    await page.waitForFunction(observedAt =>
+      document.querySelector("#usage-freshness time")?.getAttribute("datetime") !== observedAt,
+      usageObservedAt);
+    assert(await page.locator("#usage-notes").evaluate(el => el.open),
+      "accounting notes collapsed on live refresh");
     assert((await page.locator("#usage-coverage").innerText()).includes("2 stored attempts"));
     if (process.env.LOOM_CHECK_BUDGET === "1") {
       assert.equal(await page.locator("#usage-verified strong").innerText(), "0");

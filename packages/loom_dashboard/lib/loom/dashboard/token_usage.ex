@@ -27,7 +27,11 @@ defmodule Loom.Dashboard.TokenUsage do
   def workflow(assigns) do
     ~H"""
     <section id="workflow-token-usage" class="loom-panel loom-token-usage">
-      <details id={"workflow-token-usage-#{@workflow_id}"} open={@params["measurement_cursor"] not in [nil, ""]} phx-mounted={JS.ignore_attributes("open")}>
+      <details
+        id={"workflow-token-usage-#{@workflow_id}"}
+        open={@params["measurement_cursor"] not in [nil, ""]}
+        phx-mounted={JS.ignore_attributes("open")}
+      >
         <summary>Workflow token usage</summary>
         <p class="loom-muted">
           All retained attempts, including retries, repairs, failed and uncertain work.
@@ -65,7 +69,13 @@ defmodule Loom.Dashboard.TokenUsage do
             do not add them again. Reasoning counts are not added to output.
           </p>
         </div>
-        <Loom.Dashboard.UsageEvidence.contributors :if={Map.has_key?(@usage, :contributors)} page={@usage.contributors} base={@base} params={@params} workflow_id={@workflow_id} />
+        <Loom.Dashboard.UsageEvidence.contributors
+          :if={Map.has_key?(@usage, :contributors)}
+          page={@usage.contributors}
+          base={@base}
+          params={@params}
+          workflow_id={@workflow_id}
+        />
       </details>
     </section>
     """

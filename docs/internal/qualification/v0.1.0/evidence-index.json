@@ -1,0 +1,4373 @@
+{
+  "result": "passed",
+  "scope": "Final platform release qualification assembled from passing boundaries; historical failed aggregate runs are retained honestly.",
+  "source_sha256": "b8aafd1e91ffdcd18595a2dadb5d031a2db001086c15187b2aa359361ee2dc92",
+  "base_revision": "2d6f16d6c68f7aba60929fa4280e8a6fe9b21399",
+  "raw_evidence_root": "/tmp/loom-v0.1.0-iyn9geqq",
+  "retained_reports": [
+    {
+      "file": "preflight-and-first-retry.json",
+      "original": "functional-usage-fix/report.json",
+      "original_sha256": "92e9cf6316462a6103fffbeb9df4f7a59924de36162d625909d2974bef6edb43"
+    },
+    {
+      "file": "dashboard-report.json",
+      "original": "functional-usage-fix/dashboard/report.json",
+      "original_sha256": "74a55174443ddc4d442ac526c22e66f1d94ef73161663becd5552d728f45558e"
+    },
+    {
+      "file": "dashboard-browser.json",
+      "original": "functional-usage-fix/dashboard/dashboard-browser.json",
+      "original_sha256": "3727c3088f128e19571bb384b0ef3cf78830105072d5cf4a20937705b0c23b76"
+    },
+    {
+      "file": "dashboard-timeline-browser.json",
+      "original": "functional-usage-fix/dashboard/dashboard-timeline-browser.json",
+      "original_sha256": "5549188b6681932cb429b2d5ad7da941321e5de212b8b15e6620c361ad4c959c"
+    },
+    {
+      "file": "integration-attempt.json",
+      "original": "remaining-validated/report.json",
+      "original_sha256": "e06ead986512e9cf80b2fe865c75333a6a664a332f17348b372e8a8b5589f97e"
+    },
+    {
+      "file": "supplemental-report.json",
+      "original": "final-reviewed/report.json",
+      "original_sha256": "da405a51c2ce37d31107fb9e8ae7f41df6b3cb0a2cc23ad0cf6ed7e89899b81d"
+    },
+    {
+      "file": "docker-builds.json",
+      "original": "docker-builds-final.json",
+      "original_sha256": "82ec52393dd05f5bb9281d410931e7228fb05cdfd047d4654e1d3b4226cb486a"
+    },
+    {
+      "file": "validation-delta.json",
+      "original": "validation-delta.json",
+      "original_sha256": "23d49f73f540b7f94ea26e0011b6645b30bc944faf9e97046c87d435895c117a"
+    },
+    {
+      "file": "authoring-report.json",
+      "original": "final-reviewed/authoring/report.json",
+      "original_sha256": "f2b1afcd10f27e07fcebdda8c0d3bb1bd00b1518efdcb3e500a1596fa6c37507"
+    },
+    {
+      "file": "engine-report.json",
+      "original": "remaining-validated/engine/report.json",
+      "original_sha256": "dfcfa47f7fa87daaf4e61e50c108936f0a13be4d4c36112e863832102c2309b5"
+    },
+    {
+      "file": "effects-report.json",
+      "original": "remaining-validated/effects/report.json",
+      "original_sha256": "c62a189527a96ec1a7535c48cecab3f4d5d4093edba9772eea9a3d0c5d53a9ab"
+    },
+    {
+      "file": "outbox-report.json",
+      "original": "remaining-validated/outbox/report.json",
+      "original_sha256": "fad7e437b65a489f85efd32e24c91707305dd6401acf318e3081b18bd79235a1"
+    },
+    {
+      "file": "remote-report.json",
+      "original": "remaining-validated/remote/report.json",
+      "original_sha256": "a413d61b805c54507d4cb4b598a5e7d7aabd80e6b6b7ac6df45ee987c199c1af"
+    },
+    {
+      "file": "code-report.json",
+      "original": "remaining-validated/code/report.json",
+      "original_sha256": "c8203e1c75d8a607c9d7671c6fb66a1157512c46d943a3b207215c75088708bf"
+    },
+    {
+      "file": "embedded-report.json",
+      "original": "final-reviewed/embedded/report.json",
+      "original_sha256": "2faedb6870df4c14d478fb207b77feda5a690a6121b37f729f6fe5c5537e7b6d"
+    }
+  ],
+  "failed_attempts": [
+    {
+      "original_report": "functional/report.json",
+      "original_sha256": "22920c5e88ec71e491666182fa847d2d9692ed55fb8bf8e811f38748776f571d",
+      "source_sha256": "ac38a41b3c8ced3aca10b68f06b1b2e6ed5be2fe438c296928b9412113983cc3",
+      "steps": [
+        {
+          "name": "toolchain",
+          "result": "passed",
+          "seconds": 0.32,
+          "exit_code": 0,
+          "log": "toolchain.log"
+        },
+        {
+          "name": "architecture",
+          "result": "passed",
+          "seconds": 0.17,
+          "exit_code": 0,
+          "log": "architecture.log"
+        },
+        {
+          "name": "whitespace",
+          "result": "passed",
+          "seconds": 0.02,
+          "exit_code": 0,
+          "log": "whitespace.log"
+        },
+        {
+          "name": "native-build",
+          "result": "passed",
+          "seconds": 3.58,
+          "exit_code": 0,
+          "log": "native-build.log"
+        },
+        {
+          "name": "native-xref",
+          "result": "passed",
+          "seconds": 0.97,
+          "exit_code": 1,
+          "log": "native-xref.log"
+        },
+        {
+          "name": "native-contracts",
+          "result": "passed",
+          "seconds": 1.72,
+          "exit_code": 0,
+          "log": "native-contracts.log",
+          "test_summary": [
+            "28 tests, 0 failures"
+          ]
+        },
+        {
+          "name": "sdk-format",
+          "result": "failed",
+          "seconds": 0.72,
+          "exit_code": 1,
+          "log": "sdk-format.log"
+        }
+      ]
+    },
+    {
+      "original_report": "functional-formatted/report.json",
+      "original_sha256": "b321dcd45d0bc8b8d098b495be712685bba5575400558f37aac9658cacbe1898",
+      "source_sha256": "6fedd441bb3f62b52e7e211fbff40997a8dcafec235e4964229c92b21ef162ab",
+      "steps": [
+        {
+          "name": "toolchain",
+          "result": "passed",
+          "seconds": 0.27,
+          "exit_code": 0,
+          "log": "toolchain.log"
+        },
+        {
+          "name": "architecture",
+          "result": "passed",
+          "seconds": 0.11,
+          "exit_code": 0,
+          "log": "architecture.log"
+        },
+        {
+          "name": "whitespace",
+          "result": "passed",
+          "seconds": 0.02,
+          "exit_code": 0,
+          "log": "whitespace.log"
+        },
+        {
+          "name": "native-build",
+          "result": "passed",
+          "seconds": 3.52,
+          "exit_code": 0,
+          "log": "native-build.log"
+        },
+        {
+          "name": "native-xref",
+          "result": "passed",
+          "seconds": 1.17,
+          "exit_code": 1,
+          "log": "native-xref.log"
+        },
+        {
+          "name": "native-contracts",
+          "result": "passed",
+          "seconds": 1.32,
+          "exit_code": 0,
+          "log": "native-contracts.log",
+          "test_summary": [
+            "28 tests, 0 failures"
+          ]
+        },
+        {
+          "name": "sdk-format",
+          "result": "passed",
+          "seconds": 0.87,
+          "exit_code": 0,
+          "log": "sdk-format.log"
+        },
+        {
+          "name": "code-format",
+          "result": "passed",
+          "seconds": 0.62,
+          "exit_code": 0,
+          "log": "code-format.log"
+        },
+        {
+          "name": "dashboard-format",
+          "result": "passed",
+          "seconds": 1.07,
+          "exit_code": 0,
+          "log": "dashboard-format.log"
+        },
+        {
+          "name": "remote-format",
+          "result": "passed",
+          "seconds": 0.67,
+          "exit_code": 0,
+          "log": "remote-format.log"
+        },
+        {
+          "name": "host-format",
+          "result": "passed",
+          "seconds": 1.02,
+          "exit_code": 0,
+          "log": "host-format.log"
+        },
+        {
+          "name": "embedded-format",
+          "result": "passed",
+          "seconds": 0.62,
+          "exit_code": 0,
+          "log": "embedded-format.log"
+        },
+        {
+          "name": "dashboard-components",
+          "result": "passed",
+          "seconds": 3.98,
+          "exit_code": 0,
+          "log": "dashboard-components.log",
+          "test_summary": [
+            "Result: 115 passed"
+          ]
+        },
+        {
+          "name": "dashboard",
+          "result": "failed",
+          "seconds": 112.99,
+          "exit_code": 1,
+          "log": "dashboard.log"
+        }
+      ]
+    },
+    {
+      "original_report": "functional-formatted/dashboard/report.json",
+      "original_sha256": "fb64e6a9fe832d6243e94c41bc67a30f77448e1d005759ee544c5d25df5c143b",
+      "source_sha256": "6fedd441bb3f62b52e7e211fbff40997a8dcafec235e4964229c92b21ef162ab",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 2.25,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.19,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.08,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.05,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.02,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.2,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.19,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "passed",
+          "seconds": 3.18,
+          "log": "foundation.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_test",
+          "result": "passed",
+          "seconds": 0.27,
+          "log": "loom_pg4_dashboard_test.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_retention",
+          "result": "passed",
+          "seconds": 0.23,
+          "log": "loom_pg4_dashboard_retention.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_recovery",
+          "result": "passed",
+          "seconds": 0.26,
+          "log": "loom_pg4_dashboard_recovery.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_retry",
+          "result": "passed",
+          "seconds": 0.21,
+          "log": "loom_pg4_dashboard_retry.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_scheduled_retry",
+          "result": "passed",
+          "seconds": 0.24,
+          "log": "loom_pg4_dashboard_scheduled_retry.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_repair",
+          "result": "passed",
+          "seconds": 0.24,
+          "log": "loom_pg4_dashboard_repair.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_recurring",
+          "result": "passed",
+          "seconds": 0.19,
+          "log": "loom_pg4_dashboard_recurring.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_browser",
+          "result": "passed",
+          "seconds": 0.2,
+          "log": "loom_pg4_dashboard_browser.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_lifecycle",
+          "result": "passed",
+          "seconds": 0.19,
+          "log": "loom_pg4_dashboard_lifecycle.log"
+        },
+        {
+          "name": "loom_pg4_dashboard_package",
+          "result": "passed",
+          "seconds": 0.2,
+          "log": "loom_pg4_dashboard_package.log"
+        },
+        {
+          "name": "dashboard-dependencies",
+          "result": "passed",
+          "seconds": 1.84,
+          "log": "dashboard-dependencies.log"
+        },
+        {
+          "name": "dashboard-compile",
+          "result": "passed",
+          "seconds": 1.61,
+          "log": "dashboard-compile.log"
+        },
+        {
+          "name": "dashboard-migrate",
+          "result": "passed",
+          "seconds": 3.77,
+          "log": "dashboard-migrate.log"
+        },
+        {
+          "name": "dashboard-lifecycle",
+          "result": "passed",
+          "seconds": 2.22,
+          "log": "dashboard-lifecycle.log"
+        },
+        {
+          "name": "dashboard-recovery",
+          "result": "passed",
+          "seconds": 12.4,
+          "log": "dashboard-recovery.log"
+        },
+        {
+          "name": "dashboard-retry",
+          "result": "passed",
+          "seconds": 6.86,
+          "log": "dashboard-retry.log"
+        },
+        {
+          "name": "dashboard-scheduled_retry",
+          "result": "passed",
+          "seconds": 10.73,
+          "log": "dashboard-scheduled_retry.log"
+        },
+        {
+          "name": "dashboard-repair",
+          "result": "passed",
+          "seconds": 6.83,
+          "log": "dashboard-repair.log"
+        },
+        {
+          "name": "dashboard-recurring",
+          "result": "passed",
+          "seconds": 11.63,
+          "log": "dashboard-recurring.log"
+        },
+        {
+          "name": "dashboard-release",
+          "result": "passed",
+          "seconds": 15.51,
+          "log": "dashboard-release.log"
+        },
+        {
+          "name": "dashboard-release-boot",
+          "result": "passed",
+          "seconds": 0.79,
+          "log": "dashboard-release-boot.log"
+        },
+        {
+          "name": "dashboard-browser",
+          "result": "failed",
+          "seconds": 29.08,
+          "log": "dashboard-browser.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 0.76,
+          "log": "cleanup.log"
+        }
+      ]
+    },
+    {
+      "original_report": "functional-usage-fix/report.json",
+      "original_sha256": "92e9cf6316462a6103fffbeb9df4f7a59924de36162d625909d2974bef6edb43",
+      "source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+      "steps": [
+        {
+          "name": "toolchain",
+          "result": "passed",
+          "seconds": 0.32,
+          "exit_code": 0,
+          "log": "toolchain.log"
+        },
+        {
+          "name": "architecture",
+          "result": "passed",
+          "seconds": 0.12,
+          "exit_code": 0,
+          "log": "architecture.log"
+        },
+        {
+          "name": "whitespace",
+          "result": "passed",
+          "seconds": 0.02,
+          "exit_code": 0,
+          "log": "whitespace.log"
+        },
+        {
+          "name": "native-build",
+          "result": "passed",
+          "seconds": 3.42,
+          "exit_code": 0,
+          "log": "native-build.log"
+        },
+        {
+          "name": "native-xref",
+          "result": "passed",
+          "seconds": 1.07,
+          "exit_code": 1,
+          "log": "native-xref.log"
+        },
+        {
+          "name": "native-contracts",
+          "result": "passed",
+          "seconds": 1.42,
+          "exit_code": 0,
+          "log": "native-contracts.log",
+          "test_summary": [
+            "28 tests, 0 failures"
+          ]
+        },
+        {
+          "name": "sdk-format",
+          "result": "passed",
+          "seconds": 0.82,
+          "exit_code": 0,
+          "log": "sdk-format.log"
+        },
+        {
+          "name": "code-format",
+          "result": "passed",
+          "seconds": 0.57,
+          "exit_code": 0,
+          "log": "code-format.log"
+        },
+        {
+          "name": "dashboard-format",
+          "result": "passed",
+          "seconds": 1.07,
+          "exit_code": 0,
+          "log": "dashboard-format.log"
+        },
+        {
+          "name": "remote-format",
+          "result": "passed",
+          "seconds": 0.57,
+          "exit_code": 0,
+          "log": "remote-format.log"
+        },
+        {
+          "name": "host-format",
+          "result": "passed",
+          "seconds": 7.44,
+          "exit_code": 0,
+          "log": "host-format.log"
+        },
+        {
+          "name": "embedded-format",
+          "result": "passed",
+          "seconds": 0.57,
+          "exit_code": 0,
+          "log": "embedded-format.log"
+        },
+        {
+          "name": "dashboard-components",
+          "result": "passed",
+          "seconds": 5.78,
+          "exit_code": 0,
+          "log": "dashboard-components.log",
+          "test_summary": [
+            "Result: 115 passed"
+          ]
+        },
+        {
+          "name": "dashboard",
+          "result": "passed",
+          "seconds": 509.6,
+          "exit_code": 0,
+          "log": "dashboard.log"
+        },
+        {
+          "name": "engine",
+          "result": "failed",
+          "seconds": 5.24,
+          "exit_code": 1,
+          "log": "engine.log"
+        }
+      ]
+    },
+    {
+      "original_report": "functional-usage-fix/engine/report.json",
+      "original_sha256": "3641561782cf3e3f4b88b8889fe25b5742a048464ccb35fcb6477f72373186e1",
+      "source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 1.77,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.09,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.05,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.04,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.01,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.06,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.05,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.1,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "failed",
+          "seconds": 1.97,
+          "log": "foundation.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 0.84,
+          "log": "cleanup.log"
+        }
+      ]
+    },
+    {
+      "original_report": "remaining-functional/report.json",
+      "original_sha256": "9af6025933c8a3bcda32553b45c4d8d505a49a025489b4739b50bac93be54d37",
+      "source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+      "steps": [
+        {
+          "name": "engine",
+          "result": "failed",
+          "seconds": 9.76,
+          "exit_code": 1,
+          "log": "engine.log"
+        }
+      ]
+    },
+    {
+      "original_report": "remaining-functional/engine/report.json",
+      "original_sha256": "eae42c90e0419be8222943a051d314d61c8206f7a1d115f414793ec12661235f",
+      "source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 2.08,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.08,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.02,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.03,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.02,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.07,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.14,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.19,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "failed",
+          "seconds": 5.05,
+          "log": "foundation.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 1.68,
+          "log": "cleanup.log"
+        }
+      ]
+    },
+    {
+      "original_report": "migration-diagnostic/report.json",
+      "original_sha256": "33a5319913ddce7fe035ccecf70dff1271f858f41d2a0698444e735116c2e1e0",
+      "source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 2.12,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.09,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.04,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.02,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.08,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.08,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.15,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.46,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "failed",
+          "seconds": 2.71,
+          "log": "foundation.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 0.91,
+          "log": "cleanup.log"
+        }
+      ]
+    },
+    {
+      "original_report": "engine-admin-profile/report.json",
+      "original_sha256": "88826f9b782ac02c25ad79510d6f7ab31c635041116d43edaef0834d6bbff2e4",
+      "source_sha256": "711af4bbda6b99d978bc9a48524625e17d10fd035780b251de84407abc8baf57",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 1.79,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.1,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.03,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.08,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.01,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.06,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.05,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.08,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.1,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "passed",
+          "seconds": 3.28,
+          "log": "foundation.log"
+        },
+        {
+          "name": "store-database",
+          "result": "passed",
+          "seconds": 0.14,
+          "log": "store-database.log"
+        },
+        {
+          "name": "store",
+          "result": "passed",
+          "seconds": 11.13,
+          "log": "store.log"
+        },
+        {
+          "name": "engine-database",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "engine-database.log"
+        },
+        {
+          "name": "engine",
+          "result": "passed",
+          "seconds": 15.52,
+          "log": "engine.log"
+        },
+        {
+          "name": "fresh-vm",
+          "result": "passed",
+          "seconds": 2.93,
+          "log": "fresh-vm.log"
+        },
+        {
+          "name": "payloads",
+          "result": "passed",
+          "seconds": 19.16,
+          "log": "payloads.log"
+        },
+        {
+          "name": "native-postgres",
+          "result": "passed",
+          "seconds": 327.04,
+          "log": "native-postgres.log"
+        },
+        {
+          "name": "sdk-postgres",
+          "result": "failed",
+          "seconds": 50.25,
+          "log": "sdk-postgres.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 0.5,
+          "log": "cleanup.log"
+        }
+      ]
+    },
+    {
+      "original_report": "remaining-final/report.json",
+      "original_sha256": "b9e468cddaef705725b354cc6ac38d4eba3c4b8bbcfacb8d93c19e296c80a8c7",
+      "source_sha256": "711af4bbda6b99d978bc9a48524625e17d10fd035780b251de84407abc8baf57",
+      "steps": []
+    },
+    {
+      "original_report": "remaining-validated/report.json",
+      "original_sha256": "e06ead986512e9cf80b2fe865c75333a6a664a332f17348b372e8a8b5589f97e",
+      "source_sha256": "e7f9c340a7df1b95d527a827306fef1355e035a01416233a00fe6cbde02ca8ae",
+      "steps": [
+        {
+          "name": "authoring-regression",
+          "result": "passed",
+          "seconds": 1.22,
+          "exit_code": 0,
+          "log": "authoring-regression.log",
+          "test_summary": [
+            "Result: 6 passed"
+          ]
+        },
+        {
+          "name": "engine",
+          "result": "passed",
+          "seconds": 633.24,
+          "exit_code": 0,
+          "log": "engine.log"
+        },
+        {
+          "name": "effects",
+          "result": "passed",
+          "seconds": 36.89,
+          "exit_code": 0,
+          "log": "effects.log"
+        },
+        {
+          "name": "outbox",
+          "result": "passed",
+          "seconds": 56.91,
+          "exit_code": 0,
+          "log": "outbox.log"
+        },
+        {
+          "name": "remote",
+          "result": "passed",
+          "seconds": 49.37,
+          "exit_code": 0,
+          "log": "remote.log"
+        },
+        {
+          "name": "code",
+          "result": "passed",
+          "seconds": 104.23,
+          "exit_code": 0,
+          "log": "code.log"
+        },
+        {
+          "name": "embedded",
+          "result": "failed",
+          "seconds": 43.51,
+          "exit_code": 1,
+          "log": "embedded.log"
+        }
+      ]
+    },
+    {
+      "original_report": "remaining-validated/embedded/report.json",
+      "original_sha256": "e406fb9cebbc7e259357ee5deaef3a063c2745af88df3f45865d4d5b38eff86f",
+      "source_sha256": "e7f9c340a7df1b95d527a827306fef1355e035a01416233a00fe6cbde02ca8ae",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 2.03,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.13,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.11,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.07,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.02,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.13,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.16,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.18,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "passed",
+          "seconds": 3.68,
+          "log": "foundation.log"
+        },
+        {
+          "name": "loom_pg4_embedded_path",
+          "result": "passed",
+          "seconds": 0.28,
+          "log": "loom_pg4_embedded_path.log"
+        },
+        {
+          "name": "loom_pg4_embedded_git",
+          "result": "passed",
+          "seconds": 0.23,
+          "log": "loom_pg4_embedded_git.log"
+        },
+        {
+          "name": "loom_pg4_embedded_release",
+          "result": "passed",
+          "seconds": 0.18,
+          "log": "loom_pg4_embedded_release.log"
+        },
+        {
+          "name": "loom_pg4_embedded_lifecycle",
+          "result": "passed",
+          "seconds": 0.22,
+          "log": "loom_pg4_embedded_lifecycle.log"
+        },
+        {
+          "name": "embedded-dependencies",
+          "result": "passed",
+          "seconds": 1.15,
+          "log": "embedded-dependencies.log"
+        },
+        {
+          "name": "embedded-compile",
+          "result": "passed",
+          "seconds": 2.94,
+          "log": "embedded-compile.log"
+        },
+        {
+          "name": "embedded-lifecycle",
+          "result": "passed",
+          "seconds": 3.98,
+          "log": "embedded-lifecycle.log"
+        },
+        {
+          "name": "embedded-migrate",
+          "result": "passed",
+          "seconds": 1.72,
+          "log": "embedded-migrate.log"
+        },
+        {
+          "name": "embedded-package",
+          "result": "failed",
+          "seconds": 25.34,
+          "log": "embedded-package.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 0.66,
+          "log": "cleanup.log"
+        }
+      ]
+    },
+    {
+      "original_report": "final-supplemental/report.json",
+      "original_sha256": "b1580c24c29c57c7bff8eb3f0ce4b7d443a5a20aca0c6c374ccf5166a766848f",
+      "source_sha256": "edcc8ab7dd2ab67d1d5d5fb08de23a4d680925112721b71333f69454bc9db201",
+      "steps": [
+        {
+          "name": "embedded",
+          "result": "failed",
+          "seconds": 46.42,
+          "exit_code": 1,
+          "log": "embedded.log"
+        }
+      ]
+    },
+    {
+      "original_report": "final-supplemental/embedded/report.json",
+      "original_sha256": "3bcb5104503aef0112f7c58e66bcf79b30707afd9c64f4cceafa9c74d6c56867",
+      "source_sha256": "edcc8ab7dd2ab67d1d5d5fb08de23a4d680925112721b71333f69454bc9db201",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 2.02,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.21,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.07,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.04,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.02,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.12,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.11,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.15,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.18,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "passed",
+          "seconds": 3.62,
+          "log": "foundation.log"
+        },
+        {
+          "name": "loom_pg4_embedded_path",
+          "result": "passed",
+          "seconds": 0.22,
+          "log": "loom_pg4_embedded_path.log"
+        },
+        {
+          "name": "loom_pg4_embedded_git",
+          "result": "passed",
+          "seconds": 0.18,
+          "log": "loom_pg4_embedded_git.log"
+        },
+        {
+          "name": "loom_pg4_embedded_release",
+          "result": "passed",
+          "seconds": 0.18,
+          "log": "loom_pg4_embedded_release.log"
+        },
+        {
+          "name": "loom_pg4_embedded_lifecycle",
+          "result": "passed",
+          "seconds": 0.17,
+          "log": "loom_pg4_embedded_lifecycle.log"
+        },
+        {
+          "name": "embedded-dependencies",
+          "result": "passed",
+          "seconds": 1.09,
+          "log": "embedded-dependencies.log"
+        },
+        {
+          "name": "embedded-compile",
+          "result": "passed",
+          "seconds": 0.94,
+          "log": "embedded-compile.log"
+        },
+        {
+          "name": "embedded-lifecycle",
+          "result": "passed",
+          "seconds": 3.7,
+          "log": "embedded-lifecycle.log"
+        },
+        {
+          "name": "embedded-migrate",
+          "result": "passed",
+          "seconds": 1.89,
+          "log": "embedded-migrate.log"
+        },
+        {
+          "name": "embedded-package",
+          "result": "failed",
+          "seconds": 30.6,
+          "log": "embedded-package.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 0.69,
+          "log": "cleanup.log"
+        }
+      ]
+    },
+    {
+      "original_report": "embedded-recovery-diagnostic/report.json",
+      "original_sha256": "8fad6c30f62e77f47b1261d1d56e3e8d37c5d8b3b460d30ea1fcf15f35672e19",
+      "source_sha256": "7d3540e6a07181f57c7f4c90618da2e6db04f56e77907aa86119c9a5aa2693e1",
+      "steps": [
+        {
+          "name": "database",
+          "result": "passed",
+          "seconds": 3.02,
+          "log": "database.log"
+        },
+        {
+          "name": "version",
+          "result": "passed",
+          "seconds": 0.18,
+          "log": "version.log"
+        },
+        {
+          "name": "tls-ca",
+          "result": "passed",
+          "seconds": 0.09,
+          "log": "tls-ca.log"
+        },
+        {
+          "name": "tls-request",
+          "result": "passed",
+          "seconds": 0.09,
+          "log": "tls-request.log"
+        },
+        {
+          "name": "tls-sign",
+          "result": "passed",
+          "seconds": 0.02,
+          "log": "tls-sign.log"
+        },
+        {
+          "name": "tls-copy-key",
+          "result": "passed",
+          "seconds": 0.11,
+          "log": "tls-copy-key.log"
+        },
+        {
+          "name": "tls-copy-crt",
+          "result": "passed",
+          "seconds": 0.11,
+          "log": "tls-copy-crt.log"
+        },
+        {
+          "name": "tls-install",
+          "result": "passed",
+          "seconds": 0.14,
+          "log": "tls-install.log"
+        },
+        {
+          "name": "tls-enable",
+          "result": "passed",
+          "seconds": 0.17,
+          "log": "tls-enable.log"
+        },
+        {
+          "name": "foundation",
+          "result": "passed",
+          "seconds": 3.73,
+          "log": "foundation.log"
+        },
+        {
+          "name": "loom_pg4_embedded_path",
+          "result": "passed",
+          "seconds": 0.24,
+          "log": "loom_pg4_embedded_path.log"
+        },
+        {
+          "name": "loom_pg4_embedded_git",
+          "result": "passed",
+          "seconds": 0.2,
+          "log": "loom_pg4_embedded_git.log"
+        },
+        {
+          "name": "loom_pg4_embedded_release",
+          "result": "passed",
+          "seconds": 0.19,
+          "log": "loom_pg4_embedded_release.log"
+        },
+        {
+          "name": "loom_pg4_embedded_lifecycle",
+          "result": "passed",
+          "seconds": 0.2,
+          "log": "loom_pg4_embedded_lifecycle.log"
+        },
+        {
+          "name": "embedded-dependencies",
+          "result": "passed",
+          "seconds": 1.17,
+          "log": "embedded-dependencies.log"
+        },
+        {
+          "name": "embedded-compile",
+          "result": "passed",
+          "seconds": 0.94,
+          "log": "embedded-compile.log"
+        },
+        {
+          "name": "embedded-lifecycle",
+          "result": "passed",
+          "seconds": 3.91,
+          "log": "embedded-lifecycle.log"
+        },
+        {
+          "name": "embedded-migrate",
+          "result": "passed",
+          "seconds": 1.98,
+          "log": "embedded-migrate.log"
+        },
+        {
+          "name": "embedded-package",
+          "result": "failed",
+          "seconds": 30.24,
+          "log": "embedded-package.log"
+        },
+        {
+          "name": "cleanup",
+          "result": "passed",
+          "seconds": 0.66,
+          "log": "cleanup.log"
+        }
+      ]
+    }
+  ],
+  "logs": [
+    {
+      "log": "docker-final-host.log",
+      "sha256": "171dc7ad5c0f7c1ae8bba4400f3626e2bcd9ca4c2702c206d2de6929429b42cf",
+      "bytes": 9252,
+      "test_summaries": []
+    },
+    {
+      "log": "docker-final-worker.log",
+      "sha256": "8225dcdc85e8709853e8369a8d216615832f48959d0311e840406a8adf617192",
+      "bytes": 3691,
+      "test_summaries": []
+    },
+    {
+      "log": "docker-host.log",
+      "sha256": "92505ab26f0d22ded16918a7d49c16115612567ec59a981b3bcbff6006252e46",
+      "bytes": 9145,
+      "test_summaries": []
+    },
+    {
+      "log": "docker-worker.log",
+      "sha256": "7ee2fc936cf239eb9a84c4df31ad63d8b5ccdacd9dae84f4190c062ee0460a27",
+      "bytes": 3691,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/cleanup.log",
+      "sha256": "c36d7944c760aa95867cc777141ce9486b74371d2412c2cd3d010e4435c41722",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/database.log",
+      "sha256": "43210313f2b1d0bdc7b8719d7962866f66bb96241bf3efbd19f7deeda3b2c4c5",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/embedded-compile.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/embedded-dependencies.log",
+      "sha256": "e856227b27a5e9e73dfc28b472651eb4b5a1810a995aeb1001cd31edc671fb3e",
+      "bytes": 128,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/embedded-lifecycle.log",
+      "sha256": "605c9d8101dc8fa51e5fa6366d78fcb6cbcac61ea3f5f2b08ebde2a7d6483995",
+      "bytes": 1231,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/embedded-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/embedded-package.log",
+      "sha256": "2cb0cb26b7d798a13592cbcea7165f5be3ea70f09ef86018cfee276b2838784f",
+      "bytes": 17553,
+      "test_summaries": [
+        "Result: 1 passed",
+        "Result: 1 passed",
+        "1 passed",
+        "2 passed"
+      ]
+    },
+    {
+      "log": "embedded-recovery-diagnostic/foundation.log",
+      "sha256": "113c620d264163f17c4e73409a65d38a8f770d40fb9d1d877bb04dd8a3d61d95",
+      "bytes": 16582,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "embedded-recovery-diagnostic/loom_pg4_embedded_git.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/loom_pg4_embedded_lifecycle.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/loom_pg4_embedded_path.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/loom_pg4_embedded_release.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/tls-ca.log",
+      "sha256": "af382946da6fd66195f54c27089517ecef56301c898576b5158a569cd905f67b",
+      "bytes": 1486,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/tls-copy-crt.log",
+      "sha256": "795e25adae7cf32f4b0c505d2ea99a1c687cc793b4aa62bbf574a8fa504be07a",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/tls-copy-key.log",
+      "sha256": "9eb8ab808f9fd3c4529f5f756ac68999ca4b671db77e8cdbd19de8e372fbd482",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/tls-request.log",
+      "sha256": "17a91ed26951a07f1aa6698a80382eb5c264fa4c12132642c5349d3094329b33",
+      "bytes": 1906,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "embedded-recovery-diagnostic/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/cleanup.log",
+      "sha256": "50ecc83c6fe4d7f0790ae75a5be7c4786f9b9afd8ea76427fd0eea94f52896d1",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/database.log",
+      "sha256": "efd68dfcdfed84dd44e8bfe87a7d51543570149ccc6d56cdf47f707362ab5495",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/engine-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/engine.log",
+      "sha256": "d6872fff8d2298cb5fb1304ae30c60147655ec3fc6cd50e5d4f31275d47ade9e",
+      "bytes": 97932,
+      "test_summaries": [
+        "2 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "engine-admin-profile/foundation.log",
+      "sha256": "5edbad7b97ca8e90ba64e1f15b5895de535eeb0d2f16ab71c3b35af6d7ca5cdc",
+      "bytes": 16546,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "engine-admin-profile/fresh-vm.log",
+      "sha256": "fa50a1e78686c61b1c681f62eedd0defefdfee012024182cc43f57e278723f41",
+      "bytes": 385,
+      "test_summaries": [
+        "1 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "engine-admin-profile/native-postgres.log",
+      "sha256": "81207a1ac39a1aae0bf147533f741b3b4910896a0904de2070c0cab44146ba96",
+      "bytes": 125347,
+      "test_summaries": [
+        "200 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "engine-admin-profile/payloads.log",
+      "sha256": "ac4388aaab4d2548533f8c561c8c0a1b4b95b03ecf681d56b92ae512f1ce32b3",
+      "bytes": 1826,
+      "test_summaries": [
+        "5 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "engine-admin-profile/sdk-postgres.log",
+      "sha256": "64cb3c79a6522d4fb87cd9522a0fb5921eeb69716f7501f94ef94e2bbc61e506",
+      "bytes": 1465,
+      "test_summaries": [
+        "Result: 88/89 passed, 2 skipped"
+      ]
+    },
+    {
+      "log": "engine-admin-profile/store-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/store.log",
+      "sha256": "47802ff0e885c54cbd2f725c89c23b143be16de5a89062c64c7fb6f397602ecc",
+      "bytes": 6293,
+      "test_summaries": [
+        "7 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "engine-admin-profile/tls-ca.log",
+      "sha256": "8488390d43b7098f151202a35ad2cdc35446328e51ad82402832bc0a2b5692f4",
+      "bytes": 689,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/tls-copy-crt.log",
+      "sha256": "1b873277df6298eecd597d6866f265332b0443d0bfe6b0d1e1d54eea7e970350",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/tls-copy-key.log",
+      "sha256": "6d6b89ce9c1471ae024a105a64bd640c444f502109bf40d15edf3e6483c8f350",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/tls-request.log",
+      "sha256": "fa380375cb13186bc639141a3a23bb17ae532d91164692276bef5184ca235ec6",
+      "bytes": 1638,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "engine-admin-profile/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/airlock-contracts.log",
+      "sha256": "59e71f8c05ba62c17db0d7400400786110f2c2c219cf95ec8b0e48f61a8872cc",
+      "bytes": 1749,
+      "test_summaries": [
+        "Result: 13 passed"
+      ]
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-diagnose.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-diagnose.stdout",
+      "sha256": "8c2b6175a77389b1fcb9a76d6a3e7891012aee9ea78a687c9e9e7d000eb4f956",
+      "bytes": 3148,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-fixture.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-fixture.stdout",
+      "sha256": "2556a7ba9a957b389a575bd7ef88abdee86b1766dd551ab0c06cbb9ccd7e252d",
+      "bytes": 1962,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-inspect.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-inspect.stdout",
+      "sha256": "867dc1d222d8c3e63988cfd6230510e329d5999f794403fccc91df10c8ab153e",
+      "bytes": 10763,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-registration.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-registration.stdout",
+      "sha256": "1012d71858cb1efad739169f75a42cd2accbbf5b8889e1e0b091123d05ea982c",
+      "bytes": 333,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-remote-validation.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-remote-validation.stdout",
+      "sha256": "6f15c6382bac079895d8d884486c1098e94c7e4485d6676cfd2c5ea0809af476",
+      "bytes": 1490,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-replay.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-replay.stdout",
+      "sha256": "36e20723f72d4ae43f5df8e8a35e2329201f546815c88470a55dd2ec49cab969",
+      "bytes": 105,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-run.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-run.stdout",
+      "sha256": "36e20723f72d4ae43f5df8e8a35e2329201f546815c88470a55dd2ec49cab969",
+      "bytes": 105,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-scaffold.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-scaffold.stdout",
+      "sha256": "ecb8b25fcda7282c6b7cdcea96e748ee09d4310c07bccb8bb78f8024f26e7616",
+      "bytes": 114,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-signal-replay.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-signal-replay.stdout",
+      "sha256": "63492076cf738225a5999f81fb2c803b3c56bd954eb44165e9c12f1e5767e34d",
+      "bytes": 150,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-signal.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-signal.stdout",
+      "sha256": "63492076cf738225a5999f81fb2c803b3c56bd954eb44165e9c12f1e5767e34d",
+      "bytes": 150,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-trusted-approval.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-trusted-approval.stdout",
+      "sha256": "a25487ed2d48942e503e60692e6c6a2ae0a62b92611d193701bd1d10002e77a1",
+      "bytes": 118,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-validate.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/agentic-validate.stdout",
+      "sha256": "15ccd1e25418c881d7d1141a345ffdf482e2128288092b64b6286c4d2ef80b5e",
+      "bytes": 1482,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/architecture.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/architecture.stdout",
+      "sha256": "522050d356e9c766412d8d02d06e198b9dd9a97b3063a0ddfe1f96c4ba75b553",
+      "bytes": 350,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/candidate-repair.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/candidate-repair.stdout",
+      "sha256": "4e1889023ee09c0cb3aed09cf8ba5635c97596ba2bd1c099749e9328533e65b1",
+      "bytes": 892,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/cleanup.stderr",
+      "sha256": "1547e2976be28482e2d612c62e96d0dae077385145cda2b6f692eb9ae2067855",
+      "bytes": 687,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/cleanup.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/cli-contracts.stderr",
+      "sha256": "7a6414b114932afabd847a8b7f90d87df2ea81939de55f4a84dbf28d343f2789",
+      "bytes": 1036,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/cli-contracts.stdout",
+      "sha256": "5e432426fdeb505786d7ef2cbdfa64ed6f532c719144f03fd348a1b3d2ca4728",
+      "bytes": 285,
+      "test_summaries": [
+        "Result: 7 passed"
+      ]
+    },
+    {
+      "log": "final-reviewed/authoring/cli-mcp-contracts.stderr",
+      "sha256": "70103ccf3a6d4eb62c16f077e73086dcdaf65e50a600167462eb2453deaafef9",
+      "bytes": 103,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/cli-mcp-contracts.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-fixture.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-fixture.stdout",
+      "sha256": "70fab87138bd5b5de483bb53c4083ba1d17bd2c5513fef09414ee46f38c5d2d9",
+      "bytes": 892,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-inspect.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-inspect.stdout",
+      "sha256": "a3aeb4e88254f2f8feb81598e25d7d3c372dcbf011aa13cdc5553df33471361a",
+      "bytes": 3797,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-registration.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-registration.stdout",
+      "sha256": "572250e9c57cfd9ddfbdce1fd417df05e39a0c811ead728838dd671b0449805e",
+      "bytes": 333,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-remote-validation.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-remote-validation.stdout",
+      "sha256": "43ad91eabda4c51932ecdc194698d7dd1b5da0508da68159eaa5c95eea812cdd",
+      "bytes": 798,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-replay.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-replay.stdout",
+      "sha256": "3a37e32808347d50274fa61a98160f95405ed01c5066f312abcac19f7862bd59",
+      "bytes": 105,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-run.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-run.stdout",
+      "sha256": "3a37e32808347d50274fa61a98160f95405ed01c5066f312abcac19f7862bd59",
+      "bytes": 105,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-scaffold.stderr",
+      "sha256": "c52e9a5a74c3d1036ecfbb41a96ee18de0689ab51e2c10de7d6f1f76328db0e3",
+      "bytes": 143,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-scaffold.stdout",
+      "sha256": "1a55795ec7c316dc453f50ffe7cf5e64ec9201834727e0e2bf673640741db1f9",
+      "bytes": 112,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-validate.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/coding-validate.stdout",
+      "sha256": "c5daeff9ba3a65cf6f8c77c23b7484943a855abcd96d785936f71a536d9bc2c7",
+      "bytes": 790,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/database.stderr",
+      "sha256": "47f4e7d758c4b0d05822fe0f0bee12945a6bb288b0d5367e85031c6f8e4fb777",
+      "bytes": 699,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/database.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/dependency-repair.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/dependency-repair.stdout",
+      "sha256": "c5daeff9ba3a65cf6f8c77c23b7484943a855abcd96d785936f71a536d9bc2c7",
+      "bytes": 790,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/discovery.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/discovery.stdout",
+      "sha256": "b0b8e051b2b07ab28ffa8ac2d64db5a14c4a3e4f7a58d1621e2fb13e06e82375",
+      "bytes": 5157,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-fixture.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-fixture.stdout",
+      "sha256": "59425db8cdfa0cc72677456ead87305db8f2f28c62004edd3a2c0d572d10fcfb",
+      "bytes": 1310,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-inspect.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-inspect.stdout",
+      "sha256": "a219101f89b8ce88edbc87ab1a90b2551ee7e49487b4342357c2f64f1b442cff",
+      "bytes": 6673,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-registration.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-registration.stdout",
+      "sha256": "97dc89abdc2f1ca28d9c6d86e20c4bb10dafaee2375c8ca26f8e00827e46bf8f",
+      "bytes": 333,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-remote-validation.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-remote-validation.stdout",
+      "sha256": "35955065802bbdc5b9c914064476abee4a2299e0724ba6b4279c8e123d518cce",
+      "bytes": 1113,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-replay.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-replay.stdout",
+      "sha256": "5ebb6b4cd6a9d3bf735e781b3d2216da69898a86434a65941fee59759682f6aa",
+      "bytes": 105,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-run.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-run.stdout",
+      "sha256": "5ebb6b4cd6a9d3bf735e781b3d2216da69898a86434a65941fee59759682f6aa",
+      "bytes": 105,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-scaffold.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-scaffold.stdout",
+      "sha256": "8b44e3bd94a0256f8c5f8411df39093ee9081386bbcd1ef333b6cfa8076b3eb6",
+      "bytes": 116,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-validate.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/document-validate.stdout",
+      "sha256": "d061d7164aae1afc22d4f12222eb8b58bfaee52434cec4dc0406f26cde81d41a",
+      "bytes": 1105,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/failed-check.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/failed-check.stdout",
+      "sha256": "866ee41d251f7178d1f9a85c1343ef4b802887323d6c31d31ad18dde5c4aafc3",
+      "bytes": 1246,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/host-worker.stderr",
+      "sha256": "5afdef51704f309a8dbcaf05cad4b1de0a81123a6151ba5063172f471df89797",
+      "bytes": 1134,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/host-worker.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/http-recovery-contracts.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/http-recovery-contracts.stdout",
+      "sha256": "7fcce6a0880fda07c0e0d99c695ae1a3e636f29eea2c1746cf27b7f906bbfe99",
+      "bytes": 1919,
+      "test_summaries": [
+        "Result: 26 passed, 7 excluded"
+      ]
+    },
+    {
+      "log": "final-reviewed/authoring/independent-worker-contracts.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/independent-worker-contracts.stdout",
+      "sha256": "8dad275fbd5ff862dd137677bcba8b5a19f735baa8cd76b0441d225674328cca",
+      "bytes": 120,
+      "test_summaries": [
+        "Result: 2 passed"
+      ]
+    },
+    {
+      "log": "final-reviewed/authoring/input.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/input.stdout",
+      "sha256": "0effaa51013b056222aeb73ddcc9f57e14f21376e005941d074b15911cc3b580",
+      "bytes": 911,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/invalid-dependency.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/invalid-dependency.stdout",
+      "sha256": "c3be11d51a67bb9b168d25f990be317c64f922b2a569d85e30b99a74da11e58c",
+      "bytes": 220,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/migrations.stderr",
+      "sha256": "84178a4a4ba95b896d88b3ff2ce499162d80bec3345473e57237889633c68585",
+      "bytes": 489,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/migrations.stdout",
+      "sha256": "e2f61e16b60e62b856e3661797321239a44fd9604251c043dbb1b3ea85b884c8",
+      "bytes": 181,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/model-runner-contracts.stderr",
+      "sha256": "24adda79e21044fef19cdc7f0606a9cd7770fc9a99c705a8622ee923c13bce5d",
+      "bytes": 100,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/model-runner-contracts.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/restart-ready.stderr",
+      "sha256": "ae36d126f09d74cec5d13f74b997df3be30654f187282001d11799357acc28b6",
+      "bytes": 842,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/restart-ready.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/restart.stderr",
+      "sha256": "ae4f99c620c5c9a24e05eb65cdf70170d9e10e096f6d0198e69e0d45939878fb",
+      "bytes": 198,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/restart.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/schema-conformance.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/schema-conformance.stdout",
+      "sha256": "c95f27aefe14504fbf675cd78c390eead3c021471cdd99f627c6e129b72c373c",
+      "bytes": 83,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/schema-freshness.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/schema-freshness.stdout",
+      "sha256": "8bdabf154a7b07bf0b469517ccb61ba7aa0771b44ec20b23e33d0b54131ce8b2",
+      "bytes": 19,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/sdk-contracts.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/sdk-contracts.stdout",
+      "sha256": "bfe200df11350b72548b1231e45832f8733e11ecf55e945270543cb66677e973",
+      "bytes": 122,
+      "test_summaries": [
+        "Result: 6 passed"
+      ]
+    },
+    {
+      "log": "final-reviewed/authoring/trusted-approval.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/trusted-approval.stdout",
+      "sha256": "30e857f9d30b508ed0792a9a6478d4586ba2dfb523c450c62d8e9a1f92a28948",
+      "bytes": 118,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/unavailable.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/unavailable.stdout",
+      "sha256": "aafd401229bf799b783539a74e305d35be3bedc776393f0405fde6c476df9f8c",
+      "bytes": 901,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/unsupported.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/unsupported.stdout",
+      "sha256": "68eb27fbe81399317024bc52adef83a8ba6a458dbce41d3b94b3faa5e4afdbe8",
+      "bytes": 246,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-catalogue.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-catalogue.stdout",
+      "sha256": "92c8ad871401fff236ca54c24a21d96f8c1e4eb8246475e08513ecbb36779735",
+      "bytes": 5306,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-deploy-replay.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-deploy-replay.stdout",
+      "sha256": "eb4aeb474e38cfc50aae557531b4283867e257aa4b31640b5dda1fd693b7dc66",
+      "bytes": 540,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-deploy.stderr",
+      "sha256": "a5d0026de9d7a2cfb5c7cc7f2acbed71bf15e3589630768e8bf4f4625672741a",
+      "bytes": 1138,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-deploy.stdout",
+      "sha256": "eb4aeb474e38cfc50aae557531b4283867e257aa4b31640b5dda1fd693b7dc66",
+      "bytes": 540,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-package.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-package.stdout",
+      "sha256": "4e311729b9893d26bd14a6d0f81b99d7b0270590d93e94274fc22cf527a6e3f3",
+      "bytes": 1173,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-promote-replay.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-promote-replay.stdout",
+      "sha256": "d220b79609376f362f4536cba1d369ee3172fcb36e7ea39854c1a729e8995814",
+      "bytes": 540,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-promote.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version-promote.stdout",
+      "sha256": "d220b79609376f362f4536cba1d369ee3172fcb36e7ea39854c1a729e8995814",
+      "bytes": 540,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring/version.stdout",
+      "sha256": "a9dadaca04bd970d055500d1aa7eab34a4c9777175547318c6dc2de73faed38b",
+      "bytes": 908,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/authoring-compose.log",
+      "sha256": "b201fc561ec1aa7fd699ef2a0ca128210e6d49a11deb2fae652337e6361bc8a0",
+      "bytes": 97,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/client-contracts.log",
+      "sha256": "bf93128f5637fa534495131f0f350a409399450f20c88128a693fefd994e8b28",
+      "bytes": 122,
+      "test_summaries": [
+        "Result: 6 passed"
+      ]
+    },
+    {
+      "log": "final-reviewed/embedded/cleanup.log",
+      "sha256": "31f6c14fa8450acd77c177838823b2ebe1bbb8ddeabd124e8e19b43381a6f2a1",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/database.log",
+      "sha256": "ce5ab7b64a20393d0934f81c10193b9ac40e85a93b6a0433bf0d30eafe88c978",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/embedded-compile.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/embedded-dependencies.log",
+      "sha256": "0b51145a29895bb1e8e906c61440429e1ec803ea1beaa1799e7d2959fa04d47c",
+      "bytes": 128,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/embedded-lifecycle.log",
+      "sha256": "e3d91deb3532a45ee1b3a065431ddfff18dc019431d0ac1406046bf29a3b4444",
+      "bytes": 1229,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/embedded-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/embedded-package.log",
+      "sha256": "b7179e22292188aa6226ca89009a5c940447b4a2d48853371206b96f07fe5c08",
+      "bytes": 17246,
+      "test_summaries": [
+        "Result: 1 passed",
+        "Result: 1 passed",
+        "1 passed",
+        "2 passed"
+      ]
+    },
+    {
+      "log": "final-reviewed/embedded/foundation.log",
+      "sha256": "ca1c23095c7c813bd2a5dcd7db3f0e3deae1bb9c54d6cc7eafda4f5aac1f3ec1",
+      "bytes": 16545,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "final-reviewed/embedded/loom_pg4_embedded_git.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/loom_pg4_embedded_lifecycle.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/loom_pg4_embedded_path.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/loom_pg4_embedded_release.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/tls-ca.log",
+      "sha256": "c254f4ebcb426ffe9bd319bc9c4f9031ad93ff5c8db54a119162b05a7d11d7aa",
+      "bytes": 1093,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/tls-copy-crt.log",
+      "sha256": "504b645089e7a75e2125b3e852d6f9ea4cae5e324df1cfa6a8699c648313c831",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/tls-copy-key.log",
+      "sha256": "f94321704ae4c61ccd09cefca02e68ffcbf8dc071b069cc8d7655e7aa4153824",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/tls-request.log",
+      "sha256": "f38674398fd5baf78041e525cf0ce0935fa1f519655767dd8269c43ddef3a1c9",
+      "bytes": 2366,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/embedded.log",
+      "sha256": "7f4230e44dab7aabfb8a0f43f81eb5212accd8ad0f66f7138277726e4cf9b37b",
+      "bytes": 951,
+      "test_summaries": []
+    },
+    {
+      "log": "final-reviewed/server-contracts.log",
+      "sha256": "71a4553477c97aacc7cb3628b500bcf348f9ab5eaa381a51abebc77aabb3d0c5",
+      "bytes": 8228,
+      "test_summaries": [
+        "Result: 91 passed, 19 excluded"
+      ]
+    },
+    {
+      "log": "final-reviewed/service-release.log",
+      "sha256": "45282ef0ffc17640ccdc73a9f0d7a035056ea05a53ab14bfbfdc2ee33b7541f5",
+      "bytes": 728,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/cleanup.log",
+      "sha256": "60be93ff089f82767362a1317312b8b6c9dbcb05f5fde106fe788124926d82d7",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/database.log",
+      "sha256": "a88616f679d25fcc2af7778dda2f3b38df7c468cd0bc79c9b90f2084b24d55cc",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/embedded-compile.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/embedded-dependencies.log",
+      "sha256": "585483d1f2d63de7290532464217f83f6da55aa1d977aa4734ef9ce8ed962d0d",
+      "bytes": 127,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/embedded-lifecycle.log",
+      "sha256": "597e8a3b6879f0d8c90d62abff4eacc8d63045a57af3da91b5a85eeb8f7c34b6",
+      "bytes": 1227,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/embedded-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/embedded-package.log",
+      "sha256": "d5f3f4071628d83f8f293107ea09926daf993d8837f236e35db67c2e8a06bd5b",
+      "bytes": 17543,
+      "test_summaries": [
+        "Result: 1 passed",
+        "Result: 1 passed",
+        "1 passed",
+        "2 passed"
+      ]
+    },
+    {
+      "log": "final-supplemental/embedded/foundation.log",
+      "sha256": "3ed9cf5d85458f70aef2a16f4ba6bb65c58ac9ddd994e0fdff6e482c10a84912",
+      "bytes": 16582,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "final-supplemental/embedded/loom_pg4_embedded_git.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/loom_pg4_embedded_lifecycle.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/loom_pg4_embedded_path.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/loom_pg4_embedded_release.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/tls-ca.log",
+      "sha256": "2ea7406905152c44cad2c3c45bdc309eabad8db29f0e2cb0fe61ddfdb6f48df6",
+      "bytes": 961,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/tls-copy-crt.log",
+      "sha256": "3b726f1d2ca1fa2e5296b7b13ae80190bfcecc2b160d490ac569e9b34b7d624d",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/tls-copy-key.log",
+      "sha256": "ef4b0b1694a9474d834426e1664c0e9d811617db9fb72ae564073e0768dd5fe3",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/tls-request.log",
+      "sha256": "8268703632a269c7342addd30eba58406cd6f6c3c5a44b07c23f1f0d612f988b",
+      "bytes": 673,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "final-supplemental/embedded.log",
+      "sha256": "3e27c2daf7991887cd223610dfdd3a22fdbd6c7c89d2d5deed47229bb10ed9eb",
+      "bytes": 1640,
+      "test_summaries": []
+    },
+    {
+      "log": "functional/architecture.log",
+      "sha256": "522050d356e9c766412d8d02d06e198b9dd9a97b3063a0ddfe1f96c4ba75b553",
+      "bytes": 350,
+      "test_summaries": []
+    },
+    {
+      "log": "functional/native-build.log",
+      "sha256": "244acc7eb3252f301b743fe3567fb946b1bcc06a365a4fbd93b6cb3baf398980",
+      "bytes": 822,
+      "test_summaries": []
+    },
+    {
+      "log": "functional/native-contracts.log",
+      "sha256": "3bd3fa9174bc49c951b399071aa11225a3209e6035708b67a702ba1dfab3a9ce",
+      "bytes": 710,
+      "test_summaries": [
+        "28 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "functional/native-xref.log",
+      "sha256": "4655f51ea264bd5280622c3846e4ad841084c238b7567c6c26b35fb13bfb17d5",
+      "bytes": 21473,
+      "test_summaries": []
+    },
+    {
+      "log": "functional/sdk-format.log",
+      "sha256": "62af13cd48bf21845ac5166fd80427bf2c4b5009db57f6df1643d995a7623755",
+      "bytes": 646,
+      "test_summaries": []
+    },
+    {
+      "log": "functional/toolchain.log",
+      "sha256": "ec0048d2034b9b2b7d452efa8120fc31e0110c48482c67545ca6d4d4639cb08d",
+      "bytes": 140,
+      "test_summaries": []
+    },
+    {
+      "log": "functional/whitespace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/architecture.log",
+      "sha256": "522050d356e9c766412d8d02d06e198b9dd9a97b3063a0ddfe1f96c4ba75b553",
+      "bytes": 350,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/code-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/cleanup.log",
+      "sha256": "add40125ce794a7ac80ffcf2e87b0e3edebab5652fa1a01d5664d312f4794007",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-browser-host.log",
+      "sha256": "0195b953611ef555870c58798041b4ddd8bf971fa1e4ebb1153c8bd54f88fdc1",
+      "bytes": 37670,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-browser.log",
+      "sha256": "54ddaccc78e40b9cf43be16b3118004f0a9c83adc58e42f3c6ea31ab8ae2c2a1",
+      "bytes": 753,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-compile.log",
+      "sha256": "62ac10239807a71149064330c2cfc045f7688ae6bf5d9baefd67a2452e47789a",
+      "bytes": 24,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-dependencies.log",
+      "sha256": "65f1b2e1829d5e036429be4ee0b788a3982d548fe7cea16139c632387623d9f1",
+      "bytes": 787,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-lifecycle.log",
+      "sha256": "c42316fc714bdf5cb4d206ed33e2188ff77241d5d3babd655e78ee6834f0d0b8",
+      "bytes": 2428,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-recovery.log",
+      "sha256": "41d4e8bbb78540606e7c802c6099444fb8f30bc77d56d4e50c043e90eeb1d4fd",
+      "bytes": 535,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-recurring.log",
+      "sha256": "54533e09f123c6f885b35f435d80cb3957f90a0d312801ccab6e54ede7462a49",
+      "bytes": 869,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-release-boot.log",
+      "sha256": "13169705bd56e1d0187e101021f05b122019cb8460caeb931f19ffa22684eae1",
+      "bytes": 227,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-release.log",
+      "sha256": "1d9c4fe82406014ffdf087675584d1b15ff42518f2451e9da01d3bd14044a82e",
+      "bytes": 1469,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-repair.log",
+      "sha256": "955e0e53e3625bbf4e9c277e2ab77b72d7e788fae9326a613cf88d9367145d32",
+      "bytes": 332,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-retry.log",
+      "sha256": "ade4b448e8d1c24b5897ecff119d470bd3c9b51a243c7d64fd40416d121c5f19",
+      "bytes": 375,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/dashboard-scheduled_retry.log",
+      "sha256": "83a4d37483ca1a52fabafc8ef05c54706089c12a4fa646fc6a3f88d70da9a772",
+      "bytes": 439,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/database.log",
+      "sha256": "28e388540324be77bb13dc56e14d37d4500c33e9228c318c87e8bebf49a760bd",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/foundation.log",
+      "sha256": "0a9f1b3469ddc823cbe5bb60fcd775eee54559e786ab40d88de029c915d43d76",
+      "bytes": 16547,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_browser.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_lifecycle.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_package.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_recovery.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_recurring.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_repair.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_retention.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_retry.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_scheduled_retry.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/loom_pg4_dashboard_test.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/tls-ca.log",
+      "sha256": "1ff67e388c30a1486b0396b2c335181866cf5987d7275acba1d3491eb8231f72",
+      "bytes": 808,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/tls-copy-crt.log",
+      "sha256": "02cbbea043cea0f148f729fdba740142ea76029a3ac377b032281c7ae7a659d3",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/tls-copy-key.log",
+      "sha256": "732269394b8319295ac14bcc9e07f0ed261d5fb61220b4c425922b97c4162d45",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/tls-request.log",
+      "sha256": "7b8db295257e1d689c0782272e18112a9dd3a5e0fc8d0e8de3b769bd37b867c6",
+      "bytes": 714,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard-components.log",
+      "sha256": "ecd0840cb4d68cae49157e1d06132750715f690e90f71430d8857538c2c8f6e7",
+      "bytes": 511,
+      "test_summaries": [
+        "Result: 115 passed"
+      ]
+    },
+    {
+      "log": "functional-formatted/dashboard-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/dashboard.log",
+      "sha256": "7578ca1c95c263857b4b40c1a068b874731a8d81db9e0a4bf18af532b2ceef93",
+      "bytes": 2381,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/embedded-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/host-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/native-build.log",
+      "sha256": "244acc7eb3252f301b743fe3567fb946b1bcc06a365a4fbd93b6cb3baf398980",
+      "bytes": 822,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/native-contracts.log",
+      "sha256": "4524a530fb6d66199bd43f1347c27102e658a902dd0e2b4cd3e81356eb0505b9",
+      "bytes": 710,
+      "test_summaries": [
+        "28 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "functional-formatted/native-xref.log",
+      "sha256": "4655f51ea264bd5280622c3846e4ad841084c238b7567c6c26b35fb13bfb17d5",
+      "bytes": 21473,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/remote-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/sdk-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/toolchain.log",
+      "sha256": "ec0048d2034b9b2b7d452efa8120fc31e0110c48482c67545ca6d4d4639cb08d",
+      "bytes": 140,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-formatted/whitespace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/architecture.log",
+      "sha256": "522050d356e9c766412d8d02d06e198b9dd9a97b3063a0ddfe1f96c4ba75b553",
+      "bytes": 350,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/code-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/cleanup.log",
+      "sha256": "62aaf88ec0d8f91914b7a3292f4aee7be3d1bbe9545166812ee8b05cae0e34ec",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-browser-host.log",
+      "sha256": "41603d982a25610d5f70b216cd56a887fd8a9a2ade2faeabcdf6c7881551ca53",
+      "bytes": 196862,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-browser.log",
+      "sha256": "4b278cba142e8593920eb84d627ce4827b75bf4bda15b7104fc648eb1642ffcf",
+      "bytes": 4694,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-compile.log",
+      "sha256": "62ac10239807a71149064330c2cfc045f7688ae6bf5d9baefd67a2452e47789a",
+      "bytes": 24,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-dependencies.log",
+      "sha256": "4f4ac4e62ffb94d7f301a0f7bdb76f1d0c9ef01beacd258166c55dad44482a54",
+      "bytes": 787,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-lifecycle.log",
+      "sha256": "8b22f0128dbbd0caa861012c334b896c1812c5a94d5ad41af0387a96d5aed93d",
+      "bytes": 2430,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-package.log",
+      "sha256": "040b54375ffba5f877bc43f4c1ce3011cbabea9de5323e9b1bbf993283ff461b",
+      "bytes": 16009,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-recovery.log",
+      "sha256": "41d4e8bbb78540606e7c802c6099444fb8f30bc77d56d4e50c043e90eeb1d4fd",
+      "bytes": 535,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-recurring.log",
+      "sha256": "54533e09f123c6f885b35f435d80cb3957f90a0d312801ccab6e54ede7462a49",
+      "bytes": 869,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-release-boot.log",
+      "sha256": "5e2aadec8f33fb7cc0e6506e0a3230a6a4c493125c31967bc09a7173b81fa417",
+      "bytes": 227,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-release.log",
+      "sha256": "a1a7a94baf75e6f8038fd5d5f1edf6d8ed47111b73fea70273c46df2040bea68",
+      "bytes": 833,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-repair.log",
+      "sha256": "955e0e53e3625bbf4e9c277e2ab77b72d7e788fae9326a613cf88d9367145d32",
+      "bytes": 332,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-retention.log",
+      "sha256": "e5b0e8fa4724aa8cf53f771b67449893d4c7212fae3c9c75b63c8b1ffdba85d7",
+      "bytes": 3022,
+      "test_summaries": [
+        "Result: 2 passed, 197 excluded"
+      ]
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-retry.log",
+      "sha256": "ade4b448e8d1c24b5897ecff119d470bd3c9b51a243c7d64fd40416d121c5f19",
+      "bytes": 375,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-scheduled_retry.log",
+      "sha256": "83a4d37483ca1a52fabafc8ef05c54706089c12a4fa646fc6a3f88d70da9a772",
+      "bytes": 439,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/dashboard-tests.log",
+      "sha256": "313162a4a1401b3c5ecc9ba163de92bff68614407dd2b59ea7195a25db96ba96",
+      "bytes": 403594,
+      "test_summaries": [
+        "Result: 197 passed, 2 excluded"
+      ]
+    },
+    {
+      "log": "functional-usage-fix/dashboard/database.log",
+      "sha256": "ae51d43b1a15ce01463cba0fccd6355f4642d16e76a3b2ee12c2d74445a82ade",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/foundation.log",
+      "sha256": "d66c34d69f9ff7ac7e3b078ab589b12b00e93a45d4d0119f1aa884b0abe0d42a",
+      "bytes": 16547,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_browser.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_lifecycle.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_package.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_recovery.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_recurring.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_repair.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_retention.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_retry.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_scheduled_retry.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/loom_pg4_dashboard_test.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/tls-ca.log",
+      "sha256": "5ccb59d2fa8967e75a58e9677279840cb746c32018bf3c6ed991d39fcccb3e14",
+      "bytes": 1445,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/tls-copy-crt.log",
+      "sha256": "8fc73de735f237ab27085012bdbdecf0a40b77abd271c311216af0a157a69531",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/tls-copy-key.log",
+      "sha256": "da525ff8373c0d95fc86da81aa4ae0bd0106ceb7049848313350648a28826c91",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/tls-request.log",
+      "sha256": "4c3d0f337361698991d91c9babf3dd80f8da67f49c00781706773ce5c2960a83",
+      "bytes": 1447,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard-components.log",
+      "sha256": "0f44658f71a893168a5297706fcb30f314ab75a676d181ede5b01b28266c8c92",
+      "bytes": 256,
+      "test_summaries": [
+        "Result: 115 passed"
+      ]
+    },
+    {
+      "log": "functional-usage-fix/dashboard-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/dashboard.log",
+      "sha256": "c60d2959ec00a9efbb124841fe518a75933683a17512a866ce726f2cc7c664ab",
+      "bytes": 1907,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/embedded-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/cleanup.log",
+      "sha256": "cb22bbe49d4ec9e80d2a4eb08194605bb23d1976d628e6a34f1c5e2403d3fd92",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/database.log",
+      "sha256": "ed3de5b34c3638b6469e67983039073362df8d2442675dd205002ec48593c52e",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/foundation.log",
+      "sha256": "d8b20ebb55566e61b694eb107847163004719d4f45389f5310a25fb939566ac2",
+      "bytes": 1270,
+      "test_summaries": [
+        "4 tests, 1 failures"
+      ]
+    },
+    {
+      "log": "functional-usage-fix/engine/tls-ca.log",
+      "sha256": "f9e14aea15300fe845992c27eab55312e98dbe926c52e70a17d0e978f1822c64",
+      "bytes": 966,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/tls-copy-crt.log",
+      "sha256": "47448676390d5ecdbe953cd9c88af879f53b80b6a00f0da0bd9170be025b19ac",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/tls-copy-key.log",
+      "sha256": "4d82fae2fd91d9d14af2bb2576dad6f03c94a86293aa676bb5d3a596c640319f",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/tls-request.log",
+      "sha256": "9269ed05afc63f7b985a7cf79d61ee20e9362e48eee752127cb0611c104aac6a",
+      "bytes": 725,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/engine.log",
+      "sha256": "8eec1c0a2f9f8d3aa6b71a3a83bbc2df86bfc5581d1796e9003be20b5b535395",
+      "bytes": 1059,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/host-format.log",
+      "sha256": "111816a0f8c23832804826ecf9f0e9f000a23bb66d5ba393d63189a0dc901305",
+      "bytes": 42,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/native-build.log",
+      "sha256": "244acc7eb3252f301b743fe3567fb946b1bcc06a365a4fbd93b6cb3baf398980",
+      "bytes": 822,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/native-contracts.log",
+      "sha256": "1b4ab6b5b718204aec9dfc944d8e29ed8feedb472074b5725d1b2f90687f8091",
+      "bytes": 710,
+      "test_summaries": [
+        "28 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "functional-usage-fix/native-xref.log",
+      "sha256": "4655f51ea264bd5280622c3846e4ad841084c238b7567c6c26b35fb13bfb17d5",
+      "bytes": 21473,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/remote-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/sdk-format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/toolchain.log",
+      "sha256": "ec0048d2034b9b2b7d452efa8120fc31e0110c48482c67545ca6d4d4639cb08d",
+      "bytes": 140,
+      "test_summaries": []
+    },
+    {
+      "log": "functional-usage-fix/whitespace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/cleanup.log",
+      "sha256": "c437fb5bdfd8e8cb124553fdd5f1a2b6af87a6bae51ef480c7a580714ef500f6",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/database-diagnostic.log",
+      "sha256": "d68c50041a1c92bd49ec94e129d433ecf963e4deb411af6dd67006a4624148f2",
+      "bytes": 17061,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/database.log",
+      "sha256": "b72bb83b42ab0dbd8176a3f75f11e4f905734c36104892cbc26ae00a622ca46d",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/foundation.log",
+      "sha256": "467ada3c52e42e9d749b18efcfbbaa860cd020e2aedd056e2a41e17b9c80cfa4",
+      "bytes": 1270,
+      "test_summaries": [
+        "4 tests, 1 failures"
+      ]
+    },
+    {
+      "log": "migration-diagnostic/tls-ca.log",
+      "sha256": "34b5de7b8c7ebaaf584709a866a2f1b04c16190dbb4d13c3060a41b832b08045",
+      "bytes": 1415,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/tls-copy-crt.log",
+      "sha256": "2bb67970308663b5170093ccd6da8724973d1f1bb59054885d327239567dceec",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/tls-copy-key.log",
+      "sha256": "06a46d2b90e50ad127c2f5d846807440d05f75a81a901000002b3f2fdd099a40",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/tls-request.log",
+      "sha256": "97b1910beacd010c689eeb8989756d1a465ae070564fdc2fa777b3143099d824",
+      "bytes": 735,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "migration-diagnostic/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/cleanup.log",
+      "sha256": "bcf36cd758824b1bf360956ae0aa1e8d2ab5af53c391b92550768c7b5790d68a",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/database.log",
+      "sha256": "c1112cc8c9920686c8592013aa69ff1981123d2c1ee1a2eefc6040ebcb9141a5",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/foundation.log",
+      "sha256": "854359a5d05779a319941c50ab9fcc4f831c023a655614ed05c4d59346cdd083",
+      "bytes": 1270,
+      "test_summaries": [
+        "4 tests, 1 failures"
+      ]
+    },
+    {
+      "log": "remaining-functional/engine/tls-ca.log",
+      "sha256": "f9f17e7b440d38a8a1ed0470f1f314911a8f5fdad3bc22df36d7fc6d78f8bb69",
+      "bytes": 674,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/tls-copy-crt.log",
+      "sha256": "ee0592b9f7d8163995da5c64d40bcade50f15562c420c7a2c80ce064a3d716f1",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/tls-copy-key.log",
+      "sha256": "a60b42df346ae8b37c2273cdcdeca3889c675eeb35b76b93bb3cc628aedff761",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/tls-request.log",
+      "sha256": "3f3c62c3a024469d12c320cb91d7114b47e8007d45d7b74cf025f273552b321b",
+      "bytes": 745,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-functional/engine.log",
+      "sha256": "b51345d9bb38afbb57a78fae4f72b0c9c41b6d2215724dbcc7a9086a0d1ad435",
+      "bytes": 1059,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/authoring-regression.log",
+      "sha256": "0f9b253494cdbfa2f64ae856ea8f086d179c71ed3676ee6957c6376b9c452c02",
+      "bytes": 122,
+      "test_summaries": [
+        "Result: 6 passed"
+      ]
+    },
+    {
+      "log": "remaining-validated/code/cleanup.log",
+      "sha256": "b624f0c9d6d9775b193ef9c4756ff378341e668f7dccfd8a51e5bb98f483283e",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-compile.log",
+      "sha256": "57a302807862a2c15e0fa99dce8586b34c4b059c2f4ac5821914e3f6d773b3e3",
+      "bytes": 427,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-db-crash.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-db-inspection.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-db-release.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-db-test.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-dependencies.log",
+      "sha256": "fe3da1ddf312a1f92c7a7d3f1f6d5a5c64db9148250dd71a652f063066c8d609",
+      "bytes": 128,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-inspection.log",
+      "sha256": "44b5364d5a93939935d4a43749779852df12d15800a06aca65e59ee16dce2f28",
+      "bytes": 5046,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-release-create.log",
+      "sha256": "48433271aeb01580d4eb1548eb8caacc93471a245eda0a0d32ed459fb3573491",
+      "bytes": 60,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-release-reopen.log",
+      "sha256": "7700ea8f671a55e1e3172b8e8f4f75b3454ccf885dd03bd69a0e31ca91838079",
+      "bytes": 60,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-release.log",
+      "sha256": "708f1261011818586316f7c63abdcd21af885177749f5e59d5abf1da250df14b",
+      "bytes": 1126,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/code-tests.log",
+      "sha256": "4a680e5b217afa8cf33a8e90c9e7f31e1faab075b5e598457b9f66071dd0a6a0",
+      "bytes": 302,
+      "test_summaries": [
+        "Result: 78 passed"
+      ]
+    },
+    {
+      "log": "remaining-validated/code/database.log",
+      "sha256": "9b249a446b7185c5c7888a41fcd13d952c6fc7c90c4313d1af246cfd6af0f2c7",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/foundation.log",
+      "sha256": "ca081cc6011e3d102b76f3fd89cc1fbf935c577fc54a838bcf055f352f9ad127",
+      "bytes": 16582,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/code/tls-ca.log",
+      "sha256": "a5439888b7b382a83d912811098924c25c7b4799bcd6a03abe8092536bf40200",
+      "bytes": 1268,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/tls-copy-crt.log",
+      "sha256": "d5319fc0c7b5cde32a3aa9ac8a81f17276d356921b258791a065d50e19672e88",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/tls-copy-key.log",
+      "sha256": "35a6ba16678b238d51b1225d6750e367f179d8d5709dff760e6b9c97fe8b5faa",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/tls-request.log",
+      "sha256": "1c85926b425a56933bd432af110ce490fce978b604b55c8f4bac91d87bcc6ef8",
+      "bytes": 1516,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/code.log",
+      "sha256": "45fd6333fc8c54b99496cedddee73c99151a858a223dc70ad0203a0f146c9768",
+      "bytes": 973,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/cleanup.log",
+      "sha256": "a0b7c6493f1436c16c0dbace2d373e3aa952570c575156386bc81e5da1e60655",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/database.log",
+      "sha256": "46e9ec375c04566c42d299152722aa9f54384851e8ae004459a02b6e9a568687",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/effects-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/effects.log",
+      "sha256": "7abc85e7a1624b436d3cd3977699edd636fec0995ce78a4a7ea5fd508eb3601b",
+      "bytes": 1410,
+      "test_summaries": [
+        "9 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/effects/foundation.log",
+      "sha256": "5d5fedff7e4a3c266a57d93e6ba7107fe003580a796219f454b5ae76583d7336",
+      "bytes": 16581,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/effects/sdk-effects.log",
+      "sha256": "1fdcb0b13ec13d3ca9b5822244dd89ecbeef798875b8bdf32bffb009bc2a4c6a",
+      "bytes": 1005,
+      "test_summaries": [
+        "Result: 87 passed, 4 skipped"
+      ]
+    },
+    {
+      "log": "remaining-validated/effects/store-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/store.log",
+      "sha256": "984272726f9dd552eafbdae39f1946ae1951f2a0ec7381ff83116128030c74d9",
+      "bytes": 6293,
+      "test_summaries": [
+        "7 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/effects/tls-ca.log",
+      "sha256": "3663a4ddf632d9de42bb93bbf7d2687ba06f24a2068666cb922cff3db62f9c12",
+      "bytes": 1605,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/tls-copy-crt.log",
+      "sha256": "6074dc06f29ea77fae996c1156cf699bb588b8f99a370a4d12b9d8412f5e913c",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/tls-copy-key.log",
+      "sha256": "36aa456681140f88d307fe0b6e2f01bc6618e53eea56d974671d691b979032ad",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/tls-request.log",
+      "sha256": "5eaa7d1818bc1b6c33d7015441c738be737fb019e5ecac76a1716237b98d7b61",
+      "bytes": 1117,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/effects.log",
+      "sha256": "845e02d9e6b4487c87fef27b7c47e1cadcec8d33648b45ca2c1a88ec8eb8e359",
+      "bytes": 635,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/cleanup.log",
+      "sha256": "b3ef9ffec9cfe30643cc9b73a525347c9adcb1fe68c4cd457c29b7705275dd03",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/database.log",
+      "sha256": "8484fc4bd8d5a31ada421f974f1d395189fbd9c9ffc53437970abef19e304f81",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/embedded-compile.log",
+      "sha256": "df5a569f2a1380e3aa75c86c04c934ba8541f22963d28823e4fe0b1cf7ce6a18",
+      "bytes": 406,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/embedded-dependencies.log",
+      "sha256": "fe3da1ddf312a1f92c7a7d3f1f6d5a5c64db9148250dd71a652f063066c8d609",
+      "bytes": 128,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/embedded-lifecycle.log",
+      "sha256": "e9d3478ff5ce1691c50e95c84167f683ec9a2c92dd4c764c8d05e55595ab8d8b",
+      "bytes": 1231,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/embedded-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/embedded-package.log",
+      "sha256": "da275236551d0048dd27dc9785dab1be68e3f4c8123bba10887e54bcf3e802a3",
+      "bytes": 34133,
+      "test_summaries": [
+        "Result: 1 passed",
+        "Result: 1 passed"
+      ]
+    },
+    {
+      "log": "remaining-validated/embedded/foundation.log",
+      "sha256": "57ee2666ffb01a8392b45d486383330bd9890132337584c3d8b0d9e59e3a14ca",
+      "bytes": 16548,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/embedded/loom_pg4_embedded_git.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/loom_pg4_embedded_lifecycle.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/loom_pg4_embedded_path.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/loom_pg4_embedded_release.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/tls-ca.log",
+      "sha256": "db0aa2c73950366da4f4a8310abfae6ffab614f794282b875a04c8a3cf56924b",
+      "bytes": 1720,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/tls-copy-crt.log",
+      "sha256": "bfbb5dca592a40507167c1f13cf5199e8456d7047960056b55183791f034c44a",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/tls-copy-key.log",
+      "sha256": "42cf7fd8eac1669b2ff7c1262d01c6a26ee70eb529f5e92d5d7333c7ef094d68",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/tls-request.log",
+      "sha256": "48608c04a2e01fde53f474a0917dbff710e8473b5268c55fb028c7a6274727c3",
+      "bytes": 914,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/embedded.log",
+      "sha256": "a160c814315811252b3b6ee35b73c7c2eae5938fda001a4eae7622023a4d4a7f",
+      "bytes": 1641,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/cleanup.log",
+      "sha256": "d360905be0664f83dab40d20b24f6d3a87430c320abce1566b98836cebcd8bfd",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/database.log",
+      "sha256": "dda7e8c31735514170333e0076e318a382faca519f710101a0e3813a169b90c8",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/engine-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/engine.log",
+      "sha256": "41849b30dd6b1d88090d29f9c67acdcbc0e228525fd035852e7ddadd0b4fc51f",
+      "bytes": 97465,
+      "test_summaries": [
+        "2 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/engine/foundation.log",
+      "sha256": "d2c3e18ffd10054585ea1b4ebc9acc1f9cd190bee47895976a577c21cd967103",
+      "bytes": 16545,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/engine/fresh-vm.log",
+      "sha256": "da2b4cca5e6ad224c1525141f53e068c38002982ae2be5ade6abd970dbd68719",
+      "bytes": 385,
+      "test_summaries": [
+        "1 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/engine/native-postgres.log",
+      "sha256": "343a13c37670608a51bb7d0de41e8fb2e2c3ec78dc2cfb537ca22ff7bdd71e55",
+      "bytes": 125486,
+      "test_summaries": [
+        "200 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/engine/payloads.log",
+      "sha256": "247c7e5d54d79a2c2914e679ce40ff00c4c31d93d347bb9a54d159cea7dae695",
+      "bytes": 2290,
+      "test_summaries": [
+        "5 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/engine/sdk-postgres.log",
+      "sha256": "c98dd71262811310ed4a831a1507bed8c34586413627bf2cf2b900a56cbe0d00",
+      "bytes": 1009,
+      "test_summaries": [
+        "Result: 89 passed, 2 skipped"
+      ]
+    },
+    {
+      "log": "remaining-validated/engine/store-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/store.log",
+      "sha256": "cd29d202166c92186e8ac5a40c2d0a1fc18197993d33244da5de806963b7c1e9",
+      "bytes": 6292,
+      "test_summaries": [
+        "7 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/engine/tls-ca.log",
+      "sha256": "733b43d85eda910aa10b41d5b9c96cc24b74c0e01be36cccf3afc2e4e0f60066",
+      "bytes": 1082,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/tls-copy-crt.log",
+      "sha256": "8ca2a422d1b7fcd82f389bba782fc8fe0d0295624ec35727ad8aa805523159a3",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/tls-copy-key.log",
+      "sha256": "84d37e0a38e1fd92d0f7811ddcb5ec3174adb1b4722a33a856e3aa670e189ae5",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/tls-request.log",
+      "sha256": "e1abbf4546511493377c292fc3eef0c2be3f48a1c329011c51e497af58308b6f",
+      "bytes": 510,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/engine.log",
+      "sha256": "480edbd1e8630a666632dbb114cc0be373648ad3138c140f74da112cf0ac84d1",
+      "bytes": 740,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/cleanup.log",
+      "sha256": "f66f49b0d07c854e3a51ed3341d0a69db4c4e16fbe887bdf7a6be82e495bbe4f",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/database.log",
+      "sha256": "f14a1176ef85e535512cbe7b12234bc774c16fcd05984f74e664726bfa7c7da6",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/effects-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/effects.log",
+      "sha256": "3f1f60477d77061d8a30c1221fcccd90d69fe4a42ef9f5b0a1be13037551f294",
+      "bytes": 1410,
+      "test_summaries": [
+        "9 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/outbox/foundation.log",
+      "sha256": "b67064604c4d4b0ea6b404c3f2dafa834b525d3712bb68b776212efdfb399642",
+      "bytes": 16547,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/outbox/loom_pg4_identity_upgrade.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/loom_pg4_receiver.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/loom_pg4_sender.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/outbox.log",
+      "sha256": "2b7e99e39847faba5dffee5371122c5f654a3df1e529d6fab3ecff8ea6e7b48a",
+      "bytes": 2972,
+      "test_summaries": [
+        "21 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/outbox/sdk-effects.log",
+      "sha256": "13c2bdb3560ee30506cd42d36336543aadf2944d8b31405910f87f64fffc7f01",
+      "bytes": 1007,
+      "test_summaries": [
+        "Result: 87 passed, 4 skipped"
+      ]
+    },
+    {
+      "log": "remaining-validated/outbox/sdk-outbox.log",
+      "sha256": "48f854c0c45e0a45c66503d17fa703e22a0c28f5c2f25481ac17446340b79bdf",
+      "bytes": 117,
+      "test_summaries": [
+        "Result: 1 passed"
+      ]
+    },
+    {
+      "log": "remaining-validated/outbox/store-database.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/store.log",
+      "sha256": "071a0cfa4baa72c7c54410ae19243dbf8fd62e284f97aece1dda4043e268b2bb",
+      "bytes": 6293,
+      "test_summaries": [
+        "7 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/outbox/tls-ca.log",
+      "sha256": "b48b91fb410fb9e0ceea54b52cf07b291ccbbe4443b35ffe81b945328a0583ba",
+      "bytes": 1277,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/tls-copy-crt.log",
+      "sha256": "7f59c3c0ffc112d2d9f9af28996a68066bea894239ddf3cc1cbb2e68d8856426",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/tls-copy-key.log",
+      "sha256": "ed9acb1a2510e40ebc1f8a7de9987b677944478a182a0044209da8a038e0dc7c",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/tls-request.log",
+      "sha256": "74bafc5f9c602eef630609e6bebd4334e0bd6064b61dcd6f36fd432a1467e41b",
+      "bytes": 2627,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/outbox.log",
+      "sha256": "9c3083b9315ef11bfa45dd724d12926f5ad37c31d806c39cc189af9014e1e1a8",
+      "bytes": 849,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/cleanup.log",
+      "sha256": "ebc67120106ff13dc9602a53513b7dfa04e0aba083fd44a9f6dceb68c22862aa",
+      "bytes": 311,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/database.log",
+      "sha256": "c4cde3aa29e3d5a503ea022f88528988e31881b00b83f4609b4d9e8fa4107f2f",
+      "bytes": 514,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/foundation.log",
+      "sha256": "2a32248d81255ef241a812efb398fb2c87f3d970a18f353e78ffac744c834b8b",
+      "bytes": 16580,
+      "test_summaries": [
+        "4 tests, 0 failures"
+      ]
+    },
+    {
+      "log": "remaining-validated/remote/loom_pg4_remote_receiver.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/loom_pg4_remote_receiver_test.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/loom_pg4_remote_sender.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/loom_pg4_remote_sender_test.log",
+      "sha256": "691e4b64d448c6cffd680247056c2f445e4fbf2dcbc9be821934064e906d1ce7",
+      "bytes": 16,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/remote-compile.log",
+      "sha256": "fe719b2b34f3d5b2d0b71ef9cc7b7e12a5d71e438e7358718b46f8a10955bc53",
+      "bytes": 365,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/remote-dependencies.log",
+      "sha256": "212d89b44015f327e13e7d3a6d9d96a46a14a623936e575e0d8e8056dfb26242",
+      "bytes": 127,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/remote-migrate.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/remote-recovery.log",
+      "sha256": "204caae166b81db0bcabc380a36869eec1bf8e3273661630120bdb1b2c9a76b4",
+      "bytes": 242,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/remote-tests.log",
+      "sha256": "4f679e1a9ce2380bf35d2bb3646e44873a2487ac53390bcaebe4f6a914e9f8dc",
+      "bytes": 1431,
+      "test_summaries": [
+        "Result: 14 passed"
+      ]
+    },
+    {
+      "log": "remaining-validated/remote/tls-ca.log",
+      "sha256": "5c6133828042d95c0e891b6dccf5e4a0da6586b1c334139a383cdcd0ed017b97",
+      "bytes": 682,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/tls-copy-crt.log",
+      "sha256": "202175c74a20f739223aadde4b93b9accee62e82b8ce8ebdd358a407c43c0454",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/tls-copy-key.log",
+      "sha256": "73a30ca77f00f384e2cfd82afe48bfb1c7a9338fc14ff0f0879eca16062ee59b",
+      "bytes": 281,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/tls-enable.log",
+      "sha256": "da87670e1394a650c1bedd0910ccba7fe06188804ac74eb965d35f1694ab139c",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/tls-install.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/tls-request.log",
+      "sha256": "089f67016f1f8a04ba3b6e04f15c127f91a5e156e4483064c4c249f75d021a46",
+      "bytes": 2009,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/tls-sign.log",
+      "sha256": "0867f8872496fcdb52d0a23ce7dca874dd26d943e1a01d4cf66e273954c88544",
+      "bytes": 59,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote/version.log",
+      "sha256": "a9e7edbc942c337bfed5169f9365401216320d5db7aa46dc3ad065dea708da47",
+      "bytes": 52,
+      "test_summaries": []
+    },
+    {
+      "log": "remaining-validated/remote.log",
+      "sha256": "429d7daaf8cda5fbfcc26540422db1d2fa6be8372c9a6f5bbebca0950e98c864",
+      "bytes": 940,
+      "test_summaries": []
+    }
+  ]
+}

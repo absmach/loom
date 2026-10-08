@@ -1,0 +1,129 @@
+{
+  "phase": "PG-4 embedded host",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 3.01,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.2,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.07,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.13,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.02,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.11,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.12,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.15,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.19,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 3.64,
+      "log": "foundation.log"
+    },
+    {
+      "name": "loom_pg4_embedded_path",
+      "result": "passed",
+      "seconds": 0.22,
+      "log": "loom_pg4_embedded_path.log"
+    },
+    {
+      "name": "loom_pg4_embedded_git",
+      "result": "passed",
+      "seconds": 0.21,
+      "log": "loom_pg4_embedded_git.log"
+    },
+    {
+      "name": "loom_pg4_embedded_release",
+      "result": "passed",
+      "seconds": 0.21,
+      "log": "loom_pg4_embedded_release.log"
+    },
+    {
+      "name": "loom_pg4_embedded_lifecycle",
+      "result": "passed",
+      "seconds": 0.19,
+      "log": "loom_pg4_embedded_lifecycle.log"
+    },
+    {
+      "name": "embedded-dependencies",
+      "result": "passed",
+      "seconds": 1.02,
+      "log": "embedded-dependencies.log"
+    },
+    {
+      "name": "embedded-compile",
+      "result": "passed",
+      "seconds": 0.95,
+      "log": "embedded-compile.log"
+    },
+    {
+      "name": "embedded-lifecycle",
+      "result": "passed",
+      "seconds": 3.55,
+      "log": "embedded-lifecycle.log"
+    },
+    {
+      "name": "embedded-migrate",
+      "result": "passed",
+      "seconds": 2.0,
+      "log": "embedded-migrate.log"
+    },
+    {
+      "name": "embedded-package",
+      "result": "passed",
+      "seconds": 30.7,
+      "log": "embedded-package.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.51,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "2d6f16d6c68f7aba60929fa4280e8a6fe9b21399",
+  "source_sha256": "b8aafd1e91ffdcd18595a2dadb5d031a2db001086c15187b2aa359361ee2dc92"
+}

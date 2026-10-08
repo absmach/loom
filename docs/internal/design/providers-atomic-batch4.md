@@ -1,8 +1,11 @@
 # Batch 4 — provider acceptance and Atomic migration
 
-Status: **local baseline refreshed; live qualification inputs pending**
+Status: **local baseline refreshed; live integration deferred for v0.1.0**
 (8 October 2026).
-This is the fourth agreed release batch. The existing acceptance, cohort,
+This was the fourth agreed release batch. The owner subsequently selected a
+standalone Loom platform tag and a future Jarvis application in a separate
+repository; see the [current release scope](loom-completion-plan.md#v010-platform-release-scope--2026-10-08).
+The existing acceptance, cohort,
 rollback and drain controls remain the implementation baseline; no additional
 control framework is planned.
 
@@ -89,7 +92,9 @@ does not enable a production cohort or retire legacy execution.
 
 ## Release closure
 
-Batch 4 remains open until the live and retirement evidence passes. The release
-also retains batch 1's independent Codex CLI/Claude Code model trials and the
-agreed final-candidate documentation, packaging, compatibility and tagging checks.
-These are existing release gates, not a fifth feature batch.
+The integration remains open until the live and retirement evidence passes.
+Under the owner's revised platform-release scope, those gates and batch 1's
+independent Codex CLI/Claude Code trials are deferred work with explicit limits,
+not prerequisites for the v0.1.0 tag. Documentation, packaging, compatibility and
+tagging remain part of platform release closure. See the
+[release notes](../../releases/v0.1.0.md); no live gate is marked passed by deferral.

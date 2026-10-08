@@ -103,7 +103,7 @@ class Qualification:
             scratch = Path(directory)
             shutil.copy2(ROOT / "rebar.config", scratch / "rebar.config")
             shutil.copy2(ROOT / "rebar.lock", scratch / "rebar.lock")
-            for app in ("loom_core", "loom_store"):
+            for app in ("loom_core", "loom_store", "loom_trace"):
                 for folder in ("src", "include", "priv"):
                     source = ROOT / "apps" / app / folder
                     if source.exists():

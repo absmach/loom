@@ -1,0 +1,143 @@
+{
+  "result": "failed",
+  "base_revision": "2d6f16d6c68f7aba60929fa4280e8a6fe9b21399",
+  "source_sha256": "e7f9c340a7df1b95d527a827306fef1355e035a01416233a00fe6cbde02ca8ae",
+  "steps": [
+    {
+      "name": "authoring-regression",
+      "command": [
+        "mix",
+        "test",
+        "test/authoring_test.exs"
+      ],
+      "log": "authoring-regression.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 1.22,
+      "test_summary": [
+        "Result: 6 passed"
+      ]
+    },
+    {
+      "name": "engine",
+      "command": [
+        "/usr/bin/python3",
+        "/src/loom/scripts/check_postgres_engine.py",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/remaining-validated/engine"
+      ],
+      "log": "engine.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 633.24
+    },
+    {
+      "name": "effects",
+      "command": [
+        "/usr/bin/python3",
+        "/src/loom/scripts/check_postgres_effects.py",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/remaining-validated/effects"
+      ],
+      "log": "effects.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 36.89
+    },
+    {
+      "name": "outbox",
+      "command": [
+        "/usr/bin/python3",
+        "/src/loom/scripts/check_postgres_outbox.py",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/remaining-validated/outbox"
+      ],
+      "log": "outbox.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 56.91
+    },
+    {
+      "name": "remote",
+      "command": [
+        "/usr/bin/python3",
+        "/src/loom/scripts/check_remote_host.py",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/remaining-validated/remote"
+      ],
+      "log": "remote.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 49.37
+    },
+    {
+      "name": "code",
+      "command": [
+        "/usr/bin/python3",
+        "/src/loom/scripts/check_postgres_code.py",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/remaining-validated/code"
+      ],
+      "log": "code.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 104.23
+    },
+    {
+      "name": "embedded",
+      "command": [
+        "/usr/bin/python3",
+        "/src/loom/scripts/check_postgres_embedded.py",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/remaining-validated/embedded"
+      ],
+      "log": "embedded.log",
+      "result": "failed",
+      "exit_code": 1,
+      "seconds": 43.51
+    }
+  ],
+  "phase": "PG-6.1",
+  "backend": "postgres",
+  "scope": "functional release, consumers and host integration",
+  "pending": [
+    "PG-6 long workload tiers and final full workload qualification"
+  ],
+  "postgres_gates": [
+    {
+      "name": "engine",
+      "report": "engine/report.json",
+      "phase": "PG-3 integration",
+      "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+      "result": "passed"
+    },
+    {
+      "name": "effects",
+      "report": "effects/report.json",
+      "phase": "PG-4 effects",
+      "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+      "result": "passed"
+    },
+    {
+      "name": "outbox",
+      "report": "outbox/report.json",
+      "phase": "PG-4 outbox",
+      "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+      "result": "passed"
+    },
+    {
+      "name": "remote",
+      "report": "remote/report.json",
+      "phase": "PG-4 remote host",
+      "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+      "result": "passed"
+    },
+    {
+      "name": "code",
+      "report": "code/report.json",
+      "phase": "PG-6.1 coding",
+      "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+      "result": "passed"
+    }
+  ]
+}

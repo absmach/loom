@@ -1,0 +1,108 @@
+{
+  "result": "passed",
+  "base_revision": "2d6f16d6c68f7aba60929fa4280e8a6fe9b21399",
+  "source_sha256": "b8aafd1e91ffdcd18595a2dadb5d031a2db001086c15187b2aa359361ee2dc92",
+  "steps": [
+    {
+      "name": "embedded",
+      "command": [
+        "/usr/bin/python3",
+        "/src/loom/scripts/check_postgres_embedded.py",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/final-reviewed/embedded"
+      ],
+      "log": "embedded.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 47.42
+    },
+    {
+      "name": "client-contracts",
+      "command": [
+        "mix",
+        "test"
+      ],
+      "log": "client-contracts.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 0.92,
+      "test_summary": [
+        "Result: 6 passed"
+      ]
+    },
+    {
+      "name": "server-contracts",
+      "command": [
+        "mix",
+        "test"
+      ],
+      "log": "server-contracts.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 61.49,
+      "test_summary": [
+        "Result: 91 passed, 19 excluded"
+      ]
+    },
+    {
+      "name": "airlock-contracts",
+      "command": [
+        "mix",
+        "test"
+      ],
+      "log": "airlock-contracts.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 20.63,
+      "test_summary": [
+        "Result: 13 passed"
+      ]
+    },
+    {
+      "name": "service-release",
+      "command": [
+        "mix",
+        "release",
+        "--overwrite"
+      ],
+      "log": "service-release.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 1.72
+    },
+    {
+      "name": "authoring-compose",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/check_authoring.py",
+        "--batch1",
+        "--output",
+        "/tmp/loom-v0.1.0-iyn9geqq/final-reviewed/authoring"
+      ],
+      "log": "authoring-compose.log",
+      "result": "passed",
+      "exit_code": 0,
+      "seconds": 122.76
+    }
+  ],
+  "phase": "PG-6.1",
+  "backend": "postgres",
+  "scope": "functional release, consumers and host integration",
+  "pending": [
+    "PG-6 long workload tiers and final full workload qualification"
+  ],
+  "postgres_gates": [
+    {
+      "name": "embedded",
+      "report": "embedded/report.json",
+      "phase": "PG-4 embedded host",
+      "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+      "result": "passed"
+    }
+  ],
+  "airlock_candidate": {
+    "path": "/src/airlock",
+    "base_revision": "934eeffffce1f92772a0ddc1a20823524cc84de6",
+    "source_sha256": "ad00f96ba8dcfba2255fa4ecdb5dd65225ae562f3e4dbe8673b3c087ae903523"
+  }
+}

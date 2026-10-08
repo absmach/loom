@@ -37,7 +37,8 @@ def main():
         source = scratch / "source"
         source.mkdir()
         roots = ["apps/loom_store", "apps/loom_core", "apps/loom_trace", "packages/loom_client", "packages/loom_elixir",
-                 "packages/loom_dashboard", "examples/dashboard_host", "rebar.config"]
+                 "packages/loom_dashboard", "packages/loom_server", "examples/authoring_worker",
+                 "examples/dashboard_host", "rebar.config"]
         paths = subprocess.check_output(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots], cwd=ROOT
         ).split(b"\0")
@@ -60,7 +61,11 @@ def main():
         project = consumer / "mix.exs"
         dependency = f'{{:loom_dashboard, git: {json.dumps(source.as_uri())}, ref: "{revision}", subdir: "packages/loom_dashboard"}}'
         project.write_text(project.read_text().replace(
-            '{:loom_dashboard, path: Path.expand("../../packages/loom_dashboard", __DIR__)}', dependency))
+            '{:loom_dashboard, path: Path.expand("../../packages/loom_dashboard", __DIR__)}', dependency).replace(
+            '{:loom_server, path: Path.expand("../../packages/loom_server", __DIR__)}',
+            '{:loom_server, path: Path.expand("deps/loom_dashboard/packages/loom_server", __DIR__)}').replace(
+            '{:authoring_worker, path: "../authoring_worker"}',
+            '{:authoring_worker, path: Path.expand("deps/loom_dashboard/examples/authoring_worker", __DIR__)}'))
         assert dependency in project.read_text(), "example dependency format changed"
         env = dict(os.environ, MIX_ENV="prod")
         for key in ["ERL_LIBS", "ERL_FLAGS", "ELIXIR_ERL_OPTIONS", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_EXS"]:
@@ -77,7 +82,8 @@ def main():
         run(["mix", "release"], consumer, env)
         release = consumer / "_build/prod/rel/dashboard_host"
         libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
-        assert {"loom_store", "loom_core", "loom_elixir", "loom_dashboard", "epgsql", "pooler"} <= libraries
+        assert {"loom_store", "loom_core", "loom_trace", "loom_elixir", "loom_dashboard",
+                "loom_server", "authoring_worker", "epgsql", "pooler"} <= libraries
         assert not ({"mnesia", "loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))

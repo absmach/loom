@@ -109,14 +109,26 @@ defmodule Loom.Dashboard.Approvals do
       <h3>Decision for {@step.id}</h3>
       <dl class="loom-decision-scope">
         <dt>Policy</dt><dd>{@step.gate.policy} · version {@step.gate.policy_version}</dd>
-        <dt>Candidate from</dt><dd>{if @step.dependencies == [], do: "No upstream steps", else: Enum.join(@step.dependencies, ", ")}</dd>
-        <dt>Directly downstream</dt><dd>{if @downstream == [], do: "No downstream steps", else: Enum.join(@downstream, ", ")}</dd>
+        <dt>Candidate from</dt><dd>
+          {if @step.dependencies == [],
+            do: "No upstream steps",
+            else: Enum.join(@step.dependencies, ", ")}
+        </dd>
+        <dt>Directly downstream</dt><dd>
+          {if @downstream == [], do: "No downstream steps", else: Enum.join(@downstream, ", ")}
+        </dd>
       </dl>
       <div class="loom-decision-consequences">
-        <div><h4>If approved</h4><p>{consequence(:approve)}</p></div>
-        <div><h4>If rejected</h4><p>{consequence(:reject)}</p></div>
+        <div>
+          <h4>If approved</h4><p>{consequence(:approve)}</p>
+        </div>
+        <div>
+          <h4>If rejected</h4><p>{consequence(:reject)}</p>
+        </div>
       </div>
-      <p class="loom-muted">The command binds this candidate, policy evidence and run revision. A changed run requires a fresh review.</p>
+      <p class="loom-muted">
+        The command binds this candidate, policy evidence and run revision. A changed run requires a fresh review.
+      </p>
     </section>
     """
   end

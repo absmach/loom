@@ -1,7 +1,8 @@
 # Loom Client
 
 An Elixir HTTP client for the [Loom Server API](../loom_server/README.md), depending
-only on Jason and OTP HTTP/TLS libraries, not the engine or database.
+on Jason, shared `loom_trace` support and OTP HTTP/TLS libraries, without an engine
+or database dependency.
 
 ```elixir
 {:loom_client, path: "../loom/packages/loom_client"}
@@ -29,14 +30,14 @@ Loom.Client.cancel(client, id, %{
 The client covers all 52 existing main SDK methods, including administrative controls,
 attempt reports, measurements, usage corrections, child submission and acknowledged
 event/activity subscriptions. `capabilities/1` is an additional service method.
-Seven worker methods and the supervised worker runtime are supplied separately below.
+Worker methods and the supervised worker runtime are supplied separately below.
 Bounded loop, wait and child contracts are described in the execution-primitives guide below.
 Options may be keyword lists or string-keyed maps; structured `session`, `types` and `metrics`
 options are JSON-encoded automatically. Path components are URL-encoded. See the
 [API reference](../loom_server/API.md) for every method, body, filter, pagination
 rule and error, and the [coverage ledger](../../docs/internal/design/service-api-coverage.md)
-for precise coverage and planned contracts. The independent package still
-depends only on Jason and OTP HTTP/TLS libraries.
+for precise coverage and planned contracts. The independent package shares trace
+propagation with the server but does not link the engine.
 
 ```elixir
 {:ok, page} = Loom.Client.list(client, order: :created_desc, limit: 20)
@@ -52,7 +53,8 @@ suspended; use a reviewed snapshot's eligibility and revision for `retry` or
 `resume`. Bulk commands require explicit targets and retain per-item outcomes.
 `bulk_result` is passive; only an identical resubmission advances pending items.
 Schedules reference host-registered workflow versions and recheck native permission
-at dispatch. They support UTC intervals/cron and manual triggers of paused templates.
+at dispatch. They support fixed UTC intervals, IANA timezone cron and manual
+triggers of paused templates; see [scheduling](../../docs/scheduling.md).
 
 `decide_gate/3` accepts reviewed gate evidence and revision fields from the server
 reference. Responses use string keys. Persist `next_cursor` only after processing

@@ -4,7 +4,8 @@ Embed Loom in an Elixir or Phoenix application's supervision tree. The SDK calls
 the Erlang engine in the same VM. Your product owns its operations, authorization,
 business data and UI; Loom owns workflow scheduling and state.
 
-**Status:** pre-release, fixed DAGs with registered local operations. Effects are
+**Status:** v0.1.0 platform release, with registered local/remote operations,
+dependencies, bounded loops, signals and child workflows. Effects are
 explicitly classified, recorded before invocation and suspended on ambiguity.
 Atomic commits, outcome inspection, external cancellation, durable budgets and
 explicit continuation after verified success are implemented. Explicit retry requires
@@ -28,21 +29,22 @@ From a local Loom checkout, add this dependency to your product's `mix.exs`:
 {:loom_elixir, path: "../loom/packages/loom_elixir"}
 ```
 
-For a committed SDK revision, use a pinned Git dependency:
+For this release, use a tagged Git dependency:
 
 ```elixir
 {:loom_elixir,
  git: "https://github.com/absmach/loom.git",
- ref: "COMMIT_WITH_SDK",
+ tag: "v0.1.0",
  subdir: "packages/loom_elixir"}
 ```
 
-Replace the ref with the exact commit containing this package. Commit your host's
-`mix.lock`. The dependency chain is `loom_elixir → loom_core → loom_store`, with
-PostgreSQL drivers supplied by `epgsql` and `pooler`. All three source projects come from the same checkout.
+Alternatively, use `ref:` with an exact commit. Commit your host's `mix.lock`.
+The dependency chain is `loom_elixir → loom_core → loom_store`, with shared
+`loom_trace` support and PostgreSQL drivers supplied by `epgsql` and `pooler`.
+The Loom source projects come from the same checkout.
 The engine applications have their own Mix entry points; the root Rebar build
 is not used by Mix consumers. Copying only this SDK directory
-is insufficient; its two native dependencies live in `apps/` in the checkout.
+is insufficient; its native dependencies live in `apps/` in the checkout.
 
 Mix's [`:subdir` option](https://mix.hexdocs.pm/Mix.Tasks.Deps.html)
 selects the SDK project while retaining the full checkout for those dependencies.
@@ -77,7 +79,7 @@ Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 11}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 15}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.

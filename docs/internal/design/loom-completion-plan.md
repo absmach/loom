@@ -1,9 +1,30 @@
 # Loom complete implementation programme
 
-## Agreed release scope — four remaining batches — 2026-10-08
+## v0.1.0 platform release scope — 2026-10-08
+
+The owner requested closing the Loom platform release with a tag and building the
+Jarvis coordinator later in a separate repository. This supersedes the earlier
+four-batch release gate below: Atomic migration and live provider acceptance are
+deferred integration work, not prerequisites for this platform tag. Jarvis is an
+application using Loom and Airlock; it is not a new engine feature or part of this
+repository's release.
+
+Release `v0.1.0` contains the implemented platform and its deterministic
+qualification. Independent Codex CLI/Claude Code authoring trials remain unrun;
+the release does not claim measured model-authoring reliability. Physical-host
+HA, PostgreSQL promotion, longer soaks and target-provider guarantees retain their
+documented qualification boundaries. Deferral does not turn these gates into
+passing evidence or mark the wider implementation programme complete.
+
+Closure consists of checking fresh package consumers and the functional release,
+reconciling shipped documentation, recording installation/upgrade instructions and
+known limits, and committing and pushing an annotated `v0.1.0` tag. See the
+[release notes](../../releases/v0.1.0.md) for the shipped scope and evidence.
+
+## Earlier agreed scope — four batches — 2026-10-08
 
 The owner agreed these four batches as the remaining scope for the next Loom
-release. This is the authoritative release checklist and supersedes older
+release before the platform-tag decision above. This historical checklist superseded older
 sequencing and statements below that require every platform workstream or named
 product integration before a release. The wider programme remains historical
 context and a later backlog; it must not silently expand this release.

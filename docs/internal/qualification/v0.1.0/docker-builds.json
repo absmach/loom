@@ -1,0 +1,20 @@
+{
+  "result": "passed",
+  "source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+  "images": {
+    "loom-af1-host": "sha256:baf2648b45a10aba2af7aa91ea4f4ee951c47e9d8122a21bbadf5f913c7ffea0",
+    "loom-af1-worker": "sha256:d7dc82170c3dad011b02e77f1c4c179feb3c0eab035b3b4c2a17316d7bcafd7b"
+  },
+  "steps": [
+    {
+      "target": "host",
+      "exit_code": 0,
+      "seconds": 32.86
+    },
+    {
+      "target": "worker",
+      "exit_code": 0,
+      "seconds": 2.43
+    }
+  ]
+}

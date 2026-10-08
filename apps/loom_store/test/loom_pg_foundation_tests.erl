@@ -28,12 +28,17 @@ postgres_test_() ->
 
 postgres() ->
     {ok,_}=application:ensure_all_started(loom_store),
-    Admin=config("LOOM_PG_TEST_MIGRATOR_PASSWORD",<<"loom_migrator">>),
+    ShortAdmin=config("LOOM_PG_TEST_MIGRATOR_PASSWORD",<<"loom_migrator">>),
+    %% Installation uses the documented default administrative connection profile.
+    %% Keep the deliberately short runtime budgets for explicit timeout probes;
+    %% four serialized full installations need not all acquire the lock in 500ms.
+    Admin=maps:without([statement_timeout_ms,lock_timeout_ms,transaction_timeout_ms],ShortAdmin),
     Runtime=config("LOOM_PG_TEST_RUNTIME_PASSWORD",<<"loom_runtime">>),
     tls_checks(Runtime),
     ?assertEqual({error,schema_unavailable},loom_pg_migrations:check(Admin)),
     ?assertEqual({error,schema_unavailable},loom_pg_pool:start(loom_pg1_test_pool,Admin)),
     migration_rollback(Admin),
+    migration_lock_timeout(Admin,ShortAdmin),
     Parent=self(),
     [spawn(fun()->Parent!{migrated,loom_pg_migrations:migrate(Admin)} end)||_<-lists:seq(1,4)],
     [receive {migrated,R}->?assertEqual({ok,#{schema_version=>15}},R) after 20000->error(migration_timeout) end||_<-lists:seq(1,4)],
@@ -129,6 +134,18 @@ migration_rollback(Admin) ->
     {ok,_,[{null}]}=q(P,"SELECT to_regclass('loom.schema_migrations')"),
     {ok,[],[]}=q(P,"DROP SCHEMA loom CASCADE"),
     epgsql:close(P).
+
+migration_lock_timeout(Admin,ShortAdmin) ->
+    {ok,P}=loom_pg_connection:open(Admin),
+    try
+        {ok,[],[]}=q(P,"BEGIN"),
+        {ok,_,_}=q(P,"SELECT pg_advisory_xact_lock(74219931001)"),
+        ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(ShortAdmin)),
+        {ok,_,[{null}]}=q(P,"SELECT to_regclass('loom.schema_migrations')")
+    after
+        _=q(P,"ROLLBACK"),
+        epgsql:close(P)
+    end.
 
 cancel_check(P,Admin) ->
     {ok,_,[{Pid}]}=q(P,"SELECT pg_backend_pid()"),

@@ -51,15 +51,17 @@ defmodule Loom.AuthoringTest do
   end
 
   test "unknown fields are not atomized and limits/diagnostics are bounded" do
-    A.decode(source())
-    count = :erlang.system_info(:atom_count)
+    prefix = "unknown-#{System.unique_integer([:positive, :monotonic])}"
 
     for index <- 1..100 do
-      assert {:error, [%{code: "unknown_field"}]} =
-               A.decode(Map.put(source(), "unknown-#{index}", 1))
-    end
+      key = "#{prefix}-#{index}"
+      assert_raise ArgumentError, fn -> String.to_existing_atom(key) end
 
-    assert :erlang.system_info(:atom_count) == count
+      assert {:error, [%{code: "unknown_field"}]} =
+               A.decode(Map.put(source(), key, 1))
+
+      assert_raise ArgumentError, fn -> String.to_existing_atom(key) end
+    end
 
     assert [%{code: "payload_limit_exceeded"}] =
              A.validate(String.duplicate("x", 131_073)).diagnostics
@@ -115,7 +117,9 @@ defmodule Loom.AuthoringTest do
       |> Loom.Workflow.loop(
         "repair",
         %{operation: "fixture.draft", operation_version: "1", input: %{}},
-        %{operation: "fixture.review", operation_version: "1", input: %{}}, max_iterations: 3)
+        %{operation: "fixture.review", operation_version: "1", input: %{}},
+        max_iterations: 3
+      )
       |> Loom.Workflow.wait("wait", "reviewed", 1000, ["repair"])
 
     parent = %{base | steps: []} |> Loom.Workflow.child("child", loop, %{})

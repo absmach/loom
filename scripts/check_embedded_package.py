@@ -37,7 +37,7 @@ def main():
         scratch = Path(temporary)
         source = scratch / "source"
         source.mkdir()
-        roots = ["apps/loom_store", "apps/loom_core", "packages/loom_elixir",
+        roots = ["apps/loom_store", "apps/loom_core", "apps/loom_trace", "packages/loom_elixir",
                  "examples/embedded_host", "rebar.config"]
         paths = subprocess.check_output(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots], cwd=ROOT
@@ -95,7 +95,7 @@ def main():
                 run(["mix", "release"], consumer, production)
                 release = consumer / "_build" / "prod" / "rel" / "embedded_host"
                 libraries = {p.name.rsplit("-", 1)[0] for p in (release / "lib").iterdir()}
-                assert {"loom_store", "loom_core", "loom_elixir", "epgsql", "pooler"} <= libraries
+                assert {"loom_store", "loom_core", "loom_trace", "loom_elixir", "epgsql", "pooler"} <= libraries
                 assert not ({"mnesia", "loom", "loom_code", "loom_runtime", "loom_adapters", "loom_cli", "loom_tui"} & libraries)
                 if args.postgres:
                     evaluation = (consumer / "scripts/qualify_release.exs").read_text()

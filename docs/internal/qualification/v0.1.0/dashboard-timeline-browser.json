@@ -1,0 +1,17 @@
+{
+  "result": "passed",
+  "checks": [
+    "graph default and preserved zoom",
+    "recorded intervals",
+    "exact attempt across five tabs and reload",
+    "bounded zoom and scroll on polling",
+    "shared desktop inspector/history",
+    "mobile keyboard selection and focus return",
+    "no page overflow",
+    "reconnect",
+    "recorded approval wait and exact gate inspection",
+    "expandable step history and exact wait selection",
+    "expansion retained through polling"
+  ],
+  "errors": []
+}

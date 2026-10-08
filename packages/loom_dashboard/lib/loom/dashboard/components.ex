@@ -814,7 +814,11 @@ defmodule Loom.Dashboard.Components do
           base={@base}
           params={@params}
         />
-        <details id="usage-notes" class="loom-evidence-disclosure">
+        <details
+          id="usage-notes"
+          class="loom-evidence-disclosure"
+          phx-mounted={JS.ignore_attributes("open")}
+        >
           <summary>Accounting coverage and observation scope</summary>
           <p class="loom-muted" id="usage-coverage">
             {@usage.total_attempts} stored attempts: {@usage.verified_count} verified, {@usage.reserved_count} reserved, {@usage.unaccounted_count} without accounting, {@usage.released_count} released before dispatch, {@usage.denied_count} denied. {@usage.overrun_count} overruns; {@usage.correction_count} corrections across {@usage.corrected_count} attempts.

@@ -6,6 +6,10 @@ supplies product operations and policies. The engine provides workflow execution
 dependencies, approval gates, scoped queries and ordered events, with PostgreSQL
 as its durable store.
 
+**Release: v0.1.0.** See the [release notes](docs/releases/v0.1.0.md) for
+installation, qualification and supported limits. Applications such as the planned
+Jarvis coordinator can build on Loom's public interfaces in separate repositories.
+
 **Product direction:** agents are the primary workflow authors and operators.
 Making workflows easy for agents to create, validate, test, deploy and diagnose is
 a central goal, alongside reliable execution. Humans retain intent, policy and
@@ -15,7 +19,7 @@ current foundations and planned tooling.
 
 ## Start here
 
-- [Author a workflow](docs/authoring.md): scaffold, validate, test, register, run and inspect fixed workflows.
+- [Author a workflow](docs/authoring.md): scaffold, validate, test, deploy and inspect workflows, including loops, signals and children.
 
 - [Run the local Docker Compose stack](docs/docker-compose.md): API, dashboard, PostgreSQL and an independent sample worker.
 - [Try Loom in a browser](docs/getting-started.md): a local PostgreSQL demo with no model account.
@@ -35,6 +39,7 @@ current foundations and planned tooling.
 | [Loom Elixir SDK](packages/loom_elixir/README.md) | Elixir supervision, Control API, queries and subscriptions |
 | [Loom Server](packages/loom_server/README.md) | Authenticated application/worker APIs and packaged PostgreSQL host |
 | [Loom Client](packages/loom_client/README.md) | Engine-independent Elixir HTTP client |
+| [Loom Airlock](packages/loom_airlock/README.md) | Airlock session execution, cleanup evidence and model gateway accounting |
 | [Loom Dashboard](packages/loom_dashboard/README.md) | Optional embeddable Phoenix LiveView workflow explorer |
 | [Loom Code](packages/loom_code/README.md) | Coding-agent application: repositories, agents, validation, review and gated local publication |
 
@@ -56,13 +61,15 @@ and Elixir; they do not need the coding process helper, a model CLI or a C compi
 The [remote host example](examples/remote_host/README.md) connects a durable sender
 outbox and authenticated loopback receiver through submit, inspect and cancel adapters.
 
-The native executor supports fixed workflows and explicitly classified operations.
+The native executor supports workflows with dependencies, bounded loops, named signals,
+child workflows and explicitly classified operations.
 Effects have flushed dispatch intentions and conservative suspension on interruption;
 there is no automatic engine replay. Atomic PostgreSQL transitions, explicit reconciliation,
 durable budget reservations and authorized accounting corrections are implemented.
-Bulk controls, runtime limits and recurring timezone schedules are qualified under the
-[D5 supported profile](docs/internal/d5-qualification.md). Full archival and receipt
-expiry remain on the [implementation plan](docs/internal/design/embedded-implementation-plan.md).
+Bulk controls, runtime limits and recurring timezone schedules are implemented.
+[Storage lifecycle](docs/storage-lifecycle.md) covers verified archival and controlled
+restore; [service operations](docs/service-operations.md) covers receipt retirement,
+drain and recovery. Qualification remains bounded to the documented profiles.
 FluxMQ and Propeller remain deferred; the shared-service profile is described below.
 
 The accepted [product evolution](docs/internal/decisions/0009-shared-loom-service.md)
@@ -70,8 +77,9 @@ defines the **Loom Server** deployment mode: multiple independent agentic
 applications share one orchestration service and a dashboard with scoped access,
 while retaining their own workers and business rules. Embedded Loom remains
 supported. Application APIs, a PostgreSQL service release and the first remote-worker
-protocol are implemented and qualified across separate VMs. Fleet routing, automatic
-reattachment and production cutover remain pending. The
+protocol are implemented and qualified across separate VMs. Worker fleet routing,
+restart reattachment and optional coordinator failover are available. Application
+production cutovers and target-provider qualification remain separate work. The
 [complete implementation roadmap](docs/internal/design/loom-completion-plan.md)
 covers the backbone, older deferred work and Atomic integration. The
 [API coverage ledger](docs/internal/design/service-api-coverage.md) tracks
@@ -117,7 +125,7 @@ for client examples, host configuration and the settled-checkpoint restore bound
 S6 adds schema 14, active-checkpoint settlement, permanent namespace retirement,
 safe identity expiry, resumable archive cleanup, durable service drain/readiness,
 file-backed credential rotation and remote operator controls. The public catalogue
-has 102 HTTP operations. See the [operations runbook](docs/service-operations.md)
+now has 105 HTTP operations. See the [operations runbook](docs/service-operations.md)
 and [S6 delivery record](docs/internal/design/s6-service-release.md) for the qualified
 single-owner envelope and remaining product integration work.
 

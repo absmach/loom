@@ -1,0 +1,107 @@
+{
+  "phase": "PG-4 effects",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 3.11,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.21,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.11,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.09,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.02,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.14,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.12,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.15,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.18,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 3.86,
+      "log": "foundation.log"
+    },
+    {
+      "name": "store-database",
+      "result": "passed",
+      "seconds": 0.24,
+      "log": "store-database.log"
+    },
+    {
+      "name": "store",
+      "result": "passed",
+      "seconds": 16.5,
+      "log": "store.log"
+    },
+    {
+      "name": "effects-database",
+      "result": "passed",
+      "seconds": 0.27,
+      "log": "effects-database.log"
+    },
+    {
+      "name": "effects",
+      "result": "passed",
+      "seconds": 3.9,
+      "log": "effects.log"
+    },
+    {
+      "name": "sdk-effects",
+      "result": "passed",
+      "seconds": 6.42,
+      "log": "sdk-effects.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.64,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "2d6f16d6c68f7aba60929fa4280e8a6fe9b21399",
+  "source_sha256": "e7f9c340a7df1b95d527a827306fef1355e035a01416233a00fe6cbde02ca8ae",
+  "lost_commit_replies": 1,
+  "lost_effect_commit_replies": 1
+}

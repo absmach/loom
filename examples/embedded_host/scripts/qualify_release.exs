@@ -28,19 +28,14 @@ for module <- [
   :non_existing = :code.which(module)
 end
 
-[
-  %{version: 1},
-  %{version: 2},
-  %{version: 3},
-  %{version: 4},
-  %{version: 5},
-  %{version: 6},
-  %{version: 7},
-  %{version: 8},
-  %{version: 9, sql: sql, checksum: checksum}
-] = :loom_pg_migrations.manifest()
+manifest = :loom_pg_migrations.manifest()
+true = Enum.map(manifest, & &1.version) == Enum.to_list(1..15)
 
-true = byte_size(sql) > 0 and byte_size(checksum) == 64
+for %{sql: sql, checksum: checksum} <- manifest do
+  true = byte_size(sql) > 0 and byte_size(checksum) == 64
+  ^checksum = :crypto.hash(:sha256, sql) |> Base.encode16(case: :lower)
+end
+
 context = EmbeddedHost.context()
 phase = System.fetch_env!("LOOM_EMBEDDED_RELEASE_PHASE")
 evidence_path = System.fetch_env!("LOOM_EMBEDDED_RELEASE_EVIDENCE")
@@ -78,7 +73,8 @@ case phase do
     evidence = evidence_path |> File.read!() |> :erlang.binary_to_term([:safe])
 
     for {instance, command, receipt, before_gate} <- evidence do
-      {:ok, ^receipt} = Loom.submit(instance, context, command)
+      {:recovered_submission, {:ok, ^receipt}} =
+        {:recovered_submission, Loom.submit(instance, context, command)}
 
       {:ok, suspended} =
         Loom.Testing.await_status(instance, context, receipt.workflow_id, :suspended)
@@ -86,21 +82,46 @@ case phase do
       true = Enum.take(suspended.steps, 2) == Enum.take(before_gate.steps, 2)
       true = suspended.continuation.eligible
       resume = Loom.Workflow.resumption(suspended, "recover-resume")
-      {:ok, resumed_receipt} = Loom.resume(instance, context, resume)
+
+      {resume, resumed_receipt} =
+        case Loom.resume(instance, context, resume) do
+          {:ok, resumed_receipt} ->
+            {resume, resumed_receipt}
+
+          {:error, %{code: :stale_revision}} ->
+            # Startup can settle recovery bookkeeping after publishing suspended.
+            # Review the new snapshot; do not replay changed command arguments.
+            {:ok, reviewed} = Loom.get(instance, context, receipt.workflow_id)
+            :suspended = reviewed.status
+            true = reviewed.revision > suspended.revision
+            true = reviewed.steps == suspended.steps
+            true = reviewed.continuation.eligible
+            reviewed_resume = Loom.Workflow.resumption(reviewed, "recover-resume-reviewed")
+
+            {:reviewed_resume, {:ok, resumed_receipt}} =
+              {:reviewed_resume, Loom.resume(instance, context, reviewed_resume)}
+
+            {reviewed_resume, resumed_receipt}
+        end
 
       {:ok, gate} =
         Loom.Testing.await_status(instance, context, receipt.workflow_id, :waiting_for_approval)
 
       true = Enum.take(gate.steps, 2) == Enum.take(before_gate.steps, 2)
       true = List.last(gate.steps).gate == List.last(before_gate.steps).gate
-      {:ok, ^resumed_receipt} = Loom.resume(instance, context, resume)
+
+      {:resume_replay, {:ok, ^resumed_receipt}} =
+        {:resume_replay, Loom.resume(instance, context, resume)}
+
       other = if instance == EmbeddedHost.A, do: EmbeddedHost.B, else: EmbeddedHost.A
       {:error, %{code: :not_found}} = Loom.get(other, context, receipt.workflow_id)
 
       {:ok, decision} =
         Loom.Workflow.decision(gate, "accept", "recover-approve", :approve, "fixture-receipt")
 
-      {:ok, _} = Loom.decide_gate(instance, context, decision)
+      {:recovered_approval, {:ok, _}} =
+        {:recovered_approval, Loom.decide_gate(instance, context, decision)}
+
       {:ok, _} = Loom.Testing.await_status(instance, context, receipt.workflow_id, :completed)
       {:ok, ^receipt} = Loom.submit(instance, context, command)
       {:ok, %{workflows: runs}} = Loom.list(instance, context)

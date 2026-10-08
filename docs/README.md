@@ -6,6 +6,9 @@ business data. Loom owns workflow state, scheduling, approval gates and retained
 execution evidence. PostgreSQL is the only durable backend; explicit ETS instances
 are useful for disposable tests.
 
+The first platform tag is **v0.1.0**. Read its
+[release notes](releases/v0.1.0.md) for installation, upgrades and qualification limits.
+
 ## Choose a starting point
 
 | You want to… | Start here |
@@ -39,25 +42,29 @@ are useful for disposable tests.
 
 The embedded SDK is called inside your application's BEAM VM. Loom Server exposes
 registered workflows through HTTP/JSON and bounded SSE; the independent client
-works without linking the engine. The former standalone `loom` CLI, TUI,
-objective-intake service and built-in MCP server are not current platform interfaces.
-[CLI](cli.md), [TUI](tui.md) and [MCP](mcp.md) explain their current alternatives.
+works without linking the engine. The Python JSON CLI and stdio MCP adapter expose
+the current tool catalogue. The former Erlang `loom` CLI, TUI and objective-intake
+service are retired; see [CLI](cli.md), [TUI](tui.md) and [MCP](mcp.md).
 
 Agents are the primary authors/operators in the [platform product direction](internal/design/loom-platform-prd.md).
-Existing builders, APIs and examples are its foundation. The integrated platform
-CLI/MCP authoring cycle and measured agent-usability gates are planned in
-[W19](internal/design/agent-authoring-plan.md); do not infer they ship with the current SDK.
+The platform CLI/MCP tools support discovery, authoring, validation, testing,
+reviewed deployment and inspection. Their deterministic qualification is complete;
+independent model-driven authoring trials remain deferred. See
+[the authoring record](internal/design/authoring-batch1.md).
 
-The packages are pre-release and consumed from this repository through local paths
-or a pinned Git revision; separate Hex packages are not published. The declared
+The packages are consumed from this repository through local paths, the `v0.1.0`
+Git tag or a pinned Git revision; separate Hex packages are not published. The declared
 SDK baseline is Elixir 1.17+ and OTP 27+, with the recorded qualification environment
 using Elixir 1.20.2 and OTP 29. Minimum-version coverage is not a tested matrix.
 The repository's PostgreSQL fixture pins PostgreSQL 18.6; current configuration
 requires major 18 and a writable primary with direct sessions.
 
 Migration to PostgreSQL is complete for the [recorded development scope](internal/pg6-release-qualification.md).
-Large retained-history tiers, hour-long soaks, high availability and production
-capacity claims remain outside that evidence. The current runtime does not load
+Large retained-history tiers, hour-long soaks and unrestricted production capacity
+claims remain outside that evidence. Coordinator HA now has its own bounded
+[two-candidate qualification](high-availability.md), with one PostgreSQL primary;
+separate-host redundancy and database promotion need deployment-specific evidence.
+The current runtime does not load
 Mnesia. Existing legacy data uses the separate [offline migration tools](../tools/postgres_import/README.md).
 
 Maintainer references, decisions and dated implementation history live in

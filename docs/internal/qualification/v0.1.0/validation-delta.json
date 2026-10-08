@@ -1,0 +1,41 @@
+{
+  "current_source_sha256": "b8aafd1e91ffdcd18595a2dadb5d031a2db001086c15187b2aa359361ee2dc92",
+  "runtime_source_unchanged": true,
+  "proofs": [
+    {
+      "qualification": "dashboard-and-docker",
+      "qualified_source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+      "reconstructed_source_sha256": "eecc4aa81f99bac5783ecec7568ef65511325cb439563640a1148de966d7c9ff",
+      "only_source_deltas": [
+        {
+          "file": "apps/loom_store/test/loom_pg_foundation_tests.erl",
+          "old_sha256": "5234ec31c97d7ed3b2c745aa9b888bfee2a062b5994600c7baa27649c89e753d",
+          "new_sha256": "f7a46e6922f95e6f6811475cb15ef29f62df73361db1a1c44651d979e6a16d4e"
+        },
+        {
+          "file": "packages/loom_elixir/test/authoring_test.exs",
+          "old_sha256": "24e1236a27a6e2f79317d366f398b377a9fc77cd410ba758ef01216ee3055f63",
+          "new_sha256": "30a6eccf65090a7bfbf695eeac68a577d4e95dfec02cfc93110cf03ac27f2615"
+        },
+        {
+          "file": "examples/embedded_host/scripts/qualify_release.exs",
+          "old_sha256": "11ef7ff6b6cccff0b3b75ef4e1636a020422f1ead3fc41f92521bfa2c8fff5c1",
+          "new_sha256": "5973c8035d64b48518bc968f21bac20e7928673fa6892cd7f9a76e9dd13da6bc"
+        }
+      ]
+    },
+    {
+      "qualification": "engine-effects-outbox-remote-code",
+      "qualified_source_sha256": "e7f9c340a7df1b95d527a827306fef1355e035a01416233a00fe6cbde02ca8ae",
+      "reconstructed_source_sha256": "e7f9c340a7df1b95d527a827306fef1355e035a01416233a00fe6cbde02ca8ae",
+      "only_source_deltas": [
+        {
+          "file": "examples/embedded_host/scripts/qualify_release.exs",
+          "old_sha256": "11ef7ff6b6cccff0b3b75ef4e1636a020422f1ead3fc41f92521bfa2c8fff5c1",
+          "new_sha256": "5973c8035d64b48518bc968f21bac20e7928673fa6892cd7f9a76e9dd13da6bc"
+        }
+      ]
+    }
+  ],
+  "validation": "Only qualification assertions changed after passing boundaries. The foundation and authoring tests passed in the engine and subsequent integrations. The final embedded run checks all fifteen migration versions and every SQL checksum through packaged-release boots and crash recovery. Runtime sources are unchanged."
+}
