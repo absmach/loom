@@ -1726,7 +1726,7 @@
 .loom-dashboard .loom-nav-label { margin: 20px 0 9px; padding: 0 12px; font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; }
 .loom-dashboard .loom-nav-item { min-height: 38px; margin-bottom: 3px; padding: 9px 12px; gap: 11px; font-size: 12px; border-radius: 6px; }
 .loom-dashboard .loom-nav-item svg { width: 17px; height: 17px; }
-.loom-dashboard .loom-nav-item.is-active { font-weight: 500; }
+.loom-dashboard .loom-nav-item.is-active { font-weight: 500; box-shadow: inset 3px 0 0 var(--loom-accent); }
 .loom-dashboard .loom-nav-item::before { display: none; }
 .loom-dashboard .loom-sidebar-bottom { margin-top: 14px; padding: 16px 8px 0; font-size: 11px; }
 .loom-dashboard .loom-sidebar-caption small { font-size: 10px; }
@@ -2165,3 +2165,9 @@
   .loom-dashboard .loom-run-summary:not(.loom-stats) { gap: 12px 20px; }
   .loom-dashboard .loom-output-layout:not(:has(> .loom-inspection)) .loom-output-summary { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Contextual handbook access stays available without changing the current view. */
+.loom-dashboard .loom-guide-help{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;color:var(--loom-accent);font-size:12px;text-decoration:none;padding:9px 11px;border:1px solid var(--loom-border);border-radius:8px;min-height:36px}
+.loom-dashboard .loom-guide-help:hover{background:var(--loom-panel)}
+.loom-dashboard .loom-guide-help:focus-visible{outline:2px solid var(--loom-accent);outline-offset:3px}
+@media(max-width:1200px){.loom-dashboard .loom-guide-help span{display:none}}

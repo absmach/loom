@@ -30,6 +30,7 @@ credentials, upgrades and shutdown. This local profile uses demo authentication.
 
 | Task | Guide |
 | --- | --- |
+| Learn Loom step by step | [Illustrated user handbook](docs/user/guide.md), also built into the dashboard |
 | Create, validate, test and deploy a workflow | [Authoring](docs/authoring.md) |
 | Connect an agent or command-line client | [CLI and MCP tools](docs/tools.md) |
 | Understand scopes, attempts, effects and recovery | [Concepts](docs/concepts.md) |

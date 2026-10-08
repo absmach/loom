@@ -127,6 +127,10 @@ LOOM_DASHBOARD_URL=http://127.0.0.1:4116 \
 CHROMIUM_PATH=/path/to/chrome node scripts/check_dashboard_settings.cjs
 ```
 
+The [built-in handbook](../user/README.md#verify) has focused route tests and a
+read-only `check_user_guide.cjs` browser check for help links, search, deep links,
+mobile reading, printing and the no-JavaScript fallback.
+
 The documentation checker validates repository-relative links and Markdown heading
 anchors across active guides and the archive. It does not fetch external URLs.
 Original Synth brief links are upstream repository references, preserved verbatim

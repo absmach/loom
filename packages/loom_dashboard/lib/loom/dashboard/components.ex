@@ -54,6 +54,10 @@ defmodule Loom.Dashboard.Components do
       <path :if={@name == "runs"} d="M4 5h16v14H4zM8 9h8M8 13h5" />
       <path :if={@name == "attention"} d="M12 3L2 21h20L12 3zM12 9v5m0 3v.2" />
       <path :if={@name == "search"} d="M21 21l-5-5M18 10a8 8 0 1 1-16 0a8 8 0 0 1 16 0" />
+      <path
+        :if={@name == "guide"}
+        d="M12 5v16M12 5C9 2 4 3 2 4v15c4-2 7-1 10 2 3-3 6-4 10-2V4c-2-1-7-2-10 1Z"
+      />
       <path :if={@name == "operation"} d="M13 2L4 14h7l-1 8 10-13h-7l0-7z" />
       <path :if={@name == "gate"} d="M12 2l8 4v6c0 5-8 10-8 10S4 17 4 12V6l8-4zM8 12l3 3 5-6" />
     </svg>

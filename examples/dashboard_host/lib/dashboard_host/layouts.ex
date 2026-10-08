@@ -9,7 +9,7 @@ defmodule DashboardHost.Layouts do
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="csrf-token" content={Plug.CSRFProtection.get_csrf_token()} />
-        <link rel="icon" href="data:," />
+        <link rel="icon" type="image/svg+xml" href="/loom-assets/v1/favicon.svg" />
         <title>{assigns[:page_title] || "Loom"}</title>
         <link rel="stylesheet" href="/loom-assets/v1/dashboard.css" />
         <link rel="stylesheet" href="/assets/demo.css" />

@@ -4,6 +4,13 @@ These guides describe the current checkout. The latest tagged release is
 [v0.1.0](releases/v0.1.0.md); its notes and retained evidence describe that release,
 not later changes on `main`.
 
+## Learn Loom
+
+The [illustrated user handbook](user/guide.md) explains every main dashboard concept
+and task in 23 chapters. It is built into the product at `<mount>/guide`, with
+contextual help links, search, diagrams and print/PDF support. Start there if you
+are learning to use Loom; use the references below for integration and operations.
+
 ## Use Loom
 
 | Task | Canonical guide |

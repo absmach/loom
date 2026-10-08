@@ -1,0 +1,1201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Learn Loom step by step: workflows, runs, agents, approvals, evidence and recovery. An illustrated handbook built into your dashboard.">
+  <title>Loom user guide</title>
+  <link rel="icon" type="image/svg+xml" href="{{guide_base}}/mark.svg">
+  <link rel="stylesheet" href="{{guide_base}}/guide.css">
+  <script src="{{guide_base}}/guide.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#guide-content">Skip to guide</a>
+  <header class="guide-header">
+    <a class="brand" href="{{dashboard_home}}" aria-label="Open Loom dashboard"><svg width="28" height="32" viewBox="0 0 29 32" fill="none" aria-hidden="true"><path d="M3 6L14.5 0L26 6V20L14.5 27L3 20V6ZM3 6L14.5 13L26 6M14.5 13V27M3 13L14.5 20L26 13" stroke="currentColor" stroke-width="2"/></svg><span>loom<span class="brand-dot">.</span></span></a>
+    <span class="header-label">The user guide</span>
+    <div class="header-actions"><a id="guide-dashboard" href="{{dashboard_home}}">Open Loom <span aria-hidden="true">↗</span></a><button id="guide-print" type="button" hidden>Print / save PDF</button></div>
+  </header>
+  <div class="reading-progress" aria-hidden="true"><span id="reading-progress"></span></div>
+  <div class="guide-layout">
+    <aside class="guide-sidebar">
+      <form class="guide-search" role="search" id="guide-search" hidden>
+        <label for="guide-query">Find a concept</label>
+        <div class="search-field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input id="guide-query" type="search" placeholder="Try “retry” or “budget”" autocomplete="off" aria-controls="guide-results" maxlength="100"></div>
+      </form>
+      <p class="search-status" id="guide-search-status" role="status" aria-live="polite"></p>
+      <nav id="guide-results" aria-label="Guide search results" hidden></nav>
+      <details id="guide-contents" open>
+        <summary>In this handbook <span>23 chapters</span></summary>
+        <nav class="guide-toc" aria-label="Guide chapters"><ol><li><a href="#the-big-picture">The big picture</a></li><li><a href="#workspaces-and-identity">Workspaces and identity</a></li><li><a href="#workflows-runs-steps-and-attempts">Workflows, runs, steps and attempts</a></li><li><a href="#your-first-run">Your first run</a></li><li><a href="#finding-your-way-around">Finding your way around</a></li><li><a href="#reading-a-run">Reading a run</a></li><li><a href="#understanding-status-and-waiting">Understanding status and waiting</a></li><li><a href="#approvals-and-decisions">Approvals and decisions</a></li><li><a href="#outputs-and-evidence">Outputs and evidence</a></li><li><a href="#needs-attention">Needs attention</a></li><li><a href="#recovering-interrupted-work">Recovering interrupted work</a></li><li><a href="#agents-workers-and-sandboxes">Agents, workers and sandboxes</a></li><li><a href="#capacity-and-limits">Capacity and limits</a></li><li><a href="#usage-and-budgets">Usage and budgets</a></li><li><a href="#scheduled-runs-and-cron-jobs">Scheduled runs and cron jobs</a></li><li><a href="#webhooks-and-incoming-events">Webhooks and incoming events</a></li><li><a href="#sessions-and-events">Sessions and events</a></li><li><a href="#loops-signals-and-child-workflows">Loops, signals and child workflows</a></li><li><a href="#settings-and-access">Settings and access</a></li><li><a href="#storage-and-retention">Storage and retention</a></li><li><a href="#a-daily-operating-routine">A daily operating routine</a></li><li><a href="#troubleshooting-by-symptom">Troubleshooting by symptom</a></li><li><a href="#glossary">Glossary</a></li></ol></nav>
+      </details>
+      <p class="sidebar-note">Learn at your own pace.<br>Every chapter has a link you can share.</p>
+    </aside>
+    <main id="guide-content" tabindex="-1">
+      <div class="guide-eyebrow"><span></span> THE LOOM HANDBOOK <span class="edition">PRODUCT GUIDE · v0.1</span></div>
+      <article id="guide-article"><section id="a-clearer-way-to-work-with-loom" class="level1">
+<h1>A clearer way to work with Loom</h1>
+<p>Loom helps you follow work that passes between software, AI agents and people. It remembers what was requested, what ran, what needs a decision, and what evidence supports the result—even when a worker disconnects or the application restarts.</p>
+<p>You do not need to understand the engine to use the dashboard. Start with one run, learn how to read its steps, and follow the links here when a new concept appears.</p>
+<div class="learning-paths">
+<p><strong>New to Loom?</strong> Read <a href="#the-big-picture">the big picture</a>, complete <a href="#your-first-run">your first run</a>, then learn <a href="#reading-a-run">how to read a run</a>.</p>
+<p><strong>Reviewing work?</strong> Start with <a href="#approvals-and-decisions">approvals</a> and <a href="#outputs-and-evidence">evidence</a>.</p>
+<p><strong>Something has stopped?</strong> Open <a href="#needs-attention">Needs attention</a>, then use the <a href="#recovering-interrupted-work">recovery guide</a>.</p>
+<p><strong>Managing the service?</strong> Read <a href="#capacity-and-limits">capacity</a>, <a href="#usage-and-budgets">usage</a>, and <a href="#storage-and-retention">storage</a>.</p>
+</div>
+<p>This handbook describes this version of the Loom dashboard. Your application controls the workspaces, workflow definitions, integrations and actions available to you. A missing button can mean that your role or application does not offer that action. Examples labelled <strong>illustration</strong> explain a possible workflow; <strong>demo</strong> refers to the included deterministic sample, which makes no paid model calls.</p>
+<section id="the-big-picture" class="level2">
+<h2>The big picture</h2>
+<p>Think of Loom as the shared record and coordinator for a piece of work. An application asks for an outcome. Loom follows the registered workflow, makes eligible steps available to workers, pauses at required human decisions, and keeps the history.</p>
+<p>An AI agent may do some of that work. Other steps can call an ordinary service, transform data, validate a result or publish an approved artifact. A workflow does not need AI in every step—or at all.</p>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/system.svg" target="_blank" rel="noopener" aria-label="Open system diagram at full size"><img src="{{guide_base}}/system.svg" alt="An application submits a request to Loom. Loom coordinates workers and human decisions while retaining progress and evidence." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">An application submits a request to Loom. Loom coordinates workers and human decisions while retaining progress and evidence.</figcaption>
+</figure>
+<section id="embedded-or-shared-service" class="level3">
+<h3>Embedded or shared service</h3>
+<p>Loom can run inside an application through its SDK, or as a shared service that independent applications and workers connect to. The workflow concepts are the same in both deployments. The dashboard is a view into the Loom instances and scopes that its host authorizes; it is not a separate scheduler with a second copy of your runs.</p>
+<p>A shared deployment can serve several applications while keeping their records scoped. That is why the interface identifies the application and workspace, and why some operational limits affect more than the run you are currently viewing.</p>
+</section>
+<section id="a-running-example" class="level3">
+<h3>A running example</h3>
+<p>Imagine a team preparing a product brief. A drafting step writes a proposal, a checking step examines it, a person reviews the evidence, and an approved step can publish the result. The team wants to answer four questions:</p>
+<ol type="1">
+<li>What is happening now?</li>
+<li>What did the software or agent actually produce?</li>
+<li>Who needs to decide what happens next?</li>
+<li>If something stopped, is it safe to continue?</li>
+</ol>
+<p>Loom connects these answers to the same run. You can move from its current status to an exact attempt, its output, the decision made about it and the events that followed.</p>
+</section>
+<section id="what-the-application-owns" class="level3">
+<h3>What the application owns</h3>
+<p>In this guide, <strong>host</strong> means the application or service that provides your Loom dashboard, connects it to your account and configures its integrations. Your host might be the included demo or your organization’s own product.</p>
+<p>The application using Loom decides what work means, which agents or services perform it, who may see it and what counts as acceptable evidence. Loom applies those configured rules. It does not invent your company’s approval policy, provide an agent account, or turn an arbitrary prompt into a trusted production workflow by itself.</p>
+<p>A future application might have a coordinator agent delegate coding tasks to several agents. That application would own the planning and agent choices; Loom would record and coordinate the resulting workflows. That scenario is an integration pattern, not a separate Jarvis application included in this dashboard.</p>
+<p><strong>Keep in mind:</strong> a successful request means Loom accepted a command. The run’s eventual outcome is a separate fact you observe in the dashboard.</p>
+</section>
+</section>
+<section id="workspaces-and-identity" class="level2">
+<h2>Workspaces and identity</h2>
+<p>The workspace selector determines which host-authorized area you are viewing. Check it before submitting work, approving a result or changing a setting. The name in the sidebar and breadcrumb is the workspace’s display name.</p>
+<p>Other labels answer different questions:</p>
+<table>
+<colgroup>
+<col />
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Label</th>
+<th>What it tells you</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workspace</td>
+<td>Which area of work you are viewing</td>
+<td>Editorial team</td>
+</tr>
+<tr>
+<td>Application</td>
+<td>Which application supplies this workflow catalog</td>
+<td>Brief Studio</td>
+</tr>
+<tr>
+<td>Environment</td>
+<td>Which deployment the application reports</td>
+<td>Development or Production</td>
+</tr>
+<tr>
+<td>Instance</td>
+<td>Which Loom coordinator and shared controls own the work</td>
+<td>An operator-managed service instance</td>
+</tr>
+<tr>
+<td>Tenant or account</td>
+<td>Which customer/account boundary the host authorizes</td>
+<td>Your organization or customer account</td>
+</tr>
+<tr>
+<td>Resource scope</td>
+<td>A further host-defined boundary for these records</td>
+<td>A project or category of runs</td>
+</tr>
+</tbody>
+</table>
+<p>The application and environment labels are supplied by the host. They are display information; changing a workspace’s display name does not rename the application, move its data or switch the environment. An environment label alone is not proof that it is safe to run destructive work there.</p>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/workspaces.svg" target="_blank" rel="noopener" aria-label="Open workspaces diagram at full size"><img src="{{guide_base}}/workspaces.svg" alt="Application and environment identify a deployment. Two workspaces can share one Loom instance and therefore share its capacity limits, while keeping separate authorized records." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">Application and environment identify a deployment. Two workspaces can share one Loom instance and therefore share its capacity limits, while keeping separate authorized records.</figcaption>
+</figure>
+<section id="shared-controls-need-special-care" class="level3">
+<h3>Shared controls need special care</h3>
+<p>Two workspaces can use the same instance. Their workflow records can remain separately authorized while their local worker ceiling or admission budget is shared. Read the scope shown on a confirmation screen: <strong>this workspace</strong>, <strong>selected runs</strong> and <strong>entire instance</strong> are different scopes.</p>
+<p>Workspace selection never grants access by itself. The application checks current permission when reading data and when carrying out a command. A bookmarked link may stop working if your membership changes.</p>
+<p>In the local demo, Studio and Review share a durable instance. Some native demo configurations also expose a separate ephemeral Sandbox workspace. That workspace name is different from an execution sandbox on the Sandboxes screen; ephemeral runs disappear when that test instance restarts.</p>
+</section>
+</section>
+<section id="workflows-runs-steps-and-attempts" class="level2">
+<h2>Workflows, runs, steps and attempts</h2>
+<p>These four words describe different layers of the same work.</p>
+<table>
+<colgroup>
+<col />
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Concept</th>
+<th>Plain meaning</th>
+<th>Product-brief example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workflow definition</td>
+<td>The versioned recipe for the work</td>
+<td>Draft → Check → Review</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>One execution of that recipe with particular input</td>
+<td>Prepare a brief for the autumn launch</td>
+</tr>
+<tr>
+<td>Step</td>
+<td>A named part of the recipe</td>
+<td>Draft the proposal</td>
+</tr>
+<tr>
+<td>Attempt</td>
+<td>One recorded execution of a step</td>
+<td>The first draft invocation, then a verified retry</td>
+</tr>
+<tr>
+<td>Operation</td>
+<td>A registered kind of work a worker can perform</td>
+<td>A versioned drafting operation</td>
+</tr>
+<tr>
+<td>Dependency</td>
+<td>A condition that an earlier step must satisfy</td>
+<td>Check waits for Draft’s output</td>
+</tr>
+<tr>
+<td>Gate</td>
+<td>A required decision before work may proceed</td>
+<td>A person approves the checked proposal</td>
+</tr>
+</tbody>
+</table>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/run-anatomy.svg" target="_blank" rel="noopener" aria-label="Open run anatomy diagram at full size"><img src="{{guide_base}}/run-anatomy.svg" alt="A workflow definition creates separate runs. A run contains steps, and a step can retain more than one attempt." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">A workflow definition creates separate runs. A run contains steps, and a step can retain more than one attempt.</figcaption>
+</figure>
+<p>A run keeps the definition it was submitted with. Publishing a new workflow version does not silently change the recipe of an existing run. This makes later inspection meaningful: you can see which version, inputs and attempts produced the result.</p>
+<section id="why-attempts-matter" class="level3">
+<h3>Why attempts matter</h3>
+<p>Suppose drafting stopped after contacting an external service. Later, an operator establishes that retrying is safe. The retry becomes a new attempt with its own identity, evidence and possible cost. The original attempt stays in the history.</p>
+<p>When comparing output or diagnosing a failure, check the <strong>run</strong>, <strong>step</strong> and <strong>attempt</strong> together. The same step name may appear in several attempts or loop iterations. A result from an earlier attempt does not prove what happened in the current one.</p>
+<p>The Workflows page is a catalog of registered definitions. Runs is the list of actual executions. A catalog card’s linked sample of runs is useful for discovery, but it is not necessarily the complete run history.</p>
+</section>
+<section id="creating-and-changing-a-workflow" class="level3">
+<h3>Creating and changing a workflow</h3>
+<p>Workflow authors define the recipe in code or a supported declarative definition. They choose registered operations, inputs, dependencies, decisions, limits and the evidence required for effects. The authoring CLI and MCP tools help an author discover supported contracts, scaffold a definition, validate it and test it with controlled fixtures. They do not upload arbitrary executable code into a running worker.</p>
+<p>A typical change has six stages:</p>
+<ol type="1">
+<li><strong>Describe the outcome and input.</strong> Decide what a successful run should produce and what information it needs.</li>
+<li><strong>Choose the work.</strong> Use registered operation versions and connect their dependencies; add the required approval gates and bounds.</li>
+<li><strong>Validate.</strong> Check the definition and available contracts. Validation alone does not prove that a real external integration works.</li>
+<li><strong>Test.</strong> Run reviewed local fixtures and inspect the expected output, failure and decision paths.</li>
+<li><strong>Review and deploy.</strong> The host owner registers the trusted definition and compatible worker operations through its deployment process.</li>
+<li><strong>Observe a run.</strong> Submit through the application’s approved interface and verify the actual result and evidence.</li>
+</ol>
+<p>The Workflows screen lets a user inspect what is registered, including versions, input schema and available run links. It does not edit or deploy the definition. Ask the workflow’s owning application team for a change when the recipe itself is wrong. An AI coding agent can assist with authoring through the public tools, but registration, host authorization and approval requirements still apply.</p>
+</section>
+</section>
+<section id="your-first-run" class="level2">
+<h2>Your first run</h2>
+<p>The included demo is a useful way to learn the controls. Its operations and usage observations are fixtures. It does not send prompts to paid agents or represent real model billing.</p>
+<section id="complete-the-sample" class="level3">
+<h3>Complete the sample</h3>
+<ol type="1">
+<li>Open Loom and confirm the intended demo workspace.</li>
+<li>Choose <strong>Start a sample run</strong> in the demo banner or host’s sample form. This creates actual demo workflow records in the local instance.</li>
+<li>Open the new run. Watch the draft and review work advance through the graph. Steps waiting for a dependency are not broken.</li>
+<li>Select the draft step and inspect its input, output and available evidence. Notice the attempt identity and the workflow version.</li>
+<li>When the approval gate is waiting, read the candidate and its supporting checks. Choose <strong>Approve step</strong> if you want to accept that sample result.</li>
+<li>Review the confirmation and confirm it. The sample can then reach <strong>Completed</strong>.</li>
+<li>Reload the page. The completed run, attempt evidence and recorded decision remain available in the durable demo instance.</li>
+</ol>
+<p>If the sample form is absent, your host may not provide it. Use the application’s own workflow submission path or ask the application owner which existing run is appropriate for learning. The generic Workflows catalog is not a visual workflow editor or a universal launch button.</p>
+</section>
+<section id="look-at-what-changed" class="level3">
+<h3>Look at what changed</h3>
+<p>A new request produced a new run. Worker execution produced attempts and outputs. Your approval produced a recorded decision. The final status describes what the configured workflow finished, rather than every possible downstream business outcome.</p>
+<p>For example, completing a “prepare brief” workflow can mean the reviewed brief is ready. It does not mean someone emailed it to customers unless a publishing or delivery step actually did that and supplied the relevant evidence.</p>
+<div class="guide-note">
+<p><strong>A useful first habit:</strong> before acting, read the workspace, workflow version, selected attempt and proposed action. Those four details prevent many mistakes.</p>
+</div>
+</section>
+</section>
+<section id="finding-your-way-around" class="level2">
+<h2>Finding your way around</h2>
+<p>Use the sidebar for the main areas. <strong>Search pages</strong> or <strong>Ctrl/Cmd+K</strong> finds a page by name. On a small screen, open the navigation drawer. <strong>User guide</strong> opens this handbook in a separate tab; <strong>Help for this page</strong> opens the relevant chapter without losing your current run or form.</p>
+<table>
+<colgroup>
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Screen</th>
+<th>Use it when you want to…</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Overview</td>
+<td>Understand recent activity and the measurements behind the summary</td>
+</tr>
+<tr>
+<td>Runs</td>
+<td>Find a particular execution or inspect a bounded group of runs</td>
+</tr>
+<tr>
+<td>Needs attention</td>
+<td>Find unresolved decisions, failures or holds, including older work</td>
+</tr>
+<tr>
+<td>Sessions</td>
+<td>Follow related runs linked to one conversation or request</td>
+</tr>
+<tr>
+<td>Events</td>
+<td>Find retained events and open their place in a run’s history</td>
+</tr>
+<tr>
+<td>Scheduled runs</td>
+<td>Inspect one-off delayed retries and their due times</td>
+</tr>
+<tr>
+<td>Cron jobs</td>
+<td>Manage recurring workflow schedules</td>
+</tr>
+<tr>
+<td>Webhooks</td>
+<td>Connect approved incoming events to workflow submission</td>
+</tr>
+<tr>
+<td>Workflows</td>
+<td>Inspect the host’s registered workflow definitions and versions</td>
+</tr>
+<tr>
+<td>Workers</td>
+<td>See reported execution capability, health and freshness</td>
+</tr>
+<tr>
+<td>Sandboxes</td>
+<td>See host-reported execution environments and cleanup observations</td>
+</tr>
+<tr>
+<td>Capacity and limits</td>
+<td>Understand waiting work and authorized instance-wide limits</td>
+</tr>
+<tr>
+<td>Usage</td>
+<td>Inspect consumption, accounting coverage and available budget controls</td>
+</tr>
+<tr>
+<td>Storage</td>
+<td>Inspect supported archival, retention and service recovery controls</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>Find workspace details, appearance, access and operational settings</td>
+</tr>
+<tr>
+<td>Organization</td>
+<td>Manage host-supported membership and roles</td>
+</tr>
+</tbody>
+</table>
+<section id="dates-and-filters" class="level3">
+<h3>Dates and filters</h3>
+<p>The Runs page initially uses a fixed recent creation-time range. <strong>Latest 24 hours</strong> moves that range forward. It does not slide forward on every live refresh. A run created before the range may still be active but absent from this list.</p>
+<p>Search, status and scope filters narrow the displayed group. Use <strong>Needs attention</strong> for unresolved work across ages. It is not restricted to the Runs date filter.</p>
+<p>Saved views and appearance preferences live in your browser. A copied view link carries its filters; it does not grant access to the recipient. Workspace and current authorization still apply.</p>
+</section>
+</section>
+<section id="reading-a-run" class="level2">
+<h2>Reading a run</h2>
+<p>Start with the run’s overall status, then follow the graph to the step that is active, waiting or blocked. Select that step and inspect its exact attempt. The detail page connects execution, activity, evidence, decisions and usage.</p>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/reading-a-run.svg" target="_blank" rel="noopener" aria-label="Open reading a run diagram at full size"><img src="{{guide_base}}/reading-a-run.svg" alt="An illustrated run detail: overall state at the top, a dependency graph in the center, and exact-attempt evidence underneath. The illustration is a reading map, not a screenshot of live data." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">An illustrated run detail: overall state at the top, a dependency graph in the center, and exact-attempt evidence underneath. The illustration is a reading map, not a screenshot of live data.</figcaption>
+</figure>
+<section id="a-practical-reading-order" class="level3">
+<h3>A practical reading order</h3>
+<ol type="1">
+<li><strong>Identity:</strong> verify workspace, workflow name/version and input.</li>
+<li><strong>Current state:</strong> find the step that explains why the run has not finished.</li>
+<li><strong>Dependencies:</strong> see what that step is waiting for and which earlier output it uses.</li>
+<li><strong>Attempt:</strong> choose the execution you need, rather than assuming the newest visible log describes every attempt.</li>
+<li><strong>Evidence:</strong> read output, reports, checks, artifacts and relevant activity.</li>
+<li><strong>Action:</strong> review an available decision or recovery action only after understanding that evidence.</li>
+</ol>
+<p>The graph explains relationships. The timeline explains when recorded work happened and where time was spent. A long elapsed duration can include approval waiting, a signal wait, resource admission or a stopped external operation; it is not necessarily time spent generating tokens.</p>
+</section>
+<section id="timeline-and-history" class="level3">
+<h3>Timeline and history</h3>
+<p>Expand a step or attempt to inspect retained occurrences. A step that ran repeatedly can have more history than the compact summary shows. Follow history pagination instead of assuming the visible tail is complete.</p>
+<p>Model and tool spans are supplied by instrumented producers. Missing spans mean that detail is unavailable, not that no tools or model calls occurred. Truncated activity is also different from a complete transcript.</p>
+<p>Live refresh keeps the view current, but it does not approve, retry or resume work. If the list announces <strong>Results changed · Refresh</strong>, refresh to adopt the new page membership. Existing selection and evidence remain subject to current access checks.</p>
+</section>
+</section>
+<section id="understanding-status-and-waiting" class="level2">
+<h2>Understanding status and waiting</h2>
+<p>A status tells you where a record is in its lifecycle. Its reason and evidence tell you what to do. Workflow states and individual step states are related, but they are not interchangeable.</p>
+<table>
+<colgroup>
+<col />
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>What you see</th>
+<th>How to interpret it</th>
+<th>What to inspect next</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Work is running</td>
+<td>The run has active or eligible work</td>
+<td>Current step, worker observations and recent events</td>
+</tr>
+<tr>
+<td>Waiting for a dependency</td>
+<td>An earlier required result is not ready</td>
+<td>The upstream step</td>
+</tr>
+<tr>
+<td>Waiting for approval</td>
+<td>A decision is required</td>
+<td>Candidate, checks and the current gate</td>
+</tr>
+<tr>
+<td>Waiting for a signal</td>
+<td>The definition expects a named external input</td>
+<td>The required signal and its owner</td>
+</tr>
+<tr>
+<td>Waiting for capacity or admission</td>
+<td>A limit or policy prevents a new operation from starting</td>
+<td>Capacity, budget and the recorded reason</td>
+</tr>
+<tr>
+<td>Suspended</td>
+<td>Execution stopped and needs a supported recovery decision</td>
+<td>The original attempt and outcome evidence</td>
+</tr>
+<tr>
+<td>Failed or rejected</td>
+<td>Work or a required decision did not succeed</td>
+<td>Failure reason or recorded rejection</td>
+</tr>
+<tr>
+<td>Cancelling</td>
+<td>Cancellation is in progress</td>
+<td>Observed execution and cleanup state</td>
+</tr>
+<tr>
+<td>Cancelled</td>
+<td>The workflow reached its cancellation outcome</td>
+<td>Any separate external-effect or cleanup evidence</td>
+</tr>
+<tr>
+<td>Completed</td>
+<td>The configured workflow reached its successful end</td>
+<td>The actual output and evidence of any intended external result</td>
+</tr>
+</tbody>
+</table>
+<p>A worker can report “connected” while being ineligible for a particular operation. A run can remain unresolved even though no local process is actively running it. Conversely, stopping a local process does not prove that an external provider stopped doing work.</p>
+<section id="time-is-not-proof" class="level3">
+<h3>Time is not proof</h3>
+<p>A due time means work is eligible to be considered, not that it started at that instant. A timeout means the caller did not obtain a timely result, not necessarily that the operation did nothing. An old heartbeat means current health is unknown, not automatically unhealthy.</p>
+<p>When the reason is unclear, use the exact attempt and its events. Avoid repeatedly clicking actions to see whether the state changes; a command with an unknown outcome needs investigation, not a stream of new requests.</p>
+</section>
+</section>
+<section id="approvals-and-decisions" class="level2">
+<h2>Approvals and decisions</h2>
+<p>An approval is a decision about a particular candidate and its evidence. It is not a blanket approval for any later result that happens to use the same step name.</p>
+<p>Before approving, read the candidate output, relevant checks and supporting artifacts. Confirm that they belong to the selected run and attempt. Your application’s policy determines which people may decide and which evidence is required.</p>
+<section id="review-and-confirm" class="level3">
+<h3>Review and confirm</h3>
+<ol type="1">
+<li>Open the waiting gate or its item in Needs attention.</li>
+<li>Inspect the candidate and the evidence the application makes available.</li>
+<li>Choose the appropriate supported action, such as <strong>Approve step</strong> or rejection.</li>
+<li>Read the confirmation: target, decision, reviewed revision and any requested reason.</li>
+<li>Confirm, then observe the recorded result and subsequent run progress.</li>
+</ol>
+<p>The confirmation preserves the reviewed target. If the candidate, permission or relevant revision changes before execution, Loom can reject the stale decision. Read the new state and review again; do not treat the rejection as permission to force an older approval through.</p>
+</section>
+<section id="approval-history" class="level3">
+<h3>Approval history</h3>
+<p>Approval history shows retained decisions, the recorded actor, outcome and the evidence identity. Follow its links to the corresponding gate and events. A historical approval does not mean that a different current attempt has already been approved.</p>
+<p>If your role permits reading but not deciding, the evidence can remain visible while action buttons are absent. Ask the application owner for the appropriate permission rather than switching workspace labels or sharing another person’s session.</p>
+<p><strong>Example:</strong> the brief’s check passes, but you notice a factual mistake in the candidate. A green automated check does not replace your review. Reject or follow the application’s correction procedure instead of approving solely to unblock the queue.</p>
+</section>
+</section>
+<section id="outputs-and-evidence" class="level2">
+<h2>Outputs and evidence</h2>
+<p>Loom presents several kinds of evidence because each answers a different question.</p>
+<table>
+<colgroup>
+<col />
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Evidence</th>
+<th>What it is useful for</th>
+<th>What it does not establish by itself</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Output</td>
+<td>The structured result returned by an attempt</td>
+<td>Independent verification that every claim is true</td>
+</tr>
+<tr>
+<td>Activity</td>
+<td>Bounded, redacted observations during execution</td>
+<td>A complete or permanently retained transcript</td>
+</tr>
+<tr>
+<td>Attempt report</td>
+<td>A retained host report tied to an exact attempt</td>
+<td>Verified financial settlement</td>
+</tr>
+<tr>
+<td>Checks</td>
+<td>Product-specific passed, failed or unknown assessments</td>
+<td>That unreported checks ran</td>
+</tr>
+<tr>
+<td>Artifact</td>
+<td>A linked file such as a report, patch or document</td>
+<td>Permanent availability or permission to download it</td>
+</tr>
+<tr>
+<td>Receipt</td>
+<td>Evidence or acknowledgment tied to a specific operation or command</td>
+<td>Success of an unrelated operation</td>
+</tr>
+<tr>
+<td>Events</td>
+<td>Recorded lifecycle changes</td>
+<td>Every detail of an external system’s execution</td>
+</tr>
+</tbody>
+</table>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/evidence.svg" target="_blank" rel="noopener" aria-label="Open evidence diagram at full size"><img src="{{guide_base}}/evidence.svg" alt="Execution produces different evidence: output explains the result, activity explains observed progress, artifacts hold files, decisions record review, and accounting tracks verified charges." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">Execution produces different evidence: output explains the result, activity explains observed progress, artifacts hold files, decisions record review, and accounting tracks verified charges.</figcaption>
+</figure>
+<section id="follow-exact-references" class="level3">
+<h3>Follow exact references</h3>
+<p>When a report mentions a source attempt, child run, artifact or decision, follow that reference. It is more reliable than comparing similar names or timestamps across runs. A comparison view may compare a candidate with a baseline, but it must still say which identities and checks were compared.</p>
+<p>Artifact availability can be <strong>available</strong>, <strong>omitted</strong>, <strong>expired</strong> or <strong>unavailable</strong>. These states mean different things. An expired download is not proof that the operation failed; a missing file is not proof that it never existed. Ask the owning application about retention and recovery.</p>
+<p>Downloads recheck access. Copying a dashboard link or retaining an old browser tab does not grant permanent permission to the underlying bytes.</p>
+</section>
+<section id="be-precise-about-unknowns" class="level3">
+<h3>Be precise about unknowns</h3>
+<p>A missing measurement is unknown, not zero. An unreported check is unknown, not passed. A host can deliberately omit sensitive material. Read coverage, truncation and provenance labels before drawing conclusions or sharing a report as complete evidence.</p>
+</section>
+</section>
+<section id="needs-attention" class="level2">
+<h2>Needs attention</h2>
+<p>Needs attention is the place to find unresolved work across time. It can include approvals, failed or suspended execution, admission holds and other conditions that need a supported decision. It is an inbox of issues, not merely a list of runs created today.</p>
+<p>Start with the issue’s reason. Open the linked run and exact step or attempt. The next action depends on the underlying condition:</p>
+<ul>
+<li><strong>Approval:</strong> inspect the candidate and decide if you are authorized.</li>
+<li><strong>Budget or capacity hold:</strong> identify the relevant limit and its scope before asking an administrator to change it.</li>
+<li><strong>Uncertain effect:</strong> inspect the original external outcome before continuing or retrying.</li>
+<li><strong>Failed operation:</strong> read its reason and the evidence required for the supported retry path.</li>
+<li><strong>Unavailable worker or resource:</strong> compare current observations with the operation’s requirements.</li>
+</ul>
+<p>A visible issue does not guarantee that you have authority to resolve it. The application may allow broader observation than mutation.</p>
+<section id="a-short-triage-routine" class="level3">
+<h3>A short triage routine</h3>
+<p>Ask: <strong>What is blocked? What evidence do we have? Who owns the next action?</strong> Record the original run and attempt identities when handing the issue to someone else. “The draft is broken” is much less actionable than a link to the exact attempt and its failure reason.</p>
+<p>If the inbox is empty but a run is still progressing slowly, inspect the run directly. Some expected waits are ordinary workflow behavior rather than actionable failures. The dashboard reports the host’s available evidence; it cannot infer missing external observations.</p>
+</section>
+</section>
+<section id="recovering-interrupted-work" class="level2">
+<h2>Recovering interrupted work</h2>
+<p>Recovery is where Loom is deliberately careful. A disconnected worker or lost reply can leave uncertainty about an external action. The provider might have created a document, charged for a request or changed a repository before communication stopped.</p>
+<p><strong>Do not infer “nothing happened” from a timeout.</strong> Start with the original attempt and preserve its identity.</p>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/recovery.svg" target="_blank" rel="noopener" aria-label="Open recovery diagram at full size"><img src="{{guide_base}}/recovery.svg" alt="Recovery decision tree: inspect the original outcome. Verified completion can support continuation; verified retry safety can support a new attempt; unknown outcomes remain unresolved." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">Recovery decision tree: inspect the original outcome. Verified completion can support continuation; verified retry safety can support a new attempt; unknown outcomes remain unresolved.</figcaption>
+</figure>
+<section id="four-actions-with-different-meanings" class="level3">
+<h3>Four actions with different meanings</h3>
+<table>
+<colgroup>
+<col />
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Action</th>
+<th>Purpose</th>
+<th>Important distinction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Check outcome</td>
+<td>Ask the configured inspector about the original operation</td>
+<td>It reads existing evidence; it does not launch replacement work</td>
+</tr>
+<tr>
+<td>Continue / resume</td>
+<td>Advance using verified original completion evidence</td>
+<td>It does not create a fresh execution of the original effect</td>
+</tr>
+<tr>
+<td>Retry operation</td>
+<td>Start a separate attempt after verified retry safety</td>
+<td>It can do new work and incur new cost</td>
+</tr>
+<tr>
+<td>Cancel external work</td>
+<td>Request cancellation or a fence for the original effect</td>
+<td>A request is not proof that the external system stopped</td>
+</tr>
+</tbody>
+</table>
+<p>Your application may expose only some of these actions. The operation adapter must support the corresponding evidence and policy.</p>
+</section>
+<section id="work-through-an-interruption" class="level3">
+<h3>Work through an interruption</h3>
+<ol type="1">
+<li>Open the suspended or failed run and select the original attempt.</li>
+<li>Read the last known state, external references, reports and relevant events.</li>
+<li>Use <strong>Check outcome</strong> when offered. Review what the inspector actually established.</li>
+<li>If completion is verified, review the available continuation command.</li>
+<li>If retry safety is verified, review a retry command and its new attempt/cost implications.</li>
+<li>If the outcome remains unknown, keep it unresolved and involve the owner of the external system.</li>
+</ol>
+<p>The demo’s verified-retry fixture uses a durable fence before its draft write. That makes a particular retry safe in that fixture. It does not establish retry safety for every arbitrary API or coding agent.</p>
+</section>
+<section id="lost-replies-and-repeated-clicks" class="level3">
+<h3>Lost replies and repeated clicks</h3>
+<p>Commands have stable identities so the same reviewed request can be recognized after a lost reply. A saved receipt link reads the command’s outcome; opening it does not submit the action again. If the UI offers an identical retry for an uncertain request, keep the original request unchanged. A fresh command ID is a new request, not a repair of the old ambiguity.</p>
+<p>Bulk cancellation and bulk retry still produce individual results. Some items may succeed while others are rejected, withheld or pending. Review each result; one accepted batch request does not prove every run changed.</p>
+</section>
+</section>
+<section id="agents-workers-and-sandboxes" class="level2">
+<h2>Agents, workers and sandboxes</h2>
+<p>These terms often get used together, but they describe different responsibilities.</p>
+<table>
+<colgroup>
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agent</td>
+<td>Software that reasons about a task and may call tools or a model</td>
+</tr>
+<tr>
+<td>Worker</td>
+<td>A process that accepts and executes an eligible operation</td>
+</tr>
+<tr>
+<td>Provider</td>
+<td>The service supplying model inference or another external capability</td>
+</tr>
+<tr>
+<td>Sandbox</td>
+<td>An isolated execution environment used for particular work</td>
+</tr>
+<tr>
+<td>Coordinator</td>
+<td>The Loom process that owns durable workflow progress and decisions</td>
+</tr>
+<tr>
+<td>Adapter</td>
+<td>The integration that translates Loom’s operation contract into work on an external system</td>
+</tr>
+</tbody>
+</table>
+<p>A worker can invoke an agent inside a sandbox, and that agent can use a provider. A worker can also perform a deterministic transformation without an agent or sandbox. The dashboard does not assume that these relationships always exist.</p>
+<section id="workers" class="level3">
+<h3>Workers</h3>
+<p>Read health, connectivity, operation eligibility and observation freshness separately. A worker’s capability says what it reports it can execute; it does not prove that it has a free slot now. An old or missing report leaves current health or capacity unknown.</p>
+<p>Worker inventory may combine real observations and clearly labelled host fixtures. The demo’s healthy/degraded/stale examples illustrate states; they are not paid agents waiting to take work.</p>
+</section>
+<section id="sandboxes" class="level3">
+<h3>Sandboxes</h3>
+<p>The Sandboxes screen shows host-reported environments and their links to readable attempts. Inspect lifecycle and cleanup observations separately. Requesting cleanup does not prove that a sandbox has disappeared. A stopped worker also does not prove that every external process or resource has been removed.</p>
+<p>Airlock is an optional integration for execution and gateway control. It requires a compatible runtime and configuration outside the dashboard. Seeing the Sandboxes page does not itself mean Airlock is connected or a live provider has been qualified.</p>
+</section>
+</section>
+<section id="capacity-and-limits" class="level2">
+<h2>Capacity and limits</h2>
+<p>Capacity explains why eligible work may have to wait. Several independent limits can apply at the same time; raising one does not remove the others.</p>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/capacity.svg" target="_blank" rel="noopener" aria-label="Open capacity diagram at full size"><img src="{{guide_base}}/capacity.svg" alt="Work passes through independent controls: admission policy and budget, outstanding-operation allowance, eligible worker capacity, then execution. This is a conceptual map, not a promise about internal check order." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">Work passes through independent controls: admission policy and budget, outstanding-operation allowance, eligible worker capacity, then execution. This is a conceptual map, not a promise about internal check order.</figcaption>
+</figure>
+<table>
+<colgroup>
+<col />
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Control</th>
+<th>What it governs</th>
+<th>What it does not tell you</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local worker limit</td>
+<td>How many local operations may start concurrently</td>
+<td>Total remote worker or provider capacity</td>
+</tr>
+<tr>
+<td>Outstanding-operation limit</td>
+<td>How much admitted work may remain unresolved</td>
+<td>How many local processes are currently busy</td>
+</tr>
+<tr>
+<td>Named pool</td>
+<td>A configured shared resource/admission policy</td>
+<td>Capacity of every external account or sandbox</td>
+</tr>
+<tr>
+<td>Budget</td>
+<td>Whether new work can reserve the configured allowance</td>
+<td>A provider’s actual invoice or credit balance</td>
+</tr>
+<tr>
+<td>Workflow limits</td>
+<td>Bounds within one workflow, such as attempts or duration</td>
+<td>Instance-wide remaining capacity</td>
+</tr>
+</tbody>
+</table>
+<p>Outstanding work can remain reserved while it is remote, queued or awaiting a verified outcome. A local worker slot can be free while the original operation still holds an admission reservation.</p>
+<section id="changing-a-limit" class="level3">
+<h3>Changing a limit</h3>
+<p>Only authorized administrators receive the controls. Read the current revision, old value, new value and scope. Supply the reason, review and confirm. A concurrent change can make your proposal stale; inspect the new value before trying again.</p>
+<p>A local worker limit of zero pauses new local starts while active work continues. Closing outstanding admission refuses new admissions while already admitted work keeps its reservations. Neither action cancels existing effects or proves that external resources were cleaned up.</p>
+<p>The selected cohort counts only the runs in its filter. Other workspaces or older runs can consume shared resources. Do not subtract visible activity from an instance limit and treat the result as guaranteed free capacity.</p>
+<p>Increasing a limit does not automatically replay failed work. Return to the affected run and follow its supported recovery or admission procedure.</p>
+</section>
+</section>
+<section id="usage-and-budgets" class="level2">
+<h2>Usage and budgets</h2>
+<p>Usage brings together observations and accounting, but these are not all the same kind of number. Read the unit, scope, coverage and source beside a value.</p>
+<section id="observations-and-charges" class="level3">
+<h3>Observations and charges</h3>
+<p><strong>Reported usage</strong> includes token counts, model attribution and measurements supplied by an agent, adapter or host. These explain what was observed. <strong>Verified accounting</strong> follows the configured evidence and settlement rules for charges. A reported token count is not automatically a settled bill.</p>
+<p>A <strong>reservation</strong> holds allowance for admitted work. A <strong>charge</strong> records usage under the accounting contract. An unresolved reservation can remain after a local worker stops because the external outcome is not settled yet.</p>
+<p>Attempt reports can be corrected or replaced with a later absolute observation. That does not mean every reported snapshot should be added together. Read contributor and correction history rather than manually summing every visible number.</p>
+</section>
+<section id="scope-matters" class="level3">
+<h3>Scope matters</h3>
+<p>A workflow limit bounds that workflow. An instance budget may cover many workspaces and tenants. A Runs usage cohort describes only its selected readable runs. Costs in different denominations or incomplete coverage should not be presented as one certain total.</p>
+<p>Microunits express the host’s configured denomination. They do not universally mean a particular currency, token price or recurring monthly allowance. The demo’s synthetic usage is not a provider invoice.</p>
+</section>
+<section id="budget-changes" class="level3">
+<h3>Budget changes</h3>
+<p>When your host offers <strong>Change budget</strong>, the reviewed setting affects the instance. A zero ceiling and a disabled budget are different: zero can still allow genuinely free work when reservations and charges permit it; disabling enforcement bypasses applicable budget checks for new admissions. Existing evidence remains.</p>
+<p>Raising a budget does not resume every stopped workflow or raise its own limits. Lowering it does not reverse charges already incurred. Re-enabling enforcement after unaccounted work can refuse new admissions until the accounting situation is addressed.</p>
+<p>Use the run’s exact attempt, contributor records and available receipt links when explaining a charge. API telemetry is operational monitoring of calls; it is not financial accounting.</p>
+</section>
+</section>
+<section id="scheduled-runs-and-cron-jobs" class="level2">
+<h2>Scheduled runs and cron jobs</h2>
+<p>Loom has two different scheduling screens. Use the one that matches your intention.</p>
+<table>
+<colgroup>
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>You want to…</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Retry an existing operation later after retry safety is established</td>
+<td>A delayed retry, listed in <strong>Scheduled runs</strong></td>
+</tr>
+<tr>
+<td>Start a fresh workflow on a recurring cadence</td>
+<td>A recurring schedule in <strong>Cron jobs</strong></td>
+</tr>
+</tbody>
+</table>
+<section id="delayed-retry" class="level3">
+<h3>Delayed retry</h3>
+<p>A delayed retry belongs to an existing workflow and its recovery decision. Review the exact due time and target. The pending schedule can be inspected or cancelled using the supported action before activation. The due time makes it eligible; capacity, policy and current authority still matter.</p>
+</section>
+<section id="recurring-work" class="level3">
+<h3>Recurring work</h3>
+<p>Choose an approved workflow template, input and cadence. New recurring schedules are created paused. Review the schedule and explicitly resume it when ready. <strong>Trigger now</strong> can create a manual occurrence without changing the automatic cadence.</p>
+<p>Fixed intervals measure elapsed time in UTC. Cron expressions describe matching calendar times in a selected IANA timezone. An interval of 24 hours and “every day at 09:00 Europe/Paris” behave differently when daylight saving changes the clock.</p>
+<figure>
+<a class="diagram-link" href="{{guide_base}}/scheduling.svg" target="_blank" rel="noopener" aria-label="Open scheduling diagram at full size"><img src="{{guide_base}}/scheduling.svg" alt="A UTC interval measures elapsed time. A local-time cron schedule follows calendar rules, with skipped nonexistent times and two distinct occurrences for repeated times." /></a><span class="diagram-hint">Illustration · Open diagram at full size ↗</span>
+<figcaption aria-hidden="true">A UTC interval measures elapsed time. A local-time cron schedule follows calendar rules, with skipped nonexistent times and two distinct occurrences for repeated times.</figcaption>
+</figure>
+</section>
+<section id="timezones-missed-slots-and-overlap" class="level3">
+<h3>Timezones, missed slots and overlap</h3>
+<p>Start, next-due and history instants are shown in UTC; the cadence identifies its timezone. A local time skipped by a clock change has no occurrence. A repeated local time has two distinct UTC occurrences. The overlap policy can still prevent a second run while the first remains unresolved.</p>
+<p>After an outage or pause, <strong>coalesce</strong> considers the latest due slot and counts older slots as missed. <strong>Skip if too late</strong> also skips the latest slot when it exceeds the allowed grace. Neither replays every missed minute as a burst of work.</p>
+<p><strong>Allow overlap</strong> permits concurrent occurrences subject to other limits. <strong>Forbid overlap</strong> prevents another occurrence while the preceding one remains unresolved. Pausing a schedule does not cancel runs it already created.</p>
+<p>Timing and template contents are immutable in a saved schedule. To change them, pause the old schedule and create a reviewed replacement. Existing timezone schedules keep their saved rule snapshot through application updates; a changed future timezone rule requires a reviewed replacement if you want to adopt it.</p>
+<p>Follow occurrence history to the actual run. “Accepted” records submission, not successful workflow completion.</p>
+</section>
+</section>
+<section id="webhooks-and-incoming-events" class="level2">
+<h2>Webhooks and incoming events</h2>
+<p>A webhook allows an external application to ask Loom to start an approved workflow when a particular event arrives. For example, a confirmed requirement could start a product-brief workflow.</p>
+<p>The endpoint is connected to an approved template and event type. In the included host, creation leaves it disabled so an owner can review the mapping and arrange credentials before enabling delivery.</p>
+<section id="set-up-the-connection" class="level3">
+<h3>Set up the connection</h3>
+<ol type="1">
+<li>Choose the intended workspace and an approved workflow template.</li>
+<li>Create the webhook with its name, event type and required reason.</li>
+<li>Inspect the owner’s credential instructions and configure the sending application.</li>
+<li>Review and enable the endpoint.</li>
+<li>Send an appropriate test event from that integration, then inspect the delivery record and linked run.</li>
+</ol>
+<p>The built-in example signs requests and checks their timestamp. Credential material belongs in the sending application’s protected configuration, not in workflow input, copied screenshots or shared guide links.</p>
+</section>
+<section id="delivery-versus-execution" class="level3">
+<h3>Delivery versus execution</h3>
+<p>The incoming event has a stable identity. A repeated delivery of the same event and payload recovers the same submission; changing the payload under the same identity is rejected. A delivery acknowledgment is not the workflow’s final result.</p>
+<p>Use <strong>Recent deliveries</strong> to see what the endpoint recorded and open the actual run. If a sender lost the response, it should preserve the original event identity rather than create a new event solely to work around the timeout.</p>
+<p>Disabling the endpoint prevents subsequent deliveries. It does not cancel workflows already submitted. Webhooks here are incoming triggers, not an outgoing email or notification service.</p>
+</section>
+</section>
+<section id="sessions-and-events" class="level2">
+<h2>Sessions and events</h2>
+<p>A session is a correlation label supplied by the host to connect related runs. It can represent a conversation, product request or other meaningful grouping.</p>
+<p>For example, one customer conversation might create a research run, a drafting run and a follow-up review run. Sessions helps you find them together. It does not merge their execution, make them share approvals or automatically cancel them as a group.</p>
+<p>Membership does not grant permission. Each run is still checked under current access. A child workflow or scheduled occurrence does not automatically inherit every correlation label; the host’s explicit contract determines what is attached.</p>
+<section id="events-are-a-navigation-aid" class="level3">
+<h3>Events are a navigation aid</h3>
+<p>The Events screen searches retained lifecycle metadata and links to the event’s place in run history. Use it when you know something changed—such as a decision or a failure—but need to locate the corresponding run.</p>
+<p>Event retention can remove older entries from the visible window while other retained records remain. A missing event is not proof that a command never happened. Follow command receipts, attempt evidence and available history when reconstructing an outcome.</p>
+<p>If a page says its cursor expired or the underlying results changed, refresh to obtain a current view. Do not assume an old bookmark or page number still identifies the same slice of a changing collection.</p>
+</section>
+</section>
+<section id="loops-signals-and-child-workflows" class="level2">
+<h2>Loops, signals and child workflows</h2>
+<p>Some workflows need more than a straight line. Loom can express bounded repetition, waits for an external input and nested work. These are authored into trusted workflow definitions; the dashboard helps you inspect them.</p>
+<section id="loops" class="level3">
+<h3>Loops</h3>
+<p>A loop repeats a bounded piece of work according to the definition’s rules. A draft/check cycle might try another candidate after a failed check. Iterations and attempts remain distinguishable, and the workflow’s limits still apply.</p>
+<p>Repeated work can produce new output and new charges. Check whether the latest iteration actually improved the candidate. Native repair guards can retain progress evidence and stop repeated candidates or unchanged progress instead of treating unlimited retries as a plan.</p>
+</section>
+<section id="signals" class="level3">
+<h3>Signals</h3>
+<p>A named signal supplies expected input to a waiting workflow. For example, a workflow might wait for a required business fact from another system. This is different from a person approving a candidate at a gate.</p>
+<p>The signal name, payload, identity and current revision matter. Sending the same real-world fact twice should follow the application’s stable command identity rules. A signal does not bypass authorization, satisfy unrelated approval gates or make an arbitrary suspended operation safe to repeat.</p>
+</section>
+<section id="children-and-delegation" class="level3">
+<h3>Children and delegation</h3>
+<p>A native child step starts a workflow as part of a defined parent/child execution contract. Its completion, cancellation and budgets follow that contract. Open the child’s own run to understand its detailed work.</p>
+<p>Loom also supports independently submitted runs with a parent-attempt link for evidence and navigation. That link alone does not propagate cancellation, retries or costs to the parent. Read which relationship the application actually created.</p>
+<p>This distinction matters in multi-agent applications: seeing several linked agent runs does not automatically mean they form one shared approval or accounting boundary.</p>
+</section>
+</section>
+<section id="settings-and-access" class="level2">
+<h2>Settings and access</h2>
+<p>Settings keeps the information and controls for the selected workspace close at hand. Its section menu lets you bookmark a particular topic.</p>
+<table>
+<colgroup>
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Section</th>
+<th>What you can expect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>General</td>
+<td>Workspace display name, host-assigned identity and available editing</td>
+</tr>
+<tr>
+<td>Appearance</td>
+<td>Browser-local theme and desktop navigation preferences</td>
+</tr>
+<tr>
+<td>Members &amp; access</td>
+<td>Access information and a link to the host-supported organization controls</td>
+</tr>
+<tr>
+<td>Integrations</td>
+<td>Links to available webhook and integration surfaces</td>
+</tr>
+<tr>
+<td>Execution &amp; limits</td>
+<td>Links to worker, sandbox, capacity and usage controls with their scope stated</td>
+</tr>
+<tr>
+<td>Data &amp; retention</td>
+<td>The host’s declared retention/redaction behavior and a link to Storage</td>
+</tr>
+<tr>
+<td>Change history</td>
+<td>Recent administration records the host makes visible to you</td>
+</tr>
+</tbody>
+</table>
+<p>The demo supports viewer, operator and owner membership. Viewers inspect; operators may submit and control permitted work; owners also manage membership, webhooks and relevant limits. Other hosts define their own policy. A role name is a useful summary, while the actual action is checked again when requested.</p>
+<section id="changes-require-review" class="level3">
+<h3>Changes require review</h3>
+<p>For a workspace or membership change, read the target and requested revision, supply the reason and review before confirmation. The demo prevents removal of the final owner. Adding a member grants access to an existing actor identity; it does not create a login or send an invitation email.</p>
+<p>Appearance settings are different. They affect this browser immediately and persist when browser storage is available. They do not change someone else’s theme or deployment configuration.</p>
+<p>Some sections describe a host-owned setting or link to its owning screen. A description is not an editable control. Notification delivery, a complete identity provider and arbitrary provider credential management are not automatically supplied by this Settings page.</p>
+</section>
+</section>
+<section id="storage-and-retention" class="level2">
+<h2>Storage and retention</h2>
+<p>Different records have different lifetimes. A short activity or event window does not imply that workflow receipts, financial evidence or downloaded artifacts are retained for the same period.</p>
+<p>The Storage screen exposes the host’s supported lifecycle controls to authorized operators. Ordinary reviewers usually need to understand availability and history, rather than operate these controls themselves.</p>
+<table>
+<colgroup>
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Concept</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Archive</td>
+<td>A verified representation of retained workflow data under the lifecycle contract</td>
+</tr>
+<tr>
+<td>Prune</td>
+<td>Explicit removal of eligible retained data after the required checks</td>
+</tr>
+<tr>
+<td>Retention quota</td>
+<td>A configured allowance for retained history in a defined account/scope</td>
+</tr>
+<tr>
+<td>Historical accounting</td>
+<td>Financial evidence preserved separately from active workflow rows</td>
+</tr>
+<tr>
+<td>Restore</td>
+<td>A controlled recovery of an earlier state with external effects reconciled</td>
+</tr>
+<tr>
+<td>Namespace retirement</td>
+<td>A permanent administrative closeout of a namespace under its retirement rules</td>
+</tr>
+</tbody>
+</table>
+<section id="archival-is-not-a-universal-backup" class="level3">
+<h3>Archival is not a universal backup</h3>
+<p>Loom’s database does not contain every external object. A report download, Git worktree, remote receiver receipt or sandbox artifact may live elsewhere. The application operator must preserve the relevant external bytes and verification authority alongside the database.</p>
+<p>Before an archive, prune or retirement operation, inspect its preview, affected scope, eligibility and retained references. A quota change does not manufacture missing evidence or make active uncertain work safe to delete.</p>
+</section>
+<section id="restore-needs-coordination" class="level3">
+<h3>Restore needs coordination</h3>
+<p>An older database can predate an external effect that already happened. Restoring it cannot reverse that effect. Operators must stop conflicting writers, preserve identities and authority, reconcile outcomes, and use the supported recovery procedure before reopening work.</p>
+<p>The service also supports controlled drain and credential rotation. Drain prevents new work from entering the relevant service path while allowing the supported closeout procedure; it is not equivalent to instantly cancelling everything.</p>
+<p>If you only need to understand why an old artifact or event is unavailable, inspect its availability and retention labels first. Ask the owning operator for recovery options instead of treating a missing download as a reason to restore the whole service.</p>
+</section>
+</section>
+<section id="a-daily-operating-routine" class="level2">
+<h2>A daily operating routine</h2>
+<p>A short, repeatable routine is more useful than watching every counter.</p>
+<ol type="1">
+<li><strong>Confirm your workspace.</strong> Check application/environment labels when moving between deployments.</li>
+<li><strong>Read Overview.</strong> Note the time basis and coverage of its measurements. Creation-time cohorts and finish-time history answer different questions.</li>
+<li><strong>Open Needs attention.</strong> Find unresolved work across ages and identify who owns each next action.</li>
+<li><strong>Inspect important runs.</strong> Read the current step, exact attempt and relevant output before deciding.</li>
+<li><strong>Review resource and usage issues.</strong> Compare the affected run with current worker observations, the right limit and accounting coverage.</li>
+<li><strong>Act once with a reviewed target.</strong> Observe the command’s receipt and the actual resulting state.</li>
+<li><strong>Hand over evidence.</strong> Share an authorized deep link, the run/attempt identity, what is known and what remains unresolved.</li>
+</ol>
+<section id="read-measurements-on-their-own-terms" class="level3">
+<h3>Read measurements on their own terms</h3>
+<p>A success rate over runs created today is different from the number of runs completed today. A finish-time percentile includes the definition’s elapsed time, potentially including human waiting. A count of visible active runs is different from instance-wide utilization.</p>
+<p>When sharing a chart or summary, include its range, scope and any unknown or incomplete coverage. This makes comparisons useful and prevents a visually empty chart from being mistaken for proof that no work happened.</p>
+</section>
+</section>
+<section id="troubleshooting-by-symptom" class="level2">
+<h2>Troubleshooting by symptom</h2>
+<table>
+<colgroup>
+<col />
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>First useful check</th>
+<th>Next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I cannot find a run</td>
+<td>Workspace, creation-time filter and current access</td>
+<td>Widen the appropriate filter or use its authorized direct link</td>
+</tr>
+<tr>
+<td>The run is doing nothing</td>
+<td>Current step and its recorded reason</td>
+<td>Inspect dependencies, approval, signal, admission or worker eligibility</td>
+</tr>
+<tr>
+<td>The worker is connected but work waits</td>
+<td>Operation eligibility, current report and resource limits</td>
+<td>Inspect the required operation/version and owning pool or limit</td>
+</tr>
+<tr>
+<td>My approval was rejected</td>
+<td>Candidate/revision and current role</td>
+<td>Reload and review the current candidate</td>
+</tr>
+<tr>
+<td>A timeout occurred</td>
+<td>Original command and exact attempt</td>
+<td>Inspect the receipt/outcome before issuing new work</td>
+</tr>
+<tr>
+<td>Retry is unavailable</td>
+<td>Verified retry-safety evidence and host support</td>
+<td>Ask the operation owner to inspect or fence the original effect</td>
+</tr>
+<tr>
+<td>A cancellation still shows external work</td>
+<td>Observed external outcome and cleanup state</td>
+<td>Follow the adapter’s inspection/cancellation procedure</td>
+</tr>
+<tr>
+<td>Usage is blank or incomplete</td>
+<td>Measurement coverage and authority</td>
+<td>Treat missing values as unknown; ask the host/provider integration owner</td>
+</tr>
+<tr>
+<td>A file cannot be downloaded</td>
+<td>Availability label and current permission</td>
+<td>Ask the owning application about retention or restored bytes</td>
+</tr>
+<tr>
+<td>A recurring run did not appear</td>
+<td>Paused state, timezone, due slot, misfire and overlap history</td>
+<td>Open the occurrence result, then the linked run if one exists</td>
+</tr>
+<tr>
+<td>A webhook was delivered twice</td>
+<td>Original event identity and payload</td>
+<td>Check whether both deliveries refer to the same workflow submission</td>
+</tr>
+<tr>
+<td>A setting change had no effect on a run</td>
+<td>Scope and whether it affects new admissions only</td>
+<td>Revisit the existing run’s supported continuation or recovery action</td>
+</tr>
+<tr>
+<td>The page reconnects or looks stale</td>
+<td>Connection indicator and host availability</td>
+<td>Reconnect and refresh; confirm outcomes before repeating commands</td>
+</tr>
+</tbody>
+</table>
+<section id="what-to-send-when-asking-for-help" class="level3">
+<h3>What to send when asking for help</h3>
+<p>Include the application/environment, selected workspace, run link, step/attempt identity, observed status and the action you tried. State whether the problem followed a restart, timeout, role change or external service failure. Include sanitized error details and what you expected to happen.</p>
+<p>Do not include provider tokens, database credentials, signing keys, private receipts or raw unredacted transcripts. A useful handover says what is known and what is uncertain; it does not turn an assumption into a fact.</p>
+</section>
+</section>
+<section id="glossary" class="level2">
+<h2>Glossary</h2>
+<table>
+<colgroup>
+<col />
+<col />
+</colgroup>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning and where to learn more</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Admission</td>
+<td>Permission and allowance for a new operation to enter execution. <a href="#capacity-and-limits">Capacity</a></td>
+</tr>
+<tr>
+<td>Approval gate</td>
+<td>A required decision about a particular candidate and evidence. <a href="#approvals-and-decisions">Approvals</a></td>
+</tr>
+<tr>
+<td>Artifact</td>
+<td>A file or object linked to an exact execution. <a href="#outputs-and-evidence">Evidence</a></td>
+</tr>
+<tr>
+<td>Attempt</td>
+<td>One recorded execution of a step. <a href="#workflows-runs-steps-and-attempts">Core records</a></td>
+</tr>
+<tr>
+<td>Budget</td>
+<td>A configured accounting/admission ceiling. <a href="#usage-and-budgets">Usage</a></td>
+</tr>
+<tr>
+<td>Candidate</td>
+<td>The particular result offered for checking, review or acceptance. <a href="#approvals-and-decisions">Approvals</a></td>
+</tr>
+<tr>
+<td>Cohort</td>
+<td>The group of runs matching a defined range, scope and filters. <a href="#finding-your-way-around">Navigation</a></td>
+</tr>
+<tr>
+<td>Command</td>
+<td>An explicit request to change state, with a stable identity and reviewed target. <a href="#recovering-interrupted-work">Recovery</a></td>
+</tr>
+<tr>
+<td>Coordinator</td>
+<td>The owner of durable workflow progress. <a href="#agents-workers-and-sandboxes">Workers</a></td>
+</tr>
+<tr>
+<td>Definition digest</td>
+<td>A fingerprint identifying the exact workflow definition content. <a href="#workflows-runs-steps-and-attempts">Core records</a></td>
+</tr>
+<tr>
+<td>Effect</td>
+<td>An operation’s external consequence, such as a write or billable request. <a href="#recovering-interrupted-work">Recovery</a></td>
+</tr>
+<tr>
+<td>Environment</td>
+<td>The deployment label supplied by the application. <a href="#workspaces-and-identity">Identity</a></td>
+</tr>
+<tr>
+<td>Fence</td>
+<td>A mechanism that prevents an older execution identity from performing a prohibited later effect. <a href="#recovering-interrupted-work">Recovery</a></td>
+</tr>
+<tr>
+<td>Gate</td>
+<td>A workflow decision point. <a href="#approvals-and-decisions">Approvals</a></td>
+</tr>
+<tr>
+<td>Host</td>
+<td>The application or service providing your dashboard, account access and integrations. <a href="#the-big-picture">The big picture</a></td>
+</tr>
+<tr>
+<td>Instance</td>
+<td>A Loom coordinator namespace with shared controls. <a href="#workspaces-and-identity">Identity</a></td>
+</tr>
+<tr>
+<td>Operation</td>
+<td>A registered kind/version of executable work. <a href="#workflows-runs-steps-and-attempts">Core records</a></td>
+</tr>
+<tr>
+<td>Pool</td>
+<td>A named resource/admission boundary. <a href="#capacity-and-limits">Capacity</a></td>
+</tr>
+<tr>
+<td>Receipt</td>
+<td>Evidence or acknowledgment bound to an exact command or operation. <a href="#outputs-and-evidence">Evidence</a></td>
+</tr>
+<tr>
+<td>Reconciliation</td>
+<td>Establishing the original outcome of uncertain work. <a href="#recovering-interrupted-work">Recovery</a></td>
+</tr>
+<tr>
+<td>Reservation</td>
+<td>Allowance held for admitted unresolved work. <a href="#usage-and-budgets">Usage</a></td>
+</tr>
+<tr>
+<td>Revision</td>
+<td>A record’s version used to detect changes since you reviewed it. <a href="#approvals-and-decisions">Approvals</a></td>
+</tr>
+<tr>
+<td>Run</td>
+<td>One execution of a workflow definition with particular input. <a href="#workflows-runs-steps-and-attempts">Core records</a></td>
+</tr>
+<tr>
+<td>Sandbox</td>
+<td>An execution environment, distinct from a worker or workspace name. <a href="#agents-workers-and-sandboxes">Workers</a></td>
+</tr>
+<tr>
+<td>Scope</td>
+<td>The authorized application/account/resource boundary of a record. <a href="#workspaces-and-identity">Identity</a></td>
+</tr>
+<tr>
+<td>Session</td>
+<td>Host-supplied correlation between related runs. <a href="#sessions-and-events">Sessions</a></td>
+</tr>
+<tr>
+<td>Signal</td>
+<td>Named input expected by a waiting workflow. <a href="#loops-signals-and-child-workflows">Composition</a></td>
+</tr>
+<tr>
+<td>Span</td>
+<td>An instrumented observation of execution timing. <a href="#reading-a-run">Reading a run</a></td>
+</tr>
+<tr>
+<td>Workflow</td>
+<td>A versioned definition describing steps, relationships, decisions and limits. <a href="#workflows-runs-steps-and-attempts">Core records</a></td>
+</tr>
+<tr>
+<td>Workspace</td>
+<td>The host-authorized area selected in the dashboard. <a href="#workspaces-and-identity">Identity</a></td>
+</tr>
+</tbody>
+</table>
+<p>Return to <a href="#your-first-run">your first run</a> whenever you want a small complete example, or use the contents and search to jump directly to the concept in front of you.</p>
+</section>
+</section>
+</article>
+      <footer class="guide-footer"><a href="#guide-content">Back to the beginning ↑</a><p>Loom user guide · Bundled with this application · Your host controls available features and permissions.</p></footer>
+    </main>
+  </div>
+</body>
+</html>

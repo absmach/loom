@@ -31,7 +31,7 @@ deferred; recorded compatibility checks do not imply a production cutover.
 | Scheduling | IANA timezone cron rules, retained rule snapshots, DST policy and interval schedules. [Scheduling](../scheduling.md) |
 | Operations | Pools, Airlock adapter, verified archives, retention, controlled restore, drain and credential rotation. [Operations](../operations.md) |
 | Coordinator HA | Opt-in two-candidate profile with PostgreSQL ownership fencing. [HA](../high-availability.md) |
-| Dashboard | Run/evidence views, operational controls, stable navigation, persistent disclosures and a sectioned Settings area. [Dashboard](../dashboard.md) |
+| Dashboard | Run/evidence views, operational controls, stable navigation, persistent disclosures, sectioned Settings and an illustrated built-in user handbook. [Dashboard](../dashboard.md) |
 | Coding application | Existing Loom Code package uses public SDK contracts and gated local branch publication. [Coding workflows](../coding-workflows.md) |
 
 The four former release batches are historical milestones. Authoring tooling and

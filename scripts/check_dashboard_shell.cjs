@@ -121,7 +121,8 @@ const output = process.env.LOOM_SCREENSHOTS || '/tmp/loom-dashboard-shell';
     for (const viewport of [{width: 1440, height: 800}, {width: 900, height: 600}, {width: 390, height: 844}]) {
       await page.setViewportSize(viewport);
       const mobile = viewport.width <= 760;
-      const labels = await page.locator('.loom-sidebar nav a').allTextContents();
+      // New-tab handbook links have their own check_user_guide.cjs journeys.
+      const labels = await page.locator('.loom-sidebar nav a:not([target="_blank"])').allTextContents();
       for (const label of labels) {
         if (mobile) await page.getByRole('button', {name: 'Open navigation', exact: true}).click();
         const link = page.locator('.loom-sidebar nav').getByRole('link', {name: label.trim(), exact: true});

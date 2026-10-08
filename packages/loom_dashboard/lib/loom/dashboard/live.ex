@@ -1714,6 +1714,16 @@ defmodule Loom.Dashboard.Live do
             ><.icon name={to_string(section)} /><span class="loom-nav-text">{Administration.title(
               section
             )}</span></.link>
+            <p class="loom-nav-label">Learn</p>
+            <a
+              id="user-guide-nav"
+              href={Loom.Dashboard.Guide.path(@base_path, @params)}
+              target="_blank"
+              rel="noopener"
+              class="loom-nav-item"
+              aria-label="User guide (opens in a new tab)"
+              title="User guide (opens in a new tab)"
+            ><.icon name="guide" /><span class="loom-nav-text">User guide</span></a>
           </nav>
         </div>
         <div class="loom-sidebar-bottom">
@@ -1809,6 +1819,21 @@ defmodule Loom.Dashboard.Live do
             aria-label="Search pages"
             aria-keyshortcuts="Control+k Meta+k"
           ><.icon name="search" /><span>Search pages…</span><kbd>⌘ K</kbd></button>
+          <a
+            id="page-guide-link"
+            class="loom-guide-help"
+            href={
+              Loom.Dashboard.Guide.path(
+                @base_path,
+                @params,
+                Loom.Dashboard.Guide.chapter(@live_action, @params)
+              )
+            }
+            target="_blank"
+            rel="noopener"
+            aria-label="Help for this page (opens in a new tab)"
+            title="Help for this page (opens in a new tab)"
+          ><.icon name="guide" /><span>Help for this page</span></a>
           <span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
           <button
             type="button"

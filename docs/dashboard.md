@@ -5,6 +5,11 @@ chooses which instances/scopes you can see and which actions are enabled. The
 [runnable demo](getting-started.md) includes sample actions; another integration
 may intentionally expose read-only views.
 
+The built-in **User guide** opens an illustrated handbook in a separate tab.
+**Help for this page** in the header opens the chapter for your current screen.
+The guide supports search, direct chapter links and printing/saving as PDF. Its
+[source](user/guide.md) is also readable in this repository.
+
 ## Start with Overview
 
 **Overview** brings together recent runs, terminal success, p95 time to finish,

@@ -165,6 +165,7 @@ Include the compiled stylesheet in the host root layout:
 
 ```heex
 <link rel="stylesheet" href="/loom-assets/v1/dashboard.css" />
+<link rel="icon" type="image/svg+xml" href="/loom-assets/v1/favicon.svg" />
 ```
 
 Register the dashboard hooks in the host's existing LiveSocket client. A browser module
@@ -989,3 +990,18 @@ remote client. The token is resolved on every call and never assigned to the soc
 use the SDK. Confirmations re-resolve workspace identity and native authorization;
 unknown outcomes preserve the identical command for retry. See the
 [operations runbook](../../docs/service-operations.md).
+
+
+## Built-in user guide
+
+`loom_dashboard/2` also mounts `<mount>/guide` and its allowlisted assets through
+that scope's existing browser pipeline. The sidebar opens the full handbook;
+**Help for this page** opens a contextual chapter. Both preserve the valid workspace
+selector and open in a new tab without submitting commands or changing the current
+LiveView state. The guide has no workflow-data queries or host callbacks.
+
+The packaged reader contains the complete handbook, local SVG diagrams, search,
+chapter links and print/PDF styling. It works without JavaScript for reading and
+navigation and makes no external asset requests. No extra host configuration,
+Pandoc installation or separate documentation deployment is required. Source and
+build instructions live in [the handbook directory](../../docs/user/README.md).

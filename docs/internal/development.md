@@ -120,6 +120,15 @@ the prebuilt assets; it does not need a Tailwind setup. Use component tests for
 rendering/formatting, host tests for authorization/stateful actions, and a browser
 check when actual navigation, hooks or responsive behavior changes.
 
+## User handbook
+
+The [bundled handbook](../user/README.md) is the canonical end-user narrative.
+Edit its Markdown, reader assets and SVGs, then run
+`python3 scripts/build_user_guide.py` and commit the generated package assets.
+Pandoc is needed only for editing/building the guide; installed dashboard hosts
+serve the bundled files. Check stable chapter links, contextual help, mobile
+layout and print output when changing it.
+
 ## Formatting and checks
 
 From the owning Mix project, format changed Elixir files with `mix format` followed

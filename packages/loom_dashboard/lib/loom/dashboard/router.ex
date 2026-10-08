@@ -10,6 +10,9 @@ defmodule Loom.Dashboard.Router do
       scope path, alias: false, as: false do
         import Phoenix.LiveView.Router
 
+        get("/guide", Loom.Dashboard.Guide, :index, private: %{loom_guide_base: prefix})
+        get("/guide/:asset", Loom.Dashboard.Guide, :asset)
+
         live_session session_name, on_mount: hooks do
           live("/", Loom.Dashboard.Live, :index, as: session_name)
           live("/events", Loom.Dashboard.Live, :events, as: session_name)

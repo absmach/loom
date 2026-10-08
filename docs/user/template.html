@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Learn Loom step by step: workflows, runs, agents, approvals, evidence and recovery. An illustrated handbook built into your dashboard.">
+  <title>Loom user guide</title>
+  <link rel="icon" type="image/svg+xml" href="{{guide_base}}/mark.svg">
+  <link rel="stylesheet" href="{{guide_base}}/guide.css">
+  <script src="{{guide_base}}/guide.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#guide-content">Skip to guide</a>
+  <header class="guide-header">
+    <a class="brand" href="{{dashboard_home}}" aria-label="Open Loom dashboard"><svg width="28" height="32" viewBox="0 0 29 32" fill="none" aria-hidden="true"><path d="M3 6L14.5 0L26 6V20L14.5 27L3 20V6ZM3 6L14.5 13L26 6M14.5 13V27M3 13L14.5 20L26 13" stroke="currentColor" stroke-width="2"/></svg><span>loom<span class="brand-dot">.</span></span></a>
+    <span class="header-label">The user guide</span>
+    <div class="header-actions"><a id="guide-dashboard" href="{{dashboard_home}}">Open Loom <span aria-hidden="true">↗</span></a><button id="guide-print" type="button" hidden>Print / save PDF</button></div>
+  </header>
+  <div class="reading-progress" aria-hidden="true"><span id="reading-progress"></span></div>
+  <div class="guide-layout">
+    <aside class="guide-sidebar">
+      <form class="guide-search" role="search" id="guide-search" hidden>
+        <label for="guide-query">Find a concept</label>
+        <div class="search-field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input id="guide-query" type="search" placeholder="Try “retry” or “budget”" autocomplete="off" aria-controls="guide-results" maxlength="100"></div>
+      </form>
+      <p class="search-status" id="guide-search-status" role="status" aria-live="polite"></p>
+      <nav id="guide-results" aria-label="Guide search results" hidden></nav>
+      <details id="guide-contents" open>
+        <summary>In this handbook <span>%CHAPTER_COUNT% chapters</span></summary>
+        <nav class="guide-toc" aria-label="Guide chapters">%TOC%</nav>
+      </details>
+      <p class="sidebar-note">Learn at your own pace.<br>Every chapter has a link you can share.</p>
+    </aside>
+    <main id="guide-content" tabindex="-1">
+      <div class="guide-eyebrow"><span></span> THE LOOM HANDBOOK <span class="edition">PRODUCT GUIDE · v0.1</span></div>
+      <article id="guide-article">%BODY%</article>
+      <footer class="guide-footer"><a href="#guide-content">Back to the beginning ↑</a><p>Loom user guide · Bundled with this application · Your host controls available features and permissions.</p></footer>
+    </main>
+  </div>
+</body>
+</html>
