@@ -17,16 +17,23 @@ defmodule DashboardHost.Layouts do
         </script>
       </head>
       <body>
-        <div class="demo-banner">
-          <span>DEMO WORKSPACE · deterministic fixtures · no paid agents</span>
-          <form method="post" action="/demo/runs">
-            <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
-            <button type="submit">Start a sample run ↗</button>
-          </form>
-        </div>
         {@inner_content}
       </body>
     </html>
+    """
+  end
+
+  def sample_run(assigns) do
+    ~H"""
+    <.form
+      :if={@access.workspace == "studio" && @access.context.actor.id == "demo-operator"}
+      for={%{}}
+      action="/demo/runs"
+      method="post"
+      id="sample-run-form"
+    >
+      <button class="loom-button loom-button-primary" type="submit">Start a sample run</button>
+    </.form>
     """
   end
 end

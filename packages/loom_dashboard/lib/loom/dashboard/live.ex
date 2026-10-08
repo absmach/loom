@@ -1614,7 +1614,7 @@ defmodule Loom.Dashboard.Live do
               aria-label="Events"
               title="Events"
               aria-current={if @live_action == :events, do: "page"}
-            ><.icon name="usage" /><span class="loom-nav-text">Events</span></.link>
+            ><.icon name="events" /><span class="loom-nav-text">Events</span></.link>
             <p class="loom-nav-label">Triggers</p>
             <.link
               id="scheduled-nav"
@@ -1623,7 +1623,7 @@ defmodule Loom.Dashboard.Live do
               aria-label="Scheduled runs"
               title="Scheduled runs"
               aria-current={if @live_action == :scheduled, do: "page"}
-            ><.icon name="schedules" /><span class="loom-nav-text">Scheduled runs</span></.link>
+            ><.icon name="scheduled" /><span class="loom-nav-text">Scheduled runs</span></.link>
             <.link
               :if={:read in @schedule_capabilities}
               id="schedules-nav"
@@ -2015,7 +2015,11 @@ defmodule Loom.Dashboard.Live do
             base={@base_path}
             next_cursor={@next_cursor}
             has_more={@has_more}
-          />
+          >
+            <:actions>
+              <.host_runs_actions :if={@runs_actions} renderer={@runs_actions} access={@access} />
+            </:actions>
+          </.runs>
           <p
             :if={@action_notice && !@error}
             id="action-notice"
@@ -2058,4 +2062,7 @@ defmodule Loom.Dashboard.Live do
     </div>
     """
   end
+
+  defp host_runs_actions(%{renderer: {module, function}} = assigns),
+    do: apply(module, function, [assigns])
 end

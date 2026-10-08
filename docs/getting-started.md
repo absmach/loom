@@ -71,7 +71,7 @@ Recreate the dashboard host to apply them:
 docker compose --env-file .local/compose/compose.env up -d --no-deps --wait loom
 ```
 
-The local demo defaults are `Dashboard demo` and `Demo`. These are display metadata;
+The local defaults are `Loom` and `Local`. These are display metadata;
 changing them does not rename workspace records, application scope IDs or stored
 workflows. Rename a workspace through Settings → General. Environment is supplied
 explicitly, never inferred from a workspace or application name.

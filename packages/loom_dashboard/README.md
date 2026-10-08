@@ -150,6 +150,14 @@ The resolver runs on both initial rendering and live navigation. Optional
 when mounting more than once. The host supplies its standard `/live` socket with
 signed session connect information and a CSRF-enabled LiveSocket.
 
+Hosts can add an optional action to the Runs header with
+`runs_actions: {MyApp.DashboardComponents, :run_actions}`. The function component
+receives `assigns.access`, freshly resolved by the dashboard. It appears in All
+runs and Metrics, not Usage or individual run pages. The component and its
+submission endpoint belong to the host; use a CSRF-protected form and recheck
+authorization at the endpoint. Without this option the dashboard adds no creation
+action. The example host uses it for **Start a sample run** in Studio.
+
 ## 3. Serve the packaged assets
 
 Add before your router in the host endpoint:

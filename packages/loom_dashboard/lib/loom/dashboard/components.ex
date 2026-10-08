@@ -33,7 +33,10 @@ defmodule Loom.Dashboard.Components do
       aria-hidden="true"
     >
       <path :if={@name == "overview"} d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
-      <path :if={@name == "settings"} d="M4 7h16M4 17h16M8 4v6M16 14v6" />
+      <path
+        :if={@name == "settings"}
+        d="M9 3h6v3l2 1 2-1 2 3-2 2v2l2 2-2 3-2-1-2 1v3H9v-3l-2-1-2 1-2-3 2-2v-2L3 9l2-3 2 1 2-1V3ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
+      />
       <path
         :if={@name == "organization"}
         d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3a4 4 0 0 1 0 8M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"
@@ -43,8 +46,15 @@ defmodule Loom.Dashboard.Components do
         d="M8 12a4 4 0 1 1-4 4h8M16 12a4 4 0 1 0 4 4M12 8a4 4 0 1 0-4-4l8 12"
       />
       <path :if={@name == "sandbox"} d="m12 3 9 5v9l-9 5-9-5V8l9-5zM3 8l9 5 9-5M12 13v9" />
-      <path :if={@name == "limits"} d="M3 7h18M3 17h18M8 4v6M16 14v6" />
+      <path
+        :if={@name == "limits"}
+        d="M4 19a10 10 0 1 1 16 0H4ZM12 4v2M5 8l1.5 1M19 8l-1.5 1M3 14h2M19 14h2M12 14l4-4M13 14a1 1 0 1 1-2 0 1 1 0 0 1 2 0"
+      />
       <path :if={@name == "usage"} d="M3 21h18M6 17V9M12 17V3M18 17v-5" />
+      <path
+        :if={@name == "events"}
+        d="M5 7v3m0 4v3M7 5h13M7 12h9M7 19h11M7 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M7 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M7 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0"
+      />
       <path :if={@name == "sidebar"} d="M3 4h18v16H3zM9 4v16m7-12-4 4 4 4" />
       <path :if={@name == "menu"} d="M4 6h16M4 12h16M4 18h16" />
       <path :if={@name == "sessions"} d="M4 4h12v11H8l-4 3V4zM9 19h7l4 3V9" />
@@ -55,6 +65,7 @@ defmodule Loom.Dashboard.Components do
         d="M20 6c0 2-3.6 3-8 3S4 8 4 6s3.6-3 8-3 8 1 8 3ZM4 6v12c0 2 3.6 3 8 3s8-1 8-3V6M4 12c0 2 3.6 3 8 3s8-1 8-3"
       />
       <path :if={@name == "schedules"} d="M5 5h14v16H5zM8 3v4M16 3v4M5 10h14M9 14h2M13 17h2" />
+      <path :if={@name == "scheduled"} d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2" />
       <path :if={@name == "runs"} d="M4 5h16v14H4zM8 9h8M8 13h5" />
       <path :if={@name == "attention"} d="M12 3L2 21h20L12 3zM12 9v5m0 3v.2" />
       <path :if={@name == "search"} d="M21 21l-5-5M18 10a8 8 0 1 1-16 0a8 8 0 0 1 16 0" />
@@ -98,6 +109,7 @@ defmodule Loom.Dashboard.Components do
   attr(:available_columns, :any, default: nil)
   attr(:preference_scope, :any, default: nil)
   attr(:pending_results, :integer, default: 0)
+  slot(:actions)
 
   def runs(assigns) do
     available = assigns.available_columns || RunPreferences.catalog()
@@ -138,6 +150,7 @@ defmodule Loom.Dashboard.Components do
           </p>
         </div>
         <div class="loom-runs-tools">
+          {if @view != "usage", do: render_slot(@actions)}
           <.link
             :if={@view == "usage"}
             id="usage-runs-back"
@@ -391,9 +404,10 @@ defmodule Loom.Dashboard.Components do
                   ><span class="loom-run-icon"><.icon name="runs" /></span><span><strong>{run.name}</strong><small>{run.host_run_id}</small></span></.link>
                 </td>
                 <td :if={!Map.get(run, :outside_page, false)}>
-                  <.badge status={run.status} /><small class="loom-run-reason">{collection_reason(
-                    run.status
-                  )}</small>
+                  <.badge status={run.status} /><small
+                    :if={collection_reason(run.status)}
+                    class="loom-run-reason"
+                  >{collection_reason(run.status)}</small>
                 </td>
                 <td
                   :for={column <- @columns}

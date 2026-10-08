@@ -38,7 +38,10 @@ defmodule DashboardHost.Router do
       :show
     )
 
-    loom_dashboard("/loom", resolver: DashboardHost.Access)
+    loom_dashboard("/loom",
+      resolver: DashboardHost.Access,
+      runs_actions: {DashboardHost.Layouts, :sample_run}
+    )
   end
 
   # Local fixture host only. Real products use their authenticated browser pipeline.

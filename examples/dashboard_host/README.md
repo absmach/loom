@@ -13,7 +13,7 @@ when editing Elixir code. Both retain a private PostgreSQL database and receipt
 authority. Do not create a second owner against an existing preview.
 
 The preview UI is at **http://localhost:4116/loom**. The managed launcher disables
-automatic seeding; click **Start a sample run** to create one. The
+automatic seeding; open **Runs → Start a sample run** in Studio to create one. The
 [dashboard guide](../../docs/dashboard.md) owns navigation, approval, retry,
 scheduling, evidence and settings instructions.
 
@@ -28,7 +28,7 @@ separately provisioned host, supply these variables directly to its process.
 | --- | --- |
 | `PHX_SERVER` | `1` or `true` starts the Phoenix HTTP server. |
 | `PORT`, `LOOM_HTTP_IP` | Direct host defaults are 4105 and 127.0.0.1; the preview helper selects 4116. |
-| `LOOM_APPLICATION_NAME`, `LOOM_ENVIRONMENT` | Workflow-catalog labels; demo defaults are `Dashboard demo` and `Demo`. Separate from workspace names and scope IDs. Compose forwards both. |
+| `LOOM_APPLICATION_NAME`, `LOOM_ENVIRONMENT` | Workflow-catalog labels; local defaults are `Loom` and `Local`. Separate from workspace names and scope IDs. Compose forwards both. |
 | `LOOM_STORAGE` | `postgres` only. |
 | `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | Required runtime connection identity. |
 | `LOOM_PG_PORT` | Database port, default 5432. |
@@ -64,7 +64,7 @@ repeat an uncertain effect. See [Effects](../../packages/loom_elixir/README.md#e
 
 ## Workspaces and permissions
 
-Studio demo and Review workspace use separate native scopes in one durable
+Studio and Review workspace use separate native scopes in one durable
 instance. Sandbox uses a separate explicit ETS instance and resets on restart;
 its administration records remain in PostgreSQL. The service-enabled local profile
 hides Sandbox. The sample submission form and `/demo/metrics` target Studio.

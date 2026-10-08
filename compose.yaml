@@ -68,8 +68,8 @@ services:
     <<: *host
     environment:
       <<: *host-env
-      LOOM_APPLICATION_NAME: "${LOOM_APPLICATION_NAME:-Dashboard demo}"
-      LOOM_ENVIRONMENT: "${LOOM_ENVIRONMENT:-Demo}"
+      LOOM_APPLICATION_NAME: "${LOOM_APPLICATION_NAME:-Loom}"
+      LOOM_ENVIRONMENT: "${LOOM_ENVIRONMENT:-Local}"
       PHX_SERVER: "true"
       PORT: "4116"
       LOOM_HTTP_IP: 0.0.0.0

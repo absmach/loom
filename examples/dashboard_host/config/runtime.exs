@@ -1,8 +1,8 @@
 import Config
 
 config :dashboard_host, :service_identity, %{
-  application_name: System.get_env("LOOM_APPLICATION_NAME", "Dashboard demo"),
-  environment: System.get_env("LOOM_ENVIRONMENT", "Demo")
+  application_name: System.get_env("LOOM_APPLICATION_NAME", "Loom"),
+  environment: System.get_env("LOOM_ENVIRONMENT", "Local")
 }
 
 {:ok, http_ip} =

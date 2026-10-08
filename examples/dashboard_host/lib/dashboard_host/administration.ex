@@ -2,7 +2,7 @@ defmodule DashboardHost.Administration do
   @moduledoc "Durable host administration, with scoped roles, revision checks and command receipts."
   @workspaces ~w(studio review sandbox)
   @defaults %{
-    "studio" => "Studio demo",
+    "studio" => "Studio",
     "review" => "Review workspace",
     "sandbox" => "Sandbox · separate instance"
   }

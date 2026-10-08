@@ -27,6 +27,10 @@ const crypto = require("node:crypto");
       await page.goto(url);
       await page.waitForSelector(".phx-connected");
     };
+    const startSampleRun = async () => {
+      await visit(base + "/loom?workspace=studio");
+      await page.getByRole("button", {name: "Start a sample run", exact: true}).click();
+    };
     const reload = async () => {
       await page.reload();
       await page.waitForSelector(".phx-connected");
@@ -524,7 +528,7 @@ const crypto = require("node:crypto");
     await page.screenshot({ path: output + "-detail.png", fullPage: true });
     const awaitingURL = page.url();
     // The host owns this demo action. The dashboard only observes the new run.
-    await page.getByRole("button", { name: /Start a sample run/ }).click();
+    await startSampleRun();
     await page.waitForSelector(".phx-connected");
     await page.waitForSelector("#workflow-graph");
     await page.waitForFunction(
@@ -706,7 +710,7 @@ const crypto = require("node:crypto");
     await runTab("decisions");
     await page.locator("#approval-history > details > summary").click();
     assert((await page.locator(".loom-approval-list").innerText()).includes("Rejected"));
-    await page.getByRole("button", { name: /Start a sample run/ }).click();
+    await startSampleRun();
     await page.waitForSelector(".phx-connected");
     // The sample advances several revisions while streaming. Review cancellation
     // at its stable approval gate so the fixture does not submit a stale preview.
@@ -913,7 +917,7 @@ const crypto = require("node:crypto");
     // Two fresh approval-gate runs for exact bulk selection and durable reload.
     const bulkRuns = [];
     for (let n = 0; n < 2; n++) {
-      await page.getByRole("button", { name: /Start a sample run/ }).click();
+      await startSampleRun();
       await page.waitForSelector(".phx-connected");
       await page.waitForSelector(".loom-heading .status-waiting_for_approval");
       bulkRuns.push(new URL(page.url()).pathname.split("/").pop());

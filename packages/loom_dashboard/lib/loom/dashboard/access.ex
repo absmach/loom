@@ -2,7 +2,17 @@ defmodule Loom.Dashboard.Access do
   import Phoenix.Component
 
   def on_mount({resolver, prefix}, _params, session, socket) do
-    {:cont, assign(socket, resolver: resolver, host_session: session, base_path: prefix)}
+    on_mount({resolver, prefix, nil}, %{}, session, socket)
+  end
+
+  def on_mount({resolver, prefix, runs_actions}, _params, session, socket) do
+    {:cont,
+     assign(socket,
+       resolver: resolver,
+       host_session: session,
+       base_path: prefix,
+       runs_actions: runs_actions
+     )}
   end
 
   def resolve(socket), do: elem(load(socket), 1)

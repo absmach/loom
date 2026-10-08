@@ -5,7 +5,11 @@ defmodule Loom.Dashboard.Router do
       resolver = Keyword.fetch!(options, :resolver)
       session_name = Keyword.get(options, :as, :loom_dashboard)
       prefix = Phoenix.Router.scoped_path(__MODULE__, path)
-      hooks = Keyword.get(options, :on_mount, []) ++ [{Loom.Dashboard.Access, {resolver, prefix}}]
+      runs_actions = Keyword.get(options, :runs_actions)
+
+      hooks =
+        Keyword.get(options, :on_mount, []) ++
+          [{Loom.Dashboard.Access, {resolver, prefix, runs_actions}}]
 
       scope path, alias: false, as: false do
         import Phoenix.LiveView.Router

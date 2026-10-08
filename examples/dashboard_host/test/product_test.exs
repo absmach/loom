@@ -80,7 +80,7 @@ defmodule DashboardHost.ProductTest do
     view |> element("#admin-confirmation button", "Confirm change") |> render_click()
     assert has_element?(view, "[role=status]", "Change saved")
     assert {:ok, _, %{"label" => "Reviewed sandbox"}} = Admin.snapshot("sandbox")
-    assert {:ok, _, %{"label" => "Studio demo"}} = Admin.snapshot("studio")
+    assert {:ok, _, %{"label" => "Studio"}} = Admin.snapshot("studio")
     view |> element("#settings-section-history") |> render_click()
     assert has_element?(view, "#settings-recent-changes", "Rename workspace")
     view |> element("#settings-section-data") |> render_click()
