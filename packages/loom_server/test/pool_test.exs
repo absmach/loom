@@ -121,6 +121,33 @@ defmodule Loom.Server.PoolTest do
     assert Enum.all?(Enum.chunk_every(grants, 4), &(Enum.count(&1, fn x -> x == "a" end) == 1))
   end
 
+  test "runtime authority checks the originating application's current execution grant", c do
+    {tenant, cmd} = submit(c, "a", 1)
+    assert {:ok, _} = Worker.claim(worker(c, tenant), cmd)
+    assert {:ok, _} = Worker.start(worker(c, tenant), cmd)
+    binding = Map.put(cmd, "session_id", "authority-session")
+    assert {:ok, _} = Worker.runtime_prepare(worker(c, tenant), binding)
+    assert {:ok, _} = Worker.runtime_bound(worker(c, tenant), binding)
+    assert {:ok, %{"allowed" => true}} = Worker.runtime_status(worker(c, tenant), cmd)
+
+    :ets.insert(c.table, {{"app:a", :execute}, true})
+    assert {:error, %{status: 403}} = Worker.runtime_status(worker(c, tenant), cmd)
+    assert {:ok, _} = Worker.status(worker(c, tenant), cmd)
+    :ets.delete(c.table, {"app:a", :execute})
+
+    assert {:ok,
+            %{"allowed" => true, "runtime_session" => %{"session_id" => "authority-session"}}} =
+             Worker.runtime_status(worker(c, tenant), cmd)
+
+    :ets.insert(c.table, {{"app:a", :execute}, true})
+
+    assert {:ok, %{"runtime_session" => %{"state" => "stopped"}}} =
+             Worker.runtime_stopped(
+               worker(c, tenant),
+               Map.put(binding, "receipt_ref", "confirmed-stop")
+             )
+  end
+
   test "session holds capacity after completion until authorized stopped receipt", c do
     {tenant, cmd} = submit(c, "a", 1)
     assert {:ok, _} = Worker.claim(worker(c, tenant), cmd)

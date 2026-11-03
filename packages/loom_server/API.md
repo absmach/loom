@@ -534,6 +534,12 @@ Worker completion additionally accepts verifier `progress` evidence. Optional
 
 ## Runtime admission
 
+`runtime_status` checks the originating application’s current execution permissions,
+as well as worker authority and claim ownership. Revoked execution permission
+returns 403; a cached lease cannot authorize another external effect. Workers
+can still inspect their attempt with `status` and report `runtime_stopped`
+under their own current permissions, so revocation does not prevent cleanup.
+
 - Operator: `POST /v1/pools/get`, `POST /v1/pools/configure` via `Loom.Client.Pools`.
   Native `observe_pool`/`manage_pool` permissions remain mandatory.
 - Worker: `POST /v1/worker/runtime_prepare`, `runtime_bound`, `runtime_status`,
