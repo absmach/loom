@@ -10,7 +10,11 @@ defmodule Loom.Client.Worker do
   after `start` succeeds and before the returned lease expires. Renew while
   working; stop beginning effects on renewal failure or cancel_requested. Retry
   transport failures with the SAME claim/sequence/result. Calls never retry an
-  effect. Completion acknowledgment means evidence is durable, not that a
+  effect. A completion originally lacking usage may later add only its first
+  usage_microunits value under the same claim, outcome, output and receipt. Both
+  exact versions remain replayable; changing an existing usage value is rejected.
+  Reconcile after a late receipt to settle accounting; never infer zero usage.
+  Completion acknowledgment means evidence is durable, not that a
   suspended workflow resumed. Use application reconciliation for that.
   """
   for action <- [

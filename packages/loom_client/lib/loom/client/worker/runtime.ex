@@ -10,6 +10,9 @@ defmodule Loom.Client.Worker.Runtime do
   Optional recover(envelope, options) may inspect authoritative effect receipts;
   return :unknown when uncertain. Restart NEVER calls execute for a recorded intent.
 
+  :cleanup_timeout_ms bounds cooperative cleanup before killing an adapter task
+  (1..30000, default 1000). It must fit within the server cancellation grace.
+
   status/1 shows active and blocked journal entries. retry_blocked/1 explicitly
   retries receipt delivery or inspection after an operator resolves the cause.
   No command retries mint new identities. No worker credential is stored on disk.
@@ -85,6 +88,11 @@ defmodule Loom.Client.Worker.Runtime do
         {{n, v}, {m, o}} -> is_binary(n) and is_binary(v) and is_atom(m) and is_map(o)
         _ -> false
       end)
+
+    # Adapters may need time to stop children and persist cleanup receipts.
+    # This never extends execution authority or the server cancellation deadline.
+    cleanup_timeout = Keyword.get(opts, :cleanup_timeout_ms, 1000)
+    true = is_integer(cleanup_timeout) and cleanup_timeout in 1..30_000
 
     concurrency = Keyword.get(opts, :concurrency, 4)
     true = concurrency in 1..16

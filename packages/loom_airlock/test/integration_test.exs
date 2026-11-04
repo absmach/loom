@@ -131,19 +131,31 @@ defmodule Loom.Airlock.IntegrationTest do
         {:ok,
          %{
            mode: :callback,
+           cancel_timeout_ms: if(envelope["input"]["workflow"]["cooperative"], do: 2500, else: 0),
            spec: %{workspace: Path.join(envelope["input"]["workflow"]["root"], "callback")}
          }}
 
     def perform(envelope, session, control) do
       true = Runtime.allowed?(control)
       if envelope["input"]["workflow"]["raise"], do: raise("fixture callback failed")
-      if envelope["input"]["workflow"]["wait"], do: receive(do: (:finish -> :ok))
+
+      if envelope["input"]["workflow"]["cooperative"] do
+        File.write!(Path.join(session.workspace, "entered"), "started")
+
+        receive do
+          {:loom_worker_cancel, _} -> Process.sleep(1200)
+        end
+      else
+        if envelope["input"]["workflow"]["wait"], do: receive(do: (:finish -> :ok))
+      end
+
       File.write!(Path.join(session.workspace, "evidence"), "retained")
 
       %{
         "outcome" => "completed",
         "output" => %{"checked" => true},
-        "receipt_ref" => "callback-evidence"
+        "receipt_ref" => "callback-evidence",
+        "usage_microunits" => if(envelope["input"]["workflow"]["cooperative"], do: 7, else: 0)
       }
     end
   end
@@ -441,6 +453,49 @@ defmodule Loom.Airlock.IntegrationTest do
     refute File.exists?(Path.join([c.root, "callback", "evidence"]))
   end
 
+  test "cooperative callback retains cleanup evidence beyond the old one-second cutoff", c do
+    opts = %{c.opts | handler: CallbackHandler}
+
+    start_supervised!(
+      {Runtime,
+       [
+         name: __MODULE__.Worker,
+         client: c.client,
+         directory: Path.join(c.root, "worker"),
+         cleanup_timeout_ms: 5000,
+         operations: %{{"fixture.draft", "1"} => {Loom.Airlock.Operation, opts}},
+         concurrency: 1
+       ]}
+    )
+
+    id = submit(c, "callback-cooperative", %{"root" => c.root, "cooperative" => true})
+    eventually(fn -> File.exists?(Path.join([c.root, "callback", "entered"])) end)
+    app = %{c.client | token: "app"}
+    {:ok, run} = Loom.Client.get(app, id)
+
+    {:ok, _} =
+      Loom.Client.cancel(app, id, %{
+        "command_id" => "cancel-cooperative",
+        "expected_revision" => run["revision"],
+        "reason" => "stop and retain cleanup proof"
+      })
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), id, :cancelled,
+               timeout: 10000
+             )
+
+    {:ok, settled} = Loom.Client.get(app, id)
+    [attempt] = hd(settled["steps"])["attempts"]
+    assert attempt["budget"]["status"] == "settled"
+    assert attempt["budget"]["usage_microunits"] == 7
+    assert File.read!(Path.join([c.root, "callback", "evidence"])) == "retained"
+    eventually(fn -> Runtime.status(__MODULE__.Worker).retained == 0 end)
+    assert [%{stopped: true, executions: 0}] = Agent.get(Provider, &Map.values/1)
+    assert Loom.Airlock.Maintenance.sweep(opts) == 1
+    assert Journal.records(c.journal) == []
+  end
+
   test "ambiguous creation is stopped from prepared state without re-execution", c do
     id = submit(c, "ambiguous-create", %{})
     identity = claim(c, id)
@@ -732,6 +787,90 @@ defmodule Loom.Airlock.IntegrationTest do
                __MODULE__.Instance,
                context("app"),
                Loom.Schedule.trigger(schedule, "after-settlement", "next maintenance")
+             )
+  end
+
+  test "full adapter journal reclaims only acknowledged stopped receipts before provisioning",
+       c do
+    opts = %{c.opts | handler: CallbackHandler}
+
+    start_supervised!(
+      {Runtime,
+       [
+         name: __MODULE__.Worker,
+         client: c.client,
+         directory: Path.join(c.root, "worker"),
+         concurrency: 1,
+         operations: %{{"fixture.draft", "1"} => {Loom.Airlock.Operation, opts}}
+       ]}
+    )
+
+    id = submit(c, "before-full", %{"root" => c.root})
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), id, :completed)
+
+    for n <- 1..127 do
+      :ok =
+        Journal.put(c.journal, %{
+          "identity" => %{"attempt_id" => "zz-unresolved-#{n}"},
+          "phase" => "prepared"
+        })
+    end
+
+    assert length(Journal.records(c.journal)) == 128
+    id = submit(c, "after-full", %{"root" => c.root})
+
+    assert {:ok, _} =
+             Loom.Testing.await_status(__MODULE__.Instance, context("app"), id, :completed)
+
+    records = Journal.records(c.journal)
+    assert length(records) == 128
+    assert Enum.count(records, &(&1["phase"] == "prepared")) == 127
+    assert map_size(Agent.get(Provider, & &1)) == 2
+  end
+
+  test "missing adapter intent settles as failed only after authority ends with no runtime prepared",
+       c do
+    id = submit(c, "never-prepared", %{})
+    identity = claim(c, id)
+    opts = Map.put(c.opts, :identity, identity)
+    envelope = %{"attempt_id" => identity["attempt_id"]}
+    assert :unknown = Loom.Airlock.Operation.recover(envelope, opts)
+    {:ok, run} = Loom.Client.get(%{c.client | token: "app"}, id)
+
+    {:ok, _} =
+      Loom.Client.cancel(%{c.client | token: "app"}, id, %{
+        "command_id" => "cancel-no-start",
+        "expected_revision" => run["revision"],
+        "reason" => "fixture"
+      })
+
+    eventually(fn ->
+      match?({:ok, %{"allowed" => false}}, W.runtime_status(c.client, identity))
+    end)
+
+    assert %{"outcome" => "failed", "usage_microunits" => 0} =
+             result =
+             Loom.Airlock.Operation.recover(envelope, opts)
+
+    assert {:ok, %{"recorded" => true}} = W.complete(c.client, Map.merge(identity, result))
+
+    assert Agent.get(Provider, &map_size/1) == 0
+
+    id2 = submit(c, "prepared-missing-intent", %{})
+    identity2 = claim(c, id2)
+
+    {:ok, _} =
+      W.runtime_prepare(
+        c.client,
+        Map.put(identity2, "session_id", "12345678-1234-1234-1234-123456789abc")
+      )
+
+    assert :unknown =
+             Loom.Airlock.Operation.recover(
+               %{"attempt_id" => identity2["attempt_id"]},
+               Map.put(c.opts, :identity, identity2)
              )
   end
 

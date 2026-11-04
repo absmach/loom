@@ -127,6 +127,49 @@ defmodule Loom.Server.WorkerTest do
     assert {:ok, %{"attempts" => []}} = W.pending(c.worker, %{"workflow_id" => c.id})
   end
 
+  test "late usage fills only a missing field and keeps both completion receipts replayable", c do
+    identity = claim(c)
+    {:ok, _} = W.start(c.worker, identity)
+    initial = completion(identity)
+    {:ok, original_reply} = W.complete(c.worker, initial)
+
+    eventually(fn ->
+      case Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"]) do
+        {:ok, %{"status" => "completed", "budget" => %{"status" => "reserved"}}} -> true
+        _ -> false
+      end
+    end)
+
+    enriched = Map.put(initial, "usage_microunits", 3)
+    assert {:ok, %{"requires_reconciliation" => true} = reply} = W.complete(c.worker, enriched)
+    assert {:ok, ^reply} = W.complete(c.worker, enriched)
+    assert {:ok, ^original_reply} = W.complete(c.worker, initial)
+
+    assert {:error, %{status: 409}} =
+             W.complete(c.worker, Map.put(enriched, "usage_microunits", 4))
+
+    assert {:error, %{status: 409}} = W.complete(c.worker, Map.put(enriched, "output", nil))
+    {:ok, run} = Loom.Client.get(c.app, c.id)
+
+    {:ok, _} =
+      Loom.Client.reconcile(c.app, c.id, %{
+        "command_id" => "late-usage",
+        "expected_revision" => run["revision"],
+        "step_id" => "draft",
+        "attempt_id" => identity["attempt_id"]
+      })
+
+    eventually(fn ->
+      case Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"]) do
+        {:ok, %{"budget" => %{"status" => "settled", "usage_microunits" => 3}}} -> true
+        _ -> false
+      end
+    end)
+
+    :ets.insert(c.table, {{"worker", :worker_complete}, true})
+    assert {:error, %{status: 403}} = W.complete(c.worker, enriched)
+  end
+
   test "revocation also rejects receipt replay and context injection", c do
     command = claim(c)
     :ets.insert(c.table, {{"worker", :worker_claim}, true})

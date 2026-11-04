@@ -9,6 +9,10 @@ defmodule Loom.Airlock.Operation do
   `perform(envelope, session, control)`, returning a completion map. The adapter
   owns its task lifetime, cancellation, deadline, session renewal and cleanup.
   Callback handlers must persist their product evidence before returning.
+  A callback plan may set :cancel_timeout_ms (0..10000, default 0) to receive
+  {:loom_worker_cancel, reason} and finish bounded cleanup before being killed.
+  Set the worker cleanup timeout and server grace above this bound. A timed-out
+  callback remains uncertain; cancellation is never proof of process cleanup.
   For command plans, its
   `result(envelope, exit_status, bounded_output)` returns a worker completion map.
   Only that handler decides what successful product work means.
@@ -27,7 +31,7 @@ defmodule Loom.Airlock.Operation do
     entry = %{"identity" => control.identity, "session_id" => id, "phase" => "prepared"}
 
     with true <- Runtime.allowed?(control),
-         :ok <- Journal.put(opts.journal, entry),
+         :ok <- persist_intent(opts, entry),
          {:ok, %{"runtime_session" => %{"state" => "prepared"}}} <-
            W.runtime_prepare(control.client, Map.put(control.identity, "session_id", id)),
          {:ok, plan} <- opts.handler.prepare(envelope),
@@ -45,8 +49,23 @@ defmodule Loom.Airlock.Operation do
       _ ->
         # A failed reply can still have created a sandbox. Retire this invocation
         # durably; recovery may inspect/stop it but must never provision again.
-        Journal.put(opts.journal, Map.put(entry, "phase", "finishing"))
+        if find(opts.journal, envelope["attempt_id"]),
+          do: Journal.put(opts.journal, Map.put(entry, "phase", "finishing"))
+
         :unknown
+    end
+  end
+
+  defp persist_intent(opts, entry) do
+    case Journal.put(opts.journal, entry) do
+      {:error, :journal_full} ->
+        # Reclaim only receipts the service confirms completed AND stopped.
+        # Never evict unresolved work, and never replay a provision/model call.
+        Loom.Airlock.Maintenance.prune_completed(opts)
+        Journal.put(opts.journal, entry)
+
+      result ->
+        result
     end
   end
 
@@ -60,8 +79,29 @@ defmodule Loom.Airlock.Operation do
 
   def recover(envelope, opts) do
     case find(opts.journal, envelope["attempt_id"]) do
-      nil -> :unknown
-      entry -> recover_entry(entry, opts)
+      nil ->
+        # Provisioning is ordered after runtime_prepare. An expired claim with
+        # no server-side runtime binding proves this adapter never provisioned.
+        case W.runtime_status(opts.client, opts.identity) do
+          {:ok, %{"allowed" => false, "runtime_session" => nil}} ->
+            result = %{
+              "outcome" => "failed",
+              "output" => %{"reason" => "runtime_not_prepared"},
+              "receipt_ref" => "not-prepared-" <> envelope["attempt_id"],
+              "usage_microunits" => 0
+            }
+
+            Code.ensure_loaded(opts.evidence)
+
+            if not function_exported?(opts.evidence, :not_started, 2) or
+                 opts.evidence.not_started(envelope, result) == :ok, do: result, else: :unknown
+
+          _ ->
+            :unknown
+        end
+
+      entry ->
+        recover_entry(entry, opts)
     end
   end
 
@@ -164,7 +204,14 @@ defmodule Loom.Airlock.Operation do
       end)
 
     try do
-      await_callback(task, control, deadline(plan), session, System.monotonic_time(:millisecond))
+      await_callback(
+        task,
+        control,
+        deadline(plan),
+        session,
+        System.monotonic_time(:millisecond),
+        Map.get(plan, :cancel_timeout_ms, 0)
+      )
     after
       Task.shutdown(task, :brutal_kill)
     end
@@ -190,20 +237,35 @@ defmodule Loom.Airlock.Operation do
     end
   end
 
-  defp await_callback(task, control, deadline, session, next_renew) do
+  defp await_callback(task, control, deadline, session, next_renew, cancel_timeout) do
     now = System.monotonic_time(:millisecond)
     renewal = if now >= next_renew, do: Runner.renew_ownership(session), else: :ok
     next_renew = if now >= next_renew, do: now + 5000, else: next_renew
 
     if now >= deadline or renewal not in [:ok, {:error, :not_supported}] or
          not Runtime.allowed?(control) do
-      Task.shutdown(task, :brutal_kill)
-      :cancelled
+      if cancel_timeout > 0 do
+        send(task.pid, {:loom_worker_cancel, :authority_or_deadline})
+
+        case Task.yield(task, cancel_timeout) do
+          {:ok, result} when is_map(result) ->
+            # Preserve the handler's observed output/usage receipt. Dropping it
+            # leaves a cancelled attempt with an unsettled budget forever.
+            {:completion, Map.put(result, "outcome", "cancelled")}
+
+          _ ->
+            Task.shutdown(task, :brutal_kill)
+            :unknown
+        end
+      else
+        Task.shutdown(task, :brutal_kill)
+        :cancelled
+      end
     else
       case Task.yield(task, 100) do
         {:ok, result} -> {:completion, result}
         {:exit, _} -> :unknown
-        nil -> await_callback(task, control, deadline, session, next_renew)
+        nil -> await_callback(task, control, deadline, session, next_renew, cancel_timeout)
       end
     end
   end
@@ -276,7 +338,9 @@ defmodule Loom.Airlock.Operation do
   defp deadline(p), do: System.monotonic_time(:millisecond) + Map.get(p, :timeout_ms, 60_000)
 
   defp valid_plan?(%{spec: spec, mode: :callback} = p),
-    do: is_map(spec) and Map.get(p, :timeout_ms, 60_000) in 1..600_000
+    do:
+      is_map(spec) and Map.get(p, :timeout_ms, 60_000) in 1..600_000 and
+        Map.get(p, :cancel_timeout_ms, 0) in 0..10_000
 
   defp valid_plan?(%{spec: spec, argv: argv} = p),
     do:

@@ -23,6 +23,21 @@ defmodule Loom.Airlock.Maintenance do
     end
   end
 
+  @doc "Reclaim a bounded page of service-confirmed completed and stopped receipts only."
+  def prune_completed(opts) do
+    Journal.page(opts.journal, 16)
+    |> Enum.count(fn entry ->
+      case W.status(opts.client, entry["identity"]) do
+        {:ok, %{"completion_recorded" => true, "runtime_session" => %{"state" => "stopped"}}} ->
+          :ok = Journal.delete(opts.journal, entry["identity"]["attempt_id"])
+          true
+
+        _ ->
+          false
+      end
+    end)
+  end
+
   def sweep(opts) do
     Journal.page(opts.journal, 16)
     |> Enum.count(fn entry ->

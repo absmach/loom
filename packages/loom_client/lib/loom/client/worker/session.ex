@@ -251,7 +251,7 @@ defmodule Loom.Client.Worker.Session do
 
   defp cancel(%{cancel_until: nil} = s, reason) do
     send(s.task.pid, {:loom_worker_cancel, reason})
-    %{s | cancelled: true, cancel_until: now() + 1000}
+    %{s | cancelled: true, cancel_until: now() + Keyword.get(s.opts, :cleanup_timeout_ms, 1000)}
   end
 
   defp cancel(s, _), do: s

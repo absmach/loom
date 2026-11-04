@@ -142,7 +142,27 @@ complete(O, Cmd, P, E, R) ->
         %% No-start proofs belong to the service, not to a worker completion.
         %% Echoing one must not try to replay a nonexistent completion receipt.
         {ok, Result} when is_map_key(completion_reply, R) -> {ok, maps:get(completion_reply, R)};
-        {ok, _} -> err(idempotency_conflict);
+        {ok, Old} ->
+            %% Usage can arrive after an otherwise immutable completion. Allow
+            %% only the first missing usage field, under the same claim/receipt;
+            %% neither execution result nor an existing charge may be replaced.
+            case maps:find(original_completion, R) of
+                {ok, #{result := Result, reply := OriginalReply}} -> {ok, OriginalReply};
+                _ ->
+                    AddUsage = not maps:is_key(usage_microunits, Old) andalso
+                        maps:is_key(usage_microunits, Result) andalso
+                        maps:remove(usage_microunits, Result) =:= Old andalso
+                        not maps:is_key(original_completion, R),
+                    case AddUsage andalso element(1, loom_protocol:validate_result(I, Result)) =:= ok of
+                        true ->
+                            Reply = #{schema_version => 1, recorded => true,
+                                requires_reconciliation => not observable(P, E, R)},
+                            save(O, E, R#{reported_result => Result, completion_reply => Reply,
+                                original_completion => #{result => Old, reply => maps:get(completion_reply, R)}}),
+                            {ok, Reply};
+                        false -> err(idempotency_conflict)
+                    end
+            end;
         error -> case {maps:is_key(start_reply, R), loom_protocol:validate_result(I, Result)} of
             {true, {ok, _}} ->
                 Reply = #{schema_version => 1, recorded => true, requires_reconciliation => not observable(P, E, R)},
