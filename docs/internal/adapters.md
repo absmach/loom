@@ -1,7 +1,7 @@
 # Extending operations and adapters
 
-Use a host operation for product behavior. Use `Loom.Code.Agent` for coding-agent
-integration. Keep both outside the generic scheduler and store. The old native
+Use a host operation for product behavior. Use `Loom.Code.Agent` when extending
+the optional Loom Code application. Keep both outside the generic scheduler and store. The old native
 `loom_worker_cli`, planner, reviewer and standalone runtime adapter interfaces are
 not current extension points.
 
@@ -66,6 +66,19 @@ supervision; enqueueing does not prove delivery or update the engine workflow.
 
 The [dashboard host](../../examples/dashboard_host/lib/dashboard_host/postgres_effects.ex)
 and [remote host](../../examples/remote_host/README.md) provide concrete examples.
+
+## Airlock execution and accounting
+
+Use `Loom.Airlock.Operation` with trusted command/callback handlers and an independent
+stop-evidence verifier. Use `Loom.Airlock.Gateway` for stable-call accounting with a
+policy that verifies entitlements, request bounds and provider usage. Optional
+`settled/2` and `rejected/1` callbacks acknowledge durable product updates. They must
+be idempotent; missing evidence retains uncertainty.
+
+The [internal reference](execution-accounting.md) documents responsibilities, units,
+recovery and executable contracts. [Runtime admission](../runtime-admission.md)
+describes service/journal wiring. A coding harness can run inside the Airlock
+session without implementing Loom Code's optional `Agent` interface.
 
 ## Coding agents
 

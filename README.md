@@ -37,6 +37,7 @@ credentials, upgrades and shutdown. This local profile uses demo authentication.
 | Operate runs, approvals and settings | [Dashboard](docs/dashboard.md) |
 | Integrate the shared service and workers | [Server](packages/loom_server/README.md), [HTTP API](packages/loom_server/API.md), [client](packages/loom_client/README.md) |
 | Embed the engine | [Embedding](docs/embedding.md) and [SDK reference](packages/loom_elixir/README.md) |
+| Integrate Airlock execution and verified usage | [Runtime admission](docs/runtime-admission.md), [accounting architecture](docs/internal/execution-accounting.md) |
 | Run coding agents in Git worktrees | [Loom Code and agent adapters](docs/coding-workflows.md) |
 | Configure, deploy and recover a host | [Configuration](docs/configuration.md), [operations](docs/operations.md), [HA](docs/high-availability.md) |
 | Change Loom itself | [Contributing](CONTRIBUTING.md) and [developer guide](docs/internal/development.md) |

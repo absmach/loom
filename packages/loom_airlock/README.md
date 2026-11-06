@@ -3,6 +3,9 @@
 Independent HTTP worker integration for Airlock sessions and model gateway usage.
 See [runtime admission](../../docs/runtime-admission.md) for configuration, authority,
 recovery, maintenance, qualification boundaries and the companion Airlock change.
+The [internal accounting reference](../../docs/internal/execution-accounting.md)
+explains ownership, session/call lifecycles, product acknowledgements and recovery
+across the execution and commercial ledgers.
 
 - `Loom.Airlock.Operation`: durable session intent, workspace/stream handling and
   observed cleanup, with inspection-only restart recovery.

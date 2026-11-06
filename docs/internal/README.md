@@ -7,6 +7,7 @@ This directory contains current contributor references and stable qualification 
 | --- | --- |
 | [Architecture](architecture.md) | Implemented components, ownership, request paths and recovery boundaries |
 | [Development](development.md) | Toolchain, repository layout, native preview, asset builds and change workflow |
+| [Execution accounting and Airlock](execution-accounting.md) | Session/call lifecycles, reservations, usage, product acknowledgement and billing boundaries |
 | [Extending operations](adapters.md) | Host operations, authorization, effects and coding adapter boundaries |
 | [Testing](testing.md) | Current commands and selection of focused versus qualification checks |
 | [Status and roadmap](roadmap.md) | Shipped scope, open evidence gates and future work |

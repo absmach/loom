@@ -90,6 +90,23 @@ Host authorization is synchronous and must return promptly. It must not reenter 
 same state owner while that owner is evaluating a command. Arbitrary host callbacks
 and external side effects do not belong inside retryable SQL transactions.
 
+## Execution accounting and Airlock
+
+Loom accounts for execution because reservations and usage must remain bound to
+an attempt through concurrency, cancellation and recovery. Airlock supplies runtime
+controls and provider evidence; its independent adapter connects those to Loom's
+worker and stable-call contracts. Applications choose accounting units and retain
+customer credit, FX, markup, BYOK and payment policies.
+
+The gateway reserves before forwarding and durably retries capture. An optional
+product acknowledgement keeps the outbox until the application saves the confirmed
+settlement. Recovery never repeats inference. Unknown consumption retains liability;
+observed sandbox cleanup separately governs release of runtime capacity.
+
+See [execution accounting and Airlock](execution-accounting.md) for the ownership
+matrix, sequence diagram, callback contracts, failure behavior, application policy
+boundaries and source/test map. [Runtime admission](../runtime-admission.md) owns deployment wiring.
+
 ## Database and instance ownership
 
 Core schema 15 includes durable workflow/attempt records, retained collections,

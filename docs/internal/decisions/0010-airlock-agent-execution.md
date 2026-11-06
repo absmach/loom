@@ -19,6 +19,13 @@ is retained as the original basis for this decision.
 > Status update, 8 October 2026: The Airlock adapter and deterministic contracts are implemented. Production provider execution, cancellation and accounting still require deployment evidence. See [Airlock](../../../packages/loom_airlock/README.md).
 > The original decision context and acceptance criteria below are retained as history.
 
+> Implementation update, 6 November 2026: The independent Airlock adapter includes
+> runtime bindings, observed cleanup, stable-call reservations/capture, bounded
+> recovery and retryable product settlement/no-start acknowledgements. See the
+> [current maintainer reference](../execution-accounting.md). The original inspection
+> and planned-work wording below describe the decision at the time, not the current
+> backlog. Live provider/runtime qualification remains deployment-specific.
+
 ## Context
 
 The user selected Airlock (`~/ideas/airlock`) for a later integration that deploys

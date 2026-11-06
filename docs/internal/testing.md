@@ -47,6 +47,28 @@ This tutorial checks submission, dependency output, gate approval and exact repl
 without database or provider calls. Check relative links and code examples when
 editing docs; do not rerun release qualification for prose changes.
 
+## Airlock and execution accounting
+
+For adapter or policy-callback changes, use a compatible Airlock checkout (set
+`LOOM_AIRLOCK_PATH` if it is not the sibling checkout), then run:
+
+```sh
+(cd packages/loom_airlock && mix test test/integration_test.exs)
+(cd packages/loom_server && mix test test/fleet_test.exs)
+```
+
+Airlock tests use deterministic processes and a loopback provider, including the
+actual gateway HTTP path. They cover cleanup and accounting acknowledgement recovery,
+make no paid provider calls and do not qualify sandbox isolation. Fleet tests cover
+call bounds, concurrent reservations, replay, overruns and authorization. PostgreSQL
+cases require the configured disposable server fixture; default local execution is
+not persistence proof. Use the server PostgreSQL runner below for storage changes.
+
+Consumers must separately test their credit holds, commercial policy, payment events,
+product database, tenant boundaries and coordinated restore. The
+[accounting reference](execution-accounting.md#source-and-verification-map) maps
+these boundaries to their implementation and tests.
+
 ## Select a PostgreSQL integration runner
 
 Run these from the repository root with a **new output directory**. They own their

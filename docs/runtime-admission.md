@@ -135,6 +135,11 @@ operation adapter itself cleans up its execution session before returning.
 
 ## Gateway accounting
 
+The [maintainer reference](internal/execution-accounting.md) explains execution
+accounting versus retail billing, session/call lifecycles, policy callbacks,
+failure handling and consuming application responsibilities.
+
+
 Use `Loom.Airlock.GatewayHost` to supply Airlock's host, durable-host and fenced
 attempt-authorizer callbacks:
 

@@ -25,6 +25,7 @@ are learning to use Loom; use the references below for integration and operation
 | Configure PostgreSQL and host instances | [Configuration](configuration.md) |
 | Use loops, signals, children, leases and tracing | [Execution primitives](execution-primitives.md) |
 | Configure pools, runtime bindings and Airlock | [Runtime admission](runtime-admission.md) |
+| Understand execution accounting and billing boundaries | [Accounting and Airlock reference](internal/execution-accounting.md) |
 | Schedule recurring work and handle timezones | [Scheduling](scheduling.md) |
 | Deploy, back up and recover a host | [Operations](operations.md) |
 | Drain a service, rotate credentials or retire namespaces | [Service operations](service-operations.md) |

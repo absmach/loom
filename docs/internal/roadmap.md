@@ -1,6 +1,6 @@
 # Current status and roadmap
 
-Updated 8 October 2026. This is the single active product/status document.
+Updated 6 November 2026. This is the single active product/status document.
 Implementation detail belongs in package references; completed plans and previous
 scope agreements remain in the [archive](../archive/README.md).
 
@@ -30,6 +30,7 @@ deferred; recorded compatibility checks do not imply a production cutover.
 | Authoring | CLI/MCP catalogue, advanced workflow schemas, diagnostics, deterministic fixtures, immutable artifacts and reviewed promotion. [Authoring](../authoring.md) |
 | Scheduling | IANA timezone cron rules, retained rule snapshots, DST policy and interval schedules. [Scheduling](../scheduling.md) |
 | Operations | Pools, Airlock adapter, verified archives, retention, controlled restore, drain and credential rotation. [Operations](../operations.md) |
+| Execution accounting | Stable-call reservations/capture, unknown liability, Airlock outbox and optional durable product settlement/no-start acknowledgements. Retail billing stays application-owned. [Reference](execution-accounting.md) |
 | Coordinator HA | Opt-in two-candidate profile with PostgreSQL ownership fencing. [HA](../high-availability.md) |
 | Dashboard | Run/evidence views, operational controls, stable navigation, persistent disclosures, sectioned Settings and an illustrated built-in user handbook. [Dashboard](../dashboard.md) |
 | Coding application | Existing Loom Code package uses public SDK contracts and gated local branch publication. [Coding workflows](../coding-workflows.md) |
