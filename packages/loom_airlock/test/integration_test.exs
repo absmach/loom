@@ -206,6 +206,25 @@ defmodule Loom.Airlock.IntegrationTest do
     def client(_), do: {:ok, :persistent_term.get(__MODULE__).client}
   end
 
+  defmodule ProjectionPolicy do
+    def admission(call) do
+      with {:ok, grant} <- GatewayPolicy.admission(call),
+           do: {:ok, Map.put(grant, :request_body, "bounded forwarded request")}
+    end
+
+    defdelegate settlement(report), to: GatewayPolicy
+    defdelegate client(identity), to: GatewayPolicy
+    defdelegate binding(id), to: GatewayPolicy
+    def settled(_, capture), do: notify(:settled, capture)
+    def rejected(reservation), do: notify(:rejected, reservation)
+
+    defp notify(kind, value) do
+      {pid, table} = :persistent_term.get(__MODULE__)
+      send(pid, {kind, value})
+      if :ets.member(table, :projection_down), do: {:error, :unavailable}, else: :ok
+    end
+  end
+
   defmodule ModelProvider do
     def init(opts), do: opts
 
@@ -587,6 +606,87 @@ defmodule Loom.Airlock.IntegrationTest do
 
     assert {:ok, %{"status" => "reserved"}} =
              W.usage_status(c.client, Map.put(cmd, "call_id", "unknown"))
+  end
+
+  test "product projection survives gateway restart after Loom capture and retains no request body",
+       c do
+    id = submit(c, "projection", %{})
+    cmd = claim(c, id)
+    :persistent_term.put(GatewayPolicy, %{client: c.client, identity: cmd})
+    :persistent_term.put(ProjectionPolicy, {self(), c.table})
+
+    on_exit(fn ->
+      :persistent_term.erase(GatewayPolicy)
+      :persistent_term.erase(ProjectionPolicy)
+    end)
+
+    opts = [name: __MODULE__.ProjectionGateway, journal: c.outbox, policy: ProjectionPolicy]
+    gateway = start_supervised!({Loom.Airlock.Gateway, opts}, id: :projection)
+
+    call = %{
+      call_id: "projection-call",
+      attempt_id: cmd["attempt_id"],
+      request_body: "bounded request"
+    }
+
+    assert {:ok, %{request_body: "bounded forwarded request"}} =
+             Loom.Airlock.Gateway.prepare_call(gateway, call)
+
+    refute Jason.encode!(Journal.records(c.outbox)) =~ "bounded"
+    :ets.insert(c.table, {:projection_down, true})
+    report = Map.merge(call, %{usage_status: :reported, tokens: 4, microunits: 3})
+    assert :ok = Loom.Airlock.Gateway.capture_call(gateway, report)
+    assert_receive {:settled, %{"microunits" => 3}}
+    assert [%{"phase" => "capture"}] = Journal.records(c.outbox)
+
+    assert {:ok, %{"status" => "settled"}} =
+             W.usage_status(c.client, Map.put(cmd, "call_id", call.call_id))
+
+    stop_supervised!(:projection)
+    gateway = start_supervised!({Loom.Airlock.Gateway, opts}, id: :projection)
+    :ets.delete(c.table, :projection_down)
+    assert %{delivered: 1} = Loom.Airlock.Gateway.drain(gateway)
+    assert_receive {:settled, %{"microunits" => 3}}
+    assert Journal.records(c.outbox) == []
+    assert %{delivered: 0} = Loom.Airlock.Gateway.drain(gateway)
+
+    assert {:ok, %{"settlement" => %{"microunits" => 3}}} =
+             W.usage_status(c.client, Map.put(cmd, "call_id", call.call_id))
+  end
+
+  test "definitive admission rejection retains a failed product acknowledgement", c do
+    id = submit(c, "rejected-projection", %{})
+    cmd = claim(c, id)
+    :persistent_term.put(GatewayPolicy, %{client: c.client, identity: cmd})
+    :persistent_term.put(ProjectionPolicy, {self(), c.table})
+
+    on_exit(fn ->
+      :persistent_term.erase(GatewayPolicy)
+      :persistent_term.erase(ProjectionPolicy)
+    end)
+
+    gateway =
+      start_supervised!({Loom.Airlock.Gateway, [journal: c.outbox, policy: ProjectionPolicy]},
+        id: :projection
+      )
+
+    :ets.insert(c.table, [{:projection_down, true}, {:reserve_usage, true}])
+
+    call = %{
+      call_id: "denied-call",
+      attempt_id: cmd["attempt_id"],
+      request_body: "bounded request"
+    }
+
+    assert {:error, _} = Loom.Airlock.Gateway.prepare_call(gateway, call)
+    assert_receive {:rejected, %{"call_id" => "denied-call"}}
+    assert [%{"phase" => "rejected"}] = Journal.records(c.outbox)
+    :ets.delete(c.table, :projection_down)
+    assert %{delivered: 1} = Loom.Airlock.Gateway.drain(gateway)
+    assert Journal.records(c.outbox) == []
+
+    assert {:error, %{status: 404}} =
+             W.usage_status(c.client, Map.put(cmd, "call_id", call.call_id))
   end
 
   test "real Airlock gateway reserves and captures the same provider call through HTTP", c do

@@ -7,7 +7,8 @@ recovery, maintenance, qualification boundaries and the companion Airlock change
 - `Loom.Airlock.Operation`: durable session intent, workspace/stream handling and
   observed cleanup, with inspection-only restart recovery.
 - `Loom.Airlock.Gateway` and `GatewayHost`: fenced call admission, stable reservations
-  and a durable capture outbox. Provider/product verification stays host-owned.
+  and a durable capture outbox, including retryable product settlement acknowledgement
+  and definitive no-start rejection callbacks. Provider/product verification stays host-owned.
 - `Loom.Airlock.Maintenance`: bounded recovery through normal durable schedules.
 
 The library needs the sibling Airlock checkout with the S4 changes; set

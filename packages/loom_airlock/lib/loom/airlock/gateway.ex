@@ -11,6 +11,11 @@ defmodule Loom.Airlock.Gateway do
   microunits: n, receipt_ref: ref}}` only for complete verified provider evidence,
   or `:unknown`. Product prices and entitlements stay in the host policy.
   `client(identity)` resolves a current worker credential for outbox redelivery.
+  Optional `settled(reservation, capture)` acknowledges the product projection after
+  Loom confirms capture. It must be idempotent; failure keeps the capture outbox.
+  Admission may return `request_body` to forward a policy-bounded request without
+  persisting it. Optional `rejected(reservation)` records definitive no-start
+  admission rejection; ambiguous failures never invoke this callback.
 
   Neither credentials nor prompts are persisted. Unknown calls retain reservations.
   `drain/1` retries usage capture only, never the original model request.
@@ -55,7 +60,8 @@ defmodule Loom.Airlock.Gateway do
 
   def handle_call({:prepare, call}, _, s) do
     result =
-      with {:ok, grant} <- s.policy.admission(call),
+      with nil <- find(s, call.call_id),
+           {:ok, grant} <- s.policy.admission(call),
            true <- is_binary(call.call_id),
            command <-
              Map.merge(Map.take(grant.identity, ~w(workflow_id attempt_id claim_id)), %{
@@ -68,11 +74,12 @@ defmodule Loom.Airlock.Gateway do
              "reservation" => command,
              "phase" => "reserving"
            },
-           nil <- find(s, call.call_id),
            :ok <- Journal.put(s.journal, entry),
            {:ok, _} <- reserve(s, grant.client, command),
            :ok <- Journal.put(s.journal, Map.put(entry, "phase", "reserved")) do
-        :ok
+        if is_binary(grant[:request_body]),
+          do: {:ok, %{request_body: grant.request_body}},
+          else: :ok
       else
         _ -> {:error, %{status: 503, message: "model usage admission unavailable"}}
       end
@@ -109,8 +116,26 @@ defmodule Loom.Airlock.Gateway do
   end
 
   def handle_call(:drain, _, s) do
-    pending = Journal.page(s.journal, 16) |> Enum.filter(&Map.has_key?(&1, "capture"))
-    delivered = Enum.count(pending, &(deliver(s, &1) == :ok))
+    pending = Journal.page(s.journal, 16)
+
+    delivered =
+      Enum.count(pending, fn entry ->
+        cond do
+          Map.has_key?(entry, "capture") ->
+            deliver(s, entry) == :ok
+
+          entry["phase"] == "rejected" ->
+            with :ok <- notify(s, :rejected, [entry["reservation"]]) do
+              Journal.delete(s.journal, entry["identity"]["attempt_id"]) == :ok
+            else
+              _ -> false
+            end
+
+          true ->
+            false
+        end
+      end)
+
     {:reply, %{examined: length(pending), delivered: delivered}, s}
   end
 
@@ -119,7 +144,13 @@ defmodule Loom.Airlock.Gateway do
       {:error, %{status: status}} = error when status in [400, 403, 404, 409, 413, 415, 422] ->
         # A definitive rejection never reached the provider. Ambiguous replies
         # retain the reservation intent and cannot silently replenish capacity.
-        :ok = Journal.delete(s.journal, command["call_id"])
+        if notify(s, :rejected, [command]) == :ok do
+          :ok = Journal.delete(s.journal, command["call_id"])
+        else
+          entry = find(s, command["call_id"])
+          :ok = Journal.put(s.journal, Map.put(entry, "phase", "rejected"))
+        end
+
         error
 
       result ->
@@ -129,11 +160,24 @@ defmodule Loom.Airlock.Gateway do
 
   defp deliver(s, entry) do
     with {:ok, client} <- s.policy.client(entry["reservation"]),
-         {:ok, %{"status" => "settled"}} <- W.capture_usage(client, entry["capture"]) do
+         {:ok, %{"status" => "settled", "settlement" => settlement}} <-
+           W.capture_usage(client, entry["capture"]),
+         true <- settlement == Map.take(entry["capture"], ~w(tokens microunits receipt_ref)),
+         :ok <- notify(s, :settled, [entry["reservation"], entry["capture"]]) do
       Journal.delete(s.journal, entry["identity"]["attempt_id"])
     else
       _ -> :pending
     end
+  end
+
+  defp notify(s, callback, args) do
+    if function_exported?(s.policy, callback, length(args)),
+      do: apply(s.policy, callback, args),
+      else: :ok
+  rescue
+    _ -> {:error, :projection_unavailable}
+  catch
+    :exit, _ -> {:error, :projection_unavailable}
   end
 
   defp find(s, id),

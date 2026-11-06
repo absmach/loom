@@ -161,6 +161,23 @@ crash before the gateway can persist a report still requires provider reconcilia
 no implementation can infer those tokens from silence. No recovery path sends the
 model request again.
 
+A policy can return `request_body` from admission after enforcing provider limits;
+the bridge returns it for forwarding but never persists it. Optional
+`settled(reservation, capture)` runs only after Loom confirms the exact immutable
+capture. Return `:ok` after durably updating the product projection. Failed or
+interrupted callbacks retain the outbox; restart/drain repeats capture and that
+idempotent callback, never inference. This lets a product release credit only after
+both ledgers agree without moving retail pricing into Loom.
+
+Optional `rejected(reservation)` records a definite no-start admission failure.
+Only explicit request/authority/conflict rejections invoke it; transport failures
+and ambiguous responses retain liability. Callback failures retain a rejection
+outbox entry for drain. Host policy must keep a durable single-use call identity
+and reserve customer credit before granting admission. In particular, persist a
+provider report before requesting capture if the product must recover a crash
+between receiving that report and writing the adapter outbox. A missing report
+requires evidence-based reconciliation; neither callback fabricates usage.
+
 Each journal is bounded to 128 entries and 16 MiB. Full journals stop new work.
 Protect them as application data and use persistent storage with the required
 power-loss guarantees. Journals sync files before atomic replacement; they do not
