@@ -4,6 +4,7 @@ defmodule Loom.Client.Worker do
 
   Calls accept JSON-keyed maps. `discover` takes operations and optional after_id/limit;
   `pending` needs workflow_id. Other calls need workflow_id, attempt_id and claim_id. `heartbeat` adds a positive sequence;
+  a multi-scope worker credential adds the candidate's `scope` to every call for that attempt.
   `complete` adds outcome, output, receipt_ref and optional usage_microunits.
 
   Persist the claim and effect receipt in the worker host. Start effects only

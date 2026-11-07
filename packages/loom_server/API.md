@@ -506,6 +506,26 @@ and tracing are implemented; the [original fleet design](../../docs/archive/desi
 records the initial recovery rationale.
 
 
+### Multi-scope worker credentials
+
+A worker principal may carry `scopes`: 1–64 further exact scopes
+(`application`, `tenant`, `resource`) besides its context scope, so one executor fleet
+can serve several tenants with one revocable credential. Only worker principals may
+carry `scopes`; duplicates, empty lists and partial scopes make the principal invalid.
+
+- Every worker request may add `"scope": {"application", "tenant", "resource"}`. It
+  must be one of the credential's granted scopes, otherwise the call is refused with
+  `forbidden`; without it, the credential's context scope is used. The actor never
+  changes: identity still comes only from the credential.
+- The selected scope becomes the native context for that call, so native policy
+  authorizes each call in that scope, and a workflow from another scope is simply not
+  found there.
+- `discover` without `scope` walks every granted scope in order and labels each
+  candidate with its `scope`. Cursors are per scope: a multi-scope `discover` with
+  `after_id` must name its `scope`. Carry the candidate's `scope` into `claim`,
+  `start`, `heartbeat`, `complete` and `status` for that attempt.
+- Single-scope credentials behave as before, and their candidates carry no `scope`.
+
 ## Execution primitives and observations
 
 `Loom.Client.Worker` provides worker commands and application-facing `inventory`;

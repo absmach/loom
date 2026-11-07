@@ -38,8 +38,11 @@ Then supervise the listener:
 Return `:error` for unknown, expired or revoked credentials. Authentication runs
 on every request/reconnect; native authorization also runs on every command/query,
 including replay. Account/resource identities come from the resolver, never from
-input fields. The initial API supports one exact trusted scope per credential;
-caller-selected account delegation is not implemented. Provision scoped credentials
+input fields. Application, operator, accounting and reporter credentials carry one
+exact trusted scope; caller-selected account delegation is not implemented. A worker
+credential may also list further exact `scopes` (1–64) so one executor fleet can serve
+several tenants; each worker call selects one of them (see the
+[worker protocol](API.md#multi-scope-worker-credentials)). Provision scoped credentials
 or resolve account authority through a trusted host integration.
 
 Optional trusted `roles` defaults to `[:application]`. Grant `:operator` explicitly

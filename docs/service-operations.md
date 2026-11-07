@@ -68,7 +68,9 @@ filesystem, with permissions limited to the service owner. Keep old and new entr
 during a planned overlap, switch clients, then remove the old entry. Every request
 re-reads the file; revocation takes effect on the next authentication. Invalid or
 unreadable files fail closed. Maximum: 64 KiB, 64 credentials and 64 named workflow
-versions per credential. Worker credentials have exactly the worker role; keep
+versions per credential. A worker entry may add `"scopes"`: 1–64 further exact scope
+objects it may serve ([multi-scope workers](../packages/loom_server/API.md#multi-scope-worker-credentials));
+other roles may not. Worker credentials have exactly the worker role; keep
 application, operator and accounting authority separate according to host policy.
 Native authorization still runs for every operation. The resolver is not an identity
 issuer; an external issuer or deployment system owns token distribution and rotation.

@@ -45,6 +45,19 @@ defmodule Loom.Server.Workers do
     "cancelled" => :cancelled,
     "uncertain" => :uncertain
   }
+  # A worker principal: an optional "scope" selects one of the credential's granted scopes. Without
+  # it, discovery by a multi-scope credential walks every granted scope and labels each candidate.
+  def request(instance, %{context: _} = principal, action, body) do
+    {scope, body} = Map.pop(body, "scope")
+
+    if action == "discover" and is_nil(scope) and Loom.Server.Access.multi_scope?(principal) do
+      discover_all(instance, principal, body)
+    else
+      with {:ok, context} <- Loom.Server.Access.scoped_context(principal, scope),
+           do: request(instance, context, action, body)
+    end
+  end
+
   def request(instance, context, action, body) do
     with {:ok, function} <- Map.fetch(@actions, action),
          true <- Enum.all?(Map.keys(body), &Map.has_key?(@fields, &1)),
@@ -52,6 +65,44 @@ defmodule Loom.Server.Workers do
       apply(Loom.Workers, function, [instance, context, command])
     else
       _ -> {:error, %{code: :invalid_request}}
+    end
+  end
+
+  # Cursors are per scope: paging a multi-scope discovery needs an explicit "scope".
+  defp discover_all(instance, principal, body) do
+    limit = Map.get(body, "limit", 32)
+
+    if Map.get(body, "after_id", "") not in ["", nil] or not is_integer(limit) or
+         limit not in 1..64 do
+      {:error, %{code: :invalid_request}}
+    else
+      principal
+      |> Loom.Server.Access.scopes()
+      |> Enum.reduce_while({[], true}, fn scope, {found, complete} ->
+        remaining = limit - length(found)
+
+        if remaining <= 0 do
+          {:halt, {found, false}}
+        else
+          context = %{principal.context | scope: scope}
+
+          case request(instance, context, "discover", Map.put(body, "limit", remaining)) do
+            {:ok, page} ->
+              items = Enum.map(page.attempts, &Map.put(&1, :scope, scope))
+              {:cont, {found ++ items, complete and page.scan_complete}}
+
+            error ->
+              {:halt, error}
+          end
+        end
+      end)
+      |> case do
+        {found, complete} when is_list(found) ->
+          {:ok, %{schema_version: 1, attempts: found, scan_complete: complete, after_id: ""}}
+
+        error ->
+          error
+      end
     end
   end
 

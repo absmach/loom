@@ -75,8 +75,12 @@ defmodule Loom.Server.Credentials do
            "workflows" => workflows
          } = row
        ) do
+    extra = Map.get(row, "scopes")
+
     with true <-
-           map_size(row) == 5 and is_binary(hash) and Regex.match?(~r/\A[a-f0-9]{64}\z/, hash),
+           map_size(row) == if(is_nil(extra), do: 5, else: 6) and is_binary(hash) and
+             Regex.match?(~r/\A[a-f0-9]{64}\z/, hash),
+         {:ok, scopes} <- extra_scopes(extra),
          true <-
            fields?(scope, ~w(application tenant resource)) and
              fields?(actor, ~w(id authority_ref)),
@@ -85,19 +89,21 @@ defmodule Loom.Server.Credentials do
              Enum.all?(roles, &(&1 in @roles)),
          true <-
            is_list(workflows) and length(workflows) <= 64 and Enum.all?(workflows, &workflow?/1),
-         principal <- %{
-           context: %{
-             schema_version: 1,
-             scope: %{
-               application: scope["application"],
-               tenant: scope["tenant"],
-               resource: scope["resource"]
+         principal <-
+           %{
+             context: %{
+               schema_version: 1,
+               scope: %{
+                 application: scope["application"],
+                 tenant: scope["tenant"],
+                 resource: scope["resource"]
+               },
+               actor: %{id: actor["id"], authority_ref: actor["authority_ref"]}
              },
-             actor: %{id: actor["id"], authority_ref: actor["authority_ref"]}
-           },
-           roles: Enum.map(roles, &role/1),
-           workflows: Enum.map(workflows, &List.to_tuple/1)
-         },
+             roles: Enum.map(roles, &role/1),
+             workflows: Enum.map(workflows, &List.to_tuple/1)
+           }
+           |> then(fn p -> if scopes, do: Map.put(p, :scopes, scopes), else: p end),
          true <- Loom.Server.Access.valid?(principal) do
       {:ok, hash, principal}
     else
@@ -106,6 +112,22 @@ defmodule Loom.Server.Credentials do
   end
 
   defp entry(_), do: :error
+
+  # Optional "scopes" (worker credentials only; Access.valid?/1 enforces that and the bounds).
+  defp extra_scopes(nil), do: {:ok, nil}
+
+  defp extra_scopes(list) when is_list(list) do
+    if Enum.all?(list, &fields?(&1, ~w(application tenant resource))),
+      do:
+        {:ok,
+         Enum.map(
+           list,
+           &%{application: &1["application"], tenant: &1["tenant"], resource: &1["resource"]}
+         )},
+      else: :error
+  end
+
+  defp extra_scopes(_), do: :error
 
   defp fields?(map, fields) when is_map(map),
     do: Enum.sort(Map.keys(map)) == Enum.sort(fields) and Enum.all?(Map.values(map), &id?/1)

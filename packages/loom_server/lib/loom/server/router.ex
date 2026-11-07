@@ -189,7 +189,7 @@ defmodule Loom.Server.Router do
   end
 
   defp dispatch(%{method: "POST", path_info: ["v1", "worker", action]} = conn, config, p, body) do
-    result(conn, Loom.Server.Workers.request(config.instance, p.context, action, body))
+    result(conn, Loom.Server.Workers.request(config.instance, p, action, body))
   end
 
   defp dispatch(%{method: "GET", path_info: ["v1", "workers"]} = conn, config, p, _) do

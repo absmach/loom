@@ -24,8 +24,51 @@ defmodule Loom.Server.Access do
     roles = Map.get(principal, :roles, [:application])
 
     is_list(roles) and roles != [] and Enum.all?(roles, &(&1 in @roles)) and
-      (:worker not in roles or roles == [:worker])
+      (:worker not in roles or roles == [:worker]) and scopes_valid?(principal, roles)
   end
+
+  @max_scopes 64
+
+  # Optional for worker principals only: further exact scopes the same credential may serve.
+  defp scopes_valid?(principal, roles) do
+    case Map.fetch(principal, :scopes) do
+      :error ->
+        true
+
+      {:ok, scopes} ->
+        roles == [:worker] and is_list(scopes) and length(scopes) in 1..@max_scopes and
+          Enum.all?(scopes, &scope?/1) and length(Enum.uniq(scopes)) == length(scopes)
+    end
+  end
+
+  @doc "An exact scope: application, tenant and resource identifiers, nothing else."
+  def scope?(%{application: a, tenant: t, resource: r} = scope) when map_size(scope) == 3,
+    do: Enum.all?([a, t, r], &(is_binary(&1) and byte_size(&1) in 1..256 and String.valid?(&1)))
+
+  def scope?(_), do: false
+
+  @doc "Every exact scope a principal may act in: its context scope first, then any granted `scopes`."
+  def scopes(principal),
+    do: Enum.uniq([principal.context.scope | Map.get(principal, :scopes, [])])
+
+  def multi_scope?(principal), do: length(scopes(principal)) > 1
+
+  @doc """
+  The context for one worker call. Without a requested scope it is the credential's own context;
+  a requested scope must be one the credential was granted. The actor never changes.
+  """
+  def scoped_context(principal, nil), do: {:ok, principal.context}
+
+  def scoped_context(principal, %{"application" => a, "tenant" => t, "resource" => r} = requested)
+      when map_size(requested) == 3 do
+    scope = %{application: a, tenant: t, resource: r}
+
+    if scope?(scope) and scope in scopes(principal),
+      do: {:ok, %{principal.context | scope: scope}},
+      else: {:error, %{code: :forbidden}}
+  end
+
+  def scoped_context(_, _), do: {:error, %{code: :invalid_request}}
 
   def allowed?(principal, method) do
     case @restricted[method] do
