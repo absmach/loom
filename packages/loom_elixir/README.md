@@ -358,7 +358,10 @@ When a snapshot contains a waiting gate, build a decision from that exact snapsh
 {:ok, receipt} = Loom.decide_gate(MyProduct.Loom, context, decision)
 ```
 
-The builder binds revision, gate, candidate, evidence and policy version. Your host
+The builder binds revision, gate, candidate, evidence and policy version. Builders that
+check the snapshot and can refuse, such as `decision/5`, return `{:ok, command}` or
+`{:error, reason}`; pure builders (`submission/4`, `cancellation/3`, `resumption/2`,
+`reconciliation/4`, `retry/4`) return the command map directly. Your host
 must obtain the receipt for that exact approval. A stale decision returns an error;
 refresh the snapshot and re-evaluate authorization before deciding again.
 `Loom.Workflow.cancellation(snapshot, command_id, reason)` similarly retains the

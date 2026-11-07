@@ -82,6 +82,11 @@ defmodule Loom.Workflow do
 
   def validate(workflow), do: :loom_protocol.validate(:definition, workflow)
 
+  @doc """
+  Builds a submission command. Pure builders like this one (`cancellation/3`, `resumption/2`,
+  `reconciliation/4`, `retry/4`) return the command map; builders that check the snapshot locally
+  and can refuse (`decision/5`) return `{:ok, command}` or `{:error, reason}`.
+  """
   def submission(workflow, command_id, host_run_id, input) do
     %{
       schema_version: 1,
@@ -92,7 +97,10 @@ defmodule Loom.Workflow do
     }
   end
 
-  @doc "Builds a decision bound to a waiting gate from a previously authorized snapshot."
+  @doc """
+  Builds a decision bound to a waiting gate from a previously authorized snapshot. Returns
+  `{:ok, command}`, or `{:error, %{code: :gate_not_waiting}}` when that gate is not waiting.
+  """
   def decision(snapshot, step_id, command_id, decision, receipt_ref) do
     case Enum.find(snapshot.steps, &(&1.id == step_id)) do
       %{status: :waiting_gate, gate: gate} ->
@@ -146,6 +154,7 @@ defmodule Loom.Workflow do
     }
   end
 
+  @doc "Build a cancellation bound to the reviewed workflow revision. Returns the command map."
   def cancellation(snapshot, command_id, reason) do
     %{
       schema_version: 1,
