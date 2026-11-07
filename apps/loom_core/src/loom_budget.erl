@@ -20,7 +20,7 @@ admit_enabled(Store, P, T, Options, Limit) ->
     Ancestors = tl(loom_call_usage:ancestors(Store, P)),
     ParentAllows = lists:all(fun(A) ->
         LimitA = maps:get(max_cost_microunits, maps:get(limits, maps:get(definition, loom_workflow:metadata(A)))),
-        A#project.status =:= active andalso is_integer(Reserve) andalso
+        loom_children:open_ancestor(A) andalso is_integer(Reserve) andalso
             maps:get(workflow, loom_store:budget_totals(Store, A#project.id)) + Reserve =< LimitA
     end, Ancestors),
     Reason = case {Reserve, Unknown} of

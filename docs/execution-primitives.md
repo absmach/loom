@@ -42,7 +42,13 @@ or 4 KiB. Child steps create no wrapper attempt or duplicate charge.
 A child has a deterministic submission identity, the parent's scope and a deadline
 no later than its parent's. Descendant reservations count against every ancestor's
 original spending/token ceiling. Parent cancellation waits for observed child
-termination; unknown effects suspend the join. Existing diagnostic child links are
+termination; unknown effects suspend the join. A descendant keeps acting while every
+ancestor is running or suspended for inspection, so a suspended child is recovered
+inside itself first (inspect, then retry or resume the child) while its parent waits;
+the host then resumes the parent, which joins the child's output. A cancelling or
+terminal ancestor, or a passed ancestor deadline, stops descendant execution and
+budget admission. A suspended run cannot itself be cancelled; settle its uncertain
+effects first. Existing diagnostic child links are
 separate and do not retroactively create a budget tree. Opt-in remote reattachment
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.

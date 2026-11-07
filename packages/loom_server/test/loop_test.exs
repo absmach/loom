@@ -34,6 +34,35 @@ defmodule Loom.Server.LoopTest do
     end
   end
 
+  # A loop whose first check dies mid-way (an effect Loom cannot prove finished); inspection shows it
+  # safe to run again.
+  defmodule Interrupted do
+    def execute(e, _) do
+      if e.loop.phase == :verify and e.loop.iteration == 1 and not Map.has_key?(e, :retry_of),
+        do: raise("interrupted")
+
+      result = Loom.Operation.result(e, :completed, %{"phase" => "#{e.loop.phase}"})
+      result = Map.put(result, :receipt_ref, "done-" <> e.operation_id)
+
+      if e.loop.phase == :verify do
+        digest = :crypto.hash(:sha256, e.operation_id) |> Base.encode16(case: :lower)
+
+        Map.put(result, :progress, %{
+          candidate_digest: digest,
+          progress_digest: digest,
+          decision: :satisfied
+        })
+      else
+        result
+      end
+    end
+
+    def inspect(e, _),
+      do:
+        Loom.Operation.result(e, :safely_retryable, %{"retry" => true})
+        |> Map.put(:receipt_ref, "inspected-" <> e.operation_id)
+  end
+
   setup do
     context = %{
       schema_version: 1,
@@ -55,7 +84,16 @@ defmodule Loom.Server.LoopTest do
       storage: Loom.ServerTestStorage.storage(),
       budget_microunits: 1000,
       authorization: %{module: Policy, options: %{}},
-      operations: %{{"generate", "1"} => operation, {"verify", "1"} => operation}
+      operations: %{
+        {"generate", "1"} => operation,
+        {"verify", "1"} => operation,
+        {"interrupted", "1"} => %{
+          module: Interrupted,
+          options: %{},
+          effect: :idempotent_mutation,
+          reserve_microunits: 1
+        }
+      }
     ]
 
     start_supervised!({Loom, options})
@@ -245,6 +283,72 @@ defmodule Loom.Server.LoopTest do
       for a <- attempts, is_integer(a.budget.usage_microunits), do: a.budget.usage_microunits
 
     assert Enum.sum(usage) == 14
+  end
+
+  test "an uncertain effect in a child is recovered inside the child, then the parent joins", c do
+    step = %{operation: "interrupted", operation_version: "1", input: %{}}
+
+    child =
+      %{c.definition | steps: [], limits: %{c.definition.limits | max_attempts: 3}}
+      |> Loom.Workflow.loop("repair", step, step, max_iterations: 2)
+
+    parent =
+      %{c.definition | name: "parent", steps: []} |> Loom.Workflow.child("child", child, %{})
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        c.instance,
+        c.context,
+        Loom.Workflow.submission(parent, "recover", "parent", %{})
+      )
+
+    # The child suspends on its uncertain check, and so does the parent's join.
+    child_id = child_id(c, id)
+
+    {:ok, suspended} = Loom.Testing.await_status(c.instance, c.context, child_id, :suspended)
+    {:ok, _} = Loom.Testing.await_status(c.instance, c.context, id, :suspended)
+    check = Enum.find(suspended.steps, &(&1.id == "@loop/repair/1/verify"))
+    [attempt] = check.attempts
+
+    command = Loom.Workflow.reconciliation(suspended, check.id, attempt.attempt_id, "inspect")
+    assert {:ok, _} = Loom.reconcile(c.instance, c.context, command)
+    eligible = eventually(fn -> retry_eligible(c, child_id) end)
+
+    retry =
+      Loom.Workflow.retry(eligible, check.id, attempt.attempt_id, "retry-check")
+
+    # The retried check runs although the parent is still suspended, and the child completes.
+    assert {:ok, _} = Loom.retry(c.instance, c.context, retry)
+    assert {:ok, done} = Loom.Testing.await_status(c.instance, c.context, child_id, :completed)
+
+    assert [%{status: :superseded}, %{status: :completed}] =
+             Enum.find(done.steps, &(&1.id == "@loop/repair/1/verify")).attempts
+
+    # The parent resumes once the child has settled and joins its output.
+    {:ok, held} = Loom.get(c.instance, c.context, id)
+    assert held.status == :suspended
+    assert {:ok, _} = Loom.resume(c.instance, c.context, Loom.Workflow.resumption(held, "join"))
+    assert {:ok, joined} = Loom.Testing.await_status(c.instance, c.context, id, :completed)
+    assert hd(joined.steps).output == %{"repair" => %{"phase" => "verify"}}
+  end
+
+  defp retry_eligible(c, id) do
+    {:ok, run} = Loom.get(c.instance, c.context, id)
+    if run.continuation.retry.eligible, do: run, else: false
+  end
+
+  defp eventually(fun, tries \\ 200) do
+    case fun.() do
+      false when tries > 0 ->
+        Process.sleep(10)
+        eventually(fun, tries - 1)
+
+      false ->
+        flunk("condition not met")
+
+      value ->
+        value
+    end
   end
 
   test "parent cancellation propagates to a waiting child before the parent settles", c do

@@ -2,7 +2,13 @@
 %% deterministic command identity resolves lost replies without duplicate children.
 -module(loom_children).
 -include_lib("loom_store/include/loom_store.hrl").
--export([tick/2, authority/2, operations/1, size/1, check_submission/2]).
+-export([tick/2, authority/2, open_ancestor/1, operations/1, size/1, check_submission/2]).
+
+%% A descendant may act while every ancestor is running or suspended for the host's inspection. A
+%% suspended child suspends its parent's join, so recovering that child (inspect, then retry or
+%% resume) must not wait for the parent, which resumes and joins only after it. A cancelling, failed
+%% or completed ancestor stops all descendant work. Used for execution authority and budget admission.
+open_ancestor(A) -> lists:member(A#project.status, [active, suspended]).
 
 check_submission(P, Store) ->
     W = loom_workflow:metadata(P),
@@ -38,7 +44,7 @@ size(Definition, Depth) ->
 
 authority(P, O) ->
     Ancestors = tl(loom_call_usage:ancestors(loom_services:store(O), P)),
-    case lists:all(fun(A) -> A#project.status =:= active andalso
+    case lists:all(fun(A) -> open_ancestor(A) andalso
         erlang:system_time(millisecond) < maps:get(deadline, loom_workflow:metadata(A)) end, Ancestors) of
         true -> ok;
         false -> loom_workflow:error_result(parent_not_active)
