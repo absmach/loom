@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Run the Python worker SDK tests against a disposable in-memory Loom service.
+
+Starts packages/loom_server/scripts/python_worker_host.exs (MIX_ENV=test, ETS storage),
+waits for its LOOM_READY line, runs the SDK's unit and integration tests with LOOM_URL
+set, and always stops the host. Exit status is the test result.
+"""
+
+import os
+import pathlib
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SERVER = ROOT / "packages" / "loom_server"
+SDK = ROOT / "packages" / "loom_python"
+
+
+def main() -> int:
+    env = {**os.environ, "MIX_ENV": "test"}
+    host = subprocess.Popen(["mix", "run", "--no-halt", "scripts/python_worker_host.exs"], cwd=SERVER, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    port = None
+    lines = []
+    deadline = time.time() + 600
+    try:
+        while time.time() < deadline:
+            line = host.stdout.readline()
+            if not line:
+                break
+            lines.append(line)
+            if line.startswith("LOOM_READY "):
+                port = int(line.split()[1])
+                break
+        if port is None:
+            sys.stderr.write("Loom host did not start:\n" + "".join(lines[-40:]))
+            return 2
+        # Keep draining host output so it never blocks on a full pipe.
+        threading.Thread(target=lambda: [None for _ in host.stdout], daemon=True).start()
+        tests = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=SDK,
+                               env={**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}"})
+        return tests.returncode
+    finally:
+        host.terminate()
+        try:
+            host.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            host.kill()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

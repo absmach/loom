@@ -47,6 +47,18 @@ This tutorial checks submission, dependency output, gate approval and exact repl
 without database or provider calls. Check relative links and code examples when
 editing docs; do not rerun release qualification for prose changes.
 
+## Python worker SDK
+
+```sh
+python3 scripts/check_python_worker.py
+```
+
+Starts a disposable in-memory Loom host (`packages/loom_server/scripts/python_worker_host.exs`,
+`MIX_ENV=test`) and runs the SDK's unit and integration tests against it, including the
+kill-a-worker-after-three-calls demo (about 30 seconds, one lease). Needs Python 3.9+
+and the server's Mix dependencies. Unit tests alone need no host:
+`python3 -m unittest discover -s packages/loom_python/tests -p "test_unit.py"`.
+
 ## Airlock and execution accounting
 
 For adapter or policy-callback changes, use a compatible Airlock checkout (set

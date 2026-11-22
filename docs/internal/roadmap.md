@@ -80,7 +80,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 2. Agent model | Agent step contract J3: runtime spawn and join of declared child definitions | Shipped on main |
 | 2. Agent model | Declarative `map` step over a list output | [Proposed](design/agent-step-contract.md) |
 | 2. Agent model | Bounded fan-out over a list output | In code via spawn/join; declarative form proposed |
-| 2. Agent model | First non-Elixir worker SDK, designed on the journal API (Python unless the first external pilot needs TypeScript) | Planned |
+| 2. Agent model | First non-Elixir worker SDK: [Python](../../packages/loom_python/README.md), standard library only, journaled steps, sleeps, waits, spawn/join; release demo kills a worker after three calls | Shipped on main |
 | 3. Applications | Resumable frontend progress/token stream and a small client library | Planned |
 | 3. Applications | Event triggers: publish one event to start every matching workflow, with filters | Planned |
 | 3. Applications | Synchronous request/response into a running workflow | Planned |

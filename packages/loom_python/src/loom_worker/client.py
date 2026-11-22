@@ -1,0 +1,74 @@
+"""HTTP transport for the Loom worker protocol (standard library only)."""
+
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Optional, Union
+
+
+class LoomError(Exception):
+    """A request Loom answered with an error. ``code`` is Loom's error code."""
+
+    def __init__(self, status: int, code: Optional[str], body: Any = None):
+        super().__init__(f"Loom returned {status}: {code}")
+        self.status = status
+        self.code = code
+        self.body = body
+
+
+class TransportError(Exception):
+    """No reply was received. The request may or may not have been applied."""
+
+
+class Client:
+    """Authenticated JSON client for one Loom service URL.
+
+    ``token`` is a string or a zero-argument callable returning the current token,
+    so credentials can rotate. Every worker route replays exactly, so a request whose
+    reply was lost is retried with the same body up to ``retries`` times.
+    """
+
+    def __init__(self, url: str, token: Union[str, Callable[[], str]], timeout: float = 10.0,
+                 retries: int = 3):
+        self.url = url.rstrip("/")
+        self._token = token
+        self.timeout = timeout
+        self.retries = retries
+
+    def token(self) -> str:
+        return self._token() if callable(self._token) else self._token
+
+    def request(self, method: str, path: str, body: Optional[dict] = None) -> Any:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        last: Optional[Exception] = None
+        for attempt in range(self.retries + 1):
+            req = urllib.request.Request(self.url + path, data=data, method=method)
+            req.add_header("authorization", "Bearer " + self.token())
+            req.add_header("accept", "application/json")
+            if data is not None:
+                req.add_header("content-type", "application/json")
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    raw = resp.read()
+                    return json.loads(raw) if raw else None
+            except urllib.error.HTTPError as err:
+                raw = err.read()
+                try:
+                    payload = json.loads(raw) if raw else None
+                except ValueError:
+                    payload = None
+                code = (payload or {}).get("error", {}).get("code") if isinstance(payload, dict) else None
+                raise LoomError(err.code, code, payload) from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as err:
+                last = err
+                time.sleep(min(0.2 * (2 ** attempt), 2.0))
+        raise TransportError(str(last))
+
+    def post(self, path: str, body: dict) -> Any:
+        return self.request("POST", path, body)
+
+    def get(self, path: str) -> Any:
+        return self.request("GET", path)

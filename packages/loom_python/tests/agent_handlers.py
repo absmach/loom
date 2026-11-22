@@ -1,0 +1,50 @@
+"""Handlers shared by the integration tests and the crashing worker process."""
+
+import os
+
+from loom_worker import Failed
+
+CRASH_EXIT = 3
+
+
+def provider(ctx, name):
+    """A fake paid call: append it to the run's log so tests can count real calls."""
+    with open(ctx.workflow_input["log"], "a") as log:
+        log.write(f"{name} {ctx.generation}\n")
+    return {"called": name}
+
+
+def research(ctx):
+    mode = ctx.workflow_input["mode"]
+    if mode == "sleep":
+        ctx.step("before", "read_only", lambda: provider(ctx, "before"))
+        ctx.sleep("nap", 200)
+        ctx.step("after", "read_only", lambda: provider(ctx, "after"))
+        return {"slept": True}
+    if mode == "wait":
+        ok, value = ctx.wait("approval", "approved", 60_000)
+        return {"signalled": ok, "value": value}
+    if mode == "spawn":
+        for n in (1, 2):
+            ctx.spawn(f"leaf/{n}", "leaf", {"n": n})
+        results = ctx.join("all", ["leaf/1", "leaf/2"])
+        return {k: v["output"] for k, v in sorted(results.items())}
+    if mode == "final":
+        raise Failed({"reason": "invalid request"}, retryable=False)
+
+    plan = ctx.step("plan", "billable", lambda: provider(ctx, "plan"), input={"q": "loom"})
+    ctx.step("search/0", "read_only", lambda: provider(ctx, "search/0"))
+    ctx.step("search/1", "read_only", lambda: provider(ctx, "search/1"))
+    if ctx.generation == 1 and mode == "kill":
+        os._exit(CRASH_EXIT)  # the process dies; Loom only sees the lease lapse
+    if ctx.generation == 1 and mode == "raise":
+        raise RuntimeError("worker lost between calls")
+    answer = ctx.step("answer", "billable", lambda: provider(ctx, "answer"))
+    return {"plan": plan, "answer": answer}
+
+
+def leaf(ctx):
+    return {"echo": ctx.workflow_input["n"]}
+
+
+HANDLERS = {("agent.research", "1"): research, ("leaf.echo", "1"): leaf}

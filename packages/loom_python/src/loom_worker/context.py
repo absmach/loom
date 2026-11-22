@@ -1,0 +1,146 @@
+"""The journal API a handler uses inside one claimed attempt."""
+
+from __future__ import annotations
+
+import threading
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+
+from .client import Client, LoomError
+
+EFFECTS = ("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
+
+
+class Yield(BaseException):
+    """Raised by ``sleep``, ``wait`` and ``join`` the first time they are called.
+
+    It ends the attempt; the worker reports it as ``yielded`` and Loom resumes the
+    step with a new attempt later. Handlers must not catch it. It derives from
+    BaseException so a broad ``except Exception`` does not swallow it.
+    """
+
+    def __init__(self, key: str):
+        super().__init__(key)
+        self.key = key
+
+
+class Failed(Exception):
+    """Raise from a handler to report a definite failure.
+
+    ``retryable=False`` makes the failure final even under a step retry policy;
+    ``retry_after_ms`` asks Loom to wait at least that long before a retry.
+    """
+
+    def __init__(self, output: Any = None, retryable: Optional[bool] = None,
+                 retry_after_ms: Optional[int] = None):
+        super().__init__(output)
+        self.output = output
+        self.retryable = retryable
+        self.retry_after_ms = retry_after_ms
+
+
+class StepError(Exception):
+    """A journaled step recorded a failure (``result`` is what the step returned)."""
+
+    def __init__(self, key: str, result: Any):
+        super().__init__(f"step {key} failed: {result!r}")
+        self.key = key
+        self.result = result
+
+
+class Context:
+    """One claimed attempt. Created by the worker; passed to the handler."""
+
+    def __init__(self, client: Client, identity: Dict[str, str], envelope: Dict[str, Any]):
+        self._client = client
+        self.identity = identity
+        self.envelope = envelope
+        self.cancelled = threading.Event()
+
+    @property
+    def input(self) -> Dict[str, Any]:
+        """The step input: ``{"workflow": ..., "step": ..., "dependencies": ...}``."""
+        return self.envelope.get("input", {})
+
+    @property
+    def workflow_input(self) -> Any:
+        return self.input.get("workflow")
+
+    @property
+    def attempt_id(self) -> str:
+        return self.identity["attempt_id"]
+
+    @property
+    def generation(self) -> int:
+        return self.envelope.get("generation", 1)
+
+    def _begin(self, fields: Dict[str, Any]) -> Dict[str, Any]:
+        return self._client.post("/v1/worker/journal_begin", {**self.identity, **fields})
+
+    def step(self, key: str, effect: str, fn: Callable[[], Any], input: Any = None) -> Any:
+        """Run ``fn`` once for this step, or return its recorded result.
+
+        ``fn`` returns the JSON result. Raise ``StepFailure(result)`` inside it to record
+        a failure; this then raises ``StepError`` now and on later attempts. Any other
+        exception leaves the entry open and propagates; Loom decides recovery from
+        ``effect`` (read_only and idempotent_mutation entries run again, billable and
+        uncertain_mutation entries suspend the run for inspection).
+        """
+        if effect not in EFFECTS:
+            raise ValueError(f"unknown effect {effect!r}")
+        reply = self._begin({"key": key, "effect": effect, "input": input})
+        state = reply["state"]
+        if state == "completed":
+            return reply.get("result")
+        if state == "failed":
+            raise StepError(key, reply.get("result"))
+        try:
+            result = fn()
+        except StepFailure as failure:
+            self._commit(key, "failed", failure.result)
+            raise StepError(key, failure.result) from None
+        self._commit(key, "completed", result)
+        return result
+
+    def _commit(self, key: str, outcome: str, result: Any) -> None:
+        self._client.post("/v1/worker/journal_commit",
+                          {**self.identity, "key": key, "outcome": outcome, "result": result})
+
+    def sleep(self, key: str, duration_ms: int) -> None:
+        """Pause the step for ``duration_ms`` without holding this worker."""
+        self._pause({"key": key, "kind": "sleep", "duration_ms": duration_ms})
+
+    def wait(self, key: str, signal_name: str, timeout_ms: int) -> Tuple[bool, Any]:
+        """Wait for a named signal. Returns ``(True, value)`` or ``(False, None)`` on timeout."""
+        reply = self._pause({"key": key, "kind": "wait", "signal_name": signal_name,
+                             "timeout_ms": timeout_ms})
+        if reply.get("wait_outcome") == "timed_out":
+            return False, None
+        return True, reply.get("result")
+
+    def spawn(self, key: str, name: str, input: Any = None) -> str:
+        """Start a child run of the definition declared as ``name``; returns its workflow ID."""
+        reply = self._begin({"key": key, "kind": "spawn", "child": name, "input": input})
+        if reply["state"] == "completed":
+            return reply["result"]["workflow_id"]
+        raise StepError(key, reply.get("result"))
+
+    def join(self, key: str, spawn_keys: List[str]) -> Dict[str, Any]:
+        """Wait for spawned children; returns ``{spawn_key: {"status", "workflow_id", "output"}}``."""
+        return self._pause({"key": key, "kind": "join", "keys": list(spawn_keys)}).get("result")
+
+    def _pause(self, fields: Dict[str, Any]) -> Dict[str, Any]:
+        reply = self._begin(fields)
+        if reply["state"] == "yield":
+            raise Yield(fields["key"])
+        return reply
+
+
+class StepFailure(Exception):
+    """Raise inside a ``step`` function to record a definite failure with ``result``."""
+
+    def __init__(self, result: Any = None):
+        super().__init__(result)
+        self.result = result
+
+
+__all__ = ["Context", "Yield", "Failed", "StepError", "StepFailure", "LoomError"]

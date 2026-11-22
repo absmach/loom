@@ -1,0 +1,99 @@
+# Loom Python worker SDK
+
+`loom-worker` runs Python handlers for Loom's remote operations over the HTTP worker
+protocol. It uses only the Python standard library (3.9+). Journaled handlers record
+each model or tool call, so a later attempt reuses completed work instead of
+repeating it, and they can sleep, wait for signals and start child runs without
+holding a worker.
+
+## Install
+
+From this checkout:
+
+```sh
+python3 -m pip install ./packages/loom_python
+```
+
+## Register operations in the host
+
+Handlers serve operations that the Loom host registers with `dispatch: :remote`.
+Journaling needs the host's attestation that every external effect goes through the
+journal:
+
+```elixir
+operations: %{
+  {"agent.research", "1"} =>
+    %{module: MyApp.Remote, options: %{}, effect: :billable, dispatch: :remote, journaled: true}
+}
+```
+
+Give the worker a credential with only the `:worker` service role.
+
+## Write a handler
+
+```python
+from loom_worker import Client, Failed, Worker
+
+def research(ctx):
+    question = ctx.workflow_input["question"]
+    plan = ctx.step("plan", "billable", lambda: llm.plan(question), input={"q": question})
+    docs = [ctx.step(f"search/{i}", "read_only", lambda q=q: search(q)) for i, q in enumerate(plan["queries"])]
+    ctx.sleep("cool-down", 60_000)                      # frees this worker
+    approved, decision = ctx.wait("review", "approved", 86_400_000)
+    if not approved:
+        raise Failed({"reason": "review timed out"}, retryable=False)
+    for i, doc in enumerate(docs):
+        ctx.spawn(f"summary/{i}", "summarize", {"doc": doc})   # declared in the step's spawn
+    summaries = ctx.join("summaries", [f"summary/{i}" for i in range(len(docs))])
+    return {"answer": ctx.step("answer", "billable", lambda: llm.answer(question, summaries))}
+
+worker = Worker(Client("https://loom.example", token=lambda: read_worker_token()),
+                {("agent.research", "1"): research})
+worker.run(stop_event)
+```
+
+| Call | What it does |
+| --- | --- |
+| `ctx.step(key, effect, fn, input=None)` | Runs `fn` once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Raise `StepFailure(result)` inside `fn` to record a failure (raised as `StepError`). |
+| `ctx.sleep(key, duration_ms)` | Pauses the step without holding the worker. |
+| `ctx.wait(key, signal_name, timeout_ms)` | Pauses until a signal for this step arrives; returns `(True, value)` or `(False, None)`. |
+| `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; returns its workflow ID. |
+| `ctx.join(key, spawn_keys)` | Pauses until those children finish; returns `{key: {"status", "workflow_id", "output"}}`. |
+
+Keys must be stable and unique within the step: Loom matches them across attempts and
+rejects a recorded key reused with a different effect or input (`journal_divergence`).
+The first `sleep`, `wait` or `join` call ends the attempt by raising `Yield` (a
+`BaseException`, so `except Exception` does not catch it); Loom resumes the step on a
+new attempt, which replays the journal up to that point. Code before a pause runs
+again, so put anything with effects inside `ctx.step`.
+
+## How the worker reports outcomes
+
+| Handler result | Reported as |
+| --- | --- |
+| A JSON value, or `Result(output, receipt_ref=...)` | `completed` |
+| `raise Failed(output, retryable=False, retry_after_ms=...)` | `failed` |
+| `ctx.sleep` / `ctx.wait` / `ctx.join` pausing | `yielded` |
+| Any other exception | `uncertain` with reason `executor_failed` |
+
+For a journaled operation, an unexpected exception or a dead worker process is treated
+as a lost worker. If every unfinished entry is `read_only` or `idempotent_mutation`,
+Loom starts a new attempt (at once for an exception, after the 30-second lease for a
+killed process) and completed calls are not repeated. An unfinished `billable` or
+`uncertain_mutation` call suspends the run for inspection instead.
+
+The worker renews each claimed attempt's lease every 10 seconds and sets
+`ctx.cancelled` when Loom requests cancellation or renewal fails; long handlers should
+check it between steps. A request whose reply is lost is retried with the same body,
+because every worker route replays exactly.
+
+## Test
+
+```sh
+python3 scripts/check_python_worker.py
+```
+
+The runner starts an in-memory Loom host from `packages/loom_server/scripts/python_worker_host.exs`
+and runs `tests/` against it, including a demo that kills a worker process after three
+journaled calls and checks that a second worker finishes the run without repeating them.
+Unit tests alone: `python3 -m unittest discover -s packages/loom_python/tests -p "test_unit.py"`.
