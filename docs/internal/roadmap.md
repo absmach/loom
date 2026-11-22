@@ -76,7 +76,8 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 1. Basics | Failure, suspension, approval and budget notifications, committed with their transition and delivered at least once to a host `Loom.Notifier` | Shipped on main |
 | 1. Basics | Pause one workflow definition: bounded FIFO hold with rate-limited release, release-time deadlines, max hold age and cancellable held runs (or reject mode); scoped Prometheus workflow gauges | Shipped on main |
 | 2. Agent model | Agent step contract J1: journaled model/tool calls reused across attempts and automatic replacement of a lost worker (schema 16) | Shipped on main ([contract](design/agent-step-contract.md)) |
-| 2. Agent model | Agent step contract J2/J3: in-code sleeps/waits as yields, bounded runtime children | [Proposed](design/agent-step-contract.md) |
+| 2. Agent model | Agent step contract J2: in-code sleeps and waits that free the worker and resume on a new attempt | Shipped on main |
+| 2. Agent model | Agent step contract J3: bounded runtime children and fan-out | [Proposed](design/agent-step-contract.md) |
 | 2. Agent model | Bounded fan-out over a list output | Covered by the agent step proposal |
 | 2. Agent model | First non-Elixir worker SDK, designed on the journal API (Python unless the first external pilot needs TypeScript) | Planned |
 | 3. Applications | Resumable frontend progress/token stream and a small client library | Planned |

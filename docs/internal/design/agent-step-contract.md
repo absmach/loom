@@ -2,8 +2,10 @@
 
 **Status:** J1 implemented on `main`, 22 November 2026 (journal storage in schema 16,
 embedded and HTTP begin/commit, automatic recovery after worker loss, journal reads
-and the dashboard Calls panel). J2 (yields), J3 (runtime children) and the first
-non-Elixir SDK remain proposed. J1 differs from this text in three ways: journaling is
+and the dashboard Calls panel). J2 is also implemented: in-code sleeps and waits
+end the attempt as `yielded`, wait outcomes are recorded separately from signal
+values, and yields are excluded from attempt limits (at most 64 per step). J3
+(runtime children) and the first non-Elixir SDK remain proposed. J1 differs from this text in three ways: journaling is
 enabled by the registration flag alone (no per-step `journal` field), every entry
 effect class is accepted under that attestation, and automatic recovery covers worker
 loss while the coordinator runs; a node restart still follows the configured recovery

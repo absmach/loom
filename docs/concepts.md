@@ -52,7 +52,9 @@ digest. A retry creates another attempt and retains the earlier evidence.
 
 A **journaled** operation records each model or tool call as a step journal entry.
 Later attempts of the step reuse recorded results, and a lost worker whose open
-entries are all safe to repeat is replaced automatically. See the SDK's
+entries are all safe to repeat is replaced automatically. Journaled code can also
+sleep or wait for a signal: the attempt ends as `yielded`, frees its worker, and a
+new attempt resumes after the pause. See the SDK's
 [journal reference](../packages/loom_elixir/README.md#journaled-operations-reuse-work-after-a-lost-worker).
 
 A step can declare an **automatic retry** policy with a maximum attempt count and

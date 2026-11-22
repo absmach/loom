@@ -237,9 +237,18 @@ snapshot(Project, Options) ->
                 sleep_deadline_unix_ms => case loom_signal:deadline(Project, Id) of 0 -> null; Due -> Due end};
             _ -> Base
         end,
-        Conditioned = case maps:find(run_if, S) of
+        Conditioned0 = case maps:find(run_if, S) of
             {ok, Condition} -> Identified#{run_if => Condition};
             error -> Identified
+        end,
+        %% A journaled operation paused in code shows what it is waiting for.
+        Conditioned = case {maps:get(kind, S), Status, maps:find(Id, TaskMap)} of
+            {operation, Paused, {ok, PausedTask}} when Paused =:= sleeping; Paused =:= waiting_signal ->
+                case [Y || #{yielded := Y = #{key := _}} <- PausedTask#task.execution_history] of
+                    [] -> Conditioned0;
+                    Ys -> Conditioned0#{yield => maps:with([kind, key, deadline_unix_ms, signal_name], lists:last(Ys))}
+                end;
+            _ -> Conditioned0
         end,
         Projected = maps:merge(maps:merge(Conditioned, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
         case Status of
@@ -335,7 +344,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         _ -> error_result(workflow_not_active)
     end.
 
-command_action(signal, Project, Command, _) -> loom_signal:action(Project, Command);
+command_action(signal, Project, Command, Options) -> loom_signal:action(Project, Command, Options);
 command_action(cancel, #project{status = suspended}, _, _) -> {ok, cancel_admission};
 command_action(cancel, #project{status = held}, _, _) -> {ok, cancel_held};
 command_action(cancel, _, _, _) -> {ok, stop};

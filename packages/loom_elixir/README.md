@@ -718,6 +718,25 @@ attestation that every external effect of the operation goes through the journal
 status, owning attempt and reuse count; the dashboard shows them as **Calls**.
 Journals are archived with their run and need schema 16.
 
+Journaled code can also pause without holding a worker:
+
+```elixir
+:ok = Loom.Journal.sleep(options, "cool-down", 60_000)
+case Loom.Journal.wait(options, "approval", "approved", 86_400_000) do
+  {:ok, decision} -> ...
+  :timeout -> ...
+end
+```
+
+The first call records the pause and ends the attempt as `:yielded`, freeing its
+worker and capacity slot. The step shows `:sleeping` or `:waiting_signal` with a
+`yield` (kind, key, deadline, signal name). When the sleep is due, the signal arrives
+(`Loom.signal/3` with this step ID and signal name) or the wait times out, a new
+attempt replays the journal to the pause and the call returns. Deadlines are durable
+and clamped to the workflow deadline. Yields do not count toward `max_attempts` or
+`max_steps`; a step may yield at most 64 times. Code before a pause should be
+journaled, because it runs again on the resuming attempt.
+
 ## Workflow notifications
 
 ```elixir

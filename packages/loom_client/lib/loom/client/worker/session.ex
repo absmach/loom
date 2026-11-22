@@ -201,7 +201,12 @@ defmodule Loom.Client.Worker.Session do
             rescue
               _ -> :unknown
             catch
-              _, _ -> :unknown
+              # A journaled sleep or wait ends the attempt; the engine resumes it.
+              :throw, {:loom_journal_yield, key} when mode == :execute ->
+                %{"outcome" => "yielded", "output" => nil, "receipt_ref" => "loom:yield:" <> key}
+
+              _, _ ->
+                :unknown
             end
           end)
 

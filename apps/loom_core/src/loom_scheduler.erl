@@ -159,7 +159,8 @@ completed(Pid, Result, S) ->
             demonitor(maps:get(monitor, E), [flush]),
             case Result of
                 {ok, #{operation_result := R} = Details} ->
-                    Outcome = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain end,
+                    Outcome = case maps:get(outcome, R) of completed -> completed; failed -> failed;
+                        cancelled -> cancelled; yielded -> yielded; _ -> uncertain end,
                     settle(E, Outcome, Details, {complete_running, Details}, S);
                 {error, Reason} -> settle(E, uncertain, #{}, {fail_running, Reason}, S)
             end,

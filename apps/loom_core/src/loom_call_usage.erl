@@ -121,7 +121,7 @@ finalize(E, Store) ->
             R = maps:without([budget_usage, budget_receipt, call_liability, call_usage_overflow], E#execution.result),
             Total = lists:sum([charge(D) || #usage_call{data = D} <- Calls]),
             Settled = lists:all(fun(#usage_call{data = D}) -> maps:is_key(settlement, D) end, Calls),
-            Terminal = lists:member(E#execution.status, [completed, failed, cancelled, superseded]),
+            Terminal = lists:member(E#execution.status, [completed, failed, cancelled, superseded, yielded]),
             case {Total > ?MAX, Settled andalso Terminal} of
                 {true, _} -> E#execution{result = R#{call_usage_overflow => true}};
                 {false, true} -> E#execution{result = R#{budget_usage => Total,

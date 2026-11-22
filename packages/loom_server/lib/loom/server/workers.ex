@@ -42,6 +42,10 @@ defmodule Loom.Server.Workers do
     "usage_microunits" => :usage_microunits,
     "retryable" => :retryable,
     "key" => :key,
+    "kind" => :kind,
+    "duration_ms" => :duration_ms,
+    "signal_name" => :signal_name,
+    "timeout_ms" => :timeout_ms,
     "effect" => :effect,
     "input" => :input,
     "result" => :result,
@@ -51,7 +55,8 @@ defmodule Loom.Server.Workers do
     "completed" => :completed,
     "failed" => :failed,
     "cancelled" => :cancelled,
-    "uncertain" => :uncertain
+    "uncertain" => :uncertain,
+    "yielded" => :yielded
   }
   # A worker principal: an optional "scope" selects one of the credential's granted scopes. Without
   # it, discovery by a multi-scope credential walks every granted scope and labels each candidate.
@@ -156,6 +161,19 @@ defmodule Loom.Server.Workers do
           Map.put(native, :operations, converted)
 
         _ ->
+          native
+      end
+
+    native =
+      case Map.fetch(native, :kind) do
+        {:ok, kind} ->
+          Map.put(
+            native,
+            :kind,
+            Map.get(%{"call" => :call, "sleep" => :sleep, "wait" => :wait}, kind, :invalid)
+          )
+
+        :error ->
           native
       end
 

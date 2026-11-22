@@ -60,7 +60,7 @@ decide(P, T, E, Result, Options) ->
         maps:get(operations, Options, #{}), #{}),
     case {maps:find(retry, Step), maps:get(intent, E#execution.result, undefined)} of
         {{ok, Policy}, #{effect := Effect}} ->
-            Attempt = E#execution.attempt,
+            Attempt = loom_continuation:attempts_used(P, T, loom_services:store(Options)),
             Delay = delay(Policy, Attempt, maps:get(retry_after_ms, Result, 0)),
             NotBefore = Now + Delay,
             Limits = maps:get(limits, maps:get(definition, W)),
@@ -90,7 +90,7 @@ decide(P, T, E, Result, Options) ->
 recover_lost(P, T, E, Options) ->
     W = loom_workflow:metadata(P),
     Limits = maps:get(limits, maps:get(definition, W)),
-    Attempt = E#execution.attempt,
+    Attempt = loom_continuation:attempts_used(P, T, loom_services:store(Options)),
     Checks = [loom_journal:recoverable(Options, T, E),
         Attempt < maps:get(max_attempts, Limits),
         erlang:system_time(millisecond) < maps:get(deadline, W),

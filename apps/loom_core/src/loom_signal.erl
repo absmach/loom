@@ -2,7 +2,7 @@
 %% signal arrival never implies authority and cannot reopen a completed wait.
 -module(loom_signal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([advance/4, deadline/2, action/2, arm/2, on_timeout/2]).
+-export([advance/4, deadline/2, action/3, arm/2, on_timeout/2, yield_deadline/1]).
 
 %% Sleeps share the durable deadline map with waits: both commit an absolute
 %% deadline when entered, clamped to the workflow deadline, and restart re-arms it.
@@ -27,6 +27,12 @@ advance(W, Statuses, Definition, Now) ->
 
 deadline(P, TaskId) -> maps:get(TaskId, maps:get(wait_deadlines, loom_workflow:metadata(P), #{}), 0).
 
+%% A yielded operation keeps its absolute deadline in its own history, so a
+%% restarted owner re-arms the same instant.
+arm(#task{status = waiting_signal, worker_type = operation} = T, _) ->
+    erlang:send_after(max(0, yield_deadline(T) - erlang:system_time(millisecond)), self(), signal_timeout), ok;
+arm(#task{status = sleeping, worker_type = operation} = T, _) ->
+    erlang:send_after(max(0, yield_deadline(T) - erlang:system_time(millisecond)), self(), sleep_due), ok;
 arm(#task{status = waiting_signal, project_id = Id, id = TaskId}, O) ->
     {ok, P} = loom_store:get(loom_services:store(O), projects, Id),
     erlang:send_after(max(0, deadline(P, TaskId) - erlang:system_time(millisecond)), self(), signal_timeout), ok;
@@ -35,16 +41,51 @@ arm(#task{status = sleeping, project_id = Id, id = TaskId}, O) ->
     erlang:send_after(max(0, deadline(P, TaskId) - erlang:system_time(millisecond)), self(), sleep_due), ok;
 arm(_, _) -> ok.
 
+yield_deadline(#task{execution_history = History}) ->
+    case [Y || #{yielded := Y = #{deadline_unix_ms := _}} <- History] of
+        [] -> 0;
+        Ys -> maps:get(deadline_unix_ms, lists:last(Ys))
+    end.
+
+yield_signal(#task{execution_history = History}) ->
+    case [Y || #{yielded := Y = #{kind := wait}} <- History] of
+        [] -> none;
+        Ys -> maps:get(signal_name, lists:last(Ys))
+    end.
+
 on_timeout(#task{project_id = Id, id = TaskId}, O) ->
     case loom_store:get(loom_services:store(O), projects, Id) of
         {ok, P} -> maps:get(on_timeout, loom_workflow:step(P, TaskId), fail);
         _ -> fail
     end.
 
-action(P, #{step_id := Id, signal_name := Name, value := Value}) ->
+action(P, #{step_id := Id, signal_name := Name, value := Value} = Command, Options) ->
     W = loom_workflow:metadata(P),
     Matches = [S || S = #{id := StepId, kind := wait, signal_name := Signal} <-
         maps:get(steps, maps:get(definition, W)), StepId =:= Id, Signal =:= Name],
+    Operation = [S || S = #{id := StepId, kind := operation} <- maps:get(steps, maps:get(definition, W)), StepId =:= Id],
+    case {Matches, Operation} of
+        {[], [_]} -> operation_action(P, W, Command, Options);
+        _ -> step_action(P, W, Matches, Id, Value)
+    end.
+
+%% A journaled operation waiting in code accepts only its recorded signal name.
+operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Options) ->
+    TaskId = maps:get(Id, maps:get(task_ids, W)),
+    Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
+    case loom_store:get(loom_services:store(Options), tasks, TaskId) of
+        {ok, T = #task{status = waiting_signal}} ->
+            case {yield_signal(T) =:= Name, erlang:system_time(millisecond) < yield_deadline(T),
+                    iolist_size(json:encode(Value)) =< Limit} of
+                {true, true, true} -> {ok, {signal, TaskId, Value}};
+                {_, _, false} -> loom_workflow:error_result(output_limit_exceeded);
+                {true, false, _} -> loom_workflow:error_result(wait_expired);
+                _ -> loom_workflow:error_result(signal_not_waiting)
+            end;
+        _ -> loom_workflow:error_result(signal_not_waiting)
+    end.
+
+step_action(P, W, Matches, Id, Value) ->
     case Matches of
         [_] ->
             TaskId = maps:get(Id, maps:get(task_ids, W)),

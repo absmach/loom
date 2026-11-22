@@ -477,7 +477,9 @@ revision. Worker identity comes from the authenticated actor, never a body field
 | `complete` | Same identity, `outcome`, `output`, `receipt_ref`; optional `usage_microunits`, boolean `retryable`, `retry_after_ms` (0–86400000) | Durable evidence receipt; `requires_reconciliation` is true if already interrupted |
 | `status` | Same identity | Current mailbox state, lease deadline, cancellation flag and completion presence |
 
-Outcomes are `completed`, `failed`, `cancelled`, `uncertain`. The service constructs
+Outcomes are `completed`, `failed`, `cancelled`, `uncertain`, and `yielded` for a
+journaled operation that recorded a sleep or wait (`journal_begin` returned `yield`);
+the step then waits and a later attempt resumes it. The service constructs
 the result's correlation fields from its frozen intent; clients cannot override
 operation identity, generation, digest, scope or deadline. Receipt assertions still
 need the application's completion/reconciliation policy before settling an effect
@@ -572,7 +574,7 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 | --- | --- | --- |
 | POST `/v1/runs/{id}/signals` | Revision-bound named signal | `signal` |
 | POST `/v1/worker/presence` | Session, sequence, operations and occupancy | `worker_presence` |
-| POST `/v1/worker/journal_begin` | Claimed identity, `key`, `effect`, optional JSON `input`; returns `state` `new`, `completed` or `failed` (with `result`) | `worker_journal` |
+| POST `/v1/worker/journal_begin` | Claimed identity, `key`, and either `effect` with optional JSON `input` (a call) or `kind` `sleep` with `duration_ms` / `wait` with `signal_name` and `timeout_ms`; returns `state` `new`, `completed` or `failed` (with `result`, and `wait_outcome` for waits), or `yield` | `worker_journal` |
 | POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`), optional `result`, `receipt_ref` | `worker_journal` |
 | GET `/v1/runs/{id}/steps/{step}/journal` | One step's journal entries (application credentials) | `read` |
 | GET `/v1/workers` | Exact-scope ephemeral inventory | `observe_workers`, per-row `observe_worker` |

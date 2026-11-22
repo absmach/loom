@@ -81,7 +81,7 @@ settle_attempt(S,C,E,Report,Ref)->
         RW->Session=case maps:get(runtime_session,RW,none) of none->#{};D->#{runtime_session=>D#{state=>stopped,receipt_ref=>Ref}} end,
             #{remote_worker=>maps:merge(RW#{state=>settled,cancel_requested=>true,pool_granted=>false},Session)}
     end,
-    Status=case lists:member(E#execution.status,[completed,failed,cancelled,superseded]) of
+    Status=case lists:member(E#execution.status,[completed,failed,cancelled,superseded,yielded]) of
         true->E#execution.status;false->case maps:get(outcome,Report) of completed->completed;not_executed->cancelled end end,
     E#execution{status=Status,finished_at=erlang:system_time(millisecond),result=(maps:merge(R,Remote))#{
         recovery_settled=>#{receipt_ref=>Ref,actor_id=>maps:get(id,maps:get(actor,C))},

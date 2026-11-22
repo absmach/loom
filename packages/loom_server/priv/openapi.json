@@ -17805,7 +17805,8 @@
                       "completed",
                       "failed",
                       "cancelled",
-                      "uncertain"
+                      "uncertain",
+                      "yielded"
                     ]
                   },
                   "output": {
@@ -18171,6 +18172,14 @@
                     "maxLength": 256,
                     "x-max-utf8-bytes": 256
                   },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "call",
+                      "sleep",
+                      "wait"
+                    ]
+                  },
                   "effect": {
                     "type": "string",
                     "enum": [
@@ -18182,14 +18191,29 @@
                   },
                   "input": {
                     "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 604800000
+                  },
+                  "signal_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 604800000
                   }
                 },
                 "required": [
                   "workflow_id",
                   "attempt_id",
                   "claim_id",
-                  "key",
-                  "effect"
+                  "key"
                 ],
                 "additionalProperties": false
               }

@@ -25,6 +25,61 @@ defmodule Loom.Journal do
   raise inside `fun` leaves the entry open.
   """
 
+  @doc """
+  Pause the step for `duration_ms` (1 ms to 7 days) without holding a worker.
+
+  The first time, this records the sleep and ends the attempt (it does not
+  return); the engine resumes the step with a new attempt once the sleep is due,
+  and on that attempt the call returns `:ok` immediately. Code before it should be
+  journaled so the new attempt replays it from the journal.
+  """
+  def sleep(options, key, duration_ms) do
+    pause(
+      options,
+      %{action: :begin_entry, key: key, kind: :sleep, duration_ms: duration_ms},
+      fn _ -> :ok end
+    )
+  end
+
+  @doc """
+  Wait for a named signal for up to `timeout_ms` without holding a worker.
+
+  Returns `{:ok, value}` with the signal's value or `:timeout`. As with `sleep/3`,
+  the first call ends the attempt and the step resumes on a new attempt. Deliver the
+  signal with `Loom.signal/3` using this step's ID and `signal_name`.
+  """
+  def wait(options, key, signal_name, timeout_ms) do
+    pause(
+      options,
+      %{
+        action: :begin_entry,
+        key: key,
+        kind: :wait,
+        signal_name: signal_name,
+        timeout_ms: timeout_ms
+      },
+      fn
+        %{wait_outcome: :timed_out} -> :timeout
+        %{result: value} -> {:ok, value}
+      end
+    )
+  end
+
+  defp pause(options, request, completed) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(request) do
+          {:ok, %{state: :completed} = reply} -> completed.(reply)
+          # Ends this attempt; the engine records it as yielded.
+          {:ok, %{state: :yield}} -> throw({:loom_journal_yield, request.key})
+          error -> error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
   @doc "Run or reuse one journaled sub-step. See the module documentation."
   def step(options, key, effect, input \\ :null, fun) when is_function(fun, 0) do
     case Map.get(options, :loom_journal) do

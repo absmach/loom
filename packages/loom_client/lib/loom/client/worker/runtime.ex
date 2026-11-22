@@ -88,6 +88,43 @@ defmodule Loom.Client.Worker.Runtime do
     end
   end
 
+  @doc """
+  Pause a journaled operation for `duration_ms` without holding this worker.
+  The first call records the sleep and ends the attempt (it does not return); the
+  engine offers a new attempt once it is due, where this returns `:ok`.
+  """
+  def sleep(control, key, duration_ms),
+    do: pause(control, %{"key" => key, "kind" => "sleep", "duration_ms" => duration_ms})
+
+  @doc """
+  Wait up to `timeout_ms` for a named signal without holding this worker. Returns
+  `{:ok, value}` or `:timeout` on the attempt that resumes after it.
+  """
+  def wait(control, key, signal_name, timeout_ms),
+    do:
+      pause(control, %{
+        "key" => key,
+        "kind" => "wait",
+        "signal_name" => signal_name,
+        "timeout_ms" => timeout_ms
+      })
+
+  defp pause(%{session: session}, begin) do
+    case GenServer.call(session, {:usage, :journal_begin, begin}, 5000) do
+      {:ok, %{"state" => "completed", "wait_outcome" => "timed_out"}} ->
+        :timeout
+
+      {:ok, %{"state" => "completed"} = reply} ->
+        if begin["kind"] == "sleep", do: :ok, else: {:ok, reply["result"]}
+
+      {:ok, %{"state" => "yield"}} ->
+        throw({:loom_journal_yield, begin["key"]})
+
+      error ->
+        error
+    end
+  end
+
   @doc "Reserve a stable provider call before effects; provider adapters must enforce its maximums."
   def reserve_usage(%{session: session}, call_id, max_microunits, max_tokens),
     do:

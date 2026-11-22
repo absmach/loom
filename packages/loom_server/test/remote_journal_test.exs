@@ -118,6 +118,83 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:error, %{status: 403}} = Loom.Client.journal(c.worker, c.id, "draft")
   end
 
+  test "a remote worker yields on sleep and wait and resumes on later attempts", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    nap = Map.merge(first, %{"key" => "nap", "kind" => "sleep", "duration_ms" => 50})
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, nap)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "nap"))
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+
+    assert {:ok, %{"state" => "completed"}} =
+             W.journal_begin(c.worker, %{
+               nap
+               | "attempt_id" => second["attempt_id"],
+                 "claim_id" => second["claim_id"]
+             })
+
+    approval =
+      Map.merge(second, %{
+        "key" => "approval",
+        "kind" => "wait",
+        "signal_name" => "approved",
+        "timeout_ms" => 30_000
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, approval)
+    assert {:ok, _} = W.complete(c.worker, yielded(second, "approval"))
+
+    {:ok, run} =
+      eventually(fn ->
+        case Loom.Client.get(c.app, c.id) do
+          {:ok,
+           %{
+             "steps" => [
+               %{"status" => "waiting_signal", "yield" => %{"signal_name" => "approved"}}
+             ]
+           }} = ok ->
+            ok
+
+          _ ->
+            false
+        end
+      end)
+
+    assert {:ok, _} =
+             Loom.Client.signal(c.app, c.id, %{
+               "command_id" => "approve",
+               "expected_revision" => run["revision"],
+               "step_id" => "draft",
+               "signal_name" => "approved",
+               "value" => %{"ok" => true}
+             })
+
+    third = claim(c, 3)
+    assert {:ok, _} = W.start(c.worker, third)
+    resumed = %{approval | "attempt_id" => third["attempt_id"], "claim_id" => third["claim_id"]}
+
+    assert {:ok,
+            %{"state" => "completed", "result" => %{"ok" => true}, "wait_outcome" => "signalled"}} =
+             W.journal_begin(c.worker, resumed)
+
+    done = Map.merge(third, %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "done"})
+    assert {:ok, _} = W.complete(c.worker, done)
+
+    eventually(fn ->
+      match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id))
+    end)
+  end
+
+  defp yielded(command, key),
+    do:
+      Map.merge(command, %{
+        "outcome" => "yielded",
+        "output" => nil,
+        "receipt_ref" => "loom:yield:" <> key
+      })
+
   defp claim(c, generation) do
     attempt =
       eventually(fn ->

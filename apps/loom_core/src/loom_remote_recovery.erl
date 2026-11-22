@@ -53,4 +53,4 @@ eligible(P,Tasks,Es,O,Budget)->
 safe(#execution{status=uncertain},_)->false;
 safe(E=#execution{status=running,result=#{remote_worker:=R}},P)->loom_remote:observable(P,E,R);
 safe(#execution{status=queued,result=#{remote_worker:=#{state:=admitted}}=R},_)->not maps:is_key(intent,R);
-safe(#execution{status=S},_)->lists:member(S,[completed,failed,cancelled,denied,superseded]).
+safe(#execution{status=S},_)->lists:member(S,[completed,failed,cancelled,denied,superseded,yielded]).

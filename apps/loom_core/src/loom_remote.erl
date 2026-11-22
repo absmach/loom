@@ -89,7 +89,8 @@ update(A, O, C, Cmd, P, E) ->
             case live(P, E, R) andalso maps:get(state, R) =:= started of
                 true ->
                     I = maps:get(intent, E#execution.result),
-                    Request = maps:with([key, effect, input, outcome, result, receipt_ref], Cmd),
+                    Request = maps:with([key, kind, effect, input, duration_ms, signal_name, timeout_ms,
+                        outcome, result, receipt_ref], Cmd),
                     case Journal of
                         journal_begin -> loom_journal:begin_entry(O, I, Request);
                         journal_commit -> loom_journal:commit(O, I, Request)
@@ -270,18 +271,19 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         runtime_bound -> [workflow_id,attempt_id,claim_id,session_id];
         runtime_stopped -> [workflow_id,attempt_id,claim_id,session_id,receipt_ref];
         pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
-        journal_begin -> [workflow_id, attempt_id, claim_id, key, effect];
+        journal_begin -> [workflow_id, attempt_id, claim_id, key];
         journal_commit -> [workflow_id, attempt_id, claim_id, key, outcome];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms];
-        journal_begin -> [input]; journal_commit -> [result, receipt_ref]; _ -> [] end,
+        journal_begin -> [effect, input, kind, duration_ms, signal_name, timeout_ms];
+        journal_commit -> [result, receipt_ref]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso
         lists:all(fun(K) -> lists:member(K, Keys ++ Optional) end, maps:keys(Cmd)) andalso
         lists:all(fun(K) -> id(maps:get(K, Cmd)) end, [K || K <- [workflow_id, attempt_id, claim_id, receipt_ref, session_id], maps:is_key(K, Cmd)]) andalso
         (A =/= heartbeat orelse (is_integer(maps:get(sequence, Cmd)) andalso maps:get(sequence, Cmd) > 0 andalso maps:get(sequence, Cmd) =< 9007199254740991)) andalso
-        (A =/= complete orelse lists:member(maps:get(outcome, Cmd), [completed, failed, cancelled, uncertain])) andalso
+        (A =/= complete orelse lists:member(maps:get(outcome, Cmd), [completed, failed, cancelled, uncertain, yielded])) andalso
         (A =/= complete orelse lists:member(maps:get(retryable, Cmd, true), [true, false])) andalso
         (A =/= complete orelse (fun(V) -> is_integer(V) andalso V >= 0 andalso V =< 86400000 end)(maps:get(retry_after_ms, Cmd, 0)));
 valid(_, _, _) -> false.

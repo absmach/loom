@@ -37,7 +37,7 @@ handle_event(enter, _, Status, D = #{task := T, options := O, owner := Owner}) -
     loom_signal:arm(Next, O),
     loom_retry:arm(Next, O),
     case Owner of undefined -> ok; _ -> Owner ! {task_status, T#task.id, Status} end,
-    {keep_state, maps:without([committed, execution], D#{task => Next})};
+    {keep_state, maps:without([committed, execution, writes], D#{task => Next})};
 handle_event({call, From}, {gate_commit, Decision, Project, Statuses, Audit}, waiting_gate, D = #{task := T, options := O}) ->
     Status = case Decision of approve -> completed; reject -> rejected end,
     Next = T#task{status = Status},
@@ -46,6 +46,29 @@ handle_event({call, From}, {gate_commit, Decision, Project, Statuses, Audit}, wa
     catch
         error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
         error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+    end;
+handle_event({call, From}, {signal_commit, Value, Project, Statuses0, Audit}, waiting_signal,
+        D = #{task := T = #task{worker_type = operation}, options := O}) ->
+    %% A signal for a yielded operation completes its journaled wait and
+    %% resumes the step with a new attempt instead of completing it.
+    Store = loom_services:store(O),
+    Result = try loom_store:transaction(Store, fun() ->
+        case {erlang:system_time(millisecond) < loom_signal:yield_deadline(T),
+                loom_journal:resolve_waiting(Store, T, Value, #{wait_outcome => signalled})} of
+            {true, {ok, Entry}} ->
+                Next = T#task{status = ready, execution_history = T#task.execution_history ++ [#{signal_received => true}]},
+                Saved = loom_workflow:save(Project, Statuses0#{T#task.id => ready}, O, workflow_signalled, Audit,
+                    [{tasks, Next}, {journal_entries, Entry}]),
+                {ok, Saved, Next};
+            _ -> loom_workflow:error_result(wait_expired)
+        end
+    end) catch
+        error:stale_revision -> loom_workflow:error_result(stale_revision);
+        error:{transaction_aborted, {stale_revision, _}} -> loom_workflow:error_result(stale_revision)
+    end,
+    case Result of
+        {ok, Saved, Next} -> {next_state, ready, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]};
+        Error -> {keep_state, D, [{reply, From, Error}]}
     end;
 handle_event({call, From}, {signal_commit, Value, Project, Statuses, Audit}, waiting_signal,
         D = #{task := T, options := O}) ->
@@ -67,6 +90,10 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses, Audit}, wai
         {ok, Saved, Next} -> {next_state, completed, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]};
         Error -> {keep_state, D, [{reply, From, Error}]}
     end;
+handle_event(info, sleep_due, sleeping, D = #{task := #task{worker_type = operation}}) ->
+    resume(#{<<"woke_at_unix_ms">> => erlang:system_time(millisecond)}, #{}, sleep_completed, D);
+handle_event(info, signal_timeout, waiting_signal, D = #{task := #task{worker_type = operation}}) ->
+    resume(null, #{wait_outcome => timed_out}, wait_timed_out, D);
 handle_event(info, signal_timeout, waiting_signal, D = #{task := T, options := O}) ->
     %% `on_timeout: continue` makes the timeout a completed outcome that later
     %% steps can branch on; the default keeps failing the step.
@@ -94,10 +121,12 @@ handle_event(Type, mark_ready, waiting_dependencies, D = #{task := T}) ->
         child -> waiting_child; _ -> ready end, D);
 handle_event(Type, start_running, ready, D) -> transition(Type, running, D);
 handle_event(Type, {complete_running, #{operation_result := R} = Result}, running, D = #{task := T}) ->
-    Status0 = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain end,
+    Status0 = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled;
+        yielded -> yielded; _ -> uncertain end,
     {Status1, LoopDecision} = loom_loop:status(Status0, D, R),
     Recorded0 = case LoopDecision of not_applicable -> Result; _ -> Result#{loop_decision => LoopDecision} end,
-    {Status, Recorded, Next} = automatic_retry(Status1, LoopDecision, R, Recorded0, D),
+    {Status2, Recorded1, Next} = automatic_retry(Status1, LoopDecision, R, Recorded0, D),
+    {Status, Recorded} = pause(Status2, Recorded1, D),
     transition(Type, Status, Next#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}});
 handle_event(info, retry_due, retry_waiting, D) ->
     transition(cast, ready, D);
@@ -168,6 +197,26 @@ automatic_retry(Status, _, _, Recorded, D) -> {Status, Recorded, D}.
 
 recovery(#{execution := #execution{result = #{automatic_retry := Info}}}) -> Info.
 
+%% A yielded attempt pauses the step on its pending journal entry. Yielding
+%% without a recorded sleep or wait is a protocol error and fails the step.
+pause(yielded, Recorded, #{task := T, options := O}) ->
+    case loom_journal:waiting_entry(loom_services:store(O), T) of
+        #journal_entry{data = #{kind := Kind} = E} ->
+            Yield = maps:with([key, kind, deadline_unix_ms, signal_name], E),
+            {case Kind of sleep -> sleeping; wait -> waiting_signal end, Recorded#{yielded => Yield}};
+        none -> {failed, Recorded#{yielded => none}}
+    end;
+pause(Status, Recorded, _) -> {Status, Recorded}.
+
+%% Complete the pending sleep or wait and resume the step with a new attempt.
+resume(Outcome, Extra, Mark, D = #{task := T, options := O}) ->
+    case loom_journal:resolve_waiting(loom_services:store(O), T, Outcome, Extra) of
+        {ok, Entry} ->
+            transition(cast, ready, D#{writes => [{journal_entries, Entry}],
+                task => T#task{execution_history = T#task.execution_history ++ [#{Mark => true}]}});
+        none -> transition(cast, failed, D)
+    end.
+
 %% Worker loss on a journaled step with only safe open entries becomes an
 %% immediate replacement attempt; anything else stays as reported.
 worker_lost(D = #{task := T, options := O, execution := E}) ->
@@ -189,7 +238,7 @@ persist(T, #{options := O} = D) ->
     Store = loom_services:store(O),
     Writes = [{tasks, T}] ++ case maps:get(execution, D, undefined) of
         undefined -> []; E -> [{executions, loom_remote:merge(E, Store)}]
-    end,
+    end ++ maps:get(writes, D, []),
     case loom_store:get(Store, projects, T#task.project_id) of
         {ok, P = #project{planning_context = #{workflow := W}}} ->
             Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},

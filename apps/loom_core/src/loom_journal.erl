@@ -14,9 +14,12 @@
 %% is the host's attestation that every external effect goes through entries.
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1]).
+-export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
+    waiting_entry/2, resolve_waiting/4]).
 
 -define(MAX_ENTRIES, 256).
+-define(MAX_YIELDS, 64).
+-define(MAX_PAUSE_MS, 604800000).
 -define(MAX_VALUE_BYTES, 65536).
 -define(MAX_STEP_BYTES, 1048576).
 -define(EFFECTS, [read_only, billable, idempotent_mutation, uncertain_mutation]).
@@ -28,40 +31,97 @@ callback(Options, Envelope) ->
        (_) -> err(invalid_request)
     end.
 
-begin_entry(Options, Envelope, #{key := Key, effect := Effect} = Request) ->
-    Input = maps:get(input, Request, null),
-    case {valid_key(Key), lists:member(Effect, ?EFFECTS), digest(Input)} of
-        {true, true, {ok, Digest}} ->
-            Store = loom_services:store(Options),
-            loom_store:transaction(Store, fun() ->
-                case current(Store, Options, Envelope) of
-                    {ok, E} -> begin_current(Store, Envelope, E, Key, Effect, Digest);
-                    Error -> Error
-                end
-            end);
-        {_, _, {error, _} = Error} -> Error;
+%% Kinds: `call` (an effect run by worker code), `sleep` and `wait`. A sleep or
+%% wait records a pause; the worker then ends its attempt by yielding and the
+%% engine resumes the step with a new attempt once it is due or signalled.
+begin_entry(Options, Envelope, #{key := Key} = Request) ->
+    case {valid_key(Key), normalize(Request)} of
+        {true, {ok, Kind, Effect, Input, Pause}} ->
+            case digest(Input) of
+                {ok, Digest} ->
+                    Store = loom_services:store(Options),
+                    loom_store:transaction(Store, fun() ->
+                        case current(Store, Options, Envelope) of
+                            {ok, E} -> begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause});
+                            Error -> Error
+                        end
+                    end);
+                Error -> Error
+            end;
         _ -> err(invalid_request)
     end;
 begin_entry(_, _, _) -> err(invalid_request).
 
-begin_current(Store, Envelope, E, Key, Effect, Digest) ->
+normalize(#{kind := sleep, duration_ms := D}) when is_integer(D), D >= 1, D =< ?MAX_PAUSE_MS ->
+    {ok, sleep, read_only, #{<<"duration_ms">> => D}, #{duration_ms => D}};
+normalize(#{kind := wait, signal_name := S, timeout_ms := T})
+        when is_binary(S), is_integer(T), T >= 1, T =< ?MAX_PAUSE_MS ->
+    case valid_key(S) of
+        true -> {ok, wait, read_only, #{<<"signal_name">> => S, <<"timeout_ms">> => T}, #{signal_name => S, timeout_ms => T}};
+        false -> error
+    end;
+normalize(#{effect := Effect} = R) ->
+    case maps:get(kind, R, call) =:= call andalso lists:member(Effect, ?EFFECTS) of
+        true -> {ok, call, Effect, maps:get(input, R, null), none};
+        false -> error
+    end;
+normalize(_) -> error.
+
+begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}) ->
     Id = id(Envelope, Key), Now = erlang:system_time(millisecond),
     Attempt = E#execution.id,
     case loom_store:get(Store, journal_entries, Id) of
         {error, not_found} ->
-            case length(entries(Store, Envelope)) < ?MAX_ENTRIES of
-                true ->
-                    put(Store, Id, #{version => 1, key => Key, kind => call, effect => Effect,
-                        input_digest => Digest, status => open, attempt_id => Attempt,
+            case {length(entries(Store, Envelope)) < ?MAX_ENTRIES, Kind =:= call orelse yields(Store, Envelope) < ?MAX_YIELDS} of
+                {true, true} ->
+                    Base = #{version => 1, key => Key, kind => Kind, effect => Effect,
+                        input_digest => Digest, attempt_id => Attempt,
                         generation => E#execution.attempt, began_at_unix_ms => Now,
-                        finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0}),
-                    {ok, #{state => new}};
-                false -> err(journal_limit_reached)
+                        finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0},
+                    case Pause of
+                        none -> put(Store, Id, Base#{status => open}), {ok, #{state => new}};
+                        _ ->
+                            Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)),
+                                workflow_deadline(Store, Envelope)),
+                            put(Store, Id, Base#{status => waiting, deadline_unix_ms => Deadline,
+                                signal_name => maps:get(signal_name, Pause, null)}),
+                            {ok, #{state => yield}}
+                    end;
+                {false, _} -> err(journal_limit_reached);
+                {_, false} -> err(journal_yield_limit)
             end;
-        {ok, #journal_entry{data = #{effect := Effect, input_digest := Digest} = D}} ->
+        {ok, #journal_entry{data = #{status := waiting, kind := Kind, input_digest := Digest}}} ->
+            {ok, #{state => yield}};
+        {ok, #journal_entry{data = D = #{effect := Effect, input_digest := Digest}}} when map_get(kind, D) =:= Kind ->
             resolve(Store, Id, D, Attempt, E#execution.attempt);
         {ok, _} -> err(journal_divergence)
     end.
+
+%% The step's pending sleep or wait, if any (at most one: the attempt yields).
+waiting_entry(Store, #task{project_id = W, id = T}) ->
+    case [R || R = #journal_entry{data = #{status := waiting}} <- loom_store:journal_entries(Store, W, T)] of
+        [] -> none;
+        Rows -> lists:last(lists:sort(fun(#journal_entry{data = A}, #journal_entry{data = B}) ->
+            maps:get(began_at_unix_ms, A) =< maps:get(began_at_unix_ms, B) end, Rows))
+    end.
+
+%% Complete the pending sleep or wait with its outcome; the caller writes it
+%% in the same commit as the step's status change.
+resolve_waiting(Store, T, Result, Extra) ->
+    case waiting_entry(Store, T) of
+        none -> none;
+        R = #journal_entry{data = D} ->
+            {ok, R#journal_entry{data = maps:merge(D#{status => completed, result => Result,
+                finished_at_unix_ms => erlang:system_time(millisecond)}, Extra)}}
+    end.
+
+yields(Store, #{workflow_id := W, task_id := T}) ->
+    length([E || E = #execution{task_id = Task, status = yielded} <- loom_store:workflow_records(Store, executions, W),
+        Task =:= T, E =/= undefined]).
+
+workflow_deadline(Store, #{workflow_id := W}) ->
+    {ok, P} = loom_store:get(Store, projects, W),
+    maps:get(deadline, loom_workflow:metadata(P)).
 
 resolve(Store, Id, #{status := Status} = D, Attempt, _) when Status =:= completed; Status =:= failed ->
     %% Count each later attempt's reuse once; the recorded result never changes.
@@ -70,7 +130,8 @@ resolve(Store, Id, #{status := Status} = D, Attempt, _) when Status =:= complete
         false -> D#{reused_count => maps:get(reused_count, D, 0) + 1, last_reused_by => Attempt}
     end,
     case Reused =:= D of true -> ok; false -> put(Store, Id, Reused) end,
-    {ok, #{state => Status, result => maps:get(result, D), reused => maps:get(attempt_id, D) =/= Attempt}};
+    {ok, (maps:with([wait_outcome], D))#{state => Status, result => maps:get(result, D),
+        reused => maps:get(attempt_id, D) =/= Attempt}};
 resolve(_, _, #{status := open, attempt_id := Attempt}, Attempt, _) -> {ok, #{state => new}};
 resolve(Store, Id, #{status := open, effect := Effect} = D, Attempt, Generation) ->
     case safe(Effect) of
@@ -150,7 +211,7 @@ list(_, _, _) -> err(invalid_request).
 
 projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
-        finished_at_unix_ms, result, receipt_ref, reused_count], D).
+        finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome], D).
 
 %% The attempt must be the step's live running attempt under an active run.
 current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, generation := G} = Envelope) ->

@@ -172,6 +172,10 @@ For operations registered with `journaled: true`, wrap each effect in
 `Loom.Client.Worker.Runtime.step(control, key, effect, input, fun)`: recorded results
 from an earlier attempt are returned without calling `fun`, and a lost lease with
 only safe open entries starts the next attempt automatically.
+`Runtime.sleep(control, key, ms)` and `Runtime.wait(control, key, signal, timeout_ms)`
+pause the step without holding the worker: the first call ends the attempt as
+`yielded`, and the call returns `:ok`, `{:ok, value}` or `:timeout` on the attempt
+that resumes after it.
 
 Implement `execute(envelope, control, options)` and optionally
 `recover(envelope, options)`. Execute returns string-keyed `outcome`, `output`,

@@ -44,6 +44,8 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
                     exit:shutdown -> exit(shutdown);
                     exit:{shutdown, _} = Shutdown -> exit(Shutdown);
                     throw:{submission_error, SubmissionError} -> {submission_error, SubmissionError};
+                    %% A journaled sleep or wait ends the attempt; the step waits.
+                    throw:{loom_journal_yield, _} when Dispatch =:= execute -> yielded(Envelope, Registration);
                     _:_ when Dispatch =:= submit -> {submission_error, <<"submission_failed">>};
                     _:_ -> ambiguous_dispatch(Dispatch, Envelope, <<"executor_failed">>)
                 end,
@@ -58,6 +60,12 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
 accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
     case {validate(Dispatch, Envelope, Result),
           completion_authority(Dispatch, Options, Context, Envelope, Result)} of
+                %% Only a journaled operation may end its attempt by yielding.
+                {{ok, #{outcome := yielded}}, ok} when Dispatch =/= execute ->
+                    case loom_journal:journaled(Options, Envelope) of
+                        true -> {ok, #{operation_result => element(2, validate(Dispatch, Envelope, Result)), execution_id => ExecutionId}};
+                        false -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"invalid_result">>)}}
+                    end;
                 {{ok, Valid}, ok} ->
                     Final = case erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope) of
                         true -> Valid; false -> ambiguous_dispatch(Dispatch, Envelope, <<"deadline_exceeded">>) end,
@@ -118,6 +126,11 @@ completion_authority(submit, Options, Context, Envelope, Result) ->
           loom_authorization:check(Options, submit_complete, Context, Envelope#{result => Result})} of
         {ok, ok} -> ok; _ -> denied
     end.
+
+yielded(Envelope, #{journaled := true}) ->
+    (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+        operation_id, generation, input_digest], Envelope))#{outcome => yielded, output => null};
+yielded(Envelope, _) -> ambiguous_dispatch(execute, Envelope, <<"executor_failed">>).
 
 ambiguous_dispatch(remote, Envelope, Reason) -> (failed(Envelope, Reason))#{outcome => uncertain};
 ambiguous_dispatch(execute, Envelope, Reason) -> ambiguous(Envelope, Reason);

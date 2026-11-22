@@ -2,6 +2,7 @@
 %% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([attempts_used/3]).
 -export([resume/4, bootstrap/2, contract/2, projection/2, projection/4, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, retry_permissions/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
 
 contract(Definition, Options) ->
@@ -186,6 +187,7 @@ projection_for(P, Options, Target) ->
 projection_for(P, Options, Target, Attempts, Tasks) ->
     W = loom_workflow:metadata(P),
     Pending = [T || T <- Tasks, T#task.status =/= completed, T#task.status =/= skipped],
+    Counted = [E || E <- Attempts, E#execution.status =/= yielded],
     Operations = [T || T <- Pending, T#task.worker_type =:= operation],
     C = maps:get(continuation, W, #{}), Limits = maps:get(limits, maps:get(definition, W)),
     AdmissionCheck = case Target of none -> loom_admission_hold:check(P, Options); _ -> ready end,
@@ -199,8 +201,8 @@ projection_for(P, Options, Target, Attempts, Tasks) ->
         {not lists:any(fun(E) -> maps:get(status, maps:get(reconciliation, E#execution.result, #{}), none) =:= checking end, Attempts), reconciliation_in_progress},
         {lists:all(fun(E) -> safe_attempt(E, Target) end, Attempts), incomplete_operation},
         {lists:all(fun(T) -> safe_task(T, Attempts, Target) end, Tasks), incomplete_operation},
-        {length(Attempts) + length(Operations) =< maps:get(max_steps, Limits), step_limit_reached},
-        {lists:all(fun(T) -> count(T, Attempts) < maps:get(max_attempts, Limits) end, Operations), attempt_limit_reached}],
+        {length(Counted) + length(Operations) =< maps:get(max_steps, Limits), step_limit_reached},
+        {lists:all(fun(T) -> count(T, Counted) < maps:get(max_attempts, Limits) end, Operations), attempt_limit_reached}],
     Reason = case [Code || {false, Code} <- Checks] of [] -> ready; [Code | _] -> Code end,
     #{eligible => Reason =:= ready, reason => Reason, status => maps:get(status, C, not_requested),
         count => maps:get(count, C, 0), limit => 32, pending_steps => length(Pending),
@@ -213,6 +215,7 @@ safe_attempt(E = #execution{status = superseded}, _) -> is_map(certificate(E));
 %% A definite failure already replaced by an automatic retry has no effect left
 %% to settle; every other attempt keeps the original rule below.
 safe_attempt(E = #execution{status = failed, result = #{automatic_retry := _}}, _) -> loom_retry:retried(E);
+safe_attempt(#execution{status = yielded}, _) -> true;
 safe_attempt(#execution{status = Status, result = R}, _) ->
     case maps:is_key(intent, R) of
         true -> Status =:= completed;
@@ -223,7 +226,8 @@ safe_task(#task{status = skipped}, _, _) -> true;
 safe_task(#task{worker_type = gate, status = Status}, _, _) when Status =:= rejected; Status =:= failed -> false;
 safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
 safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso
-    maps:is_key(intent, E#execution.result) andalso not loom_retry:retried(E) end, Attempts).
+    maps:is_key(intent, E#execution.result) andalso not loom_retry:retried(E)
+    andalso E#execution.status =/= yielded end, Attempts).
 compatible(W, Options) ->
     Current = Options#{budget_microunits => loom_budget_control:limit(Options)},
     maps:get(loop_version, W, 1) =:= 1 andalso
@@ -234,14 +238,20 @@ count(T, Attempts) -> length([E || E <- Attempts, E#execution.task_id =:= T#task
 
 %% Counts every persisted admission, including denied and undispatched attempts.
 %% Called inside the enqueue transaction; no volatile counter can reset limits.
+%% A yield (a journaled sleep or wait) is not a retry: it is excluded from the
+%% step and attempt limits, bounded separately, and still advances the number.
 admission(P, T, Store) ->
     W = loom_workflow:metadata(P), Limits = maps:get(limits, maps:get(definition, W)),
-    Attempts = attempts(P, Store), Count = count(T, Attempts),
-    case {length(Attempts) < maps:get(max_steps, Limits), Count < maps:get(max_attempts, Limits)} of
+    All = attempts(P, Store), Attempts = [E || E <- All, E#execution.status =/= yielded],
+    case {length(Attempts) < maps:get(max_steps, Limits), count(T, Attempts) < maps:get(max_attempts, Limits)} of
         {false, _} -> {error, step_limit_reached};
         {_, false} -> {error, attempt_limit_reached};
-        _ -> {ok, Count + 1}
+        _ -> {ok, count(T, All) + 1}
     end.
+
+%% Attempts of one step that count toward its limits (yields excluded).
+attempts_used(P, T, Store) ->
+    count(T, [E || E <- attempts(P, Store), E#execution.status =/= yielded]).
 err(Code) -> loom_workflow:error_result(Code).
 
 request_event(resume) -> workflow_resume_requested;

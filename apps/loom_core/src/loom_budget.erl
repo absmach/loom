@@ -49,7 +49,8 @@ envelope(_) -> #{}.
 %% Only a correlated terminal result with separately verified usage may settle.
 %% Callers have already validated result identity and outcome authority.
 verified(#{budget := _} = Envelope, #{usage_microunits := N, receipt_ref := _, outcome := Outcome} = Result, Options, Context)
-        when Outcome =:= completed; Outcome =:= failed; Outcome =:= cancelled; Outcome =:= safely_retryable ->
+        when Outcome =:= completed; Outcome =:= failed; Outcome =:= cancelled; Outcome =:= safely_retryable;
+             Outcome =:= yielded ->
     case loom_authorization:check(Options, settle_usage, Context, Envelope#{result => Result}) of
         ok -> #{budget_usage => N, budget_receipt => maps:get(receipt_ref, Result)};
         _ -> #{}
@@ -64,7 +65,7 @@ first_usage(_, Usage) -> Usage.
 effective_usage(R) -> loom_store_accounting:effective_usage(R).
 
 pending(E = #execution{status = Status, result = R}) ->
-    lists:member(Status, [completed, failed, cancelled, superseded]) andalso
+    lists:member(Status, [completed, failed, cancelled, superseded, yielded]) andalso
         maps:is_key(budget, R) andalso maps:is_key(intent, R) andalso
         not maps:is_key(budget_usage, R) andalso not undispatched(E).
 

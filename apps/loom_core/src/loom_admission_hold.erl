@@ -69,7 +69,7 @@ cancellable(P, Attempts) ->
         lists:all(fun(Task) -> lists:member(maps:get(Task, maps:get(statuses, W), uncertain),
             [completed, failed, cancelled, rejected]) end, maps:keys(maps:get(children, W, #{}))) andalso
         lists:all(fun(E) ->
-            lists:member(E#execution.status, [completed, failed, cancelled, denied, superseded]) andalso
+            lists:member(E#execution.status, [completed, failed, cancelled, denied, superseded, yielded]) andalso
             case maps:get(runtime_session, maps:get(remote_worker, E#execution.result, #{}), none) of
                 none -> true;
                 #{state := stopped} -> true;
