@@ -58,7 +58,7 @@ validate(Type, Value) ->
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
-            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_schedule ->
                 topology(maps:get(definition, Value)),
                 case {maps:find(interval_ms, Value), maps:find(cron, Value), maps:find(once, Value)} of
@@ -282,6 +282,10 @@ schema(workflow_aggregate) ->
     object((maps:without([after_id, limit, order, cursor], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
 schema(budget_query) -> object(#{schema_version => version});
+%% Pause new top-level runs of one definition name within the caller's scope.
+schema(set_definition_pause) -> object(#{schema_version => version, command_id => id,
+    name => id, expected_revision => revision, paused => {enum, [true, false]}, reason => {text, 4096}});
+schema(definition_pause_query) -> object(#{schema_version => version, name => id});
 schema(budget_result) -> object(#{schema_version => version, command_id => id});
 schema(set_budget) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, budget_microunits => budget_limit, reason => {text, 4096}});

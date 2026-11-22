@@ -74,7 +74,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 1. Basics | Sleep step; wait timeout as a routable outcome; `run_if` conditional steps with a `skipped` status | Shipped on main |
 | 1. Basics | One-off scheduled submissions (`once: true` schedules) | Shipped on main |
 | 1. Basics | Failure, suspension, approval and budget notifications, committed with their transition and delivered at least once to a host `Loom.Notifier` | Shipped on main |
-| 1. Basics | Pause one workflow definition; Prometheus workflow metrics | Planned |
+| 1. Basics | Pause one workflow definition (rejects new runs; nothing queued); scoped Prometheus workflow gauges | Shipped on main |
 | 2. Agent model | Agent step contract: journaled model/tool calls inside an attempt, bounded runtime children, in-code sleeps/waits | [Proposed](design/agent-step-contract.md) |
 | 2. Agent model | Bounded fan-out over a list output | Covered by the agent step proposal |
 | 2. Agent model | First non-Elixir worker SDK, designed on the journal API (Python unless the first external pilot needs TypeScript) | Planned |

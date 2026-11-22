@@ -952,6 +952,28 @@ owns scrape authentication, transport and target labels. See the
 reply-versus-workflow semantics, excluded observations, overflow and measurements.
 
 
+`Loom.Telemetry.workflow_prometheus(instance, context, window_ms: 86_400_000)`
+renders **scoped** workflow gauges from authorized `aggregate/3` and `attention/3`
+reads: `loom_runs{status}` for runs created in the window,
+`loom_run_terminal_duration_seconds{stat}`, `loom_operation_steps{operation,
+operation_version,status}`, `loom_local_workers{state}` and
+`loom_attention_issues{kind}`. Unlike API telemetry it uses ordinary list/read
+authority and includes host operation names; errors return no partial samples.
+
+## Pause one workflow definition
+
+```elixir
+{:ok, current} = Loom.definition_pause(instance, context, "invoice-review")
+{:ok, _receipt} = Loom.set_definition_pause(instance, context, %{command_id: "pause-42",
+  name: "invoice-review", expected_revision: current.revision, paused: true,
+  reason: "Provider incident"})
+```
+
+While paused, new top-level submissions and scheduled occurrences of that name in
+the caller's scope return `definition_paused`; runs already admitted, and children of
+running parents, continue. Authorization is checked first, so the pause is not
+revealed to callers who cannot submit. Nothing is queued while paused.
+
 ## Runtime outstanding-operation admission
 
 ```elixir

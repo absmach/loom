@@ -303,6 +303,23 @@ Budget is cumulative execution accounting: null disables new checks but preserve
 charges and liabilities. Raising a limit neither retries failed work nor resets
 spend. Product prices, entitlements and Stripe remain outside Loom.
 
+### Definition pause
+
+Unlike the instance settings above, a definition pause is **scoped**: it applies to
+one definition `name` within the credential's scope. Both routes need the
+`:operator` service role and native `observe_definition_pause` /
+`manage_definition_pause`.
+
+| Client function | Route | Body |
+| --- | --- | --- |
+| `definition_pause(client, name)` | `GET /v1/definitions/:name/pause` | none; returns `paused`, `revision`, `reason`, `actor_id`, `changed_at_unix_ms` (revision 0 when never paused) |
+| `set_definition_pause(client, name, command)` | `POST /v1/definitions/:name/pause` | `command_id`, `expected_revision`, boolean `paused`, nonblank `reason` |
+
+While paused, new submissions and scheduled occurrences of that name return 409
+`definition_paused` (schedules record a blocked occurrence). Admitted runs and
+children of running parents continue. Nothing is queued: resubmit with the same
+command ID after resuming. Replay returns the original receipt.
+
 ## Reported evidence, accounting corrections and visibility
 
 `report_attempt(client, run, step, attempt, command)` POSTs to the attempt path plus

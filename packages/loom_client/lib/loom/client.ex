@@ -42,6 +42,12 @@ defmodule Loom.Client do
   def outstanding_capacity_result(client, id),
     do: request(client, :get, "/v1/admin/outstanding-capacity/commands/" <> segment(id))
 
+  def definition_pause(client, name),
+    do: request(client, :get, "/v1/definitions/" <> segment(name) <> "/pause")
+
+  def set_definition_pause(client, name, command),
+    do: request(client, :post, "/v1/definitions/" <> segment(name) <> "/pause", command)
+
   def budget(client), do: request(client, :get, "/v1/admin/budget")
   def set_budget(client, command), do: request(client, :post, "/v1/admin/budget", command)
 

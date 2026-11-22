@@ -130,6 +130,35 @@ defmodule Loom do
         })
       end)
 
+  @doc """
+  Read whether new runs of one definition `name` are paused in the caller's scope,
+  with `:observe_definition_pause` authority. An unpaused name reports revision 0.
+  """
+  @spec definition_pause(instance(), context(), String.t()) :: result()
+  def definition_pause(instance, context, name),
+    do:
+      call(fn ->
+        :loom_definition_pause.get(instance, context, %{schema_version: 1, name: name})
+      end)
+
+  @doc """
+  Pause or resume new runs of one definition name in the caller's scope, with
+  `:manage_definition_pause` authority. The command has `command_id`, `name`,
+  `expected_revision` (from `definition_pause/3`), boolean `paused` and a nonempty
+  `reason`; replay returns the original receipt.
+
+  While paused, new top-level submissions and scheduled occurrences of that name
+  return `definition_paused` (a schedule records a blocked occurrence). Admitted
+  runs, and children of running parents, continue. Resubmit with the same command
+  ID after resuming; nothing is queued while paused.
+  """
+  @spec set_definition_pause(instance(), context(), map()) :: result()
+  def set_definition_pause(instance, context, command),
+    do:
+      call(fn ->
+        :loom_definition_pause.set(instance, context, Map.put(command, :schema_version, 1))
+      end)
+
   @doc "Read the persisted instance budget setting with :observe_budget permission."
   @spec budget(instance(), context()) :: result()
   def budget(instance, context),

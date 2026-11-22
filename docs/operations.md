@@ -135,6 +135,11 @@ local worker use, unresolved reservations, suspended runs and growing retained d
 Loom's optional API telemetry is bounded and ephemeral; export/store it in your
 host's monitoring system. Workflow events and accounting are durable separately.
 
+For dashboards, scrape `Loom.Telemetry.workflow_prometheus/3` from your own
+authenticated endpoint: it reports scoped run, step, local worker and attention
+gauges. During an incident, `Loom.set_definition_pause/3` stops new runs of one
+definition without draining the instance.
+
 For alerting, configure `notification: %{types: [:run_failed, :run_suspended,
 :approval_needed, :budget_blocked], adapter: MyApp.Notifier}`. Each notification
 commits with the transition that caused it and is delivered at least once to your

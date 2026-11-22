@@ -164,6 +164,9 @@ def generate():
         add(name, "get", "/v1/admin/" + path, role=role)
         add("set_" + name, "post", "/v1/admin/" + path, body=obj({**REV, key: value, "reason": string(4096)}), role=role)
         add(name + "_result", "get", "/v1/admin/" + path + "/commands/{command}", role=role)
+    add("definition_pause", "get", "/v1/definitions/{name}/pause", role="operator")
+    add("set_definition_pause", "post", "/v1/definitions/{name}/pause",
+        body=obj({**REV, "paused": BOOL, "reason": string(4096)}), role="operator")
     for name in ["executors", "resources", "telemetry"]:
         add(name, "get", "/v1/" + name, role="operator" if name == "telemetry" else None)
     add("measurements", "get", run + "/measurements", {"metrics": array(METRIC, 1, 16), "attempt_scan_limit": integer(1, 10000), "include_contributors": BOOL, "contributor_cursor": string(1024), "contributor_limit": integer(1, 100)}, ["metrics"])

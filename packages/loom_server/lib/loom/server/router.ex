@@ -516,6 +516,39 @@ defmodule Loom.Server.Router do
   end
 
   defp dispatch(
+         %{method: "GET", path_info: ["v1", "definitions", name, "pause"]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :none, fn _ ->
+      with :ok <- Access.check(p, :definition_pause),
+           do: Loom.definition_pause(config.instance, p.context, name)
+    end)
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "definitions", name, "pause"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    case Access.check(p, :set_definition_pause) do
+      :ok ->
+        command(
+          conn,
+          body,
+          :set_definition_pause,
+          %{name: name},
+          &Loom.set_definition_pause(config.instance, p.context, &1)
+        )
+
+      error ->
+        result(conn, error)
+    end
+  end
+
+  defp dispatch(
          %{method: "POST", path_info: ["v1", "schedules", id, action]} = conn,
          config,
          p,
@@ -714,6 +747,7 @@ defmodule Loom.Server.Router do
                :recovery_restart_required,
                :runtime_conflict,
                :schedule_overlap,
+               :definition_paused,
                :claim_conflict,
                :stale_sequence,
                :lease_expired,

@@ -65,6 +65,7 @@ defmodule Loom.Server.Command do
       {:once, :optional}
     ],
     set_schedule: @revision ++ [:enabled, :reason],
+    set_definition_pause: @revision ++ [:paused, :reason],
     trigger_schedule: @revision ++ [:reason]
   }
 
