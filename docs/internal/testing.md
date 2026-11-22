@@ -55,8 +55,9 @@ python3 scripts/check_python_worker.py
 
 Starts a disposable in-memory Loom host (`packages/loom_server/scripts/python_worker_host.exs`,
 `MIX_ENV=test`) and runs the SDK's unit and integration tests against it, including the
-kill-a-worker-after-three-calls demo (about 30 seconds, one lease). Needs Python 3.9+
-and the server's Mix dependencies. Unit tests alone need no host:
+kill-a-worker-after-three-calls demo (about 30 seconds, one lease), then the
+JavaScript stream client tests when Node 18+ is installed. Needs Python 3.9+ and the
+server's Mix dependencies. Unit tests alone need no host:
 `python3 -m unittest discover -s packages/loom_python/tests -p "test_unit.py"`.
 
 ## Airlock and execution accounting

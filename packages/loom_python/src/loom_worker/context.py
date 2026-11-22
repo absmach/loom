@@ -105,6 +105,15 @@ class Context:
         self._client.post("/v1/worker/journal_commit",
                           {**self.identity, "key": key, "outcome": outcome, "result": result})
 
+    def emit(self, channel: str, data: Any) -> int:
+        """Append ``data`` (JSON) to the run's output stream; returns its sequence.
+
+        Readers follow the stream with ``Client.follow`` or the JavaScript client.
+        Batch tokens (for example every 100 ms) rather than emitting each one.
+        """
+        reply = self._client.post("/v1/worker/stream_emit", {**self.identity, "channel": channel, "data": data})
+        return reply["sequence"]
+
     def sleep(self, key: str, duration_ms: int) -> None:
         """Pause the step for ``duration_ms`` without holding this worker."""
         self._pause({"key": key, "kind": "sleep", "duration_ms": duration_ms})

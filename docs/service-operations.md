@@ -24,7 +24,7 @@ lost owner. Use this runbook for operational settlement, retirement and service 
 3. Inspect held attempts, attention, worker inventory and runtime sessions. Resolve
    remaining effects using the normal reconciliation protocol. Stop the old owner.
 4. Back up the engine and archive manifests. Migrate the engine and independent
-   recovery database to schema 16 separately with their administrative credentials.
+   recovery database to schema 17 separately with their administrative credentials.
    Existing 9→13→14 qualification is extended by the timezone batch’s 14→15 check;
    opaque payloads are preserved. Schema 15 fences older UTC-only coordinators.
    See [timezone scheduling](scheduling.md) for retained-rule and rollback behavior.

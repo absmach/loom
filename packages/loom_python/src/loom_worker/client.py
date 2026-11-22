@@ -67,6 +67,22 @@ class Client:
                 time.sleep(min(0.2 * (2 ** attempt), 2.0))
         raise TransportError(str(last))
 
+    def follow(self, run_id: str, after: int = 0, wait_ms: int = 20000, limit: int = 100):
+        """Yield a run's stream entries in order until the run finishes.
+
+        Uses an application credential. Each entry has ``sequence``, ``channel``,
+        ``data``, ``step_id``, ``attempt_id`` and ``at_unix_ms``; resume after a
+        disconnect by passing the last ``sequence`` seen as ``after``. Read the run
+        itself for its final result.
+        """
+        while True:
+            page = self.get(f"/v1/runs/{run_id}/stream?after={after}&limit={limit}&wait_ms={wait_ms}")
+            for entry in page["entries"]:
+                yield entry
+            after = page["next_after"]
+            if page["complete"]:
+                return
+
     def post(self, path: str, body: dict) -> Any:
         return self.request("POST", path, body)
 

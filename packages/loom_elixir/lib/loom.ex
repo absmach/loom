@@ -131,6 +131,21 @@ defmodule Loom do
       end)
 
   @doc """
+  Read a run's output stream after sequence `:after` (default 0), with current
+  `:read` authority. Options: `:limit` (1..500, default 100) and `:wait_ms`
+  (0..25_000): with a wait, an empty page waits for new entries until the run
+  finishes. Returns `entries` (each with `sequence`, `channel`, `data`, `step_id`,
+  `attempt_id`, `at_unix_ms`), `next_after` to pass as the next `:after`,
+  `workflow_status` and `complete` (the run finished and every entry was read).
+  The final result is the run's own output, not the stream.
+  """
+  @spec stream(instance(), context(), String.t(), keyword()) :: result()
+  def stream(instance, context, workflow_id, options \\ []) do
+    query = Map.merge(%{workflow_id: workflow_id}, Map.new(options))
+    call(fn -> :loom_stream.read(instance, context, query) end)
+  end
+
+  @doc """
   Read one step's journal (agent step contract) with current `:read` authority:
   each entry's key, kind, effect, status, owning attempt and generation, times,
   recorded result, receipt and how often later attempts reused it.

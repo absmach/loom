@@ -17,7 +17,8 @@ defmodule Loom.Server.Workers do
     "complete" => :complete,
     "status" => :status,
     "journal_begin" => :journal_begin,
-    "journal_commit" => :journal_commit
+    "journal_commit" => :journal_commit,
+    "stream_emit" => :stream_emit
   }
   @fields %{
     "call_id" => :call_id,
@@ -47,6 +48,8 @@ defmodule Loom.Server.Workers do
     "signal_name" => :signal_name,
     "timeout_ms" => :timeout_ms,
     "child" => :child,
+    "channel" => :channel,
+    "data" => :data,
     "keys" => :keys,
     "effect" => :effect,
     "input" => :input,
@@ -206,7 +209,7 @@ defmodule Loom.Server.Workers do
       end
 
     native =
-      Enum.reduce([:input, :result], native, fn field, acc ->
+      Enum.reduce([:input, :result, :data], native, fn field, acc ->
         case Map.fetch(acc, field) do
           {:ok, value} ->
             case Loom.Server.Command.input(value) do

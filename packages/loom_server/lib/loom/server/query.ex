@@ -2,7 +2,7 @@ defmodule Loom.Server.Query do
   @moduledoc false
 
   @max_integer 9_007_199_254_740_991
-  @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)a
+  @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended held)a
   @schemas %{
     authoring: [limit: {:integer, 1, 20}, cursor: {:text, 128}],
     none: [],
@@ -38,6 +38,11 @@ defmodule Loom.Server.Query do
       attempt_scan_limit: {:integer, 1, 10_000}
     ],
     evidence: [after_sequence: {:integer, 0, @max_integer}, limit: {:integer, 1, 64}],
+    stream: [
+      after: {:integer, 0, @max_integer},
+      limit: {:integer, 1, 500},
+      wait_ms: {:integer, 0, 25_000}
+    ],
     events: [
       after_sequence: {:integer, 0, @max_integer},
       limit: {:integer, 1, 100},

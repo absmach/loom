@@ -40,7 +40,7 @@ the checkout.
 | `apps/loom_core/src` | Generic command validation/authorization, workflow execution, scheduling, queries and retained evidence. Start at `loom_control`, `loom_query`, `loom_instance`, `loom_project_coordinator`. |
 | `apps/loom_store/src` | Store facade, explicit ETS, PostgreSQL pool/config/migrations/codec/ownership and SQL records. |
 | `apps/loom_store/include` | Shared native record definitions in `loom_store.hrl`. |
-| `apps/loom_store/priv/postgres` | Ordered SQL migrations; current schema 16. |
+| `apps/loom_store/priv/postgres` | Ordered SQL migrations; current schema 17. |
 | `apps/loom_trace/src` | Optional OpenTelemetry propagation and execution spans. |
 | `packages/loom_authoring/lib` | Workflow development commands, diagnostics and fixtures. |
 | `packages/loom_airlock/lib` | Optional Airlock execution and gateway adapter. |

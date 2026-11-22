@@ -65,6 +65,7 @@ action(claim) -> worker_claim;
 action(start) -> worker_start;
 action(heartbeat) -> worker_heartbeat;
 action(complete) -> worker_complete;
+action(stream_emit) -> worker_stream;
 action(journal_begin) -> worker_journal;
 action(journal_commit) -> worker_journal;
 action(status) -> worker_status;
@@ -92,6 +93,11 @@ update(A, O, C, Cmd, P, E) ->
         {start, _, true} -> start(O, P, E, R);
         {heartbeat, _, true} -> heartbeat(O, Cmd, P, E, R);
         {complete, _, true} -> complete(O, Cmd, P, E, R);
+        {stream_emit, _, true} ->
+            case live(P, E, R) andalso maps:get(state, R) =:= started of
+                true -> loom_stream:append(O, maps:get(intent, E#execution.result), maps:with([channel, data], Cmd));
+                false -> err(lease_expired)
+            end;
         {Journal, _, true} when Journal =:= journal_begin; Journal =:= journal_commit ->
             case live(P, E, R) andalso maps:get(state, R) =:= started of
                 true ->
@@ -283,12 +289,13 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         runtime_stopped -> [workflow_id,attempt_id,claim_id,session_id,receipt_ref];
         pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
         journal_begin -> [workflow_id, attempt_id, claim_id, key];
+        stream_emit -> [workflow_id, attempt_id, claim_id, channel];
         journal_commit -> [workflow_id, attempt_id, claim_id, key, outcome];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms];
         journal_begin -> [effect, input, kind, duration_ms, signal_name, timeout_ms, child, keys];
-        journal_commit -> [result, receipt_ref]; _ -> [] end,
-    lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit]) andalso
+        journal_commit -> [result, receipt_ref]; stream_emit -> [data]; _ -> [] end,
+    lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit, stream_emit]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso
         lists:all(fun(K) -> lists:member(K, Keys ++ Optional) end, maps:keys(Cmd)) andalso

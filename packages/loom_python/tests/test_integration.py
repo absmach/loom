@@ -100,6 +100,14 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(output["leaf/1"], {"leaf": {"echo": 1}})
         self.assertEqual(output["leaf/2"], {"leaf": {"echo": 2}})
 
+    def test_stream_is_ordered_and_ends_with_the_run(self):
+        run_id = self.submit("stream")
+        self.run_until(run_id, "completed", timeout=20)
+        entries = list(self.app.follow(run_id, wait_ms=0))
+        self.assertEqual([e["data"]["text"] for e in entries], ["Hel", "lo", "!"])
+        self.assertEqual([e["sequence"] for e in entries], [1, 2, 3])
+        self.assertEqual(list(self.app.follow(run_id, after=2, wait_ms=0))[0]["data"]["text"], "!")
+
     def test_non_retryable_failure_is_final(self):
         run_id = self.submit("final")
         run = self.run_until(run_id, "failed", timeout=20)

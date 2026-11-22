@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Run the Python worker SDK tests against a disposable in-memory Loom service.
+"""Run the Python worker SDK and JavaScript stream client tests against a disposable Loom service.
 
 Starts packages/loom_server/scripts/python_worker_host.exs (MIX_ENV=test, ETS storage),
-waits for its LOOM_READY line, runs the SDK's unit and integration tests with LOOM_URL
-set, and always stops the host. Exit status is the test result.
+waits for its LOOM_READY line, runs the Python SDK's unit and integration tests and,
+when Node is installed, the JavaScript client's tests with LOOM_URL set, and always
+stops the host. Exit status is non-zero if any suite fails.
 """
 
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import threading
@@ -16,6 +18,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SERVER = ROOT / "packages" / "loom_server"
 SDK = ROOT / "packages" / "loom_python"
+JS = ROOT / "packages" / "loom_js"
 
 
 def main() -> int:
@@ -39,9 +42,16 @@ def main() -> int:
             return 2
         # Keep draining host output so it never blocks on a full pipe.
         threading.Thread(target=lambda: [None for _ in host.stdout], daemon=True).start()
-        tests = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=SDK,
-                               env={**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}"})
-        return tests.returncode
+        test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}"}
+        python = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=SDK,
+                                env=test_env)
+        status = python.returncode
+        if shutil.which("node"):
+            javascript = subprocess.run(["node", "--test", "test/"], cwd=JS, env=test_env)
+            status = status or javascript.returncode
+        else:
+            print("node not found: skipping the JavaScript stream client tests")
+        return status
     finally:
         host.terminate()
         try:

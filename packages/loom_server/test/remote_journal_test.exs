@@ -249,6 +249,48 @@ defmodule Loom.Server.RemoteJournalTest do
     eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
   end
 
+  test "a remote worker streams entries that applications read as JSON and SSE pages", c do
+    first = claim(c, 1)
+
+    assert {:error, %{status: 409}} =
+             W.stream_emit(c.worker, Map.merge(first, %{"channel" => "tokens", "data" => 1}))
+
+    assert {:ok, _} = W.start(c.worker, first)
+
+    for text <- ["a", "b"] do
+      assert {:ok, %{"sequence" => _}} =
+               W.stream_emit(
+                 c.worker,
+                 Map.merge(first, %{"channel" => "tokens", "data" => %{"t" => text}})
+               )
+    end
+
+    assert {:ok,
+            %{
+              "entries" => [%{"sequence" => 1}, %{"sequence" => 2, "data" => %{"t" => "b"}}],
+              "complete" => false
+            }} =
+             Loom.Client.stream(c.app, c.id)
+
+    assert {:ok, %{"entries" => [%{"sequence" => 2}], "next_after" => 2}} =
+             Loom.Client.stream(c.app, c.id, after: 1)
+
+    assert {:error, %{status: 403}} = Loom.Client.stream(c.worker, c.id)
+
+    {:ok, response} =
+      :httpc.request(
+        :get,
+        {~c"#{c.app.url}/v1/runs/#{c.id}/stream?after=1",
+         [{~c"authorization", ~c"Bearer app"}, {~c"accept", ~c"text/event-stream"}]},
+        [],
+        []
+      )
+
+    {{_, 200, _}, _, body} = response
+    assert to_string(body) =~ "id: 2\nevent: tokens\n"
+    assert to_string(body) =~ "event: loom_stream_page"
+  end
+
   defp leaf do
     Loom.Workflow.new("leaf",
       definition_version: "1",

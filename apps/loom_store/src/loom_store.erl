@@ -25,7 +25,8 @@
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
--export([due_retries/3, reconciliation_page/3, pending_notifications/2, journal_entries/3]).
+-export([due_retries/3, reconciliation_page/3, pending_notifications/2, journal_entries/3,
+    stream_page/4, stream_stats/2]).
 
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
@@ -58,6 +59,17 @@ due_retries(H, Now, Limit) when is_integer(Now), is_integer(Limit), Limit > 0, L
     Ordered = lists:sort([{At, P#project.id, P} || P <- list(H, projects),
         At <- [loom_store_pending:retry_at(P)], is_integer(At), At =< Now]),
     [P || {_, _, P} <- lists:sublist(Ordered, Limit)].
+%% A run's output stream after a sequence, and its {count, last sequence, bytes}.
+stream_page({loom_store_pg, _} = H, W, After, Limit) -> loom_store_pg:stream_page(H, W, After, Limit);
+stream_page(H, W, After, Limit) ->
+    lists:sublist(lists:keysort(#stream_entry.id, list_by(H, stream_entries,
+        fun(#stream_entry{id = {Id, N}}) -> Id =:= W andalso N > After end)), Limit).
+stream_stats({loom_store_pg, _} = H, W) -> loom_store_pg:stream_stats(H, W);
+stream_stats(H, W) ->
+    Rows = list_by(H, stream_entries, fun(#stream_entry{id = {Id, _}}) -> Id =:= W end),
+    {length(Rows), lists:max([0 | [N || #stream_entry{id = {_, N}} <- Rows]]),
+        lists:sum([byte_size(term_to_binary(D)) || #stream_entry{data = D} <- Rows])}.
+
 %% One step's journal in key order, bounded to 257 rows so callers can detect
 %% an overfull journal without loading an unbounded set.
 journal_entries({loom_store_pg, _} = H, WorkflowId, TaskId) -> loom_store_pg:journal_entries(H, WorkflowId, TaskId);

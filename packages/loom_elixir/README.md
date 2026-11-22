@@ -79,7 +79,7 @@ Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 16}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 17}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -688,6 +688,21 @@ resumed. Restart requires another explicit command; old receipt replay starts no
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
+## Run output streams
+
+Any embedded operation can append progress, partial results or model tokens to its
+run's durable stream with `Loom.Stream.emit(options, "tokens", %{"text" => chunk})`.
+Applications read it with `Loom.stream(instance, context, workflow_id, after: n,
+wait_ms: 20_000)`, `GET /v1/runs/:run/stream`, the
+[JavaScript client](../loom_js/README.md) or the Python client's `follow`. Entries
+have a per-run `sequence`, so a reader resumes exactly after the last one it saw and
+nothing emitted before it connected is lost. With `wait_ms`, an empty page waits for
+new entries (long polling). `complete` is true once the run finished and every entry
+was read; the run's own output remains its result. Only the step's live running
+attempt can append. A run holds at most 20,000 entries and about 32 MiB, and each
+entry's data is at most 16 KiB, so batch tokens (for example every 100 ms). Streams
+need schema 17 and are archived with their run.
+
 ## Journaled operations: reuse work after a lost worker
 
 Register an operation with `journaled: true` and wrap each model call, tool call or
@@ -716,7 +731,7 @@ per input/result and 1 MiB of results per step. `journaled: true` is the host's
 attestation that every external effect of the operation goes through the journal.
 `Loom.journal(instance, context, workflow_id, step_id)` lists entries with their
 status, owning attempt and reuse count; the dashboard shows them as **Calls**.
-Journals are archived with their run and need schema 16.
+Journals are archived with their run and need schema 16 or later.
 
 Journaled code can also pause without holding a worker:
 
@@ -926,7 +941,7 @@ ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_d
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-The PostgreSQL runtime requires schema 16. Apply migrations and runtime grants
+The PostgreSQL runtime requires schema 17. Apply migrations and runtime grants
 explicitly before startup; opening an instance does not migrate or create a backup.
 Back up the entire engine schema, host tables and external evidence together.
 See [Configuration](../../docs/configuration.md#durable-storage) and
@@ -1221,7 +1236,7 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
 See the [historical complete command example, lifecycle and testing guide](../../docs/archive/design/attempt-reports.md).
-The current PostgreSQL schema 16 is installed through explicit host administration.
+The current PostgreSQL schema 17 is installed through explicit host administration.
 
 ### PostgreSQL host effect receipts
 

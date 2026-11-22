@@ -177,7 +177,8 @@ pause the step without holding the worker: the first call ends the attempt as
 `yielded`, and the call returns `:ok`, `{:ok, value}` or `:timeout` on the attempt
 that resumes after it. `Runtime.spawn(control, key, name, input)` and
 `Runtime.join(control, key, spawn_keys)` start declared child runs and wait for them
-the same way.
+the same way. `Runtime.emit(control, channel, data)` appends to the run's output
+stream, which applications read with `Loom.Client.stream(client, run, after: n)`.
 
 Implement `execute(envelope, control, options)` and optionally
 `recover(envelope, options)`. Execute returns string-keyed `outcome`, `output`,

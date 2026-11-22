@@ -29,6 +29,10 @@ def research(ctx):
             ctx.spawn(f"leaf/{n}", "leaf", {"n": n})
         results = ctx.join("all", ["leaf/1", "leaf/2"])
         return {k: v["output"] for k, v in sorted(results.items())}
+    if mode == "stream":
+        for token in ("Hel", "lo", "!"):
+            ctx.emit("tokens", {"text": token})
+        return {"text": "Hello!"}
     if mode == "final":
         raise Failed({"reason": "invalid request"}, retryable=False)
 

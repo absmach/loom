@@ -46,6 +46,7 @@ explain tasks and link to these references instead of duplicating complete APIs.
 - [Server integration](../packages/loom_server/README.md) and [HTTP API](../packages/loom_server/API.md)
 - [Independent client and workers](../packages/loom_client/README.md)
 - [Python worker SDK](../packages/loom_python/README.md)
+- [JavaScript stream client](../packages/loom_js/README.md)
 - [Dashboard integration](../packages/loom_dashboard/README.md)
 - [Authoring package](../packages/loom_authoring/README.md)
 - [Airlock adapter](../packages/loom_airlock/README.md)

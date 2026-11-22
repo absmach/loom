@@ -109,6 +109,15 @@ defmodule Loom.Client.Worker.Runtime do
         "timeout_ms" => timeout_ms
       })
 
+  @doc "Append `data` (JSON) to the run's output stream on `channel`; see `Loom.Stream`."
+  def emit(%{session: session}, channel, data),
+    do:
+      GenServer.call(
+        session,
+        {:usage, :stream_emit, %{"channel" => channel, "data" => data}},
+        5000
+      )
+
   @doc "Start a runtime child declared in this step's `spawn` option; see `Loom.Journal.spawn/4`."
   def spawn(%{session: session}, key, name, input) do
     begin = %{"key" => key, "kind" => "spawn", "child" => name, "input" => input}

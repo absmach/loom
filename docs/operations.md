@@ -37,7 +37,7 @@ profile; rehearse them separately in the intended deployment.
 6. Check host readiness, a scoped read and one appropriate workflow. Preserve the
    revision and evidence without launching every qualification suite.
 
-Current core schema is 16; schema 16 adds the `journal_entries` table for journaled operations, so reapply runtime grants after migrating. Older binaries may reject a newer schema. Recover forward
+Current core schema is 17; schema 16 adds `journal_entries` for journaled operations and schema 17 adds `stream_entries` for run output streams, so reapply runtime grants after migrating. Older binaries may reject a newer schema. Recover forward
 with a compatible binary; do not silently switch to another backend or regenerate
 keys to make startup succeed. The [database reference](../examples/postgres/README.md)
 and [configuration guide](configuration.md) describe connection and schema checks.
@@ -189,6 +189,6 @@ publication; hosts still own storage durability and backups.
 The [service operations runbook](service-operations.md) extends the
 settled-checkpoint procedure with explicit active-checkpoint closeout. It also
 covers permanent namespace retirement, identity expiry, archive GC, credential
-rotation, durable drain, health probes and schema upgrades (current schema 16). Recovery closes
+rotation, durable drain, health probes and schema upgrades (current schema 17). Recovery closes
 interrupted workflows as cancelled while retaining verified effects and charges;
 automatic replay of uncertain effects remains prohibited.

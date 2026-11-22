@@ -128,7 +128,8 @@ unknown usage, not zero. Host-verified receipts settle or correct accounting.
 Reported model names and token counters are observations; they do not establish
 prices, verified charges or the model actually used.
 
-**Events** are ordered workflow history. **Activity** is a bounded stream of
+**Streams** are a run's ordered output for applications (progress, partial results,
+model tokens), resumable by sequence and kept with the run. **Events** are ordered workflow history. **Activity** is a bounded stream of
 redacted observations/logs. **Attempt reports** retain versioned host observations
 beyond rolling activity. **Artifacts** are host-owned bytes and authenticated links;
 a workflow backup alone cannot recover an external object store.

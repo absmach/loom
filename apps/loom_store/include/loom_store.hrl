@@ -76,6 +76,8 @@
 -record(usage_call, {id, data = #{}}).
 %% Journaled sub-step of one operation step, keyed {WorkflowId, TaskId, EntryKey}.
 -record(journal_entry, {id, data = #{}}).
+%% One entry of a run's output stream, keyed {WorkflowId, Sequence}.
+-record(stream_entry, {id, data = #{}}).
 -record(resource_lease, {id, data = #{}}).
 -record(lease_command, {id, data = #{}}).
 

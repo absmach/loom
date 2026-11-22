@@ -32,7 +32,13 @@ defmodule Loom.Client.Worker.Session do
   def handle_call(:allowed, _, s), do: {:reply, not s.cancelled and now() < s.lease_until, s}
 
   def handle_call({:usage, action, fields}, _, s)
-      when action in [:reserve_usage, :capture_usage, :journal_begin, :journal_commit] do
+      when action in [
+             :reserve_usage,
+             :capture_usage,
+             :journal_begin,
+             :journal_commit,
+             :stream_emit
+           ] do
     reply =
       if action in [:capture_usage, :journal_commit] or
            (not s.cancelled and now() < s.lease_until),

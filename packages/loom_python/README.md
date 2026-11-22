@@ -59,6 +59,11 @@ worker.run(stop_event)
 | `ctx.wait(key, signal_name, timeout_ms)` | Pauses until a signal for this step arrives; returns `(True, value)` or `(False, None)`. |
 | `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; returns its workflow ID. |
 | `ctx.join(key, spawn_keys)` | Pauses until those children finish; returns `{key: {"status", "workflow_id", "output"}}`. |
+| `ctx.emit(channel, data)` | Appends JSON `data` to the run's output stream (progress, tokens); returns its sequence. |
+
+Backends follow a run's stream with an application credential:
+`for entry in Client(url, app_token).follow(run_id, after=last_seen): ...` yields entries
+in order until the run finishes, resuming exactly after `after`.
 
 Keys must be stable and unique within the step: Loom matches them across attempts and
 rejects a recorded key reused with a different effect or input (`journal_divergence`).

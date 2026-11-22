@@ -132,6 +132,7 @@ def generate():
     add("events", "get", run + "/events", {"after_sequence": integer(), "limit": integer(1, 100), "types": array(ID, 1, 16)}, sse=True)
     add("attempts", "get", run + "/attempts", {**PAGE, "include_waits": BOOL, "attempt_scan_limit": integer(1, 10000)})
     add("journal", "get", run + "/steps/{step}/journal")
+    add("stream", "get", run + "/stream", {"after": integer(0), "limit": integer(1, 500), "wait_ms": integer(0, 25000)})
     add("attempt", "get", attempt)
     for name in ["activity", "spans", "child_runs"]:
         add(name, "get", attempt + "/" + name.replace("_", "-"), EVIDENCE, sse=name == "activity")
@@ -298,6 +299,9 @@ def generate():
         body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed"), "result": JSON_VALUE,
                   "receipt_ref": ID}, ["result", "receipt_ref"]), role="worker")
     paths["/v1/worker/journal_commit"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    add("worker_stream_emit", "post", "/v1/worker/stream_emit",
+        body=obj({**worker_identity, "channel": string(64, 1), "data": JSON_VALUE}, ["data"]), role="worker")
+    paths["/v1/worker/stream_emit"]["post"]["x-client-module"] = "Loom.Client.Worker"
     for action in ["live", "ready"]:
         add("service_" + action, "get", "/health/" + action)
         op = paths["/health/" + action]["get"]

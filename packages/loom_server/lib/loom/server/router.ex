@@ -373,6 +373,15 @@ defmodule Loom.Server.Router do
     query(conn, :none, fn _ -> Loom.get(config.instance, p.context, id) end)
   end
 
+  defp dispatch(%{method: "GET", path_info: ["v1", "runs", id, "stream"]} = conn, config, p, _) do
+    query(
+      conn,
+      :stream,
+      &Loom.stream(config.instance, p.context, id, &1),
+      &stream_result/2
+    )
+  end
+
   defp dispatch(
          %{method: "GET", path_info: ["v1", "runs", id, "steps", step, "journal"]} = conn,
          config,
@@ -709,6 +718,39 @@ defmodule Loom.Server.Router do
   end
 
   defp activity_result(conn, error), do: result(conn, error)
+
+  # SSE pages carry each entry's sequence as its id, so EventSource-style clients
+  # resume with Last-Event-ID semantics by passing it as `after`.
+  defp stream_result(conn, {:ok, page}) do
+    if "text/event-stream" in get_req_header(conn, "accept") do
+      frames =
+        Enum.map(page.entries, fn entry ->
+          [
+            "id: ",
+            to_string(entry.sequence),
+            "\nevent: ",
+            entry.channel,
+            "\ndata: ",
+            Jason.encode!(json_value(entry)),
+            "\n\n"
+          ]
+        end)
+
+      metadata = [
+        "event: loom_stream_page\ndata: ",
+        Jason.encode!(json_value(Map.delete(page, :entries))),
+        "\n\n"
+      ]
+
+      conn
+      |> put_resp_content_type("text/event-stream")
+      |> send_resp(200, ["retry: 1000\n\n", frames, metadata])
+    else
+      result(conn, {:ok, page})
+    end
+  end
+
+  defp stream_result(conn, error), do: result(conn, error)
 
   defp error(conn, code, detail \\ %{}) do
     status =

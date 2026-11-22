@@ -24,7 +24,7 @@ deferred; recorded compatibility checks do not imply a production cutover.
 | Area | Current status and source of truth |
 | --- | --- |
 | Platform release | [v0.1.0](../releases/v0.1.0.md) is tagged and released; later `main` changes are not retroactive release evidence. |
-| Engine and persistence | PostgreSQL-only durable runtime, schema 16, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
+| Engine and persistence | PostgreSQL-only durable runtime, schema 17, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
 | Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. Automatic step retry with exponential backoff for definite failures of read-only/idempotent operations, and of billable ones with host consent and settled usage, is on `main` after v0.1.0. [Execution primitives](../execution-primitives.md), [automatic retry](../../packages/loom_elixir/README.md#automatic-retry-with-backoff) |
 | Service and workers | Authenticated HTTP/JSON/SSE, independent client, worker routing/claims, multi-scope worker credentials, journals and bounded recovery. [Server](../../packages/loom_server/README.md) |
 | Authoring | CLI/MCP catalogue, advanced workflow schemas, diagnostics, deterministic fixtures, immutable artifacts and reviewed promotion. [Authoring](../authoring.md) |
@@ -81,7 +81,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 2. Agent model | Declarative `map` step over a list output | [Proposed](design/agent-step-contract.md) |
 | 2. Agent model | Bounded fan-out over a list output | In code via spawn/join; declarative form proposed |
 | 2. Agent model | First non-Elixir worker SDK: [Python](../../packages/loom_python/README.md), standard library only, journaled steps, sleeps, waits, spawn/join; release demo kills a worker after three calls | Shipped on main |
-| 3. Applications | Resumable frontend progress/token stream and a small client library | Planned |
+| 3. Applications | Durable run output streams resumable by sequence (schema 17), long-poll JSON/SSE reads, and the [JavaScript client](../../packages/loom_js/README.md) | Shipped on main |
 | 3. Applications | Event triggers: publish one event to start every matching workflow, with filters | Planned |
 | 3. Applications | Synchronous request/response into a running workflow | Planned |
 | 3. Applications | One agent-framework adapter (OpenAI Agents SDK, Vercel AI SDK or LangGraph) | Planned |
