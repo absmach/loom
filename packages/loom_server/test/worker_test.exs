@@ -149,15 +149,23 @@ defmodule Loom.Server.WorkerTest do
              W.complete(c.worker, Map.put(enriched, "usage_microunits", 4))
 
     assert {:error, %{status: 409}} = W.complete(c.worker, Map.put(enriched, "output", nil))
-    {:ok, run} = Loom.Client.get(c.app, c.id)
 
-    {:ok, _} =
-      Loom.Client.reconcile(c.app, c.id, %{
-        "command_id" => "late-usage",
-        "expected_revision" => run["revision"],
-        "step_id" => "draft",
-        "attempt_id" => identity["attempt_id"]
-      })
+    # The next step keeps advancing the run's revision, so a revision read just
+    # before the command can be stale by the time it lands. Retry on a fresh one;
+    # a rejected stale command records no receipt, so its ID can be reused.
+    eventually(fn ->
+      {:ok, run} = Loom.Client.get(c.app, c.id)
+
+      case Loom.Client.reconcile(c.app, c.id, %{
+             "command_id" => "late-usage",
+             "expected_revision" => run["revision"],
+             "step_id" => "draft",
+             "attempt_id" => identity["attempt_id"]
+           }) do
+        {:ok, _} -> true
+        {:error, %{status: 409, response: %{"error" => %{"code" => "stale_revision"}}}} -> false
+      end
+    end)
 
     eventually(fn ->
       case Loom.Client.attempt(c.app, c.id, "draft", identity["attempt_id"]) do
