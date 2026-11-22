@@ -79,7 +79,7 @@ RESPONSES.update({
             obj({"kind": {"const": "operation"}, "operation": ID, "version": ID,
                  "effect": enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation"),
                  "dispatch": enum("execute", "submit", "remote"), "reserve_microunits": integer(),
-                 "contract": {"type": ["object", "null"]}}),
+                 "automatic_retry": BOOL, "contract": {"type": ["object", "null"]}}, ["automatic_retry"]),
             obj({"kind": {"const": "workflow"}, "name": ID, "version": ID, "definition_digest": string(64, 64)})]}, 0, 20),
         "has_more": BOOL, "next_cursor": {"type": ["string", "null"], "maxLength": 128}}),
     "AuthoringValidation": obj({"schema_version": {"const": 1}, "profile": {"const": "workflow-v1"},
@@ -270,11 +270,12 @@ def generate():
             fields["sequence"] = integer(1)
         if action == "complete":
             fields.update(outcome=enum("completed", "failed", "cancelled", "uncertain"), output=JSON_VALUE,
-                          receipt_ref=ID, usage_microunits=integer())
+                          receipt_ref=ID, usage_microunits=integer(), retryable=BOOL,
+                          retry_after_ms=integer(0, 86400000))
             fields["progress"] = obj({"candidate_digest": {**string(64, 64), "pattern": "^[0-9a-f]{64}$"},
                                       "progress_digest": {**string(64, 64), "pattern": "^[0-9a-f]{64}$"},
                                       "decision": enum("repair", "satisfied")})
-            optional = ["usage_microunits", "progress"]
+            optional = ["usage_microunits", "progress", "retryable", "retry_after_ms"]
         add("worker_" + action, "post", "/v1/worker/" + action, body=obj(fields, optional), role="worker")
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     for action in ["live", "ready"]:

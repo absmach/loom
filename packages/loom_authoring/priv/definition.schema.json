@@ -149,6 +149,35 @@
                       "max_repairs"
                     ],
                     "type": "object"
+                  },
+                  "retry": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "backoff_factor": {
+                        "maximum": 10,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "initial_delay_ms": {
+                        "maximum": 86400000,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "max_attempts": {
+                        "maximum": 100,
+                        "minimum": 2,
+                        "type": "integer"
+                      },
+                      "max_delay_ms": {
+                        "maximum": 86400000,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "max_attempts"
+                    ],
+                    "type": "object"
                   }
                 },
                 "required": [
@@ -552,6 +581,35 @@
                   "group_id",
                   "max_no_progress",
                   "max_repairs"
+                ],
+                "type": "object"
+              },
+              "retry": {
+                "additionalProperties": false,
+                "properties": {
+                  "backoff_factor": {
+                    "maximum": 10,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "initial_delay_ms": {
+                    "maximum": 86400000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "max_attempts": {
+                    "maximum": 100,
+                    "minimum": 2,
+                    "type": "integer"
+                  },
+                  "max_delay_ms": {
+                    "maximum": 86400000,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "max_attempts"
                 ],
                 "type": "object"
               }

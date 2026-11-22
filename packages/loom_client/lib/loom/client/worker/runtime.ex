@@ -5,7 +5,9 @@ defmodule Loom.Client.Worker.Runtime do
   by {name, version} with {module, options} adapters. :concurrency is 1..16 (default 4).
 
   Adapters implement execute(envelope, control, options), returning a JSON-keyed
-  result with outcome/output/receipt_ref and optional usage_microunits. Check
+  result with outcome/output/receipt_ref, optional usage_microunits and optional
+  boolean retryable (false makes a failed result final under a step retry policy)
+  and retry_after_ms (minimum delay before that retry). Check
   allowed?(control) before effects and handle {:loom_worker_cancel, reason}.
   Optional recover(envelope, options) may inspect authoritative effect receipts;
   return :unknown when uncertain. Restart NEVER calls execute for a recorded intent.

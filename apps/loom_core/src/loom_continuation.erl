@@ -16,7 +16,9 @@ contract(Definition, Options) ->
             #{module := M} -> M; _ -> undefined end},
     case map_size(ChildContracts) of 0 -> Base; _ -> Base#{children => ChildContracts} end.
 binding(missing) -> missing;
-binding(Entry) -> (maps:with([module, effect, reserve_microunits], Entry))#{dispatch => maps:get(dispatch, Entry, execute)}.
+%% `automatic_retry` is pinned only when declared, so existing runs keep their
+%% recorded contract while a host consent change makes a run incompatible.
+binding(Entry) -> (maps:with([module, effect, reserve_microunits, automatic_retry], Entry))#{dispatch => maps:get(dispatch, Entry, execute)}.
 
 resume(Registry, Options, Context, Command) -> command(resume, Registry, Options, Context, Command).
 retry(Registry, Options, Context, Command) -> command(retry, Registry, Options, Context, Command).
@@ -207,6 +209,9 @@ projection_for(P, Options, Target, Attempts, Tasks) ->
 
 safe_attempt(#execution{id = Id}, #execution{id = Id}) -> true;
 safe_attempt(E = #execution{status = superseded}, _) -> is_map(certificate(E));
+%% A definite failure already replaced by an automatic retry has no effect left
+%% to settle; every other attempt keeps the original rule below.
+safe_attempt(E = #execution{status = failed, result = #{automatic_retry := _}}, _) -> loom_retry:retried(E);
 safe_attempt(#execution{status = Status, result = R}, _) ->
     case maps:is_key(intent, R) of
         true -> Status =:= completed;
@@ -215,7 +220,8 @@ safe_attempt(#execution{status = Status, result = R}, _) ->
 safe_task(#task{status = completed}, _, _) -> true;
 safe_task(#task{worker_type = gate, status = Status}, _, _) when Status =:= rejected; Status =:= failed -> false;
 safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
-safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso maps:is_key(intent, E#execution.result) end, Attempts).
+safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso
+    maps:is_key(intent, E#execution.result) andalso not loom_retry:retried(E) end, Attempts).
 compatible(W, Options) ->
     Current = Options#{budget_microunits => loom_budget_control:limit(Options)},
     maps:get(loop_version, W, 1) =:= 1 andalso
@@ -322,6 +328,8 @@ retry_envelope(_, _, Base, _) -> {ok, Base}.
 attempt_retry(#execution{status = superseded, result = #{retry := #{command_id := Id}}}) ->
     #{status => superseded, command_id => Id};
 attempt_retry(#execution{result = #{retry_of := Id}}) -> #{status => retry, previous_attempt_id => Id};
+attempt_retry(E = #execution{result = #{automatic_retry := _}}) ->
+    (loom_retry:projection(E))#{status => automatic_retry};
 attempt_retry(_) -> #{status => original}.
 
 retry_permissions(P, #{retry_of := _}, Options) ->

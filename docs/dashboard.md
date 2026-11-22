@@ -152,7 +152,9 @@ Open a run to see its identity, current state and permitted actions above five v
 | Usage | Run/attempt token coverage, reports and operation accounting evidence |
 
 Select an operation step, then an attempt. Tab links retain that exact selection;
-earlier attempts remain evidence after a verified retry. Evaluation quality in
+earlier attempts remain evidence after a verified retry. A step shown as **Waiting
+to retry** failed under its automatic retry policy; the failed attempt's Retry
+history states the next attempt number, delay and not-before time. Evaluation quality in
 Output is separate from workflow completion. Missing evidence is described in its
 own view. Older evidence bookmarks without a tab open the corresponding view.
 

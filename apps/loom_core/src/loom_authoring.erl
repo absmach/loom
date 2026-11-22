@@ -39,4 +39,5 @@ end).
 public(Name, Version, E) ->
     #{operation => Name, version => Version, effect => maps:get(effect, E),
       dispatch => maps:get(dispatch, E, execute),
-      reserve_microunits => maps:get(reserve_microunits, E, 0)}.
+      reserve_microunits => maps:get(reserve_microunits, E, 0),
+      automatic_retry => loom_retry:eligible(E)}.

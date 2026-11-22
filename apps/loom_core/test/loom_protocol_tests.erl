@@ -192,3 +192,58 @@ bulk_retry_bounds_test() ->
         C#{targets => [T#{input => #{}}]}, C#{targets => [T#{receipt_ref => <<"forged">>}]},
         C#{reason => <<" ">>}, C#{reason => binary:copy(<<"x">>, 4097)}, C#{filters => #{}}],
     [?assertMatch({error, #{code := invalid_input}}, loom_protocol:validate(bulk_retry, V)) || V <- Bad].
+
+automatic_retry_policy_test() ->
+    D = definition(), [A | Rest] = maps:get(steps, D),
+    Limits = maps:get(limits, D),
+    WithRetry = fun(R) -> D#{steps => [A#{retry => R} | Rest]} end,
+    Policy = #{max_attempts => 2, initial_delay_ms => 10, backoff_factor => 2, max_delay_ms => 100},
+    ?assertMatch({ok, _}, loom_protocol:validate(definition,
+        (WithRetry(Policy))#{limits => Limits#{max_attempts => 2}})),
+    ?assertMatch({ok, _}, loom_protocol:validate(definition,
+        (WithRetry(#{max_attempts => 2}))#{limits => Limits#{max_attempts => 2}})),
+    ?assertMatch({error, #{reason := retry_exceeds_max_attempts}}, loom_protocol:validate(definition,
+        (WithRetry(Policy#{max_attempts => 3}))#{limits => Limits#{max_attempts => 2}})),
+    ?assertMatch({error, #{reason := invalid_retry_delay}}, loom_protocol:validate(definition,
+        (WithRetry(Policy#{max_delay_ms => 5}))#{limits => Limits#{max_attempts => 2}})),
+    [?assertMatch({error, _}, loom_protocol:validate(definition, (WithRetry(Bad))#{limits => Limits#{max_attempts => 5}}))
+        || Bad <- [#{max_attempts => 1}, #{}, Policy#{jitter => true}, Policy#{backoff_factor => 0}]],
+    Repair = A#{retry => #{max_attempts => 2}, repair => #{group_id => <<"g">>,
+        evidence_step => <<"missing">>, max_repairs => 1, max_no_progress => 1}},
+    ?assertMatch({error, _}, loom_protocol:validate(definition,
+        D#{steps => [Repair | Rest], limits => Limits#{max_attempts => 2}})).
+
+automatic_retry_effect_test() ->
+    D = definition(), [A | Rest] = maps:get(steps, D),
+    Limits = maps:get(limits, D),
+    Retrying = D#{steps => [A#{retry => #{max_attempts => 2}} | Rest], limits => Limits#{max_attempts => 2}},
+    Registry = fun(Entry) -> #{{<<"fixture.draft">>, <<"1">>} => Entry#{module => none},
+        {<<"fixture.review">>, <<"1">>} => #{module => none, effect => read_only}} end,
+    [?assertMatch({ok, _}, loom_protocol:validate_definition(Retrying, Registry(E)))
+        || E <- [#{effect => read_only}, #{effect => idempotent_mutation},
+                 #{effect => billable, automatic_retry => true}]],
+    [?assertMatch({error, #{reason := retry_effect_not_permitted, path := [steps, <<"draft">>, retry]}},
+        loom_protocol:validate_definition(Retrying, Registry(E)))
+        || E <- [#{effect => billable}, #{effect => billable, automatic_retry => false},
+                 #{effect => uncertain_mutation}, #{effect => uncertain_mutation, automatic_retry => true}]],
+    ?assertMatch({ok, _}, loom_protocol:validate_definition(D, Registry(#{effect => uncertain_mutation}))).
+
+automatic_retry_delay_test() ->
+    P = #{max_attempts => 10, initial_delay_ms => 100, backoff_factor => 3, max_delay_ms => 1000},
+    ?assertEqual([100, 300, 900, 1000, 1000], [loom_retry:delay(P, N) || N <- lists:seq(1, 5)]),
+    ?assertEqual(1000, loom_retry:delay(#{max_attempts => 2}, 1)),
+    ?assertEqual(60000, loom_retry:delay(#{max_attempts => 100}, 99)),
+    ?assertEqual(0, loom_retry:delay(#{max_attempts => 3, initial_delay_ms => 0}, 3)),
+    %% A provider hint lengthens the delay past the exponential cap, never shortens it.
+    ?assertEqual(5000, loom_retry:delay(P, 1, 5000)),
+    ?assertEqual(900, loom_retry:delay(P, 3, 10)),
+    ?assertEqual(86400000, loom_retry:delay(P, 1, 86400000)).
+
+retryable_result_test() ->
+    [?assertMatch({ok, _}, loom_protocol:validate_result(operation(), (result())#{outcome => failed, retryable => V}))
+        || V <- [true, false]],
+    ?assertMatch({error, _}, loom_protocol:validate_result(operation(), (result())#{retryable => <<"no">>})),
+    [?assertMatch({ok, _}, loom_protocol:validate_result(operation(), (result())#{outcome => failed, retry_after_ms => V}))
+        || V <- [0, 86400000]],
+    [?assertMatch({error, _}, loom_protocol:validate_result(operation(), (result())#{retry_after_ms => V}))
+        || V <- [-1, 86400001, <<"5">>]].

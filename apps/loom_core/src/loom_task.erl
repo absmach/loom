@@ -35,6 +35,7 @@ handle_event(enter, _, Status, D = #{task := T, options := O, owner := Owner}) -
         end)
     end,
     loom_signal:arm(Next, O),
+    loom_retry:arm(Next, O),
     case Owner of undefined -> ok; _ -> Owner ! {task_status, T#task.id, Status} end,
     {keep_state, maps:without([committed, execution], D#{task => Next})};
 handle_event({call, From}, {gate_commit, Decision, Project, Statuses, Audit}, waiting_gate, D = #{task := T, options := O}) ->
@@ -80,9 +81,12 @@ handle_event(Type, mark_ready, waiting_dependencies, D = #{task := T}) ->
 handle_event(Type, start_running, ready, D) -> transition(Type, running, D);
 handle_event(Type, {complete_running, #{operation_result := R} = Result}, running, D = #{task := T}) ->
     Status0 = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled; _ -> uncertain end,
-    {Status, LoopDecision} = loom_loop:status(Status0, D, R),
-    Recorded = case LoopDecision of not_applicable -> Result; _ -> Result#{loop_decision => LoopDecision} end,
-    transition(Type, Status, D#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}});
+    {Status1, LoopDecision} = loom_loop:status(Status0, D, R),
+    Recorded0 = case LoopDecision of not_applicable -> Result; _ -> Result#{loop_decision => LoopDecision} end,
+    {Status, Recorded, Next} = automatic_retry(Status1, LoopDecision, R, Recorded0, D),
+    transition(Type, Status, Next#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}});
+handle_event(info, retry_due, retry_waiting, D) ->
+    transition(cast, ready, D);
 handle_event(Type, {fail_running, Reason}, running, D = #{task := T}) ->
     transition(Type, uncertain, D#{task => T#task{execution_history = T#task.execution_history ++ [{failed, Reason}]}});
 handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:= approve; Decision =:= reject ->
@@ -113,6 +117,22 @@ transition(cast, Status, D) -> {next_state, Status, D}.
 reply({call, From}, D) -> {keep_state, D, [{reply, From, ok}]};
 reply(_, D) -> {keep_state, D}.
 
+%% A definite failure may become a delayed new attempt. The decision and its
+%% not-before instant commit with the failed attempt; the attempt itself stays
+%% `failed` and is marked as replaced so continuation treats it as settled.
+automatic_retry(failed, not_applicable, R, Recorded, D = #{task := T, options := O, execution := E}) ->
+    case loom_store:get(loom_services:store(O), projects, T#task.project_id) of
+        {ok, P = #project{planning_context = #{workflow := _}}} ->
+            case loom_retry:decide(P, T, E, R, O) of
+                {retry, Info} ->
+                    Marked = E#execution{result = (E#execution.result)#{automatic_retry => Info}},
+                    {retry_waiting, Recorded#{automatic_retry => Info}, D#{execution => Marked}};
+                final -> {failed, Recorded, D}
+            end;
+        _ -> {failed, Recorded, D}
+    end;
+automatic_retry(Status, _, _, Recorded, D) -> {Status, Recorded, D}.
+
 %% The step, attempt (including its intent/result), projection and event cross
 %% the durability boundary together. A worker is started only after this returns.
 persist(T, #{options := O} = D) ->
@@ -124,6 +144,11 @@ persist(T, #{options := O} = D) ->
         {ok, P = #project{planning_context = #{workflow := W}}} ->
             Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},
             {Event, Audit} = case lists:reverse(T#task.execution_history) of
+                [#{automatic_retry := Info} | _] when T#task.status =:= retry_waiting ->
+                    {operation_retry_scheduled, #{<<"attempt">> => maps:get(attempt, Info),
+                        <<"next_attempt">> => maps:get(next_attempt, Info),
+                        <<"not_before_unix_ms">> => maps:get(not_before_unix_ms, Info),
+                        <<"delay_ms">> => maps:get(delay_ms, Info)}};
                 [#{loop_decision := Decision} | _] ->
                     {loop_verified, #{<<"decision">> => atom_to_binary(Decision)}};
                 [#{repair_decision := #{status := DecisionStatus} = Decision} | _] ->

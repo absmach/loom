@@ -170,7 +170,10 @@ rotating a worker's credential.
 
 Implement `execute(envelope, control, options)` and optionally
 `recover(envelope, options)`. Execute returns string-keyed `outcome`, `output`,
-`receipt_ref` and optional `usage_microunits`. Before effects, check
+`receipt_ref`, optional `usage_microunits`, optional boolean `retryable` and optional
+`retry_after_ms`. A `failed` outcome on a step with an automatic `retry` policy becomes
+a new attempt after backoff (at least `retry_after_ms`) unless `retryable` is `false`.
+Billable steps also need host consent and reported usage. Before effects, check
 `Loom.Client.Worker.Runtime.allowed?(control)`. Handle
 `{:loom_worker_cancel, reason}` by stopping new work and observing cleanup before
 returning a cancelled result. The runtime allows one second for callback cleanup

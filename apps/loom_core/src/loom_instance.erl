@@ -177,7 +177,11 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             is_atom(Module) andalso is_map(Options) andalso
             (not maps:is_key(pool,Entry) orelse (maps:get(dispatch,Entry,execute)=:=remote andalso is_binary(maps:get(pool,Entry)) andalso byte_size(maps:get(pool,Entry))>0 andalso byte_size(maps:get(pool,Entry))=<256 andalso unicode:characters_to_binary(maps:get(pool,Entry))=:=maps:get(pool,Entry))) andalso
             (not maps:is_key(reserve_microunits, Entry) orelse valid_units(maps:get(reserve_microunits, Entry))) andalso
-            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool]) end, maps:keys(Entry)) andalso
+            %% Host consent to retry definite billable failures; meaningless (and
+            %% rejected) for an uncertain mutation.
+            lists:member(maps:get(automatic_retry, Entry, false), [true, false]) andalso
+            not (maps:get(automatic_retry, Entry, false) =:= true andalso Effect =:= uncertain_mutation) andalso
+            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry]) end, maps:keys(Entry)) andalso
             lists:member(maps:get(dispatch, Entry, execute), [execute, submit, remote]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false

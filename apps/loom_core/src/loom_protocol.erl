@@ -9,7 +9,11 @@ definition_descriptor() -> schema(definition).
 step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     dependencies => {list, id, 0, 256}, operation => id, operation_version => id, input => json,
     repair => {optional, object(#{group_id => id, evidence_step => id,
-        max_repairs => {integer, 0, 32}, max_no_progress => {integer, 1, 32}})}});
+        max_repairs => {integer, 0, 32}, max_no_progress => {integer, 1, 32}})},
+    retry => {optional, object(#{max_attempts => {integer, 2, 100},
+        initial_delay_ms => {optional, {integer, 0, 86400000}},
+        backoff_factor => {optional, {integer, 1, 10}},
+        max_delay_ms => {optional, {integer, 0, 86400000}}})}});
 step_descriptor(gate) -> object(#{id => id, kind => {enum, [gate]},
     dependencies => {list, id, 0, 256}, policy => id});
 step_descriptor(child) -> object(#{id => id, kind => {enum, [child]},
@@ -145,7 +149,14 @@ validate_result(Operation, Result) ->
 
 %% Registry entries are trusted operation name/version pairs. A schema-valid
 %% model proposal is still not executable without this allowlist and host policy.
--spec validate_definition(term(), [{binary(), binary()}]) -> {ok, map()} | {error, map()}.
+%% A registry map additionally lets the native check reject retry policies on
+%% operations whose trusted effect class does not permit automatic retry.
+-spec validate_definition(term(), [{binary(), binary()}] | map()) -> {ok, map()} | {error, map()}.
+validate_definition(Value, Registry) when is_map(Registry) ->
+    case validate_definition(Value, maps:keys(Registry)) of
+        {ok, _} = Ok -> case loom_retry:check_definition(Value, Registry) of ok -> Ok; Error -> Error end;
+        Error -> Error
+    end;
 validate_definition(Value, Registered) ->
     case validate(definition, Value) of
         {ok, _} ->
@@ -372,7 +383,9 @@ schema(result) -> object(#{schema_version => version, instance_id => id,
     operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, input_digest => digest,
     outcome => {enum, [running, completed, failed, cancelled, safely_retryable, uncertain]},
     progress => {optional, object(#{candidate_digest => digest, progress_digest => digest, decision => {enum, [repair, satisfied]}})},
-    output => json, receipt_ref => {optional, id}, remote_ref => {optional, id}, usage_microunits => {optional, {integer, 0, ?MAX_INTEGER}}});
+    output => json, receipt_ref => {optional, id}, remote_ref => {optional, id}, usage_microunits => {optional, {integer, 0, ?MAX_INTEGER}},
+    retryable => {optional, {enum, [true, false]}},
+    retry_after_ms => {optional, {integer, 0, 86400000}}});
 schema(event) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, sequence => {integer, 1, ?MAX_INTEGER},
     workflow_revision => revision, type => id,
@@ -465,16 +478,26 @@ topology(Definition) ->
         false -> ok
     end,
     topology_expanded(Expanded).
-topology_expanded(#{steps := Steps, limits := #{max_steps := Max}}) ->
+topology_expanded(#{steps := Steps, limits := #{max_steps := Max, max_attempts := MaxAttempts}}) ->
     require(length(Steps) =< Max, [steps], step_limit_exceeded),
     require(length(Steps) =< 256, [steps], step_limit_exceeded),
     lists:foreach(fun(#{id := Id, dependencies := Deps}) ->
         require(length(Deps) =:= length(lists:usort(Deps)), [steps, Id, dependencies], duplicate_dependency)
     end, Steps),
     case loom_graph:validate_dependencies(Steps) of
-        {ok, _} -> repair_topology(Steps);
+        {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts);
         {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
     end.
+
+%% Automatic retries are admissions like any other attempt, so the step policy
+%% cannot exceed the definition's per-step ceiling. Repair owns its own loop.
+retry_policies(Steps, MaxAttempts) ->
+    lists:foreach(fun(#{id := Id, retry := R} = S) ->
+        require(maps:get(max_attempts, R) =< MaxAttempts, [steps, Id, retry, max_attempts], retry_exceeds_max_attempts),
+        require(not maps:is_key(repair, S), [steps, Id, retry], retry_conflicts_with_repair),
+        require(loom_retry:delay_bounds_valid(R), [steps, Id, retry, max_delay_ms], invalid_retry_delay);
+        (_) -> ok
+    end, Steps).
 
 %% Repair groups form a serial chain so progress has a single ordered meaning.
 repair_topology(Steps) ->

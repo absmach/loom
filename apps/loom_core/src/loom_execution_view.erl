@@ -52,7 +52,7 @@ steps(P, Acc) ->
             gate -> {Tasks, Counts, Gates + case Status of waiting_gate -> 1; _ -> 0 end};
             operation ->
                 Key = {maps:get(operation, S), maps:get(operation_version, S)},
-                Known = [waiting_dependencies, ready, running, completed, failed, cancelled, uncertain],
+                Known = [waiting_dependencies, ready, retry_waiting, running, completed, failed, cancelled, uncertain],
                 State = case lists:member(Status, Known) of true -> Status; false -> unknown end,
                 Initial = maps:from_list([{K, 0} || K <- [unknown | Known]]),
                 Next = maps:update_with(State, fun(N) -> N + 1 end, maps:get(Key, Counts, Initial)),

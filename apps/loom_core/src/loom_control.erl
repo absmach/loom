@@ -37,7 +37,7 @@ trigger_schedule_call(Instance, Context, Command) -> loom_schedule:call(trigger_
 %% current submit authority and operation registry validation remain mandatory.
 submit_scheduled(Registry, Options, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
-        ok -> case loom_protocol:validate_definition(maps:get(definition, Command), maps:keys(maps:get(operations, Options))) of
+        ok -> case loom_protocol:validate_definition(maps:get(definition, Command), maps:get(operations, Options)) of
             {ok, _} -> case authorize_submission(Options, Context, Command) of
                 ok -> start_with(Options, Context, Command, fun(Project) ->
                     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
@@ -105,7 +105,7 @@ submit_call(Instance, Context, Command) ->
 admit(Instance, Options, Context, Command) ->
     Definition = maps:get(definition, Command),
     Registry = maps:get(operations, Options, #{}),
-    case loom_protocol:validate_definition(Definition, maps:keys(Registry)) of
+    case loom_protocol:validate_definition(Definition, Registry) of
         {ok, _} ->
             case authorize_submission(Options, Context, Command) of
                 ok -> start(Instance, Options, Context, Command);

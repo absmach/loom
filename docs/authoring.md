@@ -117,6 +117,15 @@ operation. Missing receipts remain `unknown`. Follow the existing
 [client recovery contract](../packages/loom_client/README.md) for explicit inspection
 and recovery. Local fixture success alone is not proof an external effect happened.
 
+For transient failures, declare `"retry": {"max_attempts": 3, "initial_delay_ms": 1000}`
+(optional `backoff_factor`, `max_delay_ms`) on an operation step. Validation against
+a catalogue reports `retry_effect_not_permitted` unless the operation's catalogue
+entry has `automatic_retry: true` (always for `read_only` and `idempotent_mutation`;
+for `billable` only with host consent); submission enforces the same rule.
+`max_attempts` includes the first attempt and cannot exceed `limits.max_attempts`.
+Workers make a failure final with `"retryable": false` and can request a longer
+wait with `"retry_after_ms"`.
+
 `diagnose RUN` reports the authorized revision, continuation, gates and exact-attempt
 evidence references without changing state. Unknown outcomes remain unknown. Validation
 and packaged artifacts include declared limits, nested controls and catalogue effects;

@@ -73,7 +73,7 @@ command(Action, Registry, Options, Context, Command) ->
     end.
 
 apply_command(create_schedule, {error, not_found}, Options, Context, C) ->
-    case loom_protocol:validate_definition(maps:get(definition, C), maps:keys(maps:get(operations, Options))) of
+    case loom_protocol:validate_definition(maps:get(definition, C), maps:get(operations, Options)) of
         {ok, _} -> case length(schedules(Options)) < 128 of
             true -> {ok, #{version => 1, template => C, context => Context, revision => 1,
                 enabled => maps:get(enabled, C), next_due => loom_schedule_time:first(C),

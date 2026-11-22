@@ -57,6 +57,21 @@ defmodule Loom.Workflow do
     }
   end
 
+  @doc """
+  Adds an operation step. Options include `dependencies`, `input`, `repair` and
+  an automatic `retry` policy:
+
+      retry: %{max_attempts: 3, initial_delay_ms: 1_000, backoff_factor: 2, max_delay_ms: 30_000}
+
+  Retry applies only after a definite `:failed` result from a `:read_only` or
+  `:idempotent_mutation` registration, or a `:billable` one registered with
+  `automatic_retry: true` whose failed attempt has verified usage; submission
+  rejects it otherwise. Attempt N waits `initial_delay_ms * backoff_factor^(N-1)`, capped by
+  `max_delay_ms` (defaults 1,000 ms, factor 2, 60,000 ms). `max_attempts` counts
+  the first attempt and cannot exceed `limits.max_attempts`. Uncertain outcomes
+  still suspend for inspection; a worker can return `retryable: false` to make a
+  failure final, or `retry_after_ms` to wait at least that long.
+  """
   def operation(workflow, id, operation, version, options \\ []) do
     step = Map.merge(%{dependencies: [], input: %{}}, Map.new(options))
 

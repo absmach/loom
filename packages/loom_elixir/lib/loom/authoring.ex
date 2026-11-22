@@ -346,6 +346,30 @@ defmodule Loom.Authoring do
     end)
   end
 
+  # Mirrors the native submission check so authors see it before deployment.
+  # Catalogues report host consent as `automatic_retry`; older catalogues omit
+  # it, so fall back to the effect classes that never need consent.
+  defp retry_diagnostics(%{retry: _}, contract, path) do
+    eligible =
+      Map.get(
+        contract,
+        "automatic_retry",
+        contract["effect"] in ["read_only", "idempotent_mutation"]
+      )
+
+    if eligible,
+      do: [],
+      else: [
+        diagnostic(
+          :retry_effect_not_permitted,
+          path ++ [:retry],
+          "Automatic retry needs a read_only or idempotent_mutation operation, or a billable one the host registered with automatic_retry."
+        )
+      ]
+  end
+
+  defp retry_diagnostics(_, _, _), do: []
+
   defp operation_diagnostics(definition, catalogue) do
     Enum.flat_map(operation_uses(definition), fn {step, path} ->
       contract =
@@ -356,7 +380,8 @@ defmodule Loom.Authoring do
 
       cond do
         contract != nil ->
-          Schema.check_input(step.input, contract["input_schema"], path ++ [:input])
+          Schema.check_input(step.input, contract["input_schema"], path ++ [:input]) ++
+            retry_diagnostics(step, contract, path)
 
         Enum.any?(catalogue, &(&1["operation"] == step.operation)) ->
           [

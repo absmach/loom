@@ -127,7 +127,7 @@ defmodule Loom.Client.Worker.Session do
   def handle_info({ref, result}, %{task: %Task{ref: ref}} = s) do
     Process.demonitor(ref, [:flush])
     s = %{s | task: nil}
-    fields = ~w(outcome output receipt_ref usage_microunits progress)
+    fields = ~w(outcome output receipt_ref usage_microunits progress retryable retry_after_ms)
 
     if is_map(result) and Map.has_key?(result, "outcome") and Map.has_key?(result, "output") and
          Map.has_key?(result, "receipt_ref") and Map.keys(result) -- fields == [] do

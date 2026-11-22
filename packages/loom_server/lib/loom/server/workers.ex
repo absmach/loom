@@ -37,7 +37,9 @@ defmodule Loom.Server.Workers do
     "outcome" => :outcome,
     "output" => :output,
     "receipt_ref" => :receipt_ref,
-    "usage_microunits" => :usage_microunits
+    "usage_microunits" => :usage_microunits,
+    "retryable" => :retryable,
+    "retry_after_ms" => :retry_after_ms
   }
   @outcomes %{
     "completed" => :completed,

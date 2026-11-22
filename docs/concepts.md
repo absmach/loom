@@ -50,6 +50,12 @@ engine admits it under capacity, budget and policy checks. Its **attempt** retai
 one concrete invocation, including an operation ID, generation, deadline and input
 digest. A retry creates another attempt and retains the earlier evidence.
 
+A step can declare an **automatic retry** policy with a maximum attempt count and
+exponential backoff. It applies only when a read-only or idempotent operation, or
+a billable one the host has opted in, reports a definite `failed` result; the step waits in `retry_waiting` and then
+admits a new attempt under the normal limits. Uncertain outcomes never retry
+automatically. See the SDK's [automatic retry reference](../packages/loom_elixir/README.md#automatic-retry-with-backoff).
+
 The worker receives `input["workflow"]`, `input["step"]` and
 `input["dependencies"]`, keyed by dependency step ID. It returns a correlated
 result using `Loom.Operation.result/4`. Outputs are bounded JSON values with string
@@ -120,10 +126,11 @@ a workflow backup alone cannot recover an external object store.
 
 ## Schedules and retention
 
-Recurring timezone schedules and delayed retries are different mechanisms. A recurring
-schedule submits new workflows under current host authority. A delayed retry is an
-explicit retry of an eligible attempt after a not-before time. Neither makes an
-uncertain effect safe to repeat. See the SDK's [schedule reference](../packages/loom_elixir/README.md).
+Recurring timezone schedules, automatic step retries and delayed retries are
+different mechanisms. A recurring schedule submits new workflows under current host
+authority. An automatic retry follows a step's declared backoff after a definite
+failure. A delayed retry is an explicit retry of an eligible attempt after a
+not-before time. None of them makes an uncertain effect safe to repeat. See the SDK's [schedule reference](../packages/loom_elixir/README.md).
 
 Optional event windows bound retained event history. Expired cursors require a new
 snapshot and subscription; they do not erase command receipts or billing evidence.

@@ -450,7 +450,7 @@ revision. Worker identity comes from the authenticated actor, never a body field
 | `claim` | `workflow_id`, `attempt_id`, `claim_id` | Frozen envelope and lease deadline; exact replay returns original receipt |
 | `start` | Same identity | Permission to start until returned lease deadline; replay does not extend it |
 | `heartbeat` | Same identity, positive `sequence` | Lease deadline, `server_time_unix_ms` and `cancel_requested`; duplicate sequence returns original reply |
-| `complete` | Same identity, `outcome`, `output`, `receipt_ref`; optional `usage_microunits` | Durable evidence receipt; `requires_reconciliation` is true if already interrupted |
+| `complete` | Same identity, `outcome`, `output`, `receipt_ref`; optional `usage_microunits`, boolean `retryable`, `retry_after_ms` (0–86400000) | Durable evidence receipt; `requires_reconciliation` is true if already interrupted |
 | `status` | Same identity | Current mailbox state, lease deadline, cancellation flag and completion presence |
 
 Outcomes are `completed`, `failed`, `cancelled`, `uncertain`. The service constructs
@@ -469,6 +469,17 @@ receipt says the evidence was recorded, not that a graph advanced. A later resta
 cancellation or lease expiry can require reconciliation despite an earlier live
 receipt. New heartbeat sequences report current cancellation; old sequence replay is
 an immutable receipt and must not be treated as a fresh cancellation observation.
+
+A `failed` completion on a step that declares an automatic `retry` policy schedules a
+new attempt after the step's backoff delay, or after `retry_after_ms` if that is longer.
+Eligible operations are read-only, idempotent, or billable with host-registered
+`automatic_retry`; a billable failure also needs verified `usage_microunits`;
+that attempt appears in `pending` with a new `attempt_id` and the next `generation`.
+Send `"retryable": false` to make the failure final. The replaced attempt's `retry`
+projection reports `"status": "automatic_retry"` with `next_attempt`, `max_attempts`,
+`delay_ms` and `not_before_unix_ms`, and the run's events include
+`operation_retry_scheduled`. Uncertain, expired or cancelled work never retries
+automatically.
 
 There is no automatic reassignment. Expiry suspends the attempt. Restart defaults
 to explicit recovery. Late completion remains available to `reconcile`, then

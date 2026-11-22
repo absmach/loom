@@ -688,6 +688,64 @@ resumed. Restart requires another explicit command; old receipt replay starts no
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
+## Automatic retry with backoff
+
+Declare a retry policy on an operation step whose registration is `:read_only` or
+`:idempotent_mutation`, or `:billable` with host consent (below):
+
+```elixir
+Loom.Workflow.operation(workflow, "fetch", "docs.fetch", "1",
+  retry: %{max_attempts: 4, initial_delay_ms: 500, backoff_factor: 2, max_delay_ms: 10_000})
+```
+
+Only a correlated `:failed` result triggers it. The step enters `:retry_waiting`
+and, after `initial_delay_ms * backoff_factor^(N-1)` (capped by `max_delay_ms`),
+returns to `:ready` for a new admission. Defaults are 1,000 ms, factor 2 and
+60,000 ms. `max_attempts` includes the first attempt, must be 2–100 and cannot
+exceed `limits.max_attempts`. Each new attempt has its own ID, generation and
+reservation and rechecks capacity, budget, step limits and current authority.
+A retry that cannot start before the workflow deadline is not scheduled.
+
+Return `Loom.Operation.result(envelope, :failed, output, retryable: false)` to make a
+failure final. Add `retry_after_ms: n` (0–86,400,000), for example from a provider's
+`Retry-After` header, to wait at least that long; it can exceed `max_delay_ms` but
+the retry must still start before the workflow deadline. Uncertain, cancelled,
+denied and limit outcomes never retry automatically; they keep the explicit
+inspection contracts below.
+
+Billable operations, such as model calls, retry only when the host registers them
+with `automatic_retry: true`:
+
+```elixir
+operations: %{{"llm.answer", "1"} =>
+  %{module: MyApp.Answer, options: %{}, effect: :billable, reserve_microunits: 50_000,
+    automatic_retry: true}}
+```
+
+Only the host can attest that a failed provider call is safe to repeat. Each billable
+retry also requires the failed attempt's cost to be settled: an admitted budget
+reservation (`budget_microunits` and `reserve_microunits` configured) and verified
+usage, with no unsettled or overflowing stable calls. Report the actual usage on the
+failure, usually `usage_microunits: 0` for a rejected rate-limited call; unknown usage
+leaves the failure final so retries cannot stack unknown charges. Every retry reserves
+its own budget, so an exhausted budget stops retrying through normal admission.
+`automatic_retry` is rejected on `:uncertain_mutation` registrations, and changing it
+makes runs that recorded the earlier registration incompatible for explicit continuation.
+
+Submission rejects `retry` with `retry_effect_not_permitted` on `:uncertain_mutation`
+registrations and on `:billable` ones without host consent, and rejects it on steps
+that declare `repair`. The authoring catalogue reports each operation's
+`automatic_retry` eligibility.
+
+Each scheduled retry appends `operation_retry_scheduled` with `attempt`,
+`next_attempt`, `delay_ms` and `not_before_unix_ms`. The replaced attempt stays
+`:failed` and projects `retry: %{status: :automatic_retry, next_attempt: ..,
+max_attempts: .., delay_ms: .., not_before_unix_ms: ..}`. Cancelling the workflow
+during backoff stops the step without another attempt. Restart follows the normal
+recovery mode: with opt-in reattachment the persisted not-before time is re-armed;
+otherwise the run suspends for explicit continuation like any unfinished step, and
+replaced failures do not block it.
+
 ## Explicit retry
 
 ```elixir

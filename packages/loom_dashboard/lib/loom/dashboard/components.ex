@@ -1177,7 +1177,7 @@ defmodule Loom.Dashboard.Components do
             <thead>
               <tr>
                 <th>Operation / version</th><th>Local active / queued</th><th>Dependencies</th><th>
-                  Ready
+                  Ready / retrying
                 </th><th>Running</th><th>Uncertain</th><th>Completed / failed / cancelled</th><th>
                   Unknown
                 </th>
@@ -1187,7 +1187,9 @@ defmodule Loom.Dashboard.Components do
               <tr :for={op <- @execution.operations}>
                 <td><strong>{op.operation}</strong><small> v{op.operation_version}</small></td>
                 <td>{metric(op.active_local)} / {metric(op.queued_local)}</td>
-                <td>{op.by_status.waiting_dependencies}</td><td>{op.by_status.ready}</td><td>
+                <td>{op.by_status.waiting_dependencies}</td><td>
+                  {op.by_status.ready} / {Map.get(op.by_status, :retry_waiting, 0)}
+                </td><td>
                   {op.by_status.running}
                 </td><td>{op.by_status.uncertain}</td>
                 <td>{op.by_status.completed} / {op.by_status.failed} / {op.by_status.cancelled}</td><td>
@@ -2028,7 +2030,7 @@ defmodule Loom.Dashboard.Components do
         <h3>Output</h3>
         <.evidence_value evidence={@evidence} field={:output} />
         <section
-          :if={get_in(@evidence, [:retry, :status]) in [:retry, :superseded]}
+          :if={get_in(@evidence, [:retry, :status]) in [:retry, :superseded, :automatic_retry]}
           id="attempt-retry"
           class="loom-panel"
         >
@@ -2038,6 +2040,14 @@ defmodule Loom.Dashboard.Components do
           </p>
           <p :if={@evidence.retry.status == :retry}>
             This attempt retries <span class="loom-digest">{Map.get(@evidence.retry, :previous_attempt_id)}</span>.
+          </p>
+          <p :if={@evidence.retry.status == :automatic_retry}>
+            This attempt failed and its step's retry policy scheduled attempt {Map.get(
+              @evidence.retry,
+              :next_attempt
+            )} of {Map.get(@evidence.retry, :max_attempts)} after {duration(
+              Map.get(@evidence.retry, :delay_ms)
+            )}, not before {timestamp(Map.get(@evidence.retry, :not_before_unix_ms))}.
           </p>
         </section>
         <.operation_capacity :if={Map.has_key?(@evidence, :capacity)} capacity={@evidence.capacity} />
@@ -2926,6 +2936,7 @@ defmodule Loom.Dashboard.Components do
   def label(:waiting_for_approval), do: "Waiting for approval"
   def label(:waiting_gate), do: "Waiting for approval"
   def label(:waiting_dependencies), do: "Waiting for dependencies"
+  def label(:retry_waiting), do: "Waiting to retry"
   def label(status), do: status |> to_string() |> String.replace("_", " ") |> String.capitalize()
   def count(rows, statuses), do: Enum.count(rows, &(&1.status in statuses))
 
@@ -3011,6 +3022,9 @@ defmodule Loom.Dashboard.Components do
 
   def event_description(%{type: "workflow_retry_scheduled"}), do: "Retry scheduled"
 
+  def event_description(%{type: "operation_retry_scheduled"}),
+    do: "Automatic retry scheduled after a failure"
+
   def event_description(%{type: "workflow_retry_schedule_cancelled"}),
     do: "Retry schedule cancelled"
 
@@ -3094,6 +3108,9 @@ defmodule Loom.Dashboard.Components do
 
   def step_reason(%{status: :waiting_gate}), do: "This step needs an approval from its host."
   def step_reason(%{status: :waiting_dependencies}), do: "Waiting for upstream steps to complete."
+
+  def step_reason(%{status: :retry_waiting}),
+    do: "The last attempt failed. Its retry policy starts a new attempt after the backoff delay."
 
   def step_reason(%{status: :uncertain}),
     do: "This step did not confirm completion. Review the latest recovery evidence."

@@ -68,6 +68,12 @@ defmodule Loom.Operation do
   repair step. A completed source result needs a receipt and fresh host `:repair`
   authorization before the engine consumes this evidence. Fingerprints describe
   host-defined domain progress; they do not authorize retry of unknown effects.
+
+  Optional `retryable: false` on a `:failed` result makes the failure final even
+  when the step declares an automatic `retry` policy, for example after input
+  validation fails. It never makes an uncertain outcome retryable. Optional
+  `retry_after_ms` (0–86,400,000), such as a provider's `Retry-After`, sets a
+  minimum delay before that retry.
   """
   def result(envelope, outcome, output, options \\ []) do
     Map.merge(Map.new(options), Map.take(envelope, @identity))
