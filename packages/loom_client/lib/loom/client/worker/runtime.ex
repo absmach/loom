@@ -129,6 +129,18 @@ defmodule Loom.Client.Worker.Runtime do
     end
   end
 
+  @doc "Answer the request that resumed the wait recorded under `key`; see `Loom.Journal.respond/3`."
+  def respond(%{session: session}, key, value) do
+    case GenServer.call(
+           session,
+           {:usage, :journal_begin, %{"key" => key, "kind" => "respond", "input" => value}},
+           5000
+         ) do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
   @doc "Join runtime children by spawn key; yields until all have finished. See `Loom.Journal.join/3`."
   def join(control, key, spawn_keys),
     do: pause(control, %{"key" => key, "kind" => "join", "keys" => spawn_keys})

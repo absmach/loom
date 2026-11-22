@@ -60,6 +60,11 @@ worker.run(stop_event)
 | `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; returns its workflow ID. |
 | `ctx.join(key, spawn_keys)` | Pauses until those children finish; returns `{key: {"status", "workflow_id", "output"}}`. |
 | `ctx.emit(channel, data)` | Appends JSON `data` to the run's output stream (progress, tokens); returns its sequence. |
+| `ctx.respond(key, value)` | Answers the request that resumed the wait recorded under `key`. |
+
+Callers send a synchronous request to a step waiting in code with
+`Client(url, app_token).send_request(run_id, step_id, name, value, request_id=..., timeout_ms=...)`;
+it returns the step's response.
 
 Backends follow a run's stream with an application credential:
 `for entry in Client(url, app_token).follow(run_id, after=last_seen): ...` yields entries

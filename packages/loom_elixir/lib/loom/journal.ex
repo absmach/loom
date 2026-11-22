@@ -100,6 +100,24 @@ defmodule Loom.Journal do
     end)
   end
 
+  @doc """
+  Answer the request that resumed the wait recorded under `key`
+  (`Loom.send_request/3` delivers a request as that wait's signal). The caller receives
+  `value` as the response. A later attempt may repeat the same response.
+  """
+  def respond(options, key, value) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(%{action: :begin_entry, key: key, kind: :respond, input: value}) do
+          {:ok, _} -> :ok
+          error -> error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
   defp pause(options, request, completed) do
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->

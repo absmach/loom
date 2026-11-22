@@ -29,6 +29,10 @@ def research(ctx):
             ctx.spawn(f"leaf/{n}", "leaf", {"n": n})
         results = ctx.join("all", ["leaf/1", "leaf/2"])
         return {k: v["output"] for k, v in sorted(results.items())}
+    if mode == "ask":
+        ok, question = ctx.wait("q1", "question", 60_000)
+        ctx.respond("q1", {"answer": question["q"].upper()})
+        return {"asked": question["q"]}
     if mode == "stream":
         for token in ("Hel", "lo", "!"):
             ctx.emit("tokens", {"text": token})

@@ -259,6 +259,12 @@ Replay of create/set/trigger still requires the command's current permission.
 | `set_event_trigger(client, id, command)` | `POST /v1/event-triggers/:id/set` | `command_id`, `expected_revision`, `enabled`, `reason` |
 | `publish_event(client, event)` | `POST /v1/events` | `event_id`, `type`, JSON `payload` (≤64 KiB); returns `runs` with `trigger_id`, `status` (`accepted`/`rejected`, `reason`) and `workflow_id` |
 
+`send_request(client, id, body)` posts `{request_id, step_id, name, value, timeout_ms}`
+to `/v1/runs/:run/requests` and returns `{response}` once the step answers with a
+journal `respond`. A step not waiting for `name` returns 409 `request_not_accepted`
+and a passed timeout returns 504 `request_timeout`; retrying a `request_id` returns
+the same response. Native permissions are `request` and `signal`.
+
 Native permissions are `manage_event_triggers`, `read_event_trigger`,
 `list_event_triggers` and `publish_event`; runs also need the trigger owner's current
 `submit` authority. Republishing an `event_id` returns the same runs. `GET /v1/events`
@@ -590,7 +596,8 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 | POST `/v1/worker/presence` | Session, sequence, operations and occupancy | `worker_presence` |
 | POST `/v1/worker/journal_begin` | Claimed identity, `key`, and either `effect` with optional JSON `input` (a call) or `kind` `sleep` with `duration_ms` / `wait` with `signal_name` and `timeout_ms` /
 `spawn` with `child` (a name declared in the step's `spawn`) and optional `input` /
-`join` with `keys` (1–64 spawn keys); returns `state` `new`, `completed` or `failed` (with `result`, and `wait_outcome` for waits), or `yield` | `worker_journal` |
+`join` with `keys` (1–64 spawn keys) / `respond` with the answered wait's `key` and
+the response as `input`; returns `state` `new`, `completed` or `failed` (with `result`, and `wait_outcome` for waits), or `yield` | `worker_journal` |
 | POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`), optional `result`, `receipt_ref` | `worker_journal` |
 | GET `/v1/runs/{id}/steps/{step}/journal` | One step's journal entries (application credentials) | `read` |
 | POST `/v1/worker/stream_emit` | Claimed, started identity, `channel` (1–64 bytes), optional JSON `data` (≤16 KiB); returns the entry's `sequence` | `worker_stream` |

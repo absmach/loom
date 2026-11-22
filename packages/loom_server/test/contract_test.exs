@@ -115,13 +115,15 @@ defmodule Loom.Server.ContractTest do
         schema = operation["requestBody"]["content"]["application/json"]["schema"]
         refute schema["additionalProperties"]
 
-        # publish_event is keyed by its event_id, which deduplicates the runs it starts.
+        # publish_event is keyed by its event_id, which deduplicates the runs it starts;
+        # send_request is keyed by its request_id, which returns the same response.
         unless operation["x-client-module"] in ["Loom.Client.Worker", "Loom.Client.Lifecycle"] or
                  operation["operationId"] in [
                    "lease_get",
                    "pool_get",
                    "validate_definition",
-                   "publish_event"
+                   "publish_event",
+                   "send_request"
                  ],
                do: assert("command_id" in schema["required"])
 

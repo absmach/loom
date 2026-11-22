@@ -177,6 +177,22 @@ defmodule Loom do
       end)
 
   @doc """
+  Send a request to a journaled step waiting in code with `Loom.Journal.wait/4`
+  and wait for its answer (`Loom.Journal.respond/3`). The request has `request_id`,
+  `workflow_id`, `step_id`, `name` (the wait's signal name), JSON `value` and
+  `timeout_ms` (1..60_000). Returns `{:ok, %{response: value}}`. Needs `:request`
+  and `:signal` authority. A step that is not waiting for `name` returns
+  `request_not_accepted`; a passed timeout returns `request_timeout` but the
+  request stays delivered. Retrying the same `request_id` returns the same response.
+  """
+  @spec send_request(instance(), context(), map()) :: result()
+  def send_request(instance, context, request),
+    do:
+      call(fn ->
+        :loom_request.request(instance, context, Map.put(request, :schema_version, 1))
+      end)
+
+  @doc """
   Read a run's output stream after sequence `:after` (default 0), with current
   `:read` authority. Options: `:limit` (1..500, default 100) and `:wait_ms`
   (0..25_000): with a wait, an empty page waits for new entries until the run

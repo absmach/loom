@@ -179,6 +179,10 @@ that resumes after it. `Runtime.spawn(control, key, name, input)` and
 `Runtime.join(control, key, spawn_keys)` start declared child runs and wait for them
 the same way. `Runtime.emit(control, channel, data)` appends to the run's output
 stream, which applications read with `Loom.Client.stream(client, run, after: n)`.
+`Runtime.respond(control, key, value)` answers a request that
+`Loom.Client.send_request/3` delivered to a wait. The default HTTP adapter never
+queues a request behind another on the same connection, so a long poll or a pending
+request does not delay the client's other calls.
 
 Implement `execute(envelope, control, options)` and optionally
 `recover(envelope, options)`. Execute returns string-keyed `outcome`, `output`,

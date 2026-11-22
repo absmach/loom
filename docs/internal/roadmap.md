@@ -83,7 +83,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 2. Agent model | First non-Elixir worker SDK: [Python](../../packages/loom_python/README.md), standard library only, journaled steps, sleeps, waits, spawn/join; release demo kills a worker after three calls | Shipped on main |
 | 3. Applications | Durable run output streams resumable by sequence (schema 17), long-poll JSON/SSE reads, and the [JavaScript client](../../packages/loom_js/README.md) | Shipped on main |
 | 3. Applications | Event triggers: publish one event to start every matching workflow, with payload filters and event-ID deduplication | Shipped on main |
-| 3. Applications | Synchronous request/response into a running workflow | Planned |
+| 3. Applications | Synchronous request/response into a step waiting in code, recorded before delivery so retries return the same response | Shipped on main |
 | 3. Applications | One agent-framework adapter (OpenAI Agents SDK, Vercel AI SDK or LangGraph) | Planned |
 | 4. Flow control | Input-derived concurrency keys and strategies; priority, debounce, throttling and tenant fairness | Planned |
 | 4. Flow control | Worker labels/affinity/sticky placement; bulk submission; second SDK | Planned |

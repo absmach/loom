@@ -81,6 +81,7 @@ defmodule Loom.Server.Command do
     ],
     set_event_trigger: @revision ++ [:enabled, :reason],
     publish_event: [:event_id, :type, {:payload, :json}],
+    workflow_request: [:request_id, :step_id, :name, {:value, :json}, :timeout_ms],
     set_definition_pause:
       @revision ++
         [

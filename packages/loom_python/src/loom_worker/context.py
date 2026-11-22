@@ -126,6 +126,14 @@ class Context:
             return False, None
         return True, reply.get("result")
 
+    def respond(self, key: str, value: Any) -> None:
+        """Answer the request that resumed the wait recorded under ``key``.
+
+        A caller's ``Client.send_request`` delivers its request as that wait's signal
+        and receives ``value``. A later attempt may repeat the same response.
+        """
+        self._begin({"key": key, "kind": "respond", "input": value})
+
     def spawn(self, key: str, name: str, input: Any = None) -> str:
         """Start a child run of the definition declared as ``name``; returns its workflow ID."""
         reply = self._begin({"key": key, "kind": "spawn", "child": name, "input": input})

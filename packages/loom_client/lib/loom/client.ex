@@ -96,6 +96,8 @@ defmodule Loom.Client do
 
   def publish_event(client, event), do: request(client, :post, "/v1/events", event)
 
+  def send_request(client, id, body), do: request(client, :post, path(id) <> "/requests", body)
+
   def stream(client, id, options \\ []),
     do: query(client, path(id) <> "/stream", options)
 

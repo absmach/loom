@@ -197,6 +197,8 @@ def generate():
     add("event_trigger", "get", "/v1/event-triggers/{trigger}")
     add("set_event_trigger", "post", "/v1/event-triggers/{trigger}/set", body=obj({**REV, "enabled": BOOL, "reason": string(4096)}))
     add("publish_event", "post", "/v1/events", body=obj({"event_id": ID, "type": ID, "payload": JSON_VALUE}))
+    add("send_request", "post", run + "/requests", body=obj({"request_id": ID, "step_id": ID, "name": ID,
+        "value": JSON_VALUE, "timeout_ms": integer(1, 60000)}))
     add("schedules", "get", "/v1/schedules", {"after_id": string(), "limit": integer(1, 100)})
     add("schedule", "get", "/v1/schedules/{schedule}")
     add("set_schedule", "post", "/v1/schedules/{schedule}/set", body=obj({**REV, "enabled": BOOL, "reason": string(4096)}))
@@ -299,7 +301,7 @@ def generate():
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     effects = enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
     add("worker_journal_begin", "post", "/v1/worker/journal_begin",
-        body=obj({**worker_identity, "key": ID, "kind": enum("call", "sleep", "wait", "spawn", "join"), "effect": effects,
+        body=obj({**worker_identity, "key": ID, "kind": enum("call", "sleep", "wait", "spawn", "join", "respond"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "signal_name": ID,
                   "timeout_ms": integer(1, 604800000), "child": ID, "keys": array(ID, 1, 64)},
                  ["kind", "effect", "input", "duration_ms", "signal_name", "timeout_ms", "child", "keys"]), role="worker")

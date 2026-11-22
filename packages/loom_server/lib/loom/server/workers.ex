@@ -181,7 +181,8 @@ defmodule Loom.Server.Workers do
                 "sleep" => :sleep,
                 "wait" => :wait,
                 "spawn" => :spawn,
-                "join" => :join
+                "join" => :join,
+                "respond" => :respond
               },
               kind,
               :invalid

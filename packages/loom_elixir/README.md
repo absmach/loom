@@ -688,6 +688,32 @@ resumed. Restart requires another explicit command; old receipt replay starts no
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
+## Synchronous requests to a running step
+
+A journaled step can serve requests while it runs: it waits in code and answers.
+
+```elixir
+# inside the step
+{:ok, %{"question" => q}} = Loom.Journal.wait(options, "q1", "question", 600_000)
+:ok = Loom.Journal.respond(options, "q1", %{"answer" => answer(q)})
+
+# a caller
+{:ok, %{response: %{"answer" => a}}} = Loom.send_request(instance, context, %{
+  request_id: "chat-42", workflow_id: run, step_id: "assistant", name: "question",
+  value: %{"question" => "What changed?"}, timeout_ms: 30_000})
+```
+
+The request is delivered as that wait's signal, so the step resumes on a new attempt
+and answers with `respond/3`; the caller gets the response in the same call. The
+request is recorded before delivery, so retrying a `request_id` (after a lost reply
+or a timeout) returns the same response instead of delivering again; the same ID with
+a different value is `idempotency_conflict`. A step that is not waiting for `name`
+returns `request_not_accepted` (retry once it waits); a passed `timeout_ms` (1..60_000)
+returns `request_timeout` while the request stays delivered; a run that finishes
+without answering returns `workflow_finished_without_response`. Over HTTP this is
+`POST /v1/runs/:run/requests`; Python callers use `Client.send_request` and steps
+`ctx.respond`.
+
 ## Event triggers
 
 ```elixir

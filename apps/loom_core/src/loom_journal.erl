@@ -45,6 +45,22 @@ begin_entry(Options, Envelope, Request) ->
 finish_begin(Options, Envelope, {submit, Id, Child}) -> submit_child(Options, Envelope, Id, Child);
 finish_begin(_, _, Reply) -> Reply.
 
+%% Answer the request that completed the wait recorded under `key` (see
+%% loom_request). The same response may be repeated by a later attempt.
+begin_record(Options, Envelope, #{key := Key, kind := respond} = Request) ->
+    Value = maps:get(input, Request, null),
+    case {valid_key(Key), bounded(Value)} of
+        {true, {ok, _}} ->
+            Store = loom_services:store(Options),
+            loom_store:transaction(Store, fun() ->
+                case current(Store, Options, Envelope) of
+                    {ok, _} -> respond_entry(Store, id(Envelope, Key), Value);
+                    Error -> Error
+                end
+            end);
+        {_, {error, _} = Error} -> Error;
+        _ -> err(invalid_request)
+    end;
 begin_record(Options, Envelope, #{key := Key} = Request) ->
     case {valid_key(Key), normalize(Request)} of
         {true, {ok, Kind, Effect, Input, Pause}} ->
@@ -213,6 +229,19 @@ settle_spawn(Store, Id, Status, Result) ->
         _ -> ok
     end.
 
+respond_entry(Store, Id, Value) ->
+    case loom_store:get(Store, journal_entries, Id) of
+        {ok, #journal_entry{data = #{kind := wait, status := completed, wait_outcome := signalled} = D}} ->
+            case maps:find(response, D) of
+                error ->
+                    put(Store, Id, D#{response => Value, responded_at_unix_ms => erlang:system_time(millisecond)}),
+                    {ok, #{state => completed}};
+                {ok, Value} -> {ok, #{state => completed}};
+                {ok, _} -> err(journal_conflict)
+            end;
+        _ -> err(respond_without_request)
+    end.
+
 %% The step's pending sleep or wait, if any (at most one: the attempt yields).
 waiting_entry(Store, #task{project_id = W, id = T}) ->
     case [R || R = #journal_entry{data = #{status := waiting}} <- loom_store:journal_entries(Store, W, T)] of
@@ -327,7 +356,8 @@ list(_, _, _) -> err(invalid_request).
 
 projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
-        finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome], D).
+        finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome,
+        response, responded_at_unix_ms], D).
 
 %% The attempt must be the step's live running attempt under an active run.
 current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, generation := G} = Envelope) ->

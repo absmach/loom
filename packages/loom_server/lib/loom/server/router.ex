@@ -556,6 +556,21 @@ defmodule Loom.Server.Router do
     )
   end
 
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "requests"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    command(
+      conn,
+      body,
+      :workflow_request,
+      %{workflow_id: id},
+      &Loom.send_request(config.instance, p.context, &1)
+    )
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "events"]} = conn, config, p, body) do
     command(conn, body, :publish_event, %{}, &Loom.publish_event(config.instance, p.context, &1))
   end
@@ -793,6 +808,9 @@ defmodule Loom.Server.Router do
   defp error(conn, code, detail \\ %{}) do
     status =
       case code do
+        :request_timeout ->
+          504
+
         :unauthorized ->
           401
 
@@ -837,6 +855,7 @@ defmodule Loom.Server.Router do
                :runtime_conflict,
                :schedule_overlap,
                :definition_paused,
+               :request_not_accepted,
                :claim_conflict,
                :stale_sequence,
                :lease_expired,

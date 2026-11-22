@@ -312,6 +312,9 @@ schema(set_event_trigger) -> object(#{schema_version => version, command_id => i
 schema(event_trigger_query) -> object(#{schema_version => version, trigger_id => id});
 schema(event_trigger_list) -> object(#{schema_version => version});
 schema(publish_event) -> object(#{schema_version => version, event_id => id, type => id, payload => json});
+%% Synchronous request to a journaled step waiting in code; the reply is its response.
+schema(workflow_request) -> object(#{schema_version => version, request_id => id, workflow_id => id,
+    step_id => id, name => id, value => json, timeout_ms => {integer, 1, 60000}});
 schema(budget_result) -> object(#{schema_version => version, command_id => id});
 schema(set_budget) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, budget_microunits => budget_limit, reason => {text, 4096}});

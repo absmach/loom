@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import threading
 import sys
 import tempfile
 import time
@@ -107,6 +108,27 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual([e["data"]["text"] for e in entries], ["Hel", "lo", "!"])
         self.assertEqual([e["sequence"] for e in entries], [1, 2, 3])
         self.assertEqual(list(self.app.follow(run_id, after=2, wait_ms=0))[0]["data"]["text"], "!")
+
+    def test_request_gets_the_step_response(self):
+        run_id = self.submit("ask")
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            self.worker.run_once()
+            run = self.app.get(f"/v1/runs/{run_id}")
+            if run["steps"][0]["status"] == "waiting_signal":
+                break
+        stop = threading.Event()
+        background = threading.Thread(target=self.worker.run, args=(stop, 0.05), daemon=True)
+        background.start()
+        try:
+            answer = self.app.send_request(run_id, "agent", "question", {"q": "hi"}, request_id="r1",
+                                           timeout_ms=15000)
+            self.assertEqual(answer, {"answer": "HI"})
+            self.assertEqual(self.app.send_request(run_id, "agent", "question", {"q": "hi"}, request_id="r1"),
+                             {"answer": "HI"})
+        finally:
+            stop.set()
+            background.join(timeout=5)
 
     def test_non_retryable_failure_is_final(self):
         run_id = self.submit("final")

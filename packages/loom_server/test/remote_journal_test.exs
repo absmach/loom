@@ -291,6 +291,51 @@ defmodule Loom.Server.RemoteJournalTest do
     assert to_string(body) =~ "event: loom_stream_page"
   end
 
+  test "a request reaches a remote step waiting in code and returns its response", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    wait =
+      Map.merge(first, %{
+        "key" => "q1",
+        "kind" => "wait",
+        "signal_name" => "question",
+        "timeout_ms" => 30_000
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, wait)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "q1"))
+
+    eventually(fn ->
+      match?({:ok, %{"steps" => [%{"status" => "waiting_signal"}]}}, Loom.Client.get(c.app, c.id))
+    end)
+
+    body = %{
+      "request_id" => "r1",
+      "step_id" => "draft",
+      "name" => "question",
+      "value" => %{"q" => "hi"},
+      "timeout_ms" => 10_000
+    }
+
+    asking = Task.async(fn -> Loom.Client.send_request(c.app, c.id, body) end)
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    resumed = %{wait | "attempt_id" => second["attempt_id"], "claim_id" => second["claim_id"]}
+
+    assert {:ok, %{"state" => "completed", "result" => %{"q" => "hi"}}} =
+             W.journal_begin(c.worker, resumed)
+
+    answer = Map.merge(second, %{"key" => "q1", "kind" => "respond", "input" => %{"a" => "HI"}})
+    assert {:ok, _} = W.journal_begin(c.worker, answer)
+
+    assert {:ok, %{"response" => %{"a" => "HI"}}} = Task.await(asking, 12_000)
+
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "request_not_accepted"}}}} =
+             Loom.Client.send_request(c.app, c.id, %{body | "request_id" => "r2"})
+  end
+
   defp leaf do
     Loom.Workflow.new("leaf",
       definition_version: "1",
