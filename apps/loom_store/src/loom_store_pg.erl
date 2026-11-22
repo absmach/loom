@@ -12,7 +12,7 @@
 -export([usage_calls/2,token_charge/2]).
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
--export([due_retries/3,reconciliation_page/3,remote_page/4,remote_held_count/1,pool_attempts/3,runtime_binding/2]).
+-export([due_retries/3,reconciliation_page/3,pending_notifications/2,remote_page/4,remote_held_count/1,pool_attempts/3,runtime_binding/2]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     case loom_pg_tx:active() of true->error({postgres,incompatible_transaction});false->ok end,
@@ -130,6 +130,10 @@ fold_cost_pages(H,F,A,After)->
 due_retries(H,Now,Limit) when is_integer(Now),is_integer(Limit),Limit>0,Limit=<1000 -> read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms <= $2 "
         "ORDER BY next_due_at_ms,workflow_id LIMIT $3",[instance(H),Now,Limit])
+end).
+pending_notifications(H,Limit) when is_integer(Limit),Limit>0,Limit=<1000 -> read_transaction(H,fun()->
+    rows(H,"SELECT payload FROM loom.notifications WHERE instance_id=$1 AND status='pending' "
+        "ORDER BY notification_id LIMIT $2",[instance(H),Limit])
 end).
 reconciliation_page(H,After,Limit) when is_integer(Limit),Limit>0,Limit=<1000 -> read_transaction(H,fun()->
     {Clause,Args}=case After of first->{"",[instance(H),Limit+1]};

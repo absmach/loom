@@ -135,6 +135,15 @@ local worker use, unresolved reservations, suspended runs and growing retained d
 Loom's optional API telemetry is bounded and ephemeral; export/store it in your
 host's monitoring system. Workflow events and accounting are durable separately.
 
+For alerting, configure `notification: %{types: [:run_failed, :run_suspended,
+:approval_needed, :budget_blocked], adapter: MyApp.Notifier}`. Each notification
+commits with the transition that caused it and is delivered at least once to your
+adapter, which forwards it to chat, email or paging and deduplicates on
+`notification_id`. `Loom.Notifier.status/1` reports delivered, retried and failed
+counts since the owner started; a failed record is kept after `max_attempts`.
+Pending notifications hold back workflow archival until they settle. See
+[`Loom.Notifier`](../packages/loom_elixir/lib/loom/notifier.ex).
+
 Unknown executor health, missing measurements and unavailable query panels should
 remain unknown. Local slots do not measure remote worker utilization. Event-window
 retention does not prune receipts, artifacts or every database table. The host must

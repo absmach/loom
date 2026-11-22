@@ -99,6 +99,7 @@ command contracts. Common options are:
 | `event_history_limit` | Optional event window pinned for new workflows. |
 | `activity` | Host redactor and bounded activity configuration. |
 | `telemetry` | Enable bounded local API telemetry; reads need separate authority. |
+| `notification` | Durable workflow notifications: `types`, host `adapter` (a `Loom.Notifier`), `adapter_options`, and optional `max_attempts`, `retry_delay_ms`, `timeout_ms`, `poll_ms`. Nothing is recorded unless `types` is set. |
 
 Keep operation versions and receipt verification compatible with retained attempts.
 Startup capacity defaults do not overwrite already persisted operator changes.

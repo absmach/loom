@@ -3,7 +3,7 @@
 %% synchronously during child initialization or shutdown.
 -module(loom_services).
 -export([start_child/4]).
--export([capacity_call/3, publish/4]).
+-export([capacity_call/3]).
 -export([store/1, notifications/1, resolve/1, available/1]).
 
 store(Options) -> maps:get(store, Options, default).
@@ -38,9 +38,3 @@ capacity_call(Server, Method, Args) ->
         _ -> Args
     end,
     apply(loom_capacity_manager, Method, [resolve(Server) | Bounded]).
-
-publish(Options, Type, ProjectId, TaskId) ->
-    case maps:find(notification_server, Options) of
-        error -> loom_notification_service:publish(Type, ProjectId, TaskId);
-        {ok, Server} -> loom_notification_service:publish(Server, Type, ProjectId, TaskId)
-    end.

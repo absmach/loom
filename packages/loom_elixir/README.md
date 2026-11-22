@@ -688,6 +688,24 @@ resumed. Restart requires another explicit command; old receipt replay starts no
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
+## Workflow notifications
+
+```elixir
+{Loom, id: "documents", storage: {:postgres, pool}, operations: ops, authorization: policy,
+ notification: %{types: [:run_failed, :run_suspended, :approval_needed, :budget_blocked],
+                 adapter: MyApp.Notifier, adapter_options: %{channel: "#ops"}}}
+```
+
+Types are `:run_failed`, `:run_suspended`, `:run_completed`, `:run_cancelled`,
+`:run_rejected`, `:approval_needed` (one per gate that starts waiting) and
+`:budget_blocked` (an admission denied by budget). A notification is stored in the
+same commit as its workflow transition and then delivered at least once by the
+instance's delivery owner through `MyApp.Notifier.notify/2` (a `Loom.Notifier`).
+The package holds identity, status and step id only, never inputs, outputs or
+receipts. Errors, crashes and timeouts retry with exponential backoff up to
+`max_attempts`; delivery never changes workflow state. Without `types`, nothing
+is recorded. See `Loom.Notifier` for the package fields and bounds.
+
 ## Sleeps, wait timeouts and conditions
 
 `Loom.Workflow.sleep/4` adds a durable pause, `Loom.Workflow.wait/6` accepts

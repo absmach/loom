@@ -126,9 +126,13 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
         {executions, E} -> {executions, loom_call_usage:finalize(E, Store)};
         _ -> Write
     end || Write <- Writes],
+    NotePrior = case Expected of {ok, PriorProject} -> PriorProject; _ -> none end,
+    Notes = loom_notify:derive(NotePrior, Updated, Statuses, Type, Revision, Options),
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],
-        [{projects, Updated} | SettledWrites ++ ChildWrites], [#event{project_id = Project#project.id, type = Type,
+        [{projects, Updated} | SettledWrites ++ ChildWrites ++ [{notifications, N} || N <- Notes]],
+        [#event{project_id = Project#project.id, type = Type,
             payload = #{workflow_revision => Revision, data => Data}, at = Now}]),
+    loom_notify:nudge(Options, Notes),
     %% Cancellation intent and its grace deadline share the lifecycle commit.
     %% A delayed scheduler must not expose cancelling + an unmarked live attempt
     %% to receipt observers and prematurely classify cooperative cleanup unknown.

@@ -53,6 +53,7 @@ init_store(Options) ->
                 remote => maps:get(remote, Options, #{}),
                 budget_microunits => maps:get(budget_microunits, Options, undefined),
                 event_history_limit => maps:get(event_history_limit, Options, undefined),
+                notification_types => maps:get(types, maps:get(notification, Options, #{}), []),
                 operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
                 activity => maps:get(activity, Options, undefined),
                 executor_inventory => maps:get(executor_inventory, Options, undefined),
@@ -162,10 +163,18 @@ valid_outstanding(N) -> is_integer(N) andalso N >= 0 andalso N =< 1000000.
 valid_budget(infinity) -> true;
 valid_budget(B) -> is_number(B) andalso B >= 0.
 valid_notification(N) when is_map(N) ->
-    lists:all(fun(K) -> lists:member(K, [adapter, adapter_options]) end, maps:keys(N))
+    lists:all(fun(K) -> lists:member(K, [adapter, adapter_options, types, max_attempts,
+            retry_delay_ms, timeout_ms, poll_ms]) end, maps:keys(N))
         andalso is_atom(maps:get(adapter, N, loom_notification_adapter_log))
-        andalso is_map(maps:get(adapter_options, N, #{}));
+        andalso is_map(maps:get(adapter_options, N, #{}))
+        andalso is_list(maps:get(types, N, [])) andalso length(maps:get(types, N, [])) =< 16
+        andalso lists:all(fun(T) -> lists:member(T, loom_notify:types()) end, maps:get(types, N, []))
+        andalso bounded(maps:get(max_attempts, N, 8), 1, 32)
+        andalso bounded(maps:get(retry_delay_ms, N, 1000), 0, 60000)
+        andalso bounded(maps:get(timeout_ms, N, 5000), 1, 30000)
+        andalso bounded(maps:get(poll_ms, N, 1000), 10, 60000);
 valid_notification(_) -> false.
+bounded(V, Min, Max) -> is_integer(V) andalso V >= Min andalso V =< Max.
 
 valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
     lists:all(fun

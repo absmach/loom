@@ -1,0 +1,72 @@
+%% Durable workflow notifications. A notification is recorded in the same commit
+%% as the workflow transition that causes it, so a crash cannot lose or invent
+%% one. Delivery is separate and at least once (loom_notification_service);
+%% receivers deduplicate on the stable notification id.
+%%
+%% Packages carry identity, status and step ids only: never inputs, outputs,
+%% receipts or credentials. Only host-configured types are recorded.
+-module(loom_notify).
+-include_lib("loom_store/include/loom_store.hrl").
+-export([types/0, derive/6, nudge/2, package/1]).
+
+types() -> [run_failed, run_suspended, run_completed, run_cancelled, run_rejected,
+    approval_needed, budget_blocked].
+
+%% Prior is the stored project before this save (or `none` on submission);
+%% Updated is the project being committed with its new statuses.
+derive(_, _, _, _, _, #{notification_types := []}) -> [];
+derive(Prior, Updated, Statuses, Type, Revision, #{notification_types := Wanted} = Options) ->
+    PriorStatus = case Prior of #project{status = S} -> S; _ -> none end,
+    PriorStatuses = case Prior of
+        #project{} -> maps:get(statuses, loom_workflow:metadata(Prior), #{});
+        _ -> #{}
+    end,
+    Run = case {PriorStatus, Updated#project.status} of
+        {Same, Same} -> [];
+        {_, failed} -> [{run_failed, undefined}];
+        {_, suspended} -> [{run_suspended, undefined}];
+        {_, completed} -> [{run_completed, undefined}];
+        {_, cancelled} -> [{run_cancelled, undefined}];
+        {_, rejected} -> [{run_rejected, undefined}];
+        _ -> []
+    end,
+    Gates = [{approval_needed, Task} || {Task, waiting_gate} <- lists:sort(maps:to_list(Statuses)),
+        maps:get(Task, PriorStatuses, undefined) =/= waiting_gate],
+    Budget = case Type of operation_budget_denied -> [{budget_blocked, undefined}]; _ -> [] end,
+    [record(Updated, Kind, Task, Revision, Options)
+        || {Kind, Task} <- Run ++ Gates ++ Budget, lists:member(Kind, Wanted)];
+derive(_, _, _, _, _, _) -> [].
+
+record(P, Kind, Task, Revision, Options) ->
+    W = loom_workflow:metadata(P),
+    Id = <<"ntf-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(
+        {maps:get(instance_id, Options), P#project.id, Revision, Kind, Task}, [deterministic])), lowercase))/binary>>,
+    Now = erlang:system_time(millisecond),
+    Step = case Task of
+        undefined -> null;
+        _ -> hd([maps:get(id, S) || S <- maps:get(steps, maps:get(definition, W)),
+            maps:get(maps:get(id, S), maps:get(task_ids, W)) =:= Task])
+    end,
+    Definition = maps:get(definition, W),
+    Content = #{schema_version => 1, notification_id => Id, type => Kind,
+        instance_id => maps:get(instance_id, W), scope => maps:get(scope, maps:get(context, W)),
+        workflow_id => P#project.id, host_run_id => maps:get(host_run_id, maps:get(submission, W)),
+        name => maps:get(name, Definition), definition_version => maps:get(definition_version, Definition),
+        workflow_status => P#project.status, workflow_revision => Revision, step_id => Step,
+        actor_id => P#project.requested_by, at_unix_ms => Now},
+    #notification{id = Id, project_id = P#project.id, task_id = Task, type = Kind,
+        recipient = P#project.requested_by, status = pending, content = Content,
+        delivery = #{attempts => 0, next_attempt_unix_ms => 0}, at = Now}.
+
+%% Wake the delivery owner after a commit. A missed nudge only delays delivery
+%% until its next poll; it never loses a recorded notification.
+nudge(_, []) -> ok;
+nudge(Options, _) ->
+    case maps:find(notification_server, Options) of
+        {ok, Server} -> try gen_server:cast(loom_services:resolve(Server), nudge) catch _:_ -> ok end;
+        error -> ok
+    end,
+    ok.
+
+package(#notification{content = Content, delivery = Delivery}) ->
+    Content#{attempt => maps:get(attempts, Delivery, 0) + 1}.
