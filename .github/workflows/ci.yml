@@ -1,0 +1,189 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  OTP_VERSION: "29"
+  ELIXIR_VERSION: "1.20.4"
+  REBAR3_VERSION: "3.27.0"
+  MIX_ENV: test
+
+jobs:
+  fast:
+    name: Docs, architecture and native contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            _build
+            ~/.cache/rebar3
+          key: rebar3-${{ runner.os }}-otp${{ env.OTP_VERSION }}-${{ hashFiles('rebar.lock') }}-${{ github.sha }}
+          restore-keys: rebar3-${{ runner.os }}-otp${{ env.OTP_VERSION }}-${{ hashFiles('rebar.lock') }}-
+      - run: python3 scripts/check_docs.py
+      - run: python3 scripts/check_architecture.py
+      - run: rebar3 eunit --module=loom_protocol_tests,loom_job_sup_tests,loom_query_projection_tests,loom_store_generic_tests,loom_cron_tests
+
+  elixir:
+    name: mix test (${{ matrix.package }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [loom_elixir, loom_server, loom_dashboard, loom_authoring, loom_client]
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            packages/${{ matrix.package }}/deps
+            packages/${{ matrix.package }}/_build
+          key: mix-${{ matrix.package }}-otp${{ env.OTP_VERSION }}-ex${{ env.ELIXIR_VERSION }}-${{ hashFiles(format('packages/{0}/mix.lock', matrix.package)) }}-${{ github.sha }}
+          restore-keys: mix-${{ matrix.package }}-otp${{ env.OTP_VERSION }}-ex${{ env.ELIXIR_VERSION }}-${{ hashFiles(format('packages/{0}/mix.lock', matrix.package)) }}-
+      - run: mix deps.get
+      - run: mix test
+
+  python-js:
+    name: Python worker SDK and JavaScript stream client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.9
+            3.13
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            packages/loom_server/deps
+            packages/loom_server/_build
+          key: mix-loom_server-otp${{ env.OTP_VERSION }}-ex${{ env.ELIXIR_VERSION }}-${{ hashFiles('packages/loom_server/mix.lock') }}-${{ github.sha }}
+          restore-keys: mix-loom_server-otp${{ env.OTP_VERSION }}-ex${{ env.ELIXIR_VERSION }}-${{ hashFiles('packages/loom_server/mix.lock') }}-
+      - name: Unit tests on the oldest supported Python
+        run: python3.9 -m unittest discover -s packages/loom_python/tests -p "test_unit.py" -v
+      - run: mix deps.get && mix compile
+        working-directory: packages/loom_server
+      - name: SDK and stream client against a disposable host
+        run: python3.13 scripts/check_python_worker.py
+
+  postgres-engine:
+    name: PostgreSQL engine runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            _build
+            ~/.cache/rebar3
+            packages/loom_elixir/deps
+            packages/loom_elixir/_build
+          key: pg-engine-otp${{ env.OTP_VERSION }}-ex${{ env.ELIXIR_VERSION }}-${{ hashFiles('rebar.lock', 'packages/loom_elixir/mix.lock') }}-${{ github.sha }}
+          restore-keys: pg-engine-otp${{ env.OTP_VERSION }}-ex${{ env.ELIXIR_VERSION }}-${{ hashFiles('rebar.lock', 'packages/loom_elixir/mix.lock') }}-
+      - run: mix deps.get
+        working-directory: packages/loom_elixir
+      - run: python3 scripts/check_postgres_engine.py --output "$RUNNER_TEMP/engine-check"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-engine-evidence
+          path: ${{ runner.temp }}/engine-check
+
+  postgres-server:
+    name: PostgreSQL server runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Read access to absmach/airlock, which the Airlock acceptance step builds against.
+      AIRLOCK_TOKEN: ${{ secrets.AIRLOCK_TOKEN }}
+    steps:
+      - name: Skip without Airlock access
+        if: env.AIRLOCK_TOKEN == ''
+        run: echo "::warning::AIRLOCK_TOKEN is not set; the PostgreSQL server runner did not run."
+      # Mirror the local layout: loom and airlock are sibling checkouts.
+      - if: env.AIRLOCK_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          path: loom
+      - if: env.AIRLOCK_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: absmach/airlock
+          token: ${{ secrets.AIRLOCK_TOKEN }}
+          path: airlock
+      - if: env.AIRLOCK_TOKEN != ''
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - if: env.AIRLOCK_TOKEN != ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: env.AIRLOCK_TOKEN != ''
+        name: Fetch dependencies
+        working-directory: loom
+        # The service-host check builds examples/service_host offline from the server's
+        # deps directory and runs workers from the client's, so both must hold its locks.
+        run: |
+          for p in packages/loom_server packages/loom_client packages/loom_airlock; do
+            (cd "$p" && mix deps.get)
+          done
+          (cd examples/service_host && MIX_DEPS_PATH="$PWD/../../packages/loom_server/deps" mix deps.get)
+      - if: env.AIRLOCK_TOKEN != ''
+        working-directory: loom
+        run: python3 scripts/check_postgres_server.py --output "$RUNNER_TEMP/server-check"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-server-evidence
+          path: ${{ runner.temp }}/server-check

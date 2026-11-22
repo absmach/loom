@@ -47,6 +47,23 @@ This tutorial checks submission, dependency output, gate approval and exact repl
 without database or provider calls. Check relative links and code examples when
 editing docs; do not rerun release qualification for prose changes.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `main` and on pull requests:
+
+| Job | Runs |
+| --- | --- |
+| Docs, architecture and native contracts | `check_docs.py`, `check_architecture.py` and the fast eunit modules above |
+| `mix test` (one job per package) | `loom_elixir`, `loom_server`, `loom_dashboard`, `loom_authoring`, `loom_client` on ETS |
+| Python worker SDK and JavaScript stream client | unit tests on Python 3.9, then `check_python_worker.py` |
+| PostgreSQL engine runner | `check_postgres_engine.py` |
+| PostgreSQL server runner | `check_postgres_server.py`, with Airlock cloned beside Loom |
+
+The server runner needs the `AIRLOCK_TOKEN` repository secret, a token with read
+access to `absmach/airlock`. Without it the job warns and runs nothing. Runner
+evidence directories are uploaded as artifacts when a job fails. Toolchain versions
+(OTP 29, Elixir 1.20.4, rebar3 3.27.0) are set at the top of the workflow.
+
 ## Python worker SDK
 
 ```sh
