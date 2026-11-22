@@ -79,7 +79,7 @@ Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 15}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 16}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -688,6 +688,36 @@ resumed. Restart requires another explicit command; old receipt replay starts no
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
+## Journaled operations: reuse work after a lost worker
+
+Register an operation with `journaled: true` and wrap each model call, tool call or
+other effect in `Loom.Journal.step/5`:
+
+```elixir
+operations: %{{"agent.research", "1"} =>
+  %{module: MyApp.Research, options: %{}, effect: :billable, journaled: true}}
+
+def execute(envelope, options) do
+  {:ok, plan} = Loom.Journal.step(options, "plan", :billable, envelope.input, fn ->
+    {:ok, MyLLM.plan(envelope.input)} end)
+  ...
+end
+```
+
+Each entry's intent commits before the effect and its result after it. Entries belong
+to the step, so a later attempt gets recorded results back without running `fun`
+again. If the worker is lost (a crash, an exception or an expired remote lease) and
+every open entry is `:read_only` or `:idempotent_mutation`, the engine records the
+attempt as `failed` with `retry.reason: :worker_lost` and starts the next attempt
+immediately, within `limits.max_attempts`. An open `:billable` or
+`:uncertain_mutation` entry suspends the run as before. Reusing a key with a
+different effect or input returns `journal_divergence`. Bounds: 256 entries, 64 KiB
+per input/result and 1 MiB of results per step. `journaled: true` is the host's
+attestation that every external effect of the operation goes through the journal.
+`Loom.journal(instance, context, workflow_id, step_id)` lists entries with their
+status, owning attempt and reuse count; the dashboard shows them as **Calls**.
+Journals are archived with their run and need schema 16.
+
 ## Workflow notifications
 
 ```elixir
@@ -854,7 +884,7 @@ ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_d
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-The PostgreSQL runtime requires schema 15. Apply migrations and runtime grants
+The PostgreSQL runtime requires schema 16. Apply migrations and runtime grants
 explicitly before startup; opening an instance does not migrate or create a backup.
 Back up the entire engine schema, host tables and external evidence together.
 See [Configuration](../../docs/configuration.md#durable-storage) and
@@ -1149,7 +1179,7 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
 See the [historical complete command example, lifecycle and testing guide](../../docs/archive/design/attempt-reports.md).
-The current PostgreSQL schema 15 is installed through explicit host administration.
+The current PostgreSQL schema 16 is installed through explicit host administration.
 
 ### PostgreSQL host effect receipts
 

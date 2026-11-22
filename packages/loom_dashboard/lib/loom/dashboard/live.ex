@@ -91,6 +91,7 @@ defmodule Loom.Dashboard.Live do
        measurements: nil,
        timeline: nil,
        spans: nil,
+       journal: nil,
        graph: nil,
        next_cursor: "",
        has_more: false,
@@ -1123,6 +1124,7 @@ defmodule Loom.Dashboard.Live do
           measurements: measurements,
           timeline: timeline,
           spans: nil,
+          journal: nil,
           actions: Actions.available(socket.assigns.resolver, access, run, step),
           selected: step,
           graph: Graph.layout(run.steps),
@@ -1258,6 +1260,7 @@ defmodule Loom.Dashboard.Live do
               )
               |> load_activity(access, run, step, evidence)
               |> load_spans(access, run, step, evidence)
+              |> load_journal(access, run, step)
 
             {:error, error} ->
               clear(socket, error)
@@ -1295,6 +1298,15 @@ defmodule Loom.Dashboard.Live do
         artifacts: nil,
         inspection: nil
       )
+
+  # Journaled steps list their recorded sub-steps. A missing or unauthorized
+  # journal only hides the Calls panel; it never replaces the run view.
+  defp load_journal(socket, access, run, step) do
+    case Loom.journal(access.instance, access.context, run.workflow_id, step.id) do
+      {:ok, %{entries: entries}} -> assign(socket, journal: entries)
+      _ -> assign(socket, journal: nil)
+    end
+  end
 
   defp load_spans(%{assigns: %{error: error}} = socket, _, _, _, _) when not is_nil(error),
     do: socket
@@ -2051,6 +2063,7 @@ defmodule Loom.Dashboard.Live do
             measurements={@measurements}
             timeline={@timeline}
             spans={@spans}
+            journal={@journal}
             artifacts={@artifacts}
           />
         </section>

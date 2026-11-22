@@ -49,7 +49,7 @@ expire_one({loom_store_pg,#{instance:=I}}=S,Sc,P)->
     end,Occurrences),
     lists:foreach(fun(Table)->{Name,_}=loom_pg_records:table(Table),
         {ok,_}=loom_pg_tx:query(S,["DELETE FROM loom.",Name," WHERE instance_id=$1 AND workflow_id=$2"],[I,Id])
-    end,[usage_calls,activity,notifications,events,cost_ledger,executions,tasks]),
+    end,[journal_entries,usage_calls,activity,notifications,events,cost_ledger,executions,tasks]),
     loom_store:delete(S,projects,Id),
     loom_store_lifecycle:put(S,Sc,archive,Id,A#{state=>expired,activated=>false}),ok.
 retain_charge(S,Sc,E)->

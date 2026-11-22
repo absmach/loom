@@ -32,11 +32,12 @@ defmodule Loom.Client.Worker.Session do
   def handle_call(:allowed, _, s), do: {:reply, not s.cancelled and now() < s.lease_until, s}
 
   def handle_call({:usage, action, fields}, _, s)
-      when action in [:reserve_usage, :capture_usage] do
+      when action in [:reserve_usage, :capture_usage, :journal_begin, :journal_commit] do
     reply =
-      if action == :capture_usage or (not s.cancelled and now() < s.lease_until),
-        do: apply(W, action, [s.opts[:client], Map.merge(fields, s.entry["identity"])]),
-        else: {:error, :lease_expired}
+      if action in [:capture_usage, :journal_commit] or
+           (not s.cancelled and now() < s.lease_until),
+         do: apply(W, action, [s.opts[:client], Map.merge(fields, s.entry["identity"])]),
+         else: {:error, :lease_expired}
 
     {:reply, reply, s}
   end

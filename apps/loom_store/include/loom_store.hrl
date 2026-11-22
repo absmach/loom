@@ -74,6 +74,8 @@
 -record(schedule_command, {id, data = #{}}).
 -record(schedule_occurrence, {id, data = #{}}).
 -record(usage_call, {id, data = #{}}).
+%% Journaled sub-step of one operation step, keyed {WorkflowId, TaskId, EntryKey}.
+-record(journal_entry, {id, data = #{}}).
 -record(resource_lease, {id, data = #{}}).
 -record(lease_command, {id, data = #{}}).
 

@@ -131,6 +131,7 @@ def generate():
     add("list", "get", "/v1/runs", LIST)
     add("events", "get", run + "/events", {"after_sequence": integer(), "limit": integer(1, 100), "types": array(ID, 1, 16)}, sse=True)
     add("attempts", "get", run + "/attempts", {**PAGE, "include_waits": BOOL, "attempt_scan_limit": integer(1, 10000)})
+    add("journal", "get", run + "/steps/{step}/journal")
     add("attempt", "get", attempt)
     for name in ["activity", "spans", "child_runs"]:
         add(name, "get", attempt + "/" + name.replace("_", "-"), EVIDENCE, sse=name == "activity")
@@ -286,6 +287,14 @@ def generate():
             optional = ["usage_microunits", "progress", "retryable", "retry_after_ms"]
         add("worker_" + action, "post", "/v1/worker/" + action, body=obj(fields, optional), role="worker")
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
+    effects = enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
+    add("worker_journal_begin", "post", "/v1/worker/journal_begin",
+        body=obj({**worker_identity, "key": ID, "effect": effects, "input": JSON_VALUE}, ["input"]), role="worker")
+    paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    add("worker_journal_commit", "post", "/v1/worker/journal_commit",
+        body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed"), "result": JSON_VALUE,
+                  "receipt_ref": ID}, ["result", "receipt_ref"]), role="worker")
+    paths["/v1/worker/journal_commit"]["post"]["x-client-module"] = "Loom.Client.Worker"
     for action in ["live", "ready"]:
         add("service_" + action, "get", "/health/" + action)
         op = paths["/health/" + action]["get"]

@@ -8,6 +8,7 @@
 %% and authority are rechecked.
 -module(loom_retry).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([recover_lost/4]).
 -export([delay_bounds_valid/1, eligible/1, check_definition/2, decide/5,
     delay/2, delay/3, arm/2, retried/1, projection/1]).
 
@@ -82,6 +83,25 @@ decide(P, T, E, Result, Options) ->
         _ -> final
     end.
 
+%% A journaled attempt whose worker was lost, with every open entry safe to run
+%% again, is replaced immediately: completed entries are reused and nothing that
+%% might have happened is repeated. Needs no step retry policy; the per-step
+%% attempt limit, deadline and run state still bound it.
+recover_lost(P, T, E, Options) ->
+    W = loom_workflow:metadata(P),
+    Limits = maps:get(limits, maps:get(definition, W)),
+    Attempt = E#execution.attempt,
+    Checks = [loom_journal:recoverable(Options, T, E),
+        Attempt < maps:get(max_attempts, Limits),
+        erlang:system_time(millisecond) < maps:get(deadline, W),
+        P#project.status =:= active, not maps:is_key(stop_target, W)],
+    case lists:all(fun(C) -> C end, Checks) of
+        true -> {retry, #{not_before_unix_ms => erlang:system_time(millisecond), delay_ms => 0,
+            attempt => Attempt, next_attempt => Attempt + 1, max_attempts => maps:get(max_attempts, Limits),
+            reason => worker_lost}};
+        false -> final
+    end.
+
 %% A worker's provider hint (for example Retry-After) can lengthen the delay
 %% beyond the exponential cap, never shorten it. The deadline check still applies.
 delay(Policy, Attempt, RetryAfter) -> min(?MAX_DELAY_MS, max(delay(Policy, Attempt), RetryAfter)).
@@ -132,5 +152,5 @@ retried(#execution{status = failed, result = #{automatic_retry := _}}) -> true;
 retried(_) -> false.
 
 projection(#execution{result = #{automatic_retry := Info}}) ->
-    maps:with([not_before_unix_ms, delay_ms, next_attempt, max_attempts], Info);
+    maps:with([not_before_unix_ms, delay_ms, next_attempt, max_attempts, reason], Info);
 projection(_) -> null.

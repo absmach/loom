@@ -17,7 +17,9 @@ defmodule Loom.Workers do
         :runtime_prepare,
         :runtime_bound,
         :runtime_stopped,
-        :runtime_status
+        :runtime_status,
+        :journal_begin,
+        :journal_commit
       ] do
     def unquote(action)(instance, context, command) do
       try do

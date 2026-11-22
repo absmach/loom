@@ -190,7 +190,8 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             %% rejected) for an uncertain mutation.
             lists:member(maps:get(automatic_retry, Entry, false), [true, false]) andalso
             not (maps:get(automatic_retry, Entry, false) =:= true andalso Effect =:= uncertain_mutation) andalso
-            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry]) end, maps:keys(Entry)) andalso
+            lists:member(maps:get(journaled, Entry, false), [true, false]) andalso
+            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled]) end, maps:keys(Entry)) andalso
             lists:member(maps:get(dispatch, Entry, execute), [execute, submit, remote]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false

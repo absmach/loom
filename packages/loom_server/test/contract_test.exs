@@ -32,7 +32,7 @@ defmodule Loom.Server.ContractTest do
           do: "worker_" <> to_string(function)
 
     assert Enum.sort(worker_operations) == Enum.sort(worker_client)
-    assert length(worker_operations) == 16
+    assert length(worker_operations) == 18
 
     lease_operations =
       for {_, path} <- spec["paths"],

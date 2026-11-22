@@ -6,6 +6,7 @@
 table(lifecycle)->{"lifecycle",["scope","kind","entry_id"]};
 table(projects)->{"workflows",["workflow_id"]};
 table(usage_calls)->{"usage_calls",["scope","call_id"]};
+table(journal_entries)->{"journal_entries",["workflow_id","task_id","entry_key"]};
 table(resource_leases)->{"resource_leases",["scope","resource_id"]};
 table(lease_commands)->{"lease_commands",["scope","command_id"]};
 table(tasks)->{"tasks",["task_id"]};
@@ -24,6 +25,7 @@ table(_)->error({postgres,invalid_table}).
 key(lifecycle,{Scope,Kind,Id})->[encode(Scope),atom_to_binary(Kind),Id];
 key(capacity_controls,K)->[encode(K)];
 key(usage_calls,{Scope,Id})->[encode(Scope),Id];
+key(journal_entries,{W,T,K})->[W,T,K];
 key(resource_leases,{Scope,Id})->[encode(Scope),Id];
 key(lease_commands,{Scope,Id})->[encode(Scope),Id];
 key(workflow_schedules,{Scope,Id})->[encode(Scope),Id];
@@ -44,6 +46,8 @@ row(_,usage_calls,#usage_call{id={Scope,Id},data=D}) ->
     {["scope","call_id","workflow_id","attempt_id","token_charge"],
         [encode(Scope),Id,maps:get(workflow_id,D),maps:get(attempt_id,D),
             maps:get(tokens,maps:get(settlement,D,#{}),maps:get(max_tokens,D))]};
+row(_,journal_entries,#journal_entry{id={W,T,K},data=D}) ->
+    {["workflow_id","task_id","entry_key","status"],[W,T,K,status(maps:get(status,D))]};
 row(_,resource_leases,#resource_lease{id={Scope,Id},data=D}) ->
     {["scope","resource_id","fence"],[encode(Scope),Id,maps:get(fence,D)]};
 row(_,lease_commands,#lease_command{id={Scope,Id}}) ->

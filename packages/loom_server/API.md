@@ -536,7 +536,7 @@ Cancellation grace is 0–30000 milliseconds, default zero. It allows verified c
 to settle while cancelling and never extends the original lease. No observed result
 means uncertainty. Independent worker supervision and receipt recovery are available
 in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
-The current host requires schema 15. Worker presence, named pools, resource fences
+The current host requires schema 16. Worker presence, named pools, resource fences
 and tracing are implemented; the [original fleet design](../../docs/archive/design/worker-fleet-plan.md)
 records the initial recovery rationale.
 
@@ -572,6 +572,9 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 | --- | --- | --- |
 | POST `/v1/runs/{id}/signals` | Revision-bound named signal | `signal` |
 | POST `/v1/worker/presence` | Session, sequence, operations and occupancy | `worker_presence` |
+| POST `/v1/worker/journal_begin` | Claimed identity, `key`, `effect`, optional JSON `input`; returns `state` `new`, `completed` or `failed` (with `result`) | `worker_journal` |
+| POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`), optional `result`, `receipt_ref` | `worker_journal` |
+| GET `/v1/runs/{id}/steps/{step}/journal` | One step's journal entries (application credentials) | `read` |
 | GET `/v1/workers` | Exact-scope ephemeral inventory | `observe_workers`, per-row `observe_worker` |
 | POST `/v1/worker/reserve_usage` | Stable-call cost/token reservation | `reserve_usage` and execution permissions |
 | POST `/v1/worker/capture_usage` | Immutable provider receipt capture | `capture_usage` |

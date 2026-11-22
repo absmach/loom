@@ -15,7 +15,9 @@ defmodule Loom.Server.Workers do
     "start" => :start,
     "heartbeat" => :heartbeat,
     "complete" => :complete,
-    "status" => :status
+    "status" => :status,
+    "journal_begin" => :journal_begin,
+    "journal_commit" => :journal_commit
   }
   @fields %{
     "call_id" => :call_id,
@@ -39,6 +41,10 @@ defmodule Loom.Server.Workers do
     "receipt_ref" => :receipt_ref,
     "usage_microunits" => :usage_microunits,
     "retryable" => :retryable,
+    "key" => :key,
+    "effect" => :effect,
+    "input" => :input,
+    "result" => :result,
     "retry_after_ms" => :retry_after_ms
   }
   @outcomes %{
@@ -152,6 +158,36 @@ defmodule Loom.Server.Workers do
         _ ->
           native
       end
+
+    # Journal entries: a fixed effect vocabulary and JSON input/result values.
+    native =
+      case Map.fetch(native, :effect) do
+        {:ok, effect} ->
+          case Enum.find(
+                 ~w(read_only billable idempotent_mutation uncertain_mutation)a,
+                 &(Atom.to_string(&1) == effect)
+               ) do
+            nil -> Map.put(native, :effect, :invalid)
+            atom -> Map.put(native, :effect, atom)
+          end
+
+        :error ->
+          native
+      end
+
+    native =
+      Enum.reduce([:input, :result], native, fn field, acc ->
+        case Map.fetch(acc, field) do
+          {:ok, value} ->
+            case Loom.Server.Command.input(value) do
+              {:ok, converted} -> Map.put(acc, field, converted)
+              _ -> Map.put(acc, field, :invalid)
+            end
+
+          :error ->
+            acc
+        end
+      end)
 
     native =
       case Map.fetch(native, :output) do

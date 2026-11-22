@@ -58,6 +58,8 @@ action(claim) -> worker_claim;
 action(start) -> worker_start;
 action(heartbeat) -> worker_heartbeat;
 action(complete) -> worker_complete;
+action(journal_begin) -> worker_journal;
+action(journal_commit) -> worker_journal;
 action(status) -> worker_status;
 action(runtime_prepare) -> runtime_prepare;
 action(runtime_bound) -> runtime_bound;
@@ -83,6 +85,17 @@ update(A, O, C, Cmd, P, E) ->
         {start, _, true} -> start(O, P, E, R);
         {heartbeat, _, true} -> heartbeat(O, Cmd, P, E, R);
         {complete, _, true} -> complete(O, Cmd, P, E, R);
+        {Journal, _, true} when Journal =:= journal_begin; Journal =:= journal_commit ->
+            case live(P, E, R) andalso maps:get(state, R) =:= started of
+                true ->
+                    I = maps:get(intent, E#execution.result),
+                    Request = maps:with([key, effect, input, outcome, result, receipt_ref], Cmd),
+                    case Journal of
+                        journal_begin -> loom_journal:begin_entry(O, I, Request);
+                        journal_commit -> loom_journal:commit(O, I, Request)
+                    end;
+                false -> err(lease_expired)
+            end;
         {Runtime, _, true} -> runtime(Runtime,O,Cmd,P,E,R)
     end.
 runtime(runtime_status,_,_,P,E,R)->
@@ -257,9 +270,12 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         runtime_bound -> [workflow_id,attempt_id,claim_id,session_id];
         runtime_stopped -> [workflow_id,attempt_id,claim_id,session_id,receipt_ref];
         pending -> [workflow_id]; complete -> [workflow_id, attempt_id, claim_id, outcome, output, receipt_ref];
+        journal_begin -> [workflow_id, attempt_id, claim_id, key, effect];
+        journal_commit -> [workflow_id, attempt_id, claim_id, key, outcome];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
-    Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms]; _ -> [] end,
-    lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status]) andalso
+    Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms];
+        journal_begin -> [input]; journal_commit -> [result, receipt_ref]; _ -> [] end,
+    lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso
         lists:all(fun(K) -> lists:member(K, Keys ++ Optional) end, maps:keys(Cmd)) andalso

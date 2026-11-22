@@ -85,6 +85,9 @@ defmodule Loom.Client do
   def get(client, id), do: request(client, :get, path(id))
   def list(client, options \\ []), do: query(client, "/v1/runs", options)
 
+  def journal(client, id, step),
+    do: query(client, path(id) <> "/steps/" <> segment(step) <> "/journal", [])
+
   def attempts(client, id, options \\ []),
     do: query(client, path(id) <> "/attempts", options)
 

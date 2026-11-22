@@ -1,0 +1,176 @@
+defmodule LoomJournalTest do
+  use ExUnit.Case, async: false
+
+  defmodule Policy do
+    @behaviour Loom.Authorization
+    def authorize(_, %{actor: %{authority_ref: "grant"}}, _, _), do: :allow
+    def authorize(_, _, _, _), do: :deny
+  end
+
+  # An agent-like operation: four journaled calls. The workflow input picks how the
+  # first attempt dies. Each real provider call is counted in ETS and reported.
+  defmodule Agent do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner, table: table} = options) do
+      mode = envelope.input["workflow"]["mode"]
+      first? = envelope.generation == 1
+      call = fn key -> provider(owner, table, key, envelope.generation) end
+
+      plan_input = if mode == "diverge" and not first?, do: %{"v" => 2}, else: %{"v" => 1}
+
+      with {:ok, _} <-
+             Loom.Journal.step(options, "plan", :billable, plan_input, fn -> call.("plan") end),
+           {:ok, _} <-
+             Loom.Journal.step(options, "search/0", :read_only, fn -> call.("search/0") end),
+           {:ok, _} <-
+             Loom.Journal.step(options, "search/1", :read_only, fn ->
+               if first? and mode == "crash_in_read", do: raise("lost during search")
+               call.("search/1")
+             end) do
+        if first? and mode in ["crash_after_three", "diverge"], do: raise("worker lost")
+
+        {:ok, answer} =
+          Loom.Journal.step(options, "answer", :billable, fn ->
+            if first? and mode == "crash_in_billable", do: raise("lost during model call")
+            call.("answer")
+          end)
+
+        Loom.Operation.result(envelope, :completed, %{"answer" => answer})
+      else
+        {:error, error} ->
+          Loom.Operation.result(envelope, :failed, %{"journal" => inspect(error)})
+      end
+    end
+
+    defp provider(owner, table, key, generation) do
+      :ets.update_counter(table, key, 1, {key, 0})
+      send(owner, {:provider_call, key, generation})
+      {:ok, %{"value" => key}}
+    end
+  end
+
+  defmodule Plain do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      reply = Loom.Journal.step(options, "x", :read_only, fn -> {:ok, 1} end)
+      Loom.Operation.result(envelope, :completed, %{"reply" => inspect(reply)})
+    end
+  end
+
+  @context %{
+    schema_version: 1,
+    scope: %{application: "sdk", tenant: "t", resource: "journal"},
+    actor: %{id: "user", authority_ref: "grant"}
+  }
+
+  setup do
+    table = :ets.new(:provider_calls, [:public])
+
+    agent = %{
+      module: Agent,
+      options: %{owner: self(), table: table},
+      effect: :billable,
+      journaled: true
+    }
+
+    plain = %{module: Plain, options: %{}, effect: :read_only}
+
+    i =
+      start_supervised!(
+        {Loom,
+         id: Loom.PostgresTestStorage.id(),
+         storage: Loom.PostgresTestStorage.storage(),
+         authorization: %{module: Policy, options: %{}},
+         operations: %{{"agent.research", "1"} => agent, {"plain.op", "1"} => plain}}
+      )
+
+    %{i: i, table: table}
+  end
+
+  defp definition(operation) do
+    Loom.Workflow.new("research",
+      definition_version: "1",
+      policy_version: "1",
+      limits: %{
+        max_steps: 8,
+        max_attempts: 3,
+        max_duration_ms: 60_000,
+        max_output_bytes: 4096,
+        max_cost_microunits: 0
+      }
+    )
+    |> Loom.Workflow.operation("research", operation, "1")
+  end
+
+  defp run(i, mode, operation \\ "agent.research") do
+    command = Loom.Workflow.submission(definition(operation), mode, mode, %{"mode" => mode})
+    {:ok, %{workflow_id: id}} = Loom.submit(i, @context, command)
+    id
+  end
+
+  defp calls(table, key), do: Enum.find_value(:ets.lookup(table, key), 0, fn {_, n} -> n end)
+
+  test "a lost worker after three calls is replaced and the calls are not repeated", %{
+    i: i,
+    table: t
+  } do
+    id = run(i, "crash_after_three")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :completed)
+
+    assert Enum.map(~w(plan search/0 search/1 answer), &calls(t, &1)) == [1, 1, 1, 1]
+    refute_received {:provider_call, "plan", 2}
+
+    [first, second] = hd(snapshot.steps).attempts |> Enum.sort_by(& &1.number)
+    assert first.status == :failed and second.status == :completed
+    assert first.retry.status == :automatic_retry and first.retry.reason == :worker_lost
+    assert first.retry.delay_ms == 0
+
+    {:ok, %{entries: entries}} = Loom.journal(i, @context, id, "research")
+
+    assert Enum.map(entries, &{&1.key, &1.status, &1.reused_count}) == [
+             {"answer", :completed, 0},
+             {"plan", :completed, 1},
+             {"search/0", :completed, 1},
+             {"search/1", :completed, 1}
+           ]
+
+    {:ok, events} = Loom.events(i, @context, id)
+
+    assert Enum.any?(events.events, fn e ->
+             e.type == "operation_retry_scheduled" and e.data["reason"] == "worker_lost"
+           end)
+  end
+
+  test "an open read-only call is run again by the replacement attempt", %{i: i, table: t} do
+    id = run(i, "crash_in_read")
+    {:ok, _} = Loom.Testing.await_status(i, @context, id, :completed)
+    assert calls(t, "plan") == 1 and calls(t, "search/0") == 1
+    assert calls(t, "search/1") == 1
+    assert_received {:provider_call, "search/1", 2}
+  end
+
+  test "an open billable call suspends the run instead of repeating it", %{i: i, table: t} do
+    id = run(i, "crash_in_billable")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :suspended)
+    assert [%{status: :uncertain}] = hd(snapshot.steps).attempts
+    assert calls(t, "answer") == 0
+    {:ok, %{entries: entries}} = Loom.journal(i, @context, id, "research")
+    assert %{status: :open, effect: :billable} = Enum.find(entries, &(&1.key == "answer"))
+  end
+
+  test "a changed input for a recorded key is a divergence, not a silent reuse", %{i: i, table: t} do
+    id = run(i, "diverge")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :failed)
+    attempt = hd(snapshot.steps).attempts |> Enum.max_by(& &1.number)
+    {:ok, evidence} = Loom.attempt(i, @context, id, "research", attempt.attempt_id)
+    assert inspect(evidence.output) =~ "journal_divergence"
+    assert calls(t, "plan") == 1
+  end
+
+  test "an operation not registered as journaled cannot journal", %{i: i} do
+    id = run(i, "plain", "plain.op")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :completed)
+    assert hd(snapshot.steps).output["reply"] =~ "journal_not_enabled"
+    assert {:ok, %{entries: []}} = Loom.journal(i, @context, id, "research")
+  end
+end

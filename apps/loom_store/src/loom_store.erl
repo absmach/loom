@@ -25,7 +25,7 @@
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
--export([due_retries/3, reconciliation_page/3, pending_notifications/2]).
+-export([due_retries/3, reconciliation_page/3, pending_notifications/2, journal_entries/3]).
 
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
@@ -58,6 +58,13 @@ due_retries(H, Now, Limit) when is_integer(Now), is_integer(Limit), Limit > 0, L
     Ordered = lists:sort([{At, P#project.id, P} || P <- list(H, projects),
         At <- [loom_store_pending:retry_at(P)], is_integer(At), At =< Now]),
     [P || {_, _, P} <- lists:sublist(Ordered, Limit)].
+%% One step's journal in key order, bounded to 257 rows so callers can detect
+%% an overfull journal without loading an unbounded set.
+journal_entries({loom_store_pg, _} = H, WorkflowId, TaskId) -> loom_store_pg:journal_entries(H, WorkflowId, TaskId);
+journal_entries(H, WorkflowId, TaskId) ->
+    lists:sublist(lists:keysort(#journal_entry.id, list_by(H, journal_entries,
+        fun(#journal_entry{id = {W, T, _}}) -> W =:= WorkflowId andalso T =:= TaskId end)), 257).
+
 %% Undelivered notifications in id order, for the instance's delivery owner.
 pending_notifications({loom_store_pg, _} = H, Limit) -> loom_store_pg:pending_notifications(H, Limit);
 pending_notifications(H, Limit) when is_integer(Limit), Limit > 0, Limit =< 1000 ->

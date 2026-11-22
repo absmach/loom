@@ -373,6 +373,15 @@ defmodule Loom.Server.Router do
     query(conn, :none, fn _ -> Loom.get(config.instance, p.context, id) end)
   end
 
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "runs", id, "steps", step, "journal"]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :none, fn _ -> Loom.journal(config.instance, p.context, id, step) end)
+  end
+
   defp dispatch(%{method: "GET", path_info: ["v1", "runs", id, "attempts"]} = conn, config, p, _) do
     query(conn, :attempts, &Loom.attempts(config.instance, p.context, id, &1))
   end

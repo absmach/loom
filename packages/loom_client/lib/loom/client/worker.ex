@@ -35,7 +35,9 @@ defmodule Loom.Client.Worker do
         :start,
         :heartbeat,
         :complete,
-        :status
+        :status,
+        :journal_begin,
+        :journal_commit
       ] do
     def unquote(action)(client, command),
       do:

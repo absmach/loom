@@ -28,8 +28,13 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
     {ok, Project} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
     W = loom_workflow:metadata(Project), Context = maps:get(context, W),
     Registry = maps:get(operations, Options),
-    #{module := Module, options := OperationOptions} = Registration = maps:get(
+    #{module := Module, options := BaseOptions} = Registration = maps:get(
         {maps:get(operation, Envelope), maps:get(operation_version, Envelope)}, Registry),
+    %% Journaled operations receive a closure bound to this exact attempt.
+    OperationOptions = case maps:get(journaled, Registration, false) of
+        true -> BaseOptions#{loom_journal => loom_journal:callback(Options, Envelope)};
+        false -> BaseOptions
+    end,
     Dispatch = maps:get(dispatch, Registration, execute),
     case execution_authority(Project, Options, Context, Envelope) of
         ok ->

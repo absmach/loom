@@ -50,6 +50,44 @@ defmodule Loom.Client.Worker.Runtime do
     :exit, _ -> false
   end
 
+  @doc """
+  Run one journaled sub-step under the claimed attempt (agent step contract).
+  `effect` is "read_only", "billable", "idempotent_mutation" or "uncertain_mutation";
+  `input` is the JSON the call depends on. A recorded result from an earlier attempt
+  is returned without calling `fun`. Otherwise `fun` runs and must return
+  `{:ok, result}` or `{:error, result}` (JSON), which is recorded. A raise leaves
+  the entry open; the engine then decides recovery from its effect class.
+  The operation registration must declare `journaled: true`.
+  """
+  def step(%{session: session}, key, effect, input, fun) when is_function(fun, 0) do
+    begin = %{"key" => key, "effect" => effect, "input" => input}
+
+    case GenServer.call(session, {:usage, :journal_begin, begin}, 5000) do
+      {:ok, %{"state" => "completed", "result" => result}} ->
+        {:ok, result}
+
+      {:ok, %{"state" => "failed", "result" => result}} ->
+        {:error, result}
+
+      {:ok, %{"state" => "new"}} ->
+        {outcome, result} =
+          case fun.() do
+            {:ok, result} -> {"completed", result}
+            {:error, result} -> {"failed", result}
+          end
+
+        commit = %{"key" => key, "outcome" => outcome, "result" => result}
+
+        case GenServer.call(session, {:usage, :journal_commit, commit}, 5000) do
+          {:ok, _} -> if outcome == "completed", do: {:ok, result}, else: {:error, result}
+          error -> error
+        end
+
+      error ->
+        error
+    end
+  end
+
   @doc "Reserve a stable provider call before effects; provider adapters must enforce its maximums."
   def reserve_usage(%{session: session}, call_id, max_microunits, max_tokens),
     do:

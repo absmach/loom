@@ -45,7 +45,7 @@ counts(S,Scope) ->
 bundle(S,Id) -> loom_store:read_transaction(S,fun()->
     {ok,P}=loom_store:get(S,projects,Id),
     Rows=[{projects,P}]++lists:append([[{T,R}||R<-records(S,T,Id)]||T<-
-        [tasks,executions,events,notifications,cost_ledger,activity,usage_calls]]),
+        [tasks,executions,events,notifications,cost_ledger,activity,usage_calls,journal_entries]]),
     case length(Rows)=<10000 of true->ok;false->error({loom_store,query_limit_exceeded}) end,
     Encoded=[{T,element(2,R),loom_pg_records:encode(R)}||{T,R}<-Rows],
     case lists:sum([byte_size(B)||{_,_,B}<-Encoded])=<16777216 of
@@ -69,6 +69,7 @@ belongs(#notification{project_id=Id},Id,_)->true;
 belongs(#cost_ledger_entry{data=#{project_id:=Id}},Id,_)->true;
 belongs(#activity{id=Id},_,Attempts)->lists:member(Id,Attempts);
 belongs(#usage_call{data=#{workflow_id:=Id}},Id,_)->true;
+belongs(#journal_entry{id={Id,_,_}},Id,_)->true;
 belongs(_,_,_)->false.
 
 imported({loom_store_pg,#{instance:=I}}=S) -> loom_store:read_transaction(S,fun()->

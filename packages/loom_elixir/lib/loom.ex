@@ -131,6 +131,18 @@ defmodule Loom do
       end)
 
   @doc """
+  Read one step's journal (agent step contract) with current `:read` authority:
+  each entry's key, kind, effect, status, owning attempt and generation, times,
+  recorded result, receipt and how often later attempts reused it.
+  """
+  @spec journal(instance(), context(), String.t(), String.t()) :: result()
+  def journal(instance, context, workflow_id, step_id),
+    do:
+      call(fn ->
+        :loom_journal.list(instance, context, %{workflow_id: workflow_id, step_id: step_id})
+      end)
+
+  @doc """
   Read whether new runs of one definition `name` are paused in the caller's scope,
   with `:observe_definition_pause` authority. An unpaused name reports revision 0.
   """

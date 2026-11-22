@@ -1309,6 +1309,7 @@ defmodule Loom.Dashboard.Components do
   attr(:measurements, :any, default: nil)
   attr(:timeline, :any, default: nil)
   attr(:spans, :any, default: nil)
+  attr(:journal, :any, default: nil)
 
   attr(:failure_event, :any, default: nil)
 
@@ -1640,6 +1641,7 @@ defmodule Loom.Dashboard.Components do
                 <.execution_evidence
                   :if={@selected.kind == :operation}
                   step={@selected}
+                  journal={assigns[:journal]}
                   evidence={if @params["wait"] in [nil, ""], do: @evidence}
                   error={if @params["wait"] in [nil, ""], do: @evidence_error}
                   run={@run}
@@ -1926,6 +1928,7 @@ defmodule Loom.Dashboard.Components do
   attr(:run, :map, required: true)
   attr(:base, :string, required: true)
   attr(:params, :map, required: true)
+  attr(:journal, :any, default: nil)
 
   def execution_evidence(assigns) do
     ~H"""
@@ -2049,6 +2052,31 @@ defmodule Loom.Dashboard.Components do
               Map.get(@evidence.retry, :delay_ms)
             )}, not before {timestamp(Map.get(@evidence.retry, :not_before_unix_ms))}.
           </p>
+        </section>
+        <section :if={assigns[:journal] not in [nil, []]} id="attempt-journal" class="loom-panel">
+          <h3>Calls</h3>
+          <p>
+            Recorded sub-steps of this step. Completed calls are reused by later attempts instead of running again.
+          </p>
+          <table class="loom-table">
+            <thead>
+              <tr>
+                <th>Key</th><th>Effect</th><th>Status</th><th>Attempt</th><th>Reused</th><th>
+                  Duration
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={entry <- @journal}>
+                <td><code>{entry.key}</code></td>
+                <td>{label(entry.effect)}</td>
+                <td>{label(entry.status)}</td>
+                <td><span class="loom-digest">{entry.attempt_id}</span></td>
+                <td>{entry.reused_count}</td>
+                <td>{journal_duration(entry)}</td>
+              </tr>
+            </tbody>
+          </table>
         </section>
         <.operation_capacity :if={Map.has_key?(@evidence, :capacity)} capacity={@evidence.capacity} />
         <.remote_submission
@@ -3105,6 +3133,12 @@ defmodule Loom.Dashboard.Components do
       "The repair passed its progress checks. This admission remains counted across retries and restarts."
 
   defp repair_status(_), do: "Waiting for verified progress evidence from the host."
+
+  def journal_duration(%{began_at_unix_ms: began, finished_at_unix_ms: finished})
+      when is_integer(began) and is_integer(finished),
+      do: duration(finished - began)
+
+  def journal_duration(_), do: "—"
 
   def step_reason(%{repair: %{status: :blocked, reason: reason}}),
     do: Loom.Dashboard.Actions.error(reason)

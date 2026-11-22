@@ -168,6 +168,11 @@ and uses the server's lease duration against a conservative local monotonic dead
 Credential providers are called per request; keep the same server actor/scope when
 rotating a worker's credential.
 
+For operations registered with `journaled: true`, wrap each effect in
+`Loom.Client.Worker.Runtime.step(control, key, effect, input, fun)`: recorded results
+from an earlier attempt are returned without calling `fun`, and a lost lease with
+only safe open entries starts the next attempt automatically.
+
 Implement `execute(envelope, control, options)` and optionally
 `recover(envelope, options)`. Execute returns string-keyed `outcome`, `output`,
 `receipt_ref`, optional `usage_microunits`, optional boolean `retryable` and optional

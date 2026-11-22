@@ -50,6 +50,11 @@ engine admits it under capacity, budget and policy checks. Its **attempt** retai
 one concrete invocation, including an operation ID, generation, deadline and input
 digest. A retry creates another attempt and retains the earlier evidence.
 
+A **journaled** operation records each model or tool call as a step journal entry.
+Later attempts of the step reuse recorded results, and a lost worker whose open
+entries are all safe to repeat is replaced automatically. See the SDK's
+[journal reference](../packages/loom_elixir/README.md#journaled-operations-reuse-work-after-a-lost-worker).
+
 A step can declare an **automatic retry** policy with a maximum attempt count and
 exponential backoff. It applies only when a read-only or idempotent operation, or
 a billable one the host has opted in, reports a definite `failed` result; the step waits in `retry_waiting` and then

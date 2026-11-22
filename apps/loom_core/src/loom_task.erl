@@ -102,7 +102,11 @@ handle_event(Type, {complete_running, #{operation_result := R} = Result}, runnin
 handle_event(info, retry_due, retry_waiting, D) ->
     transition(cast, ready, D);
 handle_event(Type, {fail_running, Reason}, running, D = #{task := T}) ->
-    transition(Type, uncertain, D#{task => T#task{execution_history = T#task.execution_history ++ [{failed, Reason}]}});
+    {Status, Recorded, Next} = case worker_lost(D) of
+        {retry, Lost} -> {retry_waiting, #{worker_lost => true, automatic_retry => recovery(Lost)}, Lost};
+        final -> {uncertain, {failed, Reason}, D}
+    end,
+    transition(Type, Status, Next#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}});
 handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:= approve; Decision =:= reject ->
     transition(Type, case Decision of approve -> completed; reject -> rejected end, D);
 handle_event(Type, {operation_limit_reached, Reason}, _, D = #{task := T}) ->
@@ -134,7 +138,22 @@ reply(_, D) -> {keep_state, D}.
 %% A definite failure may become a delayed new attempt. The decision and its
 %% not-before instant commit with the failed attempt; the attempt itself stays
 %% `failed` and is marked as replaced so continuation treats it as settled.
-automatic_retry(failed, not_applicable, R, Recorded, D = #{task := T, options := O, execution := E}) ->
+%% An embedded exception or a remote worker that never reported is a lost
+%% worker: a journaled step with only safe open entries is replaced at once.
+automatic_retry(Status, not_applicable, #{output := #{<<"reason">> := <<"executor_failed">>}} = R, Recorded, D)
+        when Status =:= failed; Status =:= uncertain ->
+    case worker_lost(D) of
+        {retry, Next} -> {retry_waiting, Recorded#{worker_lost => true, automatic_retry => recovery(Next)}, Next};
+        final -> automatic_retry(Status, plain, R, Recorded, D)
+    end;
+automatic_retry(uncertain, not_applicable, _, Recorded, D = #{execution := #execution{result = #{remote_worker := RW}}})
+        when not is_map_key(reported_result, RW) ->
+    case worker_lost(D) of
+        {retry, Next} -> {retry_waiting, Recorded#{worker_lost => true, automatic_retry => recovery(Next)}, Next};
+        final -> {uncertain, Recorded, D}
+    end;
+automatic_retry(failed, Loop, R, Recorded, D = #{task := T, options := O, execution := E})
+        when Loop =:= not_applicable; Loop =:= plain ->
     case loom_store:get(loom_services:store(O), projects, T#task.project_id) of
         {ok, P = #project{planning_context = #{workflow := _}}} ->
             case loom_retry:decide(P, T, E, R, O) of
@@ -146,6 +165,23 @@ automatic_retry(failed, not_applicable, R, Recorded, D = #{task := T, options :=
         _ -> {failed, Recorded, D}
     end;
 automatic_retry(Status, _, _, Recorded, D) -> {Status, Recorded, D}.
+
+recovery(#{execution := #execution{result = #{automatic_retry := Info}}}) -> Info.
+
+%% Worker loss on a journaled step with only safe open entries becomes an
+%% immediate replacement attempt; anything else stays as reported.
+worker_lost(D = #{task := T, options := O, execution := E}) ->
+    case loom_store:get(loom_services:store(O), projects, T#task.project_id) of
+        {ok, P = #project{planning_context = #{workflow := _}}} ->
+            case loom_retry:recover_lost(P, T, E, O) of
+                {retry, Info} ->
+                    {retry, D#{execution => E#execution{status = failed,
+                        result = (E#execution.result)#{automatic_retry => Info}}}};
+                final -> final
+            end;
+        _ -> final
+    end;
+worker_lost(_) -> final.
 
 %% The step, attempt (including its intent/result), projection and event cross
 %% the durability boundary together. A worker is started only after this returns.
@@ -161,7 +197,8 @@ persist(T, #{options := O} = D) ->
                 [#{skipped := Condition} | _] when T#task.status =:= skipped ->
                     {step_skipped, #{<<"condition_step">> => maps:get(step, Condition)}};
                 [#{automatic_retry := Info} | _] when T#task.status =:= retry_waiting ->
-                    {operation_retry_scheduled, #{<<"attempt">> => maps:get(attempt, Info),
+                    {operation_retry_scheduled, #{<<"reason">> => atom_to_binary(maps:get(reason, Info, failure)),
+                        <<"attempt">> => maps:get(attempt, Info),
                         <<"next_attempt">> => maps:get(next_attempt, Info),
                         <<"not_before_unix_ms">> => maps:get(not_before_unix_ms, Info),
                         <<"delay_ms">> => maps:get(delay_ms, Info)}};

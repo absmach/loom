@@ -1,6 +1,13 @@
 # Proposal: agent step contract
 
-**Status:** proposed, 22 November 2026. Not implemented. Phase 2 of the
+**Status:** J1 implemented on `main`, 22 November 2026 (journal storage in schema 16,
+embedded and HTTP begin/commit, automatic recovery after worker loss, journal reads
+and the dashboard Calls panel). J2 (yields), J3 (runtime children) and the first
+non-Elixir SDK remain proposed. J1 differs from this text in three ways: journaling is
+enabled by the registration flag alone (no per-step `journal` field), every entry
+effect class is accepted under that attestation, and automatic recovery covers worker
+loss while the coordinator runs; a node restart still follows the configured recovery
+mode. Phase 2 of the
 [competitive parity plan](../roadmap.md#competitive-parity-and-agent-execution-plan).
 
 ## Problem

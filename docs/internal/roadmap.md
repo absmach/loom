@@ -24,7 +24,7 @@ deferred; recorded compatibility checks do not imply a production cutover.
 | Area | Current status and source of truth |
 | --- | --- |
 | Platform release | [v0.1.0](../releases/v0.1.0.md) is tagged and released; later `main` changes are not retroactive release evidence. |
-| Engine and persistence | PostgreSQL-only durable runtime, schema 15, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
+| Engine and persistence | PostgreSQL-only durable runtime, schema 16, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
 | Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. Automatic step retry with exponential backoff for definite failures of read-only/idempotent operations, and of billable ones with host consent and settled usage, is on `main` after v0.1.0. [Execution primitives](../execution-primitives.md), [automatic retry](../../packages/loom_elixir/README.md#automatic-retry-with-backoff) |
 | Service and workers | Authenticated HTTP/JSON/SSE, independent client, worker routing/claims, multi-scope worker credentials, journals and bounded recovery. [Server](../../packages/loom_server/README.md) |
 | Authoring | CLI/MCP catalogue, advanced workflow schemas, diagnostics, deterministic fixtures, immutable artifacts and reviewed promotion. [Authoring](../authoring.md) |
@@ -75,7 +75,8 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 1. Basics | One-off scheduled submissions (`once: true` schedules) | Shipped on main |
 | 1. Basics | Failure, suspension, approval and budget notifications, committed with their transition and delivered at least once to a host `Loom.Notifier` | Shipped on main |
 | 1. Basics | Pause one workflow definition: bounded FIFO hold with rate-limited release, release-time deadlines, max hold age and cancellable held runs (or reject mode); scoped Prometheus workflow gauges | Shipped on main |
-| 2. Agent model | Agent step contract: journaled model/tool calls inside an attempt, bounded runtime children, in-code sleeps/waits | [Proposed](design/agent-step-contract.md) |
+| 2. Agent model | Agent step contract J1: journaled model/tool calls reused across attempts and automatic replacement of a lost worker (schema 16) | Shipped on main ([contract](design/agent-step-contract.md)) |
+| 2. Agent model | Agent step contract J2/J3: in-code sleeps/waits as yields, bounded runtime children | [Proposed](design/agent-step-contract.md) |
 | 2. Agent model | Bounded fan-out over a list output | Covered by the agent step proposal |
 | 2. Agent model | First non-Elixir worker SDK, designed on the journal API (Python unless the first external pilot needs TypeScript) | Planned |
 | 3. Applications | Resumable frontend progress/token stream and a small client library | Planned |

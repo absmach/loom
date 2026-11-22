@@ -147,7 +147,7 @@ compact(S,executions,_,E,_)->
     Remote=maps:with([runtime_session,pool_granted],maps:get(remote_worker,R,#{})),
     Next=Keep#{archived=>true,remote_worker=>Remote},
     loom_store:put(S,executions,E#execution{output= <<>>,result=Next});
-compact(S,T,K,_,_) when T=:=events;T=:=activity;T=:=notifications ->loom_store:delete(S,T,K);
+compact(S,T,K,_,_) when T=:=events;T=:=activity;T=:=notifications;T=:=journal_entries ->loom_store:delete(S,T,K);
 compact(_,_,_,_,_)->ok.
 scoped(S,Sc,Id)->case loom_store:get(S,projects,Id) of
     {ok,P=#project{planning_context=#{workflow:=#{context:=#{scope:=Sc}}}}}->{ok,P};
