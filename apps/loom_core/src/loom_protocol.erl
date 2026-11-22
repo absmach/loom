@@ -41,6 +41,9 @@ step_descriptor(loop) ->
 run_if() -> object(#{step => id, path => {list, {text, 256}, 0, 16},
     equals => {optional, json}, not_equals => {optional, json}}).
 
+event_filter() -> object(#{path => {list, {text, 256}, 0, 16},
+    equals => {optional, json}, not_equals => {optional, json}}).
+
 -define(MAX_BYTES, 1048576).
 -define(MAX_NODES, 16384).
 -define(MAX_DEPTH, 24).
@@ -62,6 +65,14 @@ validate(Type, Value) ->
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            create_event_trigger ->
+                topology(maps:get(definition, Value)),
+                lists:foreach(fun(F) ->
+                    require(maps:is_key(equals, F) xor maps:is_key(not_equals, F), [filter], choose_one_comparison)
+                end, maps:get(filter, Value, [])),
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            set_event_trigger -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            publish_event -> require(iolist_size(json:encode(maps:get(payload, Value))) =< 65536, [payload], payload_limit_exceeded);
             create_schedule ->
                 topology(maps:get(definition, Value)),
                 case {maps:find(interval_ms, Value), maps:find(cron, Value), maps:find(once, Value)} of
@@ -292,6 +303,15 @@ schema(set_definition_pause) -> object(#{schema_version => version, command_id =
     max_hold_ms => {optional, {integer, 1000, 604800000}},
     release_per_second => {optional, {integer, 1, 1000}}});
 schema(definition_pause_query) -> object(#{schema_version => version, name => id});
+%% Event triggers: publishing an event starts one run per enabled matching trigger.
+schema(create_event_trigger) -> object(#{schema_version => version, command_id => id, trigger_id => id,
+    event_type => id, definition => schema(definition), input => json,
+    filter => {optional, {list, event_filter(), 0, 8}}, enabled => {enum, [true, false]}, reason => {text, 4096}});
+schema(set_event_trigger) -> object(#{schema_version => version, command_id => id, trigger_id => id,
+    expected_revision => revision, enabled => {enum, [true, false]}, reason => {text, 4096}});
+schema(event_trigger_query) -> object(#{schema_version => version, trigger_id => id});
+schema(event_trigger_list) -> object(#{schema_version => version});
+schema(publish_event) -> object(#{schema_version => version, event_id => id, type => id, payload => json});
 schema(budget_result) -> object(#{schema_version => version, command_id => id});
 schema(set_budget) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, budget_microunits => budget_limit, reason => {text, 4096}});

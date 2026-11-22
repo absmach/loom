@@ -85,6 +85,17 @@ defmodule Loom.Client do
   def get(client, id), do: request(client, :get, path(id))
   def list(client, options \\ []), do: query(client, "/v1/runs", options)
 
+  def create_event_trigger(client, command),
+    do: request(client, :post, "/v1/event-triggers", command)
+
+  def event_triggers(client), do: request(client, :get, "/v1/event-triggers")
+  def event_trigger(client, id), do: request(client, :get, "/v1/event-triggers/" <> segment(id))
+
+  def set_event_trigger(client, id, command),
+    do: request(client, :post, "/v1/event-triggers/" <> segment(id) <> "/set", command)
+
+  def publish_event(client, event), do: request(client, :post, "/v1/events", event)
+
   def stream(client, id, options \\ []),
     do: query(client, path(id) <> "/stream", options)
 

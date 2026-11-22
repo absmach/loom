@@ -65,6 +65,22 @@ defmodule Loom.Server.Command do
       {:once, :optional}
     ],
     set_schedule: @revision ++ [:enabled, :reason],
+    create_event_trigger: [
+      :command_id,
+      :trigger_id,
+      :event_type,
+      :workflow,
+      :version,
+      {:input, :json},
+      :enabled,
+      :reason,
+      {:filter,
+       {:optional,
+        {:objects,
+         [{:path, :json}, {:equals, {:optional, :json}}, {:not_equals, {:optional, :json}}], 0, 8}}}
+    ],
+    set_event_trigger: @revision ++ [:enabled, :reason],
+    publish_event: [:event_id, :type, {:payload, :json}],
     set_definition_pause:
       @revision ++
         [

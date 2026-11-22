@@ -1,0 +1,106 @@
+defmodule Loom.Server.EventTriggerTest do
+  use ExUnit.Case, async: false
+
+  defmodule Policy do
+    def authorize(_, _, _, _), do: :allow
+  end
+
+  defmodule Operation do
+    def execute(envelope, _), do: Loom.Operation.result(envelope, :completed, %{})
+  end
+
+  setup do
+    entry = %{module: Operation, options: %{}, effect: :read_only}
+    definition = Loom.Testing.fixture()
+
+    start_supervised!(
+      {Loom,
+       id: "http-triggers-#{System.unique_integer([:positive])}",
+       name: __MODULE__.Instance,
+       storage: Loom.ServerTestStorage.storage(),
+       authorization: %{module: Policy, options: %{}},
+       operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}}
+    )
+
+    server =
+      start_supervised!(
+        {Loom.Server,
+         instance: __MODULE__.Instance,
+         workflows: %{{"draft-review", "1"} => definition},
+         http: [port: 0],
+         authenticate: fn token ->
+           {:ok,
+            %{
+              context: %{
+                schema_version: 1,
+                scope: %{application: "a", tenant: "t", resource: "r"},
+                actor: %{id: token, authority_ref: token}
+              },
+              workflows: [{"draft-review", "1"}],
+              roles: if(token == "op", do: [:application, :operator], else: [:application])
+            }}
+         end}
+      )
+
+    {:ok, {_, port}} = ThousandIsland.listener_info(server)
+    url = "http://127.0.0.1:#{port}"
+    %{op: %{url: url, token: "op"}, app: %{url: url, token: "app"}}
+  end
+
+  test "triggers are created from registered workflows and events start matching runs", c do
+    create = %{
+      "command_id" => "create-paid",
+      "trigger_id" => "paid",
+      "event_type" => "order.paid",
+      "workflow" => "draft-review",
+      "version" => "1",
+      "input" => %{"source" => "http"},
+      "enabled" => true,
+      "reason" => "start review on payment",
+      "filter" => [%{"path" => ["tier"], "equals" => "gold"}]
+    }
+
+    assert {:ok, %{"trigger_id" => "paid", "revision" => 1, "name" => "draft-review"}} =
+             Loom.Client.create_event_trigger(c.app, create)
+
+    assert {:error, %{status: 403}} =
+             Loom.Client.create_event_trigger(c.app, %{
+               create
+               | "workflow" => "unknown",
+                 "command_id" => "x"
+             })
+
+    event = %{"event_id" => "evt-1", "type" => "order.paid", "payload" => %{"tier" => "gold"}}
+
+    assert {:ok,
+            %{"runs" => [%{"trigger_id" => "paid", "status" => "accepted", "workflow_id" => run}]}} =
+             Loom.Client.publish_event(c.app, event)
+
+    assert {:ok, %{"runs" => [%{"workflow_id" => ^run}]}} =
+             Loom.Client.publish_event(c.app, event)
+
+    assert {:ok, %{"status" => _}} = Loom.Client.get(c.app, run)
+
+    assert {:ok, %{"runs" => []}} =
+             Loom.Client.publish_event(c.app, %{
+               event
+               | "event_id" => "evt-2",
+                 "payload" => %{"tier" => "basic"}
+             })
+
+    assert {:ok, %{"event_triggers" => [%{"trigger_id" => "paid", "enabled" => true}]}} =
+             Loom.Client.event_triggers(c.app)
+
+    off = %{
+      "command_id" => "off",
+      "expected_revision" => 1,
+      "enabled" => false,
+      "reason" => "pause"
+    }
+
+    assert {:ok, %{"enabled" => false, "revision" => 2}} =
+             Loom.Client.set_event_trigger(c.app, "paid", off)
+
+    assert {:ok, %{"enabled" => false}} = Loom.Client.event_trigger(c.app, "paid")
+  end
+end

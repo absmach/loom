@@ -688,6 +688,31 @@ resumed. Restart requires another explicit command; old receipt replay starts no
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
+## Event triggers
+
+```elixir
+gold = Loom.EventTrigger.filter(["customer", "tier"], "gold")
+{:ok, _} = Loom.create_event_trigger(instance, context,
+  Loom.EventTrigger.create(welcome_definition, "gold-welcome", "create-gold-welcome",
+    "order.paid", filter: [gold], input: %{"gift" => true}, reason: "Welcome gold customers"))
+
+{:ok, %{runs: runs}} = Loom.publish_event(instance, context,
+  %{event_id: "stripe-evt_123", type: "order.paid", payload: payload})
+```
+
+Every enabled trigger in the scope whose `event_type` equals the event's `type` and
+whose filters all match the payload starts one run. Its input is
+`%{"event" => %{"id", "type", "payload"}, "trigger_id" => id, "params" => input}`.
+Run identities derive from the event and trigger IDs, so publishing the same
+`event_id` again (for example a redelivered webhook) returns the same runs; the same
+ID with a different payload is reported as `idempotency_conflict`. Runs start as the
+trigger's owner under fresh `submit` authority, like scheduled occurrences; the
+publisher needs `:publish_event`. Paused definitions hold or reject the runs as for
+any submission. A scope holds at most 128 triggers, an event matches at most 32, and
+payloads are at most 64 KiB. `Loom.set_event_trigger/3` enables or disables a
+trigger at its revision; `Loom.event_triggers/2` and `Loom.event_trigger/3` read
+them. A host's webhook endpoint verifies the sender and calls `publish_event/3`.
+
 ## Run output streams
 
 Any embedded operation can append progress, partial results or model tokens to its

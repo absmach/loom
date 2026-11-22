@@ -136,6 +136,10 @@ a workflow backup alone cannot recover an external object store.
 
 ## Schedules and retention
 
+**Event triggers** subscribe a definition to an event type with optional payload
+filters; publishing an event starts one run per matching trigger, deduplicated by
+event ID.
+
 Recurring timezone schedules, automatic step retries and delayed retries are
 different mechanisms. A recurring schedule submits new workflows under current host
 authority; a one-off schedule does the same once at an absolute time. An automatic retry follows a step's declared backoff after a definite

@@ -250,6 +250,20 @@ back as `after_id`. `schedule_history` accepts `after_sequence` (default 0) and
 receipt under current read authority; a different actor or scope receives 404.
 Replay of create/set/trigger still requires the command's current permission.
 
+## Event triggers
+
+| Client function | Route | Body |
+| --- | --- | --- |
+| `create_event_trigger(client, command)` | `POST /v1/event-triggers` | `command_id`, `trigger_id`, `event_type`, `workflow`, `version` (from the credential's registered workflows), `input`, `enabled`, `reason`, optional `filter` (≤8 `{path, equals \| not_equals}`) |
+| `event_triggers(client)` / `event_trigger(client, id)` | `GET /v1/event-triggers[/:id]` | none |
+| `set_event_trigger(client, id, command)` | `POST /v1/event-triggers/:id/set` | `command_id`, `expected_revision`, `enabled`, `reason` |
+| `publish_event(client, event)` | `POST /v1/events` | `event_id`, `type`, JSON `payload` (≤64 KiB); returns `runs` with `trigger_id`, `status` (`accepted`/`rejected`, `reason`) and `workflow_id` |
+
+Native permissions are `manage_event_triggers`, `read_event_trigger`,
+`list_event_triggers` and `publish_event`; runs also need the trigger owner's current
+`submit` authority. Republishing an `event_id` returns the same runs. `GET /v1/events`
+remains the event-history feed.
+
 ## Service roles and capability discovery
 
 The trusted resolver may include `roles: [:application, :operator, :accounting,

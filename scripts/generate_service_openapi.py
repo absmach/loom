@@ -188,6 +188,15 @@ def generate():
                          {"required": ["cron"], "not": {"anyOf": [{"required": ["interval_ms"]}, {"required": ["once"]}]}},
                          {"required": ["once"], "properties": {"timezone": {"const": "UTC"}}, "not": {"anyOf": [{"required": ["interval_ms"]}, {"required": ["cron"]}]}}]
     add("create_schedule", "post", "/v1/schedules", body=schedule)
+    event_filter = obj({"path": array(string(256), 0, 16), "equals": JSON_VALUE, "not_equals": JSON_VALUE},
+                       ["equals", "not_equals"])
+    add("create_event_trigger", "post", "/v1/event-triggers", body=obj({
+        "command_id": ID, "trigger_id": ID, "event_type": ID, "workflow": ID, "version": ID, "input": JSON_VALUE,
+        "enabled": BOOL, "reason": string(4096), "filter": array(event_filter, 0, 8)}, ["filter"]))
+    add("event_triggers", "get", "/v1/event-triggers")
+    add("event_trigger", "get", "/v1/event-triggers/{trigger}")
+    add("set_event_trigger", "post", "/v1/event-triggers/{trigger}/set", body=obj({**REV, "enabled": BOOL, "reason": string(4096)}))
+    add("publish_event", "post", "/v1/events", body=obj({"event_id": ID, "type": ID, "payload": JSON_VALUE}))
     add("schedules", "get", "/v1/schedules", {"after_id": string(), "limit": integer(1, 100)})
     add("schedule", "get", "/v1/schedules/{schedule}")
     add("set_schedule", "post", "/v1/schedules/{schedule}/set", body=obj({**REV, "enabled": BOOL, "reason": string(4096)}))

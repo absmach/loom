@@ -46,6 +46,52 @@ defmodule Loom do
   def create_schedule(instance, context, command),
     do: call(fn -> :loom_control.create_schedule(instance, context, command) end)
 
+  @doc """
+  Create an event trigger in the caller's scope with `:manage_event_triggers`
+  authority (build the command with `Loom.EventTrigger.create/5`). The caller
+  becomes its owner: runs it starts execute as this actor under fresh authority.
+  """
+  @spec create_event_trigger(instance(), context(), map()) :: result()
+  def create_event_trigger(instance, context, command),
+    do: call(fn -> :loom_event_trigger.create(instance, context, command) end)
+
+  @doc "Enable or disable an event trigger at its current revision."
+  @spec set_event_trigger(instance(), context(), map()) :: result()
+  def set_event_trigger(instance, context, command),
+    do:
+      call(fn ->
+        :loom_event_trigger.set(instance, context, Map.put(command, :schema_version, 1))
+      end)
+
+  @doc "Read one event trigger with `:read_event_trigger` authority."
+  @spec event_trigger(instance(), context(), String.t()) :: result()
+  def event_trigger(instance, context, trigger_id),
+    do:
+      call(fn ->
+        :loom_event_trigger.get(instance, context, %{schema_version: 1, trigger_id: trigger_id})
+      end)
+
+  @doc "List the scope's readable event triggers (at most 128 per scope)."
+  @spec event_triggers(instance(), context()) :: result()
+  def event_triggers(instance, context),
+    do: call(fn -> :loom_event_trigger.list(instance, context, %{schema_version: 1}) end)
+
+  @doc """
+  Publish an event (`event_id`, `type`, JSON `payload` up to 64 KiB) with
+  `:publish_event` authority. Every enabled trigger in the scope whose `event_type`
+  equals `type` and whose filter matches the payload starts one run, with input
+  `%{"event" => %{"id", "type", "payload"}, "trigger_id" => id, "params" => input}`.
+  Publishing the same `event_id` again returns the same runs; at most 32 triggers
+  may match. Returns `runs`, each with `trigger_id`, `status` (`:accepted` or
+  `:rejected` with `reason`) and `workflow_id`.
+  """
+  @spec publish_event(instance(), context(), map()) :: result()
+  def publish_event(instance, context, event),
+    do:
+      call(fn ->
+        :loom_event_trigger.publish(instance, context, Map.put(event, :schema_version, 1))
+      end)
+
   @doc "Pause/resume future automatic occurrences at an exact schedule revision."
   @spec set_schedule(instance(), context(), map()) :: result()
   def set_schedule(instance, context, command),

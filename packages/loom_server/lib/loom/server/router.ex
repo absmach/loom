@@ -522,6 +522,44 @@ defmodule Loom.Server.Router do
     query(conn, :none, fn _ -> Loom.bulk_result(config.instance, p.context, id) end)
   end
 
+  defp dispatch(%{method: "POST", path_info: ["v1", "event-triggers"]} = conn, config, p, body) do
+    reply =
+      with {:ok, command} <- Command.decode(body, :create_event_trigger),
+           {:ok, definition} <- Command.definition(config, p, command.workflow, command.version) do
+        native = command |> Map.drop([:workflow, :version]) |> Map.put(:definition, definition)
+        Loom.create_event_trigger(config.instance, p.context, native)
+      end
+
+    result(conn, reply)
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "event-triggers"]} = conn, config, p, _) do
+    query(conn, :none, fn _ -> Loom.event_triggers(config.instance, p.context) end)
+  end
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "event-triggers", id]} = conn, config, p, _) do
+    query(conn, :none, fn _ -> Loom.event_trigger(config.instance, p.context, id) end)
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "event-triggers", id, "set"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    command(
+      conn,
+      body,
+      :set_event_trigger,
+      %{trigger_id: id},
+      &Loom.set_event_trigger(config.instance, p.context, &1)
+    )
+  end
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "events"]} = conn, config, p, body) do
+    command(conn, body, :publish_event, %{}, &Loom.publish_event(config.instance, p.context, &1))
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "schedules"]} = conn, config, p, body) do
     reply =
       with {:ok, command} <- Command.decode(body, :create_schedule),
