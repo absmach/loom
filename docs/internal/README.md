@@ -11,6 +11,7 @@ This directory contains current contributor references and stable qualification 
 | [Extending operations](adapters.md) | Host operations, authorization, effects and coding adapter boundaries |
 | [Testing](testing.md) | Current commands and selection of focused versus qualification checks |
 | [Status and roadmap](roadmap.md) | Shipped scope, open evidence gates and future work |
+| [Agent step contract](design/agent-step-contract.md) | Proposed journaled sub-steps, automatic recovery, in-code waits and runtime children |
 | [Architecture decisions](decisions/README.md) | Accepted decisions and explicitly superseded records |
 | [Qualification evidence](qualification/README.md) | Immutable machine reports, dated candidates and their limits |
 

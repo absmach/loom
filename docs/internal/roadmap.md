@@ -1,6 +1,6 @@
 # Current status and roadmap
 
-Updated 6 November 2026. This is the single active product/status document.
+Updated 22 November 2026. This is the single active product/status document.
 Implementation detail belongs in package references; completed plans and previous
 scope agreements remain in the [archive](../archive/README.md).
 
@@ -25,7 +25,7 @@ deferred; recorded compatibility checks do not imply a production cutover.
 | --- | --- |
 | Platform release | [v0.1.0](../releases/v0.1.0.md) is tagged and released; later `main` changes are not retroactive release evidence. |
 | Engine and persistence | PostgreSQL-only durable runtime, schema 15, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
-| Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. [Execution primitives](../execution-primitives.md) |
+| Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. Automatic step retry with exponential backoff for definite failures of read-only/idempotent operations, and of billable ones with host consent and settled usage, is on `main` after v0.1.0. [Execution primitives](../execution-primitives.md), [automatic retry](../../packages/loom_elixir/README.md#automatic-retry-with-backoff) |
 | Service and workers | Authenticated HTTP/JSON/SSE, independent client, worker routing/claims, multi-scope worker credentials, journals and bounded recovery. [Server](../../packages/loom_server/README.md) |
 | Authoring | CLI/MCP catalogue, advanced workflow schemas, diagnostics, deterministic fixtures, immutable artifacts and reviewed promotion. [Authoring](../authoring.md) |
 | Scheduling | IANA timezone cron rules, retained rule snapshots, DST policy and interval schedules. [Scheduling](../scheduling.md) |
@@ -53,6 +53,44 @@ was selected. These are not four unfinished feature phases to restart.
 These gates remain open follow-up work, not hidden prerequisites for using v0.1.0
 within its documented profile. See the [evidence index](qualification/README.md)
 for candidates, failed attempts, measured limits and retained reports.
+
+## Competitive parity and agent execution plan
+
+Agreed direction, 22 November 2026: reach parity with Hatchet, Trigger.dev, Inngest
+and Temporal on the capabilities evaluators check first, and lead on safe recovery
+of external effects, evidence-bound approvals, per-call spend control and resumable
+streams. Earlier competitive research is in the archive
+([competition](../archive/design/agentic-infrastructure-competition.md),
+[Hatchet coverage](../archive/design/hatchet-agentic-coverage-2026-10-01.md)); it
+predates the shared service, signals, child joins and cron.
+
+Every item keeps the existing rule: an uncertain effect is never replayed
+automatically. Status is **shipped on main**, **proposed** (design exists) or
+**planned** (agreed, not yet designed).
+
+| Phase | Item | Status |
+| --- | --- | --- |
+| 1. Basics | Automatic retry with backoff for definite failures of read-only/idempotent steps, and of billable steps with host consent and settled usage; worker `retryable: false` and `retry_after_ms` | Shipped on main |
+| 1. Basics | Sleep step; wait timeout as a routable outcome instead of failure; one-off scheduled submissions | Planned |
+| 1. Basics | Failure, attention and budget notifications through the durable outbox | Planned |
+| 1. Basics | Pause one workflow definition; Prometheus workflow metrics | Planned |
+| 2. Agent model | Agent step contract: journaled model/tool calls inside an attempt, bounded runtime children, in-code sleeps/waits | [Proposed](design/agent-step-contract.md) |
+| 2. Agent model | Bounded fan-out over a list output | Covered by the agent step proposal |
+| 2. Agent model | First non-Elixir worker SDK, designed on the journal API (Python unless the first external pilot needs TypeScript) | Planned |
+| 3. Applications | Resumable frontend progress/token stream and a small client library | Planned |
+| 3. Applications | Event triggers: publish one event to start every matching workflow, with filters | Planned |
+| 3. Applications | Synchronous request/response into a running workflow | Planned |
+| 3. Applications | One agent-framework adapter (OpenAI Agents SDK, Vercel AI SDK or LangGraph) | Planned |
+| 4. Flow control | Input-derived concurrency keys and strategies; priority, debounce, throttling and tenant fairness | Planned |
+| 4. Flow control | Worker labels/affinity/sticky placement; bulk submission; second SDK | Planned |
+| 5. Execution | Qualified Airlock sandbox runner; push-based HTTP/serverless workers | Planned |
+
+Deliberately excluded: transparent deterministic replay of arbitrary code (it would
+contradict the no-replay effect rule), a Loom-operated compute cloud, batch tasks,
+middleware and a broad integration catalogue. Claims of leadership also need the
+open qualification gates above and one published comparison of the same agent
+workflow against Hatchet or Temporal covering worker loss, a lost reply after a
+committed effect and revoked authority.
 
 ## Future product work
 
