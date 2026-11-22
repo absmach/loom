@@ -150,7 +150,8 @@ evaluate_readiness(S = #state{project = #project{status = active}}) ->
     maps:foreach(fun(Id, Pid) ->
         case maps:get(Id, S#state.task_status, undefined) of
             waiting_dependencies ->
-                case lists:all(fun(D) -> maps:get(D, S#state.task_status, undefined) =:= completed end,
+                %% A skipped dependency is settled without output, so branches can join.
+                case lists:all(fun(D) -> lists:member(maps:get(D, S#state.task_status, undefined), [completed, skipped]) end,
                     maps:get(Id, S#state.task_deps)) of
                     true -> mark_workflow_ready(Id, Pid, S); false -> ok
                 end;
@@ -199,7 +200,13 @@ workflow_status(Project, _Statuses, State) ->
     case Stop of true -> cancel_workflow_tasks(Next); false -> ok end,
     evaluate_readiness(Next).
 
-mark_workflow_ready(Id, Pid, #state{project = P, options = #{profile := embedded} = Options}) ->
+mark_workflow_ready(Id, Pid, State = #state{project = P}) ->
+    case loom_condition:evaluate(P, loom_workflow:step(P, Id), State#state.options) of
+        run -> mark_eligible(Id, Pid, State);
+        {skip, Condition} -> gen_statem:call(Pid, {skip, Condition})
+    end.
+
+mark_eligible(Id, Pid, #state{project = P, options = #{profile := embedded} = Options}) ->
     case loom_workflow:step(P, Id) of
         #{kind := gate} ->
             case loom_workflow:gate(P, Id, Options) of
@@ -208,4 +215,4 @@ mark_workflow_ready(Id, Pid, #state{project = P, options = #{profile := embedded
             end;
         _ -> loom_task:mark_ready_async(Pid)
     end;
-mark_workflow_ready(_, Pid, _) -> loom_task:mark_ready_async(Pid).
+mark_eligible(_, Pid, _) -> loom_task:mark_ready_async(Pid).

@@ -3022,6 +3022,8 @@ defmodule Loom.Dashboard.Components do
 
   def event_description(%{type: "workflow_retry_scheduled"}), do: "Retry scheduled"
 
+  def event_description(%{type: "step_skipped"}), do: "Step skipped by its run_if condition"
+
   def event_description(%{type: "operation_retry_scheduled"}),
     do: "Automatic retry scheduled after a failure"
 
@@ -3108,6 +3110,12 @@ defmodule Loom.Dashboard.Components do
 
   def step_reason(%{status: :waiting_gate}), do: "This step needs an approval from its host."
   def step_reason(%{status: :waiting_dependencies}), do: "Waiting for upstream steps to complete."
+
+  def step_reason(%{status: :sleeping}),
+    do: "This step is sleeping until its recorded wake time. No worker or capacity is held."
+
+  def step_reason(%{status: :skipped}),
+    do: "Its run_if condition was not met, so it ran no work. Later steps treat it as settled."
 
   def step_reason(%{status: :retry_waiting}),
     do: "The last attempt failed. Its retry policy starts a new attempt after the backoff delay."

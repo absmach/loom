@@ -78,7 +78,9 @@ A nonempty receipt string does not prove approval.
 | `rejected` | A gate was rejected. |
 | `cancelled` | Cancellation completed under the workflow contract. A cancellation request alone does not establish this outcome. |
 
-Native task/attempt states are more detailed than workflow states. Use returned
+Native task/attempt states are more detailed than workflow states. For example, a
+step can be `sleeping`, `retry_waiting`, or `skipped` because its `run_if` condition
+was false; a skipped step counts as settled for its dependents. Use returned
 eligibility and continuation evidence instead of guessing permitted actions from
 a color or status label.
 

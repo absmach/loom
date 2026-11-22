@@ -154,7 +154,8 @@ Open a run to see its identity, current state and permitted actions above five v
 Select an operation step, then an attempt. Tab links retain that exact selection;
 earlier attempts remain evidence after a verified retry. A step shown as **Waiting
 to retry** failed under its automatic retry policy; the failed attempt's Retry
-history states the next attempt number, delay and not-before time. Evaluation quality in
+history states the next attempt number, delay and not-before time. **Sleeping** steps
+hold no worker; **Skipped** steps did not meet their `run_if` condition and ran no work. Evaluation quality in
 Output is separate from workflow completion. Missing evidence is described in its
 own view. Older evidence bookmarks without a tab open the corresponding view.
 

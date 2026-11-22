@@ -13,19 +13,30 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     retry => {optional, object(#{max_attempts => {integer, 2, 100},
         initial_delay_ms => {optional, {integer, 0, 86400000}},
         backoff_factor => {optional, {integer, 1, 10}},
-        max_delay_ms => {optional, {integer, 0, 86400000}}})}});
+        max_delay_ms => {optional, {integer, 0, 86400000}}})},
+    run_if => {optional, run_if()}});
 step_descriptor(gate) -> object(#{id => id, kind => {enum, [gate]},
-    dependencies => {list, id, 0, 256}, policy => id});
+    dependencies => {list, id, 0, 256}, policy => id, run_if => {optional, run_if()}});
 step_descriptor(child) -> object(#{id => id, kind => {enum, [child]},
-    dependencies => {list, id, 0, 256}, definition => definition, input => json});
+    dependencies => {list, id, 0, 256}, definition => definition, input => json,
+    run_if => {optional, run_if()}});
 step_descriptor(wait) -> object(#{id => id, kind => {enum, [wait]},
     dependencies => {list, id, 0, 256}, signal_name => id,
-    timeout_ms => {integer, 1, 604800000}});
+    timeout_ms => {integer, 1, 604800000},
+    on_timeout => {optional, {enum, [fail, continue]}}, run_if => {optional, run_if()}});
+step_descriptor(sleep) -> object(#{id => id, kind => {enum, [sleep]},
+    dependencies => {list, id, 0, 256}, duration_ms => {integer, 1, 604800000},
+    run_if => {optional, run_if()}});
 step_descriptor(loop) ->
     Op = object(#{operation => id, operation_version => id, input => json}),
     object(#{id => {text, 128}, kind => {enum, [loop]},
         dependencies => {list, id, 0, 256}, generate => Op, verify => Op,
         max_iterations => {integer, 1, 32}, max_no_progress => {integer, 1, 32}}).
+
+%% A step runs only when one direct dependency's output, at a key path, equals
+%% (or does not equal) a JSON value. Otherwise it is skipped without any effect.
+run_if() -> object(#{step => id, path => {list, {text, 256}, 0, 16},
+    equals => {optional, json}, not_equals => {optional, json}}).
 
 -define(MAX_BYTES, 1048576).
 -define(MAX_NODES, 16384).
@@ -444,8 +455,8 @@ check(definition, Value, Path) -> check(schema(definition), Value, Path);
 check(step, Value = #{kind := child}, Path) ->
     check(step_descriptor(child), Value, Path),
     topology(maps:get(definition, Value));
-check(step, Value = #{kind := wait}, Path) ->
-    check(step_descriptor(wait), Value, Path);
+check(step, Value = #{kind := Kind}, Path) when Kind =:= wait; Kind =:= sleep ->
+    check(step_descriptor(Kind), Value, Path);
 check(step, Value = #{kind := loop}, Path) ->
     check(step_descriptor(loop), Value, Path),
     require(byte_size(maps:get(id, Value)) > 0, Path ++ [id], empty_id);
@@ -485,9 +496,19 @@ topology_expanded(#{steps := Steps, limits := #{max_steps := Max, max_attempts :
         require(length(Deps) =:= length(lists:usort(Deps)), [steps, Id, dependencies], duplicate_dependency)
     end, Steps),
     case loom_graph:validate_dependencies(Steps) of
-        {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts);
+        {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts), conditions(Steps);
         {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
     end.
+
+%% A condition reads only a direct dependency, so its value is settled when
+%% the step becomes eligible. Exactly one comparison is declared.
+conditions(Steps) ->
+    lists:foreach(fun
+        (#{id := Id, run_if := C, dependencies := Deps}) ->
+            require(lists:member(maps:get(step, C), Deps), [steps, Id, run_if, step], condition_dependency_required),
+            require(maps:is_key(equals, C) xor maps:is_key(not_equals, C), [steps, Id, run_if], choose_one_comparison);
+        (_) -> ok
+    end, Steps).
 
 %% Automatic retries are admissions like any other attempt, so the step policy
 %% cannot exceed the definition's per-step ceiling. Repair owns its own loop.

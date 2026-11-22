@@ -21,40 +21,67 @@ defmodule Loom.Workflow do
     %{workflow | steps: workflow.steps ++ [step]}
   end
 
-  @doc "Wait durably for one named signal, bounded by its timeout and the workflow deadline."
-  def wait(workflow, id, signal_name, timeout_ms, dependencies \\ []) do
-    %{
-      workflow
-      | steps:
-          workflow.steps ++
-            [
-              %{
-                id: id,
-                kind: :wait,
-                dependencies: dependencies,
-                signal_name: signal_name,
-                timeout_ms: timeout_ms
-              }
-            ]
-    }
+  @doc """
+  Wait durably for one named signal, bounded by its timeout and the workflow deadline.
+
+  Options: `on_timeout: :fail` (default) fails the step when the timeout passes;
+  `on_timeout: :continue` completes it with output `%{"timed_out" => true}` so later
+  steps can branch with `run_if`. `run_if` is accepted as for `operation/5`.
+  """
+  def wait(workflow, id, signal_name, timeout_ms, dependencies \\ [], options \\ []) do
+    step =
+      Map.merge(Map.new(options), %{
+        id: id,
+        kind: :wait,
+        dependencies: dependencies,
+        signal_name: signal_name,
+        timeout_ms: timeout_ms
+      })
+
+    %{workflow | steps: workflow.steps ++ [step]}
+  end
+
+  @doc """
+  Sleep durably for `duration_ms` (1 ms–7 days) without holding a worker or capacity.
+  The absolute wake time commits when the step starts sleeping and is clamped to the
+  workflow deadline. The step completes with `%{"woke_at_unix_ms" => ms}`.
+  Options: `dependencies` and `run_if`.
+  """
+  def sleep(workflow, id, duration_ms, options \\ []) do
+    step =
+      Map.merge(%{dependencies: []}, Map.new(options))
+      |> Map.merge(%{id: id, kind: :sleep, duration_ms: duration_ms})
+
+    %{workflow | steps: workflow.steps ++ [step]}
   end
 
   @doc "Spawn and join a child definition under the ancestor budget and deadline."
-  def child(workflow, id, definition, input, dependencies \\ []) do
-    %{
-      workflow
-      | steps:
-          workflow.steps ++
-            [
-              %{
-                id: id,
-                kind: :child,
-                dependencies: dependencies,
-                definition: definition,
-                input: input
-              }
-            ]
-    }
+  def child(workflow, id, definition, input, dependencies \\ [], options \\ []) do
+    step =
+      Map.merge(Map.new(options), %{
+        id: id,
+        kind: :child,
+        dependencies: dependencies,
+        definition: definition,
+        input: input
+      })
+
+    %{workflow | steps: workflow.steps ++ [step]}
+  end
+
+  @doc """
+  Builds a `run_if` condition on one direct dependency's output. The step runs only
+  when the value at `path` (a list of object keys) equals `value`, or with
+  `negate: true` does not equal it. Otherwise the step is `:skipped`: it runs no
+  effect, and its dependents treat it as settled with `nil` output. A skipped or
+  missing value never equals anything.
+
+      Loom.Workflow.operation(wf, "escalate", "notify.manager", "1",
+        dependencies: ["review"], run_if: Loom.Workflow.run_if("review", ["timed_out"], true))
+  """
+  def run_if(step, path, value, options \\ []) do
+    key = if Keyword.get(options, :negate, false), do: :not_equals, else: :equals
+    %{step: step, path: path} |> Map.put(key, value)
   end
 
   @doc """

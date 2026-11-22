@@ -247,3 +247,37 @@ retryable_result_test() ->
         || V <- [0, 86400000]],
     [?assertMatch({error, _}, loom_protocol:validate_result(operation(), (result())#{retry_after_ms => V}))
         || V <- [-1, 86400001, <<"5">>]].
+
+sleep_wait_and_condition_schema_test() ->
+    D = definition(), [A, B | _] = maps:get(steps, D),
+    Sleep = #{id => <<"pause">>, kind => sleep, dependencies => [<<"draft">>], duration_ms => 1000},
+    ?assertMatch({ok, _}, loom_protocol:validate(definition, D#{steps => [A, Sleep]})),
+    [?assertMatch({error, _}, loom_protocol:validate(definition, D#{steps => [A, Sleep#{duration_ms => V}]}))
+        || V <- [0, 604800001, <<"1">>]],
+    Wait = #{id => <<"review">>, kind => wait, dependencies => [], signal_name => <<"reviewed">>, timeout_ms => 10},
+    [?assertMatch({ok, _}, loom_protocol:validate(definition, D#{steps => [Wait#{on_timeout => V}]})) || V <- [fail, continue]],
+    ?assertMatch({error, _}, loom_protocol:validate(definition, D#{steps => [Wait#{on_timeout => retry}]})),
+    Cond = #{step => <<"draft">>, path => [<<"ok">>], equals => true},
+    ?assertMatch({ok, _}, loom_protocol:validate(definition, D#{steps => [A, B#{run_if => Cond}]})),
+    ?assertMatch({ok, _}, loom_protocol:validate(definition, D#{steps => [A, Sleep#{run_if => maps:remove(equals, Cond#{not_equals => null})}]})),
+    ?assertMatch({error, #{reason := condition_dependency_required}},
+        loom_protocol:validate(definition, D#{steps => [A, B#{run_if => Cond#{step => <<"other">>}}]})),
+    ?assertMatch({error, #{reason := choose_one_comparison}},
+        loom_protocol:validate(definition, D#{steps => [A, B#{run_if => Cond#{not_equals => 1}}]})),
+    ?assertMatch({error, #{reason := choose_one_comparison}},
+        loom_protocol:validate(definition, D#{steps => [A, B#{run_if => maps:remove(equals, Cond)}]})).
+
+condition_matching_test() ->
+    Output = #{<<"review">> => #{<<"approved">> => true, <<"score">> => 3}, <<"note">> => null},
+    Eq = fun(Path, V) -> loom_condition:matches(#{path => Path, equals => V}, Output) end,
+    Ne = fun(Path, V) -> loom_condition:matches(#{path => Path, not_equals => V}, Output) end,
+    ?assert(Eq([<<"review">>, <<"approved">>], true)),
+    ?assertNot(Eq([<<"review">>, <<"score">>], 3.0)),
+    ?assert(Eq([<<"note">>], null)),
+    ?assert(Eq([], Output)),
+    ?assertNot(Eq([<<"missing">>], null)),
+    ?assert(Ne([<<"missing">>], null)),
+    ?assertNot(Ne([<<"review">>, <<"approved">>], true)),
+    ?assertNot(loom_condition:matches(#{path => [], equals => null}, missing)),
+    ?assert(loom_condition:matches(#{path => [<<"x">>], not_equals => 1}, missing)),
+    ?assertEqual(missing, loom_condition:lookup([<<"review">>, <<"approved">>, <<"deeper">>], Output)).

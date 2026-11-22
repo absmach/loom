@@ -67,8 +67,22 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses, Audit}, wai
         {ok, Saved, Next} -> {next_state, completed, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]};
         Error -> {keep_state, D, [{reply, From, Error}]}
     end;
-handle_event(info, signal_timeout, waiting_signal, D) ->
-    transition(cast, failed, D);
+handle_event(info, signal_timeout, waiting_signal, D = #{task := T, options := O}) ->
+    %% `on_timeout: continue` makes the timeout a completed outcome that later
+    %% steps can branch on; the default keeps failing the step.
+    case loom_signal:on_timeout(T, O) of
+        continue ->
+            Result = #{wait_timed_out => true,
+                operation_result => #{outcome => completed, output => #{<<"timed_out">> => true}}},
+            transition(cast, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
+        fail -> transition(cast, failed, D)
+    end;
+handle_event(info, sleep_due, sleeping, D = #{task := T}) ->
+    Result = #{sleep_completed => true,
+        operation_result => #{outcome => completed, output => #{<<"woke_at_unix_ms">> => erlang:system_time(millisecond)}}},
+    transition(cast, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
+handle_event(Type, {skip, Condition}, waiting_dependencies, D = #{task := T}) ->
+    transition(Type, skipped, D#{task => T#task{execution_history = T#task.execution_history ++ [#{skipped => Condition}]}});
 handle_event({call, From}, {child_join, Status, Output}, waiting_child, D = #{task := T}) ->
     Result = #{child_join => true, operation_result => #{outcome => Status, output => Output}},
     transition({call, From}, Status, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
@@ -76,7 +90,7 @@ handle_event(Type, {with_execution, Action, Execution}, Status, D) ->
     handle_event(Type, Action, Status, D#{execution => Execution});
 handle_event({call, From}, get_task, _, D) -> {keep_state, D, [{reply, From, maps:get(task, D)}]};
 handle_event(Type, mark_ready, waiting_dependencies, D = #{task := T}) ->
-    transition(Type, case T#task.worker_type of gate -> waiting_gate; wait -> waiting_signal;
+    transition(Type, case T#task.worker_type of gate -> waiting_gate; wait -> waiting_signal; sleep -> sleeping;
         child -> waiting_child; _ -> ready end, D);
 handle_event(Type, start_running, ready, D) -> transition(Type, running, D);
 handle_event(Type, {complete_running, #{operation_result := R} = Result}, running, D = #{task := T}) ->
@@ -144,6 +158,8 @@ persist(T, #{options := O} = D) ->
         {ok, P = #project{planning_context = #{workflow := W}}} ->
             Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},
             {Event, Audit} = case lists:reverse(T#task.execution_history) of
+                [#{skipped := Condition} | _] when T#task.status =:= skipped ->
+                    {step_skipped, #{<<"condition_step">> => maps:get(step, Condition)}};
                 [#{automatic_retry := Info} | _] when T#task.status =:= retry_waiting ->
                     {operation_retry_scheduled, #{<<"attempt">> => maps:get(attempt, Info),
                         <<"next_attempt">> => maps:get(next_attempt, Info),

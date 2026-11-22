@@ -114,7 +114,8 @@ commit(Action, P, Digest, Options, Context, Command) ->
                 Reply = #{schema_version => 1, workflow_id => P#project.id, command_id => Id, accepted => true},
                 Commands = (maps:get(commands, W))#{Id => #{digest => Digest, reply => Reply}},
                 Tasks = tasks(Current, Store),
-                NextTasks = [case T#task.status of completed -> T; _ -> T#task{status = waiting_dependencies} end || T <- Tasks],
+                %% A skipped step was decided from preserved completed outputs; keep it.
+                NextTasks = [case T#task.status of completed -> T; skipped -> T; _ -> T#task{status = waiting_dependencies} end || T <- Tasks],
                 Statuses = maps:from_list([{T#task.id, T#task.status} || T <- NextTasks]),
                 Continuation = #{status => requested, action => Action, command_id => Id, command => Command, context => Context,
                     count => maps:get(count, maps:get(continuation, W, #{}), 0) + 1},
@@ -184,7 +185,7 @@ projection_for(P, Options, Target) ->
 
 projection_for(P, Options, Target, Attempts, Tasks) ->
     W = loom_workflow:metadata(P),
-    Pending = [T || T <- Tasks, T#task.status =/= completed],
+    Pending = [T || T <- Tasks, T#task.status =/= completed, T#task.status =/= skipped],
     Operations = [T || T <- Pending, T#task.worker_type =:= operation],
     C = maps:get(continuation, W, #{}), Limits = maps:get(limits, maps:get(definition, W)),
     AdmissionCheck = case Target of none -> loom_admission_hold:check(P, Options); _ -> ready end,
@@ -218,6 +219,7 @@ safe_attempt(#execution{status = Status, result = R}, _) ->
         false -> maps:is_key(capacity, R) andalso not lists:member(Status, [queued, running])
     end.
 safe_task(#task{status = completed}, _, _) -> true;
+safe_task(#task{status = skipped}, _, _) -> true;
 safe_task(#task{worker_type = gate, status = Status}, _, _) when Status =:= rejected; Status =:= failed -> false;
 safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
 safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso

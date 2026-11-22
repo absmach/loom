@@ -184,6 +184,7 @@ terminal(failed) -> true;
 terminal(cancelled) -> true;
 terminal(rejected) -> true;
 terminal(uncertain) -> true;
+terminal(skipped) -> true;
 terminal(_) -> false.
 
 snapshot(Project, Options) ->
@@ -226,11 +227,17 @@ snapshot(Project, Options) ->
             gate -> Base#{gate_id => gate_id(Project, Id)};
             child -> Base#{child_workflow_id => maps:get(workflow_id,
                 maps:get(Id, maps:get(children, W, #{}), #{}), null)};
-            wait -> Base#{signal_name => maps:get(signal_name, S),
+            wait -> Base#{signal_name => maps:get(signal_name, S), on_timeout => maps:get(on_timeout, S, fail),
                 wait_deadline_unix_ms => case loom_signal:deadline(Project, Id) of 0 -> null; Due -> Due end};
+            sleep -> Base#{duration_ms => maps:get(duration_ms, S),
+                sleep_deadline_unix_ms => case loom_signal:deadline(Project, Id) of 0 -> null; Due -> Due end};
             _ -> Base
         end,
-        Projected = maps:merge(maps:merge(Identified, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
+        Conditioned = case maps:find(run_if, S) of
+            {ok, Condition} -> Identified#{run_if => Condition};
+            error -> Identified
+        end,
+        Projected = maps:merge(maps:merge(Conditioned, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
         case Status of
             waiting_gate ->
                 G = gate(Project, Id, Options),

@@ -117,6 +117,11 @@ operation. Missing receipts remain `unknown`. Follow the existing
 [client recovery contract](../packages/loom_client/README.md) for explicit inspection
 and recovery. Local fixture success alone is not proof an external effect happened.
 
+Branch with `"run_if": {"step": "review", "path": ["timed_out"], "equals": true}` on a
+step whose dependencies include `review`; use `"not_equals"` for the other branch.
+A wait with `"on_timeout": "continue"` outputs `{"timed_out": true}` instead of
+failing, and `{"kind": "sleep", "duration_ms": 60000}` pauses without a worker.
+
 For transient failures, declare `"retry": {"max_attempts": 3, "initial_delay_ms": 1000}`
 (optional `backoff_factor`, `max_delay_ms`) on an operation step. Validation against
 a catalogue reports `retry_effect_not_permitted` unless the operation's catalogue

@@ -2,7 +2,10 @@
 %% signal arrival never implies authority and cannot reopen a completed wait.
 -module(loom_signal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([advance/4, deadline/2, action/2, arm/2]).
+-export([advance/4, deadline/2, action/2, arm/2, on_timeout/2]).
+
+%% Sleeps share the durable deadline map with waits: both commit an absolute
+%% deadline when entered, clamped to the workflow deadline, and restart re-arms it.
 
 advance(W, Statuses, Definition, Now) ->
     Deadlines = lists:foldl(fun
@@ -10,6 +13,12 @@ advance(W, Statuses, Definition, Now) ->
             Task = maps:get(Id, maps:get(task_ids, W)),
             case maps:get(Task, Statuses, waiting_dependencies) =:= waiting_signal of
                 true -> Acc#{Task => maps:get(Task, Acc, min(Now + Timeout, maps:get(deadline, W)))};
+                false -> Acc
+            end;
+        (#{kind := sleep, id := Id, duration_ms := Duration}, Acc) ->
+            Task = maps:get(Id, maps:get(task_ids, W)),
+            case maps:get(Task, Statuses, waiting_dependencies) =:= sleeping of
+                true -> Acc#{Task => maps:get(Task, Acc, min(Now + Duration, maps:get(deadline, W)))};
                 false -> Acc
             end;
         (_, Acc) -> Acc
@@ -21,7 +30,16 @@ deadline(P, TaskId) -> maps:get(TaskId, maps:get(wait_deadlines, loom_workflow:m
 arm(#task{status = waiting_signal, project_id = Id, id = TaskId}, O) ->
     {ok, P} = loom_store:get(loom_services:store(O), projects, Id),
     erlang:send_after(max(0, deadline(P, TaskId) - erlang:system_time(millisecond)), self(), signal_timeout), ok;
+arm(#task{status = sleeping, project_id = Id, id = TaskId}, O) ->
+    {ok, P} = loom_store:get(loom_services:store(O), projects, Id),
+    erlang:send_after(max(0, deadline(P, TaskId) - erlang:system_time(millisecond)), self(), sleep_due), ok;
 arm(_, _) -> ok.
+
+on_timeout(#task{project_id = Id, id = TaskId}, O) ->
+    case loom_store:get(loom_services:store(O), projects, Id) of
+        {ok, P} -> maps:get(on_timeout, loom_workflow:step(P, TaskId), fail);
+        _ -> fail
+    end.
 
 action(P, #{step_id := Id, signal_name := Name, value := Value}) ->
     W = loom_workflow:metadata(P),

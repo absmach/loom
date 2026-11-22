@@ -688,6 +688,16 @@ resumed. Restart requires another explicit command; old receipt replay starts no
 Hosts must retain compatible versioned registrations; older runs without the initial
 registration pin cannot resume. See [historical workflow continuation](../../docs/archive/design/workflow-continuation.md).
 
+## Sleeps, wait timeouts and conditions
+
+`Loom.Workflow.sleep/4` adds a durable pause, `Loom.Workflow.wait/6` accepts
+`on_timeout: :continue`, and `run_if: Loom.Workflow.run_if(step, path, value)`
+(optionally `negate: true`) makes any operation, gate, wait, sleep or child step
+conditional on a direct dependency's output. Unmet conditions produce `:skipped`
+steps that dependents treat as settled with `:null` output. Snapshots project
+`run_if`, `on_timeout`, `duration_ms` and `sleep_deadline_unix_ms`. See
+[wait timeouts, sleeps and conditional steps](../../docs/execution-primitives.md#wait-timeouts-sleeps-and-conditional-steps).
+
 ## Automatic retry with backoff
 
 Declare a retry policy on an operation step whose registration is `:read_only` or

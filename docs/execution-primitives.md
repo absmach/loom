@@ -70,6 +70,38 @@ together. Exact replay returns the original reply; conflicting replay, wrong nam
 late signals and stale revisions are rejected. Signals are single-consumption waits;
 evidence-bound approval decisions still use gates.
 
+## Wait timeouts, sleeps and conditional steps
+
+By default a wait that passes its timeout fails its step and the run. Declare
+`on_timeout: :continue` to complete it instead with output `%{"timed_out" => true}`.
+A `sleep` step pauses for `duration_ms` (1 ms–7 days) without a worker, attempt or
+capacity. Its absolute wake time commits when it starts sleeping, clamped to the
+workflow deadline; it completes with `%{"woke_at_unix_ms" => ms}`.
+
+`run_if` on an operation, gate, wait, sleep or child step compares one **direct
+dependency's** output at a key path with a JSON value (`equals` or `not_equals`,
+exactly one). When the comparison is false the step becomes `skipped`: no effect,
+attempt or charge, and a `step_skipped` event. Dependents treat `skipped` like
+`completed` with `null` output, so branches can rejoin:
+
+```elixir
+base
+|> Loom.Workflow.wait("review", "reviewed", 86_400_000, [], on_timeout: :continue)
+|> Loom.Workflow.operation("escalate", "notify.manager", "1", dependencies: ["review"],
+  run_if: Loom.Workflow.run_if("review", ["timed_out"], true))
+|> Loom.Workflow.operation("publish", "docs.publish", "1", dependencies: ["review"],
+  run_if: Loom.Workflow.run_if("review", ["timed_out"], true, negate: true))
+|> Loom.Workflow.sleep("cool-down", 60_000, dependencies: ["escalate", "publish"])
+```
+
+Comparisons are exact (`3` does not equal `3.0`). A missing path, or a dependency
+that was itself skipped, never equals anything, so `not_equals` is then true. Keys
+are object keys only. A signal value is the wait's output, so avoid a `timed_out`
+key in signal payloads you branch on. Conditions cannot be declared on loop steps.
+Restart follows the normal recovery mode: reattachment re-arms the recorded wake
+or timeout time; otherwise the run suspends for explicit continuation, which keeps
+completed and skipped steps.
+
 ## Stable provider-call accounting
 
 Enable host `budget_microunits`, operation `reserve_microunits`, and workflow

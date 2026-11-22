@@ -60,8 +60,8 @@ defmodule Loom.Authoring.Schema do
     do: decode(:loom_protocol.definition_descriptor(), value, path)
 
   def decode(:step, %{"kind" => kind} = value, path)
-      when kind in ["operation", "gate", "loop", "wait", "child"] do
-    kind = Enum.find([:operation, :gate, :loop, :wait, :child], &(to_string(&1) == kind))
+      when kind in ["operation", "gate", "loop", "wait", "sleep", "child"] do
+    kind = Enum.find([:operation, :gate, :loop, :wait, :sleep, :child], &(to_string(&1) == kind))
     decode(:loom_protocol.step_descriptor(kind), value, path)
   end
 
@@ -72,7 +72,7 @@ defmodule Loom.Authoring.Schema do
          A.diagnostic(
            :unsupported_feature,
            path ++ [:kind],
-           "workflow-v1 supports operation, gate, loop, wait and child steps."
+           "workflow-v1 supports operation, gate, loop, wait, sleep and child steps."
          )
        ]}
 
@@ -117,7 +117,7 @@ defmodule Loom.Authoring.Schema do
     do: %{
       "oneOf" =>
         Enum.map(
-          [:operation, :gate, :loop, :wait, :child],
+          [:operation, :gate, :loop, :wait, :sleep, :child],
           &project(:loom_protocol.step_descriptor(&1))
         )
     }

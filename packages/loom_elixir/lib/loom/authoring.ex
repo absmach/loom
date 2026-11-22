@@ -12,7 +12,7 @@ defmodule Loom.Authoring do
     %{
       schema_version: 1,
       profile: "workflow-v1",
-      step_kinds: ["operation", "gate", "loop", "wait", "child"],
+      step_kinds: ["operation", "gate", "loop", "wait", "sleep", "child"],
       compatible_profiles: ["fixed-v1"],
       unsupported: [],
       max_bytes: @max_bytes,
@@ -325,8 +325,11 @@ defmodule Loom.Authoring do
           :max_iterations,
           :max_no_progress,
           :timeout_ms,
+          :on_timeout,
+          :duration_ms,
           :signal_name,
-          :policy
+          :policy,
+          :run_if
         ])
         |> Map.put(:path, pointer(path))
 
