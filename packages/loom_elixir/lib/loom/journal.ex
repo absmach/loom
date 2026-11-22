@@ -65,6 +65,41 @@ defmodule Loom.Journal do
     )
   end
 
+  @doc """
+  Start a child run of the definition declared as `name` in this step's `spawn`
+  option, with JSON `input`. Returns `{:ok, %{workflow_id: id}}` (also on a later
+  attempt, without starting a second child) or `{:error, result}` if it was refused.
+
+  The child inherits this run's scope, deadline and budget; at most `max_children`
+  may be started per step and runtime children nest at most 8 deep. Cancelling this
+  run cancels its runtime children.
+  """
+  def spawn(options, key, name, input \\ :null) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(%{action: :begin_entry, key: key, kind: :spawn, child: name, input: input}) do
+          {:ok, %{state: :completed, result: result}} -> {:ok, result}
+          {:ok, %{state: :failed, result: result}} -> {:error, result}
+          error -> error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
+  @doc """
+  Wait for the children started under `spawn_keys` to finish, without holding a
+  worker. Returns `{:ok, %{key => %{"status" => s, "workflow_id" => id, "output" => o}}}`.
+  If any is still running, the first call ends the attempt (it does not return) and
+  the step resumes on a new attempt once all have finished.
+  """
+  def join(options, key, spawn_keys) do
+    pause(options, %{action: :begin_entry, key: key, kind: :join, keys: spawn_keys}, fn
+      %{result: results} -> {:ok, results}
+    end)
+  end
+
   defp pause(options, request, completed) do
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->

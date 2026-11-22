@@ -14,7 +14,10 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
         initial_delay_ms => {optional, {integer, 0, 86400000}},
         backoff_factor => {optional, {integer, 1, 10}},
         max_delay_ms => {optional, {integer, 0, 86400000}}})},
-    run_if => {optional, run_if()}});
+    run_if => {optional, run_if()},
+    %% Child definitions a journaled operation may start at runtime by name.
+    spawn => {optional, object(#{max_children => {integer, 1, 64},
+        definitions => {list, object(#{name => id, definition => definition}), 1, 16}})}});
 step_descriptor(gate) -> object(#{id => id, kind => {enum, [gate]},
     dependencies => {list, id, 0, 256}, policy => id, run_if => {optional, run_if()}});
 step_descriptor(child) -> object(#{id => id, kind => {enum, [child]},
@@ -507,9 +510,19 @@ topology_expanded(#{steps := Steps, limits := #{max_steps := Max, max_attempts :
         require(length(Deps) =:= length(lists:usort(Deps)), [steps, Id, dependencies], duplicate_dependency)
     end, Steps),
     case loom_graph:validate_dependencies(Steps) of
-        {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts), conditions(Steps);
+        {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts), conditions(Steps), spawns(Steps);
         {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
     end.
+
+%% Spawnable child definitions are checked like declared child steps.
+spawns(Steps) ->
+    lists:foreach(fun
+        (#{id := Id, spawn := #{definitions := Defs}}) ->
+            Names = [maps:get(name, D) || D <- Defs],
+            require(length(Names) =:= length(lists:usort(Names)), [steps, Id, spawn, definitions], duplicate_spawn_name),
+            lists:foreach(fun(#{definition := D}) -> topology(D) end, Defs);
+        (_) -> ok
+    end, Steps).
 
 %% A condition reads only a direct dependency, so its value is settled when
 %% the step becomes eligible. Exactly one comparison is declared.

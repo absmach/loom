@@ -85,8 +85,9 @@ defmodule Loom.Workflow do
   end
 
   @doc """
-  Adds an operation step. Options include `dependencies`, `input`, `repair` and
-  an automatic `retry` policy:
+  Adds an operation step. Options include `dependencies`, `input`, `repair`,
+  `run_if`, `spawn` (child definitions a journaled operation may start at runtime,
+  see `Loom.Journal.spawn/4`) and an automatic `retry` policy:
 
       retry: %{max_attempts: 3, initial_delay_ms: 1_000, backoff_factor: 2, max_delay_ms: 30_000}
 

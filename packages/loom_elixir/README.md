@@ -737,6 +737,29 @@ and clamped to the workflow deadline. Yields do not count toward `max_attempts` 
 `max_steps`; a step may yield at most 64 times. Code before a pause should be
 journaled, because it runs again on the resuming attempt.
 
+A journaled step can start child runs at runtime from definitions it declares:
+
+```elixir
+Loom.Workflow.operation(wf, "research", "agent.research", "1",
+  spawn: %{max_children: 8, definitions: [%{name: "summarize", definition: summarize}]})
+
+# inside execute/2
+for {doc, n} <- Enum.with_index(docs), do:
+  {:ok, _} = Loom.Journal.spawn(options, "doc/#{n}", "summarize", %{"doc" => doc})
+{:ok, results} = Loom.Journal.join(options, "all", Enum.map(0..(length(docs) - 1), &"doc/#{&1}"))
+```
+
+Code can only name a declared definition (`spawn_not_declared` otherwise), never
+submit a graph. Each spawn key maps to one deterministic child, so a later attempt
+gets the same child back. Children inherit the parent's scope, deadline and budget
+tree, nest at most 8 deep and are bounded by `max_children` per step
+(`spawn_limit_reached`). `join/3` returns each child's `status`, `workflow_id` and
+leaf `output` (null when it does not fit the 64 KiB entry); if any child is still
+running it yields, the step waits as `:waiting_children` without a worker, and a new
+attempt resumes once all have finished. A failed child is reported, not raised.
+Cancelling the parent cancels its active runtime children. `spawn` needs a
+`journaled: true` registration (`spawn_requires_journal`).
+
 ## Workflow notifications
 
 ```elixir

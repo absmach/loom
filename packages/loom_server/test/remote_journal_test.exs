@@ -40,7 +40,9 @@ defmodule Loom.Server.RemoteJournalTest do
           max_cost_microunits: 0
         }
       )
-      |> Loom.Workflow.operation("draft", "fixture.draft", "1")
+      |> Loom.Workflow.operation("draft", "fixture.draft", "1",
+        spawn: %{max_children: 2, definitions: [%{name: "leaf", definition: leaf()}]}
+      )
 
     server =
       start_supervised!(
@@ -194,6 +196,73 @@ defmodule Loom.Server.RemoteJournalTest do
         "output" => nil,
         "receipt_ref" => "loom:yield:" <> key
       })
+
+  test "a remote worker spawns a child and joins it after yielding", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    spawn =
+      Map.merge(first, %{
+        "key" => "c1",
+        "kind" => "spawn",
+        "child" => "leaf",
+        "input" => %{"n" => 1}
+      })
+
+    assert {:ok, %{"state" => "completed", "result" => %{"workflow_id" => child}}} =
+             W.journal_begin(c.worker, spawn)
+
+    assert {:ok, %{"state" => "completed", "result" => %{"workflow_id" => ^child}}} =
+             W.journal_begin(c.worker, spawn)
+
+    join = Map.merge(first, %{"key" => "all", "kind" => "join", "keys" => ["c1"]})
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, join)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "all"))
+
+    leaf = claim(%{c | id: child}, 1)
+    assert {:ok, _} = W.start(c.worker, leaf)
+
+    leaf_done =
+      Map.merge(leaf, %{
+        "outcome" => "completed",
+        "output" => %{"n" => 1},
+        "receipt_ref" => "leaf"
+      })
+
+    assert {:ok, _} = W.complete(c.worker, leaf_done)
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    resumed = %{join | "attempt_id" => second["attempt_id"], "claim_id" => second["claim_id"]}
+
+    assert {:ok,
+            %{
+              "state" => "completed",
+              "result" => %{"c1" => %{"status" => "completed", "workflow_id" => ^child}}
+            }} =
+             W.journal_begin(c.worker, resumed)
+
+    done =
+      Map.merge(second, %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "parent"})
+
+    assert {:ok, _} = W.complete(c.worker, done)
+    eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
+  end
+
+  defp leaf do
+    Loom.Workflow.new("leaf",
+      definition_version: "1",
+      policy_version: "1",
+      limits: %{
+        max_steps: 4,
+        max_attempts: 1,
+        max_duration_ms: 60_000,
+        max_output_bytes: 4096,
+        max_cost_microunits: 0
+      }
+    )
+    |> Loom.Workflow.operation("leaf", "fixture.draft", "1")
+  end
 
   defp claim(c, generation) do
     attempt =

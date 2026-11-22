@@ -109,6 +109,21 @@ defmodule Loom.Client.Worker.Runtime do
         "timeout_ms" => timeout_ms
       })
 
+  @doc "Start a runtime child declared in this step's `spawn` option; see `Loom.Journal.spawn/4`."
+  def spawn(%{session: session}, key, name, input) do
+    begin = %{"key" => key, "kind" => "spawn", "child" => name, "input" => input}
+
+    case GenServer.call(session, {:usage, :journal_begin, begin}, 15_000) do
+      {:ok, %{"state" => "completed", "result" => result}} -> {:ok, result}
+      {:ok, %{"state" => "failed", "result" => result}} -> {:error, result}
+      error -> error
+    end
+  end
+
+  @doc "Join runtime children by spawn key; yields until all have finished. See `Loom.Journal.join/3`."
+  def join(control, key, spawn_keys),
+    do: pause(control, %{"key" => key, "kind" => "join", "keys" => spawn_keys})
+
   defp pause(%{session: session}, begin) do
     case GenServer.call(session, {:usage, :journal_begin, begin}, 5000) do
       {:ok, %{"state" => "completed", "wait_outcome" => "timed_out"}} ->

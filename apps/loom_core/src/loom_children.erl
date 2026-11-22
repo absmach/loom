@@ -2,7 +2,8 @@
 %% deterministic command identity resolves lost replies without duplicate children.
 -module(loom_children).
 -include_lib("loom_store/include/loom_store.hrl").
--export([tick/2, authority/2, open_ancestor/1, operations/1, size/1, check_submission/2]).
+-export([tick/2, authority/2, open_ancestor/1, operations/1, size/1, check_submission/2,
+    submit_runtime/5, cancel_runtime/2, waiting_runtime/2]).
 
 %% A descendant may act while every ancestor is running or suspended for the host's inspection. A
 %% suspended child suspends its parent's join, so recovering that child (inspect, then retry or
@@ -14,6 +15,18 @@ check_submission(P, Store) ->
     W = loom_workflow:metadata(P),
     case maps:find(orchestrated_parent, W) of
         error -> ok;
+        %% A runtime child must match the parent's spawning journal entry.
+        {ok, ParentId} when is_map_key(orchestrated_entry, W) ->
+            {ok, Parent} = loom_store:get(Store, projects, ParentId),
+            PW = loom_workflow:metadata(Parent),
+            Task = maps:get(maps:get(orchestrated_step, W), maps:get(task_ids, PW)),
+            {ok, #journal_entry{data = #{kind := spawn, status := spawning, child_workflow_id := ChildId,
+                command_id := CommandId}}} =
+                loom_store:get(Store, journal_entries, {ParentId, Task, maps:get(orchestrated_entry, W)}),
+            true = ChildId =:= P#project.id andalso CommandId =:= maps:get(command_id, maps:get(submission, W)),
+            true = maps:get(scope, maps:get(context, PW)) =:= maps:get(scope, maps:get(context, W)),
+            true = Parent#project.status =:= active andalso erlang:system_time(millisecond) < maps:get(deadline, PW),
+            ok;
         {ok, ParentId} ->
             {ok, Parent} = loom_store:get(Store, projects, ParentId),
             PW = loom_workflow:metadata(Parent),
@@ -30,6 +43,8 @@ check_submission(P, Store) ->
 operations(Definition) ->
     {#{steps := Steps}, _} = loom_loop:expand(Definition),
     lists:append([case S of
+        #{kind := operation, operation := N, operation_version := V, spawn := #{definitions := Defs}} ->
+            [{maps:get(id, S), {N, V}} | lists:append([operations(D) || #{definition := D} <- Defs])];
         #{kind := operation, operation := N, operation_version := V} -> [{maps:get(id, S), {N, V}}];
         #{kind := child, definition := Child} -> operations(Child);
         _ -> []
@@ -150,3 +165,46 @@ child_output(Child, Parent, Store) ->
         true -> {completed, Output};
         false -> {failed, null}
     end.
+
+%% Submit a child named by a parent step's journaled spawn. It inherits the
+%% parent's scope, deadline and budget tree and is admitted under current
+%% child_start authority; nothing is submitted for an inactive parent.
+submit_runtime(O, P, TaskId, Key, Command) ->
+    W = loom_workflow:metadata(P), C = maps:get(context, W),
+    {loom_service, Registry, _} = maps:get(job_sup, O),
+    Step = loom_workflow:step(P, TaskId),
+    Title = maps:get(id, Step),
+    case loom_authorization:check(O, child_start, C, #{workflow_id => P#project.id, step => Step}) of
+        ok ->
+            Options = maps:merge(O#{orchestrated_parent => P#project.id, orchestrated_step => Title,
+                orchestrated_entry => Key, parent_deadline => maps:get(deadline, W)}, maps:with([traceparent], W)),
+            loom_control:submit_scheduled(Registry, Options, C, Command);
+        Error -> Error
+    end.
+
+%% Operation steps waiting on a journaled join whose children all finished.
+waiting_runtime(P, O) ->
+    Store = loom_services:store(O),
+    [{T#task.id, {join_ready, Results}} || T = #task{worker_type = operation, status = waiting_children} <-
+        loom_store:workflow_records(Store, tasks, P#project.id),
+        #journal_entry{data = D = #{kind := join}} <- [loom_journal:waiting_entry(Store, T)],
+        {ready, Results} <- [loom_journal:join_results(Store, D)]].
+
+%% A stopping parent cancels every runtime child it started that is still active.
+cancel_runtime(P, O) ->
+    Store = loom_services:store(O), W = loom_workflow:metadata(P), C = maps:get(context, W),
+    {loom_service, Registry, _} = maps:get(job_sup, O),
+    Children = [Id || TaskId <- maps:values(maps:get(task_ids, W)),
+        #journal_entry{data = #{kind := spawn, child_workflow_id := Id}} <-
+            loom_store:journal_entries(Store, P#project.id, TaskId)],
+    lists:foreach(fun(Id) ->
+        case loom_store:get(Store, projects, Id) of
+            {ok, Child = #project{status = active}} ->
+                CW = loom_workflow:metadata(Child),
+                Cancel = #{schema_version => 1, workflow_id => Id,
+                    command_id => <<"parent-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
+                    expected_revision => maps:get(revision, CW), reason => <<"parent_stopped">>},
+                _ = loom_control:cancel_child(Registry, O, C, Cancel);
+            _ -> ok
+        end
+    end, Children).

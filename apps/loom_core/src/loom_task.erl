@@ -90,6 +90,13 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses, Audit}, wai
         {ok, Saved, Next} -> {next_state, completed, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]};
         Error -> {keep_state, D, [{reply, From, Error}]}
     end;
+handle_event({call, From}, {join_ready, Results}, waiting_children, D = #{task := T, options := O}) ->
+    case loom_journal:resolve_waiting(loom_services:store(O), T, Results, #{}) of
+        {ok, Entry} ->
+            transition({call, From}, ready, D#{writes => [{journal_entries, Entry}],
+                task => T#task{execution_history = T#task.execution_history ++ [#{join_completed => true}]}});
+        none -> {keep_state, D, [{reply, From, {error, join_not_waiting}}]}
+    end;
 handle_event(info, sleep_due, sleeping, D = #{task := #task{worker_type = operation}}) ->
     resume(#{<<"woke_at_unix_ms">> => erlang:system_time(millisecond)}, #{}, sleep_completed, D);
 handle_event(info, signal_timeout, waiting_signal, D = #{task := #task{worker_type = operation}}) ->
@@ -203,7 +210,8 @@ pause(yielded, Recorded, #{task := T, options := O}) ->
     case loom_journal:waiting_entry(loom_services:store(O), T) of
         #journal_entry{data = #{kind := Kind} = E} ->
             Yield = maps:with([key, kind, deadline_unix_ms, signal_name], E),
-            {case Kind of sleep -> sleeping; wait -> waiting_signal end, Recorded#{yielded => Yield}};
+            {case Kind of sleep -> sleeping; wait -> waiting_signal; join -> waiting_children end,
+                Recorded#{yielded => Yield}};
         none -> {failed, Recorded#{yielded => none}}
     end;
 pause(Status, Recorded, _) -> {Status, Recorded}.

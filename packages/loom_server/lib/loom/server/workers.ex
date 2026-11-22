@@ -46,6 +46,8 @@ defmodule Loom.Server.Workers do
     "duration_ms" => :duration_ms,
     "signal_name" => :signal_name,
     "timeout_ms" => :timeout_ms,
+    "child" => :child,
+    "keys" => :keys,
     "effect" => :effect,
     "input" => :input,
     "result" => :result,
@@ -170,7 +172,17 @@ defmodule Loom.Server.Workers do
           Map.put(
             native,
             :kind,
-            Map.get(%{"call" => :call, "sleep" => :sleep, "wait" => :wait}, kind, :invalid)
+            Map.get(
+              %{
+                "call" => :call,
+                "sleep" => :sleep,
+                "wait" => :wait,
+                "spawn" => :spawn,
+                "join" => :join
+              },
+              kind,
+              :invalid
+            )
           )
 
         :error ->

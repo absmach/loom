@@ -12,10 +12,17 @@ request(Instance, Action, Context, Command) ->
             case Action of
                 discover -> discover(O, Context, Command);
                 pending -> pending(O, Context, maps:get(workflow_id, Command));
-                _ -> loom_store:authorized_transaction(loom_services:store(O),
-                    fun() -> lookup(O, Context, Command, Action) end,
-                    fun(Snapshot) -> authorize(Action, O, Context, Command, Snapshot) end,
-                    fun({ok, P, E, _}) -> update(Action, O, Context, Command, P, E) end)
+                _ ->
+                    Result = loom_store:authorized_transaction(loom_services:store(O),
+                        fun() -> lookup(O, Context, Command, Action) end,
+                        fun(Snapshot) -> authorize(Action, O, Context, Command, Snapshot) end,
+                        fun({ok, P, E, _}) -> update(Action, O, Context, Command, P, E) end),
+                    %% A journaled spawn submits its child only after the mailbox
+                    %% transaction, because submission runs host authorization.
+                    case Result of
+                        {journal_submit, Intent, Pending} -> loom_journal:finish_begin(O, Intent, Pending);
+                        Other -> Other
+                    end
             end
     end.
 pending(O, C, Id) ->
@@ -90,9 +97,13 @@ update(A, O, C, Cmd, P, E) ->
                 true ->
                     I = maps:get(intent, E#execution.result),
                     Request = maps:with([key, kind, effect, input, duration_ms, signal_name, timeout_ms,
-                        outcome, result, receipt_ref], Cmd),
+                        child, keys, outcome, result, receipt_ref], Cmd),
                     case Journal of
-                        journal_begin -> loom_journal:begin_entry(O, I, Request);
+                        journal_begin ->
+                            case loom_journal:begin_record(O, I, Request) of
+                                {submit, _, _} = Pending -> {journal_submit, I, Pending};
+                                Reply -> Reply
+                            end;
                         journal_commit -> loom_journal:commit(O, I, Request)
                     end;
                 false -> err(lease_expired)
@@ -275,7 +286,7 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         journal_commit -> [workflow_id, attempt_id, claim_id, key, outcome];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms];
-        journal_begin -> [effect, input, kind, duration_ms, signal_name, timeout_ms];
+        journal_begin -> [effect, input, kind, duration_ms, signal_name, timeout_ms, child, keys];
         journal_commit -> [result, receipt_ref]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso

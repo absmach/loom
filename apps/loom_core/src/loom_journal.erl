@@ -14,8 +14,10 @@
 %% is the host's attestation that every external effect goes through entries.
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([begin_record/3, finish_begin/3]).
 -export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
-    waiting_entry/2, resolve_waiting/4]).
+    waiting_entry/2, resolve_waiting/4, join_results/2, spawned_children/2]).
+-define(MAX_DEPTH, 8).
 
 -define(MAX_ENTRIES, 256).
 -define(MAX_YIELDS, 64).
@@ -34,11 +36,22 @@ callback(Options, Envelope) ->
 %% Kinds: `call` (an effect run by worker code), `sleep` and `wait`. A sleep or
 %% wait records a pause; the worker then ends its attempt by yielding and the
 %% engine resumes the step with a new attempt once it is due or signalled.
-begin_entry(Options, Envelope, #{key := Key} = Request) ->
+begin_entry(Options, Envelope, Request) ->
+    finish_begin(Options, Envelope, begin_record(Options, Envelope, Request)).
+
+%% A recorded spawn still needs its child submitted. That runs host
+%% authorization, so callers inside a storage transaction (the remote worker
+%% mailbox) record first and call finish_begin/3 after their transaction.
+finish_begin(Options, Envelope, {submit, Id, Child}) -> submit_child(Options, Envelope, Id, Child);
+finish_begin(_, _, Reply) -> Reply.
+
+begin_record(Options, Envelope, #{key := Key} = Request) ->
     case {valid_key(Key), normalize(Request)} of
         {true, {ok, Kind, Effect, Input, Pause}} ->
             case digest(Input) of
                 {ok, Digest} ->
+                    %% The deterministic child identity makes a repeated
+                    %% submission after a lost reply harmless.
                     Store = loom_services:store(Options),
                     loom_store:transaction(Store, fun() ->
                         case current(Store, Options, Envelope) of
@@ -50,7 +63,7 @@ begin_entry(Options, Envelope, #{key := Key} = Request) ->
             end;
         _ -> err(invalid_request)
     end;
-begin_entry(_, _, _) -> err(invalid_request).
+begin_record(_, _, _) -> err(invalid_request).
 
 normalize(#{kind := sleep, duration_ms := D}) when is_integer(D), D >= 1, D =< ?MAX_PAUSE_MS ->
     {ok, sleep, read_only, #{<<"duration_ms">> => D}, #{duration_ms => D}};
@@ -58,6 +71,14 @@ normalize(#{kind := wait, signal_name := S, timeout_ms := T})
         when is_binary(S), is_integer(T), T >= 1, T =< ?MAX_PAUSE_MS ->
     case valid_key(S) of
         true -> {ok, wait, read_only, #{<<"signal_name">> => S, <<"timeout_ms">> => T}, #{signal_name => S, timeout_ms => T}};
+        false -> error
+    end;
+normalize(#{kind := spawn, child := Name} = R) when is_binary(Name) ->
+    Input = maps:get(input, R, null),
+    {ok, spawn, idempotent_mutation, #{<<"child">> => Name, <<"input">> => Input}, #{child => Name, input => Input}};
+normalize(#{kind := join, keys := Keys}) when is_list(Keys), length(Keys) >= 1, length(Keys) =< 64 ->
+    case lists:all(fun valid_key/1, Keys) andalso length(lists:usort(Keys)) =:= length(Keys) of
+        true -> {ok, join, read_only, Keys, #{keys => Keys}};
         false -> error
     end;
 normalize(#{effect := Effect} = R) ->
@@ -80,6 +101,8 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}) ->
                         finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0},
                     case Pause of
                         none -> put(Store, Id, Base#{status => open}), {ok, #{state => new}};
+                        #{child := Name, input := Input} -> spawn_entry(Store, Envelope, E, Id, Base, Name, Input);
+                        #{keys := Keys} -> join_entry(Store, Envelope, Id, Base, Keys);
                         _ ->
                             Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)),
                                 workflow_deadline(Store, Envelope)),
@@ -92,9 +115,102 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}) ->
             end;
         {ok, #journal_entry{data = #{status := waiting, kind := Kind, input_digest := Digest}}} ->
             {ok, #{state => yield}};
+        %% Submission did not finish before a lost reply or worker: try again.
+        {ok, #journal_entry{data = #{status := spawning, kind := spawn, input_digest := Digest} = D}} ->
+            {submit, Id, D};
         {ok, #journal_entry{data = D = #{effect := Effect, input_digest := Digest}}} when map_get(kind, D) =:= Kind ->
             resolve(Store, Id, D, Attempt, E#execution.attempt);
         {ok, _} -> err(journal_divergence)
+    end.
+
+spawn_entry(Store, Envelope, E, Id, Base, Name, Input) ->
+    {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
+    Step = loom_workflow:step(P, maps:get(task_id, Envelope)),
+    Spawn = maps:get(spawn, Step, #{definitions => [], max_children => 0}),
+    Known = [D || #{name := N, definition := D} <- maps:get(definitions, Spawn), N =:= Name],
+    Depth = length(loom_call_usage:ancestors(Store, P)),
+    case {Known, length(spawned_children(Store, Envelope)) < maps:get(max_children, Spawn), Depth < ?MAX_DEPTH} of
+        {[], _, _} -> err(spawn_not_declared);
+        {_, false, _} -> err(spawn_limit_reached);
+        {_, _, false} -> err(child_depth_exceeded);
+        {[_], true, true} ->
+            W = loom_workflow:metadata(P),
+            CommandId = <<"spawn-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(
+                {P#project.id, maps:get(task_id, Envelope), maps:get(key, Base)}, [deterministic])), lowercase))/binary>>,
+            Child = loom_workflow:id(maps:get(instance_id, W), maps:get(scope, maps:get(context, W)), CommandId),
+            D = Base#{status => spawning, child => Name, child_input => Input, command_id => CommandId,
+                child_workflow_id => Child, attempt_id => E#execution.id},
+            put(Store, Id, D),
+            {submit, Id, D}
+    end.
+
+join_entry(Store, Envelope, Id, Base, Keys) ->
+    Spawned = maps:from_list([{K, C} || #journal_entry{data = #{key := K, kind := spawn, status := completed,
+        child_workflow_id := C}} <- entries(Store, Envelope)]),
+    case lists:all(fun(K) -> maps:is_key(K, Spawned) end, Keys) of
+        false -> err(join_unknown_child);
+        true ->
+            D = Base#{children => maps:with(Keys, Spawned)},
+            case join_results(Store, D) of
+                {ready, Results} ->
+                    put(Store, Id, D#{status => completed, result => Results,
+                        finished_at_unix_ms => erlang:system_time(millisecond)}),
+                    {ok, #{state => completed, result => Results}};
+                pending ->
+                    put(Store, Id, D#{status => waiting}),
+                    {ok, #{state => yield}}
+            end
+    end.
+
+%% Every joined child finished: map spawn key to its final status and output.
+%% Outputs share the 64 KiB entry bound; a larger one is replaced by null.
+join_results(Store, #{children := Children}) ->
+    Rows = [{K, loom_store:get(Store, projects, C)} || {K, C} <- lists:sort(maps:to_list(Children))],
+    case lists:all(fun({_, {ok, P}}) -> loom_workflow:terminal(P#project.status) orelse
+                        P#project.status =:= rejected; (_) -> false end, Rows) of
+        false -> pending;
+        true ->
+            Budget = ?MAX_VALUE_BYTES div max(1, length(Rows)) - 64,
+            {ready, maps:from_list([{K, child_result(Store, P, Budget)} || {K, {ok, P}} <- Rows])}
+    end.
+
+child_result(Store, P, Budget) ->
+    Output = case P#project.status of
+        completed ->
+            Tasks = loom_store:workflow_records(Store, tasks, P#project.id),
+            Deps = lists:append([T#task.dependencies || T <- Tasks]),
+            maps:from_list([{T#task.title, loom_workflow:output(T)} || T <- Tasks, not lists:member(T#task.id, Deps)]);
+        _ -> null
+    end,
+    Bounded = case value_size(Output) =< Budget of true -> Output; false -> null end,
+    #{<<"status">> => atom_to_binary(P#project.status), <<"workflow_id">> => P#project.id, <<"output">> => Bounded}.
+
+spawned_children(Store, Envelope) ->
+    [D || #journal_entry{data = D = #{kind := spawn}} <- entries(Store, Envelope)].
+
+submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, command_id := CommandId} = D) ->
+    Store = loom_services:store(Options),
+    {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
+    Step = loom_workflow:step(P, maps:get(task_id, Envelope)),
+    [Definition] = [Def || #{name := N, definition := Def} <- maps:get(definitions, maps:get(spawn, Step)), N =:= Name],
+    Command = #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
+        definition => Definition, input => Input},
+    case loom_children:submit_runtime(Options, P, maps:get(task_id, Envelope), maps:get(key, D), Command) of
+        {ok, #{workflow_id := Child}} ->
+            loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, completed, #{workflow_id => Child}) end),
+            {ok, #{state => completed, result => #{workflow_id => Child}}};
+        {error, #{code := unavailable}} = Error -> Error;
+        {error, #{code := Code}} ->
+            Result = #{<<"reason">> => atom_to_binary(Code)},
+            loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, failed, Result) end),
+            {ok, #{state => failed, result => Result}}
+    end.
+
+settle_spawn(Store, Id, Status, Result) ->
+    case loom_store:get(Store, journal_entries, Id) of
+        {ok, #journal_entry{data = D = #{status := spawning}}} ->
+            put(Store, Id, D#{status => Status, result => Result, finished_at_unix_ms => erlang:system_time(millisecond)});
+        _ -> ok
     end.
 
 %% The step's pending sleep or wait, if any (at most one: the attempt yields).

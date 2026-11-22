@@ -289,10 +289,10 @@ def generate():
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     effects = enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
     add("worker_journal_begin", "post", "/v1/worker/journal_begin",
-        body=obj({**worker_identity, "key": ID, "kind": enum("call", "sleep", "wait"), "effect": effects,
+        body=obj({**worker_identity, "key": ID, "kind": enum("call", "sleep", "wait", "spawn", "join"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "signal_name": ID,
-                  "timeout_ms": integer(1, 604800000)},
-                 ["kind", "effect", "input", "duration_ms", "signal_name", "timeout_ms"]), role="worker")
+                  "timeout_ms": integer(1, 604800000), "child": ID, "keys": array(ID, 1, 64)},
+                 ["kind", "effect", "input", "duration_ms", "signal_name", "timeout_ms", "child", "keys"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",
         body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed"), "result": JSON_VALUE,

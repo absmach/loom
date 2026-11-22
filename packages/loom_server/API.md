@@ -574,7 +574,9 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 | --- | --- | --- |
 | POST `/v1/runs/{id}/signals` | Revision-bound named signal | `signal` |
 | POST `/v1/worker/presence` | Session, sequence, operations and occupancy | `worker_presence` |
-| POST `/v1/worker/journal_begin` | Claimed identity, `key`, and either `effect` with optional JSON `input` (a call) or `kind` `sleep` with `duration_ms` / `wait` with `signal_name` and `timeout_ms`; returns `state` `new`, `completed` or `failed` (with `result`, and `wait_outcome` for waits), or `yield` | `worker_journal` |
+| POST `/v1/worker/journal_begin` | Claimed identity, `key`, and either `effect` with optional JSON `input` (a call) or `kind` `sleep` with `duration_ms` / `wait` with `signal_name` and `timeout_ms` /
+`spawn` with `child` (a name declared in the step's `spawn`) and optional `input` /
+`join` with `keys` (1–64 spawn keys); returns `state` `new`, `completed` or `failed` (with `result`, and `wait_outcome` for waits), or `yield` | `worker_journal` |
 | POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`), optional `result`, `receipt_ref` | `worker_journal` |
 | GET `/v1/runs/{id}/steps/{step}/journal` | One step's journal entries (application credentials) | `read` |
 | GET `/v1/workers` | Exact-scope ephemeral inventory | `observe_workers`, per-row `observe_worker` |

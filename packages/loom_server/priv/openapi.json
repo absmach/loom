@@ -698,6 +698,45 @@
                                         "step"
                                       ],
                                       "type": "object"
+                                    },
+                                    "spawn": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "definitions": {
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "definition": {
+                                                "$ref": "#/$defs/definition"
+                                              },
+                                              "name": {
+                                                "maxLength": 256,
+                                                "minLength": 1,
+                                                "type": "string",
+                                                "x-max-utf8-bytes": 256
+                                              }
+                                            },
+                                            "required": [
+                                              "definition",
+                                              "name"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "max_children": {
+                                          "maximum": 64,
+                                          "minimum": 1,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "definitions",
+                                        "max_children"
+                                      ],
+                                      "type": "object"
                                     }
                                   },
                                   "required": [
@@ -1335,6 +1374,45 @@
                                   "required": [
                                     "path",
                                     "step"
+                                  ],
+                                  "type": "object"
+                                },
+                                "spawn": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definitions": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "definition": {
+                                            "$ref": "#/$defs/definition"
+                                          },
+                                          "name": {
+                                            "maxLength": 256,
+                                            "minLength": 1,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          }
+                                        },
+                                        "required": [
+                                          "definition",
+                                          "name"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 16,
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "max_children": {
+                                      "maximum": 64,
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "definitions",
+                                    "max_children"
                                   ],
                                   "type": "object"
                                 }
@@ -18177,7 +18255,9 @@
                     "enum": [
                       "call",
                       "sleep",
-                      "wait"
+                      "wait",
+                      "spawn",
+                      "join"
                     ]
                   },
                   "effect": {
@@ -18207,6 +18287,23 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 604800000
+                  },
+                  "child": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
+                  },
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "x-max-utf8-bytes": 256
+                    },
+                    "minItems": 1,
+                    "maxItems": 64
                   }
                 },
                 "required": [

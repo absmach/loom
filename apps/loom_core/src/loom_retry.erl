@@ -36,6 +36,15 @@ check_definition(Definition, Registry) when is_map(Registry) ->
     lists:foldl(fun
         (_, {error, _} = Error) -> Error;
         (#{kind := child, definition := Child}, ok) -> check_definition(Child, Registry);
+        (#{kind := operation, id := Id, spawn := #{definitions := Defs}, operation := N, operation_version := V} = S, ok) ->
+            %% Only a journaled operation can start runtime children.
+            case maps:get(journaled, maps:get({N, V}, Registry, #{}), false) of
+                true ->
+                    lists:foldl(fun(#{definition := D}, ok) -> check_definition(D, Registry); (_, Err) -> Err end,
+                        check_definition(Definition#{steps => [maps:remove(spawn, S)]}, Registry), Defs);
+                false -> {error, #{schema_version => 1, code => invalid_input,
+                    path => [steps, Id, spawn], reason => spawn_requires_journal}}
+            end;
         (#{kind := operation, id := Id, retry := _, operation := N, operation_version := V}, ok) ->
             case maps:find({N, V}, Registry) of
                 {ok, Entry} ->

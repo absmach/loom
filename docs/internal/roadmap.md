@@ -77,8 +77,9 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 1. Basics | Pause one workflow definition: bounded FIFO hold with rate-limited release, release-time deadlines, max hold age and cancellable held runs (or reject mode); scoped Prometheus workflow gauges | Shipped on main |
 | 2. Agent model | Agent step contract J1: journaled model/tool calls reused across attempts and automatic replacement of a lost worker (schema 16) | Shipped on main ([contract](design/agent-step-contract.md)) |
 | 2. Agent model | Agent step contract J2: in-code sleeps and waits that free the worker and resume on a new attempt | Shipped on main |
-| 2. Agent model | Agent step contract J3: bounded runtime children and fan-out | [Proposed](design/agent-step-contract.md) |
-| 2. Agent model | Bounded fan-out over a list output | Covered by the agent step proposal |
+| 2. Agent model | Agent step contract J3: runtime spawn and join of declared child definitions | Shipped on main |
+| 2. Agent model | Declarative `map` step over a list output | [Proposed](design/agent-step-contract.md) |
+| 2. Agent model | Bounded fan-out over a list output | In code via spawn/join; declarative form proposed |
 | 2. Agent model | First non-Elixir worker SDK, designed on the journal API (Python unless the first external pilot needs TypeScript) | Planned |
 | 3. Applications | Resumable frontend progress/token stream and a small client library | Planned |
 | 3. Applications | Event triggers: publish one event to start every matching workflow, with filters | Planned |

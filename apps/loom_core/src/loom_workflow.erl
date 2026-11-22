@@ -31,7 +31,7 @@ build(Options, Context, Command) ->
             maps:get(parent_deadline, Options, 9007199254740991))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(W,
-            maps:with([traceparent, orchestrated_parent, orchestrated_step], Options))}}.
+            maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry], Options))}}.
 
 hash(Value) ->
     {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
@@ -243,7 +243,8 @@ snapshot(Project, Options) ->
         end,
         %% A journaled operation paused in code shows what it is waiting for.
         Conditioned = case {maps:get(kind, S), Status, maps:find(Id, TaskMap)} of
-            {operation, Paused, {ok, PausedTask}} when Paused =:= sleeping; Paused =:= waiting_signal ->
+            {operation, Paused, {ok, PausedTask}} when Paused =:= sleeping; Paused =:= waiting_signal;
+                                                        Paused =:= waiting_children ->
                 case [Y || #{yielded := Y = #{key := _}} <- PausedTask#task.execution_history] of
                     [] -> Conditioned0;
                     Ys -> Conditioned0#{yield => maps:with([kind, key, deadline_unix_ms, signal_name], lists:last(Ys))}

@@ -7,7 +7,7 @@
 -export([start_link/4, get_status/1, get_task_pid/2, subscribe/2, needs_restart_reconciliation/1]).
 -export([init/1, handle_call/3, handle_info/2, handle_cast/2]).
 -record(state, {project_sup, project, options, task_sup, task_pids = #{},
-    task_status = #{}, task_deps = #{}, subscribers = []}).
+    task_status = #{}, task_deps = #{}, subscribers = [], polling = false}).
 start_link(Sup, P, T, O) -> gen_server:start_link(?MODULE, {Sup, P, T, O}, [{hibernate_after, 1000}]).
 get_status(P) -> gen_server:call(P, get_status).
 get_task_pid(P, Id) -> gen_server:call(P, {get_task_pid, Id}).
@@ -36,12 +36,15 @@ init({Sup, P, Tasks, O}) ->
     W = loom_workflow:metadata(Project),
     erlang:send_after(max(0, maps:get(deadline, W) - erlang:system_time(millisecond)), self(), workflow_deadline),
     self() ! {bootstrap, Bootstrap},
-    case lists:any(fun(#{kind := Kind}) -> Kind =:= child end, maps:get(steps, maps:get(definition, W))) of
+    %% Declared child steps, or a restored step waiting on runtime children, poll.
+    Polling = lists:any(fun(#{kind := Kind}) -> Kind =:= child end, maps:get(steps, maps:get(definition, W)))
+        orelse lists:member(waiting_children, maps:values(maps:get(statuses, W))),
+    case Polling of
         true -> erlang:send_after(100, self(), child_poll);
         false -> ok
     end,
     {ok, #state{project_sup = Sup, project = Project, options = O,
-        task_status = maps:get(statuses, W)}}.
+        task_status = maps:get(statuses, W), polling = Polling}}.
 handle_call({workflow_command, Type, Context, Command}, _, State = #state{options = #{profile := embedded}}) ->
     {ok, Current} = loom_store:get(loom_services:store(State#state.options), projects, (State#state.project)#project.id),
     case loom_workflow:prepare_command(Type, Current, Context, Command, State#state.options) of
@@ -119,9 +122,13 @@ handle_info({bootstrap, Tasks}, S) ->
 handle_info(workflow_deadline, S = #state{project = #project{status = active}}) ->
     {noreply, stop_workflow(S, failed, <<"deadline_exceeded">>)};
 handle_info(child_poll, S) ->
-    Actions = loom_children:tick(S#state.project, S#state.options),
-    lists:foreach(fun({Id, {Status, Output}}) ->
-        _ = gen_statem:call(maps:get(Id, S#state.task_pids), {child_join, Status, Output})
+    Actions = loom_children:tick(S#state.project, S#state.options)
+        ++ loom_children:waiting_runtime(S#state.project, S#state.options),
+    lists:foreach(fun
+        ({Id, {join_ready, Results}}) ->
+            _ = gen_statem:call(maps:get(Id, S#state.task_pids), {join_ready, Results});
+        ({Id, {Status, Output}}) ->
+            _ = gen_statem:call(maps:get(Id, S#state.task_pids), {child_join, Status, Output})
     end, Actions),
     {ok, Current} = loom_store:get(loom_services:store(S#state.options), projects, (S#state.project)#project.id),
     W = loom_workflow:metadata(Current),
@@ -129,12 +136,18 @@ handle_info(child_poll, S) ->
         (#{kind := child, id := Id}) ->
             not loom_workflow:terminal(maps:get(maps:get(Id, maps:get(task_ids, W)), maps:get(statuses, W)));
         (_) -> false
-    end, maps:get(steps, maps:get(definition, W))),
-    case Pending andalso lists:member(Current#project.status, [active, cancelling]) of
+    end, maps:get(steps, maps:get(definition, W)))
+        orelse lists:member(waiting_children, maps:values(maps:get(statuses, W))),
+    Continue = Pending andalso lists:member(Current#project.status, [active, cancelling]),
+    case Continue of
         true -> erlang:send_after(100, self(), child_poll);
         false -> ok
     end,
-    {noreply, S};
+    {noreply, S#state{polling = Continue}};
+%% A step that starts waiting on runtime children starts the poll if idle.
+handle_info({task_status, _, waiting_children} = Message, S = #state{polling = false}) ->
+    self() ! child_poll,
+    handle_info(Message, S#state{polling = true});
 handle_info({task_status, Id, Status}, S) ->
     case maps:get(Id, S#state.task_status, undefined) of
         Status ->
@@ -190,6 +203,7 @@ stop_workflow(State, Target, Reason, Audit) ->
         loom_workflow:save(Updated, maps:get(statuses, W), State#state.options,
             workflow_stopping, Audit#{<<"reason">> => Reason})
     end),
+    loom_children:cancel_runtime(Saved, State#state.options),
     Next = State#state{project = Saved},
     cancel_workflow_tasks(Next), Next.
 cancel_workflow_tasks(State) ->
