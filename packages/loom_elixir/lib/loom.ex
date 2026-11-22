@@ -145,12 +145,22 @@ defmodule Loom do
   Pause or resume new runs of one definition name in the caller's scope, with
   `:manage_definition_pause` authority. The command has `command_id`, `name`,
   `expected_revision` (from `definition_pause/3`), boolean `paused` and a nonempty
-  `reason`; replay returns the original receipt.
+  `reason`; replay returns the original receipt. Optional policy fields persist
+  until changed:
 
-  While paused, new top-level submissions and scheduled occurrences of that name
-  return `definition_paused` (a schedule records a blocked occurrence). Admitted
-  runs, and children of running parents, continue. Resubmit with the same command
-  ID after resuming; nothing is queued while paused.
+    * `mode: :hold` (default) stores new top-level submissions and scheduled
+      occurrences as `:held` runs in a FIFO backlog; `:reject` returns
+      `definition_paused` instead.
+    * `max_held` (1..10_000, default 1_000): a full backlog returns `definition_hold_full`.
+    * `release_per_second` (1..1_000, default 10): after resume, held runs start in
+      arrival order at this rate through normal admission; new submissions join the
+      tail until the backlog drains.
+    * `max_hold_ms` (1_000..604_800_000): held runs older than this are cancelled
+      with `hold_expired` instead of starting on stale input.
+
+  A released run's deadline starts when it is released. Held runs can be cancelled
+  and appear in `list/3` with status `:held`. Admitted runs, and children of running
+  parents, are never held.
   """
   @spec set_definition_pause(instance(), context(), map()) :: result()
   def set_definition_pause(instance, context, command),

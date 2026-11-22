@@ -7965,6 +7965,28 @@
                     "minLength": 0,
                     "maxLength": 4096,
                     "x-max-utf8-bytes": 4096
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "hold",
+                      "reject"
+                    ]
+                  },
+                  "max_held": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "max_hold_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 604800000
+                  },
+                  "release_per_second": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
                   }
                 },
                 "required": [

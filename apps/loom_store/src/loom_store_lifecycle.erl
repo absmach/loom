@@ -86,10 +86,10 @@ counter_floor(_,_) -> error({loom_lifecycle,unsupported_profile}).
 
 recovery_ready({loom_store_pg,#{instance:=I}}=S) -> loom_store:read_transaction(S,fun()->
     {ok,_,[{Busy}]}=loom_pg_tx:query(S,
-        "SELECT EXISTS(SELECT 1 FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling','suspended')) OR EXISTS(SELECT 1 FROM loom.attempts WHERE instance_id=$1 AND (capacity_held OR pool_held OR reconciliation_pending))",[I]),not Busy
+        "SELECT EXISTS(SELECT 1 FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling','suspended','held')) OR EXISTS(SELECT 1 FROM loom.attempts WHERE instance_id=$1 AND (capacity_held OR pool_held OR reconciliation_pending))",[I]),not Busy
 end);
 recovery_ready(S) ->
-    not lists:any(fun(P)->lists:member(P#project.status,[active,cancelling,suspended]) end,loom_store:list(S,projects)) andalso
+    not lists:any(fun(P)->lists:member(P#project.status,[active,cancelling,suspended,held]) end,loom_store:list(S,projects)) andalso
     not lists:any(fun(E)->loom_store_accounting:held(E) orelse loom_store_accounting:pool_held(E) end,loom_store:list(S,executions)).
 
 

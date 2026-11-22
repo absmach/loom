@@ -2930,7 +2930,8 @@ defmodule Loom.Dashboard.Components do
       :rejected,
       :cancelled,
       :suspended,
-      :cancelling
+      :cancelling,
+      :held
     ]
 
   def label(:waiting_for_approval), do: "Waiting for approval"

@@ -30,7 +30,8 @@ handle_cast(_, State) -> {noreply, State}.
 
 handle_info(retry_schedules, {Registry, Options} = State) ->
     case loom_recovery:check(Options,execute) of
-        ok -> loom_retry_schedule:run_due(Registry, Options),loom_schedule:run_due(Registry, Options);
+        ok -> loom_retry_schedule:run_due(Registry, Options),loom_schedule:run_due(Registry, Options),
+            loom_definition_pause:release_due(Registry, Options);
         _ -> ok
     end,
     erlang:send_after(1000, self(), retry_schedules),

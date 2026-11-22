@@ -969,10 +969,16 @@ authority and includes host operation names; errors return no partial samples.
   reason: "Provider incident"})
 ```
 
-While paused, new top-level submissions and scheduled occurrences of that name in
-the caller's scope return `definition_paused`; runs already admitted, and children of
-running parents, continue. Authorization is checked first, so the pause is not
-revealed to callers who cannot submit. Nothing is queued while paused.
+By default (`mode: :hold`) new top-level submissions and scheduled occurrences of
+that name in the caller's scope are stored as `:held` runs in a bounded FIFO backlog
+(`max_held`, default 1,000) without starting anything. Resuming releases them in
+arrival order at `release_per_second` (default 10) through normal capacity and budget
+admission, so a backlog cannot stampede the instance; new submissions join the tail
+until it drains. Each released run's deadline starts at release, `max_hold_ms`
+cancels runs that waited too long (`workflow_hold_expired`), and held runs can be
+cancelled. `mode: :reject` returns `definition_paused` instead. Runs already
+admitted, and children of running parents, are never held. Authorization is checked
+first, so the pause is not revealed to callers who cannot submit.
 
 ## Runtime outstanding-operation admission
 

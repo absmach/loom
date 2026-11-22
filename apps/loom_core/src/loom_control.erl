@@ -39,10 +39,11 @@ submit_scheduled(Registry, Options, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
         ok -> case loom_protocol:validate_definition(maps:get(definition, Command), maps:get(operations, Options)) of
             {ok, _} -> case authorize_unpaused(Options, Context, Command) of
-                ok -> start_with(Options, Context, Command, fun(Project) ->
-                    Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
-                    loom_project_sup_sup:start_project(Manager, Project, loom_workflow:tasks(Project), Options)
-                end);
+                Decision when Decision =:= ok; Decision =:= hold ->
+                    start_with(Options, Context, Command, held(Decision, Options, Context, Command, fun(Project) ->
+                        Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
+                        loom_project_sup_sup:start_project(Manager, Project, loom_workflow:tasks(Project), Options)
+                    end));
                 Error -> Error
             end;
             Error -> Error
@@ -108,7 +109,10 @@ admit(Instance, Options, Context, Command) ->
     case loom_protocol:validate_definition(Definition, Registry) of
         {ok, _} ->
             case authorize_unpaused(Options, Context, Command) of
-                ok -> start(Instance, Options, Context, Command);
+                Decision when Decision =:= ok; Decision =:= hold ->
+                    start_with(Options, Context, Command, held(Decision, Options, Context, Command, fun(Project) ->
+                        loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project))
+                    end));
                 Error -> Error
             end;
         Error -> Error
@@ -123,10 +127,6 @@ authorize_submission(Options, Context, Command) ->
         end;
         Error -> Error
     end.
-start(Instance, Options, Context, Command) ->
-    start_with(Options, Context, Command, fun(Project) ->
-        loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project))
-    end).
 start_with(Options, Context, Command, Start) ->
     %% Pin the current accounting mode, while keeping the data builder pure for
     %% offline legacy import. Coordinators still read the durable limit at admission.
@@ -141,6 +141,7 @@ start_with(Options, Context, Command, Start) ->
                 ok ->
                     case Start(Project) of
                         {ok, _} -> submitted(Project, Project);
+                        {error, #{code := _}} = Refused -> Refused;
                         {error, {already_started, _}} ->
                             {ok, Existing} = loom_store:get(Store, projects, Project#project.id), submitted(Existing, Project);
                         _ -> loom_workflow:error_result(unavailable)
@@ -192,6 +193,14 @@ command(Type, Instance, Context, Command) ->
                                             <<"expected_revision">> => maps:get(expected_revision, Command),
                                             <<"reason">> => maps:get(reason, Command)},
                                         case loom_admission_hold:cancel(Prepared, Options, Audit) of
+                                            {ok, _} -> {ok, Reply};
+                                            Error -> Error
+                                        end;
+                                    {ok, Reply, Prepared, cancel_held} ->
+                                        Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
+                                            <<"command_id">> => maps:get(command_id, Command),
+                                            <<"reason">> => maps:get(reason, Command)},
+                                        case loom_definition_pause:cancel_held(Prepared, Options, Audit) of
                                             {ok, _} -> {ok, Reply};
                                             Error -> Error
                                         end;
@@ -265,15 +274,30 @@ correct_usage(Instance, Context, Value) ->
 
 %% Authorization first, so a pause is not revealed to callers who cannot submit.
 %% Children of an already admitted parent are exempt: pausing a definition must
-%% not fail runs that were started before the pause.
+%% not hold or fail runs that were started before the pause.
 authorize_unpaused(Options, Context, Command) ->
     case authorize_submission(Options, Context, Command) of
         ok ->
-            Name = maps:get(name, maps:get(definition, Command)),
-            case not maps:is_key(orchestrated_parent, Options) andalso
-                    loom_definition_pause:paused(Options, Context, Name) of
-                true -> loom_workflow:error_result(definition_paused);
-                false -> ok
+            case maps:is_key(orchestrated_parent, Options) of
+                true -> ok;
+                false ->
+                    case loom_definition_pause:admission(Options, Context, maps:get(name, maps:get(definition, Command))) of
+                        run -> ok;
+                        hold -> hold;
+                        reject -> loom_workflow:error_result(definition_paused)
+                    end
             end;
         Error -> Error
+    end.
+
+%% A held submission is stored without starting; if the pause ended in the
+%% meantime the normal start runs instead.
+held(ok, _, _, _, Start) -> Start;
+held(hold, Options, Context, Command, Start) ->
+    Name = maps:get(name, maps:get(definition, Command)),
+    fun(Project) ->
+        case loom_definition_pause:hold(Options, Context, Name, Project) of
+            run -> Start(Project);
+            Other -> Other
+        end
     end.

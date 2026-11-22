@@ -52,55 +52,72 @@ defmodule LoomDefinitionPauseAndMetricsTest do
   defp submit(i, definition, id),
     do: Loom.submit(i, @context, Loom.Workflow.submission(definition, id, id, %{}))
 
-  defp pause(i, name, command_id, paused) do
+  defp pause(i, name, command_id, paused, policy \\ %{}) do
     {:ok, current} = Loom.definition_pause(i, @context, name)
 
-    Loom.set_definition_pause(i, @context, %{
-      command_id: command_id,
-      name: name,
-      expected_revision: current.revision,
-      paused: paused,
-      reason: "maintenance"
-    })
+    Loom.set_definition_pause(
+      i,
+      @context,
+      Map.merge(
+        %{
+          command_id: command_id,
+          name: name,
+          expected_revision: current.revision,
+          paused: paused,
+          reason: "maintenance"
+        },
+        policy
+      )
+    )
   end
 
-  test "pausing one definition rejects its new runs while others and admitted runs continue",
+  defp gate_run(i, id) do
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(Loom.Testing.fixture(), id, id, %{}))
+
+    run
+  end
+
+  defp await(i, run, status),
+    do: Loom.Testing.await_status(i, @context, run, status, timeout: 8_000)
+
+  test "a paused definition holds new runs, keeps others running and releases them on resume",
        %{i: i} do
-    assert {:ok, %{paused: false, revision: 0}} = Loom.definition_pause(i, @context, "billing")
+    assert {:ok, %{paused: false, revision: 0, mode: :hold, held_count: 0}} =
+             Loom.definition_pause(i, @context, "draft-review")
 
-    # An admitted run waits at its approval gate across the pause.
-    {:ok, %{workflow_id: admitted}} =
-      Loom.submit(
-        i,
-        @context,
-        Loom.Workflow.submission(Loom.Testing.fixture(), "before", "before", %{})
-      )
-
-    {:ok, _} = Loom.Testing.await_status(i, @context, admitted, :waiting_for_approval)
+    admitted = gate_run(i, "before")
+    {:ok, _} = await(i, admitted, :waiting_for_approval)
 
     assert {:ok, receipt} = pause(i, "draft-review", "pause-1", true)
     assert receipt.paused and receipt.previous_paused == false and receipt.revision == 1
 
-    assert {:error, %{code: :definition_paused}} =
+    held = gate_run(i, "during")
+    assert {:ok, %{status: :held} = snapshot} = Loom.get(i, @context, held)
+    assert Enum.all?(snapshot.steps, &(&1.attempt_count == 0))
+
+    assert {:ok, %{workflow_id: ^held}} =
              Loom.submit(
                i,
                @context,
                Loom.Workflow.submission(Loom.Testing.fixture(), "during", "during", %{})
              )
 
-    assert {:ok, %{workflow_id: other}} = submit(i, simple("billing"), "other")
-    assert {:ok, _} = Loom.Testing.await_status(i, @context, other, :completed)
+    assert {:ok, %{held: 1}} =
+             Loom.aggregate(i, @context,
+               created_from_unix_ms: 0,
+               created_before_unix_ms: System.system_time(:millisecond) + 1
+             )
+             |> then(fn {:ok, a} -> {:ok, a.by_status} end)
+
+    {:ok, %{workflow_id: other}} = submit(i, simple("billing"), "other")
+    {:ok, _} = await(i, other, :completed)
     assert {:ok, %{status: :waiting_for_approval}} = Loom.get(i, @context, admitted)
 
-    # Exact replay returns the receipt; a stale revision is rejected.
-    assert {:ok, ^receipt} =
-             Loom.set_definition_pause(i, @context, %{
-               command_id: "pause-1",
-               name: "draft-review",
-               expected_revision: 0,
-               paused: true,
-               reason: "maintenance"
-             })
+    assert {:ok, %{held_count: 1, oldest_held_at_unix_ms: at}} =
+             Loom.definition_pause(i, @context, "draft-review")
+
+    assert is_integer(at)
 
     assert {:error, %{code: :stale_revision}} =
              Loom.set_definition_pause(i, @context, %{
@@ -111,17 +128,78 @@ defmodule LoomDefinitionPauseAndMetricsTest do
                reason: "resume"
              })
 
-    assert {:ok, %{paused: false, revision: 2}} = pause(i, "draft-review", "resume-1", false)
+    released_at = System.system_time(:millisecond)
+    assert {:ok, %{paused: false, held_count: 1}} = pause(i, "draft-review", "resume-1", false)
+    {:ok, running} = await(i, held, :waiting_for_approval)
+    assert running.deadline_unix_ms >= released_at + 60_000
+    assert {:ok, %{held_count: 0}} = Loom.definition_pause(i, @context, "draft-review")
+    {:ok, events} = Loom.events(i, @context, held)
 
-    assert {:ok, _} =
+    assert Enum.map(events.events, & &1.type) |> Enum.take(3) == [
+             "workflow_submitted",
+             "workflow_released",
+             "workflow_started"
+           ]
+  end
+
+  test "held runs release in arrival order at the configured rate", %{i: i} do
+    {:ok, _} = pause(i, "draft-review", "pause-order", true, %{release_per_second: 1})
+    runs = for n <- 1..3, do: gate_run(i, "queued-#{n}")
+    {:ok, _} = pause(i, "draft-review", "resume-order", false)
+
+    # While the backlog drains, a new submission joins its tail instead of jumping ahead.
+    late = gate_run(i, "late")
+    assert {:ok, %{status: :held}} = Loom.get(i, @context, late)
+
+    released =
+      for run <- runs ++ [late] do
+        {:ok, _} = await(i, run, :waiting_for_approval)
+        {:ok, events} = Loom.events(i, @context, run)
+        Enum.find(events.events, &(&1.type == "workflow_released")).at_unix_ms
+      end
+
+    assert released == Enum.sort(released)
+    assert List.last(released) - hd(released) >= 2_000
+  end
+
+  test "reject mode, a full backlog, cancelling and expiring held runs", %{i: i} do
+    {:ok, _} = pause(i, "draft-review", "reject", true, %{mode: :reject})
+
+    assert {:error, %{code: :definition_paused}} =
              Loom.submit(
                i,
                @context,
-               Loom.Workflow.submission(Loom.Testing.fixture(), "during", "during", %{})
+               Loom.Workflow.submission(Loom.Testing.fixture(), "r", "r", %{})
              )
+
+    {:ok, _} =
+      pause(i, "draft-review", "hold-one", true, %{mode: :hold, max_held: 1, max_hold_ms: 1_000})
+
+    held = gate_run(i, "only")
+
+    assert {:error, %{code: :definition_hold_full}} =
+             Loom.submit(
+               i,
+               @context,
+               Loom.Workflow.submission(Loom.Testing.fixture(), "two", "two", %{})
+             )
+
+    {:ok, snapshot} = Loom.get(i, @context, held)
+
+    {:ok, _} =
+      Loom.cancel(i, @context, Loom.Workflow.cancellation(snapshot, "cancel-held", "Not needed"))
+
+    assert {:ok, %{status: :cancelled}} = Loom.get(i, @context, held)
+    assert {:ok, %{held_count: 0}} = Loom.definition_pause(i, @context, "draft-review")
+
+    stale = gate_run(i, "stale")
+    {:ok, expired} = await(i, stale, :cancelled)
+    assert Enum.all?(expired.steps, &(&1.attempt_count == 0))
+    {:ok, events} = Loom.events(i, @context, stale)
+    assert Enum.any?(events.events, &(&1.type == "workflow_hold_expired"))
   end
 
-  test "a paused definition blocks scheduled occurrences and a pause needs a reason", %{i: i} do
+  test "scheduled occurrences are held, and a pause needs a reason", %{i: i} do
     {:ok, _} = pause(i, "billing", "pause-billing", true)
 
     command =
@@ -138,7 +216,10 @@ defmodule LoomDefinitionPauseAndMetricsTest do
       )
 
     {:ok, _} = Loom.create_schedule(i, @context, command)
-    assert await_blocked(i, 300) == :definition_paused
+    run = await_accepted(i, 300)
+    assert {:ok, %{status: :held}} = Loom.get(i, @context, run)
+    {:ok, _} = pause(i, "billing", "resume-billing", false)
+    {:ok, _} = await(i, run, :completed)
 
     assert {:error, %{reason: :required}} =
              Loom.set_definition_pause(i, @context, %{
@@ -186,12 +267,12 @@ defmodule LoomDefinitionPauseAndMetricsTest do
              )
   end
 
-  defp await_blocked(_, 0), do: flunk("occurrence was not blocked")
+  defp await_accepted(_, 0), do: flunk("occurrence was not accepted")
 
-  defp await_blocked(i, n) do
+  defp await_accepted(i, n) do
     case Loom.schedule_history(i, @context, "nightly") do
-      {:ok, %{occurrences: [%{status: :blocked, reason: reason}]}} -> reason
-      _ -> Process.sleep(10) && await_blocked(i, n - 1)
+      {:ok, %{occurrences: [%{status: :accepted, workflow_id: id}]}} -> id
+      _ -> Process.sleep(10) && await_accepted(i, n - 1)
     end
   end
 end

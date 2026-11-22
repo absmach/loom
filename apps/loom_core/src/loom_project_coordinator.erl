@@ -18,6 +18,14 @@ needs_restart_reconciliation(_) -> false.
 init({Sup, P, Tasks, O}) ->
     Store = loom_services:store(O),
     {Project, Bootstrap, _} = case loom_store:get(Store, projects, P#project.id) of
+        %% A run released from a definition hold is stored but never started;
+        %% its first start creates its tasks, also when it resumes after a crash.
+        {ok, Stored = #project{status = active, planning_context = #{workflow := #{hold := #{status := released, started := false} = Hold} = SW}}} ->
+            Fresh = [T#task{status = waiting_dependencies} || T <- loom_workflow:tasks(Stored)],
+            FreshStatuses = maps:from_list([{T#task.id, T#task.status} || T <- Fresh]),
+            Started = Stored#project{planning_context = #{workflow => SW#{hold => Hold#{started => true}}}},
+            {loom_workflow:save(Started, FreshStatuses, O, workflow_started, #{}, [{tasks, T} || T <- Fresh]),
+                [{resume, T} || T <- Fresh], none};
         {ok, Stored} -> loom_continuation:bootstrap(Stored, O);
         _ ->
             Admitted = [T#task{status = waiting_dependencies} || T <- Tasks],

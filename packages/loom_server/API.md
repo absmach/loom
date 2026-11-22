@@ -312,13 +312,19 @@ one definition `name` within the credential's scope. Both routes need the
 
 | Client function | Route | Body |
 | --- | --- | --- |
-| `definition_pause(client, name)` | `GET /v1/definitions/:name/pause` | none; returns `paused`, `revision`, `reason`, `actor_id`, `changed_at_unix_ms` (revision 0 when never paused) |
-| `set_definition_pause(client, name, command)` | `POST /v1/definitions/:name/pause` | `command_id`, `expected_revision`, boolean `paused`, nonblank `reason` |
+| `definition_pause(client, name)` | `GET /v1/definitions/:name/pause` | none; returns `paused`, `revision`, `mode`, `max_held`, `max_hold_ms`, `release_per_second`, `held_count`, `oldest_held_at_unix_ms`, `reason`, `actor_id`, `changed_at_unix_ms` (revision 0 when never paused) |
+| `set_definition_pause(client, name, command)` | `POST /v1/definitions/:name/pause` | `command_id`, `expected_revision`, boolean `paused`, nonblank `reason`; optional `mode` (`hold`/`reject`), `max_held` (1–10000), `max_hold_ms` (1000–604800000), `release_per_second` (1–1000) |
 
-While paused, new submissions and scheduled occurrences of that name return 409
-`definition_paused` (schedules record a blocked occurrence). Admitted runs and
-children of running parents continue. Nothing is queued: resubmit with the same
-command ID after resuming. Replay returns the original receipt.
+In the default `hold` mode, new submissions and scheduled occurrences of that name
+are accepted as runs with status `held` in a bounded FIFO backlog; nothing starts. A
+full backlog returns 409 `definition_hold_full`. After resume, held runs start in
+arrival order at `release_per_second` through normal admission, and new submissions
+join the backlog tail until it drains. A released run's deadline starts at release.
+With `max_hold_ms`, older held runs are cancelled (`workflow_hold_expired`). Held
+runs can be cancelled with the normal cancel route. In `reject` mode, submissions
+return 409 `definition_paused`. Admitted runs and children of running parents
+continue in both modes. Policy fields persist until changed; replay returns the
+original receipt.
 
 ## Reported evidence, accounting corrections and visibility
 

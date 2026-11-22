@@ -276,7 +276,7 @@ schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 
     scan_limit => {optional, {integer, 1, 200000}},
     created_from_unix_ms => {optional, revision}, created_before_unix_ms => {optional, revision},
     search => {optional, {text, 256}}, status => {optional, {enum, [running, waiting_for_approval,
-        cancelling, completed, failed, rejected, cancelled, suspended]}}});
+        cancelling, completed, failed, rejected, cancelled, suspended, held]}}});
 schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
     object((maps:without([after_id, limit, order, cursor], Fields))#{
@@ -284,7 +284,10 @@ schema(workflow_aggregate) ->
 schema(budget_query) -> object(#{schema_version => version});
 %% Pause new top-level runs of one definition name within the caller's scope.
 schema(set_definition_pause) -> object(#{schema_version => version, command_id => id,
-    name => id, expected_revision => revision, paused => {enum, [true, false]}, reason => {text, 4096}});
+    name => id, expected_revision => revision, paused => {enum, [true, false]}, reason => {text, 4096},
+    mode => {optional, {enum, [hold, reject]}}, max_held => {optional, {integer, 1, 10000}},
+    max_hold_ms => {optional, {integer, 1000, 604800000}},
+    release_per_second => {optional, {integer, 1, 1000}}});
 schema(definition_pause_query) -> object(#{schema_version => version, name => id});
 schema(budget_result) -> object(#{schema_version => version, command_id => id});
 schema(set_budget) -> object(#{schema_version => version, command_id => id,

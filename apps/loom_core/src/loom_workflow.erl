@@ -319,8 +319,9 @@ prepare_authorized(Type, Project, Context, Command, Options) ->
 
 prepare_fresh(Type, Project, Command, Digest, Options) ->
     W = metadata(Project),
-    MayCancelHold = Type =:= cancel andalso Project#project.status =:= suspended andalso
-        loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)),
+    MayCancelHold = Type =:= cancel andalso (Project#project.status =:= held orelse
+        (Project#project.status =:= suspended andalso
+        loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)))),
     case {maps:get(expected_revision, Command) =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold} of
         {false, _} -> error_result(stale_revision);
         {true, true} ->
@@ -336,6 +337,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
 
 command_action(signal, Project, Command, _) -> loom_signal:action(Project, Command);
 command_action(cancel, #project{status = suspended}, _, _) -> {ok, cancel_admission};
+command_action(cancel, #project{status = held}, _, _) -> {ok, cancel_held};
 command_action(cancel, _, _, _) -> {ok, stop};
 command_action(gate_decision, Project, Command, Options) ->
     W = metadata(Project),

@@ -56,7 +56,7 @@ defmodule Loom.Server.DefinitionPauseTest do
       "input" => %{}
     }
 
-  test "operators pause a definition over HTTP and submissions get 409 until resumed", c do
+  test "operators pause a definition over HTTP in reject and hold modes", c do
     assert {:error, %{status: 403}} = Loom.Client.definition_pause(c.app, "draft-review")
 
     assert {:ok, %{"paused" => false, "revision" => 0}} =
@@ -66,7 +66,8 @@ defmodule Loom.Server.DefinitionPauseTest do
       "command_id" => "p1",
       "expected_revision" => 0,
       "paused" => true,
-      "reason" => "deploy"
+      "reason" => "deploy",
+      "mode" => "reject"
     }
 
     assert {:error, %{status: 403}} =
@@ -89,5 +90,27 @@ defmodule Loom.Server.DefinitionPauseTest do
              Loom.Client.set_definition_pause(c.op, "draft-review", resume)
 
     assert {:ok, %{"workflow_id" => _}} = Loom.Client.submit(c.app, submission("blocked"))
+
+    hold = %{
+      "command_id" => "p3",
+      "expected_revision" => 2,
+      "paused" => true,
+      "reason" => "incident",
+      "mode" => "hold",
+      "max_held" => 5,
+      "release_per_second" => 2
+    }
+
+    assert {:ok, %{"mode" => "hold", "max_held" => 5}} =
+             Loom.Client.set_definition_pause(c.op, "draft-review", hold)
+
+    assert {:ok, %{"workflow_id" => held}} = Loom.Client.submit(c.app, submission("held"))
+    assert {:ok, %{"status" => "held"}} = Loom.Client.get(c.app, held)
+
+    assert {:ok, %{"held_count" => 1, "release_per_second" => 2}} =
+             Loom.Client.definition_pause(c.op, "draft-review")
+
+    bad = %{hold | "command_id" => "p4", "expected_revision" => 3, "mode" => "queue"}
+    assert {:error, %{status: 422}} = Loom.Client.set_definition_pause(c.op, "draft-review", bad)
   end
 end
