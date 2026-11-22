@@ -145,6 +145,88 @@ defmodule Loom.ScheduleTest do
     end
   end
 
+  test "a one-off schedule submits once, then disables itself and cannot be re-enabled" do
+    {instance, context, definition} = fixture()
+    at = System.system_time(:millisecond) + 150
+
+    command =
+      Loom.Schedule.once(definition, "launch", "create-launch", %{}, at,
+        misfire: :coalesce,
+        misfire_grace_ms: 0,
+        enabled: true,
+        reason: "Run the launch workflow once"
+      )
+
+    assert command.once == true and command.timezone == "UTC"
+    refute Map.has_key?(command, :interval_ms)
+    assert {:ok, _} = Loom.create_schedule(instance, context, command)
+
+    assert {:ok, %{once: true, next_due_unix_ms: ^at}} =
+             Loom.schedule(instance, context, "launch")
+
+    entry = await_history(instance, context, "launch", 300)
+
+    assert %{status: :accepted, kind: :scheduled, scheduled_for_unix_ms: ^at, missed_count: 0} =
+             entry
+
+    assert System.system_time(:millisecond) >= at
+
+    assert {:ok, %{status: :completed}} =
+             Loom.Testing.await_status(instance, context, entry.workflow_id, :completed)
+
+    assert {:ok, done} = Loom.schedule(instance, context, "launch")
+    assert %{enabled: false, next_due_unix_ms: :null, last_sequence: 1} = done
+
+    assert {:error, %{code: :schedule_exhausted}} =
+             Loom.set_schedule(
+               instance,
+               context,
+               Loom.Schedule.change(done, "again", true, "Rerun")
+             )
+  end
+
+  test "a missed one-off run is skipped beyond its grace and validation rejects mixed cadences" do
+    {instance, context, definition} = fixture()
+
+    late =
+      Loom.Schedule.once(
+        definition,
+        "late",
+        "create-late",
+        %{},
+        System.system_time(:millisecond) - 10_000,
+        misfire: :skip,
+        misfire_grace_ms: 1000,
+        enabled: true,
+        reason: "Missed while offline"
+      )
+
+    assert {:ok, _} = Loom.create_schedule(instance, context, late)
+    entry = await_history(instance, context, "late", 300, :skipped)
+    assert %{status: :skipped, missed_count: 1, workflow_id: :null} = entry
+    assert {:ok, %{enabled: false}} = Loom.schedule(instance, context, "late")
+
+    assert {:error, %{reason: :choose_one_cadence}} =
+             Loom.Schedule.validate(Map.put(late, :interval_ms, 60_000))
+
+    assert {:error, %{reason: :once_requires_utc}} =
+             Loom.Schedule.validate(%{late | timezone: "Europe/Paris"})
+  end
+
+  defp await_history(instance, context, id, remaining, status \\ :accepted)
+  defp await_history(_, _, _, 0, _), do: flunk("No one-off occurrence")
+
+  defp await_history(instance, context, id, remaining, status) do
+    case Loom.schedule_history(instance, context, id) do
+      {:ok, %{occurrences: [%{status: ^status} = entry]}} ->
+        entry
+
+      _ ->
+        Process.sleep(10)
+        await_history(instance, context, id, remaining - 1, status)
+    end
+  end
+
   test "timezone cron persists both fold occurrences and applies overlap after recovery" do
     {instance, context, definition} = fixture()
     first = DateTime.to_unix(~U[2099-10-25 00:30:00Z], :millisecond)

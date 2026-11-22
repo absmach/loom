@@ -61,11 +61,14 @@ validate(Type, Value) ->
             Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_schedule ->
                 topology(maps:get(definition, Value)),
-                case {maps:find(interval_ms, Value), maps:find(cron, Value)} of
-                    {{ok, Interval}, error} ->
+                case {maps:find(interval_ms, Value), maps:find(cron, Value), maps:find(once, Value)} of
+                    %% One absolute instant: start_at_unix_ms is the run time.
+                    {error, error, {ok, true}} ->
+                        require(maps:get(timezone, Value) =:= <<"UTC">>, [timezone], once_requires_utc);
+                    {{ok, Interval}, error, error} ->
                         require(maps:get(timezone, Value) =:= <<"UTC">>, [timezone], interval_requires_utc),
                         require(maps:get(misfire_grace_ms, Value) < Interval, [misfire_grace_ms], invalid_grace);
-                    {error, {ok, Expression}} ->
+                    {error, {ok, Expression}, error} ->
                         Zone = loom_timezone:rules(maps:get(timezone, Value)),
                         require(element(1, Zone) =:= ok, [timezone], invalid_timezone),
                         Parsed = loom_cron:parse(Expression),
@@ -212,7 +215,8 @@ key_binary(Key) when is_binary(Key) -> Key.
 
 schema(create_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
     definition => schema(definition), input => json, reason => {text, 4096},
-    interval_ms => {optional, {integer, 1000, 31536000000}}, cron => {optional, {text, 256}}, start_at_unix_ms => {integer, 1, ?MAX_INTEGER},
+    interval_ms => {optional, {integer, 1000, 31536000000}}, cron => {optional, {text, 256}},
+    once => {optional, {enum, [true]}}, start_at_unix_ms => {integer, 1, ?MAX_INTEGER},
     overlap => {optional, {enum, [allow, forbid]}},
     timezone => {text, 128}, misfire => {enum, [skip, coalesce]},
     misfire_grace_ms => {integer, 0, 31535999999}, enabled => {enum, [true, false]}});

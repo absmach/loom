@@ -28,7 +28,7 @@ deferred; recorded compatibility checks do not imply a production cutover.
 | Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. Automatic step retry with exponential backoff for definite failures of read-only/idempotent operations, and of billable ones with host consent and settled usage, is on `main` after v0.1.0. [Execution primitives](../execution-primitives.md), [automatic retry](../../packages/loom_elixir/README.md#automatic-retry-with-backoff) |
 | Service and workers | Authenticated HTTP/JSON/SSE, independent client, worker routing/claims, multi-scope worker credentials, journals and bounded recovery. [Server](../../packages/loom_server/README.md) |
 | Authoring | CLI/MCP catalogue, advanced workflow schemas, diagnostics, deterministic fixtures, immutable artifacts and reviewed promotion. [Authoring](../authoring.md) |
-| Scheduling | IANA timezone cron rules, retained rule snapshots, DST policy and interval schedules. [Scheduling](../scheduling.md) |
+| Scheduling | IANA timezone cron rules, retained rule snapshots, DST policy, interval schedules and one-off runs. [Scheduling](../scheduling.md) |
 | Operations | Pools, Airlock adapter, verified archives, retention, controlled restore, drain and credential rotation. [Operations](../operations.md) |
 | Execution accounting | Stable-call reservations/capture, unknown liability, Airlock outbox and optional durable product settlement/no-start acknowledgements. Retail billing stays application-owned. [Reference](execution-accounting.md) |
 | Coordinator HA | Opt-in two-candidate profile with PostgreSQL ownership fencing. [HA](../high-availability.md) |
@@ -72,7 +72,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | --- | --- | --- |
 | 1. Basics | Automatic retry with backoff for definite failures of read-only/idempotent steps, and of billable steps with host consent and settled usage; worker `retryable: false` and `retry_after_ms` | Shipped on main |
 | 1. Basics | Sleep step; wait timeout as a routable outcome; `run_if` conditional steps with a `skipped` status | Shipped on main |
-| 1. Basics | One-off scheduled submissions | Planned |
+| 1. Basics | One-off scheduled submissions (`once: true` schedules) | Shipped on main |
 | 1. Basics | Failure, attention and budget notifications through the durable outbox | Planned |
 | 1. Basics | Pause one workflow definition; Prometheus workflow metrics | Planned |
 | 2. Agent model | Agent step contract: journaled model/tool calls inside an attempt, bounded runtime children, in-code sleeps/waits | [Proposed](design/agent-step-contract.md) |

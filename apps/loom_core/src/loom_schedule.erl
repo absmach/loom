@@ -184,7 +184,7 @@ projection(Options, S) ->
         definition_version => maps:get(definition_version, D), policy_version => maps:get(policy_version, D),
         owner_actor_id => actor(maps:get(context, S)), next_due_unix_ms => maps:get(next_due, S),
         pending_sequence => maps:get(pending, S), interval_ms => maps:get(interval_ms, C, null),
-        cron => maps:get(cron, C, null),
+        cron => maps:get(cron, C, null), once => maps:get(once, C, false),
         start_at_unix_ms => maps:get(start_at_unix_ms, C), timezone => maps:get(timezone, C),
         timezone_database => maps:get(version, maps:get(timezone_rules, S, #{version => <<"UTC">>})),
         dst_gap => skip, dst_fold => both,

@@ -1,6 +1,6 @@
 defmodule Loom.Schedule do
   @moduledoc """
-  Commands for scoped timezone cron expressions and fixed intervals. Definitions and input are immutable.
+  Commands for scoped timezone cron expressions, fixed intervals and one-off runs. Definitions and input are immutable.
   Automatic occurrences execute as the creating actor, with fresh host authority.
   Commands keep explicit IDs and reasons; reads and receipt replay do not create
   another workflow. Accepted triggers indicate a durable request, not success.
@@ -39,6 +39,27 @@ defmodule Loom.Schedule do
     create(definition, schedule_id, command_id, input, Keyword.put(options, :interval_ms, 60_000))
     |> Map.delete(:interval_ms)
     |> Map.put(:cron, expression)
+  end
+
+  @doc """
+  Create a paused one-off schedule that submits the workflow once at the absolute
+  UTC instant `run_at_unix_ms`. After that occurrence the schedule disables itself;
+  enabling it again returns `schedule_exhausted`. A run claimed late follows
+  `:misfire`: `:coalesce` still submits it, `:skip` records a skipped occurrence when
+  lateness exceeds `:misfire_grace_ms`. Requires `:misfire`, `:misfire_grace_ms` and
+  `:reason`; `:enabled` defaults to false. Manual triggers remain available.
+  """
+  def once(definition, schedule_id, command_id, input, run_at_unix_ms, options) do
+    options =
+      Keyword.merge(options,
+        interval_ms: 60_000,
+        start_at_unix_ms: run_at_unix_ms,
+        timezone: "UTC"
+      )
+
+    create(definition, schedule_id, command_id, input, options)
+    |> Map.delete(:interval_ms)
+    |> Map.put(:once, true)
   end
 
   @doc "Validate a cron expression and return its next absolute UTC instant at or after the supplied instant."

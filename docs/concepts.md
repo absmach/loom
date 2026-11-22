@@ -130,7 +130,7 @@ a workflow backup alone cannot recover an external object store.
 
 Recurring timezone schedules, automatic step retries and delayed retries are
 different mechanisms. A recurring schedule submits new workflows under current host
-authority. An automatic retry follows a step's declared backoff after a definite
+authority; a one-off schedule does the same once at an absolute time. An automatic retry follows a step's declared backoff after a definite
 failure. A delayed retry is an explicit retry of an eligible attempt after a
 not-before time. None of them makes an uncertain effect safe to repeat. See the SDK's [schedule reference](../packages/loom_elixir/README.md).
 

@@ -212,13 +212,14 @@ remote workers. The immutable overlap policy controls concurrent occurrences; se
 
 | Method | POST route | Required body |
 | --- | --- | --- |
-| `create_schedule(client, command)` | `/v1/schedules` | `command_id`, `schedule_id`, `workflow`, `version`, `input`, `reason`, `start_at_unix_ms`, `timezone`, `misfire`, `misfire_grace_ms`, `enabled`, exactly one of `interval_ms` / `cron` |
+| `create_schedule(client, command)` | `/v1/schedules` | `command_id`, `schedule_id`, `workflow`, `version`, `input`, `reason`, `start_at_unix_ms`, `timezone`, `misfire`, `misfire_grace_ms`, `enabled`, exactly one of `interval_ms` / `cron` / `once: true` |
 | `set_schedule(client, id, command)` | `/v1/schedules/:id/set` | `command_id`, `expected_revision`, `enabled`, `reason` |
 | `trigger_schedule(client, id, command)` | `/v1/schedules/:id/trigger` | `command_id`, `expected_revision`, `reason` |
 
 `workflow`/`version` must be allowlisted for the principal and registered by the host;
 the API accepts no executable definition. `input` is bounded JSON, preserving nulls.
-`timezone` must be `"UTC"` for intervals, or a bundled IANA name for cron;
+`timezone` must be `"UTC"` for intervals and one-off runs, or a bundled IANA name for cron;
+`once: true` submits the workflow once at `start_at_unix_ms`, then disables the schedule;
 `enabled` is a boolean; `misfire` is `"skip"` or `"coalesce"`. `interval_ms` is
 1000–31536000000; `cron` is a numeric five-field expression (≤256 bytes). `start_at_unix_ms` is a positive JSON-safe integer;
 `misfire_grace_ms` is 0–31535999999, subject to native schedule validation. `reason`

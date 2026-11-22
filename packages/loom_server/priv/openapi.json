@@ -8971,6 +8971,10 @@
                     "maxLength": 256,
                     "x-max-utf8-bytes": 256
                   },
+                  "once": {
+                    "const": true,
+                    "description": "Run once at start_at_unix_ms (UTC)."
+                  },
                   "overlap": {
                     "type": "string",
                     "enum": [
@@ -9004,8 +9008,17 @@
                       }
                     },
                     "not": {
-                      "required": [
-                        "cron"
+                      "anyOf": [
+                        {
+                          "required": [
+                            "cron"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "once"
+                          ]
+                        }
                       ]
                     }
                   },
@@ -9014,8 +9027,41 @@
                       "cron"
                     ],
                     "not": {
-                      "required": [
-                        "interval_ms"
+                      "anyOf": [
+                        {
+                          "required": [
+                            "interval_ms"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "once"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "once"
+                    ],
+                    "properties": {
+                      "timezone": {
+                        "const": "UTC"
+                      }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "interval_ms"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "cron"
+                          ]
+                        }
                       ]
                     }
                   }

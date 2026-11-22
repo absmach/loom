@@ -392,6 +392,9 @@ defmodule Loom.Dashboard.Schedules do
 
   defp id(prefix), do: prefix <> Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false)
 
+  # A one-off run has no interval; a skip grace period may be up to one day.
+  defp cadence(%{"cadence" => "once"}), do: {:ok, :once, 86_400}
+
   defp cadence(%{"cadence" => "cron", "cron" => expression}) do
     case Loom.Schedule.next_cron(expression, 0) do
       {:ok, _} -> {:ok, expression, 60}
@@ -422,7 +425,7 @@ defmodule Loom.Dashboard.Schedules do
           id("dashboard-schedule-"),
           template.input,
           interval_ms: seconds * 1000,
-          timezone: if(timing, do: Map.get(fields, "timezone", "UTC"), else: "UTC"),
+          timezone: if(is_binary(timing), do: Map.get(fields, "timezone", "UTC"), else: "UTC"),
           start_at_unix_ms: ms,
           misfire: policy,
           misfire_grace_ms: grace * 1000,
@@ -430,9 +433,16 @@ defmodule Loom.Dashboard.Schedules do
         )
 
       command =
-        if timing,
-          do: command |> Map.delete(:interval_ms) |> Map.put(:cron, timing),
-          else: command
+        case timing do
+          nil ->
+            command
+
+          :once ->
+            command |> Map.delete(:interval_ms) |> Map.merge(%{once: true, timezone: "UTC"})
+
+          expression ->
+            command |> Map.delete(:interval_ms) |> Map.put(:cron, expression)
+        end
 
       with {:ok, _} <- Loom.Schedule.validate(command), do: {:ok, command}
     else

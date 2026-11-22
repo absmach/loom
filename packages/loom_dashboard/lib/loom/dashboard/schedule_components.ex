@@ -181,11 +181,14 @@ defmodule Loom.Dashboard.ScheduleComponents do
               id="schedule-cadence"
               name="schedule[cadence]"
             >
-              <option value="interval" selected={@state.fields["cadence"] != "cron"}>
+              <option value="interval" selected={@state.fields["cadence"] not in ["cron", "once"]}>
                 Fixed interval
               </option>
               <option value="cron" selected={@state.fields["cadence"] == "cron"}>
                 Cron expression · local timezone
+              </option>
+              <option value="once" selected={@state.fields["cadence"] == "once"}>
+                Run once at the start time
               </option>
             </select></label>
             <label hidden={@state.fields["cadence"] != "cron"} for="schedule-cron">
@@ -209,14 +212,14 @@ defmodule Loom.Dashboard.ScheduleComponents do
               />
               <small>IANA name, for example Europe/Paris or America/New_York. Start and history timestamps are UTC.</small>
             </label>
-            <label hidden={@state.fields["cadence"] == "cron"} for="schedule-interval">Interval (seconds)<input
+            <label hidden={@state.fields["cadence"] in ["cron", "once"]} for="schedule-interval">Interval (seconds)<input
               id="schedule-interval"
               name="schedule[interval]"
               type="number"
               min="1"
               max="31536000"
               step="1"
-              required={@state.fields["cadence"] != "cron"}
+              required={@state.fields["cadence"] not in ["cron", "once"]}
               value={@state.fields["interval"]}
             /></label>
             <label for="schedule-start">First slot (UTC)<input
@@ -448,6 +451,9 @@ defmodule Loom.Dashboard.ScheduleComponents do
   defp receipt_action(:create_schedule), do: "Create paused schedule"
   defp receipt_action(:trigger_schedule), do: "Trigger occurrence"
   defp receipt_action(:set_schedule), do: "Change enabled state"
+
+  defp cadence(%{once: true, start_at_unix_ms: at}),
+    do: "Once at #{Loom.Dashboard.Components.timestamp(at)}"
 
   defp cadence(%{cron: expression}) when is_binary(expression), do: expression
 

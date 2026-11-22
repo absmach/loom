@@ -61,7 +61,8 @@ defmodule Loom.Server.Command do
       {:misfire, {:enum, [:skip, :coalesce]}},
       {:overlap, {:optional, {:enum, [:allow, :forbid]}}},
       {:interval_ms, :optional},
-      {:cron, :optional}
+      {:cron, :optional},
+      {:once, :optional}
     ],
     set_schedule: @revision ++ [:enabled, :reason],
     trigger_schedule: @revision ++ [:reason]

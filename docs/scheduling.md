@@ -1,9 +1,11 @@
 # Timezone scheduling
 
 Create recurring workflows with fixed UTC intervals or numeric five-field cron
-expressions evaluated in an IANA timezone. Both use the existing schedule commands,
-permissions, durable occurrence identities and overlap policy. New schedules default
-to paused.
+expressions evaluated in an IANA timezone, or a one-off run at an absolute UTC
+instant (`once: true`, `Loom.Schedule.once/6`). All use the existing schedule
+commands, permissions, durable occurrence identities and overlap policy. New
+schedules default to paused. A one-off schedule disables itself after its single
+occurrence; a late claim follows the same `coalesce`/`skip` misfire policy.
 
 ```elixir
 Loom.Schedule.cron(definition, "paris-daily", "create-paris-daily", %{}, "30 2 * * *",

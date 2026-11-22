@@ -1055,6 +1055,13 @@ form uses UTC. See [Scheduling](../../docs/scheduling.md) for DST behavior and
 retained timezone rules. Cron grace must be less than 60 seconds; missed
 slots coalesce without replaying every minute.
 
+`Loom.Schedule.once(definition, id, command_id, input, run_at_unix_ms, options)`
+creates a paused one-off schedule for an absolute UTC instant. Its single occurrence
+uses the same durable identity, authority and overlap checks; the schedule then
+disables itself, and re-enabling returns `schedule_exhausted`. If the owner claims
+it late, `:coalesce` still submits it and `:skip` records a skipped occurrence once
+lateness exceeds `misfire_grace_ms`. Projections report `once: true`.
+
 To pause, fetch a fresh snapshot and use `Loom.Schedule.change(current, new_id,
 false, reason)`. Pause preserves already claimed occurrences and workflows. Manual
 triggers work while paused and do not change the automatic cadence. Replaying the

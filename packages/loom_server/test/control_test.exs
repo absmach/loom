@@ -326,6 +326,32 @@ defmodule Loom.Server.ControlTest do
              )
   end
 
+  test "one-off schedules cross the HTTP client and reject mixed cadences", t do
+    at = DateTime.to_unix(~U[2099-01-01 09:00:00Z], :millisecond)
+
+    command =
+      schedule_command("launch")
+      |> Map.delete("interval_ms")
+      |> Map.merge(%{"once" => true, "start_at_unix_ms" => at})
+
+    assert {:ok, _} = Loom.Client.create_schedule(t.client, command)
+    assert {:ok, current} = Loom.Client.schedule(t.client, "launch")
+    assert current["once"] == true and current["next_due_unix_ms"] == at
+    assert current["interval_ms"] == nil and current["cron"] == nil
+
+    for {bad, id} <- [
+          {Map.put(command, "interval_ms", 60_000), "mixed"},
+          {%{command | "timezone" => "Europe/Paris"}, "zoned"}
+        ] do
+      assert {:error, %{status: 422}} =
+               Loom.Client.create_schedule(t.client, %{
+                 bad
+                 | "schedule_id" => id,
+                   "command_id" => id
+               })
+    end
+  end
+
   test "registered schedules support exact triggers, receipts, history and revision checks", t do
     command = schedule_command("daily")
     assert {:ok, receipt} = Loom.Client.create_schedule(t.client, command)

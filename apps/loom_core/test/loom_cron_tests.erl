@@ -38,3 +38,14 @@ coalesce_test() ->
     S = #{next_due => First, template => #{cron => <<"* * * * *">>, misfire => coalesce, misfire_grace_ms => 0}},
     ?assertMatch(#{scheduled_for_unix_ms := Last, status := pending}, loom_schedule_time:due(S, Last + 500)),
     ?assertMatch(#{scheduled_for_unix_ms := Last, status := skipped}, loom_schedule_time:due(S#{template => (maps:get(template, S))#{misfire => skip}}, Last + 500)).
+
+once_due_test() ->
+    T = #{once => true, start_at_unix_ms => 1000, misfire => coalesce, misfire_grace_ms => 0, timezone => <<"UTC">>},
+    ?assertEqual(1000, loom_schedule_time:first(T)),
+    S = #{next_due => 1000, template => T},
+    ?assertEqual(not_due, loom_schedule_time:due(S, 999)),
+    ?assertMatch(#{status := pending, scheduled_for_unix_ms := 1000, missed_count := 0, next_due := null},
+        loom_schedule_time:due(S, 50000)),
+    Skip = S#{template => T#{misfire => skip, misfire_grace_ms => 100}},
+    ?assertMatch(#{status := pending, next_due := null}, loom_schedule_time:due(Skip, 1100)),
+    ?assertMatch(#{status := skipped, missed_count := 1, next_due := null}, loom_schedule_time:due(Skip, 1101)).

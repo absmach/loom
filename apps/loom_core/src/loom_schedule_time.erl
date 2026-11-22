@@ -1,4 +1,4 @@
-%% Zoned cron and fixed intervals, with bounded missed-slot coalescing.
+%% Zoned cron, fixed intervals and one-off instants, with bounded missed-slot coalescing.
 -module(loom_schedule_time).
 -export([due/2, first/1, rules/1]).
 -define(MAX, 9007199254740991).
@@ -22,6 +22,14 @@ due(#{next_due := First, template := #{cron := Expression} = C} = S, Now) ->
       missed_count => case Skip of true -> Count; false -> Count - 1 end,
       status => case Skip of true -> skipped; false -> pending end,
       next_due => loom_timezone:next(Cron, Last + 1, Rules)};
+%% A one-off schedule has a single slot at start_at_unix_ms. Firing it leaves no
+%% next slot, so the owner disables the schedule; a late run follows misfire.
+due(#{next_due := First, template := #{once := true} = C}, Now) ->
+    Skip = maps:get(misfire, C) =:= skip andalso Now - First > maps:get(misfire_grace_ms, C),
+    #{first_due_unix_ms => First, scheduled_for_unix_ms => First,
+      missed_count => case Skip of true -> 1; false -> 0 end,
+      status => case Skip of true -> skipped; false -> pending end,
+      next_due => null};
 due(#{next_due := First, template := C}, Now) ->
     Interval = maps:get(interval_ms, C),
     Count = (Now - First) div Interval + 1,
