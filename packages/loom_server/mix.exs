@@ -5,7 +5,7 @@ defmodule LoomServer.MixProject do
     [app: :loom_server, version: "0.1.0", elixir: "~> 1.17", deps: deps()]
   end
 
-  def application, do: [extra_applications: [:logger]]
+  def application, do: [extra_applications: [:logger, :inets, :ssl, :public_key]]
 
   defp deps do
     [

@@ -123,6 +123,34 @@ starts a new attempt (at once for an error, after the 30-second lease for a kill
 process) and completed calls are not repeated. An unfinished `billable` or
 `uncertain_mutation` call suspends the run for inspection instead.
 
+## Serve push invocations
+
+Instead of running a `Worker`, an HTTP function can receive attempts: the Loom host
+registers it as a [push endpoint](../loom_server/README.md#push-endpoints) and
+invokes it once per attempt. The same handlers work:
+
+```js
+// app/api/loom/route.js (Next.js); Vercel, Cloudflare, Deno and Bun take the same handler
+import { createPushHandler } from "loom-sdk";
+
+export const POST = createPushHandler({
+  secret: process.env.LOOM_PUSH_SECRET,
+  handlers: { "agent.research": { 1: research } },
+});
+```
+
+For Node's `http` or Express, wrap it: `createServer(toNodeHandler(handler))` (mount
+it before any JSON body parser, since the signature covers the raw body).
+
+The handler rejects requests whose [Standard Webhooks](https://www.standardwebhooks.com/)
+signature is missing, wrong or older than `toleranceS` (default 300 s). It accepts
+`secrets: [old, new]` while rotating. It runs the handler with a context whose
+journal calls go back to Loom with the invocation's attempt token, and answers with
+the completion, mapped as in the worker table above. `ctx.deadlineUnixMs` is when
+Loom stops waiting for this invocation. If the platform kills the function or it
+times out, Loom treats it as a lost worker: for a journaled operation the next
+invocation reuses every recorded call, so keep effects inside `ctx.step`.
+
 ## Vercel AI SDK
 
 `loom-sdk/ai` journals [AI SDK](https://ai-sdk.dev) model calls and tool executions

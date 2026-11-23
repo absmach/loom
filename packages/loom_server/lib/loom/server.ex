@@ -12,15 +12,37 @@ defmodule Loom.Server do
   authenticated private ingress before exposing bearer credentials to a network.
   This listener owns no storage or migrations. Use `Loom.Server.Host` to supervise
   a PostgreSQL runtime, instance and listener together; worker lifecycle lives in the engine.
+
+  `:push` endpoints let Loom invoke HTTPS functions for remote operations; see
+  `Loom.Server.Push`.
   """
 
   def child_spec(options) do
     {http, options} = Keyword.pop(options, :http, [])
-    config = Loom.Server.Router.init(options)
+    {callback_url, options} = Keyword.pop(options, :callback_url)
+    endpoints = Loom.Server.Push.endpoints!(Keyword.get(options, :push, []))
+    config = Loom.Server.Router.init(Keyword.put(options, :push, endpoints))
 
-    Bandit.child_spec(
-      Keyword.merge([ip: {127, 0, 0, 1}, port: 4100], http)
-      |> Keyword.put(:plug, {Loom.Server.Router, config})
-    )
+    listener =
+      Bandit.child_spec(
+        Keyword.merge([ip: {127, 0, 0, 1}, port: 4100], http)
+        |> Keyword.put(:plug, {Loom.Server.Router, config})
+      )
+
+    # With push endpoints, one supervisor runs the listener and a dispatcher per endpoint.
+    case endpoints do
+      [] ->
+        listener
+
+      _ ->
+        %{
+          id: listener.id,
+          type: :supervisor,
+          start: {Loom.Server.Push, :start_link, [listener, config, endpoints, callback_url]}
+        }
+    end
   end
+
+  @doc "The HTTP listener of a started `Loom.Server`, for `ThousandIsland.listener_info/1`."
+  defdelegate listener(server), to: Loom.Server.Push
 end

@@ -9,6 +9,8 @@ stops the host. Exit status is non-zero if any suite fails.
 
 import os
 import pathlib
+import secrets
+import socket
 import shutil
 import subprocess
 import sys
@@ -22,7 +24,12 @@ JS = ROOT / "packages" / "loom_js"
 
 
 def main() -> int:
-    env = {**os.environ, "MIX_ENV": "test"}
+    # A free port for the JavaScript push endpoint, which the host invokes.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        push_port = probe.getsockname()[1]
+    push = {"LOOM_PUSH_PORT": str(push_port), "LOOM_PUSH_SECRET": secrets.token_hex(24)}
+    env = {**os.environ, "MIX_ENV": "test", **push}
     host = subprocess.Popen(["mix", "run", "--no-halt", "scripts/python_worker_host.exs"], cwd=SERVER, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     port = None
@@ -42,7 +49,7 @@ def main() -> int:
             return 2
         # Keep draining host output so it never blocks on a full pipe.
         threading.Thread(target=lambda: [None for _ in host.stdout], daemon=True).start()
-        test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}"}
+        test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}", **push}
         python = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=SDK,
                                 env=test_env)
         status = python.returncode

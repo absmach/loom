@@ -563,6 +563,16 @@ and tracing are implemented; the [original fleet design](../../docs/archive/desi
 records the initial recovery rationale.
 
 
+### Push attempt tokens
+
+A server with [push endpoints](README.md#push-endpoints) sends each invocation an
+attempt token (`loom-push.` prefix) for the function's calls back to these routes.
+It authenticates as the endpoint's worker context, but only for `journal_begin`,
+`journal_commit`, `stream_emit`, `status` and `complete`, only with that attempt's
+`workflow_id`, `attempt_id` and `claim_id`, and never with `scope`; anything else
+returns 403. It expires shortly after the invocation deadline. Host credential
+resolvers never see these tokens.
+
 ### Multi-scope worker credentials
 
 A worker principal may carry `scopes`: 1–64 further exact scopes

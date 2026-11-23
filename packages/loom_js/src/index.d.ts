@@ -160,3 +160,26 @@ export class Worker {
   run(options?: { signal?: AbortSignal; pollMs?: number }): Promise<void>;
   handle(item: DiscoveredAttempt): Promise<boolean>;
 }
+
+/** Run a handler for one attempt and map its result to a completion body. */
+export function runHandler(handler: Handler, ctx: Context, logger?: WorkerOptions["logger"]): Promise<Record<string, Json>>;
+
+export interface PushHandlerOptions {
+  /** The endpoint secret configured in Loom: `whsec_` base64, raw string or bytes. */
+  secret?: string | Uint8Array;
+  /** Secrets accepted while rotating. */
+  secrets?: Array<string | Uint8Array>;
+  handlers: Record<string, Record<string, Handler>>;
+  /** Maximum signature age in seconds (default 300). */
+  toleranceS?: number;
+  logger?: WorkerOptions["logger"];
+  fetch?: typeof fetch;
+}
+
+/** A Fetch API handler for Loom push invocations. */
+export function createPushHandler(options: PushHandlerOptions): (request: Request) => Promise<Response>;
+
+/** Adapt a Fetch API handler to Node's `(req, res)`. */
+export function toNodeHandler(
+  handle: (request: Request) => Promise<Response>,
+): (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<void>;

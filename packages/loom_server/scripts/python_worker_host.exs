@@ -31,6 +31,11 @@ research =
     spawn: %{max_children: 8, definitions: [%{name: "leaf", definition: leaf}]}
   )
 
+# Pushed to an HTTP function when the test runner sets LOOM_PUSH_PORT.
+pushed =
+  Loom.Workflow.new("push_research", definition_version: "1", policy_version: "1", limits: limits)
+  |> Loom.Workflow.operation("agent", "push.agent", "1")
+
 context = fn actor ->
   %{
     schema_version: 1,
@@ -47,14 +52,32 @@ children = [
    authorization: %{module: PythonHost.Policy, options: %{}},
    operations: %{
      {"agent.research", "1"} => remote.(:billable, true),
-     {"leaf.echo", "1"} => remote.(:read_only, false)
+     {"leaf.echo", "1"} => remote.(:read_only, false),
+     {"push.agent", "1"} => remote.(:billable, true)
    }},
   {Loom.Server,
    instance: PythonHost.Instance,
-   workflows: %{{"research", "1"} => research},
+   workflows: %{{"research", "1"} => research, {"push_research", "1"} => pushed},
+   push:
+     (case System.get_env("LOOM_PUSH_PORT") do
+        nil ->
+          []
+
+        port ->
+          [
+            %{
+              name: "js",
+              url: "http://127.0.0.1:#{port}/loom",
+              secret: System.fetch_env!("LOOM_PUSH_SECRET"),
+              context: context.("push:js"),
+              operations: [{"push.agent", "1"}],
+              timeout_ms: 30_000
+            }
+          ]
+      end),
    http: [port: 0, ip: {127, 0, 0, 1}],
    authenticate: fn
-     "app" -> {:ok, %{context: context.("app"), workflows: [{"research", "1"}], roles: [:application]}}
+     "app" -> {:ok, %{context: context.("app"), workflows: [{"research", "1"}, {"push_research", "1"}], roles: [:application]}}
      "worker" -> {:ok, %{context: context.("worker"), workflows: [{"research", "1"}], roles: [:worker]}}
      _ -> :error
    end}
@@ -65,6 +88,6 @@ children = [
 {_, server, _, _} =
   Enum.find(Supervisor.which_children(supervisor), fn {id, _, _, _} -> id != Loom end)
 
-{:ok, {_, port}} = ThousandIsland.listener_info(server)
+{:ok, {_, port}} = ThousandIsland.listener_info(Loom.Server.listener(server))
 IO.puts("LOOM_READY #{port}")
 Process.sleep(:infinity)

@@ -87,7 +87,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 4. Flow control | Input-derived concurrency keys with `queue`, `cancel_newest` and `cancel_in_progress`; per-key throttling and debounce; submission priority across flow queues, local capacity and remote claims. Tenant fairness was already provided by weighted remote pools | Shipped on main |
 | 4. Flow control | Worker placement: required and preferred labels per operation step, and `soft`/`hard` sticky runs that keep later steps on the worker instance that ran the last; bulk submission of up to 100 runs with per-item results | Shipped on main |
 | 4. Flow control | Second SDK: [JavaScript/TypeScript](../../packages/loom_js/README.md) run client and remote worker with journaled steps, sleeps, waits, spawn/join, placement labels and bounded concurrency; same kill-a-worker demo as Python | Shipped on main |
-| 5. Execution | Push-based HTTP/serverless workers: Loom invokes a signed HTTPS endpoint per attempt, reusing claims, leases and the journal | [Proposed](design/push-workers.md) |
+| 5. Execution | Push-based HTTP/serverless workers: Loom invokes a signed HTTPS endpoint per attempt, reusing claims, leases and the journal; JavaScript `createPushHandler` | P1 shipped on main; deadlines/auto-yield, async 202 and Python [proposed](design/push-workers.md) |
 | 5. Execution | Qualified Airlock sandbox runner | Planned |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would

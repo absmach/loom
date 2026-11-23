@@ -1,8 +1,13 @@
 # Proposal: push-based HTTP and serverless workers
 
-**Status:** proposed, 24 November 2026. Phase 5 of the
-[roadmap](../roadmap.md#competitive-parity-and-agent-execution-plan). Nothing here is
-implemented.
+**Status:** P1 implemented on `main`, 24 November 2026: endpoint configuration,
+the dispatcher, Standard Webhooks signing, attempt tokens, completion from a 200
+response, same-attempt retry while unreachable, and the JavaScript
+`createPushHandler` ([server](../../../packages/loom_server/README.md#push-endpoints),
+[SDK](../../../packages/loom_js/README.md#serve-push-invocations)). P2 and P3 are
+proposed. Decided: callbacks with an attempt token (not re-invocation), and
+independent dispatchers on every node. Phase 5 of the
+[roadmap](../roadmap.md#competitive-parity-and-agent-execution-plan).
 
 ## Problem
 
@@ -75,7 +80,7 @@ endpoint's operations and labels, then for each attempt claim, start, and invoke
 | 200 with a completion body (`outcome`, `output`, …) | That completion, as from a pull worker |
 | 202 Accepted | The function will call `complete` itself with the attempt token; the dispatcher keeps the lease until then or until the token expires |
 | Connection refused, DNS or TLS failure before the request was sent | Not started: the claim is released and the attempt is offered again after backoff |
-| Timeout, reset, 5xx or a malformed body after the request was sent | Lost worker: heartbeats stop and the lease lapses |
+| Timeout, reset, 5xx or a malformed body after the request was sent | Lost worker: the dispatcher reports `uncertain` (`executor_failed`) at once, as SDK workers do for a handler error |
 | 4xx other than 408/429 | Lost worker, plus an endpoint error in the attempt evidence |
 | 429 or 503 with `Retry-After`, before any journal call | Not started, retried after that delay |
 
@@ -101,8 +106,9 @@ Requests follow the [Standard Webhooks](https://www.standardwebhooks.com/) schem
 `id.timestamp.body`). SDKs reject unsigned or stale (over 5 minutes) requests.
 Secrets can rotate: an endpoint accepts up to two secrets during rotation.
 
-The body carries an **attempt token**: an opaque, random bearer value stored
-hashed with the claim, valid only for that attempt's `journal_begin`,
+The body carries an **attempt token**: an HMAC-signed bearer value (keyed from the
+endpoint secret, so any node can verify it without shared state), valid only for
+that attempt's `journal_begin`,
 `journal_commit`, `stream_emit`, `status` and `complete` routes, and only until
 the lease or invocation deadline. It cannot discover, claim, or read other runs. The
 function uses it to call back to Loom, so the existing journal and streaming APIs

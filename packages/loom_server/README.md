@@ -198,6 +198,52 @@ and worker routes; application credentials cannot use worker routes. Use
 graph. Expiry preserves uncertainty. Restart defaults to explicit reconciliation;
 `remote.recovery: :reattach` enables the eligible remote-only profile.
 
+### Push endpoints
+
+To run remote operations in HTTP functions (Vercel, Cloudflare Workers, Lambda,
+Cloud Run) with no worker process polling, register push endpoints:
+
+```elixir
+{Loom.Server,
+ instance: MyApp.Loom, workflows: workflows, authenticate: &MyApp.Auth.resolve/1,
+ callback_url: "https://loom.example.com",
+ push: [
+   %{name: "agents", url: "https://agents.example.com/api/loom",
+     secret: {:env, "LOOM_PUSH_SECRET"}, context: push_worker_context,
+     operations: [{"agent.research", "1"}], labels: %{"runtime" => "vercel"},
+     max_concurrency: 16, timeout_ms: 300_000}
+ ]}
+```
+
+A dispatcher per endpoint is an ordinary remote worker acting as `context` (give it
+a dedicated actor). It discovers, claims and starts attempts, renews their leases,
+and POSTs each one, signed with the [Standard Webhooks](https://www.standardwebhooks.com/)
+scheme. The body holds the frozen envelope, the invocation deadline
+(`timeout_ms`, at most the operation deadline), the `callback_url` and an attempt
+token. That token only reaches its own attempt's `journal_begin`, `journal_commit`,
+`stream_emit`, `status` and `complete` routes, until shortly after the deadline,
+and it is verifiable on any node that has the endpoint's secret. The function
+answers 200 with a completion (`outcome`, `output`, `receipt_ref`, ...).
+
+| Endpoint result | Recorded as |
+| --- | --- |
+| 200 with a completion | That completion |
+| Request never sent (connection refused, DNS or TLS failure) | Invoked again for the same attempt with backoff; `failed` with `endpoint_unreachable` once the deadline nears |
+| Any other status, a timeout, a reset or an invalid body | `uncertain` with reason `executor_failed` |
+
+`uncertain` follows the usual rules: for a journaled operation whose open calls are
+all `read_only` or `idempotent_mutation`, Loom starts a new attempt at once (and
+invokes the endpoint again, which reuses the recorded calls); otherwise the run
+suspends for inspection. Push endpoints should therefore run journaled operations.
+
+URLs must use HTTPS except on loopback, and are never followed through redirects.
+`secret` is `whsec_`-prefixed base64 (as Standard Webhooks tools generate), raw
+bytes of at least 16, `{:env, name}`, or a list while rotating (the first signs).
+Without `callback_url`, functions are told the listener's own address, which suits
+loopback tests only. With push endpoints, the `Loom.Server` child is a supervisor;
+`Loom.Server.listener/1` returns its listener. Serve invocations with the
+JavaScript SDK's [`createPushHandler`](../loom_js/README.md#serve-push-invocations).
+
 See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
 workflows, stable-call accounting, resource fencing, worker inventory and tracing.
 

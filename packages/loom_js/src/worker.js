@@ -127,38 +127,13 @@ export class Worker {
     const beat = this.#heartbeat(identity, ctx, stop.signal);
     let completion;
     try {
-      completion = await this.#run(handler, ctx);
+      completion = await runHandler(handler, ctx, this.logger);
     } finally {
       stop.abort();
       await beat;
     }
     await this.client.post("/v1/worker/complete", { ...identity, ...completion });
     return true;
-  }
-
-  async #run(handler, ctx) {
-    const receipt = `loom-js:${ctx.attemptId}`;
-    let value;
-    try {
-      value = await handler(ctx);
-    } catch (error) {
-      if (error instanceof Yield || ctx.yielded !== null) return yielded(ctx.yielded ?? error.key);
-      if (error instanceof Failed) {
-        return {
-          outcome: "failed",
-          output: error.output ?? null,
-          receipt_ref: receipt,
-          ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
-          ...(error.retryAfterMs === undefined ? {} : { retry_after_ms: error.retryAfterMs }),
-        };
-      }
-      this.logger.error?.(`handler threw for ${ctx.attemptId}:`, error);
-      return { outcome: "uncertain", output: { reason: "executor_failed" }, receipt_ref: receipt };
-    }
-    // A handler that caught the Yield and returned still ends the attempt as yielded.
-    if (ctx.yielded !== null) return yielded(ctx.yielded);
-    if (value instanceof Result) return { outcome: "completed", output: value.output ?? null, receipt_ref: value.receiptRef || receipt };
-    return { outcome: "completed", output: value ?? null, receipt_ref: receipt };
   }
 
   async #heartbeat(identity, ctx, stop) {
@@ -177,6 +152,36 @@ export class Worker {
       }
     }
   }
+}
+
+/**
+ * Run a handler for one attempt and map its result to a completion body: a value or
+ * Result completes, Failed fails, a pause yields, anything else is uncertain.
+ * Shared by Worker and createPushHandler.
+ */
+export async function runHandler(handler, ctx, logger = console) {
+  const receipt = `loom-js:${ctx.attemptId}`;
+  let value;
+  try {
+    value = await handler(ctx);
+  } catch (error) {
+    if (error instanceof Yield || ctx.yielded !== null) return yielded(ctx.yielded ?? error.key);
+    if (error instanceof Failed) {
+      return {
+        outcome: "failed",
+        output: error.output ?? null,
+        receipt_ref: receipt,
+        ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
+        ...(error.retryAfterMs === undefined ? {} : { retry_after_ms: error.retryAfterMs }),
+      };
+    }
+    logger.error?.(`handler threw for ${ctx.attemptId}:`, error);
+    return { outcome: "uncertain", output: { reason: "executor_failed" }, receipt_ref: receipt };
+  }
+  // A handler that caught the Yield and returned still ends the attempt as yielded.
+  if (ctx.yielded !== null) return yielded(ctx.yielded);
+  if (value instanceof Result) return { outcome: "completed", output: value.output ?? null, receipt_ref: value.receiptRef || receipt };
+  return { outcome: "completed", output: value ?? null, receipt_ref: receipt };
 }
 
 const key = (operation, version) => JSON.stringify([operation, version]);

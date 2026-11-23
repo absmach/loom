@@ -121,7 +121,7 @@ defmodule Loom.Server.Router do
     with ["Bearer " <> token] when byte_size(token) in 1..4096 <-
            get_req_header(conn, "authorization"),
          {:ok, %{context: context, workflows: workflows} = principal}
-         when is_map(context) and is_list(workflows) <- config.authenticate.(token),
+         when is_map(context) and is_list(workflows) <- credential(config, token),
          true <- Access.valid?(principal) do
       {:ok, principal}
     else
@@ -132,6 +132,12 @@ defmodule Loom.Server.Router do
   catch
     _, _ -> {:error, :unauthorized}
   end
+
+  # Attempt tokens minted for push endpoints never reach the host's resolver.
+  defp credential(config, "loom-push." <> _ = token),
+    do: Loom.Server.Push.authenticate(Map.get(config, :push, []), token)
+
+  defp credential(config, token), do: config.authenticate.(token)
 
   defp body(%{method: "POST"} = conn) do
     with [content_type] <- get_req_header(conn, "content-type"),
@@ -189,7 +195,11 @@ defmodule Loom.Server.Router do
   end
 
   defp dispatch(%{method: "POST", path_info: ["v1", "worker", action]} = conn, config, p, body) do
-    result(conn, Loom.Server.Workers.request(config.instance, p, action, body))
+    reply =
+      with :ok <- Loom.Server.Push.permit(p, action, body),
+           do: Loom.Server.Workers.request(config.instance, p, action, body)
+
+    result(conn, reply)
   end
 
   defp dispatch(%{method: "GET", path_info: ["v1", "workers"]} = conn, config, p, _) do
@@ -954,12 +964,13 @@ defmodule Loom.Server.Router do
     |> send_resp(status, Jason.encode!(json_value(value)))
   end
 
+  @doc false
   # Native protocol nulls must remain JSON null, including inside projections.
-  defp json_value(:null), do: nil
+  def json_value(:null), do: nil
 
-  defp json_value(value) when is_map(value),
+  def json_value(value) when is_map(value),
     do: Map.new(value, fn {k, v} -> {k, json_value(v)} end)
 
-  defp json_value(value) when is_list(value), do: Enum.map(value, &json_value/1)
-  defp json_value(value), do: value
+  def json_value(value) when is_list(value), do: Enum.map(value, &json_value/1)
+  def json_value(value), do: value
 end
