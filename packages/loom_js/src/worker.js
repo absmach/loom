@@ -1,0 +1,183 @@
+// Discover, claim and run remote attempts for registered JavaScript handlers.
+
+import { LoomError, TransportError } from "./errors.js";
+import { sleep } from "./client.js";
+import { Context, Failed, Yield } from "./context.js";
+
+/** Return from a handler to attach a receipt to a completed result. */
+export class Result {
+  constructor(output = null, receiptRef = null) {
+    this.output = output;
+    this.receiptRef = receiptRef;
+  }
+}
+
+/**
+ * Runs handlers for { [operation]: { [version]: handler } } against one Loom service.
+ *
+ * Use a worker credential. Each claimed attempt runs `await handler(ctx)` while
+ * its lease is renewed in the background. Return a JSON value (or a Result) to
+ * complete, throw Failed for a definite failure; ctx.sleep, ctx.wait and ctx.join
+ * end the attempt by yielding. Any other error is reported as `uncertain` with
+ * reason `executor_failed`: for a journaled operation whose open entries are all
+ * safe to repeat, Loom then starts a new attempt at once.
+ *
+ * options:
+ *   name         Prefix of this worker's claim IDs (default "js").
+ *   labels       Up to 16 string pairs, such as { gpu: "a100" }, matched against a
+ *                step's placement.
+ *   instance     Names this process for sticky definitions (default: name).
+ *   concurrency  Attempts run at once (default 1).
+ *   heartbeatMs  Lease renewal interval (default 10000).
+ *   logger       { info, warn, error } (default console).
+ */
+export class Worker {
+  constructor(client, handlers, { name = "js", labels = {}, instance, concurrency = 1, heartbeatMs = 10000, logger = console } = {}) {
+    this.client = client;
+    this.handlers = new Map();
+    for (const [operation, versions] of Object.entries(handlers ?? {})) {
+      for (const [version, handler] of Object.entries(versions)) {
+        if (typeof handler !== "function") throw new TypeError(`handler for ${operation} ${version} is not a function`);
+        this.handlers.set(key(operation, version), handler);
+      }
+    }
+    if (this.handlers.size === 0) throw new TypeError("register at least one handler");
+    if (!Number.isInteger(concurrency) || concurrency < 1) throw new TypeError("concurrency must be a positive integer");
+    this.name = name;
+    this.concurrency = concurrency;
+    this.heartbeatMs = heartbeatMs;
+    this.logger = logger;
+    this.placement = {
+      labels: Object.fromEntries(Object.entries(labels).map(([k, v]) => [String(k), String(v)])),
+      worker_instance: instance ?? name,
+    };
+  }
+
+  operations() {
+    return [...this.handlers.keys()].sort().map((k) => {
+      const [operation, version] = JSON.parse(k);
+      return { operation, version };
+    });
+  }
+
+  /** Async iterator over every currently discoverable attempt for these operations. */
+  async *discover() {
+    let after = null;
+    for (;;) {
+      const body = { operations: this.operations(), limit: 32, ...this.placement, ...(after ? { after_id: after } : {}) };
+      const page = await this.client.post("/v1/worker/discover", body);
+      yield* page.attempts ?? [];
+      if (page.scan_complete ?? true) return;
+      if (!page.after_id) return;
+      after = page.after_id;
+    }
+  }
+
+  /** Handle every currently discoverable attempt, `concurrency` at a time; resolves with how many ran. */
+  async runOnce() {
+    const items = [];
+    for await (const item of this.discover()) items.push(item);
+    let handled = 0;
+    let next = 0;
+    const lane = async () => {
+      while (next < items.length) {
+        const item = items[next++];
+        try {
+          if (await this.handle(item)) handled += 1;
+        } catch (error) {
+          this.logger.warn?.(`attempt ${item.attempt_id} failed to report: ${error.message}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(this.concurrency, items.length) }, lane));
+    return handled;
+  }
+
+  /** Poll until `signal` aborts. Errors are logged and polling continues. */
+  async run({ signal, pollMs = 500 } = {}) {
+    while (!signal?.aborted) {
+      try {
+        if ((await this.runOnce()) === 0) await sleep(pollMs, signal);
+      } catch (error) {
+        if (!(error instanceof LoomError || error instanceof TransportError)) throw error;
+        this.logger.warn?.(`discovery failed: ${error.message}`);
+        await sleep(pollMs, signal);
+      }
+    }
+  }
+
+  /** Claim, run and complete one discovered attempt; resolves false if it was not ours to run. */
+  async handle(item) {
+    const identity = { workflow_id: item.workflow_id, attempt_id: item.attempt_id, claim_id: `${this.name}-${item.attempt_id}` };
+    let claim;
+    try {
+      claim = await this.client.post("/v1/worker/claim", { ...identity, ...this.placement });
+      await this.client.post("/v1/worker/start", identity);
+    } catch (error) {
+      // Another worker owns it, the lease passed, placement changed, or authority changed.
+      if (!(error instanceof LoomError)) throw error;
+      this.logger.info?.(`skipping ${item.attempt_id}: ${error.code}`);
+      return false;
+    }
+    const envelope = claim.envelope;
+    const handler = this.handlers.get(key(envelope.operation, envelope.operation_version));
+    if (!handler) return false;
+    const ctx = new Context(this.client, identity, envelope);
+    const stop = new AbortController();
+    const beat = this.#heartbeat(identity, ctx, stop.signal);
+    let completion;
+    try {
+      completion = await this.#run(handler, ctx);
+    } finally {
+      stop.abort();
+      await beat;
+    }
+    await this.client.post("/v1/worker/complete", { ...identity, ...completion });
+    return true;
+  }
+
+  async #run(handler, ctx) {
+    const receipt = `loom-js:${ctx.attemptId}`;
+    let value;
+    try {
+      value = await handler(ctx);
+    } catch (error) {
+      if (error instanceof Yield || ctx.yielded !== null) return yielded(ctx.yielded ?? error.key);
+      if (error instanceof Failed) {
+        return {
+          outcome: "failed",
+          output: error.output ?? null,
+          receipt_ref: receipt,
+          ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
+          ...(error.retryAfterMs === undefined ? {} : { retry_after_ms: error.retryAfterMs }),
+        };
+      }
+      this.logger.error?.(`handler threw for ${ctx.attemptId}:`, error);
+      return { outcome: "uncertain", output: { reason: "executor_failed" }, receipt_ref: receipt };
+    }
+    // A handler that caught the Yield and returned still ends the attempt as yielded.
+    if (ctx.yielded !== null) return yielded(ctx.yielded);
+    if (value instanceof Result) return { outcome: "completed", output: value.output ?? null, receipt_ref: value.receiptRef || receipt };
+    return { outcome: "completed", output: value ?? null, receipt_ref: receipt };
+  }
+
+  async #heartbeat(identity, ctx, stop) {
+    let sequence = 0;
+    for (;;) {
+      await sleep(this.heartbeatMs, stop);
+      if (stop.aborted) return;
+      sequence += 1;
+      try {
+        const reply = await this.client.post("/v1/worker/heartbeat", { ...identity, sequence });
+        if (reply?.cancel_requested) ctx.controller.abort("cancel_requested");
+      } catch (error) {
+        this.logger.warn?.(`heartbeat failed for ${identity.attempt_id}: ${error.message}`);
+        ctx.controller.abort("lease_lost");
+        return;
+      }
+    }
+  }
+}
+
+const key = (operation, version) => JSON.stringify([operation, version]);
+const yielded = (at) => ({ outcome: "yielded", output: null, receipt_ref: `loom:yield:${at}` });

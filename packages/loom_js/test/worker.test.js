@@ -1,0 +1,150 @@
+// End-to-end worker tests against a running Loom host (set LOOM_URL; see
+// scripts/check_python_worker.py). They mirror the Python SDK's integration tests.
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client, Worker } from "../src/index.js";
+import { CRASH_EXIT, HANDLERS } from "./agent_handlers.js";
+
+const LOOM_URL = process.env.LOOM_URL;
+const skip = !LOOM_URL;
+const quiet = { info() {}, warn() {}, error() {} };
+const rand = () => Math.random().toString(16).slice(2, 10);
+
+let app;
+let worker;
+let dir;
+let log;
+
+beforeEach(() => {
+  if (skip) return;
+  app = new Client({ url: LOOM_URL, token: "app" });
+  worker = new Worker(new Client({ url: LOOM_URL, token: "worker" }), HANDLERS, { name: `js-${rand()}`, logger: quiet });
+  dir = mkdtempSync(join(tmpdir(), "loom-js-calls-"));
+  log = join(dir, "calls");
+  writeFileSync(log, "");
+});
+
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+async function submit(mode) {
+  const id = `js-${mode}-${rand()}`;
+  const reply = await app.submit({ command_id: id, workflow: "research", version: "1", host_run_id: id, input: { mode, log } });
+  return reply.workflow_id;
+}
+
+async function runUntil(runId, status, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  let run;
+  while (Date.now() < deadline) {
+    await worker.runOnce();
+    run = await app.getRun(runId);
+    if (run.status === status) return run;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`run stayed ${run?.status}, expected ${status}`);
+}
+
+const calls = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => line.split(" ")[0]);
+const byNumber = (run) => [...run.steps[0].attempts].sort((a, b) => a.number - b.number);
+const FULL = ["answer", "plan", "search/0", "search/1"];
+
+test("a killed worker is replaced and no call is repeated", { skip, timeout: 120_000 }, async () => {
+  const runId = await submit("kill");
+  const doomed = spawnSync(process.execPath, [fileURLToPath(new URL("./crashing_worker.js", import.meta.url))],
+    { env: { ...process.env, LOOM_URL }, timeout: 60_000 });
+  assert.equal(doomed.status, CRASH_EXIT);
+  assert.deepEqual(calls(), ["plan", "search/0", "search/1"]);
+
+  // Loom notices the lapsed lease (at most 30 s) and starts attempt 2.
+  const run = await runUntil(runId, "completed", 75_000);
+  assert.deepEqual(calls().sort(), FULL);
+  const attempts = byNumber(run);
+  assert.equal(attempts[0].retry.reason, "worker_lost");
+  assert.equal(attempts.at(-1).status, "completed");
+  assert.deepEqual(run.steps[0].output.plan, { called: "plan" });
+});
+
+test("a handler error recovers at once", { skip }, async () => {
+  const started = Date.now();
+  await runUntil(await submit("raise"), "completed", 20_000);
+  assert.ok(Date.now() - started < 15_000);
+  assert.deepEqual(calls().sort(), FULL);
+});
+
+test("sleep frees the worker and resumes", { skip }, async () => {
+  const run = await runUntil(await submit("sleep"), "completed", 20_000);
+  assert.deepEqual(calls(), ["before", "after"]);
+  assert.deepEqual(byNumber(run).map((a) => a.status), ["yielded", "completed"]);
+});
+
+test("wait resumes with the signal value", { skip }, async () => {
+  const runId = await submit("wait");
+  let run = await runUntil(runId, "running", 10_000);
+  const deadline = Date.now() + 10_000;
+  while (run.steps[0].status !== "waiting_signal" && Date.now() < deadline) {
+    await worker.runOnce();
+    run = await app.getRun(runId);
+  }
+  assert.equal(run.steps[0].yield.signal_name, "approved");
+  await app.signal(runId, { command_id: "approve", expected_revision: run.revision, step_id: "agent",
+    signal_name: "approved", value: { by: "reviewer" } });
+  const done = await runUntil(runId, "completed", 20_000);
+  assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "reviewer" } });
+});
+
+test("spawn and join children", { skip }, async () => {
+  const output = (await runUntil(await submit("spawn"), "completed", 30_000)).steps[0].output;
+  assert.deepEqual(output["leaf/1"], { leaf: { echo: 1 } });
+  assert.deepEqual(output["leaf/2"], { leaf: { echo: 2 } });
+});
+
+test("the stream is ordered and ends with the run", { skip }, async () => {
+  const runId = await submit("stream");
+  await runUntil(runId, "completed", 20_000);
+  const entries = [];
+  for await (const entry of app.follow(runId, { waitMs: 0 })) entries.push(entry);
+  assert.deepEqual(entries.map((e) => e.data.text), ["Hel", "lo", "!"]);
+  assert.deepEqual(entries.map((e) => e.sequence), [1, 2, 3]);
+});
+
+test("a request gets the step's response, and the same request ID gets it again", { skip }, async () => {
+  const runId = await submit("ask");
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    await worker.runOnce();
+    if ((await app.getRun(runId)).steps[0].status === "waiting_signal") break;
+  }
+  const stop = new AbortController();
+  const background = worker.run({ signal: stop.signal, pollMs: 50 });
+  try {
+    const request = { requestId: `r-${rand()}`, stepId: "agent", name: "question", value: { q: "hi" }, timeoutMs: 15_000 };
+    assert.deepEqual(await app.sendRequest(runId, request), { answer: "HI" });
+    assert.deepEqual(await app.sendRequest(runId, request), { answer: "HI" });
+  } finally {
+    stop.abort();
+    await background;
+  }
+});
+
+test("a non-retryable failure is final", { skip }, async () => {
+  const run = await runUntil(await submit("final"), "failed", 20_000);
+  assert.equal(run.steps[0].attempts.length, 1);
+});
+
+test("bulk submission accepts every valid item and replays by command ID", { skip }, async () => {
+  const id = `js-bulk-${rand()}`;
+  const item = (n) => ({ command_id: `${id}-${n}`, workflow: "research", version: "1", host_run_id: `${id}-${n}`,
+    input: { mode: "stream", log } });
+  const first = await app.submitMany([item(1), item(2), { ...item(3), workflow: "missing" }]);
+  assert.deepEqual(first.runs.map((r) => r.status), ["accepted", "accepted", "rejected"]);
+  const again = await app.submitMany([item(1), item(2)]);
+  assert.deepEqual(again.runs.map((r) => r.workflow_id), first.runs.slice(0, 2).map((r) => r.workflow_id));
+  for (const run of first.runs.slice(0, 2)) await runUntil(run.workflow_id, "completed", 20_000);
+});

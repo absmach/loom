@@ -87,7 +87,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 3. Applications | One agent-framework adapter (OpenAI Agents SDK, Vercel AI SDK or LangGraph) | Planned |
 | 4. Flow control | Input-derived concurrency keys with `queue`, `cancel_newest` and `cancel_in_progress`; per-key throttling and debounce; submission priority across flow queues, local capacity and remote claims. Tenant fairness was already provided by weighted remote pools | Shipped on main |
 | 4. Flow control | Worker placement: required and preferred labels per operation step, and `soft`/`hard` sticky runs that keep later steps on the worker instance that ran the last; bulk submission of up to 100 runs with per-item results | Shipped on main |
-| 4. Flow control | Second SDK | Planned |
+| 4. Flow control | Second SDK: [JavaScript/TypeScript](../../packages/loom_js/README.md) run client and remote worker with journaled steps, sleeps, waits, spawn/join, placement labels and bounded concurrency; same kill-a-worker demo as Python | Shipped on main |
 | 5. Execution | Qualified Airlock sandbox runner; push-based HTTP/serverless workers | Planned |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would

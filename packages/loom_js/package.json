@@ -1,12 +1,24 @@
 {
-  "name": "loom-stream",
-  "version": "0.1.0",
-  "description": "Follow a Loom run's durable output stream from a browser or Node, resuming after disconnects.",
+  "name": "loom-sdk",
+  "version": "0.2.0",
+  "description": "Loom SDK for JavaScript and TypeScript: start and follow runs, and run remote operations with journaled steps.",
   "type": "module",
   "main": "src/index.js",
-  "exports": "./src/index.js",
-  "files": ["src"],
-  "engines": { "node": ">=18" },
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "license": "Apache-2.0",
-  "scripts": { "test": "node --test test/" }
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  }
 }

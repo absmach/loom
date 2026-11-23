@@ -57,7 +57,7 @@ with `gh workflow enable CI -R absmach/loom`. When enabled, it runs on every pus
 | --- | --- |
 | Docs, architecture and native contracts | `check_docs.py`, `check_architecture.py` and the fast eunit modules above |
 | `mix test` (one job per package) | `loom_elixir`, `loom_server`, `loom_dashboard`, `loom_authoring`, `loom_client` on ETS |
-| Python worker SDK and JavaScript stream client | unit tests on Python 3.9, then `check_python_worker.py` |
+| Python and JavaScript SDKs | unit tests on Python 3.9, then `check_python_worker.py` |
 | PostgreSQL engine runner | `check_postgres_engine.py` |
 | PostgreSQL server runner | `check_postgres_server.py`, with Airlock cloned beside Loom |
 
@@ -75,9 +75,11 @@ python3 scripts/check_python_worker.py
 Starts a disposable in-memory Loom host (`packages/loom_server/scripts/python_worker_host.exs`,
 `MIX_ENV=test`) and runs the SDK's unit and integration tests against it, including the
 kill-a-worker-after-three-calls demo (about 30 seconds, one lease), then the
-JavaScript stream client tests when Node 18+ is installed. Needs Python 3.9+ and the
+JavaScript SDK's unit and integration tests (one `test/*.test.js` file at a time, with its
+own kill demo) when Node 18+ is installed. Needs Python 3.9+ and the
 server's Mix dependencies. Unit tests alone need no host:
-`python3 -m unittest discover -s packages/loom_python/tests -p "test_unit.py"`.
+`python3 -m unittest discover -s packages/loom_python/tests -p "test_unit.py"` and
+`npm test` in `packages/loom_js`.
 
 ## Airlock and execution accounting
 

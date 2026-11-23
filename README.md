@@ -56,7 +56,7 @@ features from follow-up work. Historical plans are kept in the [archive](docs/ar
 | [Elixir SDK](packages/loom_elixir/README.md) | Public facades, builders, behaviours and host helpers |
 | [Server](packages/loom_server/README.md) / [Client](packages/loom_client/README.md) | Authenticated HTTP APIs and engine-independent applications/workers |
 | [Python worker SDK](packages/loom_python/README.md) | Standard-library Python workers with journaled steps, sleeps, waits, child runs and output streams |
-| [JavaScript stream client](packages/loom_js/README.md) | Browser/Node client that follows a run's output stream and resumes after disconnects |
+| [JavaScript/TypeScript SDK](packages/loom_js/README.md) | Dependency-free run client, resumable stream reader (also in browsers) and remote worker with journaled steps, sleeps, waits, child runs and placement labels |
 | [Authoring](packages/loom_authoring/README.md) | Development commands, diagnostics and deterministic fixtures |
 | [Dashboard](packages/loom_dashboard/README.md) | Embeddable Phoenix LiveView interface |
 | [Airlock](packages/loom_airlock/README.md) | Optional execution/gateway adapter; needs a compatible Airlock checkout |

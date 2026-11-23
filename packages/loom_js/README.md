@@ -1,10 +1,134 @@
-# Loom stream client for JavaScript
+# Loom SDK for JavaScript and TypeScript
 
-`loom-stream` follows a Loom run's durable output stream (progress, partial results
-or model tokens) from a browser or Node 18+. It has no dependencies and uses `fetch`.
+`loom-sdk` starts and follows Loom runs and runs remote operations as a worker, from
+Node 18+ (the stream reader also runs in browsers). It has no dependencies, uses
+`fetch` and ships TypeScript declarations. Journaled handlers record each model or
+tool call, so a later attempt reuses completed work instead of repeating it. They can
+also sleep, wait for signals and start child runs without holding a worker.
+
+```sh
+npm install ./packages/loom_js     # from this checkout
+```
+
+## Start runs
+
+Use an application credential:
 
 ```js
-import { followRun, streamRun } from "loom-stream";
+import { Client } from "loom-sdk";
+
+const loom = new Client({ url: "https://loom.example", token: () => readAppToken() });
+
+const { workflow_id } = await loom.submit({
+  command_id: "order-42", workflow: "research", version: "1",
+  host_run_id: "order-42", input: { question: "..." }, priority: "high",
+});
+
+// Up to 100 runs in one call; each item is accepted or rejected on its own, in order.
+const { runs } = await loom.submitMany(items);
+for (const run of runs) if (run.status === "rejected") console.warn(run.command_id, run.error.code);
+
+const run = await loom.getRun(workflow_id);
+await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: run.revision,
+  step_id: "agent", signal_name: "approved", value: { by: "reviewer" } });
+```
+
+| Method | Route |
+| --- | --- |
+| `submit(body)` | `POST /v1/runs` |
+| `submitMany(runs)` | `POST /v1/runs/bulk` |
+| `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs` |
+| `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |
+| `sendRequest(id, { requestId, stepId, name, value, timeoutMs })` | `POST /v1/runs/{id}/requests`; resolves with the step's response |
+| `follow(id, { after, waitMs })` | The run's output stream (see below) |
+| `request(method, path, body)` | Any other route in the [HTTP API](../loom_server/API.md) |
+
+Bodies use Loom's wire field names (`command_id`, `expected_revision`). Every write is
+keyed by a command or request ID, so a request whose reply was lost is retried with
+the same body (`retries`, default 3) and then rejects with `TransportError`. A request
+Loom refused rejects with `LoomError`, carrying `status` and Loom's `code` (for example
+`flow_limit_reached`). Request IDs are deduplicated across the scope, not per run.
+
+## Run a worker
+
+Handlers serve operations the Loom host registers with `dispatch: :remote`; journaling
+needs `journaled: true` (see the [Python SDK](../loom_python/README.md#register-operations-in-the-host)).
+Give the worker a credential with only the `:worker` service role.
+
+```js
+import { Client, Failed, Worker, isYield } from "loom-sdk";
+
+async function research(ctx) {
+  const { question } = ctx.workflowInput;
+  const plan = await ctx.step("plan", "billable", () => llm.plan(question), { input: { question } });
+  const docs = [];
+  for (const [i, q] of plan.queries.entries()) docs.push(await ctx.step(`search/${i}`, "read_only", () => search(q)));
+  await ctx.sleep("cool-down", 60_000);                    // frees this worker
+  const { signalled } = await ctx.wait("review", "approved", 86_400_000);
+  if (!signalled) throw new Failed({ reason: "review timed out" }, { retryable: false });
+  for (const [i, doc] of docs.entries()) await ctx.spawn(`summary/${i}`, "summarize", { doc });
+  const summaries = await ctx.join("summaries", docs.map((_, i) => `summary/${i}`));
+  return { answer: await ctx.step("answer", "billable", () => llm.answer(question, summaries)) };
+}
+
+const worker = new Worker(new Client({ url: "https://loom.example", token: readWorkerToken }),
+  { "agent.research": { 1: research } },
+  { labels: { gpu: "a100", zone: "eu-1" }, concurrency: 4 });
+
+const stop = new AbortController();
+process.on("SIGTERM", () => stop.abort());
+await worker.run({ signal: stop.signal });
+```
+
+| Call | What it does |
+| --- | --- |
+| `ctx.step(key, effect, fn, { input })` | Runs `fn` (sync or async) once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Throw `new StepFailure(result)` inside `fn` to record a failure (rejects with `StepError`). |
+| `ctx.sleep(key, durationMs)` | Pauses the step without holding the worker. |
+| `ctx.wait(key, signalName, timeoutMs)` | Pauses until a signal for this step arrives; resolves `{ signalled, value }`. |
+| `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; resolves its workflow ID. |
+| `ctx.join(key, spawnKeys)` | Pauses until those children finish; resolves `{ [key]: { status, workflow_id, output } }`. |
+| `ctx.emit(channel, data)` | Appends JSON `data` to the run's output stream; resolves its sequence. |
+| `ctx.respond(key, value)` | Answers the request that resumed the wait recorded under `key`. |
+| `ctx.signal` | An `AbortSignal`, aborted when Loom requests cancellation (`reason` `"cancel_requested"`) or the lease cannot be renewed (`"lease_lost"`); pass it to `fetch` and model calls. |
+
+Keys must be stable and unique within the step: Loom matches them across attempts and
+rejects a recorded key reused with a different effect or input (`journal_divergence`).
+The first `sleep`, `wait` or `join` ends the attempt by throwing `Yield`; Loom resumes
+the step on a new attempt, which replays the journal up to that point. Code before a
+pause runs again, so put anything with effects inside `ctx.step`. Rethrow `Yield` from
+your own `catch` blocks (`if (isYield(e)) throw e`). If a handler swallows it anyway,
+the attempt still ends as yielded, and further journal calls in that attempt throw
+`Yield` again.
+
+| Worker option | Meaning |
+| --- | --- |
+| `labels` | Up to 16 string pairs, matched against a step's `placement`: a worker without the `require`d labels neither sees nor can claim the attempt, and attempts that `prefer` its labels are offered first. |
+| `instance` | Names this process for `sticky` definitions (default: `name`): later steps of a run stay on the instance that ran the last. |
+| `concurrency` | Attempts run at once (default 1). |
+| `name`, `heartbeatMs`, `logger` | Claim ID prefix (default `"js"`), lease renewal interval (default 10 s), `{ info, warn, error }` (default `console`). |
+
+### How the worker reports outcomes
+
+| Handler result | Reported as |
+| --- | --- |
+| A JSON value, or `new Result(output, receiptRef)` | `completed` |
+| `throw new Failed(output, { retryable: false, retryAfterMs })` | `failed` |
+| `ctx.sleep` / `ctx.wait` / `ctx.join` pausing | `yielded` |
+| Any other error | `uncertain` with reason `executor_failed` |
+
+For a journaled operation, an unexpected error or a dead worker process is treated as a
+lost worker. If every unfinished entry is `read_only` or `idempotent_mutation`, Loom
+starts a new attempt (at once for an error, after the 30-second lease for a killed
+process) and completed calls are not repeated. An unfinished `billable` or
+`uncertain_mutation` call suspends the run for inspection instead.
+
+## Follow a run's output stream
+
+`streamRun` and `followRun` follow a run's durable output stream (progress, partial
+results or model tokens) from a browser or Node:
+
+```js
+import { followRun, streamRun } from "loom-sdk";
 
 const { after, workflowStatus } = await followRun({
   url: "/loom",                 // your host's proxy, or the Loom service URL
@@ -19,12 +143,13 @@ for await (const entry of streamRun({ url, runId, token, after: lastSeen })) {
 }
 ```
 
-Each entry has `sequence`, `channel`, `data`, `step_id`, `attempt_id` and `at_unix_ms`.
-Entries are never dropped: everything a run emitted is returned in order, including
-entries written before the client connected. After a network error the client
-reconnects with exponential backoff and resumes after the last entry it delivered,
-so nothing is skipped or repeated. An HTTP error (for example 401 or 403) is thrown
-as `LoomStreamError` with `status` and Loom's `code`.
+`client.follow(runId, { after })` is the same iterator with the client's URL and
+credential. Each entry has `sequence`, `channel`, `data`, `step_id`, `attempt_id` and
+`at_unix_ms`. Entries are never dropped: everything a run emitted is returned in order,
+including entries written before the client connected. After a network error the
+reader reconnects with exponential backoff and resumes after the last entry it
+delivered, so nothing is skipped or repeated. An HTTP error (for example 401 or 403)
+is thrown as `LoomStreamError` (a `LoomError`) with `status` and Loom's `code`.
 
 Requests use `GET /v1/runs/{id}/stream` with a long-poll wait (`waitMs`, default
 20 s), so new entries arrive within about 100 ms without a persistent connection.
@@ -37,5 +162,11 @@ authenticates the user and forwards it, or issue a short-lived scoped token.
 
 ## Test
 
-`python3 scripts/check_python_worker.py` runs these tests against a disposable Loom
-host together with the Python worker SDK tests (`node --test test/` with `LOOM_URL`).
+```sh
+npm test                                # unit tests; integration tests skip without LOOM_URL
+python3 scripts/check_python_worker.py  # both SDKs against a disposable Loom host
+```
+
+The runner starts an in-memory host and runs every `test/*.test.js` file one at a
+time, including a demo that kills a worker process after three journaled calls and
+checks that a second worker finishes the run without repeating them.

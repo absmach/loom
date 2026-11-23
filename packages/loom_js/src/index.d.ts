@@ -1,0 +1,162 @@
+// Type declarations for loom-sdk. Wire bodies keep Loom's snake_case field names.
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type Token = string | (() => string | Promise<string>);
+export type Effect = "read_only" | "billable" | "idempotent_mutation" | "uncertain_mutation";
+export type Priority = "low" | "normal" | "high" | "critical";
+
+export class LoomError extends Error {
+  constructor(status: number, code: string | null, body?: unknown);
+  status: number;
+  code: string | null;
+  body: unknown;
+}
+export class TransportError extends Error {}
+
+export interface ClientOptions {
+  url: string;
+  token?: Token;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+  fetch?: typeof fetch;
+}
+
+export interface Submission {
+  command_id: string;
+  workflow: string;
+  version: string;
+  host_run_id: string;
+  input: Json;
+  priority?: Priority;
+  session?: Json;
+  expected_definition_digest?: string;
+}
+
+export type BulkItem =
+  | { command_id: string; status: "accepted"; workflow_id: string }
+  | { command_id: string; status: "rejected"; error: { code: string; [key: string]: unknown } };
+
+export interface StreamEntry {
+  sequence: number;
+  channel: string;
+  data: Json;
+  step_id: string;
+  attempt_id: string;
+  at_unix_ms: number;
+}
+
+export interface FollowOptions {
+  after?: number;
+  waitMs?: number;
+  limit?: number;
+  signal?: AbortSignal;
+}
+
+export class Client {
+  constructor(options: ClientOptions);
+  url: string;
+  request<T = any>(method: string, path: string, body?: unknown, options?: { timeoutMs?: number }): Promise<T>;
+  post<T = any>(path: string, body: unknown, options?: { timeoutMs?: number }): Promise<T>;
+  get<T = any>(path: string, options?: { timeoutMs?: number }): Promise<T>;
+  submit(body: Submission): Promise<{ workflow_id: string; [key: string]: unknown }>;
+  submitMany(runs: Submission[]): Promise<{ schema_version: number; runs: BulkItem[] }>;
+  getRun(runId: string): Promise<any>;
+  listRuns(query?: Record<string, string | number | boolean | Array<string | number> | undefined>): Promise<any>;
+  signal(runId: string, body: { command_id: string; expected_revision: number; step_id: string; signal_name: string; value: Json }): Promise<any>;
+  cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
+  sendRequest(runId: string, request: { requestId: string; stepId: string; name: string; value: Json; timeoutMs?: number }): Promise<Json>;
+  follow(runId: string, options?: FollowOptions): AsyncGenerator<StreamEntry, void>;
+}
+
+export interface StreamOptions extends FollowOptions {
+  url: string;
+  runId: string;
+  token?: Token;
+  headers?: Record<string, string>;
+  fetch?: typeof fetch;
+}
+export function streamRun(options: StreamOptions): AsyncGenerator<StreamEntry, void>;
+export function followRun(
+  options: StreamOptions & { onEntry?: (entry: StreamEntry) => unknown },
+): Promise<{ after: number; workflowStatus: string | null }>;
+export class LoomStreamError extends LoomError {}
+
+export const EFFECTS: readonly Effect[];
+export class Yield extends Error {
+  key: string;
+}
+export function isYield(error: unknown): error is Yield;
+export class Failed extends Error {
+  constructor(output?: Json, options?: { retryable?: boolean; retryAfterMs?: number });
+  output: Json;
+  retryable?: boolean;
+  retryAfterMs?: number;
+}
+export class StepError extends Error {
+  key: string;
+  result: Json;
+}
+export class StepFailure extends Error {
+  constructor(result?: Json);
+  result: Json;
+}
+
+export interface Identity {
+  workflow_id: string;
+  attempt_id: string;
+  claim_id: string;
+}
+
+export class Context {
+  readonly identity: Identity;
+  readonly envelope: any;
+  /** Aborted when Loom requests cancellation or the lease can no longer be renewed. */
+  readonly signal: AbortSignal;
+  readonly input: { workflow?: any; step?: any; dependencies?: any };
+  readonly workflowInput: any;
+  readonly attemptId: string;
+  readonly generation: number;
+  /** Set once a sleep, wait or join paused the step. */
+  readonly yielded: string | null;
+  step<T extends Json>(key: string, effect: Effect, fn: () => T | Promise<T>, options?: { input?: Json }): Promise<T>;
+  emit(channel: string, data: Json): Promise<number>;
+  sleep(key: string, durationMs: number): Promise<void>;
+  wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;
+  respond(key: string, value: Json): Promise<void>;
+  spawn(key: string, name: string, input?: Json): Promise<string>;
+  join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
+}
+
+export class Result {
+  constructor(output?: Json, receiptRef?: string | null);
+  output: Json;
+  receiptRef: string | null;
+}
+
+export type Handler = (ctx: Context) => Json | Result | void | Promise<Json | Result | void>;
+
+export interface WorkerOptions {
+  name?: string;
+  labels?: Record<string, string>;
+  instance?: string;
+  concurrency?: number;
+  heartbeatMs?: number;
+  logger?: Partial<Pick<Console, "info" | "warn" | "error">>;
+}
+
+export interface DiscoveredAttempt {
+  workflow_id: string;
+  attempt_id: string;
+  operation: string;
+  operation_version: string;
+}
+
+export class Worker {
+  constructor(client: Client, handlers: Record<string, Record<string, Handler>>, options?: WorkerOptions);
+  operations(): { operation: string; version: string }[];
+  discover(): AsyncGenerator<DiscoveredAttempt, void>;
+  runOnce(): Promise<number>;
+  run(options?: { signal?: AbortSignal; pollMs?: number }): Promise<void>;
+  handle(item: DiscoveredAttempt): Promise<boolean>;
+}

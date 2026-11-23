@@ -1,0 +1,171 @@
+// The journal API a handler uses inside one claimed attempt.
+
+export const EFFECTS = Object.freeze(["read_only", "billable", "idempotent_mutation", "uncertain_mutation"]);
+
+/**
+ * Thrown by sleep, wait and join the first time they are called. It ends the
+ * attempt; the worker reports it as `yielded` and Loom resumes the step with a new
+ * attempt later. Rethrow it from any catch block (`if (isYield(e)) throw e`). If a
+ * handler swallows it anyway, the attempt still ends as yielded: the context
+ * remembers the pause and refuses further journal calls.
+ */
+export class Yield extends Error {
+  constructor(key) {
+    super(`step paused at ${key}`);
+    this.name = "Yield";
+    this.key = key;
+  }
+}
+
+export const isYield = (error) => error instanceof Yield;
+
+/**
+ * Throw from a handler to report a definite failure. `retryable: false` makes it
+ * final even under a step retry policy; `retryAfterMs` asks Loom to wait at least
+ * that long before a retry.
+ */
+export class Failed extends Error {
+  constructor(output = null, { retryable, retryAfterMs } = {}) {
+    super(typeof output?.reason === "string" ? output.reason : "handler failed");
+    this.name = "Failed";
+    this.output = output;
+    this.retryable = retryable;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** A journaled step recorded a failure; `result` is what the step recorded. */
+export class StepError extends Error {
+  constructor(key, result) {
+    super(`step ${key} failed: ${JSON.stringify(result)}`);
+    this.name = "StepError";
+    this.key = key;
+    this.result = result;
+  }
+}
+
+/** Throw inside a step function to record a definite failure with `result`. */
+export class StepFailure extends Error {
+  constructor(result = null) {
+    super("step failure");
+    this.name = "StepFailure";
+    this.result = result;
+  }
+}
+
+/** One claimed attempt. Created by the worker and passed to the handler. */
+export class Context {
+  constructor(client, identity, envelope) {
+    this.client = client;
+    this.identity = identity;
+    this.envelope = envelope;
+    this.controller = new AbortController();
+    this.yielded = null;
+  }
+
+  /** Aborted when Loom requests cancellation or the lease can no longer be renewed. */
+  get signal() {
+    return this.controller.signal;
+  }
+
+  /** The step input: { workflow, step, dependencies }. */
+  get input() {
+    return this.envelope.input ?? {};
+  }
+
+  get workflowInput() {
+    return this.input.workflow;
+  }
+
+  get attemptId() {
+    return this.identity.attempt_id;
+  }
+
+  get generation() {
+    return this.envelope.generation ?? 1;
+  }
+
+  async #begin(fields) {
+    if (this.yielded !== null) throw new Yield(this.yielded);
+    return this.client.post("/v1/worker/journal_begin", { ...this.identity, ...fields });
+  }
+
+  async #commit(key, outcome, result) {
+    await this.client.post("/v1/worker/journal_commit", { ...this.identity, key, outcome, result: result ?? null });
+  }
+
+  /**
+   * Run `fn` once for this step, or return its recorded result. `fn` may be async
+   * and returns the JSON result. Throw StepFailure(result) inside it to record a
+   * failure; step then rejects with StepError now and on later attempts. Any other
+   * error leaves the entry open and propagates; Loom decides recovery from `effect`
+   * (read_only and idempotent_mutation entries run again, billable and
+   * uncertain_mutation entries suspend the run for inspection).
+   */
+  async step(key, effect, fn, { input } = {}) {
+    if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
+    const reply = await this.#begin({ key, effect, input: input ?? null });
+    if (reply.state === "completed") return reply.result ?? null;
+    if (reply.state === "failed") throw new StepError(key, reply.result ?? null);
+    let result;
+    try {
+      result = await fn();
+    } catch (error) {
+      if (!(error instanceof StepFailure)) throw error;
+      await this.#commit(key, "failed", error.result);
+      throw new StepError(key, error.result);
+    }
+    await this.#commit(key, "completed", result);
+    return result ?? null;
+  }
+
+  /**
+   * Append `data` (JSON) to the run's output stream; resolves with its sequence.
+   * Batch tokens (for example every 100 ms) rather than emitting each one.
+   */
+  async emit(channel, data) {
+    const reply = await this.client.post("/v1/worker/stream_emit", { ...this.identity, channel, data });
+    return reply.sequence;
+  }
+
+  /** Pause the step for `durationMs` without holding this worker. */
+  async sleep(key, durationMs) {
+    await this.#pause({ key, kind: "sleep", duration_ms: durationMs });
+  }
+
+  /** Wait for a named signal. Resolves with { signalled: true, value } or { signalled: false, value: null }. */
+  async wait(key, signalName, timeoutMs) {
+    const reply = await this.#pause({ key, kind: "wait", signal_name: signalName, timeout_ms: timeoutMs });
+    if (reply.wait_outcome === "timed_out") return { signalled: false, value: null };
+    return { signalled: true, value: reply.result ?? null };
+  }
+
+  /**
+   * Answer the request that resumed the wait recorded under `key`. The caller's
+   * Client.sendRequest receives `value`. A later attempt may repeat the same response.
+   */
+  async respond(key, value) {
+    await this.#begin({ key, kind: "respond", input: value ?? null });
+  }
+
+  /** Start a child run of the definition declared as `name`; resolves with its workflow ID. */
+  async spawn(key, name, input = null) {
+    const reply = await this.#begin({ key, kind: "spawn", child: name, input });
+    if (reply.state === "completed") return reply.result.workflow_id;
+    throw new StepError(key, reply.result ?? null);
+  }
+
+  /** Wait for spawned children; resolves with { [spawnKey]: { status, workflow_id, output } }. */
+  async join(key, spawnKeys) {
+    return (await this.#pause({ key, kind: "join", keys: [...spawnKeys] })).result;
+  }
+
+  async #pause(fields) {
+    const reply = await this.#begin(fields);
+    if (reply.state === "yield") {
+      this.yielded = fields.key;
+      throw new Yield(fields.key);
+    }
+    return reply;
+  }
+}

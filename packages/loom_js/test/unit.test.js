@@ -1,0 +1,211 @@
+// Journal, completion and transport semantics against fakes (no server needed).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  Client, Context, Failed, LoomError, Result, StepError, StepFailure, TransportError, Worker, Yield, isYield,
+} from "../src/index.js";
+
+class FakeClient {
+  constructor(replies = [], route = {}) {
+    this.replies = [...replies];
+    this.route = route;
+    this.calls = [];
+  }
+  async post(path, body) {
+    this.calls.push([path, body]);
+    if (this.route[path]) return this.route[path](body);
+    const reply = this.replies.length ? this.replies.shift() : {};
+    if (reply instanceof Error) throw reply;
+    return reply;
+  }
+}
+
+const IDENTITY = { workflow_id: "w", attempt_id: "a", claim_id: "c" };
+const quiet = { info() {}, warn() {}, error() {} };
+
+test("a recorded step is reused without running", async () => {
+  const ctx = new Context(new FakeClient([{ state: "completed", result: { x: 1 } }]), IDENTITY, {});
+  assert.deepEqual(await ctx.step("plan", "billable", () => assert.fail("ran again")), { x: 1 });
+});
+
+test("a new step runs once and commits its result", async () => {
+  const client = new FakeClient([{ state: "new" }, { state: "completed" }]);
+  const ctx = new Context(client, IDENTITY, {});
+  assert.deepEqual(await ctx.step("plan", "read_only", async () => [1, 2], { input: { q: 1 } }), [1, 2]);
+  assert.deepEqual(client.calls[0], ["/v1/worker/journal_begin", { ...IDENTITY, key: "plan", effect: "read_only", input: { q: 1 } }]);
+  assert.deepEqual(client.calls[1], ["/v1/worker/journal_commit", { ...IDENTITY, key: "plan", outcome: "completed", result: [1, 2] }]);
+});
+
+test("a step failure is recorded and raised; other errors leave the entry open", async () => {
+  const client = new FakeClient([{ state: "new" }, { state: "failed" }, { state: "new" }]);
+  const ctx = new Context(client, IDENTITY, {});
+  await assert.rejects(ctx.step("call", "billable", () => { throw new StepFailure({ code: 429 }); }),
+    (e) => e instanceof StepError && e.result.code === 429);
+  assert.equal(client.calls[1][1].outcome, "failed");
+  await assert.rejects(ctx.step("other", "read_only", () => { throw new RangeError("boom"); }), RangeError);
+  assert.equal(client.calls.length, 3);
+  await assert.rejects(new Context(new FakeClient([{ state: "failed", result: "r" }]), IDENTITY, {})
+    .step("k", "read_only", () => 1), StepError);
+});
+
+test("an unknown effect is rejected locally", async () => {
+  const client = new FakeClient();
+  await assert.rejects(new Context(client, IDENTITY, {}).step("k", "magic", () => 1), TypeError);
+  assert.equal(client.calls.length, 0);
+});
+
+test("pauses yield the first time, then return", async () => {
+  await assert.rejects(new Context(new FakeClient([{ state: "yield" }]), IDENTITY, {}).sleep("nap", 10), isYield);
+  const done = new Context(new FakeClient([{ state: "completed", result: { ok: 1 }, wait_outcome: "signalled" }]), IDENTITY, {});
+  assert.deepEqual(await done.wait("w", "go", 10), { signalled: true, value: { ok: 1 } });
+  const timed = new Context(new FakeClient([{ state: "completed", result: null, wait_outcome: "timed_out" }]), IDENTITY, {});
+  assert.deepEqual(await timed.wait("w", "go", 10), { signalled: false, value: null });
+  const spawned = new Context(new FakeClient([{ state: "completed", result: { workflow_id: "child" } }]), IDENTITY, {});
+  assert.equal(await spawned.spawn("s", "leaf", { n: 1 }), "child");
+});
+
+async function complete(handler, replies = []) {
+  const done = [];
+  const client = new FakeClient(replies, {
+    "/v1/worker/claim": () => ({ envelope: { operation: "op", operation_version: "1", input: { workflow: { n: 2 } } } }),
+    "/v1/worker/complete": (body) => { done.push(body); return {}; },
+  });
+  const worker = new Worker(client, { op: { 1: handler } }, { name: "t", logger: quiet });
+  assert.equal(await worker.handle({ workflow_id: "w", attempt_id: "a" }), true);
+  return { completion: done[0], client };
+}
+
+test("handler results map to completion outcomes", async () => {
+  assert.deepEqual((await complete((ctx) => ({ double: ctx.workflowInput.n * 2 }))).completion,
+    { workflow_id: "w", attempt_id: "a", claim_id: "t-a", outcome: "completed", output: { double: 4 }, receipt_ref: "loom-js:a" });
+  assert.equal((await complete(() => new Result({ ok: 1 }, "rcpt-9"))).completion.receipt_ref, "rcpt-9");
+  assert.equal((await complete(() => undefined)).completion.output, null);
+
+  const failed = (await complete(() => { throw new Failed({ reason: "bad" }, { retryable: false, retryAfterMs: 50 }); })).completion;
+  assert.deepEqual([failed.outcome, failed.output, failed.retryable, failed.retry_after_ms], ["failed", { reason: "bad" }, false, 50]);
+  assert.equal("retryable" in (await complete(() => { throw new Failed(); })).completion, false);
+
+  const crashed = (await complete(() => { throw new Error("lost"); })).completion;
+  assert.deepEqual([crashed.outcome, crashed.output], ["uncertain", { reason: "executor_failed" }]);
+});
+
+test("a swallowed Yield still ends the attempt as yielded and blocks later journal calls", async () => {
+  const { completion, client } = await complete(async (ctx) => {
+    try {
+      await ctx.sleep("nap", 100);
+    } catch {
+      // A careless catch-all.
+    }
+    await ctx.step("after", "read_only", () => 1).catch(() => null);
+    return { finished: true };
+  }, [{}, { state: "yield" }]);
+  assert.deepEqual([completion.outcome, completion.receipt_ref], ["yielded", "loom:yield:nap"]);
+  assert.equal(client.calls.filter(([p]) => p === "/v1/worker/journal_begin").length, 1);
+});
+
+test("labels and the instance go with discovery and claims; a refused claim is skipped", async () => {
+  const client = new FakeClient([
+    { attempts: [{ workflow_id: "w", attempt_id: "a" }], scan_complete: false, after_id: "a" },
+    { attempts: [{ workflow_id: "w", attempt_id: "b" }], scan_complete: true },
+    new LoomError(409, "placement_mismatch"),
+    new LoomError(409, "claim_conflict"),
+  ]);
+  const worker = new Worker(client, { op: { 1: () => null } }, { name: "w-1", labels: { gpu: "a100" }, logger: quiet });
+  assert.equal(await worker.runOnce(), 0);
+  const [discover, page2, claim] = client.calls.map(([path, body]) => ({ path, ...body }));
+  assert.deepEqual([discover.path, discover.labels, discover.worker_instance, discover.operations],
+    ["/v1/worker/discover", { gpu: "a100" }, "w-1", [{ operation: "op", version: "1" }]]);
+  assert.equal(page2.after_id, "a");
+  assert.deepEqual([claim.path, claim.labels, claim.worker_instance], ["/v1/worker/claim", { gpu: "a100" }, "w-1"]);
+});
+
+test("concurrency bounds how many attempts run at once", async () => {
+  let active = 0;
+  let peak = 0;
+  const attempts = ["a", "b", "c", "d", "e"].map((id) => ({ workflow_id: "w", attempt_id: id }));
+  const client = new FakeClient([], {
+    "/v1/worker/discover": () => ({ attempts, scan_complete: true }),
+    "/v1/worker/claim": () => ({ envelope: { operation: "op", operation_version: "1" } }),
+  });
+  const handler = async () => {
+    peak = Math.max(peak, ++active);
+    await new Promise((r) => setTimeout(r, 20));
+    active -= 1;
+    return null;
+  };
+  assert.equal(await new Worker(client, { op: { 1: handler } }, { concurrency: 2, logger: quiet }).runOnce(), 5);
+  assert.equal(peak, 2);
+});
+
+test("cancellation and a lost lease abort ctx.signal", async () => {
+  const make = async (heartbeat) => {
+    const done = [];
+    const client = new FakeClient([], {
+      "/v1/worker/claim": () => ({ envelope: { operation: "op", operation_version: "1" } }),
+      "/v1/worker/heartbeat": heartbeat,
+      "/v1/worker/complete": (body) => { done.push(body); return {}; },
+    });
+    const worker = new Worker(client, { op: { 1: async (ctx) => {
+      await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve, { once: true }));
+      return ctx.signal.reason;
+    } } }, { heartbeatMs: 5, logger: quiet });
+    await worker.handle({ workflow_id: "w", attempt_id: "a" });
+    return done[0].output;
+  };
+  assert.equal(await make(() => ({ cancel_requested: true })), "cancel_requested");
+  assert.equal(await make(() => { throw new TransportError("down"); }), "lease_lost");
+});
+
+test("handlers must be registered", () => {
+  assert.throws(() => new Worker(new FakeClient(), {}), TypeError);
+  assert.throws(() => new Worker(new FakeClient(), { op: { 1: "nope" } }), TypeError);
+});
+
+function fakeFetch(script) {
+  const calls = [];
+  const impl = async (url, init) => {
+    calls.push({ url, ...init, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    const step = script.shift();
+    if (step instanceof Error) throw step;
+    return new Response(step.body === undefined ? "" : JSON.stringify(step.body), { status: step.status ?? 200 });
+  };
+  return { impl, calls };
+}
+
+test("the client retries a lost reply with the same body, then gives up", async () => {
+  const { impl, calls } = fakeFetch([new TypeError("reset"), { body: { workflow_id: "w1" } }]);
+  const client = new Client({ url: "http://loom/", token: async () => "t", fetch: impl, retries: 2 });
+  assert.deepEqual(await client.submit({ command_id: "c1" }), { workflow_id: "w1" });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].body, calls[1].body);
+  assert.equal(calls[1].url, "http://loom/v1/runs");
+  assert.equal(calls[1].headers.authorization, "Bearer t");
+
+  const down = new Client({ url: "http://loom", token: "t", retries: 1, fetch: fakeFetch([new TypeError("a"), new TypeError("b")]).impl });
+  await assert.rejects(down.getRun("x"), TransportError);
+});
+
+test("the client reports Loom errors with their code and does not retry them", async () => {
+  const { impl, calls } = fakeFetch([{ status: 409, body: { error: { code: "flow_limit_reached" } } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  await assert.rejects(client.submitMany([{ command_id: "c" }]),
+    (e) => e instanceof LoomError && e.status === 409 && e.code === "flow_limit_reached");
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].body, { runs: [{ command_id: "c" }] });
+});
+
+test("the client builds run paths and queries", async () => {
+  const { impl, calls } = fakeFetch([{ body: {} }, { body: {} }, { body: { response: { answer: 1 } } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  await client.listRuns({ status: ["running", "held"], limit: 5, cursor: undefined });
+  await client.cancel("a/b", { command_id: "c", expected_revision: 1, reason: "" });
+  assert.deepEqual(await client.sendRequest("r", { requestId: "q", stepId: "s", name: "n", value: 1, timeoutMs: 100 }), { answer: 1 });
+  assert.equal(calls[0].url, "http://loom/v1/runs?status=running&status=held&limit=5");
+  assert.equal(calls[1].url, "http://loom/v1/runs/a%2Fb/cancel");
+  assert.deepEqual(calls[2].body, { request_id: "q", step_id: "s", name: "n", value: 1, timeout_ms: 100 });
+});
+
+test("Yield is an Error so stack traces work, but isYield tells it apart", () => {
+  const y = new Yield("k");
+  assert.ok(y instanceof Error && isYield(y) && !isYield(new Error("x")));
+});

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the Python worker SDK and JavaScript stream client tests against a disposable Loom service.
+"""Run the Python worker SDK and JavaScript SDK tests against a disposable Loom service.
 
 Starts packages/loom_server/scripts/python_worker_host.exs (MIX_ENV=test, ETS storage),
 waits for its LOOM_READY line, runs the Python SDK's unit and integration tests and,
-when Node is installed, the JavaScript client's tests with LOOM_URL set, and always
+when Node is installed, the JavaScript SDK's unit and integration tests with LOOM_URL set, and always
 stops the host. Exit status is non-zero if any suite fails.
 """
 
@@ -47,10 +47,12 @@ def main() -> int:
                                 env=test_env)
         status = python.returncode
         if shutil.which("node"):
-            javascript = subprocess.run(["node", "--test", "test/"], cwd=JS, env=test_env)
+            # One file at a time: the worker tests claim every queued research attempt.
+            files = sorted(str(p.relative_to(JS)) for p in (JS / "test").glob("*.test.js"))
+            javascript = subprocess.run(["node", "--test", "--test-concurrency=1", *files], cwd=JS, env=test_env)
             status = status or javascript.returncode
         else:
-            print("node not found: skipping the JavaScript stream client tests")
+            print("node not found: skipping the JavaScript SDK tests")
         return status
     finally:
         host.terminate()

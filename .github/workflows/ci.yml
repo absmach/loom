@@ -73,7 +73,7 @@ jobs:
       - run: mix test
 
   python-js:
-    name: Python worker SDK and JavaScript stream client
+    name: Python and JavaScript SDKs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -102,7 +102,7 @@ jobs:
         run: python3.9 -m unittest discover -s packages/loom_python/tests -p "test_unit.py" -v
       - run: mix deps.get && mix compile
         working-directory: packages/loom_server
-      - name: SDK and stream client against a disposable host
+      - name: Both SDKs against a disposable host
         run: python3.13 scripts/check_python_worker.py
 
   postgres-engine:
