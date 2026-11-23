@@ -155,6 +155,43 @@ defmodule LoomFlowTest do
     assert Enum.count(statuses, &(&1 == :running)) == 2
   end
 
+  test "submit_many handles each item in order, independently and idempotently", %{i: i} do
+    d = waiting("bulk", Loom.Workflow.flow([], max_running: 1))
+    bad = waiting("bulk-bad", %{key: []})
+
+    items = [
+      Loom.Workflow.submission(d, "m1", "m1", %{}),
+      Loom.Workflow.submission(bad, "m2", "m2", %{}),
+      Loom.Workflow.submission(d, "m3", "m3", %{}, priority: :low),
+      Loom.Workflow.submission(d, "m4", "m4", %{})
+    ]
+
+    assert {:ok, %{runs: runs}} = Loom.submit_many(i, @context, items)
+    assert Enum.map(runs, & &1.command_id) == ["m1", "m2", "m3", "m4"]
+
+    assert [
+             %{status: :accepted, workflow_id: first},
+             %{status: :rejected, error: %{reason: :flow_limit_required}},
+             %{status: :accepted, workflow_id: low},
+             %{status: :accepted, workflow_id: normal}
+           ] = runs
+
+    assert {:ok, %{runs: again}} = Loom.submit_many(i, @context, items)
+
+    assert Enum.map(again, &Map.get(&1, :workflow_id)) ==
+             Enum.map(runs, &Map.get(&1, :workflow_id))
+
+    await_waiting(i, first)
+    assert status(i, low) == :held and status(i, normal) == :held
+    go(i, first)
+    # The normal-priority run goes before the earlier low-priority one.
+    await_waiting(i, normal)
+    go(i, normal)
+    go(i, low)
+
+    assert {:error, %{code: :invalid_request}} = Loom.submit_many(i, @context, [])
+  end
+
   test "cancel_newest rejects a run over the limit; runs without the key share a group",
        %{i: i} do
     d =

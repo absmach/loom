@@ -96,6 +96,9 @@ defmodule Loom.Client do
 
   def publish_event(client, event), do: request(client, :post, "/v1/events", event)
 
+  @doc "Submit 1..100 runs (each a `submit/2` body) in one call; items succeed or fail independently."
+  def submit_many(client, runs), do: request(client, :post, "/v1/runs/bulk", %{"runs" => runs})
+
   def send_request(client, id, body), do: request(client, :post, path(id) <> "/requests", body)
 
   def stream(client, id, options \\ []),

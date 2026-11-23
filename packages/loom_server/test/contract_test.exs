@@ -116,14 +116,16 @@ defmodule Loom.Server.ContractTest do
         refute schema["additionalProperties"]
 
         # publish_event is keyed by its event_id, which deduplicates the runs it starts;
-        # send_request is keyed by its request_id, which returns the same response.
+        # send_request is keyed by its request_id, which returns the same response;
+        # submit_many carries a command_id in every item.
         unless operation["x-client-module"] in ["Loom.Client.Worker", "Loom.Client.Lifecycle"] or
                  operation["operationId"] in [
                    "lease_get",
                    "pool_get",
                    "validate_definition",
                    "publish_event",
-                   "send_request"
+                   "send_request",
+                   "submit_many"
                  ],
                do: assert("command_id" in schema["required"])
 

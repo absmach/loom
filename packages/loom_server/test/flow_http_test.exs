@@ -85,6 +85,29 @@ defmodule Loom.Server.FlowHttpTest do
     assert is_binary(submit(c.app, "single", "s3", %{"k" => 2}))
   end
 
+  test "bulk submission accepts and rejects items independently", c do
+    assert {:ok, %{"runs" => runs}} =
+             Loom.Client.submit_many(c.app, [
+               body("remote", "b1", %{}),
+               body("missing", "b2", %{}),
+               body("single", "b3", %{"k" => 9}),
+               body("single", "b4", %{"k" => 9})
+             ])
+
+    assert [
+             %{"command_id" => "b1", "status" => "accepted", "workflow_id" => _},
+             %{"command_id" => "b2", "status" => "rejected", "error" => %{"code" => "forbidden"}},
+             %{"command_id" => "b3", "status" => "accepted"},
+             %{
+               "command_id" => "b4",
+               "status" => "rejected",
+               "error" => %{"code" => "flow_limit_reached"}
+             }
+           ] = runs
+
+    assert {:error, %{status: 422}} = Loom.Client.submit_many(c.app, [])
+  end
+
   defp body(workflow, command, input),
     do: %{
       "command_id" => command,

@@ -324,6 +324,34 @@ defmodule Loom do
     do: call(fn -> :loom_control.submit(instance, context, command) end)
 
   @doc """
+  Submits 1..100 workflows in one call. Each submission is handled exactly as by
+  `submit/3`, in list order, with its own command ID, authorization, idempotency and
+  flow control, so one rejected item does not affect the others. Returns
+  `{:ok, %{runs: [%{command_id:, status: :accepted, workflow_id:} |
+  %{command_id:, status: :rejected, error: %{code: ...}}]}}` in the same order.
+  """
+  @spec submit_many(instance(), context(), [map()]) :: result()
+  def submit_many(instance, context, submissions)
+      when is_list(submissions) and length(submissions) in 1..100 do
+    runs =
+      Enum.map(submissions, fn submission ->
+        command_id = if is_map(submission), do: Map.get(submission, :command_id), else: nil
+
+        case submit(instance, context, submission) do
+          {:ok, %{workflow_id: id}} ->
+            %{command_id: command_id, status: :accepted, workflow_id: id}
+
+          {:error, error} ->
+            %{command_id: command_id, status: :rejected, error: Map.take(error, [:code, :reason])}
+        end
+      end)
+
+    {:ok, %{schema_version: 1, runs: runs}}
+  end
+
+  def submit_many(_, _, _), do: {:error, %{code: :invalid_request}}
+
+  @doc """
   Submits an independent child run with an immutable host-declared parent.
 
   `parent` requires `:workflow_id`, `:step_id`, `:attempt_id`, and optionally a

@@ -128,6 +128,7 @@ def generate():
     add("authoring_catalogue", "get", "/v1/authoring/catalogue", {"limit": integer(1, 20), "cursor": string(128)}, schema="AuthoringCatalogue")
     add("validate_definition", "post", "/v1/authoring/validate", body=obj({"definition": AUTHORING_DEFINITION}), schema="AuthoringValidation")
     add("submit", "post", "/v1/runs", body=SUBMIT)
+    add("submit_many", "post", "/v1/runs/bulk", body=obj({"runs": array(SUBMIT, 1, 100)}))
     add("get", "get", run)
     add("list", "get", "/v1/runs", LIST)
     add("events", "get", run + "/events", {"after_sequence": integer(), "limit": integer(1, 100), "types": array(ID, 1, 16)}, sse=True)

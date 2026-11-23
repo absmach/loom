@@ -357,6 +357,46 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  # Each item is a full submission body; items fail independently.
+  defp dispatch(%{method: "POST", path_info: ["v1", "runs", "bulk"]} = conn, config, p, body) do
+    reply =
+      case body do
+        %{"runs" => items} = b
+        when map_size(b) == 1 and is_list(items) and length(items) in 1..100 ->
+          decoded = Enum.map(items, &submission(config, p, if(is_map(&1), do: &1, else: %{})))
+
+          valid = for {:ok, native} <- decoded, do: native
+
+          accepted =
+            case valid do
+              [] ->
+                []
+
+              _ ->
+                Loom.submit_many(config.instance, p.context, valid)
+                |> elem(1)
+                |> Map.fetch!(:runs)
+            end
+
+          {runs, []} =
+            Enum.zip(items, decoded)
+            |> Enum.map_reduce(accepted, fn
+              {_, {:ok, _}}, [run | rest] ->
+                {run, rest}
+
+              {item, {:error, error}}, rest ->
+                {%{command_id: item["command_id"], status: :rejected, error: error}, rest}
+            end)
+
+          {:ok, %{schema_version: 1, runs: runs}}
+
+        _ ->
+          {:error, %{code: :invalid_request}}
+      end
+
+    result(conn, reply)
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "runs"]} = conn, config, p, body) do
     reply =
       with {:ok, native} <- submission(config, p, body),
