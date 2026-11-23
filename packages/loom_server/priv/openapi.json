@@ -677,6 +677,19 @@
                                       "type": "string",
                                       "x-max-utf8-bytes": 256
                                     },
+                                    "placement": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "prefer": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "require": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        }
+                                      },
+                                      "required": [],
+                                      "type": "object"
+                                    },
                                     "repair": {
                                       "additionalProperties": false,
                                       "properties": {
@@ -1225,6 +1238,12 @@
                             "maxItems": 256,
                             "minItems": 1,
                             "type": "array"
+                          },
+                          "sticky": {
+                            "enum": [
+                              "soft",
+                              "hard"
+                            ]
                           }
                         },
                         "required": [
@@ -1427,6 +1446,19 @@
                                   "minLength": 1,
                                   "type": "string",
                                   "x-max-utf8-bytes": 256
+                                },
+                                "placement": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "prefer": {
+                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                    },
+                                    "require": {
+                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                    }
+                                  },
+                                  "required": [],
+                                  "type": "object"
                                 },
                                 "repair": {
                                   "additionalProperties": false,
@@ -1976,6 +2008,12 @@
                         "maxItems": 256,
                         "minItems": 1,
                         "type": "array"
+                      },
+                      "sticky": {
+                        "enum": [
+                          "soft",
+                          "hard"
+                        ]
                       }
                     },
                     "required": [
@@ -18590,6 +18628,22 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 64
+                  },
+                  "labels": {
+                    "type": "object",
+                    "maxProperties": 16,
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "x-max-utf8-bytes": 128
+                    }
+                  },
+                  "worker_instance": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
                   }
                 },
                 "required": [
@@ -18870,6 +18924,22 @@
                     "x-max-utf8-bytes": 256
                   },
                   "claim_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
+                  },
+                  "labels": {
+                    "type": "object",
+                    "maxProperties": 16,
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "x-max-utf8-bytes": 128
+                    }
+                  },
+                  "worker_instance": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,

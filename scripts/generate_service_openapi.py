@@ -285,10 +285,16 @@ def generate():
             fields = {"session_id": ID, "sequence": integer(1),
                       "operations": array(obj({"operation": ID, "version": ID}), 1, 32),
                       "max_concurrency": integer(1, 1024), "active": integer(0, 1024)}
+        placement = {"labels": {"type": "object", "maxProperties": 16,
+                                "additionalProperties": string(128, 1)},
+                     "worker_instance": ID}
         if action == "discover":
             fields = {"operations": array(obj({"operation": ID, "version": ID}), 1, 32),
-                      "after_id": string(), "limit": integer(1, 64)}
-            optional = ["after_id", "limit"]
+                      "after_id": string(), "limit": integer(1, 64), **placement}
+            optional = ["after_id", "limit", "labels", "worker_instance"]
+        if action == "claim":
+            fields.update(placement)
+            optional = ["labels", "worker_instance"]
         if action == "heartbeat":
             fields["sequence"] = integer(1)
         if action == "complete":

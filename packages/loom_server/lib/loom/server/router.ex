@@ -907,6 +907,7 @@ defmodule Loom.Server.Router do
                :flow_limit_reached,
                :flow_queue_full,
                :flow_backlog_full,
+               :placement_mismatch,
                :request_not_accepted,
                :claim_conflict,
                :stale_sequence,

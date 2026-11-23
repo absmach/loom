@@ -12,6 +12,10 @@ defmodule Loom.Client.Worker.Runtime do
   Optional recover(envelope, options) may inspect authoritative effect receipts;
   return :unknown when uncertain. Restart NEVER calls execute for a recorded intent.
 
+  :labels (a map of up to 16 string pairs, such as %{"gpu" => "a100"}) are matched
+  against an operation step's `placement`; :instance names this worker for sticky
+  definitions (default "node/name"). Both are sent with discovery and claims.
+
   :cleanup_timeout_ms bounds cooperative cleanup before killing an adapter task
   (1..30000, default 1000). It must fit within the server cancellation grace.
 
@@ -21,6 +25,15 @@ defmodule Loom.Client.Worker.Runtime do
   """
   use Supervisor
   alias Loom.Client.Worker.{Journal, Runner}
+
+  @doc false
+  # Worker labels and instance name sent with discovery and claims.
+  def placement(opts) do
+    %{
+      "labels" => Map.new(opts[:labels] || %{}, fn {k, v} -> {to_string(k), to_string(v)} end),
+      "worker_instance" => opts[:instance] || "#{node()}/#{opts[:name]}"
+    }
+  end
 
   def start_link(opts),
     do: Supervisor.start_link(__MODULE__, protect_secret(opts), name: opts[:name])
@@ -308,11 +321,13 @@ defmodule Loom.Client.Worker.Runner do
             %{"operation" => name, "version" => v}
           end)
 
-        case Loom.Client.Worker.discover(s.opts[:client], %{
-               "operations" => operations,
-               "after_id" => s.cursor,
-               "limit" => 32
-             }) do
+        case Loom.Client.Worker.discover(
+               s.opts[:client],
+               Map.merge(
+                 %{"operations" => operations, "after_id" => s.cursor, "limit" => 32},
+                 Loom.Client.Worker.Runtime.placement(s.opts)
+               )
+             ) do
           {:ok, %{"attempts" => attempts, "after_id" => cursor}} ->
             Enum.reduce(attempts, %{s | cursor: cursor}, fn attempt, acc ->
               id = attempt["attempt_id"]

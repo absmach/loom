@@ -106,7 +106,7 @@ enqueue_admitted(P, T, Number, Repair, S) ->
         true -> Admission#{reserved => false, reason => budget_denied}; false -> Admission
     end,
     E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
-        attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = priority(T, loom_remote:mark(Registration,maps:merge(maps:merge(Budget#{capacity => Capacity}, Repair), loom_continuation:retry_admission(P, T))))},
+        attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = loom_remote:placement(store(S), P, T, Registration, priority(T, loom_remote:mark(Registration,maps:merge(maps:merge(Budget#{capacity => Capacity}, Repair), loom_continuation:retry_admission(P, T)))))},
     W = loom_workflow:metadata(P),
     Event = case {Granted, maps:is_key(budget, Budget)} of
         {true, _} -> operation_queued;

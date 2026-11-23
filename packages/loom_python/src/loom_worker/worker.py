@@ -34,13 +34,18 @@ class Worker:
     """
 
     def __init__(self, client: Client, handlers: Dict[Tuple[str, str], Handler],
-                 name: str = "python", heartbeat_s: float = 10.0):
+                 name: str = "python", heartbeat_s: float = 10.0,
+                 labels: Optional[Dict[str, str]] = None, instance: Optional[str] = None):
+        """``labels`` (up to 16 string pairs, e.g. ``{"gpu": "a100"}``) are matched against a
+        step's ``placement``; ``instance`` names this process for sticky definitions
+        (default: ``name``). Both are sent with discovery and claims."""
         if not handlers:
             raise ValueError("register at least one handler")
         self.client = client
         self.handlers = dict(handlers)
         self.name = name
         self.heartbeat_s = heartbeat_s
+        self.placement = {"labels": dict(labels or {}), "worker_instance": instance or name}
 
     def operations(self) -> list:
         return [{"operation": n, "version": v} for (n, v) in sorted(self.handlers)]
@@ -48,7 +53,7 @@ class Worker:
     def discover(self) -> Iterable[Dict[str, Any]]:
         after = None
         while True:
-            body: Dict[str, Any] = {"operations": self.operations(), "limit": 32}
+            body: Dict[str, Any] = {"operations": self.operations(), "limit": 32, **self.placement}
             if after:
                 body["after_id"] = after
             page = self.client.post("/v1/worker/discover", body)
@@ -79,7 +84,7 @@ class Worker:
         identity = {"workflow_id": item["workflow_id"], "attempt_id": item["attempt_id"],
                     "claim_id": f"{self.name}-{item['attempt_id']}"}
         try:
-            claim = self.client.post("/v1/worker/claim", identity)
+            claim = self.client.post("/v1/worker/claim", {**identity, **self.placement})
             self.client.post("/v1/worker/start", identity)
         except LoomError as err:
             # Another worker owns it, the lease passed, or authority changed.

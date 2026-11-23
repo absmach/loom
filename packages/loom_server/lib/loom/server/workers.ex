@@ -54,7 +54,9 @@ defmodule Loom.Server.Workers do
     "effect" => :effect,
     "input" => :input,
     "result" => :result,
-    "retry_after_ms" => :retry_after_ms
+    "retry_after_ms" => :retry_after_ms,
+    "labels" => :labels,
+    "worker_instance" => :worker_instance
   }
   @outcomes %{
     "completed" => :completed,

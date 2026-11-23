@@ -59,7 +59,7 @@ defmodule Loom.Client.Worker.Session do
 
   @impl true
   def handle_info(:step, %{entry: %{"phase" => "claiming"}} = s) do
-    case W.claim(s.opts[:client], s.entry["identity"]) do
+    case W.claim(s.opts[:client], Map.merge(s.entry["identity"], Loom.Client.Worker.Runtime.placement(s.opts))) do
       {:ok, %{"envelope" => envelope}} ->
         next(save(s, Map.merge(s.entry, %{"phase" => "starting", "envelope" => envelope})))
 

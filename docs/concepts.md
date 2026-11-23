@@ -132,6 +132,14 @@ runs only the last). Runs that must wait are `held` and start in submission
 `priority` order. Remote pools separately share worker capacity fairly between
 tenants with weights and per-tenant limits.
 
+**Placement** routes remote steps to workers. An operation step's `placement`
+names labels a worker must have (`require`) and labels it should have (`prefer`);
+workers send their labels and an instance name with discovery and claims, and a
+worker without the required labels neither sees the attempt nor can claim it
+(`placement_mismatch`). A definition marked `sticky` keeps each later remote step on
+the worker instance that claimed the run's previous one: `hard` waits for that
+instance, `soft` lets any matching worker take the step after a short grace period.
+
 A budget reservation bounds admitted work. Missing settlement evidence means
 unknown usage, not zero. Host-verified receipts settle or correct accounting.
 Reported model names and token counters are observations; they do not establish

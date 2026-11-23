@@ -95,5 +95,24 @@ class CompletionTest(unittest.TestCase):
         self.assertEqual(self.outcome(crashes)["output"], {"reason": "executor_failed"})
 
 
+class PlacementTest(unittest.TestCase):
+    def test_labels_and_instance_go_with_discovery_and_claims(self):
+        client = FakeClient([
+            {"attempts": [{"workflow_id": "w", "attempt_id": "a"}], "scan_complete": True},
+            {"error": "taken"},
+        ])
+        worker = Worker(client, {("op", "1"): lambda c: None}, name="w-1", labels={"gpu": "a100"})
+        attempts = list(worker.discover())
+        self.assertEqual(attempts, [{"workflow_id": "w", "attempt_id": "a"}])
+        path, body = client.calls[0]
+        self.assertEqual((path, body["labels"], body["worker_instance"]), ("/v1/worker/discover", {"gpu": "a100"}, "w-1"))
+        try:
+            worker.handle(attempts[0])
+        except Exception:
+            pass
+        path, body = client.calls[1]
+        self.assertEqual((path, body["labels"], body["worker_instance"]), ("/v1/worker/claim", {"gpu": "a100"}, "w-1"))
+
+
 if __name__ == "__main__":
     unittest.main()

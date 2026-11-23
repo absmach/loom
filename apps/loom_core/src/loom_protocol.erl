@@ -2,6 +2,7 @@
 %% Schema keys/enums are fixed atoms; opaque input/output objects use binary keys.
 -module(loom_protocol).
 
+-export([labels/1]).
 -export([validate/2, validate_definition/2, validate_result/2, digest/2, definition_descriptor/0, step_descriptor/1]).
 
 %% Shared structural source for the workflow authoring wire contract.
@@ -15,6 +16,8 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
         backoff_factor => {optional, {integer, 1, 10}},
         max_delay_ms => {optional, {integer, 0, 86400000}}})},
     run_if => {optional, run_if()},
+    %% Remote worker placement: labels a worker must have, and labels it should.
+    placement => {optional, object(#{require => {optional, json}, prefer => {optional, json}})},
     %% Child definitions a journaled operation may start at runtime by name.
     spawn => {optional, object(#{max_children => {integer, 1, 64},
         definitions => {list, object(#{name => id, definition => definition}), 1, 16}})}});
@@ -377,6 +380,7 @@ schema(context) -> object(#{schema_version => version,
 schema(definition) -> object(#{schema_version => version, name => id,
     admission_policy => {optional, {enum, [fail, suspend]}},
     flow => {optional, flow()},
+    sticky => {optional, {enum, [soft, hard]}},
     definition_version => id, policy_version => id,
     limits => limits_schema(), steps => {list, step, 1, 256}});
 schema(submission) -> object(#{schema_version => version, command_id => id,
@@ -545,7 +549,8 @@ topology_expanded(#{steps := Steps, limits := #{max_steps := Max, max_attempts :
         require(length(Deps) =:= length(lists:usort(Deps)), [steps, Id, dependencies], duplicate_dependency)
     end, Steps),
     case loom_graph:validate_dependencies(Steps) of
-        {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts), conditions(Steps), spawns(Steps);
+        {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts), conditions(Steps), spawns(Steps),
+            placements(Steps);
         {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
     end.
 
@@ -562,6 +567,20 @@ flow_policy(Flow) ->
             require(MaxWait >= Wait, [flow, debounce, max_wait_ms], max_wait_below_wait);
         _ -> ok
     end.
+
+%% Placement labels are at most 16 non-empty string pairs per set.
+placements(Steps) ->
+    lists:foreach(fun
+        (#{id := Id, placement := P}) ->
+            require(map_size(P) > 0, [steps, Id, placement], placement_required),
+            [require(labels(maps:get(K, P)), [steps, Id, placement, K], invalid_labels) || K <- [require, prefer], maps:is_key(K, P)];
+        (_) -> ok
+    end, Steps).
+
+labels(L) when is_map(L), map_size(L) =< 16 ->
+    lists:all(fun({K, V}) -> label(K) andalso label(V) end, maps:to_list(L));
+labels(_) -> false.
+label(B) -> is_binary(B) andalso byte_size(B) > 0 andalso byte_size(B) =< 128.
 
 %% Spawnable child definitions are checked like declared child steps.
 spawns(Steps) ->
