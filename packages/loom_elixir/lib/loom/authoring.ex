@@ -12,7 +12,7 @@ defmodule Loom.Authoring do
     %{
       schema_version: 1,
       profile: "workflow-v1",
-      step_kinds: ["operation", "gate", "loop", "wait", "sleep", "child"],
+      step_kinds: ["operation", "gate", "loop", "wait", "sleep", "child", "map"],
       compatible_profiles: ["fixed-v1"],
       unsupported: [],
       max_bytes: @max_bytes,
@@ -165,7 +165,7 @@ defmodule Loom.Authoring do
     nested =
       Enum.with_index(definition.steps)
       |> Enum.find_value(fn
-        {%{kind: :child, definition: child}, index} ->
+        {%{kind: kind, definition: child}, index} when kind in [:child, :map] ->
           case Loom.Workflow.validate(child) do
             {:error, child_error} ->
               Enum.map(native_diagnostics(child_error, child), fn diagnostic ->
@@ -277,7 +277,7 @@ defmodule Loom.Authoring do
       case step.kind do
         :operation -> [{step, path}]
         :loop -> [{step.generate, path ++ [:generate]}, {step.verify, path ++ [:verify]}]
-        :child -> operation_uses(step.definition, path ++ [:definition])
+        kind when kind in [:child, :map] -> operation_uses(step.definition, path ++ [:definition])
         _ -> []
       end
     end)
@@ -329,7 +329,9 @@ defmodule Loom.Authoring do
           :duration_ms,
           :signal_name,
           :policy,
-          :run_if
+          :run_if,
+          :max_items,
+          :on_item_failure
         ])
         |> Map.put(:path, pointer(path))
 
@@ -337,7 +339,7 @@ defmodule Loom.Authoring do
         :operation ->
           []
 
-        :child ->
+        kind when kind in [:child, :map] ->
           [
             Map.put(item, :limits, step.definition.limits)
             | controls(step.definition, path ++ [:definition])

@@ -35,7 +35,7 @@ check_definition(Definition, Registry) when is_map(Registry) ->
     {#{steps := Steps}, _} = loom_loop:expand(Definition),
     lists:foldl(fun
         (_, {error, _} = Error) -> Error;
-        (#{kind := child, definition := Child}, ok) -> check_definition(Child, Registry);
+        (#{kind := Kind, definition := Child}, ok) when Kind =:= child; Kind =:= map -> check_definition(Child, Registry);
         (#{kind := operation, id := Id, spawn := #{definitions := Defs}, operation := N, operation_version := V} = S, ok) ->
             %% Only a journaled operation can start runtime children.
             case maps:get(journaled, maps:get({N, V}, Registry, #{}), false) of

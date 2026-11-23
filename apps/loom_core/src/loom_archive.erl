@@ -136,7 +136,7 @@ eligible(P,S,Sc,Cmd)->
     end.
 compact(S,projects,_,P,Hash)->
     W=loom_workflow:metadata(P),Small=loom_workflow:metadata(loom_store_query:compact(P)),
-    Keep=maps:with([digest,orchestrated_parent,orchestrated_step],W),
+    Keep=maps:with([digest,orchestrated_parent,orchestrated_step,orchestrated_item],W),
     Def=maps:get(definition,Small),
     Next=maps:merge(Small#{definition=>Def#{limits=>maps:get(limits,maps:get(definition,W))}},Keep#{archive_digest=>Hash,commands=>#{}}),
     loom_store:put(S,projects,P#project{planning_context=#{workflow=>Next}});

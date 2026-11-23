@@ -31,7 +31,7 @@ build(Options, Context, Command) ->
             maps:get(parent_deadline, Options, 9007199254740991))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(W,
-            maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry], Options))}}.
+            maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item], Options))}}.
 
 hash(Value) ->
     {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
@@ -238,6 +238,8 @@ snapshot(Project, Options) ->
             gate -> Base#{gate_id => gate_id(Project, Id)};
             child -> Base#{child_workflow_id => maps:get(workflow_id,
                 maps:get(Id, maps:get(children, W, #{}), #{}), null)};
+            map -> Base#{child_workflow_ids => [I || #{workflow_id := I} <-
+                maps:get(items, maps:get(Id, maps:get(children, W, #{}), #{}), [])]};
             wait -> Base#{signal_name => maps:get(signal_name, S), on_timeout => maps:get(on_timeout, S, fail),
                 wait_deadline_unix_ms => case loom_signal:deadline(Project, Id) of 0 -> null; Due -> Due end};
             sleep -> Base#{duration_ms => maps:get(duration_ms, S),

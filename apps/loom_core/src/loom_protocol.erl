@@ -26,6 +26,15 @@ step_descriptor(gate) -> object(#{id => id, kind => {enum, [gate]},
 step_descriptor(child) -> object(#{id => id, kind => {enum, [child]},
     dependencies => {list, id, 0, 256}, definition => definition, input => json,
     run_if => {optional, run_if()}});
+%% Fan-out: one child run of `definition` per item of a list in a direct
+%% dependency's output, at most `max_items`; the step joins them in order.
+step_descriptor(map) -> object(#{id => id, kind => {enum, [map]},
+    dependencies => {list, id, 0, 256},
+    over => object(#{step => id, path => {list, {text, 256}, 0, 16}}),
+    definition => definition, input => {optional, json},
+    max_items => {integer, 1, 64},
+    on_item_failure => {optional, {enum, [fail, continue]}},
+    run_if => {optional, run_if()}});
 step_descriptor(wait) -> object(#{id => id, kind => {enum, [wait]},
     dependencies => {list, id, 0, 256}, signal_name => id,
     timeout_ms => {integer, 1, 604800000},
@@ -507,6 +516,10 @@ check(definition, Value, Path) -> check(schema(definition), Value, Path);
 check(step, Value = #{kind := child}, Path) ->
     check(step_descriptor(child), Value, Path),
     topology(maps:get(definition, Value));
+check(step, Value = #{kind := map}, Path) ->
+    check(step_descriptor(map), Value, Path),
+    require(is_map(maps:get(input, Value, #{})), Path ++ [input], map_input_object_required),
+    topology(maps:get(definition, Value));
 check(step, Value = #{kind := Kind}, Path) when Kind =:= wait; Kind =:= sleep ->
     check(step_descriptor(Kind), Value, Path);
 check(step, Value = #{kind := loop}, Path) ->
@@ -533,7 +546,7 @@ topology(Definition) ->
     {Expanded, _} = loom_loop:expand(Definition),
     %% Lowering may duplicate operation inputs. Bound the retained graph before
     %% storage; leave the established plain-DAG public payload budget intact.
-    case lists:any(fun(S) -> lists:member(maps:get(kind, S), [loop, child]) end,
+    case lists:any(fun(S) -> lists:member(maps:get(kind, S), [loop, child, map]) end,
             maps:get(steps, Definition)) of
         true ->
             _ = bounded(Expanded, 0, {4096, 262144}),
@@ -550,7 +563,7 @@ topology_expanded(#{steps := Steps, limits := #{max_steps := Max, max_attempts :
     end, Steps),
     case loom_graph:validate_dependencies(Steps) of
         {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts), conditions(Steps), spawns(Steps),
-            placements(Steps);
+            placements(Steps), maps_over(Steps);
         {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
     end.
 
@@ -567,6 +580,14 @@ flow_policy(Flow) ->
             require(MaxWait >= Wait, [flow, debounce, max_wait_ms], max_wait_below_wait);
         _ -> ok
     end.
+
+%% A map reads its list from a direct dependency, settled when the step starts.
+maps_over(Steps) ->
+    lists:foreach(fun
+        (#{id := Id, kind := map, over := #{step := From}, dependencies := Deps}) ->
+            require(lists:member(From, Deps), [steps, Id, over, step], map_dependency_required);
+        (_) -> ok
+    end, Steps).
 
 %% Placement labels are at most 16 non-empty string pairs per set.
 placements(Steps) ->

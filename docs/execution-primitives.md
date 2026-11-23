@@ -1,4 +1,4 @@
-# Execution primitives: loops, waits, children, usage and fencing
+# Execution primitives: loops, waits, children, fan-out, usage and fencing
 
 These infrastructure contracts are available through the native engine, Elixir SDK
 and authenticated service. Hosts register immutable definitions and operations;
@@ -53,6 +53,37 @@ separate and do not retroactively create a budget tree. Opt-in remote reattachme
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.
 
+## Fan-out over a list
+
+A `map` step starts one child run of a declared definition per item of a list and
+joins them in item order, without worker code:
+
+```elixir
+parent = %{base_definition | steps: []}
+  |> Loom.Workflow.operation("search", "docs.search", "1")
+  |> Loom.Workflow.map("summaries", summarize, {"search", ["documents"]},
+    max_items: 20, dependencies: ["search"], input: %{"style" => "brief"})
+```
+
+`over` names a direct dependency and a key path into its output; the value must be a
+list of at most `max_items` (1–64) items, or the step fails with `map_over_not_list`
+or `map_too_many_items` and starts no child. Each child's input is the step's
+`input` object with `"item"` and `"index"` added. Every child command is planned in
+one transaction before any child is submitted, with an identity derived from the
+parent, step and index, so a lost reply never starts a second child for an item.
+
+The step completes with `{"items": [{"status", "workflow_id", "output"}, ...]}`
+(each `output` is that child's leaf outputs, as for a child step) and fails with
+`output_limit_exceeded` if this exceeds the parent's output limit. Under
+`on_item_failure: fail` (the default), the first failed or cancelled child stops
+the step: unstarted items are never submitted, running ones are cancelled, and the
+step fails with `map_item_failed` or `map_item_cancelled`, naming the `index` and
+`child_workflow_id`, once all have stopped. Under `continue` every child runs to the
+end and its status is reported per item. A suspended child suspends the step, as
+for a child step. A map step counts as `max_items` children against the child-tree
+limits above. Children run under their own definition's flow control, so a
+`max_running` there bounds how many items run at once.
+
 ## Named signals
 
 `Loom.Client.signal(client, run_id, command)` sends `POST /v1/runs/{id}/signals`:
@@ -78,7 +109,7 @@ A `sleep` step pauses for `duration_ms` (1 ms–7 days) without a worker, attemp
 capacity. Its absolute wake time commits when it starts sleeping, clamped to the
 workflow deadline; it completes with `%{"woke_at_unix_ms" => ms}`.
 
-`run_if` on an operation, gate, wait, sleep or child step compares one **direct
+`run_if` on an operation, gate, wait, sleep, child or map step compares one **direct
 dependency's** output at a key path with a JSON value (`equals` or `not_equals`,
 exactly one). When the comparison is false the step becomes `skipped`: no effect,
 attempt or charge, and a `step_skipped` event. Dependents treat `skipped` like

@@ -848,7 +848,7 @@ is recorded. See `Loom.Notifier` for the package fields and bounds.
 
 `Loom.Workflow.sleep/4` adds a durable pause, `Loom.Workflow.wait/6` accepts
 `on_timeout: :continue`, and `run_if: Loom.Workflow.run_if(step, path, value)`
-(optionally `negate: true`) makes any operation, gate, wait, sleep or child step
+(optionally `negate: true`) makes any operation, gate, wait, sleep, child or map step
 conditional on a direct dependency's output. Unmet conditions produce `:skipped`
 steps that dependents treat as settled with `:null` output. Snapshots project
 `run_if`, `on_timeout`, `duration_ms` and `sleep_deadline_unix_ms`. See

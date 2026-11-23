@@ -93,6 +93,47 @@ defmodule Loom.Workflow do
   end
 
   @doc """
+  Fan out over a list: start one child run of `definition` per item of the list at
+  `path` (a list of object keys) in the output of `from`, a direct dependency, and
+  join them in order. Each child's input is the step's `:input` object (default
+  `%{}`) with `"item"` and `"index"` added.
+
+  The step completes with `%{"items" => [%{"status", "workflow_id", "output"}]}` in
+  item order (`%{"items" => []}` for an empty list). It fails with reason
+  `map_over_not_list` or `map_too_many_items` when the value is not a list of at
+  most `max_items` (1..64). With `on_item_failure: :fail` (the default) the first
+  failed or cancelled child stops the step: unstarted items are never submitted,
+  running ones are cancelled, and the step fails with `map_item_failed` or
+  `map_item_cancelled`. With `:continue` every child runs to the end and the
+  output reports each child's status. A suspended child suspends the step.
+
+  Children count against the child-tree limits as `max_items` children, and run
+  under their own definition's flow control, which can bound how many run at once.
+
+      Loom.Workflow.map(wf, "summaries", summarize, {"search", ["documents"]},
+        max_items: 20, dependencies: ["search"], input: %{"style" => "brief"})
+
+  Options: `max_items` (required), `dependencies` (must include `from`), `input`,
+  `on_item_failure` and `run_if`.
+  """
+  def map(workflow, id, definition, {from, path}, options) do
+    options = Map.new(options)
+    {max_items, options} = Map.pop!(options, :max_items)
+
+    step =
+      Map.merge(%{dependencies: [from]}, options)
+      |> Map.merge(%{
+        id: id,
+        kind: :map,
+        definition: definition,
+        over: %{step: from, path: path},
+        max_items: max_items
+      })
+
+    %{workflow | steps: workflow.steps ++ [step]}
+  end
+
+  @doc """
   Builds a `run_if` condition on one direct dependency's output. The step runs only
   when the value at `path` (a list of object keys) equals `value`, or with
   `negate: true` does not equal it. Otherwise the step is `:skipped`: it runs no

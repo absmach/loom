@@ -8,7 +8,7 @@ values, and yields are excluded from attempt limits (at most 64 per step). J3 is
 children inherit scope, deadline and budget, joins yield until all finish, and a
 stopping parent cancels them. The first non-Elixir SDK is the
 [Python worker SDK](../../../packages/loom_python/README.md), whose release test is the
-worker-loss demo from acceptance item 1. The declarative `map` step remains proposed. J1 differs from this text in three ways: journaling is
+worker-loss demo from acceptance item 1. The declarative `map` step is implemented ([fan-out](../../execution-primitives.md#fan-out-over-a-list)). J1 differs from this text in three ways: journaling is
 enabled by the registration flag alone (no per-step `journal` field), every entry
 effect class is accepted under that attestation, and automatic recovery covers worker
 loss while the coordinator runs; a node restart still follows the configured recovery

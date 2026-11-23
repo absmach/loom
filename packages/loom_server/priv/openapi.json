@@ -1232,6 +1232,117 @@
                                     "kind"
                                   ],
                                   "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definition": {
+                                      "$ref": "#/$defs/definition"
+                                    },
+                                    "dependencies": {
+                                      "items": {
+                                        "maxLength": 256,
+                                        "minLength": 1,
+                                        "type": "string",
+                                        "x-max-utf8-bytes": 256
+                                      },
+                                      "maxItems": 256,
+                                      "minItems": 0,
+                                      "type": "array"
+                                    },
+                                    "id": {
+                                      "maxLength": 256,
+                                      "minLength": 1,
+                                      "type": "string",
+                                      "x-max-utf8-bytes": 256
+                                    },
+                                    "input": {
+                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "map"
+                                      ]
+                                    },
+                                    "max_items": {
+                                      "maximum": 64,
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "on_item_failure": {
+                                      "enum": [
+                                        "fail",
+                                        "continue"
+                                      ]
+                                    },
+                                    "over": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "run_if": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "definition",
+                                    "dependencies",
+                                    "id",
+                                    "kind",
+                                    "max_items",
+                                    "over"
+                                  ],
+                                  "type": "object"
                                 }
                               ]
                             },
@@ -2000,6 +2111,117 @@
                                 "id",
                                 "input",
                                 "kind"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "definition": {
+                                  "$ref": "#/$defs/definition"
+                                },
+                                "dependencies": {
+                                  "items": {
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "type": "string",
+                                    "x-max-utf8-bytes": 256
+                                  },
+                                  "maxItems": 256,
+                                  "minItems": 0,
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                },
+                                "input": {
+                                  "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "map"
+                                  ]
+                                },
+                                "max_items": {
+                                  "maximum": 64,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "on_item_failure": {
+                                  "enum": [
+                                    "fail",
+                                    "continue"
+                                  ]
+                                },
+                                "over": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "path": {
+                                      "items": {
+                                        "maxLength": 256,
+                                        "type": "string",
+                                        "x-max-utf8-bytes": 256
+                                      },
+                                      "maxItems": 16,
+                                      "minItems": 0,
+                                      "type": "array"
+                                    },
+                                    "step": {
+                                      "maxLength": 256,
+                                      "minLength": 1,
+                                      "type": "string",
+                                      "x-max-utf8-bytes": 256
+                                    }
+                                  },
+                                  "required": [
+                                    "path",
+                                    "step"
+                                  ],
+                                  "type": "object"
+                                },
+                                "run_if": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "equals": {
+                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                    },
+                                    "not_equals": {
+                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                    },
+                                    "path": {
+                                      "items": {
+                                        "maxLength": 256,
+                                        "type": "string",
+                                        "x-max-utf8-bytes": 256
+                                      },
+                                      "maxItems": 16,
+                                      "minItems": 0,
+                                      "type": "array"
+                                    },
+                                    "step": {
+                                      "maxLength": 256,
+                                      "minLength": 1,
+                                      "type": "string",
+                                      "x-max-utf8-bytes": 256
+                                    }
+                                  },
+                                  "required": [
+                                    "path",
+                                    "step"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "definition",
+                                "dependencies",
+                                "id",
+                                "kind",
+                                "max_items",
+                                "over"
                               ],
                               "type": "object"
                             }

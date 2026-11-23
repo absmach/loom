@@ -1,6 +1,6 @@
 # Current status and roadmap
 
-Updated 22 November 2026. This is the single active product/status document.
+Updated 23 November 2026. This is the single active product/status document.
 Implementation detail belongs in package references; completed plans and previous
 scope agreements remain in the [archive](../archive/README.md).
 
@@ -78,8 +78,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 2. Agent model | Agent step contract J1: journaled model/tool calls reused across attempts and automatic replacement of a lost worker (schema 16) | Shipped on main ([contract](design/agent-step-contract.md)) |
 | 2. Agent model | Agent step contract J2: in-code sleeps and waits that free the worker and resume on a new attempt | Shipped on main |
 | 2. Agent model | Agent step contract J3: runtime spawn and join of declared child definitions | Shipped on main |
-| 2. Agent model | Declarative `map` step over a list output | [Proposed](design/agent-step-contract.md) |
-| 2. Agent model | Bounded fan-out over a list output | In code via spawn/join; declarative form proposed |
+| 2. Agent model | Declarative `map` step: one child run per item of a dependency's list output (at most 64), joined in order, with `fail` or `continue` on item failure | Shipped on main ([fan-out](../execution-primitives.md#fan-out-over-a-list)) |
 | 2. Agent model | First non-Elixir worker SDK: [Python](../../packages/loom_python/README.md), standard library only, journaled steps, sleeps, waits, spawn/join; release demo kills a worker after three calls | Shipped on main |
 | 3. Applications | Durable run output streams resumable by sequence (schema 17), long-poll JSON/SSE reads, and the [JavaScript client](../../packages/loom_js/README.md) | Shipped on main |
 | 3. Applications | Event triggers: publish one event to start every matching workflow, with payload filters and event-ID deduplication | Shipped on main |

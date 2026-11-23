@@ -125,7 +125,7 @@ handle_event(Type, {with_execution, Action, Execution}, Status, D) ->
 handle_event({call, From}, get_task, _, D) -> {keep_state, D, [{reply, From, maps:get(task, D)}]};
 handle_event(Type, mark_ready, waiting_dependencies, D = #{task := T}) ->
     transition(Type, case T#task.worker_type of gate -> waiting_gate; wait -> waiting_signal; sleep -> sleeping;
-        child -> waiting_child; _ -> ready end, D);
+        child -> waiting_child; map -> waiting_child; _ -> ready end, D);
 handle_event(Type, start_running, ready, D) -> transition(Type, running, D);
 handle_event(Type, {complete_running, #{operation_result := R} = Result}, running, D = #{task := T}) ->
     Status0 = case maps:get(outcome, R) of completed -> completed; failed -> failed; cancelled -> cancelled;

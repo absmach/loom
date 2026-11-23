@@ -31,7 +31,8 @@ check_submission(P, Store) ->
             {ok, Parent} = loom_store:get(Store, projects, ParentId),
             PW = loom_workflow:metadata(Parent),
             Step = maps:get(orchestrated_step, W), Task = maps:get(Step, maps:get(task_ids, PW)),
-            #{workflow_id := ChildId, command := Command} = maps:get(Task, maps:get(children, PW)),
+            #{workflow_id := ChildId, command := Command} =
+                planned(maps:get(Task, maps:get(children, PW)), maps:get(orchestrated_item, W, none)),
             true = ChildId =:= P#project.id andalso Command =:= maps:get(submission, W),
             true = maps:get(scope, maps:get(context, PW)) =:= maps:get(scope, maps:get(context, W)),
             true = Parent#project.status =:= active andalso
@@ -46,16 +47,18 @@ operations(Definition) ->
         #{kind := operation, operation := N, operation_version := V, spawn := #{definitions := Defs}} ->
             [{maps:get(id, S), {N, V}} | lists:append([operations(D) || #{definition := D} <- Defs])];
         #{kind := operation, operation := N, operation_version := V} -> [{maps:get(id, S), {N, V}}];
-        #{kind := child, definition := Child} -> operations(Child);
+        #{kind := Kind, definition := Child} when Kind =:= child; Kind =:= map -> operations(Child);
         _ -> []
     end || S <- Steps]).
 size(Definition) -> size(Definition, 0).
+%% A map step counts as `max_items` children of its definition.
 size(Definition, Depth) ->
     {#{steps := Steps}, _} = loom_loop:expand(Definition),
-    Children = [size(D, Depth + 1) || #{kind := child, definition := D} <- Steps],
-    {length(Steps) + lists:sum([N || {N, _, _} <- Children]),
-        length(Children) + lists:sum([N || {_, N, _} <- Children]),
-        lists:max([Depth | [N || {_, _, N} <- Children]])}.
+    Children = [{1, size(D, Depth + 1)} || #{kind := child, definition := D} <- Steps]
+        ++ [{N, size(D, Depth + 1)} || #{kind := map, definition := D, max_items := N} <- Steps],
+    {length(Steps) + lists:sum([K * N || {K, {N, _, _}} <- Children]),
+        lists:sum([K * (1 + N) || {K, {_, N, _}} <- Children]),
+        lists:max([Depth | [N || {_, {_, _, N}} <- Children]])}.
 
 authority(P, O) ->
     Ancestors = tl(loom_call_usage:ancestors(loom_services:store(O), P)),
@@ -65,10 +68,14 @@ authority(P, O) ->
         false -> loom_workflow:error_result(parent_not_active)
     end.
 
+%% A declared child step's planned child, or one item of a map step's.
+planned(I, none) -> I;
+planned(#{items := Items}, N) -> lists:nth(N + 1, Items).
+
 tick(P, O) ->
     Store = loom_services:store(O),
-    Tasks = [T || T = #task{worker_type = child, status = waiting_child} <-
-        loom_store:workflow_records(Store, tasks, P#project.id)],
+    Tasks = [T || T = #task{worker_type = Kind, status = waiting_child} <-
+        loom_store:workflow_records(Store, tasks, P#project.id), Kind =:= child orelse Kind =:= map],
     lists:filtermap(fun(T) ->
         case child(T, O) of wait -> false; Action -> {true, {T#task.id, Action}} end
     end, Tasks).
@@ -82,76 +89,168 @@ child(T, O) ->
         error ->
             case intent(P, T, O) of
                 {ok, _} -> wait;
+                {done, Action} -> Action;
                 {error, #{code := forbidden}} -> {failed, #{<<"reason">> => <<"child_forbidden">>}};
                 _ -> wait
             end;
-        {ok, I} -> observe(P, T, I, O)
+        {ok, #{items := Items}} -> observe_map(P, T, Items, O);
+        {ok, I} -> act(P, T, I, none, state(P, T, I, O), P#project.status =/= active, O)
     end.
 
+%% Child commands are planned once, before any child is submitted. Their command
+%% IDs are derived from the parent, step and item, so a lost reply never starts a
+%% second child.
 intent(P, T, O) ->
     Store = loom_services:store(O), C = maps:get(context, loom_workflow:metadata(P)),
     Step = loom_workflow:step(P, T#task.id),
-    loom_store:authorized_transaction(Store,
-        fun() -> loom_store:get(Store, projects, P#project.id) end,
-        fun({ok, Current}) -> loom_authorization:check(O, child_start, C,
-            #{workflow_id => Current#project.id, step => Step}) end,
-        fun({ok, Current}) ->
-            W = loom_workflow:metadata(Current), Children = maps:get(children, W, #{}),
-            case {Current#project.status, maps:find(T#task.id, Children)} of
-                {active, error} ->
-                    CommandId = <<"child-", (binary:encode_hex(crypto:hash(sha256,
-                        term_to_binary({P#project.id, T#task.id})), lowercase))/binary>>,
-                    Command = #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
-                        definition => maps:get(definition, Step), input => maps:get(input, Step)},
-                    Id = loom_workflow:id(maps:get(instance_id, O), maps:get(scope, C), CommandId),
-                    I = #{workflow_id => Id, command => Command},
-                    Next = Current#project{planning_context = #{workflow => W#{children => Children#{T#task.id => I}}}},
-                    Saved = loom_workflow:save(Next, maps:get(statuses, W), O, child_planned,
-                        #{<<"step_id">> => T#task.title, <<"child_workflow_id">> => Id}),
-                    {ok, Saved};
-                _ -> {ok, Current}
-            end
-        end).
+    case commands(P, T, Step, O) of
+        {error, Reason} -> {done, {failed, #{<<"reason">> => Reason}}};
+        {ok, Commands} ->
+            loom_store:authorized_transaction(Store,
+                fun() -> loom_store:get(Store, projects, P#project.id) end,
+                fun({ok, Current}) -> loom_authorization:check(O, child_start, C,
+                    #{workflow_id => Current#project.id, step => Step}) end,
+                fun({ok, Current}) ->
+                    W = loom_workflow:metadata(Current), Children = maps:get(children, W, #{}),
+                    case {Current#project.status, maps:find(T#task.id, Children)} of
+                        {active, error} ->
+                            Planned = [#{workflow_id => loom_workflow:id(maps:get(instance_id, O), maps:get(scope, C),
+                                maps:get(command_id, Cmd)), command => Cmd} || Cmd <- Commands],
+                            {Entry, Event} = case maps:get(kind, Step) of
+                                child -> [I] = Planned, {I, #{<<"child_workflow_id">> => maps:get(workflow_id, I)}};
+                                map -> {#{items => Planned},
+                                    #{<<"child_workflow_ids">> => [maps:get(workflow_id, I) || I <- Planned]}}
+                            end,
+                            Next = Current#project{planning_context = #{workflow => W#{children => Children#{T#task.id => Entry}}}},
+                            Saved = loom_workflow:save(Next, maps:get(statuses, W), O, child_planned,
+                                Event#{<<"step_id">> => T#task.title}),
+                            {ok, Saved};
+                        _ -> {ok, Current}
+                    end
+                end)
+    end.
 
-observe(P, T, #{workflow_id := Id, command := Command}, O) ->
-    Store = loom_services:store(O), W = loom_workflow:metadata(P), C = maps:get(context, W),
-    {loom_service, Registry, _} = maps:get(job_sup, O),
-    case loom_store:get(Store, projects, Id) of
-        {error, not_found} when P#project.status =/= active -> {cancelled, null};
-        {error, not_found} ->
-            Options = maps:merge(O#{orchestrated_parent => P#project.id, orchestrated_step => T#task.title,
-                parent_deadline => maps:get(deadline, W)}, maps:with([traceparent], W)),
-            case loom_authorization:check(O, child_start, C, #{workflow_id => P#project.id,
-                    step => loom_workflow:step(P, T#task.id)}) of
-                ok -> case loom_control:submit_scheduled(Registry, Options, C, Command) of
-                    {ok, _} -> wait;
-                    {error, #{code := Code}} when Code =:= forbidden; Code =:= idempotency_conflict ->
-                        {failed, #{<<"reason">> => atom_to_binary(Code)}};
-                    _ -> wait
-                end;
-                _ -> {failed, #{<<"reason">> => <<"child_forbidden">>}}
+commands(P, T, Step = #{kind := child}, _) ->
+    CommandId = command_id({P#project.id, T#task.id}),
+    {ok, [#{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
+        definition => maps:get(definition, Step), input => maps:get(input, Step)}]};
+commands(P, T, Step = #{kind := map, over := #{step := From, path := Path}}, O) ->
+    W = loom_workflow:metadata(P),
+    Output = case loom_store:get(loom_services:store(O), tasks, maps:get(From, maps:get(task_ids, W))) of
+        {ok, Source = #task{status = completed}} -> loom_workflow:output(Source);
+        _ -> missing
+    end,
+    case loom_condition:lookup(Path, Output) of
+        Items when is_list(Items), length(Items) =< map_get(max_items, Step) ->
+            Shared = maps:get(input, Step, #{}),
+            Commands = [begin
+                CommandId = command_id({P#project.id, T#task.id, N}),
+                #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
+                    definition => maps:get(definition, Step),
+                    input => Shared#{<<"item">> => Item, <<"index">> => N}}
+            end || {N, Item} <- lists:zip(lists:seq(0, length(Items) - 1), Items)],
+            case lists:all(fun(Cmd) -> element(1, loom_protocol:validate(submission, Cmd)) =:= ok end, Commands) of
+                true -> {ok, Commands};
+                false -> {error, <<"map_item_invalid">>}
             end;
+        Items when is_list(Items) -> {error, <<"map_too_many_items">>};
+        _ -> {error, <<"map_over_not_list">>}
+    end.
+
+command_id(Seed) ->
+    <<"child-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(Seed)), lowercase))/binary>>.
+
+%% Join a map step's children in item order. A suspended child suspends the step
+%% at once, as for a declared child. Under on_item_failure `fail` (the default),
+%% the first failed or cancelled child stops the step: unstarted items are never
+%% submitted and running ones are cancelled, and the step fails once all have
+%% stopped. Under `continue` every child runs to the end and the output reports
+%% each one's status.
+observe_map(P, T, Items, O) ->
+    Step = loom_workflow:step(P, T#task.id),
+    Mode = maps:get(on_item_failure, Step, fail),
+    Indexed = lists:zip(lists:seq(0, length(Items) - 1), Items),
+    States = [{N, I, state(P, T, I, O)} || {N, I} <- Indexed],
+    Broken = [N || {N, _, {done, {Status, _}}} <- States, Status =:= failed orelse Status =:= cancelled],
+    Stop = P#project.status =/= active orelse (Mode =:= fail andalso Broken =/= []),
+    Actions = [{N, I, act(P, T, I, N, S, Stop, O)} || {N, I, S} <- States],
+    case {[A || {_, _, A = {uncertain, _}} <- Actions], lists:member(wait, [A || {_, _, A} <- Actions])} of
+        {[Uncertain | _], _} -> Uncertain;
+        {[], true} -> wait;
+        {[], false} when P#project.status =/= active -> {cancelled, null};
+        {[], false} -> joined(P, Mode, Actions)
+    end.
+
+joined(P, fail, Actions) ->
+    Failed = [{N, I, A} || {N, I, A = {failed, _}} <- Actions],
+    case Failed ++ [{N, I, A} || {N, I, A = {cancelled, _}} <- Actions] of
+        [{N, #{workflow_id := Id}, {Status, _}} | _] ->
+            {failed, #{<<"reason">> => <<"map_item_", (atom_to_binary(Status))/binary>>,
+                <<"index">> => N, <<"child_workflow_id">> => Id}};
+        [] -> items(P, Actions)
+    end;
+joined(P, continue, Actions) -> items(P, Actions).
+
+items(P, Actions) ->
+    Output = #{<<"items">> => [#{<<"status">> => atom_to_binary(Status), <<"workflow_id">> => Id,
+        <<"output">> => case Status of completed -> Out; _ -> null end}
+        || {_, #{workflow_id := Id}, {Status, Out}} <- Actions]},
+    Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, loom_workflow:metadata(P)))),
+    case iolist_size(json:encode(Output)) =< Limit of
+        true -> {completed, Output};
+        false -> {failed, #{<<"reason">> => <<"output_limit_exceeded">>}}
+    end.
+
+%% A planned child's current state, read without side effects.
+state(P, T, #{workflow_id := Id}, O) ->
+    Store = loom_services:store(O),
+    case loom_store:get(Store, projects, Id) of
+        {error, not_found} -> missing;
         {ok, Child} ->
             CW = loom_workflow:metadata(Child),
             case maps:get(orchestrated_parent, CW, none) =:= P#project.id andalso
                     maps:get(orchestrated_step, CW, none) =:= T#task.title of
-                false -> {failed, #{<<"reason">> => <<"child_identity_conflict">>}};
+                false -> {done, {failed, #{<<"reason">> => <<"child_identity_conflict">>}}};
                 true ->
                     case Child#project.status of
-                        completed -> child_output(Child, P, Store);
-                        failed -> {failed, #{<<"child_workflow_id">> => Id}};
-                        rejected -> {failed, #{<<"child_workflow_id">> => Id}};
-                        cancelled -> {cancelled, #{<<"child_workflow_id">> => Id}};
-                        suspended -> {uncertain, #{<<"child_workflow_id">> => Id}};
-                        _ when P#project.status =/= active ->
-                            Cancel = #{schema_version => 1, workflow_id => Id,
-                                command_id => <<"parent-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
-                                expected_revision => maps:get(revision, CW), reason => <<"parent_stopped">>},
-                            _ = loom_control:cancel_child(Registry, O, C, Cancel), wait;
-                        _ -> wait
+                        completed -> {done, child_output(Child, P, Store)};
+                        failed -> {done, {failed, #{<<"child_workflow_id">> => Id}}};
+                        rejected -> {done, {failed, #{<<"child_workflow_id">> => Id}}};
+                        cancelled -> {done, {cancelled, #{<<"child_workflow_id">> => Id}}};
+                        suspended -> {done, {uncertain, #{<<"child_workflow_id">> => Id}}};
+                        _ -> {running, Child}
                     end
             end
     end.
+
+%% Advance one planned child: submit it, or, when the step is stopping, never
+%% submit it and cancel it if it is running.
+act(_, _, _, _, missing, true, _) -> {cancelled, null};
+act(P, T, #{command := Command}, N, missing, false, O) ->
+    W = loom_workflow:metadata(P), C = maps:get(context, W),
+    {loom_service, Registry, _} = maps:get(job_sup, O),
+    Item = case N of none -> #{}; _ -> #{orchestrated_item => N} end,
+    Options = maps:merge(O#{orchestrated_parent => P#project.id, orchestrated_step => T#task.title,
+        parent_deadline => maps:get(deadline, W)}, maps:merge(Item, maps:with([traceparent], W))),
+    case loom_authorization:check(O, child_start, C, #{workflow_id => P#project.id,
+            step => loom_workflow:step(P, T#task.id)}) of
+        ok -> case loom_control:submit_scheduled(Registry, Options, C, Command) of
+            {ok, _} -> wait;
+            {error, #{code := Code}} when Code =:= forbidden; Code =:= idempotency_conflict ->
+                {failed, #{<<"reason">> => atom_to_binary(Code)}};
+            _ -> wait
+        end;
+        _ -> {failed, #{<<"reason">> => <<"child_forbidden">>}}
+    end;
+act(P, _, #{workflow_id := Id}, _, {running, Child}, true, O) ->
+    C = maps:get(context, loom_workflow:metadata(P)), CW = loom_workflow:metadata(Child),
+    {loom_service, Registry, _} = maps:get(job_sup, O),
+    Cancel = #{schema_version => 1, workflow_id => Id,
+        command_id => <<"parent-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
+        expected_revision => maps:get(revision, CW), reason => <<"parent_stopped">>},
+    _ = loom_control:cancel_child(Registry, O, C, Cancel), wait;
+act(_, _, _, _, {running, _}, false, _) -> wait;
+act(_, _, _, _, {done, Action}, _, _) -> Action.
 
 child_output(Child, Parent, Store) ->
     Tasks = loom_store:workflow_records(Store, tasks, Child#project.id),

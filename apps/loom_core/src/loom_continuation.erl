@@ -11,7 +11,7 @@ contract(Definition, Options) ->
         maps:get(operation_version, S)}, Registry, missing))}
         || S = #{kind := operation} <- maps:get(steps, Definition)]),
     ChildContracts = maps:from_list([{maps:get(id, S), contract(Expanded, Options)} ||
-        S = #{kind := child, definition := D} <- maps:get(steps, Definition), {Expanded, _} <- [loom_loop:expand(D)]]),
+        S = #{kind := Kind, definition := D} <- maps:get(steps, Definition), Kind =:= child orelse Kind =:= map, {Expanded, _} <- [loom_loop:expand(D)]]),
     Base = #{operations => Bindings, budget_enabled => maps:get(budget_microunits, Options, undefined) =/= undefined,
         policy_module => case maps:get(authorization, Options, undefined) of
             #{module := M} -> M; _ -> undefined end},

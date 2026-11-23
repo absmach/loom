@@ -77,7 +77,7 @@ receipts. The local fixture test remains entirely scriptable.
 
 ## Contracts and versions
 
-`workflow-v1` supports operation, gate, loop, wait and child steps, dependencies,
+`workflow-v1` supports operation, gate, loop, wait, sleep, child and map steps, dependencies,
 finite limits and native repair declarations. Existing `fixed-v1` definitions remain
 valid without source changes. Child definitions use the same schema recursively. Fetch the schema
 for precise fields; native validation also enforces graph and byte limits that JSON
