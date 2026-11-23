@@ -1,0 +1,138 @@
+defmodule Loom.Server.FlowHttpTest do
+  # Submission priority and flow-control errors over HTTP, and priority-ordered
+  # remote worker discovery.
+  use ExUnit.Case, async: false
+  alias Loom.Client.Worker, as: W
+
+  defmodule Policy do
+    def authorize(_, _, _, _), do: :allow
+  end
+
+  defmodule Local do
+    def execute(e, _), do: Loom.Operation.result(e, :completed, %{})
+  end
+
+  @scope %{application: "app", tenant: "tenant", resource: "runs"}
+
+  setup do
+    fixture = Loom.Testing.fixture()
+    remote = %{fixture | name: "remote", steps: [hd(fixture.steps)]}
+
+    single =
+      Loom.Workflow.new("single",
+        definition_version: "1",
+        policy_version: "1",
+        limits: fixture.limits,
+        flow: Loom.Workflow.flow(["k"], max_running: 1, strategy: :cancel_newest)
+      )
+      |> Loom.Workflow.wait("hold", "go", 60_000)
+
+    entry = %{module: Local, options: %{}, effect: :idempotent_mutation, dispatch: :remote}
+
+    start_supervised!(
+      {Loom,
+       id: "flow-http-#{System.unique_integer([:positive])}",
+       name: __MODULE__.Instance,
+       storage: Loom.ServerTestStorage.storage(),
+       remote: %{max_outstanding: 8, recovery: :explicit},
+       authorization: %{module: Policy, options: %{}},
+       operations: %{{"fixture.draft", "1"} => entry, {"fixture.review", "1"} => entry}}
+    )
+
+    definitions = %{{"remote", "1"} => remote, {"single", "1"} => single}
+
+    server =
+      start_supervised!(
+        {Loom.Server,
+         [
+           instance: __MODULE__.Instance,
+           workflows: definitions,
+           http: [port: 0],
+           authenticate: fn
+             "app" -> {:ok, principal([:application], Map.keys(definitions))}
+             "worker" -> {:ok, principal([:worker], Map.keys(definitions))}
+             _ -> :error
+           end
+         ]}
+      )
+
+    {:ok, {_, port}} = ThousandIsland.listener_info(server)
+    url = "http://127.0.0.1:#{port}"
+    %{app: %{url: url, token: "app"}, worker: %{url: url, token: "worker"}}
+  end
+
+  test "workers discover higher-priority attempts first", c do
+    low = submit(c.app, "remote", "low", %{}, "low")
+    normal = submit(c.app, "remote", "normal", %{})
+    critical = submit(c.app, "remote", "critical", %{}, "critical")
+
+    attempts = eventually(fn -> discovered(c.worker, 3) end)
+    assert Enum.map(attempts, & &1["workflow_id"]) == [critical, normal, low]
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.submit(
+               c.app,
+               body("remote", "bad", %{}) |> Map.put("priority", "urgent")
+             )
+  end
+
+  test "a flow limit rejects with 409 under cancel_newest", c do
+    _ = submit(c.app, "single", "s1", %{"k" => 1})
+
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "flow_limit_reached"}}}} =
+             Loom.Client.submit(c.app, body("single", "s2", %{"k" => 1}))
+
+    assert is_binary(submit(c.app, "single", "s3", %{"k" => 2}))
+  end
+
+  defp body(workflow, command, input),
+    do: %{
+      "command_id" => command,
+      "host_run_id" => command,
+      "workflow" => workflow,
+      "version" => "1",
+      "input" => input
+    }
+
+  defp submit(app, workflow, command, input, priority \\ nil) do
+    b = body(workflow, command, input)
+    b = if priority, do: Map.put(b, "priority", priority), else: b
+    {:ok, %{"workflow_id" => id}} = Loom.Client.submit(app, b)
+    id
+  end
+
+  defp principal(roles, workflows),
+    do: %{
+      scope: @scope,
+      context: %{
+        schema_version: 1,
+        scope: @scope,
+        actor: %{id: Enum.join(Enum.map(roles, &to_string/1)), authority_ref: "grant"}
+      },
+      roles: roles,
+      workflows: workflows
+    }
+
+  defp discovered(worker, n) do
+    filters = %{"operations" => [%{"operation" => "fixture.draft", "version" => "1"}]}
+
+    case W.discover(worker, filters) do
+      {:ok, %{"attempts" => attempts}} when length(attempts) >= n -> attempts
+      _ -> false
+    end
+  end
+
+  defp eventually(fun, tries \\ 100) do
+    case fun.() do
+      false when tries > 0 ->
+        Process.sleep(50)
+        eventually(fun, tries - 1)
+
+      false ->
+        flunk("condition not met")
+
+      value ->
+        value
+    end
+  end
+end

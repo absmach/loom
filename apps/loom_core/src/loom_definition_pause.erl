@@ -103,13 +103,11 @@ release(Registry, Store, Options, Scope, Name, Id) ->
         S = setting(Store, Scope, Name),
         case {lists:any(fun(#{workflow_id := H}) -> H =:= Id end, maps:get(held, S)), loom_store:get(Store, projects, Id)} of
             {true, {ok, P = #project{status = held}}} when not map_get(paused, S) ->
-                W = loom_workflow:metadata(P), Now = erlang:system_time(millisecond),
-                Limit = maps:get(max_duration_ms, maps:get(limits, maps:get(definition, W))),
-                Next = P#project{status = active, planning_context = #{workflow => W#{deadline => Now + Limit,
-                    hold => (maps:get(hold, W))#{status => released, released_at_unix_ms => Now, started => false}}}},
-                Saved = loom_workflow:save(Next, maps:get(statuses, W), Options, workflow_released, #{}),
-                dequeue(Store, Scope, Name, Id),
-                {ok, Saved};
+                %% Flow-controlled runs move to their key's queue instead of starting.
+                case loom_flow:adopt(Options, P) of
+                    adopted -> dequeue(Store, Scope, Name, Id), adopted;
+                    no_flow -> activate(Store, Options, Scope, Name, Id, P)
+                end;
             {true, _} -> dequeue(Store, Scope, Name, Id), skip;
             _ -> skip
         end
@@ -118,8 +116,18 @@ release(Registry, Store, Options, Scope, Name, Id) ->
         {ok, Project} ->
             Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
             _ = loom_project_sup_sup:start_project(Manager, Project, [], Options), ok;
+        adopted -> loom_flow:kick(Options);
         skip -> ok
     end.
+
+activate(Store, Options, Scope, Name, Id, P) ->
+    W = loom_workflow:metadata(P), Now = erlang:system_time(millisecond),
+    Limit = maps:get(max_duration_ms, maps:get(limits, maps:get(definition, W))),
+    Next = P#project{status = active, planning_context = #{workflow => W#{deadline => Now + Limit,
+        hold => (maps:get(hold, W))#{status => released, released_at_unix_ms => Now, started => false}}}},
+    Saved = loom_workflow:save(Next, maps:get(statuses, W), Options, workflow_released, #{}),
+    dequeue(Store, Scope, Name, Id),
+    {ok, Saved}.
 
 %% Cancel command on a held run: no coordinator exists, nothing has started.
 cancel_held(Prepared, Options, Audit) ->

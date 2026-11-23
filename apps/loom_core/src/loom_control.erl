@@ -20,6 +20,19 @@ cancel_child(Registry, O, C, Cmd) ->
                             {loom_project_coordinator, Pid, _, _} = lists:keyfind(loom_project_coordinator, 1,
                                 supervisor:which_children(Sup)),
                             gen_server:call(Pid, {workflow_command, cancel, C, Cmd}, 10000);
+                        %% A child held by flow control has no coordinator yet.
+                        _ when P#project.status =:= held ->
+                            case loom_workflow:prepare_command(cancel, P, C, Cmd, O) of
+                                {ok, Reply, Prepared, cancel_held} ->
+                                    Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, C)),
+                                        <<"command_id">> => maps:get(command_id, Cmd), <<"reason">> => maps:get(reason, Cmd)},
+                                    case cancel_held(Prepared, O, Audit) of
+                                        {ok, _} -> {ok, Reply};
+                                        Error -> Error
+                                    end;
+                                {ok, Reply, _, replay} -> {ok, Reply};
+                                Other -> Other
+                            end;
                         _ -> loom_workflow:error_result(unavailable)
                     end;
                     Error -> Error
@@ -40,10 +53,11 @@ submit_scheduled(Registry, Options, Context, Command) ->
         ok -> case loom_protocol:validate_definition(maps:get(definition, Command), maps:get(operations, Options)) of
             {ok, _} -> case authorize_unpaused(Options, Context, Command) of
                 Decision when Decision =:= ok; Decision =:= hold ->
-                    start_with(Options, Context, Command, held(Decision, Options, Context, Command, fun(Project) ->
-                        Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
-                        loom_project_sup_sup:start_project(Manager, Project, loom_workflow:tasks(Project), Options)
-                    end));
+                    start_with(Options, Context, Command, held(Decision, Options, Context, Command,
+                        loom_flow:wrap(Options, Context, Command, fun(Project) ->
+                            Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
+                            loom_project_sup_sup:start_project(Manager, Project, loom_workflow:tasks(Project), Options)
+                        end)));
                 Error -> Error
             end;
             Error -> Error
@@ -110,9 +124,10 @@ admit(Instance, Options, Context, Command) ->
         {ok, _} ->
             case authorize_unpaused(Options, Context, Command) of
                 Decision when Decision =:= ok; Decision =:= hold ->
-                    start_with(Options, Context, Command, held(Decision, Options, Context, Command, fun(Project) ->
-                        loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project))
-                    end));
+                    start_with(Options, Context, Command, held(Decision, Options, Context, Command,
+                        loom_flow:wrap(Options, Context, Command, fun(Project) ->
+                            loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project))
+                        end)));
                 Error -> Error
             end;
         Error -> Error
@@ -200,7 +215,7 @@ command(Type, Instance, Context, Command) ->
                                         Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
                                             <<"command_id">> => maps:get(command_id, Command),
                                             <<"reason">> => maps:get(reason, Command)},
-                                        case loom_definition_pause:cancel_held(Prepared, Options, Audit) of
+                                        case cancel_held(Prepared, Options, Audit) of
                                             {ok, _} -> {ok, Reply};
                                             Error -> Error
                                         end;
@@ -288,6 +303,13 @@ authorize_unpaused(Options, Context, Command) ->
                     end
             end;
         Error -> Error
+    end.
+
+%% A run is held either by a definition pause or by flow control.
+cancel_held(Prepared, Options, Audit) ->
+    case maps:get(hold, loom_workflow:metadata(Prepared)) of
+        #{kind := flow} -> loom_flow:cancel_held(Prepared, Options, Audit);
+        _ -> loom_definition_pause:cancel_held(Prepared, Options, Audit)
     end.
 
 %% A held submission is stored without starting; if the pause ended in the

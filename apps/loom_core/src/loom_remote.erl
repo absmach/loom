@@ -1,6 +1,7 @@
 %% Durable remote-worker mailbox. Never reassign an uncertain execution.
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([rank/1]).
 -export([request/4, initialize/2, await/2, inspect/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1]).
 initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
 initialize(_, R) -> R.
@@ -326,18 +327,22 @@ admit(O,Registration,Admission) ->
         true->Admission#{reserved=>false,reason=>remote_limit_reached,limit=>Max};
         false->Admission
     end.
+rank(#execution{result=R}) ->
+    case maps:get(priority,R,normal) of critical->3;high->2;normal->1;low->0 end.
 discover(O,C,Cmd) ->
     case loom_authorization:check(O,worker_discover,C,Cmd) of
         ok ->
             Limit=maps:get(limit,Cmd,32), After=maps:get(after_id,Cmd,<<>>),
             Rows=loom_store:remote_page(loom_services:store(O),maps:get(scope,C),After,Limit),
             Operations=maps:get(operations,Cmd),
-            Items=[#{workflow_id=>E#execution.project_id,attempt_id=>E#execution.id,
-                operation=>maps:get(operation,I),operation_version=>maps:get(operation_version,I)} ||
-                E=#execution{result=#{intent:=I,remote_worker:=#{state:=queued}}} <- Rows,
+            Ranked=[{-rank(E),N,#{workflow_id=>E#execution.project_id,attempt_id=>E#execution.id,
+                operation=>maps:get(operation,I),operation_version=>maps:get(operation_version,I)}} ||
+                {N,E=#execution{result=#{intent:=I,remote_worker:=#{state:=queued}}}} <- lists:enumerate(Rows),
                 lists:member(#{operation=>maps:get(operation,I),version=>maps:get(operation_version,I)},Operations),
                 now_ms()<maps:get(deadline_unix_ms,I),
                 loom_authorization:check(O,worker_pending,C,I)=:=ok],
+            %% Higher submission priority first within the page; otherwise page order.
+            Items=[Item || {_,_,Item} <- lists:sort(Ranked)],
             {ok,#{schema_version=>1,attempts=>Items,scan_complete=>length(Rows)<Limit,
                 after_id=>case length(Rows)=:=Limit of true->(lists:last(Rows))#execution.id;false-><<>> end}};
         Error->Error

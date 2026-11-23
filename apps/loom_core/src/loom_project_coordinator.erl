@@ -96,6 +96,14 @@ handle_call({workflow_command, Type, Context, Command}, _, State = #state{option
             end;
         Error -> {reply, Error, State}
     end;
+%% Flow control superseded this run (cancel_in_progress). Internal, not a command.
+handle_call({flow_cancel, Reason}, _, S = #state{project = P}) ->
+    case lists:member(P#project.status, [active, suspended]) of
+        true ->
+            try stop_workflow(S, cancelled, Reason) of Next -> {reply, ok, Next}
+            catch error:_ -> {reply, ok, S} end;
+        false -> {reply, ok, S}
+    end;
 handle_call(get_status, _, S) ->
     {reply, #{project => S#state.project, task_status => S#state.task_status,
         task_pids => S#state.task_pids, task_deps => S#state.task_deps}, S};

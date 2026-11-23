@@ -503,6 +503,79 @@
                             "type": "string",
                             "x-max-utf8-bytes": 256
                           },
+                          "flow": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "debounce": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "max_wait_ms": {
+                                    "maximum": 604800000,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "wait_ms": {
+                                    "maximum": 86400000,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "wait_ms"
+                                ],
+                                "type": "object"
+                              },
+                              "key": {
+                                "items": {
+                                  "maxLength": 256,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                },
+                                "maxItems": 16,
+                                "minItems": 0,
+                                "type": "array"
+                              },
+                              "max_queued": {
+                                "maximum": 1000,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "max_running": {
+                                "maximum": 1000,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "rate": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "limit": {
+                                    "maximum": 1000,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "period_ms": {
+                                    "maximum": 86400000,
+                                    "minimum": 100,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "limit",
+                                  "period_ms"
+                                ],
+                                "type": "object"
+                              },
+                              "strategy": {
+                                "enum": [
+                                  "queue",
+                                  "cancel_newest",
+                                  "cancel_in_progress"
+                                ]
+                              }
+                            },
+                            "required": [],
+                            "type": "object"
+                          },
                           "limits": {
                             "additionalProperties": false,
                             "properties": {
@@ -1180,6 +1253,79 @@
                         "minLength": 1,
                         "type": "string",
                         "x-max-utf8-bytes": 256
+                      },
+                      "flow": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "debounce": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "max_wait_ms": {
+                                "maximum": 604800000,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "wait_ms": {
+                                "maximum": 86400000,
+                                "minimum": 1,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "wait_ms"
+                            ],
+                            "type": "object"
+                          },
+                          "key": {
+                            "items": {
+                              "maxLength": 256,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "maxItems": 16,
+                            "minItems": 0,
+                            "type": "array"
+                          },
+                          "max_queued": {
+                            "maximum": 1000,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "max_running": {
+                            "maximum": 1000,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "rate": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "limit": {
+                                "maximum": 1000,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "period_ms": {
+                                "maximum": 86400000,
+                                "minimum": 100,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "limit",
+                              "period_ms"
+                            ],
+                            "type": "object"
+                          },
+                          "strategy": {
+                            "enum": [
+                              "queue",
+                              "cancel_newest",
+                              "cancel_in_progress"
+                            ]
+                          }
+                        },
+                        "required": [],
+                        "type": "object"
                       },
                       "limits": {
                         "additionalProperties": false,
@@ -2027,6 +2173,15 @@
                     "minLength": 64,
                     "maxLength": 64,
                     "x-max-utf8-bytes": 64
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "normal",
+                      "high",
+                      "critical"
+                    ]
                   }
                 },
                 "required": [
@@ -2116,7 +2271,8 @@
                 "failed",
                 "rejected",
                 "cancelled",
-                "suspended"
+                "suspended",
+                "held"
               ]
             }
           },
@@ -3934,6 +4090,15 @@
                     "maxLength": 64,
                     "x-max-utf8-bytes": 64
                   },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "normal",
+                      "high",
+                      "critical"
+                    ]
+                  },
                   "span_id": {
                     "type": "string",
                     "minLength": 1,
@@ -5504,7 +5669,8 @@
                 "failed",
                 "rejected",
                 "cancelled",
-                "suspended"
+                "suspended",
+                "held"
               ]
             }
           },
@@ -5771,7 +5937,8 @@
                 "failed",
                 "rejected",
                 "cancelled",
-                "suspended"
+                "suspended",
+                "held"
               ]
             }
           },

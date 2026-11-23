@@ -125,6 +125,13 @@ capacity** limits unresolved admitted operations, including work that has outliv
 a local worker. These limits are shared across scopes in an instance and require
 separate administrative permissions to change.
 
+**Flow control** is declared on a definition and limits runs per key, a value taken
+from the run input: concurrent runs (`max_running`, with `queue`, `cancel_newest` or
+`cancel_in_progress`), starts per time window (`rate`) and bursts (`debounce`, which
+runs only the last). Runs that must wait are `held` and start in submission
+`priority` order. Remote pools separately share worker capacity fairly between
+tenants with weights and per-tenant limits.
+
 A budget reservation bounds admitted work. Missing settlement evidence means
 unknown usage, not zero. Host-verified receipts settle or correct accounting.
 Reported model names and token counters are observations; they do not establish

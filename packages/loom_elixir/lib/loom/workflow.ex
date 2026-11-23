@@ -12,6 +12,29 @@ defmodule Loom.Workflow do
     options |> Map.new() |> Map.merge(%{schema_version: 1, name: name, steps: []})
   end
 
+  @doc """
+  Builds a run flow-control policy for `new/2`'s `flow:` option. Runs are grouped by
+  the value at `key` (a path into the workflow input; runs without it share one
+  group). Options, at least one of the first three required:
+
+    * `max_running` (1–1000) — active runs per key. `strategy:` decides what a run
+      over the limit does: `:queue` (default) waits; `:cancel_newest` is rejected
+      with `:flow_limit_reached`; `:cancel_in_progress` cancels the oldest running
+      runs and every queued one, and runs next.
+    * `rate: %{limit: n, period_ms: ms}` — at most `n` starts per key in any window.
+    * `debounce: %{wait_ms: ms, max_wait_ms: ms}` — a run waits `wait_ms`; a newer
+      run with the same key cancels it as superseded, so only the last of a burst
+      runs. `max_wait_ms` caps the total delay of a burst.
+    * `max_queued` (1–1000, default 1000) — waiting runs per key; more are rejected
+      with `:flow_queue_full`.
+
+  Waiting runs have status `:held` and start in priority, then arrival order. Child
+  runs of a parent follow their own definition's flow too.
+
+      Loom.Workflow.new("summarize", flow: Loom.Workflow.flow(["user_id"], max_running: 1), ...)
+  """
+  def flow(key, options), do: options |> Map.new() |> Map.put(:key, key)
+
   @doc "Adds a bounded generate/verify loop. Operations use the normal registered contracts."
   def loop(workflow, id, generate, verify, options) do
     step =
@@ -129,8 +152,12 @@ defmodule Loom.Workflow do
   Builds a submission command. Pure builders like this one (`cancellation/3`, `resumption/2`,
   `reconciliation/4`, `retry/4`) return the command map; builders that check the snapshot locally
   and can refuse (`decision/5`) return `{:ok, command}` or `{:error, reason}`.
+
+  Options: `priority:` (`:low`, `:normal` default, `:high` or `:critical`) orders
+  flow-control queues, local step capacity and remote worker claims; it is part of
+  the command's idempotency digest.
   """
-  def submission(workflow, command_id, host_run_id, input) do
+  def submission(workflow, command_id, host_run_id, input, options \\ []) do
     %{
       schema_version: 1,
       definition: workflow,
@@ -138,6 +165,7 @@ defmodule Loom.Workflow do
       host_run_id: host_run_id,
       input: input
     }
+    |> Map.merge(Map.new(Keyword.take(options, [:priority])))
   end
 
   @doc """

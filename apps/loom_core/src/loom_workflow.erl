@@ -41,7 +41,8 @@ tasks(Project) ->
     [#task{id = maps:get(maps:get(id, S), Ids), project_id = Project#project.id,
         title = maps:get(id, S), worker_type = maps:get(kind, S),
         dependencies = [maps:get(D, Ids) || D <- maps:get(dependencies, S)],
-        retry_policy = #{max_attempts => 1, attempts => 0}, requested_by = Project#project.requested_by}
+        retry_policy = #{max_attempts => 1, attempts => 0}, requested_by = Project#project.requested_by,
+        priority = maps:get(priority, maps:get(submission, W), normal)}
         || S <- maps:get(steps, maps:get(definition, W))].
 
 step(Project, TaskId) ->
@@ -68,7 +69,13 @@ envelope(Project, Task, ExecutionId) ->
 save(Project, Statuses, Options, Type, Data) -> save(Project, Statuses, Options, Type, Data, []).
 save(Project, Statuses, Options, Type, Data, Writes) ->
     Store = loom_services:store(Options),
-    loom_store:transaction(Store, fun() -> save_transaction(Project, Statuses, Options, Type, Data, Writes) end).
+    Saved = loom_store:transaction(Store, fun() -> save_transaction(Project, Statuses, Options, Type, Data, Writes) end),
+    %% A finished flow-controlled run frees its key's slot: release the queue now.
+    case terminal(Project#project.status) andalso maps:is_key(flow, maps:get(definition, metadata(Project))) of
+        true -> loom_flow:kick(Options);
+        false -> ok
+    end,
+    Saved.
 
 save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     W = metadata(Project), Revision = maps:get(revision, W) + 1,

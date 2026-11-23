@@ -75,7 +75,8 @@ choose(S,E,C,Rows)->
             Credits=maps:from_list([{key(A),maps:get(key(A),OldCredits,0)+maps:get(weight,A)} || A<-Eligible]),
             %% Stable tie-breaking independent of which worker wins the network race.
             [{_,Winner}|_]=lists:sort([{ -maps:get(key(A),Credits),key(A)} || A<-Eligible]),
-            First=hd(lists:sort([X#execution.id || X<-Candidates,account(X)=:=Winner])),
+            %% Within the winning account, higher submission priority goes first.
+            {_,First}=hd(lists:sort([{-loom_remote:rank(X),X#execution.id} || X<-Candidates,account(X)=:=Winner])),
             case Own=:=Winner andalso E#execution.id=:=First of
                 false->err(pool_waiting);
                 true->

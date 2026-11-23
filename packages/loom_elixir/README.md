@@ -1118,6 +1118,43 @@ cancelled. `mode: :reject` returns `definition_paused` instead. Runs already
 admitted, and children of running parents, are never held. Authorization is checked
 first, so the pause is not revealed to callers who cannot submit.
 
+## Flow control: concurrency keys, throttling, debounce and priority
+
+```elixir
+definition =
+  Loom.Workflow.new("summarize", definition_version: "1", policy_version: "1", limits: limits,
+    flow: Loom.Workflow.flow(["user_id"], max_running: 2, rate: %{limit: 30, period_ms: 60_000}))
+  |> Loom.Workflow.operation("summarize", "llm.summarize", "1")
+
+Loom.submit(instance, context,
+  Loom.Workflow.submission(definition, "cmd-1", "run-1", %{"user_id" => "u7"}, priority: :high))
+```
+
+`flow` groups runs of one definition, in one scope, by the value at `key` (a path
+into the workflow input; runs without it share the `nil` group). Per key:
+
+| Option | Effect |
+| --- | --- |
+| `max_running: n` (1–1,000) | At most `n` runs are active, cancelling or suspended at once |
+| `strategy:` | Over `max_running`: `:queue` (default) waits; `:cancel_newest` rejects with `:flow_limit_reached`; `:cancel_in_progress` cancels the oldest running runs and every queued one, and the new run starts when they stop |
+| `rate: %{limit: n, period_ms: ms}` | At most `n` starts in any `period_ms` window |
+| `debounce: %{wait_ms: ms, max_wait_ms: ms}` | A run waits `wait_ms`; a newer run with the same key cancels it (reason `superseded`) and waits again, so only the last of a burst runs, with its input. `max_wait_ms` caps the delay of a steady stream |
+| `max_queued: n` (1–1,000, default 1,000) | More waiting runs are rejected with `:flow_queue_full` |
+
+A run that cannot start yet is stored with status `:held` and starts automatically,
+in `priority` then arrival order, when a run with its key finishes, the rate window
+moves or its debounce wait ends. Its deadline starts when it starts. Held runs can be
+cancelled. A run is saved before it is counted, under the store's writer lock, so
+concurrent submissions never exceed a limit. Child runs, including children spawned
+from a journaled step, follow their own definition's flow, so a parent can cap its
+fan-out; a definition pause holds runs first, and they join the flow queue on resume.
+At most 1,024 keys per instance can have waiting runs at once (`:flow_backlog_full`).
+
+`priority:` (`:low`, `:normal`, `:high`, `:critical`) on a submission also orders
+local step capacity and remote work: `discover` lists higher-priority attempts first
+within a page, and pools pick them first within the account whose turn it is, so
+tenant fair shares still apply.
+
 ## Runtime outstanding-operation admission
 
 ```elixir

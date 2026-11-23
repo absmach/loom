@@ -78,7 +78,7 @@ Successful responses use HTTP 200, including replay.
 
 | Route | Request |
 | --- | --- |
-| `POST /v1/runs` | `command_id`, `workflow`, `version`, `host_run_id`, `input`; optional `session` |
+| `POST /v1/runs` | `command_id`, `workflow`, `version`, `host_run_id`, `input`; optional `session`, `priority` (`low`, `normal`, `high`, `critical`). A definition's flow limit gives 409 `flow_limit_reached`, `flow_queue_full` or `flow_backlog_full` |
 | `GET /v1/runs` | Filtered/paged readable runs and optional execution/usage summaries |
 | `GET /v1/runs/:id/attempts` | Paged attempt and optional wait history |
 | `GET /v1/runs/:id/steps/:step/attempts/:attempt` | Exact attempt evidence |

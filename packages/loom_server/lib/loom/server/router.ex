@@ -683,20 +683,23 @@ defmodule Loom.Server.Router do
     with :ok <-
            keys(body, ~w(command_id workflow version host_run_id input), [
              "session",
-             "expected_definition_digest"
+             "expected_definition_digest",
+             "priority"
            ]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
          {:ok, definition} <- Map.fetch(config.workflows, key),
          :ok <- definition_digest(body, definition),
          {:ok, input} <- Command.input(body["input"]),
-         {:ok, session} <- session(body) do
+         {:ok, session} <- session(body),
+         {:ok, priority} <- priority(body) do
       command =
         Loom.Workflow.submission(
           definition,
           body["command_id"],
           body["host_run_id"],
-          input
+          input,
+          priority
         )
 
       command = if session, do: Map.put(command, :session, session), else: command
@@ -708,6 +711,12 @@ defmodule Loom.Server.Router do
       {:error, code} -> {:error, %{code: code}}
     end
   end
+
+  defp priority(%{"priority" => p}) when p in ~w(low normal high critical),
+    do: {:ok, [priority: String.to_existing_atom(p)]}
+
+  defp priority(%{"priority" => _}), do: {:error, :invalid_request}
+  defp priority(_), do: {:ok, []}
 
   defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])
   defp session(_), do: {:ok, nil}
@@ -855,6 +864,9 @@ defmodule Loom.Server.Router do
                :runtime_conflict,
                :schedule_overlap,
                :definition_paused,
+               :flow_limit_reached,
+               :flow_queue_full,
+               :flow_backlog_full,
                :request_not_accepted,
                :claim_conflict,
                :stale_sequence,

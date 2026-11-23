@@ -85,7 +85,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 3. Applications | Event triggers: publish one event to start every matching workflow, with payload filters and event-ID deduplication | Shipped on main |
 | 3. Applications | Synchronous request/response into a step waiting in code, recorded before delivery so retries return the same response | Shipped on main |
 | 3. Applications | One agent-framework adapter (OpenAI Agents SDK, Vercel AI SDK or LangGraph) | Planned |
-| 4. Flow control | Input-derived concurrency keys and strategies; priority, debounce, throttling and tenant fairness | Planned |
+| 4. Flow control | Input-derived concurrency keys with `queue`, `cancel_newest` and `cancel_in_progress`; per-key throttling and debounce; submission priority across flow queues, local capacity and remote claims. Tenant fairness was already provided by weighted remote pools | Shipped on main |
 | 4. Flow control | Worker labels/affinity/sticky placement; bulk submission; second SDK | Planned |
 | 5. Execution | Qualified Airlock sandbox runner; push-based HTTP/serverless workers | Planned |
 

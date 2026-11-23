@@ -41,6 +41,15 @@ step_descriptor(loop) ->
 run_if() -> object(#{step => id, path => {list, {text, 256}, 0, 16},
     equals => {optional, json}, not_equals => {optional, json}}).
 
+%% Run flow control: per-key concurrency, throttling and debounce (loom_flow).
+flow() -> object(#{key => {optional, {list, {text, 256}, 0, 16}},
+    max_running => {optional, {integer, 1, 1000}},
+    strategy => {optional, {enum, [queue, cancel_newest, cancel_in_progress]}},
+    rate => {optional, object(#{limit => {integer, 1, 1000}, period_ms => {integer, 100, 86400000}})},
+    debounce => {optional, object(#{wait_ms => {integer, 1, 86400000},
+        max_wait_ms => {optional, {integer, 1, 604800000}}})},
+    max_queued => {optional, {integer, 1, 1000}}}).
+
 event_filter() -> object(#{path => {list, {text, 256}, 0, 16},
     equals => {optional, json}, not_equals => {optional, json}}).
 
@@ -367,11 +376,13 @@ schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
 schema(definition) -> object(#{schema_version => version, name => id,
     admission_policy => {optional, {enum, [fail, suspend]}},
+    flow => {optional, flow()},
     definition_version => id, policy_version => id,
     limits => limits_schema(), steps => {list, step, 1, 256}});
 schema(submission) -> object(#{schema_version => version, command_id => id,
     host_run_id => id, definition => schema(definition), input => json,
     session => {optional, session_schema()},
+    priority => {optional, {enum, [low, normal, high, critical]}},
     parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
         span_id => {optional, id}})}});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,
@@ -512,6 +523,7 @@ check(json, Value, _) when is_float(Value); Value =:= true; Value =:= false; Val
 check(_, _, Path) -> invalid(Path, invalid_type).
 
 topology(Definition) ->
+    flow_policy(maps:get(flow, Definition, none)),
     {Total, Children, Depth} = loom_children:size(Definition),
     require(Total =< 1024 andalso Children =< 64 andalso Depth =< 8, [steps], child_graph_limit_exceeded),
     {Expanded, _} = loom_loop:expand(Definition),
@@ -535,6 +547,20 @@ topology_expanded(#{steps := Steps, limits := #{max_steps := Max, max_attempts :
     case loom_graph:validate_dependencies(Steps) of
         {ok, _} -> repair_topology(Steps), retry_policies(Steps, MaxAttempts), conditions(Steps), spawns(Steps);
         {error, {invalid_graph, Reasons}} -> invalid([steps], {invalid_graph, Reasons})
+    end.
+
+%% A flow names at least one limit. Strategies other than queue act on
+%% max_running; debounce supersedes queued runs itself, so it only queues.
+flow_policy(none) -> ok;
+flow_policy(Flow) ->
+    require(lists:any(fun(K) -> maps:is_key(K, Flow) end, [max_running, rate, debounce]), [flow], flow_limit_required),
+    Strategy = maps:get(strategy, Flow, queue),
+    require(Strategy =:= queue orelse maps:is_key(max_running, Flow), [flow, strategy], strategy_requires_max_running),
+    require(Strategy =:= queue orelse not maps:is_key(debounce, Flow), [flow, strategy], debounce_requires_queue),
+    case Flow of
+        #{debounce := #{wait_ms := Wait, max_wait_ms := MaxWait}} ->
+            require(MaxWait >= Wait, [flow, debounce, max_wait_ms], max_wait_below_wait);
+        _ -> ok
     end.
 
 %% Spawnable child definitions are checked like declared child steps.

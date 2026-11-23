@@ -49,7 +49,9 @@ editing docs; do not rerun release qualification for prose changes.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` and on pull requests:
+`.github/workflows/ci.yml` is disabled on GitHub to save Actions minutes; re-enable it
+with `gh workflow enable CI -R absmach/loom`. When enabled, it runs on every push to
+`main` and on pull requests:
 
 | Job | Runs |
 | --- | --- |

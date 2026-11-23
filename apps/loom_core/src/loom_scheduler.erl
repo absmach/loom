@@ -106,7 +106,7 @@ enqueue_admitted(P, T, Number, Repair, S) ->
         true -> Admission#{reserved => false, reason => budget_denied}; false -> Admission
     end,
     E = #execution{id = EId, project_id = T#task.project_id, task_id = T#task.id,
-        attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = loom_remote:mark(Registration,maps:merge(maps:merge(Budget#{capacity => Capacity}, Repair), loom_continuation:retry_admission(P, T)))},
+        attempt = Number, status = queued, queued_at = Now, heartbeat_at = Now, result = priority(T, loom_remote:mark(Registration,maps:merge(maps:merge(Budget#{capacity => Capacity}, Repair), loom_continuation:retry_admission(P, T))))},
     W = loom_workflow:metadata(P),
     Event = case {Granted, maps:is_key(budget, Budget)} of
         {true, _} -> operation_queued;
@@ -119,6 +119,9 @@ enqueue_admitted(P, T, Number, Repair, S) ->
     loom_workflow:save(AdmissionP, maps:get(statuses, W), S#state.options, Event,
         #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, AdmissionE}]),
     case Granted of true -> {ok, EId}; false -> {denied, EId} end.
+%% Remote claims order by the run's submission priority; normal is implied.
+priority(#task{priority = normal}, Result) -> Result;
+priority(#task{priority = Priority}, Result) -> Result#{priority => Priority}.
 dispatch(Id, Entry, S) ->
     Next = S#state{pending = maps:remove(Id, S#state.pending)},
     Pid = maps:get(task_pid, Entry), T = loom_task:get_task(Pid),

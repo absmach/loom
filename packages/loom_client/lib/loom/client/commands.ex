@@ -50,6 +50,7 @@ defmodule Loom.Client.Commands do
     Enum.reduce(options, body, fn
       {:session, value}, acc -> Map.put(acc, "session", value)
       {:span_id, value}, acc -> Map.put(acc, "span_id", value)
+      {:priority, value}, acc -> Map.put(acc, "priority", to_string(value))
     end)
   end
 
