@@ -1,0 +1,222 @@
+// Vercel AI SDK adapter: journal model calls and tool executions inside a Loom
+// worker handler, so a later attempt reuses completed calls instead of repeating
+// (and paying for) them. No dependency on `ai`: the wrapped model implements the
+// language model interface by delegation, and the middleware is a plain object.
+
+const COUNTERS = new WeakMap();
+
+/**
+ * Wrap a language model so each doGenerate/doStream call is one journaled step.
+ *
+ *   const model = journaledModel(ctx, openai("gpt-5"));
+ *   const { text } = await generateText({ model, tools: journaledTools(ctx, tools), prompt });
+ *
+ * options:
+ *   effect     Journal effect of a model call (default "billable").
+ *   prefix     Key prefix (default "model"); calls are keyed `${prefix}/${n}` in call order.
+ *   key        (n, params) => key, to name calls yourself.
+ *   keepRaw    Keep raw request/response bodies in the record (default false).
+ */
+export function journaledModel(ctx, model, options = {}) {
+  const middleware = journalMiddleware(ctx, options);
+  return {
+    specificationVersion: model.specificationVersion,
+    provider: model.provider,
+    modelId: model.modelId,
+    get supportedUrls() {
+      return model.supportedUrls;
+    },
+    doGenerate: (params) => middleware.wrapGenerate({
+      doGenerate: () => model.doGenerate(params), doStream: () => model.doStream(params), params, model,
+    }),
+    doStream: (params) => middleware.wrapStream({
+      doGenerate: () => model.doGenerate(params), doStream: () => model.doStream(params), params, model,
+    }),
+  };
+}
+
+/** The same journaling as a middleware for `wrapLanguageModel({ model, middleware })`. */
+export function journalMiddleware(ctx, { effect = "billable", prefix = "model", key, keepRaw = false, specificationVersion = "v4" } = {}) {
+  const next = (params) => {
+    const counters = COUNTERS.get(ctx) ?? new Map();
+    COUNTERS.set(ctx, counters);
+    const n = counters.get(prefix) ?? 0;
+    counters.set(prefix, n + 1);
+    return key ? key(n, params) : `${prefix}/${n}`;
+  };
+
+  return {
+    specificationVersion,
+
+    async wrapGenerate({ doGenerate, params, model }) {
+      const k = next(params);
+      const input = await callInput(model, params);
+      const recorded = await ctx.step(k, effect, async () => encode(trim(await doGenerate(), keepRaw)), { input });
+      return decode(recorded);
+    },
+
+    async wrapStream({ doStream, params, model }) {
+      const k = next(params);
+      const input = await callInput(model, params);
+      let live = null;
+      let resolveMeta;
+      const meta = new Promise((resolve) => { resolveMeta = resolve; });
+      const stream = new ReadableStream({
+        start(controller) {
+          ctx.step(k, effect, async () => {
+            const result = await doStream();
+            live = trim(result, keepRaw);
+            resolveMeta(live);
+            const parts = [];
+            const reader = result.stream.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              controller.enqueue(value);
+              parts.push(value);
+              // A provider error in the stream leaves the entry open: Loom decides recovery from the effect.
+              if (value?.type === "error") throw value.error instanceof Error ? value.error : new Error(String(value.error));
+            }
+            return encode({ request: live.request, response: live.response, parts: compact(parts) });
+          }, { input }).then((recorded) => {
+            if (live === null) {
+              const replay = decode(recorded);
+              resolveMeta(replay);
+              for (const part of replay.parts) controller.enqueue(part);
+            }
+            controller.close();
+          }, (error) => {
+            resolveMeta({});
+            controller.error(error);
+          });
+        },
+      });
+      const { request, response } = await meta;
+      return { stream, ...(request ? { request } : {}), ...(response ? { response } : {}) };
+    },
+  };
+}
+
+/**
+ * Journal each tool's execute under `tool/${name}/${toolCallId}`. The call ID comes
+ * from the journaled model response, so it is the same on every attempt. Tools
+ * without execute (client-side or provider-executed) are returned unchanged. A tool
+ * returning an async iterable is recorded with its final value.
+ *
+ * options:
+ *   effect   Default journal effect of a tool call (default "uncertain_mutation").
+ *   effects  Per-tool effects, such as { search: "read_only" }.
+ */
+export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effects = {} } = {}) {
+  return Object.fromEntries(Object.entries(tools).map(([name, tool]) => {
+    if (typeof tool?.execute !== "function") return [name, tool];
+    const execute = tool.execute;
+    return [name, {
+      ...tool,
+      execute: (input, options = {}) => ctx.step(`tool/${name}/${options.toolCallId}`, effects[name] ?? effect, async () => {
+        let value = await execute(input, { ...options, abortSignal: signal(options.abortSignal, ctx.signal) });
+        if (value != null && typeof value[Symbol.asyncIterator] === "function" && typeof value.then !== "function") {
+          let last = null;
+          for await (const item of value) last = item;
+          value = last;
+        }
+        return encode(value);
+      }, { input: encode(input ?? null) }).then(decode),
+    }];
+  }));
+}
+
+// The journal input of a model call: a digest of everything that shapes its
+// output, so a later attempt that asks something different fails with
+// journal_divergence instead of reusing an unrelated answer.
+async function callInput(model, params) {
+  const { abortSignal, headers, ...shaping } = params ?? {};
+  const canonical = JSON.stringify(sortKeys(encode({ provider: model?.provider, modelId: model?.modelId, ...shaping })));
+  const bytes = new TextEncoder().encode(canonical);
+  const digest = [...new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { model: `${model?.provider ?? ""}/${model?.modelId ?? ""}`, params_sha256: digest };
+}
+
+function trim(result, keepRaw) {
+  if (keepRaw) return result;
+  const { stream, ...rest } = result;
+  const out = { ...rest };
+  if (out.request) out.request = without(out.request, "body");
+  if (out.response) out.response = without(out.response, "body");
+  return out;
+}
+
+const without = (object, field) => {
+  const { [field]: _, ...rest } = object;
+  return rest;
+};
+
+// Merge consecutive deltas of the same text or reasoning block before recording.
+function compact(parts) {
+  const out = [];
+  for (const part of parts) {
+    const last = out.at(-1);
+    if (last && (part.type === "text-delta" || part.type === "reasoning-delta") && last.type === part.type &&
+        last.id === part.id && !part.providerMetadata && !last.providerMetadata) {
+      out[out.length - 1] = { ...last, delta: last.delta + part.delta };
+    } else {
+      out.push(part);
+    }
+  }
+  return out;
+}
+
+function signal(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([a, b]) : a;
+}
+
+// JSON-safe encoding of the values the AI SDK uses: Dates, bytes and URLs are
+// tagged and revived; undefined fields are dropped.
+const TAG = "$loom";
+
+export function encode(value) {
+  if (value === undefined || value === null) return null;
+  if (value instanceof Date) return { [TAG]: "date", value: value.toISOString() };
+  if (value instanceof URL) return { [TAG]: "url", value: value.href };
+  if (value instanceof Uint8Array) return { [TAG]: "bytes", value: toBase64(value) };
+  if (value instanceof ArrayBuffer) return encode(new Uint8Array(value));
+  if (Array.isArray(value)) return value.map((v) => (v === undefined ? null : encode(v)));
+  if (typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) if (v !== undefined && typeof v !== "function") out[k] = encode(v);
+    return out;
+  }
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number" && !Number.isFinite(value)) return null;
+  return value;
+}
+
+export function decode(value) {
+  if (Array.isArray(value)) return value.map(decode);
+  if (value && typeof value === "object") {
+    if (typeof value[TAG] === "string" && Object.keys(value).length === 2) {
+      if (value[TAG] === "date") return new Date(value.value);
+      if (value[TAG] === "url") return new URL(value.value);
+      if (value[TAG] === "bytes") return Uint8Array.from(atob(value.value), (c) => c.charCodeAt(0));
+    }
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decode(v)]));
+  }
+  return value;
+}
+
+function toBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function sortKeys(value) {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sortKeys(value[k])]));
+  }
+  return value;
+}

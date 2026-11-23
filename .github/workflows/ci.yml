@@ -102,8 +102,12 @@ jobs:
         run: python3.9 -m unittest discover -s packages/loom_python/tests -p "test_unit.py" -v
       - run: mix deps.get && mix compile
         working-directory: packages/loom_server
+      - name: Vercel AI SDK for the adapter tests (not a loom-sdk dependency)
+        run: npm install --prefix "$RUNNER_TEMP/ai-sdk" --ignore-scripts --no-audit --no-fund ai@7
       - name: Both SDKs against a disposable host
         run: python3.13 scripts/check_python_worker.py
+        env:
+          LOOM_AI_SDK_DIR: ${{ runner.temp }}/ai-sdk
 
   postgres-engine:
     name: PostgreSQL engine runner

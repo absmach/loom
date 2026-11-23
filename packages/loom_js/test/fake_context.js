@@ -1,0 +1,26 @@
+// An in-memory journal with Loom's step semantics, for adapter tests without a
+// server: a completed key returns its record, a changed input is a divergence,
+// and an error inside the step leaves the entry open.
+export class Journal {
+  entries = new Map();
+}
+
+export class FakeContext {
+  constructor(journal) {
+    this.journal = journal;
+    this.signal = new AbortController().signal;
+    this.calls = [];
+  }
+  async step(key, effect, fn, { input } = {}) {
+    this.calls.push({ key, effect, input });
+    const entry = this.journal.entries.get(key);
+    if (entry?.state === "completed") {
+      if (JSON.stringify(entry.input) !== JSON.stringify(input ?? null)) throw new Error("journal_divergence");
+      return entry.result;
+    }
+    this.journal.entries.set(key, { effect, input: input ?? null, state: "open" });
+    const result = JSON.parse(JSON.stringify(await fn()));
+    this.journal.entries.set(key, { effect, input: input ?? null, state: "completed", result });
+    return result;
+  }
+}

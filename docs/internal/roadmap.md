@@ -83,7 +83,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 3. Applications | Durable run output streams resumable by sequence (schema 17), long-poll JSON/SSE reads, and the [JavaScript client](../../packages/loom_js/README.md) | Shipped on main |
 | 3. Applications | Event triggers: publish one event to start every matching workflow, with payload filters and event-ID deduplication | Shipped on main |
 | 3. Applications | Synchronous request/response into a step waiting in code, recorded before delivery so retries return the same response | Shipped on main |
-| 3. Applications | One agent-framework adapter (OpenAI Agents SDK, Vercel AI SDK or LangGraph) | Planned |
+| 3. Applications | Agent-framework adapter: [Vercel AI SDK](../../packages/loom_js/README.md#vercel-ai-sdk) model calls (generate and stream) and tool executions journaled per call, reused after a lost worker, with divergence detection | Shipped on main |
 | 4. Flow control | Input-derived concurrency keys with `queue`, `cancel_newest` and `cancel_in_progress`; per-key throttling and debounce; submission priority across flow queues, local capacity and remote claims. Tenant fairness was already provided by weighted remote pools | Shipped on main |
 | 4. Flow control | Worker placement: required and preferred labels per operation step, and `soft`/`hard` sticky runs that keep later steps on the worker instance that ran the last; bulk submission of up to 100 runs with per-item results | Shipped on main |
 | 4. Flow control | Second SDK: [JavaScript/TypeScript](../../packages/loom_js/README.md) run client and remote worker with journaled steps, sleeps, waits, spawn/join, placement labels and bounded concurrency; same kill-a-worker demo as Python | Shipped on main |

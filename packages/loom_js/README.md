@@ -1,6 +1,7 @@
 # Loom SDK for JavaScript and TypeScript
 
-`loom-sdk` starts and follows Loom runs and runs remote operations as a worker, from
+`loom-sdk` starts and follows Loom runs, runs remote operations as a worker and
+journals [Vercel AI SDK](#vercel-ai-sdk) model and tool calls, from
 Node 18+ (the stream reader also runs in browsers). It has no dependencies, uses
 `fetch` and ships TypeScript declarations. Journaled handlers record each model or
 tool call, so a later attempt reuses completed work instead of repeating it. They can
@@ -122,6 +123,53 @@ starts a new attempt (at once for an error, after the 30-second lease for a kill
 process) and completed calls are not repeated. An unfinished `billable` or
 `uncertain_mutation` call suspends the run for inspection instead.
 
+## Vercel AI SDK
+
+`loom-sdk/ai` journals [AI SDK](https://ai-sdk.dev) model calls and tool executions
+inside a handler, so an agent loop that loses its worker resumes on a new attempt
+without repeating (or paying for) the calls it already made. It has no dependency on
+`ai`; it is tested with `ai` 7.
+
+```js
+import { generateText, stepCountIs, tool } from "ai";
+import { openai } from "@ai-sdk/openai";
+import { journaledModel, journaledTools } from "loom-sdk/ai";
+
+async function research(ctx) {
+  const { text } = await generateText({
+    model: journaledModel(ctx, openai("gpt-5")),
+    tools: journaledTools(ctx, { search, sendEmail }, { effects: { search: "read_only" } }),
+    stopWhen: stepCountIs(8),
+    prompt: ctx.workflowInput.question,
+    abortSignal: ctx.signal,
+  });
+  return { text };
+}
+```
+
+- **Model calls.** Each `doGenerate` or `doStream` call is one journal entry, keyed
+  `model/0`, `model/1`, … in call order (`prefix` or `key` to change), with effect
+  `billable` (`effect` to change). Its input is the model name and a SHA-256 digest
+  of the call parameters, so if a later attempt sends a different prompt under the
+  same key, it fails with `journal_divergence` instead of reusing an unrelated answer.
+  The record omits raw request and response bodies (`keepRaw: true` keeps them) and
+  revives dates and bytes on replay. A recorded stream is replayed with its text
+  deltas merged; a live stream passes through as it arrives.
+- **Tool calls.** Each tool's `execute` is keyed `tool/{name}/{toolCallId}`. The call
+  ID comes from the recorded model response, so it is the same on every attempt.
+  Tools default to `uncertain_mutation`; declare read-only or idempotent tools in
+  `effects` so Loom can repeat them after a lost worker. Tools without `execute` are
+  left unchanged, and a tool that streams preliminary results is recorded with its
+  final one. On Node 20+, the tool's `abortSignal` also aborts on Loom cancellation.
+- **Failures.** A model or tool error leaves its entry open and propagates. Loom
+  then decides by effect: open `read_only` and `idempotent_mutation` entries run
+  again on a new attempt, and an open `billable` or `uncertain_mutation` call
+  suspends the run for inspection. An entry's recorded value is limited to 64 KiB,
+  and a step to 256 entries and 1 MiB.
+
+`journalMiddleware(ctx, options)` is the same journaling as middleware for
+`wrapLanguageModel({ model, middleware })`, to combine with other middleware.
+
 ## Follow a run's output stream
 
 `streamRun` and `followRun` follow a run's durable output stream (progress, partial
@@ -169,4 +217,7 @@ python3 scripts/check_python_worker.py  # both SDKs against a disposable Loom ho
 
 The runner starts an in-memory host and runs every `test/*.test.js` file one at a
 time, including a demo that kills a worker process after three journaled calls and
-checks that a second worker finishes the run without repeating them.
+checks that a second worker finishes the run without repeating them. Set
+`LOOM_AI_SDK_DIR` to a directory with `ai` installed
+(`npm install --prefix <dir> ai@7`) to also run the AI SDK tests, which include
+`generateText` with a tool loop on a real host.

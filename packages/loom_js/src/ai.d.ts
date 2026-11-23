@@ -1,0 +1,46 @@
+// Type declarations for loom-sdk/ai. Model and tool types are structural, so this
+// adapter needs no dependency on the `ai` package.
+import type { Context, Effect, Json } from "./index.js";
+
+export interface JournalModelOptions {
+  /** Journal effect of a model call (default "billable"). */
+  effect?: Effect;
+  /** Key prefix (default "model"); calls are keyed `${prefix}/${n}` in call order. */
+  prefix?: string;
+  /** Name calls yourself; keys must be stable across attempts. */
+  key?: (n: number, params: unknown) => string;
+  /** Keep raw request/response bodies in the record (default false). */
+  keepRaw?: boolean;
+}
+
+interface ModelLike {
+  readonly specificationVersion: string;
+  readonly provider: string;
+  readonly modelId: string;
+  doGenerate(options: any): PromiseLike<any>;
+  doStream(options: any): PromiseLike<any>;
+}
+
+/** Wrap a language model so each doGenerate/doStream call is one journaled step. */
+export function journaledModel<M extends ModelLike>(ctx: Context, model: M, options?: JournalModelOptions): M;
+
+/** The same journaling as a middleware for `wrapLanguageModel({ model, middleware })`. */
+export function journalMiddleware(
+  ctx: Context,
+  options?: JournalModelOptions & { specificationVersion?: string },
+): {
+  specificationVersion: any;
+  wrapGenerate(options: { doGenerate: () => PromiseLike<any>; doStream: () => PromiseLike<any>; params: any; model: any }): Promise<any>;
+  wrapStream(options: { doGenerate: () => PromiseLike<any>; doStream: () => PromiseLike<any>; params: any; model: any }): Promise<any>;
+};
+
+/** Journal each tool's execute under `tool/${name}/${toolCallId}`. */
+export function journaledTools<T extends Record<string, any>>(
+  ctx: Context,
+  tools: T,
+  options?: { effect?: Effect; effects?: Partial<Record<keyof T, Effect>> },
+): T;
+
+/** JSON-safe encoding used for records: Dates, bytes and URLs are tagged. */
+export function encode(value: unknown): Json;
+export function decode(value: Json): any;
