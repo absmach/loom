@@ -98,6 +98,12 @@ normalize(#{kind := wait, signal_name := S, timeout_ms := T})
         true -> {ok, wait, read_only, #{<<"signal_name">> => S, <<"timeout_ms">> => T}, #{signal_name => S, timeout_ms => T}};
         false -> error
     end;
+%% Create a waitpoint token that delivers this step's signal `signal_name`.
+normalize(#{kind := token, signal_name := S}) when is_binary(S) ->
+    case valid_key(S) of
+        true -> {ok, token, read_only, #{<<"signal_name">> => S}, #{token => S}};
+        false -> error
+    end;
 %% Continue as a new run: the same definition with fresh input, deadline and journal.
 normalize(#{kind := continue} = R) ->
     {ok, continue, idempotent_mutation, maps:get(input, R, null), #{continue => maps:get(input, R, null)}};
@@ -181,6 +187,11 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                         none -> put(Store, Id, Base#{status => open}), {ok, #{state => new}};
                         #{child := Name, input := Input} -> spawn_entry(Store, Envelope, E, Id, Base, Name, Input);
                         #{continue := Input} -> continue_entry(Store, Envelope, E, Id, Base, Input);
+                        #{token := Signal} ->
+                            Result = #{<<"token">> => loom_waitpoint:create(Store, Envelope, Signal)},
+                            put(Store, Id, Base#{status => completed, result => Result,
+                                finished_at_unix_ms => erlang:system_time(millisecond)}),
+                            {ok, #{state => completed, result => Result}};
                         #{keys := Keys} -> join_entry(Store, Envelope, Id, Base, Keys);
                         _ ->
                             Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)),

@@ -324,6 +324,16 @@ defmodule Loom do
     do: call(fn -> :loom_control.submit(instance, context, command) end)
 
   @doc """
+  Completes a waitpoint token created by a journaled step
+  (`Loom.Journal.create_waitpoint/3`), delivering `value` as that step's signal.
+  Possession of the token is the authority, so the token must stay secret. A
+  token completes at most once: a later call returns `idempotency_conflict` or the
+  original receipt. Returns `signal_not_waiting` if the step is not waiting yet.
+  """
+  def complete_waitpoint(instance, token, value),
+    do: call(fn -> :loom_waitpoint.complete(instance, token, value) end)
+
+  @doc """
   Submits 1..100 workflows in one call. Each submission is handled exactly as by
   `submit/3`, in list order, with its own command ID, authorization, idempotency and
   flow control, so one rejected item does not affect the others. Returns

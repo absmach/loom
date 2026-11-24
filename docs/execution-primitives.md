@@ -54,6 +54,27 @@ separate and do not retroactively create a budget tree. Opt-in remote reattachme
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.
 
+## Waitpoint tokens
+
+A journaled step can wait for an external system or a person that holds no Loom
+credential: it creates a token for one of its signal names, hands over the token's
+URL, then waits for that signal.
+
+```js
+const { url } = await ctx.createWaitpoint("link", "approved");   // Elixir: Loom.Journal.create_waitpoint/3
+await sendEmail({ approveUrl: url });
+const { signalled, value } = await ctx.wait("approval", "approved", 86_400_000);
+```
+
+`POST /v1/waitpoints/:token` with `{"value": ...}` (`Loom.complete_waitpoint/3`,
+`Loom.Client.complete_waitpoint/3`) delivers the value as that signal, as the run's
+own context; no bearer credential is read. A token completes at most once; an
+unknown token is 404, and completing before the step waits returns
+`signal_not_waiting` (retry). Later attempts get the same token back from the
+journal. The token is the authority: keep it secret, send it only over TLS, and put
+a page of your own in front of any link a person clicks, since mail scanners
+prefetch links (the route accepts POST only).
+
 ## Step timeouts
 
 An operation step's `timeout_ms` (1 ms–24 h) bounds each attempt from dispatch. The

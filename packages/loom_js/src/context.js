@@ -208,6 +208,18 @@ export class Context {
   }
 
   /**
+   * Create a waitpoint token for this step's signal `signalName`, to hand to an
+   * external system or a person. A POST of `{"value": ...}` to `url` (no Loom
+   * credential) delivers that value as the signal, once; then `wait(key, signalName, timeoutMs)` for it. Keep the token
+   * secret. Later attempts get the same token back.
+   */
+  async createWaitpoint(key, signalName) {
+    const reply = await this.#begin({ key, kind: "token", signal_name: signalName });
+    const token = reply.result?.token;
+    return { token, url: `${this.client.url}/v1/waitpoints/${encodeURIComponent(token)}` };
+  }
+
+  /**
    * Continue as a new run: start a run of the same definition with `input` (fresh
    * deadline, journal and limits; same scope, owner and priority) and end this
    * handler, completing the step with { continued_as: workflowId }. Use it for long

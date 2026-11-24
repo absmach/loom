@@ -278,3 +278,11 @@ test("sleepUntil records the absolute time and log writes to the log channel", a
   const [path, body] = logs.calls[0];
   assert.deepEqual([path, body.channel, body.data.level, body.data.message, body.data.fields], ["/v1/worker/stream_emit", "log", "info", "planned", { steps: 3 }]);
 });
+
+test("createWaitpoint returns the token and its completion URL", async () => {
+  const client = new FakeClient([{ state: "completed", result: { token: "wp_abc" } }]);
+  client.url = "http://loom.test";
+  const wp = await new Context(client, IDENTITY, {}).createWaitpoint("link", "approved");
+  assert.deepEqual(wp, { token: "wp_abc", url: "http://loom.test/v1/waitpoints/wp_abc" });
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "link", kind: "token", signal_name: "approved" });
+});

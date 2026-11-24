@@ -145,6 +145,7 @@ export class Context {
   log(level: "debug" | "info" | "warn" | "error", message: string, fields?: Record<string, Json>): Promise<number>;
   wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;
   respond(key: string, value: Json): Promise<void>;
+  createWaitpoint(key: string, signalName: string): Promise<{ token: string; url: string }>;
   /** Start a run of the same definition with `input` and end this handler. Never returns. */
   continueAsNew(input: Json, options?: { key?: string }): Promise<never>;
   waitForEvent(

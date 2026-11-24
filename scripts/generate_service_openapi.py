@@ -329,6 +329,11 @@ def generate():
     add("worker_stream_emit", "post", "/v1/worker/stream_emit",
         body=obj({**worker_identity, "channel": string(64, 1), "data": JSON_VALUE}, ["data"]), role="worker")
     paths["/v1/worker/stream_emit"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    # The token is the authority: whoever holds it completes its one signal.
+    add("complete_waitpoint", "post", "/v1/waitpoints/{token}", body=obj({"value": JSON_VALUE}))
+    paths["/v1/waitpoints/{token}"]["post"].update({"security": [],
+        "x-service-role": "unauthenticated holder of a waitpoint token created by a journaled step",
+        "x-native-authorization": "Delivers the token's signal as the run's own context, at most once"})
     for action in ["live", "ready"]:
         add("service_" + action, "get", "/health/" + action)
         op = paths["/health/" + action]["get"]

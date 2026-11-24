@@ -206,6 +206,16 @@ class Context:
             return False, None
         return True, reply.get("result")
 
+    def create_waitpoint(self, key: str, signal_name: str) -> Dict[str, str]:
+        """Create a waitpoint token for this step's signal ``signal_name``.
+
+        Returns ``{"token", "url"}``. A POST of ``{"value": ...}`` to the URL (no Loom
+        credential) delivers that value as the signal, once; then ``wait(key, signal_name, timeout_ms)`` for it.
+        Keep the token secret. Later attempts get the same token back.
+        """
+        token = self._begin({"key": key, "kind": "token", "signal_name": signal_name})["result"]["token"]
+        return {"token": token, "url": f"{self._client.url}/v1/waitpoints/{token}"}
+
     def continue_as_new(self, input: Any = None, key: str = "loom:continue") -> None:
         """Start a run of the same definition with ``input`` and end this handler.
 

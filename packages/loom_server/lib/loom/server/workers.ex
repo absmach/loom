@@ -190,7 +190,8 @@ defmodule Loom.Server.Workers do
                 "join" => :join,
                 "respond" => :respond,
                 "event" => :event,
-                "continue" => :continue
+                "continue" => :continue,
+                "token" => :token
               },
               kind,
               :invalid

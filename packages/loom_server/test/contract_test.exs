@@ -125,6 +125,7 @@ defmodule Loom.Server.ContractTest do
                    "validate_definition",
                    "publish_event",
                    "send_request",
+                   "complete_waitpoint",
                    "submit_many"
                  ],
                do: assert("command_id" in schema["required"])

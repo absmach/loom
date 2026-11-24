@@ -71,6 +71,14 @@ Reads never dispatch work or alter workflow outcomes. Child reads expose existin
 declared relationships; child submission is described below. Child joins and remote
 worker execution remain separate work.
 
+### Waitpoint tokens
+
+`POST /v1/waitpoints/:token` with `{"value": <JSON>}` completes a waitpoint token
+created by a journaled step and needs no credential: the token is the authority.
+It returns 200 `{completed: true}`, 404 `waitpoint_not_found`, or 409 when the step
+is not waiting yet or the token was already used. See
+[execution primitives](../../docs/execution-primitives.md#waitpoint-tokens).
+
 ### Run listing
 
 Submissions may carry `tags`: 1–16 strings of at most 64 bytes, such as

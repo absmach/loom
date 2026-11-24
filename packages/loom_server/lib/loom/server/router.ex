@@ -74,6 +74,31 @@ defmodule Loom.Server.Router do
     |> send_resp(if(ready, do: 200, else: 503), Jason.encode!(%{ready: ready}))
   end
 
+  # Waitpoint tokens are their own authority: no bearer credential is read.
+  def call(%{method: "POST", path_info: ["v1", "waitpoints", token]} = conn, config) do
+    conn = put_resp_header(conn, "cache-control", "no-store")
+
+    reply =
+      case body(conn) do
+        {:ok, _conn, %{"value" => value} = b} when map_size(b) == 1 ->
+          case Command.input(value) do
+            {:ok, native} -> Loom.complete_waitpoint(config.instance, token, native)
+            _ -> {:error, %{code: :invalid_request}}
+          end
+
+        {:ok, _conn, _} ->
+          {:error, %{code: :invalid_request}}
+
+        {:error, code} ->
+          {:error, %{code: code}}
+      end
+
+    case reply do
+      {:ok, _} -> json(conn, 200, %{schema_version: 1, completed: true})
+      {:error, %{code: code} = detail} -> error(conn, code, detail)
+    end
+  end
+
   def call(conn, config) do
     conn = put_resp_header(conn, "cache-control", "no-store")
     # Plug.Conn keeps path_info percent-encoded. Decode each already-split
@@ -891,6 +916,9 @@ defmodule Loom.Server.Router do
           404
 
         :unknown_workflow ->
+          404
+
+        :waitpoint_not_found ->
           404
 
         :request_too_large ->

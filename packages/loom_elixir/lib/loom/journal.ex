@@ -55,6 +55,27 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Create a waitpoint token for this step's signal `signal_name`, to hand to an
+  external system or a person (for example as a link). Completing it
+  (`Loom.complete_waitpoint/3`, or `POST /v1/waitpoints/:token` on a server)
+  delivers that signal without Loom credentials, so keep it secret. Then
+  `wait/4` for the same signal name. Returns `{:ok, token}`; later attempts get
+  the same token back.
+  """
+  def create_waitpoint(options, key, signal_name) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(%{action: :begin_entry, key: key, kind: :token, signal_name: signal_name}) do
+          {:ok, %{state: :completed, result: %{"token" => token}}} -> {:ok, token}
+          error -> error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
+  @doc """
   Continue as a new run: start a run of the same definition with `input` (fresh
   deadline, journal and limits, same scope, owner and priority) and complete this
   step with `%{"continued_as" => workflow_id}`. Use it for long agents and sessions

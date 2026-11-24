@@ -109,6 +109,13 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(Context(logs, IDENTITY, {}).log("info", "planned", steps=3), 7)
         self.assertEqual((logs.calls[0][1]["channel"], logs.calls[0][1]["data"]["fields"]), ("log", {"steps": 3}))
 
+    def test_create_waitpoint_returns_the_token_and_url(self):
+        client = FakeClient([{"state": "completed", "result": {"token": "wp_abc"}}])
+        client.url = "http://loom.test"
+        self.assertEqual(Context(client, IDENTITY, {}).create_waitpoint("link", "approved"),
+                         {"token": "wp_abc", "url": "http://loom.test/v1/waitpoints/wp_abc"})
+        self.assertEqual(client.calls[0][1]["kind"], "token")
+
     def test_unknown_effect_is_rejected_locally(self):
         with self.assertRaises(ValueError):
             Context(FakeClient([]), IDENTITY, {}).step("k", "magic", lambda: 1)
