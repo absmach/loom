@@ -47,7 +47,8 @@ ancestor is running or suspended for inspection, so a suspended child is recover
 inside itself first (inspect, then retry or resume the child) while its parent waits;
 the host then resumes the parent, which joins the child's output. A cancelling or
 terminal ancestor, or a passed ancestor deadline, stops descendant execution and
-budget admission. A suspended run cannot itself be cancelled; settle its uncertain
+budget admission; an attempt refused for that reason ends `cancelled` with reason
+`parent_stopped`, never `failed`, so a cancelled parent's children end cancelled. A suspended run cannot itself be cancelled; settle its uncertain
 effects first. Existing diagnostic child links are
 separate and do not retroactively create a budget tree. Opt-in remote reattachment
 covers compatible loops, waits and child steps. Local effects retain the existing

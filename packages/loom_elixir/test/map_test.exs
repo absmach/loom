@@ -180,7 +180,7 @@ defmodule LoomMapTest do
            ] = step(done, "fan").output["items"]
   end
 
-  test "cancelling the parent stops every running child", %{i: i} do
+  test "cancelling the parent cancels every running child", %{i: i} do
     run = run!(i, parent(child(true)), "m-cancel", %{"docs" => ["a", "b"]})
 
     Stream.repeatedly(fn -> Process.sleep(20) && children(i) end)
@@ -198,8 +198,6 @@ defmodule LoomMapTest do
       })
 
     {:ok, _} = await(i, run, :cancelled)
-    # A child stopped mid-step by its stopping parent may end failed rather than
-    # cancelled, as with declared child steps; none keeps running.
-    assert Enum.all?(children(i), &(&1.status in [:cancelled, :failed]))
+    assert Enum.map(children(i), & &1.status) == [:cancelled, :cancelled]
   end
 end

@@ -56,7 +56,13 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
                     {ok, #{operation_result => ambiguous_dispatch(submit, Envelope, Code)}};
                 _ -> accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId)
             end;
-        _ -> {ok, #{operation_result => failed(Envelope, <<"forbidden">>)}}
+        _ ->
+            %% A stopping or finished ancestor withholds authority before anything
+            %% runs: that is the parent's cancellation arriving, not a denial.
+            case loom_children:authority(Project, Options) of
+                ok -> {ok, #{operation_result => failed(Envelope, <<"forbidden">>)}};
+                _ -> {ok, #{operation_result => (failed(Envelope, <<"parent_stopped">>))#{outcome => cancelled}}}
+            end
     end.
 
 accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
