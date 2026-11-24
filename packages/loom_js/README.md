@@ -118,10 +118,21 @@ the attempt still ends as yielded, and further journal calls in that attempt thr
 | Any other error | `uncertain` with reason `executor_failed` |
 
 For a journaled operation, an unexpected error or a dead worker process is treated as a
-lost worker. If every unfinished entry is `read_only` or `idempotent_mutation`, Loom
-starts a new attempt (at once for an error, after the 30-second lease for a killed
-process) and completed calls are not repeated. An unfinished `billable` or
-`uncertain_mutation` call suspends the run for inspection instead.
+lost worker. If every unfinished entry is `read_only`, `idempotent_mutation` or (by
+default) `billable`, Loom starts a new attempt (at once for an error, after the
+30-second lease for a killed process): completed calls are not repeated, and an
+interrupted model call runs again within the next attempt's budget admission. An
+unfinished `uncertain_mutation` call suspends the run for inspection instead, as does a
+`billable` one if the host registered `recovery: %{billable: :suspend}`.
+
+Step functions receive `{ idempotencyKey }`, the same on every attempt of that entry.
+Pass it to APIs that deduplicate and declare the step `idempotent_mutation`, so a lost
+worker never repeats the effect:
+
+```js
+await ctx.step("charge", "idempotent_mutation", ({ idempotencyKey }) =>
+  stripe.paymentIntents.create(params, { idempotencyKey }));
+```
 
 ## Serve push invocations
 
@@ -209,9 +220,11 @@ async function research(ctx) {
   left unchanged, and a tool that streams preliminary results is recorded with its
   final one. On Node 20+, the tool's `abortSignal` also aborts on Loom cancellation.
 - **Failures.** A model or tool error leaves its entry open and propagates. Loom
-  then decides by effect: open `read_only` and `idempotent_mutation` entries run
-  again on a new attempt, and an open `billable` or `uncertain_mutation` call
-  suspends the run for inspection. An entry's recorded value is limited to 64 KiB,
+  then decides by effect: open `read_only`, `idempotent_mutation` and (by default)
+  `billable` entries run again on a new attempt, and an open `uncertain_mutation`
+  call suspends the run for inspection. Tools receive the entry's idempotency key as
+  `options.loomIdempotencyKey`; forward it to APIs that deduplicate and declare the
+  tool `idempotent_mutation` in `effects`. An entry's recorded value is limited to 64 KiB,
   and a step to 256 entries and 1 MiB.
 
 `journalMiddleware(ctx, options)` is the same journaling as middleware for

@@ -113,8 +113,10 @@ export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effe
     const execute = tool.execute;
     return [name, {
       ...tool,
-      execute: (input, options = {}) => ctx.step(`tool/${name}/${options.toolCallId}`, effects[name] ?? effect, async () => {
-        let value = await execute(input, { ...options, abortSignal: signal(options.abortSignal, ctx.signal) });
+      execute: (input, options = {}) => ctx.step(`tool/${name}/${options.toolCallId}`, effects[name] ?? effect, async ({ idempotencyKey } = {}) => {
+        let value = await execute(input, {
+          ...options, abortSignal: signal(options.abortSignal, ctx.signal), loomIdempotencyKey: idempotencyKey,
+        });
         if (value != null && typeof value[Symbol.asyncIterator] === "function" && typeof value.then !== "function") {
           let last = null;
           for await (const item of value) last = item;

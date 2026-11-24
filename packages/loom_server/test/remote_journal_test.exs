@@ -89,8 +89,13 @@ defmodule Loom.Server.RemoteJournalTest do
              W.journal_begin(c.worker, begin)
 
     assert {:ok, _} = W.start(c.worker, first)
-    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, begin)
-    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, begin)
+
+    assert {:ok, %{"state" => "new", "idempotency_key" => "loom_" <> _ = key}} =
+             W.journal_begin(c.worker, begin)
+
+    # A replayed begin carries the same idempotency key.
+    assert {:ok, %{"state" => "new", "idempotency_key" => ^key}} =
+             W.journal_begin(c.worker, begin)
 
     commit =
       Map.merge(first, %{

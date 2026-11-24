@@ -103,11 +103,13 @@ export class Context {
 
   /**
    * Run `fn` once for this step, or return its recorded result. `fn` may be async
-   * and returns the JSON result. Throw StepFailure(result) inside it to record a
+   * and returns the JSON result; it receives `{ idempotencyKey }`, stable across
+   * attempts, for APIs that deduplicate. Throw StepFailure(result) inside it to record a
    * failure; step then rejects with StepError now and on later attempts. Any other
    * error leaves the entry open and propagates; Loom decides recovery from `effect`
-   * (read_only and idempotent_mutation entries run again, billable and
-   * uncertain_mutation entries suspend the run for inspection).
+   * and the operation's recovery policy (read_only, idempotent_mutation and, by
+   * default, billable entries run again on a new attempt; uncertain_mutation entries
+   * suspend the run for inspection).
    */
   async step(key, effect, fn, { input } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
@@ -117,7 +119,9 @@ export class Context {
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);
     let result;
     try {
-      result = await fn();
+      // The key is the same for every attempt of this entry: pass it to APIs that
+      // deduplicate, so a call repeated after a lost worker has no second effect.
+      result = await fn({ idempotencyKey: reply.idempotency_key ?? null });
     } catch (error) {
       if (!(error instanceof StepFailure)) throw error;
       await this.#commit(key, "failed", error.result);

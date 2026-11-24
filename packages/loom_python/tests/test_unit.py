@@ -46,6 +46,12 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(raised.exception.result, {"code": 429})
         self.assertEqual(client.calls[1][1]["outcome"], "failed")
 
+    def test_one_argument_step_function_gets_the_idempotency_key(self):
+        client = FakeClient([{"state": "new", "idempotency_key": "loom_abc"}, {"state": "completed"}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual(ctx.step("charge", "idempotent_mutation", lambda key: key), "loom_abc")
+        self.assertEqual(Context(FakeClient([{"state": "new"}, {}]), IDENTITY, {}).step("x", "read_only", lambda: 5), 5)
+
     def test_unknown_effect_is_rejected_locally(self):
         with self.assertRaises(ValueError):
             Context(FakeClient([]), IDENTITY, {}).step("k", "magic", lambda: 1)

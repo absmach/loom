@@ -123,7 +123,12 @@ export class Context {
   deadlineUnixMs?: number;
   /** Milliseconds left before the invocation deadline, or Infinity. */
   readonly remainingMs: number;
-  step<T extends Json>(key: string, effect: Effect, fn: () => T | Promise<T>, options?: { input?: Json }): Promise<T>;
+  step<T extends Json>(
+    key: string,
+    effect: Effect,
+    fn: (call: { idempotencyKey: string | null }) => T | Promise<T>,
+    options?: { input?: Json },
+  ): Promise<T>;
   emit(channel: string, data: Json): Promise<number>;
   sleep(key: string, durationMs: number): Promise<void>;
   wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;

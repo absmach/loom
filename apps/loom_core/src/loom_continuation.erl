@@ -19,7 +19,7 @@ contract(Definition, Options) ->
 binding(missing) -> missing;
 %% `automatic_retry` is pinned only when declared, so existing runs keep their
 %% recorded contract while a host consent change makes a run incompatible.
-binding(Entry) -> (maps:with([module, effect, reserve_microunits, automatic_retry], Entry))#{dispatch => maps:get(dispatch, Entry, execute)}.
+binding(Entry) -> (maps:with([module, effect, reserve_microunits, automatic_retry, recovery], Entry))#{dispatch => maps:get(dispatch, Entry, execute)}.
 
 resume(Registry, Options, Context, Command) -> command(resume, Registry, Options, Context, Command).
 retry(Registry, Options, Context, Command) -> command(retry, Registry, Options, Context, Command).

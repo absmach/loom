@@ -71,7 +71,10 @@ begin_record(Options, Envelope, #{key := Key} = Request) ->
                     Store = loom_services:store(Options),
                     loom_store:transaction(Store, fun() ->
                         case current(Store, Options, Envelope) of
-                            {ok, E} -> begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause});
+                            {ok, E} ->
+                                Reply = begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause},
+                                    recovery(Options, Envelope)),
+                                idempotency(Reply, Kind, Envelope, Key);
                             Error -> Error
                         end
                     end);
@@ -104,7 +107,24 @@ normalize(#{effect := Effect} = R) ->
     end;
 normalize(_) -> error.
 
-begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}) ->
+%% A call's stable idempotency key: the same for every attempt of this entry, so
+%% tools can pass it to APIs that deduplicate.
+idempotency({ok, Reply}, call, #{workflow_id := W, task_id := T}, Key) ->
+    Hash = binary:encode_hex(crypto:hash(sha256, term_to_binary({loom_idempotency_v1, W, T, Key})), lowercase),
+    {ok, Reply#{idempotency_key => <<"loom_", (binary:part(Hash, 0, 40))/binary>>}};
+idempotency(Reply, _, _, _) -> Reply.
+
+%% The registration's recovery policy, with the defaults of autonomous recovery.
+recovery(Options, #{operation := Name, operation_version := Version}) ->
+    Declared = maps:get(recovery, maps:get({Name, Version}, maps:get(operations, Options, #{}), #{}), #{}),
+    maps:merge(#{billable => retry, uncertain => suspend, on_unresolved => suspend}, Declared);
+recovery(_, _) -> #{billable => retry, uncertain => suspend, on_unresolved => suspend}.
+
+%% May the replacement attempt take over an entry its lost predecessor left open?
+takeover(Effect, Policy) ->
+    safe(Effect) orelse (Effect =:= billable andalso maps:get(billable, Policy) =:= retry).
+
+begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
     Id = id(Envelope, Key), Now = erlang:system_time(millisecond),
     Attempt = E#execution.id,
     case loom_store:get(Store, journal_entries, Id) of
@@ -135,7 +155,7 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}) ->
         {ok, #journal_entry{data = #{status := spawning, kind := spawn, input_digest := Digest} = D}} ->
             {submit, Id, D};
         {ok, #journal_entry{data = D = #{effect := Effect, input_digest := Digest}}} when map_get(kind, D) =:= Kind ->
-            resolve(Store, Id, D, Attempt, E#execution.attempt);
+            resolve(Store, Id, D, Attempt, E#execution.attempt, Policy);
         {ok, _} -> err(journal_divergence)
     end.
 
@@ -268,7 +288,7 @@ workflow_deadline(Store, #{workflow_id := W}) ->
     {ok, P} = loom_store:get(Store, projects, W),
     maps:get(deadline, loom_workflow:metadata(P)).
 
-resolve(Store, Id, #{status := Status} = D, Attempt, _) when Status =:= completed; Status =:= failed ->
+resolve(Store, Id, #{status := Status} = D, Attempt, _, _) when Status =:= completed; Status =:= failed ->
     %% Count each later attempt's reuse once; the recorded result never changes.
     Reused = case maps:get(attempt_id, D) =:= Attempt orelse maps:get(last_reused_by, D, none) =:= Attempt of
         true -> D;
@@ -277,9 +297,9 @@ resolve(Store, Id, #{status := Status} = D, Attempt, _) when Status =:= complete
     case Reused =:= D of true -> ok; false -> put(Store, Id, Reused) end,
     {ok, (maps:with([wait_outcome], D))#{state => Status, result => maps:get(result, D),
         reused => maps:get(attempt_id, D) =/= Attempt}};
-resolve(_, _, #{status := open, attempt_id := Attempt}, Attempt, _) -> {ok, #{state => new}};
-resolve(Store, Id, #{status := open, effect := Effect} = D, Attempt, Generation) ->
-    case safe(Effect) of
+resolve(_, _, #{status := open, attempt_id := Attempt}, Attempt, _, _) -> {ok, #{state => new}};
+resolve(Store, Id, #{status := open, effect := Effect} = D, Attempt, Generation, Policy) ->
+    case takeover(Effect, Policy) of
         true -> put(Store, Id, D#{attempt_id => Attempt, generation => Generation,
                     began_at_unix_ms => erlang:system_time(millisecond)}),
                 {ok, #{state => new, resumed => true}};
@@ -323,12 +343,15 @@ commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
     end.
 
 %% Decide whether a lost attempt of a journaled step may be replaced
-%% automatically: every open entry must be safe to run again.
+%% automatically: every open entry must be safe to run again, or a model call the
+%% recovery policy lets the replacement repeat within its own budget admission.
 recoverable(Options, T, #execution{result = #{intent := Intent}}) ->
     case journaled(Options, Intent) of
         false -> false;
-        true -> lists:all(fun(#journal_entry{data = #{status := S, effect := Effect}}) ->
-                    S =/= open orelse safe(Effect)
+        true ->
+            Policy = recovery(Options, Intent),
+            lists:all(fun(#journal_entry{data = #{status := S, effect := Effect}}) ->
+                    S =/= open orelse takeover(Effect, Policy)
                 end, loom_store:journal_entries(loom_services:store(Options), T#task.project_id, T#task.id))
     end;
 recoverable(_, _, _) -> false.

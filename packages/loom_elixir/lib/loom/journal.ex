@@ -133,14 +133,21 @@ defmodule Loom.Journal do
     end
   end
 
-  @doc "Run or reuse one journaled sub-step. See the module documentation."
-  def step(options, key, effect, input \\ :null, fun) when is_function(fun, 0) do
+  @doc """
+  Run or reuse one journaled sub-step. See the module documentation.
+
+  `fun` takes no arguments, or one: `%{idempotency_key: key}`, a value that is the
+  same for every attempt of this entry. Pass it to APIs that deduplicate requests,
+  so a call repeated after a lost worker has no second effect.
+  """
+  def step(options, key, effect, input \\ :null, fun)
+      when is_function(fun, 0) or is_function(fun, 1) do
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->
         case journal.(%{action: :begin_entry, key: key, effect: effect, input: input}) do
           {:ok, %{state: :completed, result: result}} -> {:ok, result}
           {:ok, %{state: :failed, result: result}} -> {:error, result}
-          {:ok, %{state: :new}} -> run(journal, key, fun)
+          {:ok, %{state: :new} = reply} -> run(journal, key, fun, reply)
           error -> error
         end
 
@@ -149,9 +156,14 @@ defmodule Loom.Journal do
     end
   end
 
-  defp run(journal, key, fun) do
+  defp run(journal, key, fun, reply) do
+    value =
+      if is_function(fun, 1),
+        do: fun.(%{idempotency_key: Map.get(reply, :idempotency_key)}),
+        else: fun.()
+
     {outcome, result} =
-      case fun.() do
+      case value do
         {:ok, result} -> {:completed, result}
         {:error, result} -> {:failed, result}
       end

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -88,14 +89,16 @@ class Context:
     def _begin(self, fields: Dict[str, Any]) -> Dict[str, Any]:
         return self._client.post("/v1/worker/journal_begin", {**self.identity, **fields})
 
-    def step(self, key: str, effect: str, fn: Callable[[], Any], input: Any = None) -> Any:
+    def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None) -> Any:
         """Run ``fn`` once for this step, or return its recorded result.
 
-        ``fn`` returns the JSON result. Raise ``StepFailure(result)`` inside it to record
-        a failure; this then raises ``StepError`` now and on later attempts. Any other
-        exception leaves the entry open and propagates; Loom decides recovery from
-        ``effect`` (read_only and idempotent_mutation entries run again, billable and
-        uncertain_mutation entries suspend the run for inspection).
+        ``fn`` returns the JSON result; a one-argument ``fn`` receives the entry's
+        idempotency key, the same on every attempt. Raise ``StepFailure(result)`` inside
+        it to record a failure; this then raises ``StepError`` now and on later attempts.
+        Any other exception leaves the entry open and propagates; Loom decides recovery
+        from ``effect`` and the operation's recovery policy (read_only,
+        idempotent_mutation and, by default, billable entries run again on a new
+        attempt; uncertain_mutation entries suspend the run for inspection).
         """
         if effect not in EFFECTS:
             raise ValueError(f"unknown effect {effect!r}")
@@ -108,7 +111,9 @@ class Context:
         if state == "failed":
             raise StepError(key, reply.get("result"))
         try:
-            result = fn()
+            # A one-argument fn receives the entry's idempotency key, stable across
+            # attempts, for APIs that deduplicate.
+            result = fn(reply.get("idempotency_key")) if _takes_argument(fn) else fn()
         except StepFailure as failure:
             self._commit(key, "failed", failure.result)
             raise StepError(key, failure.result) from None
@@ -164,6 +169,15 @@ class Context:
         if reply["state"] == "yield":
             raise Yield(fields["key"])
         return reply
+
+
+def _takes_argument(fn: Callable[..., Any]) -> bool:
+    try:
+        params = [p for p in inspect.signature(fn).parameters.values()
+                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) and p.default is p.empty]
+    except (TypeError, ValueError):
+        return False
+    return len(params) == 1
 
 
 class StepFailure(Exception):

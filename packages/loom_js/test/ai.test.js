@@ -152,3 +152,14 @@ test("the middleware form journals the same way", async () => {
   assert.equal(middleware.specificationVersion, "v4");
   assert.equal(journal.entries.get("model/0").state, "completed");
 });
+
+test("journaled tools receive the entry's idempotency key", async () => {
+  const ctx = {
+    signal: new AbortController().signal,
+    step: async (key, effect, fn) => fn({ idempotencyKey: `idem-${key}` }),
+  };
+  let seen;
+  const tools = journaledTools(ctx, { pay: { execute: async (input, options) => { seen = options.loomIdempotencyKey; return 1; } } });
+  await tools.pay.execute({}, { toolCallId: "c9", messages: [] });
+  assert.equal(seen, "idem-tool/pay/c9");
+});

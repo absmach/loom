@@ -87,10 +87,16 @@ again, so put anything with effects inside `ctx.step`.
 | Any other exception | `uncertain` with reason `executor_failed` |
 
 For a journaled operation, an unexpected exception or a dead worker process is treated
-as a lost worker. If every unfinished entry is `read_only` or `idempotent_mutation`,
-Loom starts a new attempt (at once for an exception, after the 30-second lease for a
-killed process) and completed calls are not repeated. An unfinished `billable` or
-`uncertain_mutation` call suspends the run for inspection instead.
+as a lost worker. If every unfinished entry is `read_only`, `idempotent_mutation` or
+(by default) `billable`, Loom starts a new attempt (at once for an exception, after
+the 30-second lease for a killed process): completed calls are not repeated, and an
+interrupted model call runs again within the next attempt's budget admission. An
+unfinished `uncertain_mutation` call suspends the run for inspection instead, as does
+a `billable` one if the host registered `recovery: %{billable: :suspend}`.
+
+A one-argument step function receives the entry's idempotency key, the same on every
+attempt: pass it to APIs that deduplicate (`lambda key: stripe.charge(..., idempotency_key=key)`)
+and declare the step `idempotent_mutation`, so a lost worker never charges twice.
 
 The worker renews each claimed attempt's lease every 10 seconds and sets
 `ctx.cancelled` when Loom requests cancellation or renewal fails; long handlers should

@@ -29,9 +29,21 @@ defmodule LoomJournalTest do
              end) do
         if first? and mode in ["crash_after_three", "diverge"], do: raise("worker lost")
 
+        if mode == "key" do
+          # An idempotent charge whose worker dies after the API call: the key lets
+          # the replacement repeat the call without a second effect.
+          {:ok, _} =
+            Loom.Journal.step(options, "charge", :idempotent_mutation, fn %{idempotency_key: key} ->
+              send(owner, {:idempotency_key, key, envelope.generation})
+              if first?, do: raise("lost after the charge"), else: {:ok, %{"charged" => true}}
+            end)
+        end
+
         {:ok, answer} =
           Loom.Journal.step(options, "answer", :billable, fn ->
-            if first? and mode == "crash_in_billable", do: raise("lost during model call")
+            if first? and mode in ["crash_in_billable", "strict"],
+              do: raise("lost during model call")
+
             call.("answer")
           end)
 
@@ -74,6 +86,8 @@ defmodule LoomJournalTest do
     }
 
     plain = %{module: Plain, options: %{}, effect: :read_only}
+    # The previous default: an open model call suspends for a person.
+    strict = Map.put(agent, :recovery, %{billable: :suspend})
 
     i =
       start_supervised!(
@@ -81,7 +95,11 @@ defmodule LoomJournalTest do
          id: Loom.PostgresTestStorage.id(),
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
-         operations: %{{"agent.research", "1"} => agent, {"plain.op", "1"} => plain}}
+         operations: %{
+           {"agent.research", "1"} => agent,
+           {"agent.strict", "1"} => strict,
+           {"plain.op", "1"} => plain
+         }}
       )
 
     %{i: i, table: table}
@@ -149,8 +167,18 @@ defmodule LoomJournalTest do
     assert_received {:provider_call, "search/1", 2}
   end
 
-  test "an open billable call suspends the run instead of repeating it", %{i: i, table: t} do
+  test "a model call lost mid-flight is run again by the replacement attempt", %{i: i, table: t} do
     id = run(i, "crash_in_billable")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :completed)
+    assert calls(t, "answer") == 1 and calls(t, "plan") == 1
+    [first, second] = hd(snapshot.steps).attempts |> Enum.sort_by(& &1.number)
+    assert first.retry.reason == :worker_lost and second.status == :completed
+    {:ok, %{entries: entries}} = Loom.journal(i, @context, id, "research")
+    assert %{status: :completed, effect: :billable} = Enum.find(entries, &(&1.key == "answer"))
+  end
+
+  test "with recovery billable: :suspend an open model call suspends the run", %{i: i, table: t} do
+    id = run(i, "strict", "agent.strict")
     {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :suspended)
     assert [%{status: :uncertain}] = hd(snapshot.steps).attempts
     assert calls(t, "answer") == 0
@@ -172,5 +200,30 @@ defmodule LoomJournalTest do
     {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :completed)
     assert hd(snapshot.steps).output["reply"] =~ "journal_not_enabled"
     assert {:ok, %{entries: []}} = Loom.journal(i, @context, id, "research")
+  end
+
+  test "a call's idempotency key is the same on every attempt", %{i: i} do
+    id = run(i, "key")
+    {:ok, _} = Loom.Testing.await_status(i, @context, id, :completed)
+    assert_received {:idempotency_key, "loom_" <> _ = key, 1}
+    assert_received {:idempotency_key, ^key, 2}
+    assert byte_size(key) == 45
+  end
+
+  test "recovery policies are validated with the registration" do
+    base = %{module: Plain, options: %{}, effect: :billable, journaled: true}
+
+    for bad <- [
+          Map.put(base, :recovery, %{billable: :maybe}),
+          Map.put(base, :recovery, %{other: :retry}),
+          %{base | journaled: false} |> Map.put(:recovery, %{billable: :retry})
+        ] do
+      assert {:error, _} =
+               Loom.start_link(
+                 id: "bad-#{System.unique_integer([:positive])}",
+                 storage: :ets,
+                 operations: %{{"x", "1"} => bad}
+               )
+    end
   end
 end

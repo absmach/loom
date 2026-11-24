@@ -775,8 +775,12 @@ to the step, so a later attempt gets recorded results back without running `fun`
 again. If the worker is lost (a crash, an exception or an expired remote lease) and
 every open entry is `:read_only` or `:idempotent_mutation`, the engine records the
 attempt as `failed` with `retry.reason: :worker_lost` and starts the next attempt
-immediately, within `limits.max_attempts`. An open `:billable` or
-`:uncertain_mutation` entry suspends the run as before. Reusing a key with a
+immediately, within `limits.max_attempts`. By default an open `:billable` entry (an
+interrupted model call) is taken over and run again by that attempt, which needs
+budget admission like any other; register `recovery: %{billable: :suspend}` to
+suspend instead. An open `:uncertain_mutation` entry suspends the run. A `fun` of one
+argument receives `%{idempotency_key: key}`, the same on every attempt, for APIs that
+deduplicate; with it, declare the call `:idempotent_mutation`. Reusing a key with a
 different effect or input returns `journal_divergence`. Bounds: 256 entries, 64 KiB
 per input/result and 1 MiB of results per step. `journaled: true` is the host's
 attestation that every external effect of the operation goes through the journal.

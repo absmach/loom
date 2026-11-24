@@ -191,12 +191,21 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             lists:member(maps:get(automatic_retry, Entry, false), [true, false]) andalso
             not (maps:get(automatic_retry, Entry, false) =:= true andalso Effect =:= uncertain_mutation) andalso
             lists:member(maps:get(journaled, Entry, false), [true, false]) andalso
-            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled]) end, maps:keys(Entry)) andalso
+            %% How a journaled step recovers from a lost worker (autonomous recovery).
+            (not maps:is_key(recovery, Entry) orelse
+                (maps:get(journaled, Entry, false) =:= true andalso valid_recovery(maps:get(recovery, Entry)))) andalso
+            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled, recovery]) end, maps:keys(Entry)) andalso
             lists:member(maps:get(dispatch, Entry, execute), [execute, submit, remote]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false
     end, maps:to_list(Registry));
 valid_operations(_) -> false.
+valid_recovery(R) when is_map(R) ->
+    lists:all(fun({billable, V}) -> lists:member(V, [retry, suspend]);
+                 ({uncertain, V}) -> lists:member(V, [suspend, reconcile]);
+                 ({on_unresolved, V}) -> lists:member(V, [suspend, fail]);
+                 (_) -> false end, maps:to_list(R));
+valid_recovery(_) -> false.
 valid_authorization(undefined) -> true;
 valid_authorization(#{module := Module, options := Options} = Policy) ->
     is_atom(Module) andalso is_map(Options) andalso map_size(Policy) =:= 2;

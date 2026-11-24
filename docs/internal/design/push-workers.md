@@ -129,7 +129,9 @@ a reserve left (default 10 % of the timeout, at least 5 s), yields with a 1 ms
 sleep. The attempt ends as `yielded`, and Loom invokes the function again at once
 with the journal recorded so far. A long agent therefore spans many short
 invocations, and only a call that the platform kills mid-flight is lost. If that
-call was `billable`, the run suspends as it would for any lost worker.
+call was `uncertain_mutation`, the run suspends as it would for any lost worker (an
+interrupted `billable` call runs again by default; see
+[autonomous recovery](autonomous-recovery.md)).
 
 ### SDKs
 

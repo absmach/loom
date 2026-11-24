@@ -209,3 +209,10 @@ test("Yield is an Error so stack traces work, but isYield tells it apart", () =>
   const y = new Yield("k");
   assert.ok(y instanceof Error && isYield(y) && !isYield(new Error("x")));
 });
+
+test("a step function receives the entry's idempotency key", async () => {
+  const ctx = new Context(new FakeClient([{ state: "new", idempotency_key: "loom_abc" }, { state: "completed" }]), IDENTITY, {});
+  let seen;
+  await ctx.step("charge", "idempotent_mutation", ({ idempotencyKey }) => { seen = idempotencyKey; return 1; });
+  assert.equal(seen, "loom_abc");
+});
