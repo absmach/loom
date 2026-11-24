@@ -100,6 +100,15 @@ class ContextTest(unittest.TestCase):
         with self.assertRaises(StepError):
             Context(FakeClient([{"state": "failed", "result": {}}]), IDENTITY, {}).continue_as_new({})
 
+    def test_sleep_until_records_the_time_and_log_uses_the_log_channel(self):
+        client = FakeClient([{"state": "yield"}])
+        with self.assertRaises(Yield):
+            Context(client, IDENTITY, {}).sleep_until("nap", 5000)
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "nap", "kind": "sleep", "until_unix_ms": 5000})
+        logs = FakeClient([{"sequence": 7}])
+        self.assertEqual(Context(logs, IDENTITY, {}).log("info", "planned", steps=3), 7)
+        self.assertEqual((logs.calls[0][1]["channel"], logs.calls[0][1]["data"]["fields"]), ("log", {"steps": 3}))
+
     def test_unknown_effect_is_rejected_locally(self):
         with self.assertRaises(ValueError):
             Context(FakeClient([]), IDENTITY, {}).step("k", "magic", lambda: 1)

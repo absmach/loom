@@ -141,6 +141,8 @@ export class Context {
   ): Promise<T>;
   emit(channel: string, data: Json): Promise<number>;
   sleep(key: string, durationMs: number): Promise<void>;
+  sleepUntil(key: string, until: Date | number): Promise<void>;
+  log(level: "debug" | "info" | "warn" | "error", message: string, fields?: Record<string, Json>): Promise<number>;
   wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;
   respond(key: string, value: Json): Promise<void>;
   /** Start a run of the same definition with `input` and end this handler. Never returns. */

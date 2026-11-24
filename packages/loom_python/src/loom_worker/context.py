@@ -169,6 +169,17 @@ class Context:
         reply = self._client.post("/v1/worker/stream_emit", {**self.identity, "channel": channel, "data": data})
         return reply["sequence"]
 
+    def sleep_until(self, key: str, until: Any) -> None:
+        """Pause the step until ``until`` (a datetime or Unix milliseconds) without holding
+        this worker. The duration is fixed when the sleep is first recorded."""
+        at = until.timestamp() * 1000 if hasattr(until, "timestamp") else float(until)
+        self._pause({"key": key, "kind": "sleep", "until_unix_ms": int(at)})
+
+    def log(self, level: str, message: str, **fields: Any) -> int:
+        """Record a structured log line in the run's output stream (channel ``log``)."""
+        return self.emit("log", {"level": level, "message": str(message), "fields": fields,
+                                 "at_unix_ms": int(time.time() * 1000)})
+
     def sleep(self, key: str, duration_ms: int) -> None:
         """Pause the step for ``duration_ms`` without holding this worker."""
         self._pause({"key": key, "kind": "sleep", "duration_ms": duration_ms})

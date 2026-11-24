@@ -59,6 +59,7 @@ defmodule Loom.Server.Workers do
     "worker_instance" => :worker_instance,
     "push" => :push,
     "event_type" => :event_type,
+    "until_unix_ms" => :until_unix_ms,
     "filter" => :filter
   }
   @outcomes %{

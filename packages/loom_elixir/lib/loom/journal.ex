@@ -26,6 +26,19 @@ defmodule Loom.Journal do
   """
 
   @doc """
+  Pause until `unix_ms` without holding a worker, like `sleep/3`. The journal
+  records the time, so every attempt matches it; the duration is fixed when first
+  recorded (a past time sleeps 1 ms).
+  """
+  def sleep_until(options, key, unix_ms) when is_integer(unix_ms) do
+    pause(
+      options,
+      %{action: :begin_entry, key: key, kind: :sleep, until_unix_ms: unix_ms},
+      fn _ -> :ok end
+    )
+  end
+
+  @doc """
   Pause the step for `duration_ms` (1 ms to 7 days) without holding a worker.
 
   The first time, this records the sleep and ends the attempt (it does not

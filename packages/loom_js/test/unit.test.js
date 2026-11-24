@@ -268,3 +268,13 @@ test("continueAsNew starts the successor and completes the step with continued_a
     .continueAsNew({}), StepError);
   assert.ok(new ContinueAsNew("x") instanceof Error);
 });
+
+test("sleepUntil records the absolute time and log writes to the log channel", async () => {
+  const client = new FakeClient([{ state: "yield" }]);
+  await assert.rejects(new Context(client, IDENTITY, {}).sleepUntil("nap", new Date(5000)), isYield);
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "nap", kind: "sleep", until_unix_ms: 5000 });
+  const logs = new FakeClient([{ sequence: 7 }]);
+  assert.equal(await new Context(logs, IDENTITY, {}).log("info", "planned", { steps: 3 }), 7);
+  const [path, body] = logs.calls[0];
+  assert.deepEqual([path, body.channel, body.data.level, body.data.message, body.data.fields], ["/v1/worker/stream_emit", "log", "info", "planned", { steps: 3 }]);
+});

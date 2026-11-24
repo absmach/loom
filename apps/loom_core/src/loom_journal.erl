@@ -85,6 +85,11 @@ begin_record(Options, Envelope, #{key := Key} = Request) ->
     end;
 begin_record(_, _, _) -> err(invalid_request).
 
+%% Sleep until an absolute time: the digest holds the time, so every attempt
+%% matches the recorded entry; the duration is fixed when it is first recorded.
+normalize(#{kind := sleep, until_unix_ms := U}) when is_integer(U), U >= 0, U =< 9007199254740991 ->
+    D = min(?MAX_PAUSE_MS, max(1, U - erlang:system_time(millisecond))),
+    {ok, sleep, read_only, #{<<"until_unix_ms">> => U}, #{duration_ms => D}};
 normalize(#{kind := sleep, duration_ms := D}) when is_integer(D), D >= 1, D =< ?MAX_PAUSE_MS ->
     {ok, sleep, read_only, #{<<"duration_ms">> => D}, #{duration_ms => D}};
 normalize(#{kind := wait, signal_name := S, timeout_ms := T})

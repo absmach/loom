@@ -56,6 +56,8 @@ worker.run(stop_event)
 | --- | --- |
 | `ctx.step(key, effect, fn, input=None)` | Runs `fn` once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Raise `StepFailure(result)` inside `fn` to record a failure (raised as `StepError`). |
 | `ctx.sleep(key, duration_ms)` | Pauses the step without holding the worker. |
+| `ctx.sleep_until(key, when)` | Pauses until a `datetime` or Unix milliseconds; the time is recorded, so replays match. |
+| `ctx.log(level, message, **fields)` | Appends a structured log line to the run's output stream (channel `log`). |
 | `ctx.wait(key, signal_name, timeout_ms)` | Pauses until a signal for this step arrives; returns `(True, value)` or `(False, None)`. |
 | `ctx.continue_as_new(input)` | Starts a run of the same definition with `input` (fresh deadline and journal) and ends the handler; the step completes with `{"continued_as": id}`. For sessions that would outgrow one run. |
 | `ctx.wait_for_event(key, event_type, timeout_ms, match=[...])` | Pauses until the next published event of that type whose payload matches (`{"path": [...], "equals": v}` or `"not_equals"`, at most 8); returns `(True, {"id", "type", "payload"})` or `(False, None)`. |

@@ -1,0 +1,60 @@
+defmodule LoomSleepUntilTest do
+  use ExUnit.Case, async: false
+
+  defmodule Policy do
+    @behaviour Loom.Authorization
+    def authorize(_, _, _, _), do: :allow
+  end
+
+  # Sleeps until a fixed time from the run input, then answers.
+  defmodule Wake do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      :ok = Loom.Journal.sleep_until(options, "wake", envelope.input["workflow"]["at"])
+      Loom.Operation.result(envelope, :completed, %{"woke" => System.system_time(:millisecond)})
+    end
+  end
+
+  test "sleep_until resumes after the time on a new attempt without divergence" do
+    i =
+      start_supervised!(
+        {Loom,
+         id: Loom.PostgresTestStorage.id(),
+         storage: Loom.PostgresTestStorage.storage(),
+         authorization: %{module: Policy, options: %{}},
+         operations: %{
+           {"wake", "1"} => %{module: Wake, options: %{}, effect: :read_only, journaled: true}
+         }}
+      )
+
+    context = %{
+      schema_version: 1,
+      scope: %{application: "sdk", tenant: "t", resource: "sleep"},
+      actor: %{id: "user", authority_ref: "grant"}
+    }
+
+    definition =
+      Loom.Workflow.new("wake",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 2,
+          max_attempts: 2,
+          max_duration_ms: 60_000,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.operation("wake", "wake", "1")
+
+    at = System.system_time(:millisecond) + 400
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, context, Loom.Workflow.submission(definition, "w", "w", %{"at" => at}))
+
+    {:ok, done} = Loom.Testing.await_status(i, context, run, :completed, timeout: 10_000)
+    assert hd(done.steps).output["woke"] >= at
+    statuses = hd(done.steps).attempts |> Enum.sort_by(& &1.number) |> Enum.map(& &1.status)
+    assert statuses == [:yielded, :completed]
+  end
+end

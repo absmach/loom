@@ -178,6 +178,23 @@ export class Context {
     return reply.sequence;
   }
 
+  /**
+   * Pause the step until `until` (a Date or Unix milliseconds) without holding this
+   * worker. The duration is fixed when the sleep is first recorded.
+   */
+  async sleepUntil(key, until) {
+    const at = until instanceof Date ? until.getTime() : Number(until);
+    await this.#pause({ key, kind: "sleep", until_unix_ms: Math.floor(at) });
+  }
+
+  /**
+   * Record a structured log line in the run's output stream (channel "log"), where
+   * stream readers and the dashboard follow it. Fields must be JSON.
+   */
+  async log(level, message, fields = {}) {
+    return this.emit("log", { level, message: String(message), fields, at_unix_ms: Date.now() });
+  }
+
   /** Pause the step for `durationMs` without holding this worker. */
   async sleep(key, durationMs) {
     await this.#pause({ key, kind: "sleep", duration_ms: durationMs });
