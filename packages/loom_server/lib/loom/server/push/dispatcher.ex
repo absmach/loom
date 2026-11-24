@@ -403,7 +403,13 @@ defmodule Loom.Server.Push.Dispatcher do
     ]
 
     {:ok, ref} =
-      :httpc.request(:post, request, options, sync: false, stream: :self, body_format: :binary)
+      :httpc.request(:post, request, options,
+        sync: false,
+        stream: :self,
+        body_format: :binary,
+        # Bounds every response, including non-200 bodies that are not streamed.
+        max_body_size: @max_response
+      )
 
     receive_response(ref, endpoint, deadline, [], 0)
   end
@@ -430,6 +436,9 @@ defmodule Loom.Server.Push.Dispatcher do
 
       {:http, {^ref, {:error, {:failed_connect, _}}}} ->
         {:not_sent, "failed_connect"}
+
+      {:http, {^ref, {:error, :body_too_big}}} ->
+        {:lost, "response_too_large"}
 
       {:http, {^ref, {:error, reason}}} ->
         {:lost, "transport: " <> inspect(reason, limit: 3)}

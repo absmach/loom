@@ -56,6 +56,9 @@ defmodule Loom.Server.PushTest do
 
         {:raw, body} ->
           conn |> put_resp_content_type("application/json") |> send_resp(200, body)
+
+        {:raw, status, body} ->
+          send_resp(conn, status, body)
       end
     end
   end
@@ -518,7 +521,24 @@ defmodule Loom.Server.PushTest do
 
     app = server(function(huge_first))
     done = await(app, submit(app, "p11"), "completed")
-    assert length(hd(done["steps"])["attempts"]) == 2
+    attempts = Enum.sort_by(hd(done["steps"])["attempts"], & &1["number"])
+    assert length(attempts) == 2
     assert hd(done["steps"])["output"] == %{"answer" => 42}
+    assert hd(attempts)["remote_worker"]["push"]["error"] == "response_too_large"
+  end
+
+  test "an oversized error response is bounded too" do
+    inner = agent(self())
+
+    huge_error = fn request, client, identity ->
+      if request["envelope"]["generation"] == 1,
+        do: {:raw, 500, String.duplicate("e", 1_000_000)},
+        else: inner.(request, client, identity)
+    end
+
+    app = server(function(huge_error))
+    done = await(app, submit(app, "p12"), "completed")
+    attempts = Enum.sort_by(hd(done["steps"])["attempts"], & &1["number"])
+    assert hd(attempts)["remote_worker"]["push"]["error"] == "response_too_large"
   end
 end
