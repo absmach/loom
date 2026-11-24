@@ -136,9 +136,9 @@ handle_event(Type, {complete_running, #{operation_result := R} = Result}, runnin
     {Status2, Recorded1, Next} = automatic_retry(Status1, LoopDecision, R, Recorded0, D),
     {Status, Recorded} = pause(Status2, Recorded1, D),
     Paused = Next#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}},
-    case Status =:= waiting_signal andalso loom_inbox:pending(loom_services:store(maps:get(options, D)), T) of
-        true -> receive_or_wait(Type, Paused);
-        false -> transition(Type, Status, Paused)
+    case Status of
+        waiting_signal -> wait_or_resume(Type, Paused);
+        _ -> transition(Type, Status, Paused)
     end;
 handle_event(info, retry_due, retry_waiting, D) ->
     transition(cast, ready, D);
@@ -236,16 +236,16 @@ pause(yielded, Recorded, #{task := T, options := O}) ->
     end;
 pause(Status, Recorded, _) -> {Status, Recorded}.
 
-%% A step pausing to receive a message: in the same commit as the pause, take a
-%% message sent meanwhile and resume at once, or wait. A message sent after this
-%% commit finds the step waiting and wakes it (loom_inbox).
-receive_or_wait(Type, D = #{task := T, options := O}) ->
+%% A step pausing on a wait: in the same commit as the pause, take what arrived
+%% while its attempt was ending (a queued message, a held event) and resume at
+%% once, or wait. What arrives after this commit finds the step waiting.
+wait_or_resume(Type, D = #{task := T, options := O}) ->
     Store = loom_services:store(O),
     {Status, Done} = loom_store:transaction(Store, fun() ->
-        case loom_inbox:resolve_waiting(Store, T, null) of
+        case arrived(Store, T) of
             {ok, Entry, Extra} ->
                 Resumed = T#task{status = ready,
-                    execution_history = T#task.execution_history ++ [#{message_received => true}]},
+                    execution_history = T#task.execution_history ++ [#{signal_received => true}]},
                 persist(Resumed, D#{writes => maps:get(writes, D, []) ++ [{journal_entries, Entry}] ++ Extra}),
                 {ready, Resumed};
             none ->
@@ -258,6 +258,18 @@ receive_or_wait(Type, D = #{task := T, options := O}) ->
     case Type of
         {call, From} -> {next_state, Status, Next, [{reply, From, ok}]};
         _ -> {next_state, Status, Next}
+    end.
+
+arrived(Store, T) ->
+    Inbox = loom_inbox:signal_name(),
+    case loom_journal:waiting_entry(Store, T) of
+        #journal_entry{data = #{signal_name := Inbox}} -> loom_inbox:resolve_waiting(Store, T, null);
+        #journal_entry{data = #{signal_name := <<"event:", _/binary>>} = E} ->
+            case loom_event_wait:take_held(Store, T, E) of
+                {ok, Entry} -> {ok, Entry, []};
+                none -> none
+            end;
+        _ -> none
     end.
 
 %% Complete the pending sleep or wait and resume the step with a new attempt.

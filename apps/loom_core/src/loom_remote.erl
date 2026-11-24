@@ -105,8 +105,8 @@ update(A, O, C, Cmd, P, E) ->
             case live(P, E, R) andalso maps:get(state, R) =:= started of
                 true ->
                     I = maps:get(intent, E#execution.result),
-                    Request = maps:with([key, kind, effect, input, duration_ms, signal_name, timeout_ms,
-                        child, keys, outcome, result, receipt_ref], Cmd),
+                    Request = maps:with([key, kind, effect, input, duration_ms, until_unix_ms, signal_name, timeout_ms,
+                        child, keys, event_type, filter, outcome, result, receipt_ref], Cmd),
                     case Journal of
                         journal_begin ->
                             case loom_journal:begin_record(O, I, Request) of

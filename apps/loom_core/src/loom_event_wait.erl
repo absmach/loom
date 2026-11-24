@@ -6,7 +6,7 @@
 %% watch was recorded count.
 -module(loom_event_wait).
 -include_lib("loom_store/include/loom_store.hrl").
--export([watch_wait/5, watch_cancel/2, dispatch/4, signal_name/1]).
+-export([watch_wait/5, watch_cancel/2, dispatch/4, signal_name/1, take_held/3]).
 
 -define(MAX_WATCHES, 1000).
 
@@ -38,9 +38,11 @@ dispatch(Instance, Options, Scope, #{event_id := EventId, type := Type, payload 
     Store = loom_services:store(Options),
     Watches = maps:to_list(watches(Store, Scope, Type)),
     Event = #{<<"id">> => EventId, <<"type">> => Type, <<"payload">> => Payload},
-    Results = [{Id, deliver(Instance, Store, Watch, EventId, Type, Event)}
-        || {Id, Watch} <- Watches, matches(Watch, Payload)],
-    lists:foreach(fun({Id, Result}) -> Result =:= retry orelse remove(Store, Scope, Type, Id) end, Results),
+    %% A held event already answers its watch: the first matching event wins.
+    Results = [{Id, deliver(Instance, Store, Id, Watch, EventId, Type, Event)}
+        || {Id, Watch} <- Watches, not is_map_key(held, Watch), matches(Watch, Payload)],
+    lists:foreach(fun({Id, Result}) ->
+        lists:member(Result, [retry, held]) orelse remove(Store, Scope, Type, Id) end, Results),
     #{resumed => [maps:get(workflow_id, W) || {Id, resumed} <- Results, {ok, W} <- [maps:find(Id, maps:from_list(Watches))]],
       cancelled => [maps:get(workflow_id, W) || {Id, cancelled} <- Results, {ok, W} <- [maps:find(Id, maps:from_list(Watches))]]}.
 
@@ -51,7 +53,7 @@ matches(#{kind := cancel, match := Match}, Payload) ->
 
 %% Act as the run's own context, with a command ID derived from the event, so a
 %% republished event or a lost reply never acts twice.
-deliver(Instance, Store, #{kind := Kind, workflow_id := W} = Watch, EventId, Type, Event) ->
+deliver(Instance, Store, Id, #{kind := Kind, workflow_id := W} = Watch, EventId, Type, Event) ->
     case loom_store:get(Store, projects, W) of
         {ok, P} ->
             Meta = loom_workflow:metadata(P),
@@ -61,15 +63,55 @@ deliver(Instance, Store, #{kind := Kind, workflow_id := W} = Watch, EventId, Typ
             Base = #{schema_version => 1, command_id => CommandId, workflow_id => W,
                 expected_revision => maps:get(revision, Meta)},
             case Kind of
-                wait ->
-                    Command = Base#{step_id => maps:get(step_id, Watch), signal_name => signal_name(Type), value => Event},
-                    outcome(loom_control:signal(Instance, Context, Command), resumed);
+                wait -> deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, 3);
                 cancel ->
                     Command = Base#{reason => <<"cancel_on event ", Type/binary>>},
                     outcome(loom_control:cancel(Instance, Context, Command), cancelled)
             end;
         _ -> gone
     end.
+
+%% Signal the waiting step, re-reading the revision when the run moved on. A step
+%% that recorded its wait but has not paused yet gets the event held instead.
+%% Only the first try uses the event's own command ID; a later try follows a
+%% refused one, which changed nothing.
+deliver_wait(Instance, Store, Id, #{workflow_id := W} = Watch, Type, Event, CommandId, Tries) ->
+    case loom_store:get(Store, projects, W) of
+        {ok, P} ->
+            Meta = loom_workflow:metadata(P),
+            Command = #{schema_version => 1, workflow_id => W, expected_revision => maps:get(revision, Meta),
+                command_id => case Tries of 3 -> CommandId; N -> <<CommandId/binary, "-", (integer_to_binary(N))/binary>> end,
+                step_id => maps:get(step_id, Watch), signal_name => signal_name(Type), value => Event},
+            case {loom_control:signal(Instance, maps:get(context, Meta), Command), Tries > 1} of
+                {{error, #{code := stale_revision}}, true} ->
+                    deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, Tries - 1);
+                {{error, #{code := signal_not_waiting}}, true} ->
+                    case hold(Store, Id, Watch, Type, Event) of
+                        paused -> deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, Tries - 1);
+                        Held -> Held
+                    end;
+                {Reply, _} -> outcome(Reply, resumed)
+            end;
+        _ -> gone
+    end.
+
+%% The step recorded its wait but has not paused yet (its attempt is still
+%% ending). Keep the event on the watch; the step takes it in its pause commit.
+%% If it paused meanwhile, deliver again; both checks serialize with that commit.
+hold(Store, Id, #{task_id := T, scope := Scope}, Type, Event) ->
+    loom_store:transaction(Store, fun() ->
+        case {loom_store:get(Store, tasks, T), maps:find(Id, watches(Store, Scope, Type))} of
+            {{ok, #task{status = waiting_signal}}, _} -> paused;
+            {{ok, #task{status = running} = Task}, {ok, Current}} ->
+                case loom_journal:waiting_entry(Store, Task) of
+                    #journal_entry{data = #{key := Key}} when element(4, Id) =:= Key ->
+                        save(Store, Scope, Type, (watches(Store, Scope, Type))#{Id => Current#{held => Event}}),
+                        held;
+                    _ -> gone
+                end;
+            _ -> gone
+        end
+    end).
 
 outcome({ok, _}, Done) -> Done;
 outcome({error, #{code := stale_revision}}, _) -> retry;
@@ -106,3 +148,18 @@ watches(Store, Scope, Type) ->
 save(Store, Scope, Type, Watches) ->
     ok = loom_store:put(Store, capacity_controls,
         #capacity_control{id = {event_watches, Scope, Type}, data = #{version => 1, watches => Watches}}).
+
+%% In a step's pause commit: the event held for its event wait, if one arrived
+%% before it paused. Removes the watch and returns the completed entry.
+take_held(Store, #task{project_id = W} = T, #{key := Key, signal_name := <<"event:", Type/binary>>}) ->
+    {ok, P} = loom_store:get(Store, projects, W),
+    Scope = maps:get(scope, maps:get(context, loom_workflow:metadata(P))),
+    Id = {wait, W, T#task.id, Key},
+    Watches = watches(Store, Scope, Type),
+    case maps:find(Id, Watches) of
+        {ok, #{held := Event}} ->
+            save(Store, Scope, Type, maps:remove(Id, Watches)),
+            loom_journal:resolve_waiting(Store, T, Event, #{wait_outcome => signalled});
+        _ -> none
+    end;
+take_held(_, _, _) -> none.

@@ -15,7 +15,7 @@
 %% the original sequence.
 -module(loom_inbox).
 -include_lib("loom_store/include/loom_store.hrl").
--export([send/3, signal_name/0, begin_receive/2, take/3, resolve_waiting/3, pending/2]).
+-export([send/3, signal_name/0, begin_receive/2, take/3, resolve_waiting/3]).
 
 -define(SIGNAL, <<"loom:message">>).
 -define(MAX_MESSAGES, 1000).
@@ -136,13 +136,6 @@ resolve_waiting(Store, T = #task{project_id = W, id = Id}, Value) ->
                 {ok, Entry} -> {ok, Entry, []};
                 none -> none
             end
-    end.
-
-%% Is the step's pending wait a message wait? (Used when an attempt yields.)
-pending(Store, T) ->
-    case loom_journal:waiting_entry(Store, T) of
-        #journal_entry{data = #{signal_name := ?SIGNAL}} -> true;
-        _ -> false
     end.
 
 message(Seq, #{message_id := MsgId, value := Value, sent_at_unix_ms := At}) ->

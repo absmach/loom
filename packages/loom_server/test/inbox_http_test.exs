@@ -150,6 +150,79 @@ defmodule Loom.Server.InboxHttpTest do
              Loom.Client.send_message(c.app, run, %{"message_id" => "c", "value" => 1})
   end
 
+  defp submit(c, id) do
+    {:ok, %{"workflow_id" => run}} =
+      Loom.Client.submit(c.app, %{
+        "command_id" => id,
+        "host_run_id" => id,
+        "workflow" => "chat",
+        "version" => "1",
+        "input" => %{}
+      })
+
+    run
+  end
+
+  defp yield(c, identity, key),
+    do:
+      {:ok, _} =
+        W.complete(
+          c.worker,
+          Map.merge(identity, %{"outcome" => "yielded", "output" => nil, "receipt_ref" => "loom:yield:" <> key})
+        )
+
+  # Sent or published after the step recorded its wait but before its attempt
+  # ended: the step takes it when it pauses and resumes at once.
+  test "a message or event arriving while the attempt ends is not lost", c do
+    run = submit(c, "race-message")
+    first = attempt(c, run, 1)
+    assert %{"state" => "yield"} = receive_message(c, first, "m1")
+    {:ok, _} = Loom.Client.send_message(c.app, run, %{"message_id" => "a", "value" => "early"})
+    yield(c, first, "m1")
+    second = attempt(c, run, 2)
+    assert %{"state" => "completed", "result" => %{"value" => "early"}} = receive_message(c, second, "m1")
+
+    run = submit(c, "race-event")
+    first = attempt(c, run, 1)
+
+    {:ok, %{"state" => "yield"}} =
+      W.journal_begin(
+        c.worker,
+        Map.merge(first, %{"key" => "e1", "kind" => "event", "event_type" => "paid", "filter" => [], "timeout_ms" => 60_000})
+      )
+
+    {:ok, _} =
+      Loom.Client.publish_event(c.app, %{"event_id" => "p1", "type" => "paid", "payload" => %{"n" => 1}})
+
+    # A second matching event does not replace the held one.
+    {:ok, _} =
+      Loom.Client.publish_event(c.app, %{"event_id" => "p2", "type" => "paid", "payload" => %{"n" => 2}})
+
+    yield(c, first, "e1")
+    second = attempt(c, run, 2)
+
+    assert {:ok, %{"state" => "completed", "result" => %{"payload" => %{"n" => 1}}}} =
+             W.journal_begin(
+               c.worker,
+               Map.merge(second, %{"key" => "e1", "kind" => "event", "event_type" => "paid", "filter" => [], "timeout_ms" => 60_000})
+             )
+  end
+
+  test "a remote step sleeps until an absolute time", c do
+    run = submit(c, "sleep-until")
+    first = attempt(c, run, 1)
+    at = System.system_time(:millisecond) + 100
+
+    assert {:ok, %{"state" => "yield"}} =
+             W.journal_begin(c.worker, Map.merge(first, %{"key" => "s", "kind" => "sleep", "until_unix_ms" => at}))
+
+    yield(c, first, "s")
+    second = attempt(c, run, 2)
+
+    assert {:ok, %{"state" => "completed"}} =
+             W.journal_begin(c.worker, Map.merge(second, %{"key" => "s", "kind" => "sleep", "until_unix_ms" => at}))
+  end
+
   defp eventually(fun, tries \\ 300)
   defp eventually(_, 0), do: flunk("condition timed out")
 
