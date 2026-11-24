@@ -16,10 +16,16 @@ const DIR = process.env.LOOM_AI_SDK_DIR;
 const LOOM_URL = process.env.LOOM_URL;
 let ai;
 let mock;
+let mcp;
 if (DIR) {
   const require = createRequire(join(DIR, "package.json"));
   ai = await import(pathToFileURL(require.resolve("ai")).href);
   mock = await import(pathToFileURL(require.resolve("ai/test")).href);
+  try {
+    mcp = await import(pathToFileURL(require.resolve("@ai-sdk/mcp")).href);
+  } catch {
+    mcp = undefined; // @ai-sdk/mcp is optional: its test is skipped
+  }
 }
 
 const usage = { inputTokens: { total: 5, noCache: 5 }, outputTokens: { total: 3, text: 3 } };
@@ -80,6 +86,55 @@ test("generateText with a tool loop reuses every recorded call", { skip: !DIR },
   const again = await research(new FakeContext(journal), model, counter);
   assert.deepEqual(again, first);
   assert.deepEqual([model.doGenerateCalls.length, counter.searches], [2, 1]);
+});
+
+// An MCP server in memory: one "search" tool, answered over the client's transport.
+function mcpTransport(counter) {
+  const transport = {
+    async start() {},
+    async close() {},
+    async send(message) {
+      if (message.id === undefined) return;
+      const reply = (result) => queueMicrotask(() => transport.onmessage?.({ jsonrpc: "2.0", id: message.id, result }));
+      if (message.method === "initialize") {
+        return reply({ protocolVersion: message.params.protocolVersion, capabilities: { tools: {} },
+          serverInfo: { name: "docs", version: "1" } });
+      }
+      if (message.method === "tools/list") {
+        return reply({ tools: [{ name: "search", inputSchema: { type: "object", properties: { q: { type: "string" } } } }] });
+      }
+      if (message.method === "tools/call") {
+        counter.searches += 1;
+        return reply({ content: [{ type: "text", text: `${message.params.arguments.q}-doc` }] });
+      }
+      queueMicrotask(() => transport.onmessage?.({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "no" } }));
+    },
+  };
+  return transport;
+}
+
+test("MCP client tools are journaled like any tool", { skip: !mcp }, async () => {
+  const journal = new Journal();
+  const model = agentModel();
+  const counter = { searches: 0 };
+  const run = async (ctx) => {
+    const client = await mcp.createMCPClient({ transport: mcpTransport(counter) });
+    try {
+      const { steps } = await ai.generateText({
+        model: journaledModel(ctx, model),
+        tools: journaledTools(ctx, await client.tools(), { effects: { search: "read_only" } }),
+        stopWhen: ai.stepCountIs(4),
+        prompt: "What is loom?",
+      });
+      return steps.length;
+    } finally {
+      await client.close();
+    }
+  };
+  assert.equal(await run(new FakeContext(journal)), 2);
+  assert.equal(await run(new FakeContext(journal)), 2);
+  assert.deepEqual([model.doGenerateCalls.length, counter.searches], [2, 1]);
+  assert.deepEqual([...journal.entries.keys()], ["model/0", "tool/search/call-1", "model/1"]);
 });
 
 test("streamText streams live, then replays the recorded stream", { skip: !DIR }, async () => {

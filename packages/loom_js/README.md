@@ -254,6 +254,12 @@ async function research(ctx) {
   settles a call a lost attempt left open. An entry's recorded value is limited to 64 KiB,
   and a step to 256 entries and 1 MiB.
 
+- **MCP tools.** Tools from an [MCP client](https://ai-sdk.dev/docs/ai-sdk-core/mcp-tools)
+  (`@ai-sdk/mcp`) are ordinary tools with `execute`, so
+  `journaledTools(ctx, await mcpClient.tools(), { effects })` journals each MCP tool
+  call under `tool/{name}/{toolCallId}` like any other. MCP annotations are hints, so
+  declare read-only tools in `effects` yourself.
+
 `journalMiddleware(ctx, options)` is the same journaling as middleware for
 `wrapLanguageModel({ model, middleware })`, to combine with other middleware.
 
