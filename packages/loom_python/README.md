@@ -117,6 +117,13 @@ The worker renews each claimed attempt's lease every 10 seconds and sets
 check it between steps. A request whose reply is lost is retried with the same body,
 because every worker route replays exactly.
 
+### Payload encryption
+
+`codec=AesGcmCodec(keys, current)` on `Worker` and `PushHandler` (and `Client` for
+`send_message` and `follow`) encrypts what goes to Loom and decrypts what comes back;
+it needs `pip install "loom-worker[encryption]"`. See
+[payload encryption](../../docs/payload-encryption.md).
+
 ### Lifecycle hooks
 
 `hooks=Hooks(...)` (on `Worker` and `PushHandler`) runs code around every attempt:

@@ -13,6 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 openai-agents = ["openai-agents>=0.26"]
+encryption = ["cryptography>=42"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

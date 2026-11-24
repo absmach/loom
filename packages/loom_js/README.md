@@ -161,6 +161,12 @@ await ctx.step("charge", "idempotent_mutation", ({ idempotencyKey }) =>
   stripe.paymentIntents.create(params, { idempotencyKey }));
 ```
 
+### Payload encryption
+
+`codec: aesGcmCodec({ keys, current })` on `Worker`, `createPushHandler` and `Client`
+encrypts what goes to Loom (inputs, step values, outputs, stream data, messages) and
+decrypts what comes back. See [payload encryption](../../docs/payload-encryption.md).
+
 ### Lifecycle hooks
 
 `hooks` (on `Worker` and `createPushHandler`) runs code around every attempt, for

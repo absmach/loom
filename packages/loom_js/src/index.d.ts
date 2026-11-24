@@ -20,6 +20,8 @@ export interface ClientOptions {
   timeoutMs?: number;
   retries?: number;
   fetch?: typeof fetch;
+  /** Encrypts run inputs, messages and signal values sent; decrypts runs and stream entries read. */
+  codec?: Codec;
 }
 
 export interface Submission {
@@ -171,6 +173,20 @@ export class Result {
 
 export type Handler = (ctx: Context) => Json | Result | void | Promise<Json | Result | void>;
 
+/** Payload encryption: values go to Loom encrypted and come back decrypted. */
+export interface Codec {
+  encode(value: Json): Promise<Json>;
+  decode(value: Json): Promise<Json>;
+}
+
+/**
+ * AES-256-GCM codec (deterministic, keyed by kid for rotation). Keys are 32 bytes or
+ * base64url; `current` names the key new values are encrypted with.
+ */
+export function aesGcmCodec(options: { keys: Record<string, Uint8Array | string>; current: string }): Codec;
+export function isEncrypted(value: unknown): boolean;
+export const plainCodec: Codec;
+
 /** One run metadata update. */
 export type MetadataUpdate = { op: "set"; key: string; value: Json } | { op: "delete"; key: string };
 
@@ -193,6 +209,8 @@ export interface Hooks {
 
 export interface WorkerOptions {
   hooks?: Hooks;
+  /** Payload encryption for step values, outputs, child inputs and stream data. */
+  codec?: Codec;
   name?: string;
   labels?: Record<string, string>;
   instance?: string;
@@ -236,6 +254,7 @@ export interface PushHandlerOptions {
   waitUntil?: (work: Promise<unknown>) => void;
   logger?: WorkerOptions["logger"];
   hooks?: Hooks;
+  codec?: Codec;
   fetch?: typeof fetch;
 }
 

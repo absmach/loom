@@ -2,6 +2,7 @@
 
 import { LoomError, TransportError } from "./errors.js";
 import { streamRun } from "./stream.js";
+import { plainCodec } from "./codec.js";
 
 export { LoomError, TransportError };
 
@@ -18,7 +19,7 @@ export { LoomError, TransportError };
  * request whose reply was lost is retried with the same body.
  */
 export class Client {
-  constructor({ url, token, headers = {}, timeoutMs = 10000, retries = 3, fetch: fetchImpl } = {}) {
+  constructor({ url, token, headers = {}, timeoutMs = 10000, retries = 3, fetch: fetchImpl, codec } = {}) {
     if (!url) throw new TypeError("url is required");
     this.url = url.replace(/\/$/, "");
     this.token = token;
@@ -26,6 +27,9 @@ export class Client {
     this.timeoutMs = timeoutMs;
     this.retries = retries;
     this.fetch = fetchImpl || globalThis.fetch;
+    // Payload encryption (aesGcmCodec): encrypts run inputs, messages and signal
+    // values sent, and decrypts runs and stream entries read.
+    this.codec = codec ?? plainCodec;
   }
 
   async request(method, path, body, { timeoutMs = this.timeoutMs } = {}) {
@@ -73,17 +77,25 @@ export class Client {
   }
 
   /** Start a run. `body` is the submit body: command_id, workflow, version, host_run_id, input, priority?. */
-  submit(body) {
-    return this.post("/v1/runs", body);
+  async submit(body) {
+    return this.post("/v1/runs", await this.#encodeInput(body));
   }
 
   /** Submit 1..100 runs in one call; each item is accepted or rejected independently, in order. */
-  submitMany(runs) {
-    return this.post("/v1/runs/bulk", { runs });
+  async submitMany(runs) {
+    return this.post("/v1/runs/bulk", { runs: await Promise.all(runs.map((r) => this.#encodeInput(r))) });
   }
 
-  getRun(runId) {
-    return this.get(`/v1/runs/${encodeURIComponent(runId)}`);
+  async getRun(runId) {
+    return this.codec.decode(await this.get(`/v1/runs/${encodeURIComponent(runId)}`));
+  }
+
+  async #encodeInput(body) {
+    return "input" in (body ?? {}) ? { ...body, input: await this.codec.encode(body.input) } : body;
+  }
+
+  async #encodeValue(body) {
+    return "value" in (body ?? {}) ? { ...body, value: await this.codec.encode(body.value) } : body;
   }
 
   /** List runs; `query` holds list filters such as status, limit and cursor. */
@@ -112,13 +124,13 @@ export class Client {
    * receives it (ctx.receive), in order and once; a resend of the same message_id is
    * harmless. Resolves { sequence }.
    */
-  sendMessage(runId, body) {
-    return this.post(`/v1/runs/${encodeURIComponent(runId)}/messages`, body);
+  async sendMessage(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/messages`, await this.#encodeValue(body));
   }
 
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
-  signal(runId, body) {
-    return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, body);
+  async signal(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, await this.#encodeValue(body));
   }
 
   /** Cancel a run: { command_id, expected_revision, reason }. */
@@ -143,7 +155,12 @@ export class Client {
 
   /** Async iterator over a run's stream entries until the run finishes (see streamRun). */
   follow(runId, options = {}) {
-    return streamRun({ url: this.url, token: this.token, headers: this.headers, fetch: this.fetch, runId, ...options });
+    const entries = streamRun({ url: this.url, token: this.token, headers: this.headers, fetch: this.fetch, runId, ...options });
+    if (this.codec === plainCodec) return entries;
+    const codec = this.codec;
+    return (async function* decrypted() {
+      for await (const entry of entries) yield { ...entry, data: await codec.decode(entry.data) };
+    })();
   }
 }
 

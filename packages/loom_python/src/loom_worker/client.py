@@ -33,11 +33,15 @@ class Client:
     """
 
     def __init__(self, url: str, token: Union[str, Callable[[], str]], timeout: float = 10.0,
-                 retries: int = 3):
+                 retries: int = 3, codec: Any = None):
         self.url = url.rstrip("/")
         self._token = token
         self.timeout = timeout
         self.retries = retries
+        # Payload encryption for application calls: send_message values go out
+        # encrypted and follow() decrypts stream data. Encrypt run inputs with
+        # codec.encode before submitting and decrypt runs read with codec.decode.
+        self.codec = codec
 
     def token(self) -> str:
         return self._token() if callable(self._token) else self._token
@@ -79,6 +83,8 @@ class Client:
         while True:
             page = self.get(f"/v1/runs/{run_id}/stream?after={after}&limit={limit}&wait_ms={wait_ms}")
             for entry in page["entries"]:
+                if self.codec is not None:
+                    entry = {**entry, "data": self.codec.decode(entry.get("data"))}
                 yield entry
             after = page["next_after"]
             if page["complete"]:
@@ -90,6 +96,8 @@ class Client:
 
     def send_message(self, run_id: str, message_id: str, value: Any) -> Any:
         """Send a message to a run's inbox; it queues until a step receives it."""
+        if self.codec is not None:
+            value = self.codec.encode(value)
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/messages",
                          {"message_id": message_id, "value": value})
 

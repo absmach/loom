@@ -79,6 +79,9 @@ failure. Any other error, or a panic, is reported as uncertain with reason
 repeat, Loom then starts a new attempt at once. `c.Context()` is cancelled when Loom
 requests cancellation or the lease is lost.
 
+`Worker.Codec` (`loom.NewAESGCM(keys, current)`) encrypts what goes to Loom and
+decrypts what the handler reads; see [payload encryption](../../docs/payload-encryption.md).
+
 `Worker.Hooks` (`OnStart`, `OnSuccess`, `OnFailure`, `OnWait`, `OnComplete`,
 `Middleware`) run around every attempt, as in the JavaScript and Python SDKs.
 

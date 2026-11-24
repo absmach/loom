@@ -72,6 +72,35 @@ type Context struct {
 	cancel  context.CancelCauseFunc
 	mu      sync.Mutex
 	yielded string
+	codec   Codec
+}
+
+// UseCodec sets payload encryption for this attempt and decrypts its input (the
+// Worker does this when its Codec is set).
+func (c *Context) UseCodec(codec Codec) error {
+	if codec == nil {
+		return nil
+	}
+	c.codec = codec
+	input, err := codec.Decode(c.Envelope.Input)
+	if err == nil {
+		c.Envelope.Input = input
+	}
+	return err
+}
+
+func (c *Context) encode(v any) (any, error) {
+	if c.codec == nil {
+		return v, nil
+	}
+	return c.codec.Encode(v)
+}
+
+func (c *Context) decode(raw json.RawMessage) (json.RawMessage, error) {
+	if c.codec == nil {
+		return raw, nil
+	}
+	return c.codec.Decode(raw)
 }
 
 // Envelope is the claimed attempt's work: operation, generation and input.
@@ -144,15 +173,28 @@ func (c *Context) begin(fields map[string]any) (*reply, error) {
 	for k, v := range fields {
 		body[k] = v
 	}
+	if input, ok := fields["input"]; ok {
+		encoded, err := c.encode(input)
+		if err != nil {
+			return nil, err
+		}
+		body["input"] = encoded
+	}
 	var r reply
 	if err := c.client.Post(c.ctx, "/v1/worker/journal_begin", body, &r); err != nil {
 		return nil, err
 	}
-	return &r, nil
+	result, err := c.decode(r.Result)
+	r.Result = result
+	return &r, err
 }
 
 func (c *Context) commit(key, outcome string, result any) error {
-	body := map[string]any{"key": key, "outcome": outcome, "result": result}
+	encoded, err := c.encode(result)
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"key": key, "outcome": outcome, "result": encoded}
 	for k, v := range c.identity {
 		body[k] = v
 	}
@@ -430,14 +472,18 @@ func (c *Context) Join(key string, spawnKeys ...string) (map[string]Child, error
 
 // Emit appends data (JSON) to the run's output stream; returns its sequence.
 func (c *Context) Emit(channel string, data any) (int64, error) {
-	body := map[string]any{"channel": channel, "data": data}
+	encoded, err := c.encode(data)
+	if err != nil {
+		return 0, err
+	}
+	body := map[string]any{"channel": channel, "data": encoded}
 	for k, v := range c.identity {
 		body[k] = v
 	}
 	var r struct {
 		Sequence int64 `json:"sequence"`
 	}
-	err := c.client.Post(c.ctx, "/v1/worker/stream_emit", body, &r)
+	err = c.client.Post(c.ctx, "/v1/worker/stream_emit", body, &r)
 	return r.Sequence, err
 }
 

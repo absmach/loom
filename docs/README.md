@@ -24,6 +24,7 @@ are learning to use Loom; use the references below for integration and operation
 | Run coding workflows and configure agent adapters | [Loom Code](coding-workflows.md) |
 | Configure PostgreSQL and host instances | [Configuration](configuration.md) |
 | Use loops, signals, children, leases and tracing | [Execution primitives](execution-primitives.md) |
+| Encrypt run data so Loom stores only ciphertext | [Payload encryption](payload-encryption.md) |
 | Configure pools, runtime bindings and Airlock | [Runtime admission](runtime-admission.md) |
 | Understand execution accounting and billing boundaries | [Accounting and Airlock reference](internal/execution-accounting.md) |
 | Schedule recurring work and handle timezones | [Scheduling](scheduling.md) |

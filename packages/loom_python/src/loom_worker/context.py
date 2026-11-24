@@ -9,6 +9,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .client import Client, LoomError
+from .codec import PlainCodec
 
 EFFECTS = ("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
 
@@ -75,10 +76,13 @@ class StepError(Exception):
 class Context:
     """One claimed attempt. Created by the worker; passed to the handler."""
 
-    def __init__(self, client: Client, identity: Dict[str, str], envelope: Dict[str, Any]):
+    def __init__(self, client: Client, identity: Dict[str, str], envelope: Dict[str, Any], codec: Any = None):
         self._client = client
         self.identity = identity
-        self.envelope = envelope
+        # Payload encryption (AesGcmCodec): values go to Loom encrypted and come back
+        # decrypted; the attempt's input is decrypted here.
+        self.codec = codec or PlainCodec()
+        self.envelope = {**envelope, "input": self.codec.decode(envelope.get("input", {}))}
         self.cancelled = threading.Event()
         # Push invocations only: when Loom stops waiting, and a hook the push handler
         # uses to pause before a new step when time runs short.
@@ -110,7 +114,12 @@ class Context:
         return self.envelope.get("generation", 1)
 
     def _begin(self, fields: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.post("/v1/worker/journal_begin", {**self.identity, **fields})
+        if "input" in fields:
+            fields = {**fields, "input": self.codec.encode(fields["input"])}
+        reply = self._client.post("/v1/worker/journal_begin", {**self.identity, **fields})
+        if isinstance(reply, dict) and "result" in reply:
+            reply = {**reply, "result": self.codec.decode(reply["result"])}
+        return reply
 
     def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None) -> Any:
@@ -184,7 +193,7 @@ class Context:
 
     def _commit(self, key: str, outcome: str, result: Any) -> None:
         self._client.post("/v1/worker/journal_commit",
-                          {**self.identity, "key": key, "outcome": outcome, "result": result})
+                          {**self.identity, "key": key, "outcome": outcome, "result": self.codec.encode(result)})
 
     def emit(self, channel: str, data: Any) -> int:
         """Append ``data`` (JSON) to the run's output stream; returns its sequence.
@@ -192,7 +201,8 @@ class Context:
         Readers follow the stream with ``Client.follow`` or the JavaScript client.
         Batch tokens (for example every 100 ms) rather than emitting each one.
         """
-        reply = self._client.post("/v1/worker/stream_emit", {**self.identity, "channel": channel, "data": data})
+        reply = self._client.post("/v1/worker/stream_emit", {**self.identity, "channel": channel,
+                                                              "data": self.codec.encode(data)})
         return reply["sequence"]
 
     def sleep_until(self, key: str, until: Any) -> None:

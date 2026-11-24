@@ -2,8 +2,7 @@
 // signature, run the handler for the attempt, and answer with its completion.
 
 import { Client } from "./client.js";
-import { Context } from "./context.js";
-import { runHandler } from "./worker.js";
+import { contextFor, runHandler } from "./worker.js";
 
 /**
  * A Fetch API handler, `(Request) => Promise<Response>`, for Vercel, Cloudflare
@@ -30,7 +29,7 @@ import { runHandler } from "./worker.js";
  */
 export function createPushHandler({
   secret, secrets, handlers, toleranceS = 300, logger = console, fetch: fetchImpl, autoYield = true, reserveMs, waitUntil,
-  hooks = {},
+  hooks = {}, codec,
 } = {}) {
   const keys = [...(secrets ?? []), ...(secret ? [secret] : [])].map(secretBytes);
   if (keys.length === 0) throw new TypeError("secret is required");
@@ -57,7 +56,7 @@ export function createPushHandler({
       return reply(200, { outcome: "failed", output: { reason: "no_handler" }, receipt_ref: "loom-js:no-handler", retryable: false });
     }
     const client = new Client({ url, token, fetch: fetchImpl });
-    const ctx = new Context(client, identity, envelope);
+    const ctx = await contextFor(client, identity, envelope, codec);
     ctx.deadlineUnixMs = invocation.deadline_unix_ms;
     if (autoYield && Number.isFinite(ctx.deadlineUnixMs)) {
       const reserve = reserveMs ?? Math.max(5000, (ctx.deadlineUnixMs - Date.now()) / 10);

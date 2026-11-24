@@ -1,0 +1,80 @@
+package loom
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func testCodec(t *testing.T) *AESGCM {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	c, err := NewAESGCM(map[string][]byte{"k1": key}, "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestCodecMatchesTheSharedVector(t *testing.T) {
+	v, err := testCodec(t).Encode(map[string]any{"a": 1, "s": "héllo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(v)
+	want := `{"loom:encrypted":{"v":1,"alg":"A256GCM","kid":"k1","iv":"SOA3gpswRfuVYk5L","data":"Ra9Ddbdc0SoDDzU_D5XUtfi2NcnPNV-pC3PysRfzAcexSKKb"}}`
+	if string(raw) != want {
+		t.Fatalf("got %s", raw)
+	}
+}
+
+func TestEncryptedStepsReplayAndOutputs(t *testing.T) {
+	f, client := setup(t)
+	codec := testCodec(t)
+	secret, _ := codec.Encode(map[string]any{"n": 20})
+	f.envelope["input"] = map[string]any{"workflow": secret}
+	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a1", Operation: "calc", OperationVersion: "1"}}
+	runs := 0
+	handler := func(c *Context) (any, error) {
+		var input struct{ N int }
+		if err := c.WorkflowInput(&input); err != nil {
+			return nil, err
+		}
+		return Step(c, "add", ReadOnly, func(StepInfo) (int, error) { runs++; return input.N + 1, nil },
+			StepOptions{Input: map[string]any{"n": input.N}})
+	}
+	w := &Worker{Client: client, Codec: codec, Logger: quiet, Handlers: map[Operation]Handler{{"calc", "1"}: handler}}
+	if n, err := w.RunOnce(context.Background()); err != nil || n != 1 {
+		t.Fatalf("ran %d, %v", n, err)
+	}
+	entry := f.entries["add"]
+	for _, v := range []any{entry["input"], entry["result"], f.completed["output"]} {
+		raw, _ := json.Marshal(v)
+		if !isEncrypted(raw) {
+			t.Fatalf("sent plaintext %s", raw)
+		}
+	}
+	out, _ := json.Marshal(f.completed["output"])
+	plain, err := codec.Decode(out)
+	if err != nil || string(plain) != "21" {
+		t.Fatalf("output %s, %v", plain, err)
+	}
+	// A second attempt replays the encrypted record and decrypts it.
+	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a2", Operation: "calc", OperationVersion: "1"}}
+	if _, err := w.RunOnce(context.Background()); err != nil || runs != 1 {
+		t.Fatalf("runs %d, %v", runs, err)
+	}
+	// Loom's own reasons stay readable.
+	failed := RunHandler(func(*Context) (any, error) { return nil, errors.New("x") }, attempt(t, client, "a3"), Hooks{}, quiet)
+	if _, ok := failed["output"].(map[string]any)["reason"]; !ok {
+		t.Fatalf("reason encrypted: %v", failed)
+	}
+	other, _ := NewAESGCM(map[string][]byte{"k2": make([]byte, 32)}, "k2")
+	if _, err := other.Decode(out); err == nil || !strings.Contains(err.Error(), "no key for kid k1") {
+		t.Fatalf("got %v", err)
+	}
+}

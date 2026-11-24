@@ -124,6 +124,40 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(client.calls[0], ("/v1/worker/metadata", {**IDENTITY, "updates": [
             {"op": "set", "key": "phase", "value": "indexing"}]}))
 
+    def test_an_encrypting_codec_keeps_payloads_from_loom(self):
+        try:
+            from loom_worker import AesGcmCodec, is_encrypted
+            codec = AesGcmCodec({"k1": bytes(range(32))}, "k1")
+        except ImportError:
+            self.skipTest("cryptography is not installed")
+        # The vector the JavaScript and Go SDKs check too.
+        self.assertEqual(codec.encode({"a": 1, "s": "héllo"}), {"loom:encrypted": {
+            "v": 1, "alg": "A256GCM", "kid": "k1", "iv": "SOA3gpswRfuVYk5L",
+            "data": "Ra9Ddbdc0SoDDzU_D5XUtfi2NcnPNV-pC3PysRfzAcexSKKb"}})
+
+        secret = codec.encode({"ssn": "123"})
+        first = FakeClient([{"state": "new"}, {}])
+        ctx = Context(first, IDENTITY, {"input": {"workflow": secret}}, codec)
+        self.assertEqual(ctx.workflow_input, {"ssn": "123"})
+        self.assertEqual(ctx.step("look", "read_only", lambda: {"found": True}, input={"q": "x"}), {"found": True})
+        begin, commit = first.calls[0][1], first.calls[1][1]
+        self.assertTrue(is_encrypted(begin["input"]) and is_encrypted(commit["result"]))
+        self.assertEqual(begin["input"], codec.encode({"q": "x"}))
+
+        again = Context(FakeClient([{"state": "completed", "result": commit["result"]}]), IDENTITY, {}, codec)
+        self.assertEqual(again.step("look", "read_only", lambda: self.fail("ran again"), input={"q": "x"}),
+                         {"found": True})
+        done = run_handler(lambda c: {"answer": 42}, Context(FakeClient([]), IDENTITY, {}, codec))
+        self.assertEqual(codec.decode(done["output"]), {"answer": 42})
+        logging.disable(logging.CRITICAL)
+        try:
+            lost = run_handler(lambda c: 1 / 0, Context(FakeClient([]), IDENTITY, {}, codec))
+        finally:
+            logging.disable(logging.NOTSET)
+        self.assertEqual(lost["output"], {"reason": "executor_failed"})
+        with self.assertRaisesRegex(ValueError, "no key for kid k1"):
+            AesGcmCodec({"k2": bytes(32)}, "k2").decode(secret)
+
     def test_create_waitpoint_returns_the_token_and_url(self):
         client = FakeClient([{"state": "completed", "result": {"token": "wp_abc"}}])
         client.url = "http://loom.test"

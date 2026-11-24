@@ -3,6 +3,7 @@
 
 export { LoomError, TransportError } from "./errors.js";
 export { Client } from "./client.js";
+export { aesGcmCodec, isEncrypted, plainCodec } from "./codec.js";
 export { followRun, streamRun, LoomStreamError } from "./stream.js";
 export {
   ContinueAsNew, Context, EFFECTS, Failed, StepError, StepFailure, UnresolvedEffect, Yield, isYield,

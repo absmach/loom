@@ -3,6 +3,7 @@
 import { LoomError, TransportError } from "./errors.js";
 import { sleep } from "./client.js";
 import { ContinueAsNew, Context, Failed, UnresolvedEffect, Yield } from "./context.js";
+import { plainCodec } from "./codec.js";
 
 /** Return from a handler to attach a receipt to a completed result. */
 export class Result {
@@ -30,13 +31,16 @@ export class Result {
  *   concurrency  Attempts run at once (default 1).
  *   heartbeatMs  Lease renewal interval (default 10000).
  *   logger       { info, warn, error } (default console).
+ *   codec        Payload encryption (aesGcmCodec): step inputs and results, outputs,
+ *                child inputs and stream data go to Loom encrypted; the attempt's
+ *                input and recorded results are decrypted for the handler.
  *   hooks        Lifecycle hooks for every attempt (see runHandler):
  *                { onStart(ctx), onSuccess(ctx, output), onFailure(ctx, completion),
  *                  onWait(ctx, completion), onComplete(ctx, completion),
  *                  middleware: [async (ctx, next) => next()] }.
  */
 export class Worker {
-  constructor(client, handlers, { name = "js", labels = {}, instance, concurrency = 1, heartbeatMs = 10000, logger = console, hooks = {} } = {}) {
+  constructor(client, handlers, { name = "js", labels = {}, instance, concurrency = 1, heartbeatMs = 10000, logger = console, hooks = {}, codec } = {}) {
     this.client = client;
     this.handlers = new Map();
     for (const [operation, versions] of Object.entries(handlers ?? {})) {
@@ -51,6 +55,7 @@ export class Worker {
     this.concurrency = concurrency;
     this.heartbeatMs = heartbeatMs;
     this.hooks = hooks;
+    this.codec = codec ?? plainCodec;
     this.logger = logger;
     this.placement = {
       labels: Object.fromEntries(Object.entries(labels).map(([k, v]) => [String(k), String(v)])),
@@ -127,7 +132,7 @@ export class Worker {
     const envelope = claim.envelope;
     const handler = this.handlers.get(key(envelope.operation, envelope.operation_version));
     if (!handler) return false;
-    const ctx = new Context(this.client, identity, envelope);
+    const ctx = await contextFor(this.client, identity, envelope, this.codec);
     const stop = new AbortController();
     const beat = this.#heartbeat(identity, ctx, stop.signal);
     let completion;
@@ -180,7 +185,19 @@ export async function runHandler(handler, ctx, logger = console, hooks = {}) {
   const run = (hooks.middleware ?? []).reduceRight((next, middleware) => () => middleware(ctx, next), inner);
   const completion = await settle(run, ctx, logger);
   await after(hooks, ctx, completion, logger);
+  // Encrypt what the handler returned; Loom's own reasons stay readable to it.
+  if (completion[USER] && ctx.codec) completion.output = await ctx.codec.encode(completion.output);
+  delete completion[USER];
   return completion;
+}
+
+const USER = Symbol("user output");
+
+/** A Context whose envelope input is decrypted with `codec`. Shared with createPushHandler. */
+export async function contextFor(client, identity, envelope, codec = plainCodec) {
+  const ctx = new Context(client, identity, { ...envelope, input: await codec.decode(envelope.input ?? {}) });
+  ctx.codec = codec;
+  return ctx;
 }
 
 // The attempt's outcome is settled before these run: an error here is logged only.
@@ -210,6 +227,7 @@ async function settle(run, ctx, logger) {
     }
     if (error instanceof Failed) {
       return {
+        [USER]: true,
         outcome: "failed",
         output: error.output ?? null,
         receipt_ref: receipt,
@@ -222,8 +240,8 @@ async function settle(run, ctx, logger) {
   }
   // A handler that caught the Yield and returned still ends the attempt as yielded.
   if (ctx.yielded !== null) return yielded(ctx.yielded);
-  if (value instanceof Result) return { outcome: "completed", output: value.output ?? null, receipt_ref: value.receiptRef || receipt };
-  return { outcome: "completed", output: value ?? null, receipt_ref: receipt };
+  if (value instanceof Result) return { [USER]: true, outcome: "completed", output: value.output ?? null, receipt_ref: value.receiptRef || receipt };
+  return { [USER]: true, outcome: "completed", output: value ?? null, receipt_ref: receipt };
 }
 
 const key = (operation, version) => JSON.stringify([operation, version]);

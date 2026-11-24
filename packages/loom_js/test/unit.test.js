@@ -327,3 +327,34 @@ test("setMetadata posts one set update and returns the run's metadata", async ()
   assert.deepEqual(await new Context(client, IDENTITY, {}).setMetadata("phase", "indexing"), { phase: "indexing" });
   assert.deepEqual(client.calls[0], ["/v1/worker/metadata", { ...IDENTITY, updates: [{ op: "set", key: "phase", value: "indexing" }] }]);
 });
+
+test("an encrypting codec keeps payloads from Loom and replays them decrypted", async () => {
+  const { aesGcmCodec, isEncrypted } = await import("../src/codec.js");
+  const { contextFor } = await import("../src/worker.js");
+  const key = new Uint8Array(32).map((_, i) => i);
+  const codec = aesGcmCodec({ keys: { k1: key }, current: "k1" });
+  // The vector the Python and Go SDKs check too.
+  assert.deepEqual(await codec.encode({ a: 1, s: "héllo" }), { "loom:encrypted": { v: 1, alg: "A256GCM", kid: "k1",
+    iv: "SOA3gpswRfuVYk5L", data: "Ra9Ddbdc0SoDDzU_D5XUtfi2NcnPNV-pC3PysRfzAcexSKKb" } });
+
+  const secret = await codec.encode({ ssn: "123" });
+  const first = new FakeClient([{ state: "new" }, {}]);
+  const ctx = await contextFor(first, IDENTITY, { input: { workflow: secret } }, codec);
+  assert.deepEqual(ctx.workflowInput, { ssn: "123" });
+  assert.deepEqual(await ctx.step("look", "read_only", () => ({ found: true }), { input: { q: "x" } }), { found: true });
+  const [[, begin], [, commit]] = first.calls;
+  assert.ok(isEncrypted(begin.input) && isEncrypted(commit.result));
+  // Deterministic, so a later attempt's input matches the recorded one.
+  assert.deepEqual(begin.input, await codec.encode({ q: "x" }));
+
+  const again = await contextFor(new FakeClient([{ state: "completed", result: commit.result }]), IDENTITY, {}, codec);
+  assert.deepEqual(await again.step("look", "read_only", () => assert.fail("ran again"), { input: { q: "x" } }), { found: true });
+
+  const done = await runHandler(() => ({ answer: 42 }), await contextFor(new FakeClient([]), IDENTITY, {}, codec), quiet);
+  assert.deepEqual(await codec.decode(done.output), { answer: 42 });
+  const lost = await runHandler(() => { throw new Error("x"); }, await contextFor(new FakeClient([]), IDENTITY, {}, codec), quiet);
+  assert.deepEqual(lost.output, { reason: "executor_failed" });
+
+  const other = aesGcmCodec({ keys: { k2: new Uint8Array(32) }, current: "k2" });
+  await assert.rejects(other.decode(secret), /no key for kid k1/);
+});

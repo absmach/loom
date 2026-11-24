@@ -54,7 +54,7 @@ class PushHandler:
     def __init__(self, secrets: Union[Secret, Iterable[Secret]], handlers: Dict[Tuple[str, str], Handler],
                  tolerance_s: int = 300, auto_yield: bool = True, reserve_ms: Optional[int] = None,
                  client_factory: Callable[[str, str], Client] = lambda url, token: Client(url, token),
-                 hooks: Optional[Hooks] = None):
+                 hooks: Optional[Hooks] = None, codec: Any = None):
         listed = [secrets] if isinstance(secrets, (str, bytes)) else list(secrets)
         self.keys: List[bytes] = [_secret_bytes(s) for s in listed]
         if not self.keys:
@@ -67,6 +67,7 @@ class PushHandler:
         self.reserve_ms = reserve_ms
         self.client_factory = client_factory
         self.hooks = hooks
+        self.codec = codec
 
     def handle(self, method: str, headers: Mapping[str, str], body: bytes) -> Response:
         """Return ``(status, headers, body)`` for one HTTP request. Header names are case-insensitive."""
@@ -85,7 +86,8 @@ class PushHandler:
         if handler is None:
             return _reply(200, {"outcome": "failed", "output": {"reason": "no_handler"},
                                 "receipt_ref": "loom-python:no-handler", "retryable": False})
-        ctx = Context(self.client_factory(invocation["callback_url"], invocation["token"]), identity, envelope)
+        ctx = Context(self.client_factory(invocation["callback_url"], invocation["token"]), identity, envelope,
+                      self.codec)
         ctx.deadline_unix_ms = invocation.get("deadline_unix_ms")
         if self.auto_yield and isinstance(ctx.deadline_unix_ms, int):
             reserve = self.reserve_ms

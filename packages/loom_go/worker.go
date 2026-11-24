@@ -71,6 +71,9 @@ type Worker struct {
 	Heartbeat   time.Duration // lease renewal interval (default 10 s)
 	Hooks       Hooks
 	Logger      *slog.Logger
+	// Codec encrypts step values, outputs, child inputs and stream data sent to
+	// Loom and decrypts what the handler reads (NewAESGCM).
+	Codec Codec
 }
 
 // Attempt is a discovered attempt.
@@ -223,6 +226,9 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if err := c.UseCodec(w.Codec); err != nil {
+		return false, err
+	}
 	handler, ok := w.Handlers[Operation{c.Envelope.Operation, c.Envelope.OperationVersion}]
 	if !ok {
 		return false, nil
@@ -287,6 +293,8 @@ func RunHandler(handler Handler, c *Context, hooks Hooks, logger *slog.Logger) C
 		run = func() (any, error) { return middleware(c, next) }
 	}
 	completion := settle(run, c, logger)
+	user := completion[userOutput] == true
+	delete(completion, userOutput)
 	func() {
 		defer func() {
 			if p := recover(); p != nil {
@@ -311,8 +319,21 @@ func RunHandler(handler Handler, c *Context, hooks Hooks, logger *slog.Logger) C
 			hooks.OnComplete(c, completion)
 		}
 	}()
+	// Encrypt what the handler returned; Loom's own reasons stay readable to it.
+	if user && c.codec != nil {
+		encoded, err := c.codec.Encode(completion["output"])
+		if err != nil {
+			logger.Error("loom output encryption failed", "attempt_id", c.AttemptID(), "error", err)
+			return Completion{"outcome": "uncertain", "output": map[string]any{"reason": "executor_failed"},
+				"receipt_ref": "loom-go:" + c.AttemptID()}
+		}
+		completion["output"] = encoded
+	}
 	return completion
 }
+
+// userOutput marks a completion whose output the handler produced.
+const userOutput = "\x00user"
 
 func settle(run func() (any, error), c *Context, logger *slog.Logger) (completion Completion) {
 	receipt := "loom-go:" + c.AttemptID()
@@ -344,7 +365,7 @@ func settle(run func() (any, error), c *Context, logger *slog.Logger) (completio
 		return Completion{"outcome": "uncertain", "output": map[string]any{"reason": "unresolved_effect",
 			"key": unresolved.Key}, "receipt_ref": receipt}
 	case errors.As(err, &failed):
-		body := Completion{"outcome": "failed", "output": failed.Output, "receipt_ref": receipt}
+		body := Completion{"outcome": "failed", "output": failed.Output, "receipt_ref": receipt, userOutput: true}
 		if failed.Retryable != nil {
 			body["retryable"] = *failed.Retryable
 		}
@@ -361,9 +382,9 @@ func settle(run func() (any, error), c *Context, logger *slog.Logger) (completio
 		if r.ReceiptRef != "" {
 			receipt = r.ReceiptRef
 		}
-		return Completion{"outcome": "completed", "output": r.Output, "receipt_ref": receipt}
+		return Completion{"outcome": "completed", "output": r.Output, "receipt_ref": receipt, userOutput: true}
 	}
-	return Completion{"outcome": "completed", "output": value, "receipt_ref": receipt}
+	return Completion{"outcome": "completed", "output": value, "receipt_ref": receipt, userOutput: true}
 }
 
 // rawJSON keeps a JSON value undecoded.

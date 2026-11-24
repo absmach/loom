@@ -1,4 +1,5 @@
 // The journal API a handler uses inside one claimed attempt.
+import { plainCodec } from "./codec.js";
 
 export const EFFECTS = Object.freeze(["read_only", "billable", "idempotent_mutation", "uncertain_mutation"]);
 
@@ -83,6 +84,8 @@ export class Context {
     this.envelope = envelope;
     this.controller = new AbortController();
     this.yielded = null;
+    // Payload encryption (aesGcmCodec); set by Worker and createPushHandler.
+    this.codec = plainCodec;
     // Set by createPushHandler: ends the attempt before a new step when time runs short.
     this.beforeStep = null;
   }
@@ -114,13 +117,19 @@ export class Context {
     return this.envelope.generation ?? 1;
   }
 
+  // With a codec (payload encryption), values go to Loom encrypted and come back
+  // decrypted; Loom compares a step's input across attempts, so encryption is
+  // deterministic.
   async #begin(fields) {
     if (this.yielded !== null) throw new Yield(this.yielded);
-    return this.client.post("/v1/worker/journal_begin", { ...this.identity, ...fields });
+    const body = "input" in fields ? { ...fields, input: await this.codec.encode(fields.input) } : fields;
+    const reply = await this.client.post("/v1/worker/journal_begin", { ...this.identity, ...body });
+    return reply && "result" in reply ? { ...reply, result: await this.codec.decode(reply.result) } : reply;
   }
 
   async #commit(key, outcome, result) {
-    await this.client.post("/v1/worker/journal_commit", { ...this.identity, key, outcome, result: result ?? null });
+    await this.client.post("/v1/worker/journal_commit",
+      { ...this.identity, key, outcome, result: await this.codec.encode(result ?? null) });
   }
 
   /**
@@ -174,7 +183,8 @@ export class Context {
    * Batch tokens (for example every 100 ms) rather than emitting each one.
    */
   async emit(channel, data) {
-    const reply = await this.client.post("/v1/worker/stream_emit", { ...this.identity, channel, data });
+    const reply = await this.client.post("/v1/worker/stream_emit",
+      { ...this.identity, channel, data: await this.codec.encode(data ?? null) });
     return reply.sequence;
   }
 

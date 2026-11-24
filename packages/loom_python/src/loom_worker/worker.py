@@ -36,11 +36,13 @@ class Worker:
     def __init__(self, client: Client, handlers: Dict[Tuple[str, str], Handler],
                  name: str = "python", heartbeat_s: float = 10.0,
                  labels: Optional[Dict[str, str]] = None, instance: Optional[str] = None,
-                 hooks: Optional["Hooks"] = None):
+                 hooks: Optional["Hooks"] = None, codec: Any = None):
         """``labels`` (up to 16 string pairs, e.g. ``{"gpu": "a100"}``) are matched against a
         step's ``placement``; ``instance`` names this process for sticky definitions
         (default: ``name``). Both are sent with discovery and claims. ``hooks`` are
-        lifecycle hooks for every attempt (``Hooks``)."""
+        lifecycle hooks for every attempt (``Hooks``). ``codec`` (``AesGcmCodec``)
+        encrypts step values, outputs, child inputs and stream data sent to Loom and
+        decrypts what the handler reads."""
         if not handlers:
             raise ValueError("register at least one handler")
         self.client = client
@@ -48,6 +50,7 @@ class Worker:
         self.name = name
         self.heartbeat_s = heartbeat_s
         self.hooks = hooks
+        self.codec = codec
         self.placement = {"labels": dict(labels or {}), "worker_instance": instance or name}
 
     def operations(self) -> list:
@@ -97,7 +100,7 @@ class Worker:
         handler = self.handlers.get((envelope["operation"], envelope["operation_version"]))
         if handler is None:
             return False
-        ctx = Context(self.client, identity, envelope)
+        ctx = Context(self.client, identity, envelope, self.codec)
         stop = threading.Event()
         beat = threading.Thread(target=self._heartbeat, args=(identity, ctx, stop), daemon=True)
         beat.start()
@@ -167,7 +170,7 @@ def run_handler(handler: Handler, ctx: Context, receipt_prefix: str = "loom-pyth
     run = inner
     for middleware in reversed(hooks.middleware):
         run = (lambda m, nxt: lambda: m(ctx, nxt))(middleware, run)
-    completion = _settle(run, ctx, receipt_prefix)
+    completion, user = _settle(run, ctx, receipt_prefix)
     outcome = completion["outcome"]
     try:
         if outcome == "completed" and hooks.on_success is not None:
@@ -180,32 +183,36 @@ def run_handler(handler: Handler, ctx: Context, receipt_prefix: str = "loom-pyth
             hooks.on_complete(ctx, completion)
     except Exception:  # noqa: BLE001 - the outcome is already settled
         log.exception("lifecycle hook failed for %s", ctx.attempt_id)
+    # Encrypt what the handler returned; Loom's own reasons stay readable to it.
+    if user:
+        completion["output"] = ctx.codec.encode(completion["output"])
     return completion
 
 
-def _settle(run: Callable[[], Any], ctx: Context, receipt_prefix: str) -> Dict[str, Any]:
+def _settle(run: Callable[[], Any], ctx: Context, receipt_prefix: str) -> Tuple[Dict[str, Any], bool]:
+    """The completion body, and whether its output came from the handler."""
     receipt = f"{receipt_prefix}:{ctx.attempt_id}"
     try:
         value = run()
     except Yield as y:
-        return {"outcome": "yielded", "output": None, "receipt_ref": "loom:yield:" + y.key}
+        return {"outcome": "yielded", "output": None, "receipt_ref": "loom:yield:" + y.key}, False
     except ContinueAsNew as c:
         return {"outcome": "completed", "output": {"continued_as": c.workflow_id},
-                "receipt_ref": f"loom:continue:{c.workflow_id}"}
+                "receipt_ref": f"loom:continue:{c.workflow_id}"}, False
     except UnresolvedEffect as u:
         return {"outcome": "uncertain", "output": {"reason": "unresolved_effect", "key": u.key},
-                "receipt_ref": receipt}
+                "receipt_ref": receipt}, False
     except Failed as f:
         body = {"outcome": "failed", "output": f.output, "receipt_ref": receipt}
         if f.retryable is not None:
             body["retryable"] = f.retryable
         if f.retry_after_ms is not None:
             body["retry_after_ms"] = f.retry_after_ms
-        return body
+        return body, True
     except Exception:  # noqa: BLE001 - reported to Loom, never swallowed silently
         log.exception("handler raised for %s", ctx.attempt_id)
-        return {"outcome": "uncertain", "output": {"reason": "executor_failed"}, "receipt_ref": receipt}
+        return {"outcome": "uncertain", "output": {"reason": "executor_failed"}, "receipt_ref": receipt}, False
     if isinstance(value, Result):
         return {"outcome": "completed", "output": value.output,
-                "receipt_ref": value.receipt_ref or receipt}
-    return {"outcome": "completed", "output": value, "receipt_ref": receipt}
+                "receipt_ref": value.receipt_ref or receipt}, True
+    return {"outcome": "completed", "output": value, "receipt_ref": receipt}, True
