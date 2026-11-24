@@ -119,6 +119,10 @@ export class Context {
   readonly generation: number;
   /** Set once a sleep, wait or join paused the step. */
   readonly yielded: string | null;
+  /** Push only: when Loom stops waiting for this invocation. */
+  deadlineUnixMs?: number;
+  /** Milliseconds left before the invocation deadline, or Infinity. */
+  readonly remainingMs: number;
   step<T extends Json>(key: string, effect: Effect, fn: () => T | Promise<T>, options?: { input?: Json }): Promise<T>;
   emit(channel: string, data: Json): Promise<number>;
   sleep(key: string, durationMs: number): Promise<void>;
@@ -172,6 +176,12 @@ export interface PushHandlerOptions {
   handlers: Record<string, Record<string, Handler>>;
   /** Maximum signature age in seconds (default 300). */
   toleranceS?: number;
+  /** Pause before a new step when less than reserveMs is left (default true). */
+  autoYield?: boolean;
+  /** Time to keep in hand (default 10 % of the invocation, at least 5 s). */
+  reserveMs?: number;
+  /** The platform's waitUntil: answer 202 and complete in the background. */
+  waitUntil?: (work: Promise<unknown>) => void;
   logger?: WorkerOptions["logger"];
   fetch?: typeof fetch;
 }

@@ -147,9 +147,25 @@ signature is missing, wrong or older than `toleranceS` (default 300 s). It accep
 `secrets: [old, new]` while rotating. It runs the handler with a context whose
 journal calls go back to Loom with the invocation's attempt token, and answers with
 the completion, mapped as in the worker table above. `ctx.deadlineUnixMs` is when
-Loom stops waiting for this invocation. If the platform kills the function or it
-times out, Loom treats it as a lost worker: for a journaled operation the next
-invocation reuses every recorded call, so keep effects inside `ctx.step`.
+Loom stops waiting for this invocation and `ctx.remainingMs` what is left. If the
+platform kills the function or it times out, Loom treats it as a lost worker: for a
+journaled operation the next invocation reuses every recorded call, so keep effects
+inside `ctx.step`.
+
+Work can outlast one invocation. Before each new step, if less than `reserveMs` is
+left (default 10 % of the invocation, at least 5 s), the handler pauses the step
+instead of starting the call (`autoYield`, on by default). Loom invokes the function
+again at once, which replays the recorded steps and continues, so a platform limit
+never cuts a paid call in half. Each pause counts toward the journal's 64 pauses per
+step. Give the endpoint's `timeout_ms` the platform's limit.
+
+With the platform's `waitUntil` (Vercel's `@vercel/functions`, Cloudflare's
+`ctx.waitUntil`), the handler answers 202 at once and completes the attempt in the
+background with its token:
+
+```js
+export const POST = createPushHandler({ secret, handlers, waitUntil });
+```
 
 ## Vercel AI SDK
 

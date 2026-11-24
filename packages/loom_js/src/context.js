@@ -61,6 +61,13 @@ export class Context {
     this.envelope = envelope;
     this.controller = new AbortController();
     this.yielded = null;
+    // Set by createPushHandler: ends the attempt before a new step when time runs short.
+    this.beforeStep = null;
+  }
+
+  /** Milliseconds left before this invocation's deadline (push), or Infinity. */
+  get remainingMs() {
+    return this.deadlineUnixMs ? this.deadlineUnixMs - Date.now() : Infinity;
   }
 
   /** Aborted when Loom requests cancellation or the lease can no longer be renewed. */
@@ -104,6 +111,7 @@ export class Context {
    */
   async step(key, effect, fn, { input } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
+    if (this.beforeStep) await this.beforeStep(key);
     const reply = await this.#begin({ key, effect, input: input ?? null });
     if (reply.state === "completed") return reply.result ?? null;
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);

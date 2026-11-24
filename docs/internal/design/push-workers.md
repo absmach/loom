@@ -4,9 +4,14 @@
 the dispatcher, Standard Webhooks signing, attempt tokens, completion from a 200
 response, same-attempt retry while unreachable, and the JavaScript
 `createPushHandler` ([server](../../../packages/loom_server/README.md#push-endpoints),
-[SDK](../../../packages/loom_js/README.md#serve-push-invocations)). P2 and P3 are
-proposed. Decided: callbacks with an attempt token (not re-invocation), and
-independent dispatchers on every node. Phase 5 of the
+[SDK](../../../packages/loom_js/README.md#serve-push-invocations)). P2 is implemented
+too: automatic pausing before the invocation deadline (a 1 ms sleep keyed per
+attempt), 202 completion by the function (`waitUntil`), `throttle: :not_started` for
+429/503, address checks with connection pinning, a streamed 128 KiB response limit,
+and per-endpoint counters with Prometheus text. Per-attempt push evidence moves to
+P3 with the Python handler and dashboard inventory. Decided: callbacks with an
+attempt token (not re-invocation), independent dispatchers on every node, pausing on
+by default with a 1 ms sleep, and no per-endpoint rate limit for now. Phase 5 of the
 [roadmap](../roadmap.md#competitive-parity-and-agent-execution-plan).
 
 ## Problem

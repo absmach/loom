@@ -55,6 +55,12 @@ defmodule Loom.Server.Push do
     true = is_integer(timeout) and timeout in 1_000..3_600_000
     %{actor: %{id: actor}} = context
     true = is_binary(actor)
+    allow_private = Map.get(e, :allow_private, false) or loopback?(uri.host)
+    true = is_boolean(allow_private)
+    cacerts = Map.get(e, :cacerts)
+    true = is_nil(cacerts) or (is_list(cacerts) and Enum.all?(cacerts, &is_binary/1))
+    throttle = Map.get(e, :throttle, :lost)
+    true = throttle in [:lost, :not_started]
 
     %{
       name: name,
@@ -64,7 +70,10 @@ defmodule Loom.Server.Push do
       operations: ops,
       labels: labels,
       max_concurrency: max,
-      timeout_ms: timeout
+      timeout_ms: timeout,
+      allow_private: allow_private,
+      cacerts: cacerts,
+      throttle: throttle
     }
   end
 
@@ -107,6 +116,47 @@ defmodule Loom.Server.Push do
     end
   catch
     :exit, _ -> server
+  end
+
+  @doc """
+  Invocation counters per endpoint: `results` by class (`completed`, `accepted`,
+  `throttled`, `not_sent`, `lost`), `in_flight`, and total latency of answered
+  invocations (`latency_ms` over `timed`). Counters reset when the server restarts.
+  """
+  def stats(server) do
+    for {{:push, name}, pid, _, _} <- Supervisor.which_children(server), is_pid(pid), into: %{} do
+      {name, GenServer.call(pid, :stats)}
+    end
+  catch
+    :exit, _ -> %{}
+  end
+
+  @doc """
+  `stats/1` as Prometheus text: `loom_push_invocations_total{endpoint,result}`,
+  `loom_push_in_flight{endpoint}` and `loom_push_invocation_seconds_sum`/`_count`.
+  Labels are configured endpoint names only. The host owns the scrape endpoint.
+  """
+  def prometheus(server) do
+    stats = stats(server)
+
+    lines =
+      ["# TYPE loom_push_invocations_total counter"] ++
+        for(
+          {name, s} <- stats,
+          {result, n} <- Enum.sort(s.results),
+          do: ~s(loom_push_invocations_total{endpoint="#{name}",result="#{result}"} #{n})
+        ) ++
+        ["# TYPE loom_push_in_flight gauge"] ++
+        for({name, s} <- stats, do: ~s(loom_push_in_flight{endpoint="#{name}"} #{s.in_flight})) ++
+        ["# TYPE loom_push_invocation_seconds summary"] ++
+        Enum.flat_map(stats, fn {name, s} ->
+          [
+            ~s(loom_push_invocation_seconds_sum{endpoint="#{name}"} #{s.latency_ms / 1000}),
+            ~s(loom_push_invocation_seconds_count{endpoint="#{name}"} #{s.timed})
+          ]
+        end)
+
+    Enum.join(lines, "\n") <> "\n"
   end
 
   ## Signing

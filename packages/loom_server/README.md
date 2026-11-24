@@ -227,9 +227,15 @@ answers 200 with a completion (`outcome`, `output`, `receipt_ref`, ...).
 
 | Endpoint result | Recorded as |
 | --- | --- |
-| 200 with a completion | That completion |
-| Request never sent (connection refused, DNS or TLS failure) | Invoked again for the same attempt with backoff; `failed` with `endpoint_unreachable` once the deadline nears |
-| Any other status, a timeout, a reset or an invalid body | `uncertain` with reason `executor_failed` |
+| 200 with a completion (at most 128 KiB) | That completion |
+| 202 Accepted | The function completes the attempt itself with its token; the lease is kept until it does, or `uncertain` once the token expires |
+| Request never sent (connection refused, DNS failure, refused address, TLS failure) | Invoked again for the same attempt with backoff; `failed` with `endpoint_unreachable` once the deadline nears |
+| 429 or 503 with `throttle: :not_started` | Invoked again for the same attempt after `Retry-After` (1–60 s, default 5) |
+| Any other status, a timeout, a reset, an oversized or invalid body | `uncertain` with reason `executor_failed` |
+
+Use `throttle: :not_started` only for platforms whose 429 and 503 mean the function
+was not invoked (as on Vercel, AWS Lambda and Cloudflare); by default they are a
+lost invocation.
 
 `uncertain` follows the usual rules: for a journaled operation whose open calls are
 all `read_only` or `idempotent_mutation`, Loom starts a new attempt at once (and
@@ -237,11 +243,18 @@ invokes the endpoint again, which reuses the recorded calls); otherwise the run
 suspends for inspection. Push endpoints should therefore run journaled operations.
 
 URLs must use HTTPS except on loopback, and are never followed through redirects.
+Each invocation resolves the host once, refuses private, loopback, link-local and
+reserved addresses (unless `allow_private: true`, implied for a loopback URL), and
+connects to the address it checked, so DNS cannot redirect it afterwards; TLS still
+verifies the certificate against the configured host name. `cacerts` (DER list)
+replaces the system trust store for an endpoint behind a private CA.
 `secret` is `whsec_`-prefixed base64 (as Standard Webhooks tools generate), raw
 bytes of at least 16, `{:env, name}`, or a list while rotating (the first signs).
 Without `callback_url`, functions are told the listener's own address, which suits
 loopback tests only. With push endpoints, the `Loom.Server` child is a supervisor;
-`Loom.Server.listener/1` returns its listener. Serve invocations with the
+`Loom.Server.listener/1` returns its listener. `Loom.Server.Push.stats/1` and
+`Loom.Server.Push.prometheus/1` report invocations by result, in-flight counts and
+latency per endpoint, for a scrape endpoint the host owns. Serve invocations with the
 JavaScript SDK's [`createPushHandler`](../loom_js/README.md#serve-push-invocations).
 
 See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child

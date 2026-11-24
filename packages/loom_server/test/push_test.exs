@@ -5,6 +5,8 @@ defmodule Loom.Server.PushTest do
   alias Loom.Client.Worker, as: W
 
   @secret "loom-push-test-secret-0123456789"
+  # Test certificates use RSA: the generator's default keys do not negotiate here.
+  @rsa {:rsa, 2048, 65537}
   @scope %{application: "app", tenant: "tenant", resource: "runs"}
   @limits %{
     max_steps: 2,
@@ -47,6 +49,13 @@ defmodule Loom.Server.PushTest do
 
         {:status, status} ->
           send_resp(conn, status, "")
+
+        {:status, status, headers} ->
+          Enum.reduce(headers, conn, fn {k, v}, c -> put_resp_header(c, k, v) end)
+          |> send_resp(status, "")
+
+        {:raw, body} ->
+          conn |> put_resp_content_type("application/json") |> send_resp(200, body)
       end
     end
   end
@@ -76,13 +85,15 @@ defmodule Loom.Server.PushTest do
       |> Loom.Workflow.operation("agent", "push.agent", "1")
 
   # Starts the function on `port` (0 for any) and returns its port.
-  defp function(mode, port \\ 0) do
+  defp function(mode, port \\ 0, tls \\ []) do
     pid =
       start_supervised!(
         {Bandit,
-         plug: {Function, %{test: self(), secret: @secret, mode: mode}},
-         ip: {127, 0, 0, 1},
-         port: port},
+         [
+           plug: {Function, %{test: self(), secret: @secret, mode: mode}},
+           ip: {127, 0, 0, 1},
+           port: port
+         ] ++ tls},
         id: {:function, System.unique_integer()}
       )
 
@@ -122,9 +133,12 @@ defmodule Loom.Server.PushTest do
          ]}
       )
 
+    Process.put(:server_pid, pid)
     {:ok, {_, loom}} = ThousandIsland.listener_info(Loom.Server.listener(pid))
     %{url: "http://127.0.0.1:#{loom}", token: "app"}
   end
+
+  defp server_pid, do: Process.get(:server_pid)
 
   defp submit(app, id) do
     {:ok, %{"workflow_id" => run}} =
@@ -201,6 +215,13 @@ defmodule Loom.Server.PushTest do
     assert request["deadline_unix_ms"] > System.system_time(:millisecond)
     assert_received :executed
     assert hd(done["steps"])["output"] == %{"answer" => 42}
+
+    assert %{"fn" => %{results: %{completed: 1}, in_flight: 0, timed: 1}} =
+             Loom.Server.Push.stats(server_pid())
+
+    text = Loom.Server.Push.prometheus(server_pid())
+    assert text =~ ~s(loom_push_invocations_total{endpoint="fn",result="completed"} 1)
+    assert text =~ ~s(loom_push_invocation_seconds_count{endpoint="fn"} 1)
   end
 
   test "the attempt token reaches only its own attempt's journal and completion" do
@@ -303,5 +324,177 @@ defmodule Loom.Server.PushTest do
                 _ -> :rejected
               end) == :rejected
     end
+  end
+
+  test "private and reserved addresses are refused unless the endpoint allows them" do
+    for ip <- [
+          {127, 0, 0, 2},
+          {10, 1, 2, 3},
+          {172, 20, 0, 1},
+          {192, 168, 1, 1},
+          {169, 254, 169, 254},
+          {100, 64, 0, 1},
+          {0, 0, 0, 0, 0, 0, 0, 1},
+          {0xFD00, 0, 0, 0, 0, 0, 0, 1},
+          {0xFE80, 0, 0, 0, 0, 0, 0, 1},
+          {0, 0, 0, 0, 0, 0xFFFF, 0x0A00, 1}
+        ],
+        do: refute(Loom.Server.Push.Dispatcher.public?(ip), inspect(ip))
+
+    for ip <- [{93, 184, 216, 34}, {8, 8, 8, 8}, {0x2606, 0x4700, 0, 0, 0, 0, 0, 1}],
+        do: assert(Loom.Server.Push.Dispatcher.public?(ip), inspect(ip))
+
+    port = function(agent(self()))
+    # 127.0.0.2 is loopback but not named as such, so it is not implicitly allowed.
+    app = server(port, url: "https://127.0.0.2:#{port}/loom")
+    run = submit(app, "p5")
+    Process.sleep(1_200)
+    refute_received {:invoked, _, _}
+    assert {:ok, %{"status" => "running"}} = Loom.Client.get(app, run)
+  end
+
+  test "TLS endpoints are pinned to the checked address and verified by host name" do
+    san = {:Extension, {2, 5, 29, 17}, false, [{:dNSName, ~c"localhost"}]}
+
+    %{server_config: server, client_config: client} =
+      :public_key.pkix_test_data(%{
+        server_chain: %{
+          root: [key: @rsa],
+          intermediates: [],
+          peer: [key: @rsa, extensions: [san]]
+        },
+        client_chain: %{root: [key: @rsa], intermediates: [], peer: [key: @rsa]}
+      })
+
+    tls = [
+      scheme: :https,
+      thousand_island_options: [
+        transport_options: [cert: server[:cert], key: server[:key], cacerts: server[:cacerts]]
+      ]
+    ]
+
+    port = function(agent(self()), 0, tls)
+
+    good =
+      server(port,
+        url: "https://localhost:#{port}/loom",
+        allow_private: true,
+        cacerts: client[:cacerts]
+      )
+
+    await(good, submit(good, "p6"), "completed")
+    assert_received {:invoked, _, true}
+  end
+
+  test "a certificate for another name is never invoked" do
+    san = {:Extension, {2, 5, 29, 17}, false, [{:dNSName, ~c"elsewhere.test"}]}
+
+    %{server_config: server, client_config: client} =
+      :public_key.pkix_test_data(%{
+        server_chain: %{
+          root: [key: @rsa],
+          intermediates: [],
+          peer: [key: @rsa, extensions: [san]]
+        },
+        client_chain: %{root: [key: @rsa], intermediates: [], peer: [key: @rsa]}
+      })
+
+    tls = [
+      scheme: :https,
+      thousand_island_options: [
+        transport_options: [cert: server[:cert], key: server[:key], cacerts: server[:cacerts]]
+      ]
+    ]
+
+    port = function(agent(self()), 0, tls)
+
+    app =
+      server(port,
+        url: "https://localhost:#{port}/loom",
+        allow_private: true,
+        cacerts: client[:cacerts]
+      )
+
+    run = submit(app, "p7")
+    Process.sleep(1_200)
+    refute_received {:invoked, _, _}
+    assert {:ok, %{"status" => "running"}} = Loom.Client.get(app, run)
+  end
+
+  test "throttling is a lost invocation unless the endpoint says it means not started" do
+    test = self()
+    inner = agent(test)
+
+    throttle_first = fn request, client, identity ->
+      if request["invocation"] == 1 and request["envelope"]["generation"] == 1,
+        do: {:status, 429, [{"retry-after", "1"}]},
+        else: inner.(request, client, identity)
+    end
+
+    app = server(function(throttle_first), throttle: :not_started)
+    done = await(app, submit(app, "p8"), "completed")
+    assert length(hd(done["steps"])["attempts"]) == 1
+    assert_received {:invoked, %{"invocation" => 1}, true}
+    assert_received {:invoked, %{"invocation" => 2}, true}
+  end
+
+  test "by default a throttled invocation is a lost worker" do
+    test = self()
+    inner = agent(test)
+
+    throttle_first = fn request, client, identity ->
+      if request["envelope"]["generation"] == 1,
+        do: {:status, 503, []},
+        else: inner.(request, client, identity)
+    end
+
+    app = server(function(throttle_first))
+    done = await(app, submit(app, "p9"), "completed")
+    attempts = Enum.sort_by(hd(done["steps"])["attempts"], & &1["number"])
+    assert length(attempts) == 2
+    assert hd(attempts)["retry"]["reason"] == "worker_lost"
+  end
+
+  test "a 202 response leaves completion to the function, with its token" do
+    test = self()
+    inner = agent(test)
+
+    later = fn request, client, identity ->
+      spawn(fn ->
+        Process.sleep(300)
+        {:ok, completion} = inner.(request, client, identity)
+        send(test, {:completed_later, W.complete(client, Map.merge(identity, completion))})
+      end)
+
+      {:status, 202}
+    end
+
+    app = server(function(later))
+    done = await(app, submit(app, "p10"), "completed")
+    assert_received {:completed_later, {:ok, _}}
+    assert length(hd(done["steps"])["attempts"]) == 1
+    assert hd(done["steps"])["output"] == %{"answer" => 42}
+  end
+
+  test "an oversized response is a lost invocation" do
+    test = self()
+    inner = agent(test)
+
+    huge_first = fn request, client, identity ->
+      if request["envelope"]["generation"] == 1,
+        do:
+          {:raw,
+           Jason.encode!(%{
+             "outcome" => "completed",
+             "output" => String.duplicate("x", 200_000),
+             "receipt_ref" => "r"
+           })},
+        else: inner.(request, client, identity)
+    end
+
+    app = server(function(huge_first))
+    done = await(app, submit(app, "p11"), "completed")
+    assert length(hd(done["steps"])["attempts"]) == 2
+    assert hd(done["steps"])["output"] == %{"answer" => 42}
   end
 end

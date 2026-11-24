@@ -88,3 +88,40 @@ test("journal calls go back to the callback URL with the attempt token", async (
   ]);
   assert.equal(calls[0].body.attempt_id, "a");
 });
+
+test("near the deadline the handler pauses before a new step instead of starting it", async () => {
+  const begun = [];
+  const fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    begun.push(body.key);
+    return new Response(JSON.stringify(body.kind === "sleep" ? { state: "yield" } : { state: "completed", result: 1 }));
+  };
+  const handle = createPushHandler({
+    secret: SECRET, logger: quiet, fetch, reserveMs: 70_000,
+    handlers: { op: { 1: async (ctx) => ({ remaining: ctx.remainingMs < 60_000, r: await ctx.step("k", "billable", () => 2) }) } },
+  });
+  const completion = await (await handle(request(invocation()))).json();
+  assert.deepEqual([completion.outcome, completion.receipt_ref], ["yielded", "loom:yield:loom:continue/a"]);
+  assert.deepEqual(begun, ["loom:continue/a"]);
+
+  begun.length = 0;
+  const relaxed = createPushHandler({ secret: SECRET, logger: quiet, fetch, reserveMs: 1_000,
+    handlers: { op: { 1: async (ctx) => ctx.step("k", "billable", () => 2) } } });
+  assert.equal((await (await relaxed(request(invocation()))).json()).outcome, "completed");
+  assert.deepEqual(begun, ["k"]);
+});
+
+test("with waitUntil the handler answers 202 and completes the attempt itself", async () => {
+  const posted = [];
+  const fetch = async (url, init) => {
+    posted.push([url, JSON.parse(init.body)]);
+    return new Response("{}");
+  };
+  let pending;
+  const handle = createPushHandler({ secret: SECRET, logger: quiet, fetch, waitUntil: (p) => { pending = p; }, handlers });
+  const response = await handle(request(invocation()));
+  assert.equal(response.status, 202);
+  await pending;
+  assert.equal(posted[0][0], "http://loom.test/v1/worker/complete");
+  assert.deepEqual([posted[0][1].attempt_id, posted[0][1].outcome, posted[0][1].output.double], ["a", "completed", 4]);
+});

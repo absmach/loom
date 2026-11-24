@@ -15,13 +15,22 @@ import { runHandler } from "./worker.js";
  *               or `secrets`, a list accepted while rotating.
  *   handlers    Handlers by operation and version.
  *   toleranceS  Maximum signature age in seconds (default 300).
+ *   autoYield   Pause before a new step when less than `reserveMs` is left before
+ *               the invocation deadline, so Loom invokes the function again with
+ *               the journal so far instead of the platform killing it mid-call
+ *               (default true).
+ *   reserveMs   Time to keep in hand (default 10 % of the invocation, at least 5 s).
+ *   waitUntil   The platform's waitUntil (Vercel, Cloudflare): answer 202 at once
+ *               and complete the attempt in the background with the attempt token.
  *   logger      { error } (default console).
  *   fetch       fetch used for journal calls back to Loom.
  *
  * The function calls back to Loom (the request's callback_url) with an attempt
  * token that only reaches this attempt's journal, stream and completion.
  */
-export function createPushHandler({ secret, secrets, handlers, toleranceS = 300, logger = console, fetch: fetchImpl } = {}) {
+export function createPushHandler({
+  secret, secrets, handlers, toleranceS = 300, logger = console, fetch: fetchImpl, autoYield = true, reserveMs, waitUntil,
+} = {}) {
   const keys = [...(secrets ?? []), ...(secret ? [secret] : [])].map(secretBytes);
   if (keys.length === 0) throw new TypeError("secret is required");
   if (!handlers || Object.keys(handlers).length === 0) throw new TypeError("register at least one handler");
@@ -46,8 +55,22 @@ export function createPushHandler({ secret, secrets, handlers, toleranceS = 300,
     if (typeof handler !== "function") {
       return reply(200, { outcome: "failed", output: { reason: "no_handler" }, receipt_ref: "loom-js:no-handler", retryable: false });
     }
-    const ctx = new Context(new Client({ url, token, fetch: fetchImpl }), identity, envelope);
+    const client = new Client({ url, token, fetch: fetchImpl });
+    const ctx = new Context(client, identity, envelope);
     ctx.deadlineUnixMs = invocation.deadline_unix_ms;
+    if (autoYield && Number.isFinite(ctx.deadlineUnixMs)) {
+      const reserve = reserveMs ?? Math.max(5000, (ctx.deadlineUnixMs - Date.now()) / 10);
+      ctx.beforeStep = async () => {
+        if (ctx.remainingMs < reserve) await ctx.sleep(`loom:continue/${ctx.attemptId}`, 1);
+      };
+    }
+    if (typeof waitUntil === "function") {
+      const work = runHandler(handler, ctx, logger)
+        .then((completion) => client.post("/v1/worker/complete", { ...identity, ...completion }))
+        .catch((error) => logger.error?.(`push completion for ${identity?.attempt_id} failed:`, error));
+      waitUntil(work);
+      return reply(202, { accepted: true });
+    }
     return reply(200, await runHandler(handler, ctx, logger));
   };
 }

@@ -11,6 +11,7 @@ defmodule Loom.Server.Push.Dispatcher do
   @heartbeat_ms 10_000
   @connect_ms 5_000
   @max_response 131_072
+  @await_ms 500
 
   def start_link(args), do: GenServer.start_link(__MODULE__, args)
 
@@ -26,9 +27,14 @@ defmodule Loom.Server.Push.Dispatcher do
        tasks: tasks,
        supervisor: supervisor,
        inflight: %{},
-       instance_name: "push:#{endpoint.name}@#{node()}"
+       instance_name: "push:#{endpoint.name}@#{node()}",
+       stats: %{results: %{}, latency_ms: 0, timed: 0}
      })}
   end
+
+  @impl true
+  def handle_call(:stats, _, s),
+    do: {:reply, Map.put(s.stats, :in_flight, map_size(s.inflight)), s}
 
   @impl true
   def handle_info(:poll, s) do
@@ -53,6 +59,27 @@ defmodule Loom.Server.Push.Dispatcher do
     case Map.fetch(s.inflight, id) do
       {:ok, attempt} -> {:noreply, invoke(s, id, attempt)}
       :error -> {:noreply, s}
+    end
+  end
+
+  def handle_info({:await, id}, s) do
+    case Map.fetch(s.inflight, id) do
+      {:ok, %{ref: :accepted} = attempt} ->
+        case worker(s, "status", attempt.identity) do
+          {:ok, %{completion_recorded: true}} ->
+            {:noreply, %{s | inflight: Map.delete(s.inflight, id)}}
+
+          _ ->
+            if System.system_time(:millisecond) > attempt.token_expires do
+              {:noreply, done(s, id, attempt, lost("no_completion_after_accepted"))}
+            else
+              Process.send_after(self(), {:await, id}, @await_ms)
+              {:noreply, s}
+            end
+        end
+
+      _ ->
+        {:noreply, s}
     end
   end
 
@@ -109,7 +136,9 @@ defmodule Loom.Server.Push.Dispatcher do
         lease: lease,
         sequence: 0,
         tries: 0,
-        ref: nil
+        ref: nil,
+        token_expires: 0,
+        sent_at: 0
       }
 
       invoke(
@@ -125,7 +154,8 @@ defmodule Loom.Server.Push.Dispatcher do
   defp invoke(s, id, attempt) do
     now = System.system_time(:millisecond)
     deadline = min(attempt.envelope["deadline_unix_ms"], now + s.endpoint.timeout_ms)
-    token = Push.mint(s.endpoint, attempt.identity, deadline + 30_000)
+    token_expires = deadline + 30_000
+    token = Push.mint(s.endpoint, attempt.identity, token_expires)
 
     body =
       Jason.encode!(%{
@@ -145,7 +175,16 @@ defmodule Loom.Server.Push.Dispatcher do
     timeout = max(deadline - now, 1)
 
     task = Task.Supervisor.async_nolink(s.tasks, fn -> post(endpoint, headers, body, timeout) end)
-    %{s | inflight: Map.put(s.inflight, id, %{attempt | ref: task.ref, tries: attempt.tries + 1})}
+
+    attempt = %{
+      attempt
+      | ref: task.ref,
+        tries: attempt.tries + 1,
+        token_expires: token_expires,
+        sent_at: System.monotonic_time(:millisecond)
+    }
+
+    %{s | inflight: Map.put(s.inflight, id, attempt)}
   end
 
   defp finished(s, ref, result) do
@@ -154,8 +193,12 @@ defmodule Loom.Server.Push.Dispatcher do
         s
 
       {id, attempt} ->
+        s = count(s, result, System.monotonic_time(:millisecond) - attempt.sent_at)
+
         case result do
           {:not_sent, reason} -> retry(s, id, attempt, reason)
+          {:throttled, delay} -> retry(s, id, attempt, "throttled", delay)
+          :accepted -> await_completion(s, id, attempt)
           {:completion, completion} -> done(s, id, attempt, completion)
           {:lost, reason} -> done(s, id, attempt, lost(reason))
         end
@@ -163,8 +206,8 @@ defmodule Loom.Server.Push.Dispatcher do
   end
 
   # Nothing reached the endpoint, so the same attempt is invoked again until its deadline.
-  defp retry(s, id, attempt, reason) do
-    delay = min(500 * Integer.pow(2, min(attempt.tries - 1, 6)), 30_000)
+  defp retry(s, id, attempt, reason, delay \\ nil) do
+    delay = delay || min(500 * Integer.pow(2, min(attempt.tries - 1, 6)), 30_000)
 
     if System.system_time(:millisecond) + delay < attempt.envelope["deadline_unix_ms"] - 1_000 do
       Logger.debug("push endpoint #{s.endpoint.name} unreachable: #{reason}")
@@ -178,6 +221,33 @@ defmodule Loom.Server.Push.Dispatcher do
         "retryable" => false
       })
     end
+  end
+
+  # 202: the function completes the attempt itself with its token. Keep the lease
+  # until it does, or report a lost worker once that token has expired.
+  defp await_completion(s, id, attempt) do
+    Process.send_after(self(), {:await, id}, @await_ms)
+    %{s | inflight: Map.put(s.inflight, id, %{attempt | ref: :accepted})}
+  end
+
+  defp count(s, result, elapsed) do
+    class =
+      case result do
+        {:completion, _} -> :completed
+        :accepted -> :accepted
+        {:throttled, _} -> :throttled
+        {:not_sent, _} -> :not_sent
+        {:lost, _} -> :lost
+      end
+
+    stats = %{s.stats | results: Map.update(s.stats.results, class, 1, &(&1 + 1))}
+
+    timed =
+      if class == :not_sent,
+        do: stats,
+        else: %{stats | latency_ms: stats.latency_ms + elapsed, timed: stats.timed + 1}
+
+    %{s | stats: timed}
   end
 
   defp done(s, id, attempt, completion) do
@@ -218,34 +288,147 @@ defmodule Loom.Server.Push.Dispatcher do
 
   @doc false
   def post(endpoint, headers, body, timeout) do
+    uri = URI.parse(endpoint.url)
+    deadline = System.monotonic_time(:millisecond) + timeout
+
+    case address(uri.host, endpoint) do
+      {:ok, ip} -> send_request(endpoint, uri, ip, headers, body, timeout, deadline)
+      {:error, reason} -> {:not_sent, reason}
+    end
+  rescue
+    error -> {:lost, "invoker: " <> Exception.message(error)}
+  end
+
+  # Resolve once and connect to that address, so DNS cannot change it after the
+  # check; TLS still verifies the certificate against the configured host name.
+  defp send_request(endpoint, %URI{} = uri, ip, headers, body, timeout, deadline) do
+    literal = if tuple_size(ip) == 8, do: "[#{:inet.ntoa(ip)}]", else: to_string(:inet.ntoa(ip))
+    url = URI.to_string(%URI{uri | host: literal})
+
+    host =
+      if uri.port == URI.default_port(uri.scheme), do: uri.host, else: "#{uri.host}:#{uri.port}"
+
     request =
-      {String.to_charlist(endpoint.url),
-       Enum.map([{"user-agent", "loom-push/1"} | headers], fn {k, v} ->
+      {String.to_charlist(url),
+       Enum.map([{"host", host}, {"user-agent", "loom-push/1"} | headers], fn {k, v} ->
          {String.to_charlist(k), String.to_charlist(v)}
        end), ~c"application/json", body}
+
+    ssl =
+      [
+        verify: :verify_peer,
+        cacerts: endpoint.cacerts || :public_key.cacerts_get(),
+        depth: 4,
+        customize_hostname_check: [match_fun: :public_key.pkix_verify_hostname_match_fun(:https)]
+      ] ++
+        if ip_literal?(uri.host),
+          do: [],
+          else: [server_name_indication: String.to_charlist(uri.host)]
 
     options = [
       timeout: timeout,
       connect_timeout: min(@connect_ms, timeout),
       autoredirect: false,
-      ssl: [verify: :verify_peer, cacerts: :public_key.cacerts_get(), depth: 4]
+      ssl: ssl
     ]
 
-    case :httpc.request(:post, request, options, body_format: :binary) do
-      {:ok, {{_, 200, _}, _, response}} when byte_size(response) <= @max_response ->
-        completion(response)
+    {:ok, ref} =
+      :httpc.request(:post, request, options, sync: false, stream: :self, body_format: :binary)
 
-      {:ok, {{_, status, _}, _, _}} ->
-        {:lost, "http_status_#{status}"}
+    receive_response(ref, endpoint, deadline, [], 0)
+  end
 
-      {:error, {:failed_connect, _}} ->
+  defp receive_response(ref, endpoint, deadline, acc, size) do
+    remaining = max(deadline - System.monotonic_time(:millisecond), 0)
+
+    receive do
+      {:http, {^ref, :stream_start, _headers}} ->
+        receive_response(ref, endpoint, deadline, acc, size)
+
+      {:http, {^ref, :stream, chunk}} when size + byte_size(chunk) > @max_response ->
+        :httpc.cancel_request(ref)
+        {:lost, "response_too_large"}
+
+      {:http, {^ref, :stream, chunk}} ->
+        receive_response(ref, endpoint, deadline, [acc, chunk], size + byte_size(chunk))
+
+      {:http, {^ref, :stream_end, _headers}} ->
+        completion(IO.iodata_to_binary(acc))
+
+      {:http, {^ref, {{_, status, _}, headers, _body}}} ->
+        status(status, headers, endpoint)
+
+      {:http, {^ref, {:error, {:failed_connect, _}}}} ->
         {:not_sent, "failed_connect"}
 
-      {:error, reason} ->
+      {:http, {^ref, {:error, reason}}} ->
         {:lost, "transport: " <> inspect(reason, limit: 3)}
+    after
+      remaining ->
+        :httpc.cancel_request(ref)
+        {:lost, "timeout"}
     end
-  rescue
-    error -> {:lost, "invoker: " <> Exception.message(error)}
+  end
+
+  # 200 streams; every other status arrives whole.
+  defp status(202, _, _), do: :accepted
+
+  defp status(code, headers, %{throttle: :not_started}) when code in [429, 503],
+    do: {:throttled, retry_after(headers)}
+
+  defp status(code, _, _), do: {:lost, "http_status_#{code}"}
+
+  defp retry_after(headers) do
+    with {_, value} <- List.keyfind(headers, ~c"retry-after", 0),
+         {seconds, ""} <- Integer.parse(to_string(value)) do
+      min(max(seconds, 1), 60) * 1000
+    else
+      _ -> 5_000
+    end
+  end
+
+  defp address(host, endpoint) do
+    candidates =
+      case :inet.parse_address(String.to_charlist(String.trim(host, "[") |> String.trim("]"))) do
+        {:ok, ip} ->
+          [ip]
+
+        {:error, _} ->
+          for family <- [:inet, :inet6],
+              {:ok, ips} <- [:inet.getaddrs(String.to_charlist(host), family)],
+              ip <- ips,
+              do: ip
+      end
+
+    case {candidates, Enum.find(candidates, &(endpoint.allow_private or public?(&1)))} do
+      {[], _} -> {:error, "dns"}
+      {_, nil} -> {:error, "private_address"}
+      {_, ip} -> {:ok, ip}
+    end
+  end
+
+  defp ip_literal?(host),
+    do:
+      match?(
+        {:ok, _},
+        :inet.parse_address(String.to_charlist(String.trim(host, "[") |> String.trim("]")))
+      )
+
+  @doc false
+  # Addresses a push endpoint may reach without `allow_private`.
+  def public?({a, b, _, _} = ip) when tuple_size(ip) == 4 do
+    not (a in [0, 10, 127] or a >= 224 or (a == 100 and b in 64..127) or
+           (a == 169 and b == 254) or (a == 172 and b in 16..31) or (a == 192 and b == 168) or
+           (a == 192 and b == 0) or (a == 198 and b in 18..19))
+  end
+
+  def public?({0, 0, 0, 0, 0, 0xFFFF, hi, lo}),
+    do: public?({div(hi, 256), rem(hi, 256), div(lo, 256), rem(lo, 256)})
+
+  def public?({a, _, _, _, _, _, _, _} = ip) do
+    not (ip in [{0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 1}] or
+           Bitwise.band(a, 0xFE00) == 0xFC00 or Bitwise.band(a, 0xFFC0) == 0xFE80 or
+           Bitwise.band(a, 0xFF00) == 0xFF00)
   end
 
   @fields ~w(outcome output receipt_ref usage_microunits retryable retry_after_ms)
