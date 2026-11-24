@@ -53,12 +53,13 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses0, Audit}, wa
     %% resumes the step with a new attempt instead of completing it.
     Store = loom_services:store(O),
     Result = try loom_store:transaction(Store, fun() ->
+        %% A message wait takes the run's next queued message instead of `Value`.
         case {erlang:system_time(millisecond) < loom_signal:yield_deadline(T),
-                loom_journal:resolve_waiting(Store, T, Value, #{wait_outcome => signalled})} of
-            {true, {ok, Entry}} ->
+                loom_inbox:resolve_waiting(Store, T, Value)} of
+            {true, {ok, Entry, Extra}} ->
                 Next = T#task{status = ready, execution_history = T#task.execution_history ++ [#{signal_received => true}]},
                 Saved = loom_workflow:save(Project, Statuses0#{T#task.id => ready}, O, workflow_signalled, Audit,
-                    [{tasks, Next}, {journal_entries, Entry}]),
+                    [{tasks, Next}, {journal_entries, Entry}] ++ Extra),
                 {ok, Saved, Next};
             _ -> loom_workflow:error_result(wait_expired)
         end
@@ -134,7 +135,11 @@ handle_event(Type, {complete_running, #{operation_result := R} = Result}, runnin
     Recorded0 = case LoopDecision of not_applicable -> Result; _ -> Result#{loop_decision => LoopDecision} end,
     {Status2, Recorded1, Next} = automatic_retry(Status1, LoopDecision, R, Recorded0, D),
     {Status, Recorded} = pause(Status2, Recorded1, D),
-    transition(Type, Status, Next#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}});
+    Paused = Next#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}},
+    case Status =:= waiting_signal andalso loom_inbox:pending(loom_services:store(maps:get(options, D)), T) of
+        true -> receive_or_wait(Type, Paused);
+        false -> transition(Type, Status, Paused)
+    end;
 handle_event(info, retry_due, retry_waiting, D) ->
     transition(cast, ready, D);
 handle_event(Type, {fail_running, Reason}, running, D = #{task := T}) ->
@@ -230,6 +235,30 @@ pause(yielded, Recorded, #{task := T, options := O}) ->
         none -> {failed, Recorded#{yielded => none}}
     end;
 pause(Status, Recorded, _) -> {Status, Recorded}.
+
+%% A step pausing to receive a message: in the same commit as the pause, take a
+%% message sent meanwhile and resume at once, or wait. A message sent after this
+%% commit finds the step waiting and wakes it (loom_inbox).
+receive_or_wait(Type, D = #{task := T, options := O}) ->
+    Store = loom_services:store(O),
+    {Status, Done} = loom_store:transaction(Store, fun() ->
+        case loom_inbox:resolve_waiting(Store, T, null) of
+            {ok, Entry, Extra} ->
+                Resumed = T#task{status = ready,
+                    execution_history = T#task.execution_history ++ [#{message_received => true}]},
+                persist(Resumed, D#{writes => maps:get(writes, D, []) ++ [{journal_entries, Entry}] ++ Extra}),
+                {ready, Resumed};
+            none ->
+                Waiting = T#task{status = waiting_signal},
+                persist(Waiting, D),
+                {waiting_signal, Waiting}
+        end
+    end),
+    Next = maps:without([writes], D#{task => Done, committed => true}),
+    case Type of
+        {call, From} -> {next_state, Status, Next, [{reply, From, ok}]};
+        _ -> {next_state, Status, Next}
+    end.
 
 %% Complete the pending sleep or wait and resume the step with a new attempt.
 resume(Outcome, Extra, Mark, D = #{task := T, options := O}) ->

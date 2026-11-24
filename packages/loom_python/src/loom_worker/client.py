@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Optional, Union
 
@@ -82,6 +83,11 @@ class Client:
             after = page["next_after"]
             if page["complete"]:
                 return
+
+    def send_message(self, run_id: str, message_id: str, value: Any) -> Any:
+        """Send a message to a run's inbox; it queues until a step receives it."""
+        return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/messages",
+                         {"message_id": message_id, "value": value})
 
     def send_request(self, run_id: str, step_id: str, name: str, value: Any, request_id: str,
                      timeout_ms: int = 30000) -> Any:

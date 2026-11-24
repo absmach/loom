@@ -19,6 +19,18 @@ defmodule Loom do
   def signal(instance, context, command),
     do: call(fn -> :loom_control.signal(instance, context, command) end)
 
+  @doc """
+  Send a message to a run's inbox: `%{workflow_id:, message_id:, value:}` with a
+  JSON `value` of at most 64 KiB. Unlike a signal, the message is accepted whether
+  or not the run waits for it; it queues until a journaled step receives it
+  (`Loom.Journal.receive_message/3`), in send order, once. Needs `signal`
+  authority. Returns `{:ok, %{sequence: n}}`; the same `message_id` with the same
+  value returns the original sequence. A run takes at most 1,000 messages
+  (`inbox_full`); a finished run refuses them (`workflow_not_active`).
+  """
+  def send_message(instance, context, command),
+    do: call(fn -> :loom_inbox.send(instance, context, Map.put_new(command, :schema_version, 1)) end)
+
   @doc "Discover authorized retained events across runs. Cursors expire when visible evidence changes; reads never dispatch work."
   def event_feed(instance, context, options \\ []),
     do:

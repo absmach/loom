@@ -109,6 +109,14 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(Context(logs, IDENTITY, {}).log("info", "planned", steps=3), 7)
         self.assertEqual((logs.calls[0][1]["channel"], logs.calls[0][1]["data"]["fields"]), ("log", {"steps": 3}))
 
+    def test_receive_returns_a_message_or_none(self):
+        message = {"message_id": "a", "sequence": 1, "value": "hi", "sent_at_unix_ms": 5}
+        client = FakeClient([{"state": "completed", "result": message}, {"state": "completed", "result": None}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual(ctx.receive("m1", 1000), message)
+        self.assertIsNone(ctx.receive("m2", 0))
+        self.assertEqual((client.calls[0][1]["kind"], client.calls[0][1]["timeout_ms"]), ("receive", 1000))
+
     def test_create_waitpoint_returns_the_token_and_url(self):
         client = FakeClient([{"state": "completed", "result": {"token": "wp_abc"}}])
         client.url = "http://loom.test"

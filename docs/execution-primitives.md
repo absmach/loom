@@ -75,6 +75,48 @@ journal. The token is the authority: keep it secret, send it only over TLS, and 
 a page of your own in front of any link a person clicks, since mail scanners
 prefetch links (the route accepts POST only).
 
+## Run inbox: messages for agent sessions
+
+A signal reaches only a step that is already waiting for it. Long-running agents
+and chat sessions need input that can arrive at any time: the next user turn, a
+steering instruction, a correction. Send it to the run's inbox. A message is
+accepted whether or not the run waits for it; it queues until a journaled step
+receives it, in send order, exactly once.
+
+```js
+// The agent: one turn per message, until the user leaves.
+for (let turn = 1; ; turn++) {
+  const msg = await ctx.receive(`msg-${turn}`, { timeoutMs: 3_600_000 });  // Elixir: Loom.Journal.receive_message/3
+  if (msg === null || msg.value.text === "/bye") break;
+  const reply = await ctx.step(`answer-${turn}`, "billable", msg.value, () => model(msg.value));
+  await ctx.emit("chat", reply);                       // the run stream carries replies
+  const steer = await ctx.receive(`steer-${turn}`, { timeoutMs: 0 });  // never waits
+  // ... use steer?.value before the next model call
+}
+
+// The application: send each turn; a resend of the same message_id is harmless.
+await client.sendMessage(runId, { message_id: turnId, value: { text } });
+```
+
+`POST /v1/runs/:run/messages` with `{"message_id", "value"}` (`Loom.send_message/3`,
+`Loom.Client.send_message/3`, JavaScript `client.sendMessage`, Python
+`client.send_message`) needs `signal` authority and returns the message's
+`sequence`. A receive returns `{message_id, sequence, value, sent_at_unix_ms}` at
+once if a message is queued; otherwise the step waits without holding a worker and
+resumes when one arrives, or returns null (Elixir `:timeout`) after `timeout_ms`.
+With `timeout_ms` 0 it never waits and returns null (Elixir `:empty`). The received
+message is recorded in the journal, so replay returns the same one; use a new key
+for each receive.
+
+Limits: a message is at most 64 KiB of JSON and a run takes at most 1,000 messages
+(`inbox_full`); a finished run refuses them (`workflow_not_active`). The same
+`message_id` with a different value is `idempotency_conflict`. The first step that
+receives owns the run's inbox; another step's receive fails with `inbox_in_use`.
+Each wait counts toward a step's 64 yields, so continue as new (`ctx.continueAsNew`)
+every few dozen turns for open-ended sessions. Replies go out through the run's
+[output stream](../packages/loom_server/API.md); approvals use signals or
+[waitpoint tokens](#waitpoint-tokens).
+
 ## Step timeouts
 
 An operation step's `timeout_ms` (1 ms–24 h) bounds each attempt from dispatch. The

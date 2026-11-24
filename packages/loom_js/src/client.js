@@ -102,6 +102,15 @@ export class Client {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/replay`, body);
   }
 
+  /**
+   * Send a message to a run's inbox: { message_id, value }. It queues until a step
+   * receives it (ctx.receive), in order and once; a resend of the same message_id is
+   * harmless. Resolves { sequence }.
+   */
+  sendMessage(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/messages`, body);
+  }
+
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
   signal(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, body);

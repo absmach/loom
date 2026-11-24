@@ -200,6 +200,18 @@ export class Context {
     await this.#pause({ key, kind: "sleep", duration_ms: durationMs });
   }
 
+  /**
+   * Receive the next message sent to this run (client.sendMessage), in send order:
+   * { message_id, sequence, value, sent_at_unix_ms }. If none is queued, the step
+   * waits up to `timeoutMs` without holding this worker and resolves null on
+   * timeout; with timeoutMs 0 it resolves null at once (check for steering input
+   * between model turns). Use a new key for each receive, e.g. `msg-${turn}`.
+   */
+  async receive(key, { timeoutMs }) {
+    const reply = await this.#pause({ key, kind: "receive", timeout_ms: timeoutMs });
+    return reply.result ?? null;
+  }
+
   /** Wait for a named signal. Resolves with { signalled: true, value } or { signalled: false, value: null }. */
   async wait(key, signalName, timeoutMs) {
     const reply = await this.#pause({ key, kind: "wait", signal_name: signalName, timeout_ms: timeoutMs });

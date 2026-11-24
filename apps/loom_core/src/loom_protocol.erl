@@ -415,6 +415,8 @@ schema(question_answer) -> object(#{schema_version => version, command_id => id,
 %% Run a recorded run's definition again, with its input or a new one.
 schema(replay) -> object(#{schema_version => version, command_id => id, workflow_id => id,
     host_run_id => {optional, id}, input => {optional, json}});
+%% A message for a run's inbox (loom_inbox); the message ID makes a resend harmless.
+schema(message) -> object(#{schema_version => version, workflow_id => id, message_id => id, value => json});
 schema(signal) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, step_id => id, signal_name => id, value => json});
 schema(gate_decision) -> object(#{schema_version => version, command_id => id,

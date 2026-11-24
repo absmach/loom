@@ -98,6 +98,11 @@ normalize(#{kind := wait, signal_name := S, timeout_ms := T})
         true -> {ok, wait, read_only, #{<<"signal_name">> => S, <<"timeout_ms">> => T}, #{signal_name => S, timeout_ms => T}};
         false -> error
     end;
+%% Receive the next message sent to the run (loom_inbox): at once if one is
+%% queued, else wait up to `timeout_ms`; a zero timeout never waits.
+normalize(#{kind := 'receive', timeout_ms := T}) when is_integer(T), T >= 0, T =< ?MAX_PAUSE_MS ->
+    {ok, wait, read_only, #{<<"receive">> => true, <<"timeout_ms">> => T},
+        #{signal_name => loom_inbox:signal_name(), timeout_ms => T, inbox => true}};
 %% Create a waitpoint token that delivers this step's signal `signal_name`.
 normalize(#{kind := token, signal_name := S}) when is_binary(S) ->
     case valid_key(S) of
@@ -188,22 +193,16 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                         #{child := Name, input := Input} -> spawn_entry(Store, Envelope, E, Id, Base, Name, Input);
                         #{continue := Input} -> continue_entry(Store, Envelope, E, Id, Base, Input);
                         #{token := Signal} ->
-                            Result = #{<<"token">> => loom_waitpoint:create(Store, Envelope, Signal)},
-                            put(Store, Id, Base#{status => completed, result => Result,
-                                finished_at_unix_ms => erlang:system_time(millisecond)}),
-                            {ok, #{state => completed, result => Result}};
+                            completed_entry(Store, Id, Base, #{<<"token">> => loom_waitpoint:create(Store, Envelope, Signal)});
                         #{keys := Keys} -> join_entry(Store, Envelope, Id, Base, Keys);
-                        _ ->
-                            Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)),
-                                workflow_deadline(Store, Envelope)),
-                            put(Store, Id, Base#{status => waiting, deadline_unix_ms => Deadline,
-                                signal_name => maps:get(signal_name, Pause, null)}),
-                            case Pause of
-                                #{event := #{type := Type, filter := Filter}} ->
-                                    loom_event_wait:watch_wait(Store, Envelope, Key, Type, Filter);
-                                _ -> ok
-                            end,
-                            {ok, #{state => yield}}
+                        #{inbox := true, timeout_ms := Timeout} ->
+                            case loom_inbox:begin_receive(Store, Envelope) of
+                                {message, Message} -> completed_entry(Store, Id, Base, Message);
+                                empty when Timeout =:= 0 -> completed_entry(Store, Id, Base, null);
+                                empty -> wait_entry(Store, Envelope, Id, Base, Pause, Now);
+                                in_use -> err(inbox_in_use)
+                            end;
+                        _ -> wait_entry(Store, Envelope, Id, Base, Pause, Now)
                     end;
                 {false, _} -> err(journal_limit_reached);
                 {_, false} -> err(journal_yield_limit)
@@ -218,6 +217,20 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
             resolve(Store, Id, D, Attempt, E#execution.attempt, Policy);
         {ok, _} -> err(journal_divergence)
     end.
+
+completed_entry(Store, Id, Base, Result) ->
+    put(Store, Id, Base#{status => completed, result => Result, finished_at_unix_ms => erlang:system_time(millisecond)}),
+    {ok, #{state => completed, result => Result}}.
+
+wait_entry(Store, Envelope, Id, Base, Pause, Now) ->
+    Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)), workflow_deadline(Store, Envelope)),
+    put(Store, Id, Base#{status => waiting, deadline_unix_ms => Deadline, signal_name => maps:get(signal_name, Pause, null)}),
+    case Pause of
+        #{event := #{type := Type, filter := Filter}} ->
+            loom_event_wait:watch_wait(Store, Envelope, maps:get(key, Base), Type, Filter);
+        _ -> ok
+    end,
+    {ok, #{state => yield}}.
 
 spawn_entry(Store, Envelope, E, Id, Base, Name, Input) ->
     {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),

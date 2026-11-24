@@ -184,6 +184,17 @@ class Context:
         """Pause the step for ``duration_ms`` without holding this worker."""
         self._pause({"key": key, "kind": "sleep", "duration_ms": duration_ms})
 
+    def receive(self, key: str, timeout_ms: int) -> Optional[Dict[str, Any]]:
+        """Receive the next message sent to this run, in send order.
+
+        Returns ``{"message_id", "sequence", "value", "sent_at_unix_ms"}``. If none is
+        queued the step waits up to ``timeout_ms`` without holding this worker and
+        returns ``None`` on timeout; ``timeout_ms=0`` returns ``None`` at once. Use a
+        new key for each receive, e.g. ``f"msg-{turn}"``.
+        """
+        reply = self._pause({"key": key, "kind": "receive", "timeout_ms": timeout_ms})
+        return reply.get("result")
+
     def wait(self, key: str, signal_name: str, timeout_ms: int) -> Tuple[bool, Any]:
         """Wait for a named signal. Returns ``(True, value)`` or ``(False, None)`` on timeout."""
         reply = self._pause({"key": key, "kind": "wait", "signal_name": signal_name,

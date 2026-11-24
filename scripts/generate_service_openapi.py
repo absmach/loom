@@ -279,6 +279,7 @@ def generate():
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("signal", "post", "/v1/runs/{id}/signals", body=obj({**REV, "step_id": ID,
         "signal_name": ID, "value": JSON_VALUE}))
+    add("send_message", "post", "/v1/runs/{id}/messages", body=obj({"message_id": ID, "value": JSON_VALUE}))
     add("worker_inventory", "get", "/v1/workers")
     paths["/v1/workers"]["get"]["x-client-module"] = "Loom.Client.Worker"
     for action in ["presence", "discover", "pending", "claim", "start", "heartbeat", "complete", "status"]:

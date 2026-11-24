@@ -128,6 +128,31 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Receive the next message sent to this run (`Loom.send_message/3`), in send order.
+
+  Returns `{:ok, %{"message_id" => id, "sequence" => n, "value" => value,
+  "sent_at_unix_ms" => ms}}` at once if a message is queued; otherwise waits up to
+  `timeout_ms` without holding a worker (the attempt ends and the step resumes on a
+  new one, like `wait/4`) and returns `:timeout` if none arrives. With
+  `timeout_ms` 0 it never waits: it returns `:empty` when no message is queued,
+  which suits checking for steering input between model turns. The result is
+  recorded under `key`, so use a new key for each receive (for example
+  `"msg-\#{turn}"`). The first step that receives owns the run's inbox.
+  """
+  def receive_message(options, key, timeout_ms) do
+    pause(
+      options,
+      %{action: :begin_entry, key: key, kind: :receive, timeout_ms: timeout_ms},
+      fn
+        %{wait_outcome: :timed_out} -> :timeout
+        %{result: :null} -> :empty
+        %{result: nil} -> :empty
+        %{result: message} -> {:ok, message}
+      end
+    )
+  end
+
+  @doc """
   Wait for a named signal for up to `timeout_ms` without holding a worker.
 
   Returns `{:ok, value}` with the signal's value or `:timeout`. As with `sleep/3`,

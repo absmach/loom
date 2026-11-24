@@ -13,6 +13,7 @@ defmodule Loom.Server.Command do
     lease_activate: [:resource_id, :command_id, :expected_fence, :receipt_ref],
     lease_release: [:resource_id, :command_id, :expected_fence, :receipt_ref],
     signal: @revision ++ [:step_id, :signal_name, {:value, :json}],
+    message: [:message_id, {:value, :json}],
     set_capacity: @revision ++ [:max_workers, :reason],
     set_outstanding_capacity: @revision ++ [{:max_outstanding, :json}, :reason],
     set_budget: @revision ++ [{:budget_microunits, :json}, :reason],

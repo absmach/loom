@@ -279,6 +279,22 @@ defmodule Loom.Server.Router do
     command(conn, body, :signal, %{workflow_id: id}, &Loom.signal(config.instance, p.context, &1))
   end
 
+  # A message for the run's inbox; queued until a journaled step receives it.
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "messages"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    command(
+      conn,
+      body,
+      :message,
+      %{workflow_id: id},
+      &Loom.send_message(config.instance, p.context, &1)
+    )
+  end
+
   defp dispatch(%{method: "GET", path_info: ["v1", "capabilities"]} = conn, _, p, _) do
     query(conn, :none, fn _ -> {:ok, Access.capabilities(p)} end)
   end
@@ -988,6 +1004,8 @@ defmodule Loom.Server.Router do
                :stale_sequence,
                :lease_expired,
                :idempotency_conflict,
+               :inbox_full,
+               :inbox_in_use,
                :definition_version_conflict,
                :command_conflict,
                :stale_revision,

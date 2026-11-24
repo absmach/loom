@@ -87,6 +87,16 @@ It returns 200 `{completed: true}`, 404 `waitpoint_not_found`, or 409 when the s
 is not waiting yet or the token was already used. See
 [execution primitives](../../docs/execution-primitives.md#waitpoint-tokens).
 
+### Run inbox
+
+`POST /v1/runs/:run/messages` with `{"message_id": <id>, "value": <JSON>}` queues a
+message for a journaled step to receive (journal kind `receive` with `timeout_ms`),
+whether or not the step waits at the time, and wakes it if it does. It needs
+`signal` authority and returns `{workflow_id, message_id, sequence}`; the same
+`message_id` and value returns the same sequence. Errors: 409 `idempotency_conflict`
+or `inbox_full` (1,000 messages per run), 422 `workflow_not_active` for a finished
+run. See [execution primitives](../../docs/execution-primitives.md#run-inbox-messages-for-agent-sessions).
+
 ### Run listing
 
 Submissions may carry `tags`: 1–16 strings of at most 64 bytes, such as

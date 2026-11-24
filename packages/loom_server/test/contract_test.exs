@@ -117,6 +117,7 @@ defmodule Loom.Server.ContractTest do
 
         # publish_event is keyed by its event_id, which deduplicates the runs it starts;
         # send_request is keyed by its request_id, which returns the same response;
+        # send_message is keyed by its message_id, which returns the same sequence;
         # submit_many carries a command_id in every item.
         unless operation["x-client-module"] in ["Loom.Client.Worker", "Loom.Client.Lifecycle"] or
                  operation["operationId"] in [
@@ -125,6 +126,7 @@ defmodule Loom.Server.ContractTest do
                    "validate_definition",
                    "publish_event",
                    "send_request",
+                   "send_message",
                    "complete_waitpoint",
                    "submit_many"
                  ],

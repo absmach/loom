@@ -279,6 +279,17 @@ test("sleepUntil records the absolute time and log writes to the log channel", a
   assert.deepEqual([path, body.channel, body.data.level, body.data.message, body.data.fields], ["/v1/worker/stream_emit", "log", "info", "planned", { steps: 3 }]);
 });
 
+test("receive returns a queued message, null when none, and yields to wait", async () => {
+  const message = { message_id: "a", sequence: 1, value: "hi", sent_at_unix_ms: 5 };
+  const client = new FakeClient([{ state: "completed", result: message }, { state: "completed", result: null }, { state: "yield" }]);
+  const ctx = new Context(client, IDENTITY, {});
+  assert.deepEqual(await ctx.receive("m1", { timeoutMs: 1000 }), message);
+  assert.equal(await ctx.receive("m2", { timeoutMs: 0 }), null);
+  await assert.rejects(ctx.receive("m3", { timeoutMs: 1000 }));
+  assert.equal(ctx.yielded, "m3");
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "m1", kind: "receive", timeout_ms: 1000 });
+});
+
 test("createWaitpoint returns the token and its completion URL", async () => {
   const client = new FakeClient([{ state: "completed", result: { token: "wp_abc" } }]);
   client.url = "http://loom.test";

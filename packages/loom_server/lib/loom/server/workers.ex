@@ -191,7 +191,8 @@ defmodule Loom.Server.Workers do
                 "respond" => :respond,
                 "event" => :event,
                 "continue" => :continue,
-                "token" => :token
+                "token" => :token,
+                "receive" => :receive
               },
               kind,
               :invalid
