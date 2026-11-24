@@ -865,11 +865,13 @@ defmodule Loom.Server.Router do
   end
 
   defp tags(%{"tags" => _}), do: {:error, :invalid_request}
+  defp tags(_), do: {:ok, []}
 
-  defp ttl(%{"ttl_ms" => ms}) when is_integer(ms) and ms in 1000..2_592_000_000, do: {:ok, [ttl_ms: ms]}
+  defp ttl(%{"ttl_ms" => ms}) when is_integer(ms) and ms in 1000..2_592_000_000,
+    do: {:ok, [ttl_ms: ms]}
+
   defp ttl(%{"ttl_ms" => _}), do: {:error, :invalid_request}
   defp ttl(_), do: {:ok, []}
-  defp tags(_), do: {:ok, []}
 
   defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])
   defp session(_), do: {:ok, nil}

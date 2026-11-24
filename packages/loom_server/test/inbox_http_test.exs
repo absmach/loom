@@ -113,13 +113,20 @@ defmodule Loom.Server.InboxHttpTest do
              Loom.Client.send_message(c.app, run, %{"message_id" => "a", "value" => "hi"})
 
     first = attempt(c, run, 1)
-    assert %{"state" => "completed", "result" => %{"value" => "hi"}} = receive_message(c, first, "m1")
+
+    assert %{"state" => "completed", "result" => %{"value" => "hi"}} =
+             receive_message(c, first, "m1")
+
     assert %{"state" => "yield"} = receive_message(c, first, "m2")
 
     {:ok, _} =
       W.complete(
         c.worker,
-        Map.merge(first, %{"outcome" => "yielded", "output" => nil, "receipt_ref" => "loom:yield:m2"})
+        Map.merge(first, %{
+          "outcome" => "yielded",
+          "output" => nil,
+          "receipt_ref" => "loom:yield:m2"
+        })
       )
 
     eventually(fn ->
@@ -131,14 +138,21 @@ defmodule Loom.Server.InboxHttpTest do
              Loom.Client.send_message(c.app, run, %{"message_id" => "b", "value" => "bye"})
 
     second = attempt(c, run, 2)
-    assert %{"state" => "completed", "result" => %{"value" => "hi"}} = receive_message(c, second, "m1")
+
+    assert %{"state" => "completed", "result" => %{"value" => "hi"}} =
+             receive_message(c, second, "m1")
+
     assert %{"state" => "completed", "result" => %{"value" => "bye", "sequence" => 2}} =
              receive_message(c, second, "m2")
 
     {:ok, _} =
       W.complete(
         c.worker,
-        Map.merge(second, %{"outcome" => "completed", "output" => %{"done" => true}, "receipt_ref" => "r"})
+        Map.merge(second, %{
+          "outcome" => "completed",
+          "output" => %{"done" => true},
+          "receipt_ref" => "r"
+        })
       )
 
     eventually(fn ->
@@ -168,7 +182,11 @@ defmodule Loom.Server.InboxHttpTest do
       {:ok, _} =
         W.complete(
           c.worker,
-          Map.merge(identity, %{"outcome" => "yielded", "output" => nil, "receipt_ref" => "loom:yield:" <> key})
+          Map.merge(identity, %{
+            "outcome" => "yielded",
+            "output" => nil,
+            "receipt_ref" => "loom:yield:" <> key
+          })
         )
 
   # Sent or published after the step recorded its wait but before its attempt
@@ -180,7 +198,9 @@ defmodule Loom.Server.InboxHttpTest do
     {:ok, _} = Loom.Client.send_message(c.app, run, %{"message_id" => "a", "value" => "early"})
     yield(c, first, "m1")
     second = attempt(c, run, 2)
-    assert %{"state" => "completed", "result" => %{"value" => "early"}} = receive_message(c, second, "m1")
+
+    assert %{"state" => "completed", "result" => %{"value" => "early"}} =
+             receive_message(c, second, "m1")
 
     run = submit(c, "race-event")
     first = attempt(c, run, 1)
@@ -188,15 +208,29 @@ defmodule Loom.Server.InboxHttpTest do
     {:ok, %{"state" => "yield"}} =
       W.journal_begin(
         c.worker,
-        Map.merge(first, %{"key" => "e1", "kind" => "event", "event_type" => "paid", "filter" => [], "timeout_ms" => 60_000})
+        Map.merge(first, %{
+          "key" => "e1",
+          "kind" => "event",
+          "event_type" => "paid",
+          "filter" => [],
+          "timeout_ms" => 60_000
+        })
       )
 
     {:ok, _} =
-      Loom.Client.publish_event(c.app, %{"event_id" => "p1", "type" => "paid", "payload" => %{"n" => 1}})
+      Loom.Client.publish_event(c.app, %{
+        "event_id" => "p1",
+        "type" => "paid",
+        "payload" => %{"n" => 1}
+      })
 
     # A second matching event does not replace the held one.
     {:ok, _} =
-      Loom.Client.publish_event(c.app, %{"event_id" => "p2", "type" => "paid", "payload" => %{"n" => 2}})
+      Loom.Client.publish_event(c.app, %{
+        "event_id" => "p2",
+        "type" => "paid",
+        "payload" => %{"n" => 2}
+      })
 
     yield(c, first, "e1")
     second = attempt(c, run, 2)
@@ -204,7 +238,13 @@ defmodule Loom.Server.InboxHttpTest do
     assert {:ok, %{"state" => "completed", "result" => %{"payload" => %{"n" => 1}}}} =
              W.journal_begin(
                c.worker,
-               Map.merge(second, %{"key" => "e1", "kind" => "event", "event_type" => "paid", "filter" => [], "timeout_ms" => 60_000})
+               Map.merge(second, %{
+                 "key" => "e1",
+                 "kind" => "event",
+                 "event_type" => "paid",
+                 "filter" => [],
+                 "timeout_ms" => 60_000
+               })
              )
   end
 
@@ -215,8 +255,12 @@ defmodule Loom.Server.InboxHttpTest do
     assert {:ok, %{"metadata" => %{"phase" => "fetching", "done" => nil}}} =
              W.metadata(
                c.worker,
-               Map.merge(first, %{"updates" => [%{"op" => "set", "key" => "phase", "value" => "fetching"},
-                                                %{"op" => "set", "key" => "done", "value" => nil}]})
+               Map.merge(first, %{
+                 "updates" => [
+                   %{"op" => "set", "key" => "phase", "value" => "fetching"},
+                   %{"op" => "set", "key" => "done", "value" => nil}
+                 ]
+               })
              )
 
     assert {:ok, %{"metadata" => %{"phase" => "fetching"} = m}} =
@@ -235,13 +279,19 @@ defmodule Loom.Server.InboxHttpTest do
     at = System.system_time(:millisecond) + 100
 
     assert {:ok, %{"state" => "yield"}} =
-             W.journal_begin(c.worker, Map.merge(first, %{"key" => "s", "kind" => "sleep", "until_unix_ms" => at}))
+             W.journal_begin(
+               c.worker,
+               Map.merge(first, %{"key" => "s", "kind" => "sleep", "until_unix_ms" => at})
+             )
 
     yield(c, first, "s")
     second = attempt(c, run, 2)
 
     assert {:ok, %{"state" => "completed"}} =
-             W.journal_begin(c.worker, Map.merge(second, %{"key" => "s", "kind" => "sleep", "until_unix_ms" => at}))
+             W.journal_begin(
+               c.worker,
+               Map.merge(second, %{"key" => "s", "kind" => "sleep", "until_unix_ms" => at})
+             )
   end
 
   defp eventually(fun, tries \\ 300)

@@ -35,7 +35,10 @@ defmodule LoomRunTtlTest do
   end
 
   defp waiting(name, options \\ []) do
-    Loom.Workflow.new(name, [definition_version: "1", policy_version: "1", limits: @limits] ++ options)
+    Loom.Workflow.new(
+      name,
+      [definition_version: "1", policy_version: "1", limits: @limits] ++ options
+    )
     |> Loom.Workflow.wait("hold", "go", 60_000)
   end
 

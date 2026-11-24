@@ -198,7 +198,9 @@ def generate():
                        ["equals", "not_equals"])
     add("create_event_trigger", "post", "/v1/event-triggers", body=obj({
         "command_id": ID, "trigger_id": ID, "event_type": ID, "workflow": ID, "version": ID, "input": JSON_VALUE,
-        "enabled": BOOL, "reason": string(4096), "filter": array(event_filter, 0, 8)}, ["filter"]))
+        "enabled": BOOL, "reason": string(4096), "filter": array(event_filter, 0, 8),
+        "batch": obj({"max_size": integer(1, 100), "timeout_ms": integer(1000, 3600000),
+                      "key": array(string(256), 1, 16)}, ["key"])}, ["filter", "batch"]))
     add("event_triggers", "get", "/v1/event-triggers")
     add("event_trigger", "get", "/v1/event-triggers/{trigger}")
     add("set_event_trigger", "post", "/v1/event-triggers/{trigger}/set", body=obj({**REV, "enabled": BOOL, "reason": string(4096)}))

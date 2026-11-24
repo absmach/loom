@@ -7,7 +7,15 @@ defmodule Loom.EventTrigger do
   @doc """
   Build a create command. Options: `:input` (static JSON passed as `params`),
   `:filter` (up to 8 conditions, all of which must match the payload; build them
-  with `filter/3`), `:enabled` (default true) and a required `:reason`.
+  with `filter/3`), `:enabled` (default true), a required `:reason`, and `:batch`.
+
+  `batch: %{max_size: 1..100, timeout_ms: 1_000..3_600_000, key: path}` collects
+  matching events and starts one run per batch, when it holds `max_size` events or
+  `timeout_ms` after its first one. With `key` (a payload path), events are batched
+  per value at that path. The run input is `%{"events" => [%{"id", "type",
+  "payload"}], "trigger_id", "params", "batch" => %{"key", "size"}}`; publishing
+  reports `status: :batched` until the event's batch starts a run. A batch holds at
+  most 256 KiB of events, and an event ID the trigger already batched is ignored.
   """
   def create(definition, trigger_id, command_id, event_type, options) do
     %{
@@ -21,6 +29,7 @@ defmodule Loom.EventTrigger do
       enabled: Keyword.get(options, :enabled, true),
       reason: Keyword.fetch!(options, :reason)
     }
+    |> then(&if(b = Keyword.get(options, :batch), do: Map.put(&1, :batch, b), else: &1))
   end
 
   @doc """

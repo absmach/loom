@@ -303,10 +303,10 @@ Replay of create/set/trigger still requires the command's current permission.
 
 | Client function | Route | Body |
 | --- | --- | --- |
-| `create_event_trigger(client, command)` | `POST /v1/event-triggers` | `command_id`, `trigger_id`, `event_type`, `workflow`, `version` (from the credential's registered workflows), `input`, `enabled`, `reason`, optional `filter` (≤8 `{path, equals \| not_equals}`) |
+| `create_event_trigger(client, command)` | `POST /v1/event-triggers` | `command_id`, `trigger_id`, `event_type`, `workflow`, `version` (from the credential's registered workflows), `input`, `enabled`, `reason`, optional `filter` (≤8 `{path, equals \| not_equals}`) and `batch` (`{max_size` 1–100, `timeout_ms` 1,000–3,600,000, optional `key` path`}`) |
 | `event_triggers(client)` / `event_trigger(client, id)` | `GET /v1/event-triggers[/:id]` | none |
 | `set_event_trigger(client, id, command)` | `POST /v1/event-triggers/:id/set` | `command_id`, `expected_revision`, `enabled`, `reason` |
-| `publish_event(client, event)` | `POST /v1/events` | `event_id`, `type`, JSON `payload` (≤64 KiB); returns `runs` with `trigger_id`, `status` (`accepted`/`rejected`, `reason`) and `workflow_id`, plus `resumed` (runs whose steps were waiting for this event) and `cancelled` (runs whose definition's `cancel_on` matched) |
+| `publish_event(client, event)` | `POST /v1/events` | `event_id`, `type`, JSON `payload` (≤64 KiB); returns `runs` with `trigger_id`, `status` (`accepted`/`rejected`, `reason`, or `batched` while the event waits in a batch; `batch_size`) and `workflow_id`, plus `resumed` (runs whose steps were waiting for this event) and `cancelled` (runs whose definition's `cancel_on` matched) |
 
 `send_request(client, id, body)` posts `{request_id, step_id, name, value, timeout_ms}`
 to `/v1/runs/:run/requests` and returns `{response}` once the step answers with a
@@ -316,7 +316,8 @@ the same response. Native permissions are `request` and `signal`.
 
 Native permissions are `manage_event_triggers`, `read_event_trigger`,
 `list_event_triggers` and `publish_event`; runs also need the trigger owner's current
-`submit` authority. Republishing an `event_id` returns the same runs. `GET /v1/events`
+`submit` authority. Republishing an `event_id` returns the same runs. A batched trigger
+starts one run per batch of events (see the [Elixir SDK](../loom_elixir/README.md#event-triggers)). `GET /v1/events`
 remains the event-history feed.
 
 ## Service roles and capability discovery

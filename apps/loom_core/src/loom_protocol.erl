@@ -330,7 +330,10 @@ schema(definition_pause_query) -> object(#{schema_version => version, name => id
 %% Event triggers: publishing an event starts one run per enabled matching trigger.
 schema(create_event_trigger) -> object(#{schema_version => version, command_id => id, trigger_id => id,
     event_type => id, definition => schema(definition), input => json,
-    filter => {optional, {list, event_filter(), 0, 8}}, enabled => {enum, [true, false]}, reason => {text, 4096}});
+    filter => {optional, {list, event_filter(), 0, 8}}, enabled => {enum, [true, false]}, reason => {text, 4096},
+    %% Collect matching events and start one run per batch (loom_event_batch).
+    batch => {optional, object(#{max_size => {integer, 1, 100}, timeout_ms => {integer, 1000, 3600000},
+        key => {optional, {list, {text, 256}, 1, 16}}})}});
 schema(set_event_trigger) -> object(#{schema_version => version, command_id => id, trigger_id => id,
     expected_revision => revision, enabled => {enum, [true, false]}, reason => {text, 4096}});
 schema(event_trigger_query) -> object(#{schema_version => version, trigger_id => id});

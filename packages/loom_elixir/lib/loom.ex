@@ -41,7 +41,10 @@ defmodule Loom do
   (`inbox_full`); a finished run refuses them (`workflow_not_active`).
   """
   def send_message(instance, context, command),
-    do: call(fn -> :loom_inbox.send(instance, context, Map.put_new(command, :schema_version, 1)) end)
+    do:
+      call(fn ->
+        :loom_inbox.send(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
 
   @doc "Discover authorized retained events across runs. Cursors expire when visible evidence changes; reads never dispatch work."
   def event_feed(instance, context, options \\ []),

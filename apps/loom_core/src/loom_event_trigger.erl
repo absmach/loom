@@ -33,7 +33,8 @@ create(Instance, Context, Command) ->
                                         event_type => maps:get(event_type, Command), definition => maps:get(definition, Command),
                                         input => maps:get(input, Command), filter => maps:get(filter, Command, []),
                                         enabled => maps:get(enabled, Command), context => Context,
-                                        created_at_unix_ms => Now, reason => maps:get(reason, Command)},
+                                        created_at_unix_ms => Now, reason => maps:get(reason, Command),
+                                        batch => maps:get(batch, Command, null)},
                                     put(Store, key(Scope, Id), T),
                                     put(Store, {event_trigger_index, Scope}, #{version => 1, ids => lists:usort([Id | Ids])}),
                                     {ok, projection(Options, T)}
@@ -113,7 +114,10 @@ publish(Instance, Context, Event) ->
                 case length(Matching) =< ?MAX_MATCHES of
                     true ->
                         Registry = registry(Options),
-                        Runs = [start(Registry, Options, T, Event) || T <- Matching],
+                        Runs = [case maps:get(batch, T, null) of
+                                    null -> start(Registry, Options, T, Event);
+                                    _ -> loom_event_batch:add(Registry, Options, Scope, T, Event)
+                                end || T <- Matching],
                         %% Running workflows waiting for this event, or cancelled by it.
                         #{resumed := Resumed, cancelled := Cancelled} =
                             loom_event_wait:dispatch(Instance, Options, Scope, Event),
@@ -162,6 +166,7 @@ receipt(Store, Context, Command, Type, Apply) ->
 projection(Options, T) ->
     D = maps:get(definition, T), Owner = maps:get(context, T),
     (maps:with([trigger_id, event_type, filter, enabled, revision, reason, created_at_unix_ms], T))#{
+        batch => maps:get(batch, T, null),
         schema_version => 1, instance_id => maps:get(instance_id, Options), scope => maps:get(scope, Owner),
         name => maps:get(name, D), definition_version => maps:get(definition_version, D),
         owner_actor_id => maps:get(id, maps:get(actor, Owner))}.

@@ -65,8 +65,18 @@ defmodule LoomInboxTest do
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
          operations: %{
-           {"agent.chat", "1"} => %{module: Chat, options: %{}, effect: :read_only, journaled: true},
-           {"agent.poll", "1"} => %{module: Poll, options: %{}, effect: :read_only, journaled: true}
+           {"agent.chat", "1"} => %{
+             module: Chat,
+             options: %{},
+             effect: :read_only,
+             journaled: true
+           },
+           {"agent.poll", "1"} => %{
+             module: Poll,
+             options: %{},
+             effect: :read_only,
+             journaled: true
+           }
          }}
       )
 

@@ -40,7 +40,12 @@ defmodule LoomRunMetadataTest do
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
          operations: %{
-           {"meta.work", "1"} => %{module: Work, options: %{}, effect: :read_only, journaled: true}
+           {"meta.work", "1"} => %{
+             module: Work,
+             options: %{},
+             effect: :read_only,
+             journaled: true
+           }
          }}
       )
 
@@ -88,7 +93,10 @@ defmodule LoomRunMetadataTest do
              })
 
     assert {:error, %{code: :invalid_request}} =
-             Loom.update_metadata(i, @context, %{workflow_id: run, updates: [%{op: "set", key: ""}]})
+             Loom.update_metadata(i, @context, %{
+               workflow_id: run,
+               updates: [%{op: "set", key: ""}]
+             })
 
     {:ok, s} = Loom.get(i, @context, run)
 

@@ -159,6 +159,47 @@ defmodule LoomEventTriggerTest do
              publish(i, "e2", "ping", %{}, put_in(@context, [:actor, :id], "silent"))
   end
 
+  test "batched triggers start one run per full or timed-out batch, per key", %{i: i} do
+    {:ok, created} =
+      trigger(i, "digest", "comment.added", "digest",
+        batch: %{max_size: 3, timeout_ms: 1000, key: ["post"]}
+      )
+
+    assert created.batch == %{max_size: 3, timeout_ms: 1000, key: ["post"]}
+
+    for {id, post} <- [{"c1", "a"}, {"c2", "a"}, {"c3", "b"}] do
+      {:ok, %{runs: [%{status: :batched, workflow_id: :null}]}} =
+        publish(i, id, "comment.added", %{"post" => post})
+    end
+
+    # Republishing an event already batched adds nothing.
+    {:ok, %{runs: [%{status: :batched, duplicate: true}]}} =
+      publish(i, "c2", "comment.added", %{"post" => "a"})
+
+    # The third event for post "a" fills its batch: one run with all three.
+    {:ok, %{runs: [%{status: :accepted, workflow_id: full, batch_size: 3}]}} =
+      publish(i, "c4", "comment.added", %{"post" => "a"})
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, full, :completed)
+    output = hd(done.steps).output
+    assert Enum.map(output["events"], & &1["id"]) == ["c1", "c2", "c4"]
+    assert output["batch"] == %{"key" => "a", "size" => 3}
+    assert output["trigger_id"] == "digest"
+
+    # Post "b" times out with one event and still starts its run.
+    run =
+      Enum.find_value(1..100, fn _ ->
+        {:ok, %{workflows: runs}} = Loom.list(i, @context, limit: 100)
+
+        Enum.find_value(runs, fn r ->
+          r.workflow_id != full and r.name == "digest" and r.workflow_id
+        end) || (Process.sleep(50) && nil)
+      end) || flunk("timed-out batch never started")
+
+    {:ok, timed} = Loom.Testing.await_status(i, @context, run, :completed)
+    assert hd(timed.steps).output["batch"] == %{"key" => "b", "size" => 1}
+  end
+
   test "filters declare exactly one comparison", %{i: i} do
     bad = %{path: ["a"], equals: 1, not_equals: 2}
 

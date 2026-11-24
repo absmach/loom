@@ -88,7 +88,44 @@ defmodule Loom.Server.EventTriggerTest do
                  "payload" => %{"tier" => "basic"}
              })
 
-    assert {:ok, %{"event_triggers" => [%{"trigger_id" => "paid", "enabled" => true}]}} =
+    batched = %{
+      create
+      | "command_id" => "create-digest",
+        "trigger_id" => "digest",
+        "event_type" => "comment.added",
+        "filter" => []
+    }
+
+    assert {:ok, %{"batch" => %{"max_size" => 2, "timeout_ms" => 60_000}}} =
+             Loom.Client.create_event_trigger(
+               c.app,
+               Map.put(batched, "batch", %{"max_size" => 2, "timeout_ms" => 60_000})
+             )
+
+    comment = %{"event_id" => "cm-1", "type" => "comment.added", "payload" => %{}}
+
+    assert {:ok, %{"runs" => [%{"status" => "batched", "batch_size" => 1}]}} =
+             Loom.Client.publish_event(c.app, comment)
+
+    assert {:ok, %{"runs" => [%{"status" => "accepted", "batch_size" => 2}]}} =
+             Loom.Client.publish_event(c.app, %{comment | "event_id" => "cm-2"})
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.create_event_trigger(
+               c.app,
+               Map.put(%{batched | "command_id" => "bad", "trigger_id" => "bad"}, "batch", %{
+                 "max_size" => 0,
+                 "timeout_ms" => 1000
+               })
+             )
+
+    assert {:ok,
+            %{
+              "event_triggers" => [
+                %{"trigger_id" => "digest"},
+                %{"trigger_id" => "paid", "enabled" => true}
+              ]
+            }} =
              Loom.Client.event_triggers(c.app)
 
     off = %{
