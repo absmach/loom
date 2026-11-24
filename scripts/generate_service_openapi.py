@@ -333,6 +333,10 @@ def generate():
     add("worker_stream_emit", "post", "/v1/worker/stream_emit",
         body=obj({**worker_identity, "channel": string(64, 1), "data": JSON_VALUE}, ["data"]), role="worker")
     paths["/v1/worker/stream_emit"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    UPDATES = array(obj({"op": enum("set", "delete"), "key": string(128, 1), "value": JSON_VALUE}, ["value"]), 1, 32)
+    add("worker_metadata", "post", "/v1/worker/metadata", body=obj({**worker_identity, "updates": UPDATES}), role="worker")
+    paths["/v1/worker/metadata"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    add("update_metadata", "post", "/v1/runs/{id}/metadata", body=obj({"updates": UPDATES}))
     # The token is the authority: whoever holds it completes its one signal.
     add("complete_waitpoint", "post", "/v1/waitpoints/{token}", body=obj({"value": JSON_VALUE}))
     paths["/v1/waitpoints/{token}"]["post"].update({"security": [],

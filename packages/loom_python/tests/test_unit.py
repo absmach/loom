@@ -118,6 +118,12 @@ class ContextTest(unittest.TestCase):
         self.assertIsNone(ctx.receive("m2", 0))
         self.assertEqual((client.calls[0][1]["kind"], client.calls[0][1]["timeout_ms"]), ("receive", 1000))
 
+    def test_set_metadata_posts_one_set_update(self):
+        client = FakeClient([{"metadata": {"phase": "indexing"}}])
+        self.assertEqual(Context(client, IDENTITY, {}).set_metadata("phase", "indexing"), {"phase": "indexing"})
+        self.assertEqual(client.calls[0], ("/v1/worker/metadata", {**IDENTITY, "updates": [
+            {"op": "set", "key": "phase", "value": "indexing"}]}))
+
     def test_create_waitpoint_returns_the_token_and_url(self):
         client = FakeClient([{"state": "completed", "result": {"token": "wp_abc"}}])
         client.url = "http://loom.test"

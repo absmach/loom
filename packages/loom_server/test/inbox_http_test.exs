@@ -208,6 +208,27 @@ defmodule Loom.Server.InboxHttpTest do
              )
   end
 
+  test "a remote step and the application update run metadata", c do
+    run = submit(c, "metadata")
+    first = attempt(c, run, 1)
+
+    assert {:ok, %{"metadata" => %{"phase" => "fetching", "done" => nil}}} =
+             W.metadata(
+               c.worker,
+               Map.merge(first, %{"updates" => [%{"op" => "set", "key" => "phase", "value" => "fetching"},
+                                                %{"op" => "set", "key" => "done", "value" => nil}]})
+             )
+
+    assert {:ok, %{"metadata" => %{"phase" => "fetching"} = m}} =
+             Loom.Client.update_metadata(c.app, run, [%{"op" => "delete", "key" => "done"}])
+
+    refute Map.has_key?(m, "done")
+    assert {:ok, %{"metadata" => %{"phase" => "fetching"}}} = Loom.Client.get(c.app, run)
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.update_metadata(c.app, run, [%{"op" => "rename", "key" => "phase"}])
+  end
+
   test "a remote step sleeps until an absolute time", c do
     run = submit(c, "sleep-until")
     first = attempt(c, run, 1)

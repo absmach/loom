@@ -20,7 +20,8 @@ defmodule Loom.Workers do
         :runtime_status,
         :journal_begin,
         :journal_commit,
-        :stream_emit
+        :stream_emit,
+        :metadata
       ] do
     def unquote(action)(instance, context, command) do
       try do

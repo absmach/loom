@@ -279,6 +279,25 @@ defmodule Loom.Server.Router do
     command(conn, body, :signal, %{workflow_id: id}, &Loom.signal(config.instance, p.context, &1))
   end
 
+  # Set or delete keys of the run's metadata; the last write wins.
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "metadata"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    reply =
+      with :ok <- keys(body, ~w(updates), []),
+           {:ok, updates} <- Command.input(body["updates"]) do
+        Loom.update_metadata(config.instance, p.context, %{workflow_id: id, updates: updates})
+      else
+        {:error, %{code: _}} = error -> error
+        _ -> {:error, %{code: :invalid_request}}
+      end
+
+    result(conn, reply)
+  end
+
   # A message for the run's inbox; queued until a journaled step receives it.
   defp dispatch(
          %{method: "POST", path_info: ["v1", "runs", id, "messages"]} = conn,
@@ -1011,6 +1030,7 @@ defmodule Loom.Server.Router do
                :lease_expired,
                :idempotency_conflict,
                :inbox_full,
+               :metadata_limit_reached,
                :inbox_in_use,
                :definition_version_conflict,
                :command_conflict,

@@ -117,6 +117,28 @@ every few dozen turns for open-ended sessions. Replies go out through the run's
 [output stream](../packages/loom_server/API.md); approvals use signals or
 [waitpoint tokens](#waitpoint-tokens).
 
+## Run metadata
+
+A run carries a small mutable JSON object that its steps and the application update
+while it works: the current phase, progress, counts a UI shows. Clients read it as
+`metadata` in the run (`GET /v1/runs/:run`).
+
+```js
+await ctx.setMetadata("phase", "indexing");                       // JS; Python ctx.set_metadata, Go c.SetMetadata
+await ctx.updateMetadata([{ op: "set", key: "progress", value: 0.4 }, { op: "delete", key: "error" }]);
+await client.updateMetadata(runId, [{ op: "set", key: "priority_note", value: "VIP" }]);  // the application
+```
+
+Embedded Elixir operations use `Loom.RunMetadata.set/3` and `update/2`; the
+application uses `Loom.update_metadata/3` or `POST /v1/runs/:run/metadata` with
+`{"updates": [...]}` (`signal` authority). Updates apply in order, atomically.
+
+Metadata is state, not history: the last write wins and nothing is journaled, so a
+step that runs again (after a pause or a lost worker) writes again. Keep results in
+step outputs and the journal; use metadata for what a person watching the run wants
+to see now. A run holds at most 64 keys of at most 128 bytes and 64 KiB in all
+(`metadata_limit_reached`); a finished run refuses updates (`workflow_not_active`).
+
 ## Step timeouts
 
 An operation step's `timeout_ms` (1 ms–24 h) bounds each attempt from dispatch. The

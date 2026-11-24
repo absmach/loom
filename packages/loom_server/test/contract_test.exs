@@ -32,7 +32,7 @@ defmodule Loom.Server.ContractTest do
           do: "worker_" <> to_string(function)
 
     assert Enum.sort(worker_operations) == Enum.sort(worker_client)
-    assert length(worker_operations) == 19
+    assert length(worker_operations) == 20
 
     lease_operations =
       for {_, path} <- spec["paths"],
@@ -118,6 +118,7 @@ defmodule Loom.Server.ContractTest do
         # publish_event is keyed by its event_id, which deduplicates the runs it starts;
         # send_request is keyed by its request_id, which returns the same response;
         # send_message is keyed by its message_id, which returns the same sequence;
+        # update_metadata only sets and deletes keys, so a repeated request is harmless;
         # submit_many carries a command_id in every item.
         unless operation["x-client-module"] in ["Loom.Client.Worker", "Loom.Client.Lifecycle"] or
                  operation["operationId"] in [
@@ -127,6 +128,7 @@ defmodule Loom.Server.ContractTest do
                    "publish_event",
                    "send_request",
                    "send_message",
+                   "update_metadata",
                    "complete_waitpoint",
                    "submit_many"
                  ],

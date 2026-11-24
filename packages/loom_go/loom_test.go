@@ -64,6 +64,8 @@ func (f *fakeLoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.entries[key] = map[string]any{"input": body["input"], "outcome": "open"}
 		reply = map[string]any{"state": "new", "idempotency_key": "loom_" + key}
+	case "metadata":
+		reply["metadata"] = map[string]any{"echo": body["updates"]}
 	case "journal_commit":
 		e := f.entries[body["key"].(string)]
 		e["outcome"], e["result"] = body["outcome"], body["result"]
@@ -217,5 +219,19 @@ func TestOutcomesMapToCompletions(t *testing.T) {
 		if got := RunHandler(tc.handler, attempt(t, client, "a"), Hooks{}, quiet); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: got %v", name, got)
 		}
+	}
+}
+
+func TestMetadataUpdatesKeepNullAndOmitDeleteValues(t *testing.T) {
+	_, client := setup(t)
+	got, err := attempt(t, client, "a").UpdateMetadata(
+		MetadataUpdate{Op: "set", Key: "done", Value: nil}, MetadataUpdate{Op: "delete", Key: "phase"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake echoes the updates it received.
+	raw := got["echo"]
+	if string(raw) != `[{"key":"done","op":"set","value":null},{"key":"phase","op":"delete"}]` {
+		t.Fatalf("sent %s", raw)
 	}
 }

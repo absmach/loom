@@ -188,6 +188,22 @@ export class Context {
   }
 
   /**
+   * Update the run's metadata: a small JSON object (progress, phase, counters) that
+   * clients read with the run while it works. The last write wins and nothing is
+   * journaled, so a step that runs again writes again. `updates` is
+   * [{ op: "set", key, value } | { op: "delete", key }], applied in order, atomically.
+   */
+  async updateMetadata(updates) {
+    const reply = await this.client.post("/v1/worker/metadata", { ...this.identity, updates });
+    return reply?.metadata ?? null;
+  }
+
+  /** Set one metadata key; see updateMetadata. */
+  setMetadata(key, value) {
+    return this.updateMetadata([{ op: "set", key, value: value ?? null }]);
+  }
+
+  /**
    * Record a structured log line in the run's output stream (channel "log"), where
    * stream readers and the dashboard follow it. Fields must be JSON.
    */

@@ -321,3 +321,9 @@ test("lifecycle hooks wrap the handler and see each attempt's outcome", async ()
   assert.equal((await runHandler(() => 7, ctx(), quiet, failing)).outcome, "uncertain");
   assert.deepEqual(seen.splice(0), ["outer", "failure uncertain", "complete", "warned"]);
 });
+
+test("setMetadata posts one set update and returns the run's metadata", async () => {
+  const client = new FakeClient([{ metadata: { phase: "indexing" } }]);
+  assert.deepEqual(await new Context(client, IDENTITY, {}).setMetadata("phase", "indexing"), { phase: "indexing" });
+  assert.deepEqual(client.calls[0], ["/v1/worker/metadata", { ...IDENTITY, updates: [{ op: "set", key: "phase", value: "indexing" }] }]);
+});

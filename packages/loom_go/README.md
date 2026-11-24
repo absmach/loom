@@ -64,6 +64,7 @@ func research(c *loom.Context) (any, error) {
 | `c.CreateWaitpoint(key, signal)` | A token and URL that deliver `signal` once, without a credential. |
 | `c.Spawn(key, name, input)`, `c.Join(key, spawnKeys...)` | Child runs and their outcomes. |
 | `c.ContinueAs(input)` | Starts the successor run; return its error from the handler. |
+| `c.SetMetadata(key, value)`, `c.UpdateMetadata(updates...)` | Update the run's metadata that clients read with the run; last write wins, not journaled. |
 | `c.Emit(channel, data)`, `c.Log(level, msg, fields)` | Append to the run's output stream. |
 
 The pausing calls return a `*loom.Yield` the first time. Return it from the

@@ -101,6 +101,10 @@ defmodule Loom.Client do
 
   def send_request(client, id, body), do: request(client, :post, path(id) <> "/requests", body)
 
+  @doc "Set or delete a run's metadata keys: `[%{\"op\" => \"set\", \"key\" => k, \"value\" => v}]`."
+  def update_metadata(client, id, updates),
+    do: request(client, :post, path(id) <> "/metadata", %{"updates" => updates})
+
   @doc "Send a message to a run's inbox: `%{\"message_id\" => id, \"value\" => json}`."
   def send_message(client, id, body), do: request(client, :post, path(id) <> "/messages", body)
 

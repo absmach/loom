@@ -65,6 +65,7 @@ export class Client {
   listRuns(query?: Record<string, string | number | boolean | Array<string | number> | undefined>): Promise<any>;
   signal(runId: string, body: { command_id: string; expected_revision: number; step_id: string; signal_name: string; value: Json }): Promise<any>;
   cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
+  updateMetadata(runId: string, updates: MetadataUpdate[]): Promise<{ workflow_id: string; metadata: Record<string, Json> }>;
   sendMessage(runId: string, body: { message_id: string; value: Json }): Promise<{ workflow_id: string; message_id: string; sequence: number }>;
   replay(runId: string, body: { command_id: string; input?: Json; host_run_id?: string }): Promise<{ workflow_id: string }>;
   sendRequest(runId: string, request: { requestId: string; stepId: string; name: string; value: Json; timeoutMs?: number }): Promise<Json>;
@@ -145,6 +146,8 @@ export class Context {
   sleep(key: string, durationMs: number): Promise<void>;
   sleepUntil(key: string, until: Date | number): Promise<void>;
   log(level: "debug" | "info" | "warn" | "error", message: string, fields?: Record<string, Json>): Promise<number>;
+  updateMetadata(updates: MetadataUpdate[]): Promise<Record<string, Json>>;
+  setMetadata(key: string, value: Json): Promise<Record<string, Json>>;
   receive(key: string, options: { timeoutMs: number }): Promise<{ message_id: string; sequence: number; value: Json; sent_at_unix_ms: number } | null>;
   wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;
   respond(key: string, value: Json): Promise<void>;
@@ -167,6 +170,9 @@ export class Result {
 }
 
 export type Handler = (ctx: Context) => Json | Result | void | Promise<Json | Result | void>;
+
+/** One run metadata update. */
+export type MetadataUpdate = { op: "set"; key: string; value: Json } | { op: "delete"; key: string };
 
 /** The completion body an attempt reports: { outcome, output, receipt_ref, ... }. */
 export type Completion = { outcome: "completed" | "failed" | "uncertain" | "yielded"; output: Json; receipt_ref: string; [key: string]: Json };

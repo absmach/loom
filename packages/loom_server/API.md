@@ -97,6 +97,16 @@ whether or not the step waits at the time, and wakes it if it does. It needs
 or `inbox_full` (1,000 messages per run), 422 `workflow_not_active` for a finished
 run. See [execution primitives](../../docs/execution-primitives.md#run-inbox-messages-for-agent-sessions).
 
+### Run metadata
+
+`POST /v1/runs/:run/metadata` with `{"updates": [{"op": "set", "key": k, "value": v} |
+{"op": "delete", "key": k}]}` (1–32, applied in order, atomically) updates the run's
+metadata object and returns it; the run projection reports it as `metadata`. Workers
+send the same updates to `POST /v1/worker/metadata` for a started attempt. It needs
+`signal` authority; 409 `metadata_limit_reached` beyond 64 keys or 64 KiB, 422
+`workflow_not_active` for a finished run. See
+[execution primitives](../../docs/execution-primitives.md#run-metadata).
+
 ### Run TTL
 
 A submission may carry `ttl_ms` (1,000 ms to 30 days). If the run is still held,

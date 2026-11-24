@@ -32,7 +32,8 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
         {maps:get(operation, Envelope), maps:get(operation_version, Envelope)}, Registry),
     %% Journaled operations receive a closure bound to this exact attempt.
     %% Every embedded operation may append to its run's output stream.
-    Streaming = BaseOptions#{loom_stream => loom_stream:callback(Options, Envelope)},
+    Streaming = BaseOptions#{loom_stream => loom_stream:callback(Options, Envelope),
+        loom_metadata => loom_run_metadata:callback(Options, Envelope)},
     OperationOptions = case maps:get(journaled, Registration, false) of
         true -> Streaming#{loom_journal => loom_journal:callback(Options, Envelope)};
         false -> Streaming

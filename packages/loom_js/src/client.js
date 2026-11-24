@@ -97,6 +97,11 @@ export class Client {
     return this.get(`/v1/runs${qs ? `?${qs}` : ""}`);
   }
 
+  /** Set or delete a run's metadata keys: [{ op: "set", key, value } | { op: "delete", key }]. */
+  updateMetadata(runId, updates) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/metadata`, { updates });
+  }
+
   /** Run a recorded run's definition again as a new run: { command_id, input? }. */
   replay(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/replay`, body);

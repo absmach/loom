@@ -102,7 +102,8 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 7. Parity | SDK lifecycle hooks (JavaScript, Python): `onStart`, `onSuccess`, `onFailure`, `onWait`, `onComplete` and middleware around every attempt, for workers and push handlers | Shipped on main |
 | 7. Parity | Run TTL: a submission's `ttl_ms` cancels a run still held by flow control or a definition pause as expired (`expired`, `expires_at_unix_ms`) | Shipped on main |
 | 7. Parity | Go SDK (`packages/loom_go`, standard library only): worker, journal steps, pauses, inbox, children, stream and hooks; tested against the real host in the SDK harness | Shipped on main |
-| 7. Parity | Mutable run metadata; event batching; payload encryption | Planned |
+| 7. Parity | Mutable run metadata: steps (all SDKs) and the application set and delete keys of a run's JSON metadata, reported in its projection | Shipped on main |
+| 7. Parity | Event batching; payload encryption | Planned |
 | 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | Shipped on main |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would

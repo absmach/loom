@@ -38,7 +38,8 @@ defmodule Loom.Client.Worker do
         :status,
         :journal_begin,
         :journal_commit,
-        :stream_emit
+        :stream_emit,
+        :metadata
       ] do
     def unquote(action)(client, command),
       do:

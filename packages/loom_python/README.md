@@ -60,6 +60,7 @@ worker.run(stop_event)
 | `ctx.log(level, message, **fields)` | Appends a structured log line to the run's output stream (channel `log`). |
 | `ctx.wait(key, signal_name, timeout_ms)` | Pauses until a signal for this step arrives; returns `(True, value)` or `(False, None)`. |
 | `ctx.continue_as_new(input)` | Starts a run of the same definition with `input` (fresh deadline and journal) and ends the handler; the step completes with `{"continued_as": id}`. For sessions that would outgrow one run. |
+| `ctx.set_metadata(key, value)`, `ctx.update_metadata(updates)` | Update the run's metadata (progress, phase) that clients read with the run; last write wins, not journaled. |
 | `ctx.receive(key, timeout_ms)` | Takes the next message sent to the run (`client.send_message(run_id, message_id, value)`), in order and once: `{"message_id", "sequence", "value", "sent_at_unix_ms"}`. Pauses until one arrives, or returns `None` after `timeout_ms`; with 0 it never waits. |
 | `ctx.wait_for_event(key, event_type, timeout_ms, match=[...])` | Pauses until the next published event of that type whose payload matches (`{"path": [...], "equals": v}` or `"not_equals"`, at most 8); returns `(True, {"id", "type", "payload"})` or `(False, None)`. |
 | `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; returns its workflow ID. |

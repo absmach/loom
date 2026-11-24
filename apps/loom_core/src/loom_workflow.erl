@@ -274,6 +274,7 @@ snapshot(Project, Options) ->
         maps:get(definition, maps:get(submission, W, #{}), Definition)),
     (summary(Project))#{definition_digest => DefinitionDigest, steps => Steps, continuation => loom_continuation:projection(Project, Options, Executions, Tasks),
         admission_hold => loom_admission_hold:projection(Project, Options, Executions),
+        metadata => loom_run_metadata:get(Options, Project#project.id),
         event_history => loom_event_history:projection(W)}.
 
 %% When a run still held before its start expires (submission `ttl_ms`), or null.

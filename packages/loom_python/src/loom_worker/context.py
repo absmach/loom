@@ -201,6 +201,18 @@ class Context:
         at = until.timestamp() * 1000 if hasattr(until, "timestamp") else float(until)
         self._pause({"key": key, "kind": "sleep", "until_unix_ms": int(at)})
 
+    def update_metadata(self, updates: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Update the run's metadata: a small JSON object (progress, phase, counters)
+        that clients read with the run while it works. The last write wins and nothing
+        is journaled. ``updates`` is ``[{"op": "set", "key": k, "value": v} |
+        {"op": "delete", "key": k}]``, applied in order, atomically."""
+        reply = self._client.post("/v1/worker/metadata", {**self.identity, "updates": updates})
+        return reply["metadata"]
+
+    def set_metadata(self, key: str, value: Any) -> Dict[str, Any]:
+        """Set one metadata key; see ``update_metadata``."""
+        return self.update_metadata([{"op": "set", "key": key, "value": value}])
+
     def log(self, level: str, message: str, **fields: Any) -> int:
         """Record a structured log line in the run's output stream (channel ``log``)."""
         return self.emit("log", {"level": level, "message": str(message), "fields": fields,

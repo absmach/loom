@@ -41,6 +41,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `submitMany(runs)` | `POST /v1/runs/bulk` |
 | `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs` |
 | `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |
+| `updateMetadata(id, updates)` | `POST /v1/runs/{id}/metadata`: set or delete the run's metadata keys |
 | `sendMessage(id, { message_id, value })` | `POST /v1/runs/{id}/messages`: queue a message for the run's inbox (`ctx.receive`) |
 | `replay(id, { command_id, input? })` | `POST /v1/runs/{id}/replay`: the same definition again as a new run |
 | `sendRequest(id, { requestId, stepId, name, value, timeoutMs })` | `POST /v1/runs/{id}/requests`; resolves with the step's response |
@@ -92,6 +93,7 @@ await worker.run({ signal: stop.signal });
 | `ctx.log(level, message, fields)` | Appends a structured log line to the run's output stream (channel `log`). |
 | `ctx.wait(key, signalName, timeoutMs)` | Pauses until a signal for this step arrives; resolves `{ signalled, value }`. |
 | `ctx.continueAsNew(input)` | Starts a run of the same definition with `input` (fresh deadline and journal) and ends the handler; the step completes with `{ continued_as }`. For sessions that would outgrow one run. |
+| `ctx.setMetadata(key, value)`, `ctx.updateMetadata(updates)` | Update the run's metadata (progress, phase) that clients read with the run; last write wins, not journaled. |
 | `ctx.receive(key, { timeoutMs })` | Takes the next message sent to the run (`client.sendMessage`), in order and once: `{ message_id, sequence, value, sent_at_unix_ms }`. Pauses until one arrives, or resolves null after `timeoutMs`; with 0 it never waits. |
 | `ctx.waitForEvent(key, type, { match, timeoutMs })` | Pauses until the next published event of `type` whose payload matches (`[{ path, equals }]` or `notEquals`, at most 8); resolves `{ received, event: { id, type, payload } }`. |
 | `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; resolves its workflow ID. |

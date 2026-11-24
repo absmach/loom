@@ -30,7 +30,7 @@ defmodule Loom.Server.Push do
   first signs, all verify tokens. URLs must use HTTPS except on loopback.
   """
 
-  @actions ~w(journal_begin journal_commit stream_emit status complete)
+  @actions ~w(journal_begin journal_commit stream_emit metadata status complete)
   @token_prefix "loom-push."
 
   @doc false

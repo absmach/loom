@@ -20,6 +20,18 @@ defmodule Loom do
     do: call(fn -> :loom_control.signal(instance, context, command) end)
 
   @doc """
+  Update a run's metadata: `%{workflow_id:, updates: [%{op: "set", key: k, value: v} |
+  %{op: "delete", key: k}]}` (1..32 updates, applied in order, atomically). Metadata
+  is a small JSON object the run's steps and the application update while it runs
+  (progress, phase, counters) and clients read in the run's projection (`metadata`).
+  The last write wins; nothing is journaled. At most 64 keys of at most 128 bytes and
+  64 KiB in all (`metadata_limit_reached`); a finished run refuses updates. Needs
+  `signal` authority. Inside an embedded operation use `Loom.RunMetadata`.
+  """
+  def update_metadata(instance, context, command),
+    do: call(fn -> :loom_run_metadata.update(instance, context, command) end)
+
+  @doc """
   Send a message to a run's inbox: `%{workflow_id:, message_id:, value:}` with a
   JSON `value` of at most 64 KiB. Unlike a signal, the message is accepted whether
   or not the run waits for it; it queues until a journaled step receives it

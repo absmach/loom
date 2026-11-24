@@ -441,6 +441,42 @@ func (c *Context) Emit(channel string, data any) (int64, error) {
 	return r.Sequence, err
 }
 
+// MetadataUpdate sets (Op "set", with Value) or deletes (Op "delete") one key.
+type MetadataUpdate struct {
+	Op    string `json:"op"`
+	Key   string `json:"key"`
+	Value any    `json:"value"`
+}
+
+// MarshalJSON leaves value out of a delete, and keeps a null value in a set.
+func (u MetadataUpdate) MarshalJSON() ([]byte, error) {
+	if u.Op == "delete" {
+		return json.Marshal(map[string]string{"op": u.Op, "key": u.Key})
+	}
+	return json.Marshal(map[string]any{"op": u.Op, "key": u.Key, "value": u.Value})
+}
+
+// UpdateMetadata applies updates to the run's metadata, in order, atomically, and
+// returns the result. Metadata is a small JSON object (progress, phase, counters)
+// that clients read with the run; the last write wins and nothing is journaled.
+func (c *Context) UpdateMetadata(updates ...MetadataUpdate) (map[string]json.RawMessage, error) {
+	body := map[string]any{"updates": updates}
+	for k, v := range c.identity {
+		body[k] = v
+	}
+	var r struct {
+		Metadata map[string]json.RawMessage `json:"metadata"`
+	}
+	err := c.client.Post(c.ctx, "/v1/worker/metadata", body, &r)
+	return r.Metadata, err
+}
+
+// SetMetadata sets one metadata key.
+func (c *Context) SetMetadata(key string, value any) error {
+	_, err := c.UpdateMetadata(MetadataUpdate{Op: "set", Key: key, Value: value})
+	return err
+}
+
 // Log records a structured log line in the run's output stream (channel "log").
 func (c *Context) Log(level, message string, fields map[string]any) (int64, error) {
 	if fields == nil {

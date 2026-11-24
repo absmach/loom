@@ -84,6 +84,10 @@ class Client:
             if page["complete"]:
                 return
 
+    def update_metadata(self, run_id: str, updates: list) -> Any:
+        """Set or delete a run's metadata keys (``[{"op": "set", "key": k, "value": v}]``)."""
+        return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/metadata", {"updates": updates})
+
     def send_message(self, run_id: str, message_id: str, value: Any) -> Any:
         """Send a message to a run's inbox; it queues until a step receives it."""
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/messages",
