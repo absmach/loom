@@ -1,6 +1,6 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
--export([signal/3]).
+-export([signal/3, replay/3]).
 -export([cancel_child/4]).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([report_attempt/3]).
@@ -259,6 +259,41 @@ bulk_cancel(Instance, Context, Value) ->
 
 submit(Instance, Context, Value) ->
     loom_api:command(fun() -> submit_call(Instance, Context, Value) end).
+
+%% Submit the recorded definition of a readable run again as a new run, with the
+%% original input unless one is given. The caller needs read access to the run
+%% and submit authority for the new one; the new run reports replayed_from.
+replay(Instance, Context, Value) ->
+    loom_api:command(fun() -> replay_call(Instance, Context, Value) end).
+
+replay_call(Instance, Context, Command) ->
+    case loom_workflow:boundary(replay, Context, Command) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            Id = maps:get(workflow_id, Command),
+            case loom_workflow:lookup(Options, Context, Id) of
+                {ok, P} ->
+                    case loom_authorization:check(Options, read, Context, #{workflow_id => Id}) of
+                        ok ->
+                            W = loom_workflow:metadata(P), Original = maps:get(submission, W),
+                            CommandId = maps:get(command_id, Command),
+                            Replay = (maps:with([priority, tags, session], Original))#{schema_version => 1,
+                                command_id => CommandId, host_run_id => maps:get(host_run_id, Command, CommandId),
+                                definition => maps:get(definition, W),
+                                input => maps:get(input, Command, maps:get(input, Original))},
+                            submit_call_with(Instance, Options#{replayed_from => Id}, Context, Replay);
+                        Error -> Error
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+
+submit_call_with(Instance, Options, Context, Command) ->
+    case loom_workflow:boundary(submission, Context, Command) of
+        ok -> admit(Instance, Options, Context, Command);
+        Error -> Error
+    end.
 
 decide_gate(Instance, Context, Value) ->
     loom_api:command(fun() -> decide_gate_call(Instance, Context, Value) end).

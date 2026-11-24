@@ -108,6 +108,16 @@ defmodule Loom.Server.FlowHttpTest do
     assert {:error, %{status: 422}} = Loom.Client.submit_many(c.app, [])
   end
 
+  test "a run is replayed over HTTP", c do
+    {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, body("remote", "rp1", %{"x" => 1}))
+    {:ok, %{"workflow_id" => again}} = Loom.Client.replay(c.app, id, %{"command_id" => "rp2"})
+    {:ok, run} = Loom.Client.get(c.app, again)
+    assert run["replayed_from"] == id
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.replay(c.app, id, %{"command_id" => "rp3", "x" => 1})
+  end
+
   test "runs submitted with tags are listed by tag", c do
     tagged = Map.put(body("remote", "t1", %{}), "tags", ["customer:acme"])
     {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, tagged)

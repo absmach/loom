@@ -71,6 +71,14 @@ Reads never dispatch work or alter workflow outcomes. Child reads expose existin
 declared relationships; child submission is described below. Child joins and remote
 worker execution remain separate work.
 
+### Run replay
+
+`POST /v1/runs/:run/replay` with `command_id` and optional `input` and `host_run_id`
+(`Loom.Client.replay/3`, `Loom.replay/3`) submits the recorded run's definition again
+as a new run, with the original input unless one is given; priority, tags and session
+carry over and the new run reports `replayed_from`. It needs read access to the
+original and submit authority; the same `command_id` returns the same run.
+
 ### Waitpoint tokens
 
 `POST /v1/waitpoints/:token` with `{"value": <JSON>}` completes a waitpoint token

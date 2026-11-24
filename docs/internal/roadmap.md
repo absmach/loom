@@ -96,7 +96,8 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 7. Parity | `sleepUntil` (absolute time recorded in the journal) and `ctx.log` structured logs in the run stream | Shipped on main |
 | 7. Parity | Run tags: up to 16 per submission, in projections and as a list filter | Shipped on main |
 | 7. Parity | Waitpoint tokens: a step creates a token whose URL delivers one signal without credentials | Shipped on main |
-| 7. Parity | Run TTL; mutable run metadata; run replay; event batching; payload encryption; SDK lifecycle hooks; agent sessions; OpenAI Agents SDK, MCP and Go SDK | Planned |
+| 7. Parity | Run replay: a recorded run's definition again as a new run, with its input or a new one (`replayed_from`) | Shipped on main |
+| 7. Parity | Run TTL; mutable run metadata; event batching; payload encryption; SDK lifecycle hooks; agent sessions; OpenAI Agents SDK, MCP and Go SDK | Planned |
 | 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | Shipped on main |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would

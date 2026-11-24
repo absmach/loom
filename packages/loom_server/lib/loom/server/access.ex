@@ -103,7 +103,7 @@ defmodule Loom.Server.Access do
 
   def capabilities(principal) do
     methods =
-      ~w(activity aggregate attempt attempts attention budget budget_result bulk_cancel bulk_result bulk_retry cancel cancel_effect cancel_retry capacity capacity_result child_runs correct_usage create_event_trigger create_schedule decide_gate definition_pause event_feed event_trigger event_triggers events executors get history journal list measurements outstanding_capacity outstanding_capacity_result publish_event reconcile report_attempt resources resume retry schedule schedule_history schedule_result schedule_retry scheduled_runs schedules send_request sessions set_budget set_capacity set_definition_pause set_event_trigger set_outstanding_capacity set_schedule signal spans stream submit submit_child submit_many subscribe subscribe_activity telemetry trigger_schedule)a
+      ~w(activity aggregate attempt attempts attention budget budget_result bulk_cancel bulk_result bulk_retry cancel cancel_effect cancel_retry capacity capacity_result child_runs correct_usage create_event_trigger create_schedule decide_gate definition_pause event_feed event_trigger event_triggers events executors get history journal list measurements outstanding_capacity outstanding_capacity_result publish_event reconcile replay report_attempt resources resume retry schedule schedule_history schedule_result schedule_retry scheduled_runs schedules send_request sessions set_budget set_capacity set_definition_pause set_event_trigger set_outstanding_capacity set_schedule signal spans stream submit submit_child submit_many subscribe subscribe_activity telemetry trigger_schedule)a
       |> Enum.filter(&allowed?(principal, &1))
 
     %{

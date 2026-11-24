@@ -41,6 +41,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `submitMany(runs)` | `POST /v1/runs/bulk` |
 | `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs` |
 | `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |
+| `replay(id, { command_id, input? })` | `POST /v1/runs/{id}/replay`: the same definition again as a new run |
 | `sendRequest(id, { requestId, stepId, name, value, timeoutMs })` | `POST /v1/runs/{id}/requests`; resolves with the step's response |
 | `follow(id, { after, waitMs })` | The run's output stream (see below) |
 | `request(method, path, body)` | Any other route in the [HTTP API](../loom_server/API.md) |

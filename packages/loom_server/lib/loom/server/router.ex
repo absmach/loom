@@ -392,6 +392,32 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "replay"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    reply =
+      with :ok <- keys(body, ~w(command_id), ~w(input host_run_id)),
+           {:ok, input} <-
+             if(Map.has_key?(body, "input"), do: Command.input(body["input"]), else: {:ok, nil}) do
+        command =
+          %{schema_version: 1, command_id: body["command_id"], workflow_id: id}
+          |> then(&if(input == nil, do: &1, else: Map.put(&1, :input, input)))
+          |> then(
+            &if(body["host_run_id"], do: Map.put(&1, :host_run_id, body["host_run_id"]), else: &1)
+          )
+
+        Loom.replay(config.instance, p.context, command)
+      else
+        {:error, %{code: _}} = error -> error
+        {:error, code} -> {:error, %{code: code}}
+      end
+
+    result(conn, reply)
+  end
+
   # Each item is a full submission body; items fail independently.
   defp dispatch(%{method: "POST", path_info: ["v1", "runs", "bulk"]} = conn, config, p, body) do
     reply =

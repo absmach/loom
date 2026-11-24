@@ -65,6 +65,7 @@ export class Client {
   listRuns(query?: Record<string, string | number | boolean | Array<string | number> | undefined>): Promise<any>;
   signal(runId: string, body: { command_id: string; expected_revision: number; step_id: string; signal_name: string; value: Json }): Promise<any>;
   cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
+  replay(runId: string, body: { command_id: string; input?: Json; host_run_id?: string }): Promise<{ workflow_id: string }>;
   sendRequest(runId: string, request: { requestId: string; stepId: string; name: string; value: Json; timeoutMs?: number }): Promise<Json>;
   follow(runId: string, options?: FollowOptions): AsyncGenerator<StreamEntry, void>;
 }

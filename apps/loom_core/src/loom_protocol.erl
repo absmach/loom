@@ -412,6 +412,9 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
 schema(question_answer) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, question_id => id,
     question_revision => revision, answer => json});
+%% Run a recorded run's definition again, with its input or a new one.
+schema(replay) -> object(#{schema_version => version, command_id => id, workflow_id => id,
+    host_run_id => {optional, id}, input => {optional, json}});
 schema(signal) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, step_id => id, signal_name => id, value => json});
 schema(gate_decision) -> object(#{schema_version => version, command_id => id,

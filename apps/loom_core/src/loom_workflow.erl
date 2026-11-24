@@ -32,7 +32,7 @@ build(Options, Context, Command) ->
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(W,
             maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
-                continued_from, handles_failure_of], Options))}}.
+                continued_from, handles_failure_of, replayed_from], Options))}}.
 
 hash(Value) ->
     {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
@@ -289,6 +289,7 @@ summary(Project) ->
         tags => maps:get(tags, maps:get(submission, W), []),
         continued_from => maps:get(continued_from, W, null),
         handles_failure_of => maps:get(handles_failure_of, W, null),
+        replayed_from => maps:get(replayed_from, W, null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
         created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),

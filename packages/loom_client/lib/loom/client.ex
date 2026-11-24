@@ -101,6 +101,9 @@ defmodule Loom.Client do
 
   def send_request(client, id, body), do: request(client, :post, path(id) <> "/requests", body)
 
+  @doc "Run a recorded run's definition again: `%{\"command_id\" => id}` with optional `input`."
+  def replay(client, id, body), do: request(client, :post, path(id) <> "/replay", body)
+
   @doc "Complete a waitpoint token with a JSON `value`; the token itself is the authority."
   def complete_waitpoint(client, token, value),
     do: request(client, :post, "/v1/waitpoints/" <> URI.encode_www_form(token), %{"value" => value})

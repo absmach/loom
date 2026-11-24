@@ -324,6 +324,16 @@ defmodule Loom do
     do: call(fn -> :loom_control.submit(instance, context, command) end)
 
   @doc """
+  Runs a recorded run's definition again as a new run, for example after fixing a
+  bug: `%{schema_version: 1, command_id: id, workflow_id: original}` with optional
+  `input` (default: the original input) and `host_run_id`. Needs read access to the
+  original and submit authority; priority, tags and session carry over, and the new
+  run reports `replayed_from`. Returns `{:ok, %{workflow_id: new}}`.
+  """
+  def replay(instance, context, command),
+    do: call(fn -> :loom_control.replay(instance, context, command) end)
+
+  @doc """
   Completes a waitpoint token created by a journaled step
   (`Loom.Journal.create_waitpoint/3`), delivering `value` as that step's signal.
   Possession of the token is the authority, so the token must stay secret. A

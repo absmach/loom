@@ -97,6 +97,11 @@ export class Client {
     return this.get(`/v1/runs${qs ? `?${qs}` : ""}`);
   }
 
+  /** Run a recorded run's definition again as a new run: { command_id, input? }. */
+  replay(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/replay`, body);
+  }
+
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
   signal(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, body);
