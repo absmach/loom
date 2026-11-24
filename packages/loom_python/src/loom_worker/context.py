@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import threading
 import time
@@ -126,6 +127,39 @@ class Context:
         ``reconcile(idempotency_key)`` returns ``{"completed": result}``, ``{"failed": result}``,
         ``{"not_started": True}`` (the call runs now) or None when it cannot tell.
         """
+        state, value = self._open(key, effect, input, reconcile)
+        if state == "done":
+            return value
+        try:
+            # A one-argument fn receives the entry's idempotency key, stable across
+            # attempts, for APIs that deduplicate.
+            result = fn(value) if _takes_argument(fn) else fn()
+        except StepFailure as failure:
+            self._commit(key, "failed", failure.result)
+            raise StepError(key, failure.result) from None
+        self._commit(key, "completed", result)
+        return result
+
+    async def step_async(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
+                         reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None) -> Any:
+        """``step`` for async code: ``fn`` is an async function (no argument, or the
+        idempotency key). The journal requests run in a thread, so the event loop
+        keeps running; use it from agent frameworks built on asyncio."""
+        state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile)
+        if state == "done":
+            return value
+        try:
+            result = await (fn(value) if _takes_argument(fn) else fn())
+        except StepFailure as failure:
+            await asyncio.to_thread(self._commit, key, "failed", failure.result)
+            raise StepError(key, failure.result) from None
+        await asyncio.to_thread(self._commit, key, "completed", result)
+        return result
+
+    def _open(self, key: str, effect: str, input: Any,
+              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]]) -> Tuple[str, Any]:
+        """Begin an entry: ``("done", result)`` when it is recorded or a reconcile check
+        settled it, else ``("run", idempotency_key)``."""
         if effect not in EFFECTS:
             raise ValueError(f"unknown effect {effect!r}")
         if self.before_step is not None:
@@ -133,28 +167,20 @@ class Context:
         reply = self._begin({"key": key, "effect": effect, "input": input})
         state = reply["state"]
         if state == "completed":
-            return reply.get("result")
+            return "done", reply.get("result")
         if state == "failed":
             raise StepError(key, reply.get("result"))
         if state == "unknown":
             answer = reconcile(reply.get("idempotency_key")) if reconcile else None
             if answer and "completed" in answer:
                 self._commit(key, "completed", answer["completed"])
-                return answer["completed"]
+                return "done", answer["completed"]
             if answer and "failed" in answer:
                 self._commit(key, "failed", answer["failed"])
                 raise StepError(key, answer["failed"])
             if not (answer and answer.get("not_started")):
                 raise UnresolvedEffect(key)
-        try:
-            # A one-argument fn receives the entry's idempotency key, stable across
-            # attempts, for APIs that deduplicate.
-            result = fn(reply.get("idempotency_key")) if _takes_argument(fn) else fn()
-        except StepFailure as failure:
-            self._commit(key, "failed", failure.result)
-            raise StepError(key, failure.result) from None
-        self._commit(key, "completed", result)
-        return result
+        return "run", reply.get("idempotency_key")
 
     def _commit(self, key: str, outcome: str, result: Any) -> None:
         self._client.post("/v1/worker/journal_commit",

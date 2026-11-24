@@ -141,11 +141,58 @@ Loom invokes the function again with the journal so far (`auto_yield=False` turn
 this off). `ctx.remaining_ms` reports the time left. Pass a list of secrets while
 rotating. See the [platform guide](../../docs/push-endpoints.md).
 
+## OpenAI Agents SDK
+
+`loom_worker.openai_agents` makes an [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/)
+run durable inside a handler (`pip install "./packages/loom_python[openai-agents]"`).
+Each model response, function tool result and MCP tool result is a journaled step,
+so after a lost worker, a wait or a push invocation running out of time, the next
+attempt runs the agent again and gets recorded results back instead of calling (and
+paying for) them twice:
+
+```python
+from agents import Agent, RunConfig, Runner
+from loom_worker.openai_agents import JournaledMCPServer, JournaledModelProvider, journaled_tools
+
+def support(ctx):
+    agent = Agent(
+        name="support", instructions="Answer order questions.", model="gpt-5",
+        tools=journaled_tools(ctx, [lookup_order, issue_refund], effects={"lookup_order": "read_only"}),
+        mcp_servers=[JournaledMCPServer(ctx, crm_server)],
+    )
+    result = Runner.run_sync(agent, ctx.workflow_input["question"],
+                             run_config=RunConfig(model_provider=JournaledModelProvider(ctx)))
+    return {"answer": result.final_output}
+```
+
+- `JournaledModelProvider(ctx, provider=None)` journals every model the run resolves
+  by name, handoff targets included (`MultiProvider` by default); wrap a model object
+  with `JournaledModel(ctx, model)`. Calls are keyed `model/<n>` in call order and
+  recorded as `billable`; their journal input is a digest of model, instructions,
+  input and tools, so changed code fails with `journal_divergence` rather than
+  reusing an unrelated answer. Streamed runs stream live on the first attempt; a
+  replay yields the recorded `response.completed` event.
+- `journaled_tools(ctx, tools, effect="uncertain_mutation", effects={}, reconcile={})`
+  journals function tools under `tool/<name>/<call_id>`; the call ID comes from the
+  recorded model response. `reconcile[name](arguments_json, idempotency_key)` settles
+  a call a lost attempt left open. Hosted tools run inside the model call.
+- `JournaledMCPServer(ctx, server, effect=..., effects={})` journals MCP tool calls
+  under `mcp/<server>/<call_id>`. MCP annotations are hints, so mark read-only tools
+  in `effects` yourself.
+
+`ctx.step_async` is the same journal step for any asyncio code. Run concurrent model
+calls with distinct `prefix` values. Each recorded value is at most 64 KiB of JSON.
+For a multi-turn session, receive each user turn with `ctx.receive` and pass the
+conversation to the next run (`result.to_input_list()`).
+
 ## Test
 
 ```sh
 python3 scripts/check_python_worker.py
 ```
+
+Set `LOOM_OPENAI_AGENTS_DIR` to a `pip install --target` directory with `openai-agents`
+to include the adapter tests, which are skipped otherwise.
 
 The runner starts an in-memory Loom host from `packages/loom_server/scripts/python_worker_host.exs`
 and runs `tests/` against it, including a demo that kills a worker process after three

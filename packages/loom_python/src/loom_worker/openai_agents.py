@@ -1,0 +1,333 @@
+"""OpenAI Agents SDK adapter: journal model calls, tool calls and MCP tool calls.
+
+Inside a Loom worker handler, an agent run built with the OpenAI Agents SDK
+(``pip install openai-agents``) becomes durable: each model response, function tool
+result and MCP tool result is one journaled step. When a worker is lost or the step
+resumes after a wait, the next attempt runs the agent again and gets the recorded
+results back instead of repeating (and paying for) them, so it continues where the
+lost attempt stopped::
+
+    from agents import Agent, RunConfig, Runner
+    from loom_worker.openai_agents import JournaledModelProvider, journaled_tools
+
+    def handle(ctx):
+        agent = Agent(name="support", instructions="...", model="gpt-5",
+                      tools=journaled_tools(ctx, [lookup_order, refund], effects={"lookup_order": "read_only"}))
+        result = Runner.run_sync(agent, ctx.workflow_input["question"],
+                                 run_config=RunConfig(model_provider=JournaledModelProvider(ctx)))
+        return {"answer": result.final_output}
+
+Model calls are keyed ``model/<n>`` in call order, so run agents that call models
+concurrently (``asyncio.gather``) with distinct prefixes or a ``key`` function. Tool
+calls are keyed by the call ID in the recorded model response, so parallel tool calls
+are safe. A recorded value is at most 64 KiB of JSON.
+
+The model call's journal input is a digest of what shapes it (model, instructions,
+input items, tools, output schema), so changed code that asks something different
+fails with ``journal_divergence`` instead of reusing an unrelated answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import dataclasses
+import hashlib
+import json
+import weakref
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional
+
+from agents.items import ModelResponse
+from agents.mcp import MCPServer
+from agents.models.interface import Model, ModelProvider
+from agents.tool import FunctionTool
+from agents.usage import deserialize_usage, serialize_usage
+from openai.types.responses import (
+    Response,
+    ResponseCompletedEvent,
+    ResponseOutputItem,
+    ResponseOutputItemDoneEvent,
+    ResponseUsage,
+)
+from pydantic import BaseModel, TypeAdapter
+
+from .context import Context
+
+__all__ = ["JournaledModel", "JournaledModelProvider", "JournaledMCPServer", "journaled_tools"]
+
+_OUTPUT = TypeAdapter(List[ResponseOutputItem])
+_COUNTERS: "weakref.WeakKeyDictionary[Context, Dict[str, int]]" = weakref.WeakKeyDictionary()
+_CALL_ID = "loom.tool_call_id"
+
+
+def _next(ctx: Context, prefix: str) -> int:
+    counters = _COUNTERS.setdefault(ctx, {})
+    n = counters.get(prefix, 0)
+    counters[prefix] = n + 1
+    return n
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", exclude_none=True)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _jsonable(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return repr(type(value).__name__)
+
+
+class JournaledModel(Model):
+    """A model whose responses are journaled steps (streamed or not).
+
+    ``effect`` is the journal effect of a model call (default ``billable``: a call a
+    lost worker left open runs again within the operation's recovery policy).
+    ``prefix`` names the keys (``<prefix>/<n>``); ``key(n)`` names them yourself.
+    """
+
+    def __init__(self, ctx: Context, model: Model, *, effect: str = "billable", prefix: str = "model",
+                 key: Optional[Callable[[int], str]] = None):
+        self.ctx = ctx
+        self.model = model
+        self.effect = effect
+        self.prefix = prefix
+        self.key = key
+
+    def get_default_model_settings(self):
+        return self.model.get_default_model_settings()
+
+    async def close(self) -> None:
+        await self.model.close()
+
+    def _key(self) -> str:
+        n = _next(self.ctx, self.prefix)
+        return self.key(n) if self.key else f"{self.prefix}/{n}"
+
+    def _input(self, system_instructions, input, tools, output_schema, handoffs, kwargs) -> Dict[str, Any]:
+        name = getattr(self.model, "model", None)
+        shaping = {
+            "model": name if isinstance(name, str) else type(self.model).__name__,
+            "instructions": system_instructions,
+            "input": _jsonable(input),
+            "tools": sorted(getattr(t, "name", type(t).__name__) for t in tools),
+            "handoffs": sorted(getattr(h, "tool_name", "") for h in handoffs),
+            "output_schema": output_schema.json_schema() if output_schema and not output_schema.is_plain_text() else None,
+            "previous_response_id": kwargs.get("previous_response_id"),
+            "conversation_id": kwargs.get("conversation_id"),
+        }
+        canonical = json.dumps(shaping, sort_keys=True, separators=(",", ":"), default=repr)
+        return {"model": shaping["model"], "params_sha256": hashlib.sha256(canonical.encode()).hexdigest()}
+
+    async def get_response(self, system_instructions, input, model_settings, tools, output_schema, handoffs,
+                           tracing, **kwargs) -> ModelResponse:
+        key = self._key()
+
+        async def call():
+            response = await self.model.get_response(system_instructions, input, model_settings, tools,
+                                                     output_schema, handoffs, tracing, **kwargs)
+            return {"output": [_jsonable(item) for item in response.output],
+                    "usage": serialize_usage(response.usage),
+                    "response_id": response.response_id, "request_id": response.request_id}
+
+        recorded = await self.ctx.step_async(
+            key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs))
+        return ModelResponse(output=_OUTPUT.validate_python(recorded["output"]),
+                             usage=deserialize_usage(recorded["usage"]),
+                             response_id=recorded.get("response_id"), request_id=recorded.get("request_id"))
+
+    async def stream_response(self, system_instructions, input, model_settings, tools, output_schema, handoffs,
+                              tracing, **kwargs) -> AsyncIterator[Any]:
+        """Stream live on the first attempt and record the completed response; a later
+        attempt yields only the recorded ``response.completed`` event."""
+        key = self._key()
+        events: asyncio.Queue = asyncio.Queue()
+        live = []
+
+        async def call():
+            live.append(True)
+            done, items = None, []
+            async for event in self.model.stream_response(system_instructions, input, model_settings, tools,
+                                                          output_schema, handoffs, tracing, **kwargs):
+                await events.put(event)
+                if isinstance(event, ResponseOutputItemDoneEvent):
+                    items.append(event.item)
+                if isinstance(event, ResponseCompletedEvent):
+                    done = event.response
+            if done is None:
+                raise RuntimeError("model stream ended without response.completed")
+            return {"response": {"id": done.id, "created_at": done.created_at, "model": done.model,
+                                 "output": [_jsonable(item) for item in (done.output or items)],
+                                 "usage": _jsonable(done.usage) if done.usage else None}}
+
+        task = asyncio.ensure_future(self.ctx.step_async(
+            key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs)))
+        try:
+            while not task.done() or not events.empty():
+                getter = asyncio.ensure_future(events.get())
+                await asyncio.wait({getter, task}, return_when=asyncio.FIRST_COMPLETED)
+                if getter.done():
+                    yield getter.result()
+                else:
+                    getter.cancel()
+            recorded = task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+        if not live:
+            r = recorded["response"]
+            response = Response.model_construct(
+                id=r["id"], created_at=r["created_at"], model=r["model"], object="response", status="completed",
+                output=_OUTPUT.validate_python(r["output"]), parallel_tool_calls=False, tool_choice="auto",
+                tools=[], usage=ResponseUsage.model_validate(r["usage"]) if r.get("usage") else None)
+            yield ResponseCompletedEvent.model_construct(type="response.completed", response=response,
+                                                         sequence_number=0)
+
+
+class JournaledModelProvider(ModelProvider):
+    """Journal every model an agent run resolves by name, including handoff targets:
+    ``RunConfig(model_provider=JournaledModelProvider(ctx))``. ``provider`` defaults to
+    the SDK's ``MultiProvider``; other keyword options go to ``JournaledModel``. An agent
+    given a model object rather than a name needs ``JournaledModel(ctx, model)``."""
+
+    def __init__(self, ctx: Context, provider: Optional[ModelProvider] = None, **options: Any):
+        if provider is None:
+            from agents.models.multi_provider import MultiProvider
+            provider = MultiProvider()
+        self.ctx = ctx
+        self.provider = provider
+        self.options = options
+
+    def get_model(self, model_name: Optional[str]) -> Model:
+        return JournaledModel(self.ctx, self.provider.get_model(model_name), **self.options)
+
+    async def aclose(self) -> None:
+        close = getattr(self.provider, "aclose", None)
+        if close is not None:
+            await close()
+
+
+def _output(value: Any) -> Any:
+    try:
+        json.dumps(value)
+        return value
+    except (TypeError, ValueError):
+        return _jsonable(value) if isinstance(value, (BaseModel, list, tuple, dict)) else str(value)
+
+
+def journaled_tools(ctx: Context, tools: List[Any], *, effect: str = "uncertain_mutation",
+                    effects: Optional[Dict[str, str]] = None,
+                    reconcile: Optional[Dict[str, Callable[[str, Optional[str]], Optional[Dict[str, Any]]]]] = None
+                    ) -> List[Any]:
+    """Journal each function tool's call under ``tool/<name>/<call_id>``.
+
+    ``effect`` is the default effect (``uncertain_mutation``: a call a lost worker left
+    open suspends the run, or is settled by ``reconcile``); ``effects`` sets it per
+    tool, such as ``{"search": "read_only"}``. ``reconcile[name](arguments_json,
+    idempotency_key)`` returns ``{"completed": result}``, ``{"failed": result}``,
+    ``{"not_started": True}`` or None. Hosted tools (web search, code interpreter) run
+    inside the model call and are recorded with its response; other tools are
+    returned unchanged. A result that is not JSON is recorded as its text.
+    """
+    effects, reconcile = effects or {}, reconcile or {}
+    wrapped = []
+    for tool in tools:
+        if not isinstance(tool, FunctionTool):
+            wrapped.append(tool)
+            continue
+        original, name = tool.on_invoke_tool, tool.name
+        check = reconcile.get(name)
+
+        def invoke(tool_ctx, arguments, _original=original, _name=name, _check=check):
+            async def run():
+                return _output(await _original(tool_ctx, arguments))
+
+            settle = (lambda k: _check(arguments, k)) if _check else None
+            return ctx.step_async(f"tool/{_name}/{tool_ctx.tool_call_id}", effects.get(_name, effect), run,
+                                  input={"tool": _name, "arguments": arguments}, reconcile=settle)
+
+        journaled = copy.copy(tool)
+        journaled.on_invoke_tool = invoke
+        wrapped.append(journaled)
+    return wrapped
+
+
+class JournaledMCPServer(MCPServer):
+    """An MCP server whose tool calls are journaled under ``mcp/<server>/<call_id>``:
+    ``Agent(mcp_servers=[JournaledMCPServer(ctx, server)])``. Connect and clean up the
+    wrapped server as usual. ``effect`` and ``effects`` (per tool name) are the journal
+    effects, default ``uncertain_mutation``; MCP tool annotations are hints only, so
+    mark read-only tools yourself. Listing tools and prompts is not journaled."""
+
+    def __init__(self, ctx: Context, server: MCPServer, *, effect: str = "uncertain_mutation",
+                 effects: Optional[Dict[str, str]] = None):
+        # Not calling MCPServer.__init__: every other attribute reads through to the
+        # wrapped server, so its approval, guardrail and output settings apply.
+        self._loom_ctx = ctx
+        self._loom_server = server
+        self._loom_effect = effect
+        self._loom_effects = effects or {}
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_loom_"):
+            raise AttributeError(name)
+        return getattr(self._loom_server, name)
+
+    @property
+    def name(self) -> str:
+        return self._loom_server.name
+
+    @property
+    def cached_tools(self):
+        return self._loom_server.cached_tools
+
+    @property
+    def tool_meta_resolver(self):
+        # The SDK resolves request metadata with the tool call's context: carry the
+        # call ID (from the recorded model response) to call_tool, then strip it.
+        inner = getattr(self._loom_server, "tool_meta_resolver", None)
+
+        async def resolve(meta_ctx):
+            meta = inner(meta_ctx) if inner else None
+            if asyncio.iscoroutine(meta):
+                meta = await meta
+            call_id = getattr(meta_ctx.run_context, "tool_call_id", None)
+            return {**(meta or {}), _CALL_ID: call_id} if call_id else meta
+
+        return resolve
+
+    async def connect(self):
+        return await self._loom_server.connect()
+
+    async def cleanup(self):
+        return await self._loom_server.cleanup()
+
+    async def list_tools(self, run_context=None, agent=None):
+        return await self._loom_server.list_tools(run_context, agent)
+
+    async def list_prompts(self):
+        return await self._loom_server.list_prompts()
+
+    async def get_prompt(self, name, arguments=None):
+        return await self._loom_server.get_prompt(name, arguments)
+
+    async def call_tool(self, tool_name, arguments, meta=None):
+        from mcp.types import CallToolResult
+
+        meta = dict(meta or {})
+        call_id = meta.pop(_CALL_ID, None)
+
+        async def call():
+            result = await (self._loom_server.call_tool(tool_name, arguments, meta=meta) if meta
+                            else self._loom_server.call_tool(tool_name, arguments))
+            return result.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+        if call_id is None:  # Called outside an agent run: nothing stable to key on.
+            return CallToolResult.model_validate(await call())
+        recorded = await self._loom_ctx.step_async(
+            f"mcp/{self.name}/{call_id}", self._loom_effects.get(tool_name, self._loom_effect), call,
+            input={"server": self.name, "tool": tool_name, "arguments": arguments})
+        return CallToolResult.model_validate(recorded)

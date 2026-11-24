@@ -53,8 +53,13 @@ def main() -> int:
         # Keep draining host output so it never blocks on a full pipe.
         threading.Thread(target=lambda: [None for _ in host.stdout], daemon=True).start()
         test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}", **push}
+        # LOOM_OPENAI_AGENTS_DIR: a `pip install --target` directory with openai-agents,
+        # for the adapter tests (skipped without it).
+        agents_dir = os.environ.get("LOOM_OPENAI_AGENTS_DIR")
+        python_env = {**test_env, "PYTHONPATH": os.pathsep.join(
+            p for p in [str(SDK / "src"), agents_dir, test_env.get("PYTHONPATH")] if p)}
         python = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=SDK,
-                                env=test_env)
+                                env=python_env)
         status = python.returncode
         if shutil.which("node"):
             # One file at a time: the worker tests claim every queued research attempt.

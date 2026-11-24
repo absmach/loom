@@ -98,7 +98,8 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 7. Parity | Waitpoint tokens: a step creates a token whose URL delivers one signal without credentials | Shipped on main |
 | 7. Parity | Run replay: a recorded run's definition again as a new run, with its input or a new one (`replayed_from`) | Shipped on main |
 | 7. Parity | Run inbox for agent sessions: messages queue for a running run until a journaled step receives them (`receive`, with a non-blocking check for steering), alongside the output stream and waitpoints | Shipped on main |
-| 7. Parity | Run TTL; mutable run metadata; event batching; payload encryption; SDK lifecycle hooks; OpenAI Agents SDK, MCP and Go SDK | Planned |
+| 7. Parity | OpenAI Agents SDK adapter (Python): journaled model responses (streamed or not), function tools and MCP tool calls keyed by call ID; `ctx.step_async` for asyncio code | Shipped on main |
+| 7. Parity | Run TTL; mutable run metadata; event batching; payload encryption; SDK lifecycle hooks; journaled MCP for the JavaScript SDK; Go SDK | Planned |
 | 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | Shipped on main |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would
