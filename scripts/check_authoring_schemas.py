@@ -20,4 +20,13 @@ for profile in ['coding', 'document', 'agentic']:
         invalid = copy.deepcopy(source)
         mutate(invalid)
         assert list(validator.iter_errors(invalid)), invalid
-print('Authoring JSON Schema: 3 valid templates and 15 invalid structural variants passed')
+# Placement labels are typed: at most 16 pairs of non-empty strings.
+source = json.loads((ROOT / 'packages/loom_authoring/priv/templates/agentic/workflow.json').read_text())
+step = next(s for s in source['steps'] if s['kind'] == 'operation')
+step['placement'] = {'require': {'gpu': 'a100'}, 'prefer': {'zone': 'eu-1'}}
+validator.validate(source)
+for labels in [{'gpu': 1}, {'': 'x'}, {'gpu': ''}, {f'k{i}': 'v' for i in range(17)}]:
+    invalid = copy.deepcopy(source)
+    next(s for s in invalid['steps'] if s['kind'] == 'operation')['placement'] = {'require': labels}
+    assert list(validator.iter_errors(invalid)), labels
+print('Authoring JSON Schema: 3 valid templates, 15 invalid structural variants and 4 invalid placements passed')

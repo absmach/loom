@@ -17,7 +17,7 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
         max_delay_ms => {optional, {integer, 0, 86400000}}})},
     run_if => {optional, run_if()},
     %% Remote worker placement: labels a worker must have, and labels it should.
-    placement => {optional, object(#{require => {optional, json}, prefer => {optional, json}})},
+    placement => {optional, object(#{require => {optional, labels}, prefer => {optional, labels}})},
     %% Child definitions a journaled operation may start at runtime by name.
     spawn => {optional, object(#{max_children => {integer, 1, 64},
         definitions => {list, object(#{name => id, definition => definition}), 1, 16}})}});
@@ -513,6 +513,7 @@ check({list, Kind, Min, Max}, Values, Path) when is_list(Values) ->
     lists:foldl(fun(Value, Index) -> check(Kind, Value, Path ++ [Index]), Index + 1 end, 0, Values),
     ok;
 check(definition, Value, Path) -> check(schema(definition), Value, Path);
+check(labels, Value, Path) -> require(labels(Value), Path, invalid_labels);
 check(step, Value = #{kind := child}, Path) ->
     check(step_descriptor(child), Value, Path),
     topology(maps:get(definition, Value));

@@ -193,10 +193,34 @@
                     "additionalProperties": false,
                     "properties": {
                       "prefer": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        "additionalProperties": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 128
+                        },
+                        "maxProperties": 16,
+                        "propertyNames": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "x-max-utf8-bytes": 128
+                        },
+                        "type": "object"
                       },
                       "require": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        "additionalProperties": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 128
+                        },
+                        "maxProperties": 16,
+                        "propertyNames": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "x-max-utf8-bytes": 128
+                        },
+                        "type": "object"
                       }
                     },
                     "required": [],
@@ -1074,10 +1098,34 @@
                 "additionalProperties": false,
                 "properties": {
                   "prefer": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                    "additionalProperties": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 128
+                    },
+                    "maxProperties": 16,
+                    "propertyNames": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "x-max-utf8-bytes": 128
+                    },
+                    "type": "object"
                   },
                   "require": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                    "additionalProperties": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 128
+                    },
+                    "maxProperties": 16,
+                    "propertyNames": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "x-max-utf8-bytes": 128
+                    },
+                    "type": "object"
                   }
                 },
                 "required": [],

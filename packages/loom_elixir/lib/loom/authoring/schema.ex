@@ -85,8 +85,18 @@ defmodule Loom.Authoring.Schema do
     end
   end
 
+  # Placement labels: at most 16 pairs of 1..128-byte strings.
+  def decode(:labels, value, path) do
+    if is_map(value) and map_size(value) <= 16 and
+         Enum.all?(value, fn {k, v} -> label?(k) and label?(v) end),
+       do: {:ok, value},
+       else: invalid(path)
+  end
+
   def decode(:json, value, _), do: {:ok, native_json(value)}
   def decode(_, value, _), do: {:ok, value}
+  defp label?(b), do: is_binary(b) and byte_size(b) in 1..128
+
   defp native_json(nil), do: :null
 
   defp native_json(value) when is_map(value),
@@ -125,6 +135,19 @@ defmodule Loom.Authoring.Schema do
     }
 
   def project(:definition), do: %{"$ref" => "#/$defs/definition"}
+
+  def project(:labels),
+    do: %{
+      "type" => "object",
+      "maxProperties" => 16,
+      "propertyNames" => %{"minLength" => 1, "maxLength" => 128, "x-max-utf8-bytes" => 128},
+      "additionalProperties" => %{
+        "type" => "string",
+        "minLength" => 1,
+        "maxLength" => 128,
+        "x-max-utf8-bytes" => 128
+      }
+    }
 
   def project(:version), do: %{"const" => 1}
   def project(:id), do: Map.put(project({:text, 256}), "minLength", 1)
