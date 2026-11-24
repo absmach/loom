@@ -26,7 +26,7 @@
 %% read, and a terminal transition wakes the release loop at once.
 -module(loom_flow).
 -include_lib("loom_store/include/loom_store.hrl").
--export([wrap/4, adopt/2, release_due/2, kick/1, cancel_held/3]).
+-export([wrap/4, adopt/2, release_due/2, kick/1, cancel_held/3, expire_held/3]).
 
 -define(INDEX, flow_index).
 -define(MAX_KEYS, 1024).
@@ -99,7 +99,32 @@ decide(Store, Options, Id, R, Project, Cap, Now) ->
     end.
 
 entry(Project, Priority, Now, Extra) ->
-    Extra#{workflow_id => Project#project.id, priority => Priority, queued_at_unix_ms => Now}.
+    Base = Extra#{workflow_id => Project#project.id, priority => Priority, queued_at_unix_ms => Now},
+    case loom_workflow:expires_at(Project) of
+        null -> Base;
+        At -> Base#{expires_at_unix_ms => At}
+    end.
+
+%% Cancel queued runs whose ttl_ms passed before they could start.
+expire(Store, Options, R, Now) ->
+    {Expired, Kept} = lists:partition(fun(E) -> maps:get(expires_at_unix_ms, E, infinity) =< Now end,
+        maps:get(queued, R)),
+    lists:foreach(fun(#{workflow_id := Id}) ->
+        case loom_store:get(Store, projects, Id) of
+            {ok, P = #project{status = held}} -> expire_held(Options, P, Now);
+            _ -> ok
+        end
+    end, Expired),
+    R#{queued => Kept}.
+
+%% A held run whose ttl_ms passed: cancelled, marked expired. In a transaction.
+expire_held(Options, P, Now) ->
+    W = loom_workflow:metadata(P),
+    Expired = P#project{status = cancelled, planning_context = #{workflow =>
+        W#{hold => (maps:get(hold, W, #{}))#{status => expired, expired_at_unix_ms => Now}}}},
+    _ = loom_workflow:save(Expired, maps:get(statuses, W), Options, workflow_hold_expired,
+        #{<<"reason">> => <<"ttl_expired">>}),
+    ok.
 
 %% Add the new run to the queue, then start whatever fits. The new run is
 %% saved once, as either active (released) or held.
@@ -259,7 +284,7 @@ release_due(Registry, Options) ->
         {Started, Next} = loom_store:transaction(Store, fun() ->
             Now = erlang:system_time(millisecond),
             Stored = record(Store, Id),
-            {R1, S} = release(Store, Options, prune(Store, Stored, Now), Now, {none, none}),
+            {R1, S} = release(Store, Options, expire(Store, Options, prune(Store, Stored, Now), Now), Now, {none, none}),
             case R1 =:= Stored of
                 true -> ok;
                 false -> put_record(Store, Id, R1)
@@ -272,7 +297,7 @@ release_due(Registry, Options) ->
 
 wake(#{queued := []}, _) -> none;
 wake(R = #{queued := Queued, flow := Flow}, Now) ->
-    Due = [D || #{due_at_unix_ms := D} <- Queued, D > Now],
+    Due = [D || #{due_at_unix_ms := D} <- Queued, D > Now] ++ [D || #{expires_at_unix_ms := D} <- Queued, D > Now],
     Window = case {Flow, maps:get(starts, R)} of
         {#{rate := #{period_ms := Period}}, [Oldest | _]} -> [Oldest + Period];
         _ -> []

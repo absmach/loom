@@ -52,7 +52,8 @@ for evidence_schema, collection in [(MEASUREMENTS, "counters"), (ATTRIBUTION, "i
 SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID,
               "input": JSON_VALUE, "session": SESSION, "expected_definition_digest": string(64, 64),
               "priority": enum("low", "normal", "high", "critical"),
-              "tags": array(string(64), 1, 16)}, ["session", "expected_definition_digest", "priority", "tags"])
+              "tags": array(string(64), 1, 16), "ttl_ms": integer(1000, 2592000000)},
+             ["session", "expected_definition_digest", "priority", "tags", "ttl_ms"])
 STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
 LIST = {**PAGE, "tag": string(64), "after_id": string(), "order": enum("workflow_id", "created_desc"),

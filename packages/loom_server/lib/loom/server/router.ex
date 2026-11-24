@@ -802,7 +802,8 @@ defmodule Loom.Server.Router do
              "session",
              "expected_definition_digest",
              "priority",
-             "tags"
+             "tags",
+             "ttl_ms"
            ]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
@@ -811,14 +812,15 @@ defmodule Loom.Server.Router do
          {:ok, input} <- Command.input(body["input"]),
          {:ok, session} <- session(body),
          {:ok, priority} <- priority(body),
-         {:ok, tags} <- tags(body) do
+         {:ok, tags} <- tags(body),
+         {:ok, ttl} <- ttl(body) do
       command =
         Loom.Workflow.submission(
           definition,
           body["command_id"],
           body["host_run_id"],
           input,
-          priority ++ tags
+          priority ++ tags ++ ttl
         )
 
       command = if session, do: Map.put(command, :session, session), else: command
@@ -844,6 +846,10 @@ defmodule Loom.Server.Router do
   end
 
   defp tags(%{"tags" => _}), do: {:error, :invalid_request}
+
+  defp ttl(%{"ttl_ms" => ms}) when is_integer(ms) and ms in 1000..2_592_000_000, do: {:ok, [ttl_ms: ms]}
+  defp ttl(%{"ttl_ms" => _}), do: {:error, :invalid_request}
+  defp ttl(_), do: {:ok, []}
   defp tags(_), do: {:ok, []}
 
   defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])

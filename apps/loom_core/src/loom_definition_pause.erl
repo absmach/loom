@@ -96,6 +96,22 @@ expire(Store, Options, Scope, Name) ->
                 #{<<"reason">> => <<"hold_expired">>}) || #{workflow_id := Id, held_at_unix_ms := At} <- maps:get(held, S),
                 Now - At > Limit],
             ok
+    end,
+    %% A run's own ttl_ms, counted from its submission.
+    [loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, projects, Id) of
+            {ok, P = #project{status = held}} -> loom_flow:expire_held(Options, P, Now);
+            _ -> ok
+        end,
+        dequeue(Store, Scope, Name, Id)
+    end) || #{workflow_id := Id} <- maps:get(held, setting(Store, Scope, Name)), expired(Store, Id, Now)],
+    ok.
+
+expired(Store, Id, Now) ->
+    case loom_store:get(Store, projects, Id) of
+        {ok, P = #project{status = held}} ->
+            case loom_workflow:expires_at(P) of null -> false; At -> At =< Now end;
+        _ -> false
     end.
 
 release(Registry, Store, Options, Scope, Name, Id) ->

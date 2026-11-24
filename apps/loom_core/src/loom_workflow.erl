@@ -2,7 +2,7 @@
 %% Lifecycle state and its ordered event are committed together.
 -module(loom_workflow).
 -include_lib("loom_store/include/loom_store.hrl").
--export([metadata/1, id/3, build/3, tasks/1, step/2, envelope/3, output/1,
+-export([metadata/1, expires_at/1, id/3, build/3, tasks/1, step/2, envelope/3, output/1,
     save/5, save/6, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
     boundary/3, lookup/3, error_result/1, terminal/1, attempt_evidence/1]).
 
@@ -276,6 +276,14 @@ snapshot(Project, Options) ->
         admission_hold => loom_admission_hold:projection(Project, Options, Executions),
         event_history => loom_event_history:projection(W)}.
 
+%% When a run still held before its start expires (submission `ttl_ms`), or null.
+expires_at(Project) ->
+    W = metadata(Project),
+    case maps:find(ttl_ms, maps:get(submission, W)) of
+        {ok, Ttl} -> maps:get(created_at, W) + Ttl;
+        error -> null
+    end.
+
 summary(Project) ->
     W = metadata(Project), Definition = maps:get(definition, W),
     Status = case Project#project.status =:= active andalso lists:member(waiting_gate, maps:values(maps:get(statuses, W))) of
@@ -287,6 +295,8 @@ summary(Project) ->
         host_run_id => maps:get(host_run_id, maps:get(submission, W)), name => maps:get(name, Definition),
         session => maps:get(session, maps:get(submission, W), null),
         tags => maps:get(tags, maps:get(submission, W), []),
+        expires_at_unix_ms => expires_at(Project),
+        expired => maps:get(status, maps:get(hold, W, #{}), null) =:= expired,
         continued_from => maps:get(continued_from, W, null),
         handles_failure_of => maps:get(handles_failure_of, W, null),
         replayed_from => maps:get(replayed_from, W, null),

@@ -2627,6 +2627,11 @@
                     },
                     "minItems": 1,
                     "maxItems": 16
+                  },
+                  "ttl_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 2592000000
                   }
                 },
                 "required": [
@@ -3131,6 +3136,11 @@
                           },
                           "minItems": 1,
                           "maxItems": 16
+                        },
+                        "ttl_ms": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 2592000000
                         }
                       },
                       "required": [
@@ -4943,6 +4953,11 @@
                     },
                     "minItems": 1,
                     "maxItems": 16
+                  },
+                  "ttl_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 2592000000
                   },
                   "span_id": {
                     "type": "string",

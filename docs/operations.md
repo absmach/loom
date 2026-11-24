@@ -139,7 +139,8 @@ For dashboards, scrape `Loom.Telemetry.workflow_prometheus/3` from your own
 authenticated endpoint: it reports scoped run, step, local worker and attention
 gauges. During an incident, `Loom.set_definition_pause/3` holds new runs of one definition
 in a bounded backlog without draining the instance, then releases them at a set rate
-on resume; `max_hold_ms` discards runs that would start on stale input.
+on resume; `max_hold_ms` discards runs that would start on stale input. A submission's
+own `ttl_ms` does the same per run, for runs held by a definition pause or flow control.
 
 For alerting, configure `notification: %{types: [:run_failed, :run_suspended,
 :approval_needed, :budget_blocked], adapter: MyApp.Notifier}`. Each notification

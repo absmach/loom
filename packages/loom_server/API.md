@@ -97,6 +97,15 @@ whether or not the step waits at the time, and wakes it if it does. It needs
 or `inbox_full` (1,000 messages per run), 422 `workflow_not_active` for a finished
 run. See [execution primitives](../../docs/execution-primitives.md#run-inbox-messages-for-agent-sessions).
 
+### Run TTL
+
+A submission may carry `ttl_ms` (1,000 ms to 30 days). If the run is still held,
+queued by flow control or by a definition pause, that long after submission, it is
+cancelled as expired: the projection reports `expired: true`, and the run's history
+records `workflow_hold_expired` with reason `ttl_expired`. Every run reports
+`expires_at_unix_ms` (null without a TTL). A run that has started is not affected;
+bound a step waiting for a worker with its `timeout_ms` instead.
+
 ### Run listing
 
 Submissions may carry `tags`: 1–16 strings of at most 64 bytes, such as

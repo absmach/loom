@@ -407,6 +407,9 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
     priority => {optional, {enum, [low, normal, high, critical]}},
     %% Labels for finding runs: at most 16, filterable when listing.
     tags => {optional, {list, {text, 64}, 1, 16}},
+    %% A run still waiting to start (held by flow control or a definition pause)
+    %% this long after submission is cancelled as expired. At most 30 days.
+    ttl_ms => {optional, {integer, 1000, 2592000000}},
     parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
         span_id => {optional, id}})}});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,

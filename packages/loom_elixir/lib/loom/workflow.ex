@@ -196,7 +196,9 @@ defmodule Loom.Workflow do
 
   Options: `priority:` (`:low`, `:normal` default, `:high` or `:critical`) orders
   flow-control queues, local step capacity and remote worker claims; it is part of
-  the command's idempotency digest.
+  the command's idempotency digest. `tags:` labels the run (at most 16). `ttl_ms:`
+  (1 s to 30 days) cancels the run as expired if it is still held by flow control or
+  a definition pause that long after submission.
   """
   def submission(workflow, command_id, host_run_id, input, options \\ []) do
     %{
@@ -206,7 +208,7 @@ defmodule Loom.Workflow do
       host_run_id: host_run_id,
       input: input
     }
-    |> Map.merge(Map.new(Keyword.take(options, [:priority, :tags])))
+    |> Map.merge(Map.new(Keyword.take(options, [:priority, :tags, :ttl_ms])))
   end
 
   @doc """
