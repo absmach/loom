@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .client import Client
 from .context import Context
-from .worker import Handler, run_handler
+from .worker import Handler, Hooks, run_handler
 
 log = logging.getLogger("loom_worker.push")
 
@@ -53,7 +53,8 @@ class PushHandler:
 
     def __init__(self, secrets: Union[Secret, Iterable[Secret]], handlers: Dict[Tuple[str, str], Handler],
                  tolerance_s: int = 300, auto_yield: bool = True, reserve_ms: Optional[int] = None,
-                 client_factory: Callable[[str, str], Client] = lambda url, token: Client(url, token)):
+                 client_factory: Callable[[str, str], Client] = lambda url, token: Client(url, token),
+                 hooks: Optional[Hooks] = None):
         listed = [secrets] if isinstance(secrets, (str, bytes)) else list(secrets)
         self.keys: List[bytes] = [_secret_bytes(s) for s in listed]
         if not self.keys:
@@ -65,6 +66,7 @@ class PushHandler:
         self.auto_yield = auto_yield
         self.reserve_ms = reserve_ms
         self.client_factory = client_factory
+        self.hooks = hooks
 
     def handle(self, method: str, headers: Mapping[str, str], body: bytes) -> Response:
         """Return ``(status, headers, body)`` for one HTTP request. Header names are case-insensitive."""
@@ -95,7 +97,7 @@ class PushHandler:
                     ctx.sleep(f"loom:continue/{ctx.attempt_id}", 1)
 
             ctx.before_step = before_step
-        return _reply(200, run_handler(handler, ctx))
+        return _reply(200, run_handler(handler, ctx, hooks=self.hooks))
 
     def verify(self, webhook_id: Optional[str], timestamp: Optional[str], signatures: str, body: bytes) -> bool:
         if not webhook_id or not timestamp:

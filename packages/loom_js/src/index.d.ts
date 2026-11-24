@@ -168,7 +168,25 @@ export class Result {
 
 export type Handler = (ctx: Context) => Json | Result | void | Promise<Json | Result | void>;
 
+/** The completion body an attempt reports: { outcome, output, receipt_ref, ... }. */
+export type Completion = { outcome: "completed" | "failed" | "uncertain" | "yielded"; output: Json; receipt_ref: string; [key: string]: Json };
+
+/** Lifecycle hooks run for every attempt, by Worker and createPushHandler. */
+export interface Hooks {
+  /** Before the handler; throwing fails the attempt like the handler would. */
+  onStart?: (ctx: Context) => unknown | Promise<unknown>;
+  onSuccess?: (ctx: Context, output: Json) => unknown | Promise<unknown>;
+  /** A failed or uncertain attempt (not necessarily a failed run). */
+  onFailure?: (ctx: Context, completion: Completion) => unknown | Promise<unknown>;
+  /** The attempt paused (sleep, wait, receive, join); the step resumes on a new one. */
+  onWait?: (ctx: Context, completion: Completion) => unknown | Promise<unknown>;
+  onComplete?: (ctx: Context, completion: Completion) => unknown | Promise<unknown>;
+  /** Wrap onStart and the handler, outermost first. */
+  middleware?: Array<(ctx: Context, next: () => Promise<unknown>) => Promise<unknown>>;
+}
+
 export interface WorkerOptions {
+  hooks?: Hooks;
   name?: string;
   labels?: Record<string, string>;
   instance?: string;
@@ -194,7 +212,7 @@ export class Worker {
 }
 
 /** Run a handler for one attempt and map its result to a completion body. */
-export function runHandler(handler: Handler, ctx: Context, logger?: WorkerOptions["logger"]): Promise<Record<string, Json>>;
+export function runHandler(handler: Handler, ctx: Context, logger?: WorkerOptions["logger"], hooks?: Hooks): Promise<Completion>;
 
 export interface PushHandlerOptions {
   /** The endpoint secret configured in Loom: `whsec_` base64, raw string or bytes. */
@@ -211,6 +229,7 @@ export interface PushHandlerOptions {
   /** The platform's waitUntil: answer 202 and complete in the background. */
   waitUntil?: (work: Promise<unknown>) => void;
   logger?: WorkerOptions["logger"];
+  hooks?: Hooks;
   fetch?: typeof fetch;
 }
 

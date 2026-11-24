@@ -297,3 +297,27 @@ test("createWaitpoint returns the token and its completion URL", async () => {
   assert.deepEqual(wp, { token: "wp_abc", url: "http://loom.test/v1/waitpoints/wp_abc" });
   assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "link", kind: "token", signal_name: "approved" });
 });
+
+test("lifecycle hooks wrap the handler and see each attempt's outcome", async () => {
+  const seen = [];
+  const hooks = {
+    middleware: [async (_ctx, next) => { seen.push("outer"); const v = await next(); seen.push("outer done"); return v; }],
+    onStart: () => seen.push("start"),
+    onSuccess: (_ctx, output) => seen.push(`success ${output}`),
+    onFailure: (_ctx, completion) => seen.push(`failure ${completion.outcome}`),
+    onWait: (_ctx, completion) => seen.push(`wait ${completion.receipt_ref}`),
+    onComplete: () => { seen.push("complete"); throw new Error("ignored"); },
+  };
+  const quiet = { warn: () => seen.push("warned"), error: () => {} };
+  const ctx = () => new Context(new FakeClient([{ state: "yield" }]), IDENTITY, {});
+
+  assert.equal((await runHandler(() => 7, ctx(), quiet, hooks)).outcome, "completed");
+  assert.deepEqual(seen.splice(0), ["outer", "start", "outer done", "success 7", "complete", "warned"]);
+
+  await runHandler((c) => c.sleep("nap", 10), ctx(), quiet, hooks);
+  assert.deepEqual(seen.splice(0), ["outer", "start", "wait loom:yield:nap", "complete", "warned"]);
+
+  const failing = { ...hooks, onStart: () => { throw new Error("no database"); } };
+  assert.equal((await runHandler(() => 7, ctx(), quiet, failing)).outcome, "uncertain");
+  assert.deepEqual(seen.splice(0), ["outer", "failure uncertain", "complete", "warned"]);
+});

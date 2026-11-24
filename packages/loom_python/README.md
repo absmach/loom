@@ -116,6 +116,30 @@ The worker renews each claimed attempt's lease every 10 seconds and sets
 check it between steps. A request whose reply is lost is retried with the same body,
 because every worker route replays exactly.
 
+### Lifecycle hooks
+
+`hooks=Hooks(...)` (on `Worker` and `PushHandler`) runs code around every attempt:
+
+```python
+from loom_worker import Hooks
+
+def traced(ctx, next):
+    with tracer.start_as_current_span(ctx.attempt_id):
+        return next()
+
+worker = Worker(client, handlers, hooks=Hooks(
+    middleware=[traced], on_start=lambda ctx: db.connect(),
+    on_failure=lambda ctx, completion: alert(completion["output"]),
+    on_complete=lambda ctx, completion: db.release()))
+```
+
+`on_success(ctx, output)`, `on_failure(ctx, completion)` and `on_wait(ctx, completion)`
+are also available. Hooks run per attempt: a step that pauses resumes on a new
+attempt that starts with `on_start` again. `on_start` and middleware fail the attempt
+like the handler when they raise; errors in the later hooks are logged only.
+`on_failure` reports a failed or uncertain attempt, which may still be retried; a
+definition's `on_failure` handler covers a run that finally fails.
+
 ## Serve push invocations
 
 Instead of running a `Worker`, an HTTP function can receive attempts: the Loom host

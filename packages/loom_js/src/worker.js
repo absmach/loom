@@ -30,9 +30,13 @@ export class Result {
  *   concurrency  Attempts run at once (default 1).
  *   heartbeatMs  Lease renewal interval (default 10000).
  *   logger       { info, warn, error } (default console).
+ *   hooks        Lifecycle hooks for every attempt (see runHandler):
+ *                { onStart(ctx), onSuccess(ctx, output), onFailure(ctx, completion),
+ *                  onWait(ctx, completion), onComplete(ctx, completion),
+ *                  middleware: [async (ctx, next) => next()] }.
  */
 export class Worker {
-  constructor(client, handlers, { name = "js", labels = {}, instance, concurrency = 1, heartbeatMs = 10000, logger = console } = {}) {
+  constructor(client, handlers, { name = "js", labels = {}, instance, concurrency = 1, heartbeatMs = 10000, logger = console, hooks = {} } = {}) {
     this.client = client;
     this.handlers = new Map();
     for (const [operation, versions] of Object.entries(handlers ?? {})) {
@@ -46,6 +50,7 @@ export class Worker {
     this.name = name;
     this.concurrency = concurrency;
     this.heartbeatMs = heartbeatMs;
+    this.hooks = hooks;
     this.logger = logger;
     this.placement = {
       labels: Object.fromEntries(Object.entries(labels).map(([k, v]) => [String(k), String(v)])),
@@ -127,7 +132,7 @@ export class Worker {
     const beat = this.#heartbeat(identity, ctx, stop.signal);
     let completion;
     try {
-      completion = await runHandler(handler, ctx, this.logger);
+      completion = await runHandler(handler, ctx, this.logger, this.hooks);
     } finally {
       stop.abort();
       await beat;
@@ -158,12 +163,43 @@ export class Worker {
  * Run a handler for one attempt and map its result to a completion body: a value or
  * Result completes, Failed fails, a pause yields, anything else is uncertain.
  * Shared by Worker and createPushHandler.
+ *
+ * Hooks run on every attempt, so a step that pauses and resumes starts again with
+ * onStart (ctx.generation tells attempts apart). onStart and middleware run before
+ * the handler and fail the attempt like it when they throw. onSuccess, onFailure
+ * (failed or uncertain), onWait (yielded) and then onComplete see the outcome being
+ * reported; their errors are logged only. They describe this attempt: the run's
+ * own on_failure handler covers a run that finally fails.
  */
-export async function runHandler(handler, ctx, logger = console) {
+export async function runHandler(handler, ctx, logger = console, hooks = {}) {
+  // Middleware wraps onStart and the handler: (ctx, next) => next(), outermost first.
+  const inner = async () => {
+    await hooks.onStart?.(ctx);
+    return handler(ctx);
+  };
+  const run = (hooks.middleware ?? []).reduceRight((next, middleware) => () => middleware(ctx, next), inner);
+  const completion = await settle(run, ctx, logger);
+  await after(hooks, ctx, completion, logger);
+  return completion;
+}
+
+// The attempt's outcome is settled before these run: an error here is logged only.
+async function after(hooks, ctx, completion, logger) {
+  try {
+    if (completion.outcome === "completed") await hooks.onSuccess?.(ctx, completion.output);
+    else if (completion.outcome === "yielded") await hooks.onWait?.(ctx, completion);
+    else await hooks.onFailure?.(ctx, completion);
+    await hooks.onComplete?.(ctx, completion);
+  } catch (error) {
+    logger.warn?.(`lifecycle hook failed for ${ctx.attemptId}: ${error?.message ?? error}`);
+  }
+}
+
+async function settle(run, ctx, logger) {
   const receipt = `loom-js:${ctx.attemptId}`;
   let value;
   try {
-    value = await handler(ctx);
+    value = await run();
   } catch (error) {
     if (error instanceof Yield || ctx.yielded !== null) return yielded(ctx.yielded ?? error.key);
     if (error instanceof ContinueAsNew) {

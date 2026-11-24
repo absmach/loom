@@ -159,6 +159,30 @@ await ctx.step("charge", "idempotent_mutation", ({ idempotencyKey }) =>
   stripe.paymentIntents.create(params, { idempotencyKey }));
 ```
 
+### Lifecycle hooks
+
+`hooks` (on `Worker` and `createPushHandler`) runs code around every attempt, for
+tracing, connection setup or metrics:
+
+```js
+const worker = new Worker(client, handlers, {
+  hooks: {
+    middleware: [async (ctx, next) => withSpan(ctx.attemptId, next)],
+    onStart: (ctx) => db.connect(),
+    onSuccess: (ctx, output) => metrics.ok(ctx.attemptId),
+    onFailure: (ctx, completion) => alert(completion.output),
+    onWait: (ctx, completion) => db.release(),
+    onComplete: (ctx, completion) => db.release(),
+  },
+});
+```
+
+Hooks run per attempt: a step that pauses (`onWait`) resumes on a new attempt that
+starts with `onStart` again. `onStart` and middleware fail the attempt like the
+handler when they throw; errors in the later hooks are logged only. `onFailure`
+reports a failed or uncertain attempt, which may still be retried; a definition's
+`on_failure` handler covers a run that finally fails.
+
 ## Serve push invocations
 
 Instead of running a `Worker`, an HTTP function can receive attempts: the Loom host

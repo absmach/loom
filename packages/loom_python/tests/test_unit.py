@@ -1,12 +1,13 @@
 """Journal and completion semantics against a fake transport (no server needed)."""
 
+import logging
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from loom_worker import Context, Failed, StepError, StepFailure, Worker, Yield  # noqa: E402
+from loom_worker import Context, Failed, Hooks, StepError, StepFailure, Worker, Yield, run_handler  # noqa: E402
 
 
 class FakeClient:
@@ -123,6 +124,43 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(Context(client, IDENTITY, {}).create_waitpoint("link", "approved"),
                          {"token": "wp_abc", "url": "http://loom.test/v1/waitpoints/wp_abc"})
         self.assertEqual(client.calls[0][1]["kind"], "token")
+
+    def test_lifecycle_hooks_wrap_the_handler_and_see_the_outcome(self):
+        seen = []
+
+        def outer(ctx, nxt):
+            seen.append("outer")
+            value = nxt()
+            seen.append("outer done")
+            return value
+
+        def complete(ctx, completion):
+            seen.append("complete")
+            raise RuntimeError("ignored")
+
+        hooks = Hooks(on_start=lambda ctx: seen.append("start"),
+                      on_success=lambda ctx, output: seen.append(f"success {output}"),
+                      on_failure=lambda ctx, c: seen.append(f"failure {c['outcome']}"),
+                      on_wait=lambda ctx, c: seen.append(f"wait {c['receipt_ref']}"),
+                      on_complete=complete, middleware=[outer])
+        ctx = lambda: Context(FakeClient([{"state": "yield"}]), IDENTITY, {})  # noqa: E731
+        logging.disable(logging.CRITICAL)
+        try:
+            self.assertEqual(run_handler(lambda c: 7, ctx(), hooks=hooks)["outcome"], "completed")
+            self.assertEqual(seen, ["outer", "start", "outer done", "success 7", "complete"])
+            seen.clear()
+            run_handler(lambda c: c.sleep("nap", 10), ctx(), hooks=hooks)
+            self.assertEqual(seen, ["outer", "start", "wait loom:yield:nap", "complete"])
+            seen.clear()
+
+            def broken(ctx):
+                raise RuntimeError("no database")
+
+            hooks.on_start = broken
+            self.assertEqual(run_handler(lambda c: 7, ctx(), hooks=hooks)["outcome"], "uncertain")
+            self.assertEqual(seen, ["outer", "failure uncertain", "complete"])
+        finally:
+            logging.disable(logging.NOTSET)
 
     def test_unknown_effect_is_rejected_locally(self):
         with self.assertRaises(ValueError):

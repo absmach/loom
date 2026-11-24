@@ -30,6 +30,7 @@ import { runHandler } from "./worker.js";
  */
 export function createPushHandler({
   secret, secrets, handlers, toleranceS = 300, logger = console, fetch: fetchImpl, autoYield = true, reserveMs, waitUntil,
+  hooks = {},
 } = {}) {
   const keys = [...(secrets ?? []), ...(secret ? [secret] : [])].map(secretBytes);
   if (keys.length === 0) throw new TypeError("secret is required");
@@ -65,13 +66,13 @@ export function createPushHandler({
       };
     }
     if (typeof waitUntil === "function") {
-      const work = runHandler(handler, ctx, logger)
+      const work = runHandler(handler, ctx, logger, hooks)
         .then((completion) => client.post("/v1/worker/complete", { ...identity, ...completion }))
         .catch((error) => logger.error?.(`push completion for ${identity?.attempt_id} failed:`, error));
       waitUntil(work);
       return reply(202, { accepted: true });
     }
-    return reply(200, await runHandler(handler, ctx, logger));
+    return reply(200, await runHandler(handler, ctx, logger, hooks));
   };
 }
 
