@@ -36,6 +36,10 @@ pushed =
   Loom.Workflow.new("push_research", definition_version: "1", policy_version: "1", limits: limits)
   |> Loom.Workflow.operation("agent", "push.agent", "1")
 
+pushed_py =
+  Loom.Workflow.new("push_py", definition_version: "1", policy_version: "1", limits: limits)
+  |> Loom.Workflow.operation("agent", "push.py", "1")
+
 context = fn actor ->
   %{
     schema_version: 1,
@@ -53,11 +57,16 @@ children = [
    operations: %{
      {"agent.research", "1"} => remote.(:billable, true),
      {"leaf.echo", "1"} => remote.(:read_only, false),
-     {"push.agent", "1"} => remote.(:billable, true)
+     {"push.agent", "1"} => remote.(:billable, true),
+     {"push.py", "1"} => remote.(:billable, true)
    }},
   {Loom.Server,
    instance: PythonHost.Instance,
-   workflows: %{{"research", "1"} => research, {"push_research", "1"} => pushed},
+   workflows: %{
+     {"research", "1"} => research,
+     {"push_research", "1"} => pushed,
+     {"push_py", "1"} => pushed_py
+   },
    push:
      (case System.get_env("LOOM_PUSH_PORT") do
         nil ->
@@ -72,12 +81,20 @@ children = [
               context: context.("push:js"),
               operations: [{"push.agent", "1"}],
               timeout_ms: 30_000
+            },
+            %{
+              name: "py",
+              url: "http://127.0.0.1:#{System.fetch_env!("LOOM_PUSH_PY_PORT")}/loom",
+              secret: System.fetch_env!("LOOM_PUSH_SECRET"),
+              context: context.("push:py"),
+              operations: [{"push.py", "1"}],
+              timeout_ms: 30_000
             }
           ]
       end),
    http: [port: 0, ip: {127, 0, 0, 1}],
    authenticate: fn
-     "app" -> {:ok, %{context: context.("app"), workflows: [{"research", "1"}, {"push_research", "1"}], roles: [:application]}}
+     "app" -> {:ok, %{context: context.("app"), workflows: [{"research", "1"}, {"push_research", "1"}, {"push_py", "1"}], roles: [:application]}}
      "worker" -> {:ok, %{context: context.("worker"), workflows: [{"research", "1"}], roles: [:worker]}}
      _ -> :error
    end}

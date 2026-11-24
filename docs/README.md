@@ -47,6 +47,7 @@ explain tasks and link to these references instead of duplicating complete APIs.
 - [Independent client and workers](../packages/loom_client/README.md)
 - [Python worker SDK](../packages/loom_python/README.md)
 - [JavaScript/TypeScript SDK](../packages/loom_js/README.md)
+- [Run remote operations in HTTP functions](push-endpoints.md)
 - [Dashboard integration](../packages/loom_dashboard/README.md)
 - [Authoring package](../packages/loom_authoring/README.md)
 - [Airlock adapter](../packages/loom_airlock/README.md)

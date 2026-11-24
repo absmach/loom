@@ -97,6 +97,31 @@ The worker renews each claimed attempt's lease every 10 seconds and sets
 check it between steps. A request whose reply is lost is retried with the same body,
 because every worker route replays exactly.
 
+## Serve push invocations
+
+Instead of running a `Worker`, an HTTP function can receive attempts: the Loom host
+registers it as a [push endpoint](../loom_server/README.md#push-endpoints) and
+invokes it once per attempt with the same handlers. `PushHandler` verifies the
+Standard Webhooks signature (rejecting stale requests), runs the handler with a
+context whose journal calls go back to Loom with the invocation's attempt token,
+and answers with the completion:
+
+```python
+from loom_worker import PushHandler
+
+push = PushHandler(os.environ["LOOM_PUSH_SECRET"], {("agent.research", "1"): research})
+app.mount("/api/loom", push.asgi)        # FastAPI/Starlette; push.wsgi for Flask/Django
+def handler(event, context):             # or an AWS Lambda function URL
+    return push.lambda_handler(event, context)
+```
+
+`push.handle(method, headers, body)` returns `(status, headers, body)` for any other
+server. Before each new step, if less than `reserve_ms` is left before the invocation
+deadline (default 10 % of it, at least 5 s), the step pauses instead of starting and
+Loom invokes the function again with the journal so far (`auto_yield=False` turns
+this off). `ctx.remaining_ms` reports the time left. Pass a list of secrets while
+rotating. See the [platform guide](../../docs/push-endpoints.md).
+
 ## Test
 
 ```sh

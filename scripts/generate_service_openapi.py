@@ -304,7 +304,14 @@ def generate():
             fields["progress"] = obj({"candidate_digest": {**string(64, 64), "pattern": "^[0-9a-f]{64}$"},
                                       "progress_digest": {**string(64, 64), "pattern": "^[0-9a-f]{64}$"},
                                       "decision": enum("repair", "satisfied")})
-            optional = ["usage_microunits", "progress", "retryable", "retry_after_ms"]
+            # Push evidence: how an endpoint answered, sent by Loom's own push dispatcher.
+            fields["push"] = obj({"endpoint": ID, "invocations": integer(1, 100000),
+                                  "result": enum("completed", "lost", "unreachable"),
+                                  "status": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
+                                  "latency_ms": integer(0, 86400000),
+                                  "error": {"type": ["string", "null"], "maxLength": 200}},
+                                 ["status", "latency_ms", "error"])
+            optional = ["usage_microunits", "progress", "retryable", "retry_after_ms", "push"]
         add("worker_" + action, "post", "/v1/worker/" + action, body=obj(fields, optional), role="worker")
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     effects = enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation")

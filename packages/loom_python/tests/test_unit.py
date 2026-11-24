@@ -114,5 +114,101 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual((path, body["labels"], body["worker_instance"]), ("/v1/worker/claim", {"gpu": "a100"}, "w-1"))
 
 
+
+import asyncio  # noqa: E402
+import base64 as _b64  # noqa: E402
+import hashlib as _hashlib  # noqa: E402
+import hmac as _hmac  # noqa: E402
+import io  # noqa: E402
+import json as _json  # noqa: E402
+import time as _time  # noqa: E402
+
+from loom_worker import PushHandler  # noqa: E402
+
+SECRET = "loom-push-test-secret-0123456789"
+
+
+def invocation(**envelope):
+    return {"schema_version": 1, "endpoint": "fn",
+            "identity": {"workflow_id": "w", "attempt_id": "a", "claim_id": "push-a"},
+            "envelope": {"operation": "op", "operation_version": "1", "generation": 1,
+                         "input": {"workflow": {"n": 2}}, **envelope},
+            "token": "loom-push.x.y", "callback_url": "http://loom.test",
+            "deadline_unix_ms": int(_time.time() * 1000) + 60_000, "invocation": 1}
+
+
+def signed(body, key=SECRET.encode(), ts=None, sig=None, wid="a.1"):
+    raw = _json.dumps(body).encode()
+    ts = str(int(_time.time()) if ts is None else ts)
+    sig = sig or _b64.b64encode(_hmac.new(key, f"{wid}.{ts}.".encode() + raw, _hashlib.sha256).digest()).decode()
+    return {"Webhook-Id": wid, "Webhook-Timestamp": ts, "Webhook-Signature": "v1," + sig}, raw
+
+
+class PushHandlerTest(unittest.TestCase):
+    def handler(self, handlers=None, client=None, **options):
+        handlers = handlers or {("op", "1"): lambda ctx: {"double": ctx.workflow_input["n"] * 2}}
+        factory = (lambda url, token: client) if client else (lambda url, token: FakeClient([]))
+        return PushHandler(SECRET, handlers, client_factory=factory, **options)
+
+    def test_signed_invocation_runs_and_answers_with_the_completion(self):
+        status, headers, body = self.handler().handle("POST", *signed(invocation()))
+        self.assertEqual(status, 200)
+        self.assertEqual(_json.loads(body), {"outcome": "completed", "output": {"double": 4},
+                                             "receipt_ref": "loom-python:a"})
+        status, _, body = self.handler().handle("POST", *signed(invocation(operation="other")))
+        self.assertEqual(_json.loads(body)["output"], {"reason": "no_handler"})
+
+    def test_bad_stale_and_unsigned_requests_are_refused(self):
+        handler = self.handler()
+        self.assertEqual(handler.handle("POST", *signed(invocation(), sig="AAAA"))[0], 401)
+        self.assertEqual(handler.handle("POST", *signed(invocation(), key=b"another-secret-0123"))[0], 401)
+        self.assertEqual(handler.handle("POST", *signed(invocation(), ts=int(_time.time()) - 600))[0], 401)
+        self.assertEqual(handler.handle("POST", {}, b"{}")[0], 401)
+        self.assertEqual(handler.handle("GET", {}, b"")[0], 405)
+
+    def test_whsec_secrets_and_rotation(self):
+        key = b"0123456789abcdef0123456789abcdef"
+        handler = PushHandler(["old-secret-0123456789", "whsec_" + _b64.b64encode(key).decode()],
+                              {("op", "1"): lambda ctx: 1}, client_factory=lambda u, t: FakeClient([]))
+        self.assertEqual(handler.handle("POST", *signed(invocation(), key=key))[0], 200)
+        with self.assertRaises(ValueError):
+            PushHandler([], {("op", "1"): lambda ctx: 1})
+
+    def test_near_the_deadline_a_new_step_pauses_instead_of_running(self):
+        client = FakeClient([{"state": "yield"}])
+        handler = self.handler({("op", "1"): lambda ctx: ctx.step("k", "billable", lambda: 1)},
+                               client=client, reserve_ms=70_000)
+        status, _, body = handler.handle("POST", *signed(invocation()))
+        self.assertEqual(_json.loads(body)["outcome"], "yielded")
+        self.assertEqual((client.calls[0][1]["kind"], client.calls[0][1]["key"]), ("sleep", "loom:continue/a"))
+
+    def test_wsgi_asgi_and_lambda_adapters(self):
+        headers, raw = signed(invocation())
+        environ = {"REQUEST_METHOD": "POST", "CONTENT_LENGTH": str(len(raw)), "wsgi.input": io.BytesIO(raw),
+                   **{"HTTP_" + k.upper().replace("-", "_"): v for k, v in headers.items()}}
+        started = []
+        body = b"".join(self.handler().wsgi(environ, lambda status, hs: started.append(status)))
+        self.assertEqual((started, _json.loads(body)["outcome"]), (["200 OK"], "completed"))
+
+        sent = []
+
+        async def receive():
+            return {"type": "http.request", "body": raw, "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {"type": "http", "method": "POST",
+                 "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]}
+        asyncio.run(self.handler().asgi(scope, receive, send))
+        self.assertEqual(sent[0]["status"], 200)
+        self.assertEqual(_json.loads(sent[1]["body"])["output"], {"double": 4})
+
+        event = {"requestContext": {"http": {"method": "POST"}}, "headers": {k.lower(): v for k, v in headers.items()},
+                 "body": _b64.b64encode(raw).decode(), "isBase64Encoded": True}
+        result = self.handler().lambda_handler(event)
+        self.assertEqual((result["statusCode"], _json.loads(result["body"])["outcome"]), (200, "completed"))
+
+
 if __name__ == "__main__":
     unittest.main()

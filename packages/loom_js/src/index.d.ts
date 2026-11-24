@@ -189,6 +189,11 @@ export interface PushHandlerOptions {
 /** A Fetch API handler for Loom push invocations. */
 export function createPushHandler(options: PushHandlerOptions): (request: Request) => Promise<Response>;
 
+/** Adapt a Fetch API handler to an AWS Lambda function URL event. */
+export function toLambdaHandler(
+  handle: (request: Request) => Promise<Response>,
+): (event: any) => Promise<{ statusCode: number; headers: Record<string, string>; body: string }>;
+
 /** Adapt a Fetch API handler to Node's `(req, res)`. */
 export function toNodeHandler(
   handle: (request: Request) => Promise<Response>,

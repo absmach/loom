@@ -19686,6 +19686,56 @@
                       "decision"
                     ],
                     "additionalProperties": false
+                  },
+                  "push": {
+                    "type": "object",
+                    "properties": {
+                      "endpoint": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "x-max-utf8-bytes": 256
+                      },
+                      "invocations": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
+                      },
+                      "result": {
+                        "type": "string",
+                        "enum": [
+                          "completed",
+                          "lost",
+                          "unreachable"
+                        ]
+                      },
+                      "status": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      "latency_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 86400000
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "endpoint",
+                      "invocations",
+                      "result"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [

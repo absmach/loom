@@ -20,6 +20,7 @@ defmodule Loom.Server.Push.Dispatcher do
     {:ok, tasks} = Task.Supervisor.start_link()
     [supervisor | _] = Process.get(:"$ancestors")
     send(self(), :poll)
+    send(self(), :presence)
     Process.send_after(self(), :heartbeat, @heartbeat_ms)
 
     {:ok,
@@ -28,7 +29,9 @@ defmodule Loom.Server.Push.Dispatcher do
        supervisor: supervisor,
        inflight: %{},
        instance_name: "push:#{endpoint.name}@#{node()}",
-       stats: %{results: %{}, latency_ms: 0, timed: 0}
+       stats: %{results: %{}, latency_ms: 0, timed: 0},
+       presence_session: Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false),
+       presence_sequence: 1
      })}
   end
 
@@ -55,6 +58,26 @@ defmodule Loom.Server.Push.Dispatcher do
     {:noreply, %{s | inflight: inflight}}
   end
 
+  # Presence puts the endpoint in the worker inventory like any worker. Dispatchers
+  # for one endpoint on several nodes share its actor: one holds the row at a time.
+  def handle_info(:presence, s) do
+    command = %{
+      "session_id" => s.presence_session,
+      "sequence" => s.presence_sequence,
+      "operations" =>
+        Enum.map(s.endpoint.operations, fn {op, v} -> %{"operation" => op, "version" => v} end),
+      "max_concurrency" => s.endpoint.max_concurrency,
+      "active" => min(map_size(s.inflight), s.endpoint.max_concurrency)
+    }
+
+    Process.send_after(self(), :presence, @heartbeat_ms)
+
+    case worker(s, "presence", command) do
+      {:ok, _} -> {:noreply, %{s | presence_sequence: s.presence_sequence + 1}}
+      _ -> {:noreply, s}
+    end
+  end
+
   def handle_info({:invoke, id}, s) do
     case Map.fetch(s.inflight, id) do
       {:ok, attempt} -> {:noreply, invoke(s, id, attempt)}
@@ -71,7 +94,15 @@ defmodule Loom.Server.Push.Dispatcher do
 
           _ ->
             if System.system_time(:millisecond) > attempt.token_expires do
-              {:noreply, done(s, id, attempt, lost("no_completion_after_accepted"))}
+              reason = "no_completion_after_accepted"
+
+              {:noreply,
+               done(
+                 s,
+                 id,
+                 attempt,
+                 Map.put(lost(reason), "push", evidence(s, attempt, "lost", 202, reason))
+               )}
             else
               Process.send_after(self(), {:await, id}, @await_ms)
               {:noreply, s}
@@ -193,14 +224,41 @@ defmodule Loom.Server.Push.Dispatcher do
         s
 
       {id, attempt} ->
-        s = count(s, result, System.monotonic_time(:millisecond) - attempt.sent_at)
+        elapsed = System.monotonic_time(:millisecond) - attempt.sent_at
+        s = count(s, result, elapsed)
+        attempt = Map.put(attempt, :elapsed, elapsed)
 
         case result do
-          {:not_sent, reason} -> retry(s, id, attempt, reason)
-          {:throttled, delay} -> retry(s, id, attempt, "throttled", delay)
-          :accepted -> await_completion(s, id, attempt)
-          {:completion, completion} -> done(s, id, attempt, completion)
-          {:lost, reason} -> done(s, id, attempt, lost(reason))
+          {:not_sent, reason} ->
+            retry(s, id, attempt, reason)
+
+          {:throttled, delay} ->
+            retry(s, id, attempt, "throttled", delay)
+
+          :accepted ->
+            await_completion(s, id, attempt)
+
+          {:completion, completion} ->
+            done(
+              s,
+              id,
+              attempt,
+              Map.put(completion, "push", evidence(s, attempt, "completed", 200, nil))
+            )
+
+          {:lost, reason} ->
+            status =
+              case reason do
+                "http_status_" <> code -> String.to_integer(code)
+                _ -> nil
+              end
+
+            done(
+              s,
+              id,
+              attempt,
+              Map.put(lost(reason), "push", evidence(s, attempt, "lost", status, reason))
+            )
         end
     end
   end
@@ -218,7 +276,8 @@ defmodule Loom.Server.Push.Dispatcher do
         "outcome" => "failed",
         "output" => %{"reason" => "endpoint_unreachable"},
         "receipt_ref" => "loom:push:unreachable",
-        "retryable" => false
+        "retryable" => false,
+        "push" => evidence(s, attempt, "unreachable", nil, reason)
       })
     end
   end
@@ -266,6 +325,17 @@ defmodule Loom.Server.Push.Dispatcher do
 
     %{s | inflight: Map.delete(s.inflight, id)}
   end
+
+  # Recorded with the attempt: how the endpoint answered its last invocation.
+  defp evidence(s, attempt, result, status, error),
+    do: %{
+      "endpoint" => s.endpoint.name,
+      "invocations" => attempt.tries,
+      "result" => result,
+      "status" => status,
+      "latency_ms" => max(Map.get(attempt, :elapsed, 0), 0),
+      "error" => error && String.slice(error, 0, 200)
+    }
 
   defp lost(reason),
     do: %{

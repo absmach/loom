@@ -200,7 +200,8 @@ complete(O, Cmd, P, E, R) ->
         error -> case {maps:is_key(start_reply, R), loom_protocol:validate_result(I, Result)} of
             {true, {ok, _}} ->
                 Reply = #{schema_version => 1, recorded => true, requires_reconciliation => not observable(P, E, R)},
-                save(O, E, R#{state => reported, reported_result => Result, completion_reply => Reply}), {ok, Reply};
+                Delivery = maps:with([push], Cmd),
+                save(O, E, maps:merge(R#{state => reported, reported_result => Result, completion_reply => Reply}, Delivery)), {ok, Reply};
             _ -> err(invalid_result) end
     end.
 save(O, E, R) -> loom_store:put(loom_services:store(O), executions,
@@ -276,7 +277,8 @@ projection(#execution{result = Result}) ->
     R = maps:get(remote_worker, Result, #{}),
     #{state => maps:get(state, R, not_applicable), cancel_requested => maps:get(cancel_requested, R, false),
         runtime_session => maps:get(runtime_session,R,null), pool => maps:get(pool,Result,null),
-        lease_until_unix_ms => maps:get(lease_until, R, null), sequence => maps:get(sequence, R, 0), completion_recorded => maps:is_key(reported_result, R)}.
+        lease_until_unix_ms => maps:get(lease_until, R, null), sequence => maps:get(sequence, R, 0), completion_recorded => maps:is_key(reported_result, R),
+        worker_instance => maps:get(worker_instance, R, null), push => maps:get(push, R, null)}.
 valid(discover, C, Cmd) when is_map(Cmd) ->
     Ops=maps:get(operations,Cmd,[]),After=maps:get(after_id,Cmd,<<>>),Limit=maps:get(limit,Cmd,32),
     element(1,loom_protocol:validate(context,C))=:=ok andalso
@@ -296,7 +298,7 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         stream_emit -> [workflow_id, attempt_id, claim_id, channel];
         journal_commit -> [workflow_id, attempt_id, claim_id, key, outcome];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
-    Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms];
+    Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms, push];
         journal_begin -> [effect, input, kind, duration_ms, signal_name, timeout_ms, child, keys];
         journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit, stream_emit]) andalso
@@ -305,12 +307,24 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         lists:all(fun(K) -> lists:member(K, Keys ++ Optional) end, maps:keys(Cmd)) andalso
         lists:all(fun(K) -> id(maps:get(K, Cmd)) end, [K || K <- [workflow_id, attempt_id, claim_id, receipt_ref, session_id], maps:is_key(K, Cmd)]) andalso
         worker_placement(Cmd) andalso
+        push_evidence(maps:get(push, Cmd, none)) andalso
         (A =/= heartbeat orelse (is_integer(maps:get(sequence, Cmd)) andalso maps:get(sequence, Cmd) > 0 andalso maps:get(sequence, Cmd) =< 9007199254740991)) andalso
         (A =/= complete orelse lists:member(maps:get(outcome, Cmd), [completed, failed, cancelled, uncertain, yielded])) andalso
         (A =/= complete orelse lists:member(maps:get(retryable, Cmd, true), [true, false])) andalso
         (A =/= complete orelse (fun(V) -> is_integer(V) andalso V >= 0 andalso V =< 86400000 end)(maps:get(retry_after_ms, Cmd, 0)));
 valid(_, _, _) -> false.
 id(B) -> is_binary(B) andalso byte_size(B) > 0 andalso byte_size(B) =< 256 andalso unicode:characters_to_binary(B, utf8, utf8) =:= B.
+%% How a push endpoint answered, reported by its dispatcher with the completion.
+push_evidence(none) -> true;
+push_evidence(#{<<"endpoint">> := Endpoint, <<"invocations">> := N, <<"result">> := Result} = P) ->
+    lists:all(fun(K) -> lists:member(K, [<<"endpoint">>, <<"invocations">>, <<"result">>, <<"status">>,
+        <<"latency_ms">>, <<"error">>]) end, maps:keys(P)) andalso
+    id(Endpoint) andalso is_integer(N) andalso N >= 1 andalso N =< 100000 andalso
+    lists:member(Result, [<<"completed">>, <<"lost">>, <<"unreachable">>]) andalso
+    (fun(S) -> S =:= null orelse (is_integer(S) andalso S >= 100 andalso S =< 599) end)(maps:get(<<"status">>, P, null)) andalso
+    (fun(L) -> is_integer(L) andalso L >= 0 andalso L =< 86400000 end)(maps:get(<<"latency_ms">>, P, 0)) andalso
+    (fun(Er) -> Er =:= null orelse (is_binary(Er) andalso byte_size(Er) =< 200) end)(maps:get(<<"error">>, P, null));
+push_evidence(_) -> false.
 worker_placement(Cmd) ->
     loom_protocol:labels(maps:get(labels, Cmd, #{})) andalso
         (not maps:is_key(worker_instance, Cmd) orelse id(maps:get(worker_instance, Cmd))).

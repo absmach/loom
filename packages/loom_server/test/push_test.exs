@@ -216,6 +216,27 @@ defmodule Loom.Server.PushTest do
     assert_received :executed
     assert hd(done["steps"])["output"] == %{"answer" => 42}
 
+    # The attempt records how the endpoint answered, and which dispatcher claimed it.
+    remote = hd(hd(done["steps"])["attempts"])["remote_worker"]
+    assert remote["worker_instance"] == "push:fn@#{node()}"
+
+    assert %{
+             "endpoint" => "fn",
+             "invocations" => 1,
+             "result" => "completed",
+             "status" => 200,
+             "error" => nil
+           } =
+             remote["push"]
+
+    assert is_integer(remote["push"]["latency_ms"])
+
+    # The endpoint appears in the worker inventory through presence.
+    assert {:ok, %{"workers" => workers}} = W.inventory(app)
+
+    assert %{"worker_id" => "push:fn", "max_concurrency" => 8, "freshness" => "fresh"} =
+             Enum.find(workers, &(&1["worker_id"] == "push:fn"))
+
     assert %{"fn" => %{results: %{completed: 1}, in_flight: 0, timed: 1}} =
              Loom.Server.Push.stats(server_pid())
 
@@ -284,6 +305,9 @@ defmodule Loom.Server.PushTest do
     attempts = Enum.sort_by(hd(done["steps"])["attempts"], & &1["number"])
     assert length(attempts) == 2
     assert hd(attempts)["retry"]["reason"] == "worker_lost"
+
+    assert %{"result" => "lost", "status" => 500, "error" => "http_status_500"} =
+             hd(attempts)["remote_worker"]["push"]
   end
 
   test "an unreachable endpoint is invoked again for the same attempt once it is up" do

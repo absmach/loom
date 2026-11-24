@@ -7,8 +7,9 @@ attempt reuses completed work instead of repeating it.
 
 from .client import Client, LoomError, TransportError
 from .context import Context, Failed, StepError, StepFailure, Yield
-from .worker import Result, Worker
+from .push import PushHandler
+from .worker import Result, Worker, run_handler
 
-__all__ = ["Client", "Context", "Failed", "LoomError", "Result", "StepError", "StepFailure",
-           "TransportError", "Worker", "Yield"]
+__all__ = ["Client", "Context", "Failed", "LoomError", "PushHandler", "Result", "StepError", "StepFailure",
+           "TransportError", "Worker", "Yield", "run_handler"]
 __version__ = "0.1.0"

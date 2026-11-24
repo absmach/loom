@@ -93,6 +93,23 @@ export function toNodeHandler(handle) {
   };
 }
 
+/**
+ * Adapt a Fetch API handler to an AWS Lambda function URL (or API Gateway HTTP
+ * API v2) event: `export const handler = toLambdaHandler(createPushHandler(...))`.
+ */
+export function toLambdaHandler(handle) {
+  return async (event) => {
+    const method = event?.requestContext?.http?.method ?? "GET";
+    const raw = event?.body ?? "";
+    const body = event?.isBase64Encoded ? Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)) : raw;
+    const query = event?.rawQueryString ? `?${event.rawQueryString}` : "";
+    const response = await handle(new Request(`https://lambda.local${event?.rawPath ?? "/"}${query}`, {
+      method, headers: new Headers(event?.headers ?? {}), body: method === "GET" || method === "HEAD" ? undefined : body,
+    }));
+    return { statusCode: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
+  };
+}
+
 function reply(status, value) {
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 }

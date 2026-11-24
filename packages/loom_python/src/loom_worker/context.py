@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .client import Client, LoomError
@@ -55,6 +56,17 @@ class Context:
         self.identity = identity
         self.envelope = envelope
         self.cancelled = threading.Event()
+        # Push invocations only: when Loom stops waiting, and a hook the push handler
+        # uses to pause before a new step when time runs short.
+        self.deadline_unix_ms: Optional[int] = None
+        self.before_step: Optional[Callable[[str], None]] = None
+
+    @property
+    def remaining_ms(self) -> float:
+        """Milliseconds left before this push invocation's deadline, or infinity."""
+        if self.deadline_unix_ms is None:
+            return float("inf")
+        return self.deadline_unix_ms - time.time() * 1000
 
     @property
     def input(self) -> Dict[str, Any]:
@@ -87,6 +99,8 @@ class Context:
         """
         if effect not in EFFECTS:
             raise ValueError(f"unknown effect {effect!r}")
+        if self.before_step is not None:
+            self.before_step(key)
         reply = self._begin({"key": key, "effect": effect, "input": input})
         state = reply["state"]
         if state == "completed":

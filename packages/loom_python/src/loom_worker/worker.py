@@ -107,25 +107,7 @@ class Worker:
         return True
 
     def _run(self, handler: Handler, ctx: Context) -> Dict[str, Any]:
-        receipt = f"loom-python:{ctx.attempt_id}"
-        try:
-            value = handler(ctx)
-        except Yield as y:
-            return {"outcome": "yielded", "output": None, "receipt_ref": "loom:yield:" + y.key}
-        except Failed as f:
-            body = {"outcome": "failed", "output": f.output, "receipt_ref": receipt}
-            if f.retryable is not None:
-                body["retryable"] = f.retryable
-            if f.retry_after_ms is not None:
-                body["retry_after_ms"] = f.retry_after_ms
-            return body
-        except Exception:  # noqa: BLE001 - reported to Loom, never swallowed silently
-            log.exception("handler raised for %s", ctx.attempt_id)
-            return {"outcome": "uncertain", "output": {"reason": "executor_failed"}, "receipt_ref": receipt}
-        if isinstance(value, Result):
-            return {"outcome": "completed", "output": value.output,
-                    "receipt_ref": value.receipt_ref or receipt}
-        return {"outcome": "completed", "output": value, "receipt_ref": receipt}
+        return run_handler(handler, ctx)
 
     def _heartbeat(self, identity: Dict[str, str], ctx: Context, stop: threading.Event) -> None:
         sequence = 0
@@ -139,3 +121,30 @@ class Worker:
                 log.warning("heartbeat failed for %s: %s", identity["attempt_id"], err)
                 ctx.cancelled.set()
                 return
+
+
+def run_handler(handler: Handler, ctx: Context, receipt_prefix: str = "loom-python") -> Dict[str, Any]:
+    """Run a handler for one attempt and map its result to a completion body.
+
+    A value or ``Result`` completes, ``Failed`` fails, a pause yields, and any other
+    exception is reported as ``uncertain``. Shared by ``Worker`` and the push handler.
+    """
+    receipt = f"{receipt_prefix}:{ctx.attempt_id}"
+    try:
+        value = handler(ctx)
+    except Yield as y:
+        return {"outcome": "yielded", "output": None, "receipt_ref": "loom:yield:" + y.key}
+    except Failed as f:
+        body = {"outcome": "failed", "output": f.output, "receipt_ref": receipt}
+        if f.retryable is not None:
+            body["retryable"] = f.retryable
+        if f.retry_after_ms is not None:
+            body["retry_after_ms"] = f.retry_after_ms
+        return body
+    except Exception:  # noqa: BLE001 - reported to Loom, never swallowed silently
+        log.exception("handler raised for %s", ctx.attempt_id)
+        return {"outcome": "uncertain", "output": {"reason": "executor_failed"}, "receipt_ref": receipt}
+    if isinstance(value, Result):
+        return {"outcome": "completed", "output": value.output,
+                "receipt_ref": value.receipt_ref or receipt}
+    return {"outcome": "completed", "output": value, "receipt_ref": receipt}

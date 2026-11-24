@@ -56,7 +56,8 @@ defmodule Loom.Server.Workers do
     "result" => :result,
     "retry_after_ms" => :retry_after_ms,
     "labels" => :labels,
-    "worker_instance" => :worker_instance
+    "worker_instance" => :worker_instance,
+    "push" => :push
   }
   @outcomes %{
     "completed" => :completed,
@@ -212,7 +213,7 @@ defmodule Loom.Server.Workers do
       end
 
     native =
-      Enum.reduce([:input, :result, :data], native, fn field, acc ->
+      Enum.reduce([:input, :result, :data, :push], native, fn field, acc ->
         case Map.fetch(acc, field) do
           {:ok, value} ->
             case Loom.Server.Command.input(value) do

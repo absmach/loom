@@ -24,11 +24,14 @@ JS = ROOT / "packages" / "loom_js"
 
 
 def main() -> int:
-    # A free port for the JavaScript push endpoint, which the host invokes.
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        push_port = probe.getsockname()[1]
-    push = {"LOOM_PUSH_PORT": str(push_port), "LOOM_PUSH_SECRET": secrets.token_hex(24)}
+    # Free ports for the JavaScript and Python push endpoints, which the host invokes.
+    ports = []
+    for _ in range(2):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            ports.append(probe.getsockname()[1])
+    push = {"LOOM_PUSH_PORT": str(ports[0]), "LOOM_PUSH_PY_PORT": str(ports[1]),
+            "LOOM_PUSH_SECRET": secrets.token_hex(24)}
     env = {**os.environ, "MIX_ENV": "test", **push}
     host = subprocess.Popen(["mix", "run", "--no-halt", "scripts/python_worker_host.exs"], cwd=SERVER, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

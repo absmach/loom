@@ -233,9 +233,9 @@ answers 200 with a completion (`outcome`, `output`, `receipt_ref`, ...).
 | 429 or 503 with `throttle: :not_started` | Invoked again for the same attempt after `Retry-After` (1–60 s, default 5) |
 | Any other status, a timeout, a reset, an oversized or invalid body | `uncertain` with reason `executor_failed` |
 
-Use `throttle: :not_started` only for platforms whose 429 and 503 mean the function
-was not invoked (as on Vercel, AWS Lambda and Cloudflare); by default they are a
-lost invocation.
+Use `throttle: :not_started` only for platforms that document their 429 and 503
+responses as returned without invoking the function (AWS Lambda throttling, for
+example); by default they are a lost invocation.
 
 `uncertain` follows the usual rules: for a journaled operation whose open calls are
 all `read_only` or `idempotent_mutation`, Loom starts a new attempt at once (and
@@ -254,8 +254,15 @@ Without `callback_url`, functions are told the listener's own address, which sui
 loopback tests only. With push endpoints, the `Loom.Server` child is a supervisor;
 `Loom.Server.listener/1` returns its listener. `Loom.Server.Push.stats/1` and
 `Loom.Server.Push.prometheus/1` report invocations by result, in-flight counts and
-latency per endpoint, for a scrape endpoint the host owns. Serve invocations with the
-JavaScript SDK's [`createPushHandler`](../loom_js/README.md#serve-push-invocations).
+latency per endpoint, for a scrape endpoint the host owns. Each attempt records how
+the endpoint answered in `remote_worker.push` (endpoint, invocation count, HTTP
+status, latency, result and error) and the claiming dispatcher in
+`remote_worker.worker_instance`. Dispatchers report presence, so endpoints appear in
+the worker inventory under their actor; with several nodes, one holds the row at a
+time. The [platform guide](../../docs/push-endpoints.md) covers Vercel, Cloudflare,
+Lambda and container setups. Serve invocations with the
+JavaScript SDK's [`createPushHandler`](../loom_js/README.md#serve-push-invocations) or
+the Python SDK's [`PushHandler`](../loom_python/README.md#serve-push-invocations).
 
 See [execution primitives](../../docs/execution-primitives.md) for bounded loops, named signals, native child
 workflows, stable-call accounting, resource fencing, worker inventory and tracing.

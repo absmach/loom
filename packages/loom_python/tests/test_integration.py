@@ -136,5 +136,77 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(len(run["steps"][0]["attempts"]), 1)
 
 
+
+PUSH_PORT = os.environ.get("LOOM_PUSH_PY_PORT")
+
+
+@unittest.skipUnless(URL and PUSH_PORT, "LOOM_URL or LOOM_PUSH_PY_PORT is not set")
+class PushIntegrationTest(unittest.TestCase):
+    """Loom invokes a Python push function (no polling worker) on LOOM_PUSH_PY_PORT."""
+
+    calls = {}
+
+    @classmethod
+    def setUpClass(cls):
+        from socketserver import ThreadingMixIn
+        from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+        from loom_worker import PushHandler
+
+        def agent(ctx):
+            run = ctx.workflow_input["id"]
+
+            def paid():
+                cls.calls[run] = cls.calls.get(run, 0) + 1
+                return {"answer": 42}
+
+            answer = ctx.step("call", "billable", paid)
+            if ctx.workflow_input["mode"] == "lose" and ctx.generation == 1:
+                raise RuntimeError("function lost after the paid call")
+            return {**answer, "generation": ctx.generation}
+
+        class Quiet(WSGIRequestHandler):
+            def log_message(self, *args):
+                pass
+
+        class Threaded(ThreadingMixIn, WSGIServer):
+            daemon_threads = True
+
+        handler = PushHandler(os.environ["LOOM_PUSH_SECRET"], {("push.py", "1"): agent})
+        cls.server = make_server("127.0.0.1", int(PUSH_PORT), handler.wsgi, server_class=Threaded,
+                                 handler_class=Quiet)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.app = Client(URL, "app")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def push_run(self, mode):
+        run_id = f"py-push-{mode}-{uuid.uuid4().hex[:8]}"
+        reply = self.app.post("/v1/runs", {"command_id": run_id, "workflow": "push_py", "version": "1",
+                                           "host_run_id": run_id, "input": {"mode": mode, "id": run_id}})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            run = self.app.get(f"/v1/runs/{reply['workflow_id']}")
+            if run["status"] == "completed":
+                return run_id, run
+            time.sleep(0.1)
+        self.fail(f"push run stayed {run['status']}")
+
+    def test_loom_invokes_the_function(self):
+        run_id, run = self.push_run("ok")
+        self.assertEqual(run["steps"][0]["output"], {"answer": 42, "generation": 1})
+        self.assertEqual(self.calls[run_id], 1)
+
+    def test_a_lost_invocation_is_replaced_without_repeating_the_paid_call(self):
+        run_id, run = self.push_run("lose")
+        self.assertEqual(run["steps"][0]["output"], {"answer": 42, "generation": 2})
+        self.assertEqual(self.calls[run_id], 1)
+        attempts = sorted(run["steps"][0]["attempts"], key=lambda a: a["number"])
+        self.assertEqual((len(attempts), attempts[0]["retry"]["reason"]), (2, "worker_lost"))
+
+
 if __name__ == "__main__":
     unittest.main()

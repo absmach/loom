@@ -140,7 +140,10 @@ export const POST = createPushHandler({
 ```
 
 For Node's `http` or Express, wrap it: `createServer(toNodeHandler(handler))` (mount
-it before any JSON body parser, since the signature covers the raw body).
+it before any JSON body parser, since the signature covers the raw body). For an AWS
+Lambda function URL, export `toLambdaHandler(handler)`. The
+[platform guide](../../docs/push-endpoints.md) has Vercel, Cloudflare, Lambda and
+container examples.
 
 The handler rejects requests whose [Standard Webhooks](https://www.standardwebhooks.com/)
 signature is missing, wrong or older than `toleranceS` (default 300 s). It accepts

@@ -8,8 +8,10 @@ response, same-attempt retry while unreachable, and the JavaScript
 too: automatic pausing before the invocation deadline (a 1 ms sleep keyed per
 attempt), 202 completion by the function (`waitUntil`), `throttle: :not_started` for
 429/503, address checks with connection pinning, a streamed 128 KiB response limit,
-and per-endpoint counters with Prometheus text. Per-attempt push evidence moves to
-P3 with the Python handler and dashboard inventory. Decided: callbacks with an
+and per-endpoint counters with Prometheus text. P3 is implemented: the Python
+`PushHandler` (WSGI, ASGI and Lambda), per-attempt `remote_worker.push` evidence,
+dispatcher presence in the worker inventory, a Lambda adapter for JavaScript and the
+[platform guide](../../push-endpoints.md). Decided: callbacks with an
 attempt token (not re-invocation), independent dispatchers on every node, pausing on
 by default with a 1 ms sleep, and no per-endpoint rate limit for now. Phase 5 of the
 [roadmap](../roadmap.md#competitive-parity-and-agent-execution-plan).

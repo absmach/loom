@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { Failed, createPushHandler } from "../src/index.js";
+import { Failed, createPushHandler, toLambdaHandler } from "../src/index.js";
 
 const SECRET = "loom-push-test-secret-0123456789";
 const quiet = { error() {} };
@@ -124,4 +124,18 @@ test("with waitUntil the handler answers 202 and completes the attempt itself", 
   await pending;
   assert.equal(posted[0][0], "http://loom.test/v1/worker/complete");
   assert.deepEqual([posted[0][1].attempt_id, posted[0][1].outcome, posted[0][1].output.double], ["a", "completed", 4]);
+});
+
+test("the Lambda adapter passes the raw body through for signature checks", async () => {
+  const req = request(invocation());
+  const text = await req.text();
+  const lambda = toLambdaHandler(createPushHandler({ secret: SECRET, handlers, logger: quiet }));
+  const event = (body, isBase64Encoded) => ({
+    requestContext: { http: { method: "POST" } }, rawPath: "/", headers: Object.fromEntries(req.headers), body, isBase64Encoded,
+  });
+  for (const e of [event(text, false), event(Buffer.from(text).toString("base64"), true)]) {
+    const result = await lambda(e);
+    assert.equal(result.statusCode, 200);
+    assert.equal(JSON.parse(result.body).output.double, 4);
+  }
 });
