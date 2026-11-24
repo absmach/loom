@@ -124,6 +124,7 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
         {workflow_submitted, {error, not_found}} ->
             case loom_lifecycle:admission(Store,Project) of ok->ok;{error,#{code:=QuotaError}}->error({loom_lifecycle,QuotaError}) end,
             ok = loom_children:check_submission(Project, Store),
+            ok = loom_event_wait:watch_cancel(Store, Project),
             loom_child_runs:submission_writes(Options, Project);
         _ -> []
     end,

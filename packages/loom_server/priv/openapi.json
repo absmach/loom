@@ -497,6 +497,61 @@
                               "suspend"
                             ]
                           },
+                          "cancel_on": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "event_type": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                  "x-max-utf8-bytes": 256
+                                },
+                                "match": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "event": {
+                                        "items": {
+                                          "maxLength": 256,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        },
+                                        "maxItems": 16,
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "input": {
+                                        "items": {
+                                          "maxLength": 256,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        },
+                                        "maxItems": 16,
+                                        "minItems": 1,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "event",
+                                      "input"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 8,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "event_type"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "definition_version": {
                             "maxLength": 256,
                             "minLength": 1,
@@ -1401,6 +1456,61 @@
                           "fail",
                           "suspend"
                         ]
+                      },
+                      "cancel_on": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "event_type": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "match": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "event": {
+                                    "items": {
+                                      "maxLength": 256,
+                                      "type": "string",
+                                      "x-max-utf8-bytes": 256
+                                    },
+                                    "maxItems": 16,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  },
+                                  "input": {
+                                    "items": {
+                                      "maxLength": 256,
+                                      "type": "string",
+                                      "x-max-utf8-bytes": 256
+                                    },
+                                    "maxItems": 16,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "event",
+                                  "input"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "event_type"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
                       },
                       "definition_version": {
                         "maxLength": 256,

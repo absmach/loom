@@ -78,6 +78,19 @@ class ContextTest(unittest.TestCase):
         self.assertEqual((completion["outcome"], completion["output"]),
                          ("uncertain", {"reason": "unresolved_effect", "key": "send"}))
 
+    def test_wait_for_event_records_the_filter_and_returns_the_event(self):
+        client = FakeClient([{"state": "yield"}])
+        with self.assertRaises(Yield):
+            Context(client, IDENTITY, {}).wait_for_event("paid", "payment.completed", 1000,
+                                                         match=[{"path": ["order"], "equals": "A-1"}])
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "paid", "kind": "event",
+                                              "event_type": "payment.completed",
+                                              "filter": [{"path": ["order"], "equals": "A-1"}], "timeout_ms": 1000})
+        event = {"id": "e3", "type": "payment.completed", "payload": {"order": "A-1"}}
+        done = Context(FakeClient([{"state": "completed", "result": event, "wait_outcome": "signalled"}]),
+                       IDENTITY, {})
+        self.assertEqual(done.wait_for_event("paid", "payment.completed", 1000), (True, event))
+
     def test_unknown_effect_is_rejected_locally(self):
         with self.assertRaises(ValueError):
             Context(FakeClient([]), IDENTITY, {}).step("k", "magic", lambda: 1)

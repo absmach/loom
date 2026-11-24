@@ -299,7 +299,7 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         journal_commit -> [workflow_id, attempt_id, claim_id, key, outcome];
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms, push];
-        journal_begin -> [effect, input, kind, duration_ms, signal_name, timeout_ms, child, keys];
+        journal_begin -> [effect, input, kind, duration_ms, signal_name, timeout_ms, child, keys, event_type, filter];
         journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit, stream_emit]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso

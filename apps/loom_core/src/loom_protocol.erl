@@ -390,6 +390,10 @@ schema(definition) -> object(#{schema_version => version, name => id,
     admission_policy => {optional, {enum, [fail, suspend]}},
     flow => {optional, flow()},
     sticky => {optional, {enum, [soft, hard]}},
+    %% Cancel a run when an event whose payload matches values from its input is published.
+    cancel_on => {optional, {list, object(#{event_type => id,
+        match => {optional, {list, object(#{event => {list, {text, 256}, 1, 16},
+            input => {list, {text, 256}, 1, 16}}), 1, 8}}}), 1, 8}},
     definition_version => id, policy_version => id,
     limits => limits_schema(), steps => {list, step, 1, 256}});
 schema(submission) -> object(#{schema_version => version, command_id => id,

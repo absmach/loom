@@ -93,6 +93,18 @@ normalize(#{kind := wait, signal_name := S, timeout_ms := T})
         true -> {ok, wait, read_only, #{<<"signal_name">> => S, <<"timeout_ms">> => T}, #{signal_name => S, timeout_ms => T}};
         false -> error
     end;
+%% Wait in code for the next published event of a type whose payload matches.
+normalize(#{kind := event, event_type := Type, timeout_ms := T} = R)
+        when is_binary(Type), byte_size(Type) =< 200, is_integer(T), T >= 1, T =< ?MAX_PAUSE_MS ->
+    case {valid_key(Type), event_filter(maps:get(filter, R, []))} of
+        {true, {ok, Filter}} ->
+            %% Digest the normalized filter: embedded callers pass atom keys.
+            Json = [maps:from_list([{atom_to_binary(K), V} || {K, V} <- maps:to_list(C)]) || C <- Filter],
+            {ok, wait, read_only, #{<<"event_type">> => Type, <<"filter">> => Json, <<"timeout_ms">> => T},
+                #{signal_name => loom_event_wait:signal_name(Type), timeout_ms => T,
+                  event => #{type => Type, filter => Filter}}};
+        _ -> error
+    end;
 normalize(#{kind := spawn, child := Name} = R) when is_binary(Name) ->
     Input = maps:get(input, R, null),
     {ok, spawn, idempotent_mutation, #{<<"child">> => Name, <<"input">> => Input}, #{child => Name, input => Input}};
@@ -107,6 +119,23 @@ normalize(#{effect := Effect} = R) ->
         false -> error
     end;
 normalize(_) -> error.
+
+%% Up to 8 conditions, each a key path and exactly one of equals / not_equals.
+event_filter(Filter) when is_list(Filter), length(Filter) =< 8 ->
+    Converted = [condition(C) || C <- Filter],
+    case lists:member(error, Converted) of true -> error; false -> {ok, Converted} end;
+event_filter(_) -> error.
+condition(C) when is_map(C) ->
+    Get = fun(K) -> maps:get(K, C, maps:get(atom_to_binary(K), C, undefined)) end,
+    Path = Get(path),
+    Known = lists:all(fun(K) -> lists:member(K, [path, equals, not_equals, <<"path">>, <<"equals">>, <<"not_equals">>]) end, maps:keys(C)),
+    case {Known, is_list(Path) andalso length(Path) =< 16 andalso lists:all(fun is_binary/1, Path), Get(equals), Get(not_equals)} of
+        {true, true, undefined, undefined} -> error;
+        {true, true, Eq, undefined} -> #{path => Path, equals => Eq};
+        {true, true, undefined, Ne} -> #{path => Path, not_equals => Ne};
+        _ -> error
+    end;
+condition(_) -> error.
 
 %% A call's stable idempotency key: the same for every attempt of this entry, so
 %% tools can pass it to APIs that deduplicate.
@@ -149,6 +178,11 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                                 workflow_deadline(Store, Envelope)),
                             put(Store, Id, Base#{status => waiting, deadline_unix_ms => Deadline,
                                 signal_name => maps:get(signal_name, Pause, null)}),
+                            case Pause of
+                                #{event := #{type := Type, filter := Filter}} ->
+                                    loom_event_wait:watch_wait(Store, Envelope, Key, Type, Filter);
+                                _ -> ok
+                            end,
                             {ok, #{state => yield}}
                     end;
                 {false, _} -> err(journal_limit_reached);

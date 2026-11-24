@@ -57,6 +57,7 @@ worker.run(stop_event)
 | `ctx.step(key, effect, fn, input=None)` | Runs `fn` once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Raise `StepFailure(result)` inside `fn` to record a failure (raised as `StepError`). |
 | `ctx.sleep(key, duration_ms)` | Pauses the step without holding the worker. |
 | `ctx.wait(key, signal_name, timeout_ms)` | Pauses until a signal for this step arrives; returns `(True, value)` or `(False, None)`. |
+| `ctx.wait_for_event(key, event_type, timeout_ms, match=[...])` | Pauses until the next published event of that type whose payload matches (`{"path": [...], "equals": v}` or `"not_equals"`, at most 8); returns `(True, {"id", "type", "payload"})` or `(False, None)`. |
 | `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; returns its workflow ID. |
 | `ctx.join(key, spawn_keys)` | Pauses until those children finish; returns `{key: {"status", "workflow_id", "output"}}`. |
 | `ctx.emit(channel, data)` | Appends JSON `data` to the run's output stream (progress, tokens); returns its sequence. |

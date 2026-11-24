@@ -739,6 +739,28 @@ payloads are at most 64 KiB. `Loom.set_event_trigger/3` enables or disables a
 trigger at its revision; `Loom.event_triggers/2` and `Loom.event_trigger/3` read
 them. A host's webhook endpoint verifies the sender and calls `publish_event/3`.
 
+Events also reach running workflows. A journaled step can wait in code for the next
+matching event in its scope, and a definition can cancel its runs when one arrives:
+
+```elixir
+case Loom.Journal.wait_for_event(options, "paid", "payment.completed",
+       [%{path: ["order"], equals: order_id}], 86_400_000) do
+  {:ok, %{"payload" => payment}} -> ...
+  :timeout -> ...
+end
+
+Loom.Workflow.new("onboarding", ...,
+  cancel_on: [%{event_type: "user.deleted", match: [%{event: ["user_id"], input: ["user_id"]}]}])
+```
+
+The wait ends the attempt like `wait/4` and resumes the step with the event
+(`%{"id", "type", "payload"}`) or `:timeout`. `cancel_on` (at most 8) cancels a run
+when an event's payload paths equal the given paths of the run's input. Only events
+published after the wait or run was recorded count, and each event acts on a run at
+most once. `publish_event/3` reports the runs it resumed and cancelled in `resumed`
+and `cancelled`; delivery acts as the run's own context, under its current authority.
+A scope holds at most 1,000 waiting watches per event type.
+
 ## Run output streams
 
 Any embedded operation can append progress, partial results or model tokens to its

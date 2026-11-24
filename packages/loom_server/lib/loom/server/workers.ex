@@ -57,7 +57,9 @@ defmodule Loom.Server.Workers do
     "retry_after_ms" => :retry_after_ms,
     "labels" => :labels,
     "worker_instance" => :worker_instance,
-    "push" => :push
+    "push" => :push,
+    "event_type" => :event_type,
+    "filter" => :filter
   }
   @outcomes %{
     "completed" => :completed,
@@ -185,7 +187,8 @@ defmodule Loom.Server.Workers do
                 "wait" => :wait,
                 "spawn" => :spawn,
                 "join" => :join,
-                "respond" => :respond
+                "respond" => :respond,
+                "event" => :event
               },
               kind,
               :invalid
@@ -213,7 +216,7 @@ defmodule Loom.Server.Workers do
       end
 
     native =
-      Enum.reduce([:input, :result, :data, :push], native, fn field, acc ->
+      Enum.reduce([:input, :result, :data, :push, :filter], native, fn field, acc ->
         case Map.fetch(acc, field) do
           {:ok, value} ->
             case Loom.Server.Command.input(value) do

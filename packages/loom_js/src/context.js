@@ -182,6 +182,21 @@ export class Context {
   }
 
   /**
+   * Wait for the next event of `type` published in this run's scope whose payload
+   * matches every condition in `match` ([{ path: [...], equals: value }] or
+   * `notEquals`, at most 8). Resolves { received: true, event: { id, type, payload } }
+   * or { received: false, event: null } after `timeoutMs`. Only events published
+   * after the wait was recorded count.
+   */
+  async waitForEvent(key, type, { match = [], timeoutMs }) {
+    const filter = match.map(({ path, equals, notEquals }) =>
+      (notEquals !== undefined ? { path, not_equals: notEquals } : { path, equals: equals ?? null }));
+    const reply = await this.#pause({ key, kind: "event", event_type: type, filter, timeout_ms: timeoutMs });
+    if (reply.wait_outcome === "timed_out") return { received: false, event: null };
+    return { received: true, event: reply.result ?? null };
+  }
+
+  /**
    * Answer the request that resumed the wait recorded under `key`. The caller's
    * Client.sendRequest receives `value`. A later attempt may repeat the same response.
    */

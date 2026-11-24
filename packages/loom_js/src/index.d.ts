@@ -140,6 +140,11 @@ export class Context {
   sleep(key: string, durationMs: number): Promise<void>;
   wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;
   respond(key: string, value: Json): Promise<void>;
+  waitForEvent(
+    key: string,
+    type: string,
+    options: { match?: Array<{ path: string[]; equals?: Json; notEquals?: Json }>; timeoutMs: number },
+  ): Promise<{ received: boolean; event: { id: string; type: string; payload: Json } | null }>;
   spawn(key: string, name: string, input?: Json): Promise<string>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
 }

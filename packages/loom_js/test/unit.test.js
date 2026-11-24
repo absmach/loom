@@ -244,3 +244,16 @@ test("an unresolved effect ends the attempt uncertain with reason unresolved_eff
   const completion = await runHandler((c) => c.step("send", "uncertain_mutation", () => 1), ctx, quiet);
   assert.deepEqual([completion.outcome, completion.output], ["uncertain", { reason: "unresolved_effect", key: "send" }]);
 });
+
+test("waitForEvent records an event wait and returns the matching event", async () => {
+  const pending = new FakeClient([{ state: "yield" }]);
+  await assert.rejects(new Context(pending, IDENTITY, {}).waitForEvent("paid", "payment.completed",
+    { match: [{ path: ["order"], equals: "A-1" }, { path: ["test"], notEquals: true }], timeoutMs: 1000 }), isYield);
+  assert.deepEqual(pending.calls[0][1], { ...IDENTITY, key: "paid", kind: "event", event_type: "payment.completed",
+    filter: [{ path: ["order"], equals: "A-1" }, { path: ["test"], not_equals: true }], timeout_ms: 1000 });
+  const event = { id: "e3", type: "payment.completed", payload: { order: "A-1" } };
+  const done = new Context(new FakeClient([{ state: "completed", result: event, wait_outcome: "signalled" }]), IDENTITY, {});
+  assert.deepEqual(await done.waitForEvent("paid", "payment.completed", { timeoutMs: 1000 }), { received: true, event });
+  const timed = new Context(new FakeClient([{ state: "completed", result: null, wait_outcome: "timed_out" }]), IDENTITY, {});
+  assert.deepEqual(await timed.waitForEvent("paid", "payment.completed", { timeoutMs: 1000 }), { received: false, event: null });
+});

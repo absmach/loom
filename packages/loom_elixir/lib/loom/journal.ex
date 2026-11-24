@@ -42,6 +42,31 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Wait in code for the next event of `type` published in this run's scope whose
+  payload matches every condition in `filter` (`%{path: [...], equals: value}` or
+  `not_equals:`, at most 8). Like `wait/4` it ends the attempt until the event
+  arrives or `timeout_ms` passes; returns `{:ok, %{"id", "type", "payload"}}` or
+  `:timeout`. Only events published after the wait was recorded count.
+  """
+  def wait_for_event(options, key, type, filter, timeout_ms) do
+    pause(
+      options,
+      %{
+        action: :begin_entry,
+        key: key,
+        kind: :event,
+        event_type: type,
+        filter: filter,
+        timeout_ms: timeout_ms
+      },
+      fn
+        %{wait_outcome: :timed_out} -> :timeout
+        %{result: value} -> {:ok, value}
+      end
+    )
+  end
+
+  @doc """
   Wait for a named signal for up to `timeout_ms` without holding a worker.
 
   Returns `{:ok, value}` with the signal's value or `:timeout`. As with `sleep/3`,

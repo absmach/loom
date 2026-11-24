@@ -257,7 +257,7 @@ Replay of create/set/trigger still requires the command's current permission.
 | `create_event_trigger(client, command)` | `POST /v1/event-triggers` | `command_id`, `trigger_id`, `event_type`, `workflow`, `version` (from the credential's registered workflows), `input`, `enabled`, `reason`, optional `filter` (≤8 `{path, equals \| not_equals}`) |
 | `event_triggers(client)` / `event_trigger(client, id)` | `GET /v1/event-triggers[/:id]` | none |
 | `set_event_trigger(client, id, command)` | `POST /v1/event-triggers/:id/set` | `command_id`, `expected_revision`, `enabled`, `reason` |
-| `publish_event(client, event)` | `POST /v1/events` | `event_id`, `type`, JSON `payload` (≤64 KiB); returns `runs` with `trigger_id`, `status` (`accepted`/`rejected`, `reason`) and `workflow_id` |
+| `publish_event(client, event)` | `POST /v1/events` | `event_id`, `type`, JSON `payload` (≤64 KiB); returns `runs` with `trigger_id`, `status` (`accepted`/`rejected`, `reason`) and `workflow_id`, plus `resumed` (runs whose steps were waiting for this event) and `cancelled` (runs whose definition's `cancel_on` matched) |
 
 `send_request(client, id, body)` posts `{request_id, step_id, name, value, timeout_ms}`
 to `/v1/runs/:run/requests` and returns `{response}` once the step answers with a
@@ -562,6 +562,11 @@ The current host requires schema 17. Worker presence, named pools, resource fenc
 and tracing are implemented; the [original fleet design](../../docs/archive/design/worker-fleet-plan.md)
 records the initial recovery rationale.
 
+
+A journaled step waits for an event with `journal_begin` `kind: "event"`,
+`event_type`, `timeout_ms` and an optional `filter` (≤8 `{path, equals | not_equals}`);
+the reply is `yield`, and the resumed attempt's begin returns the event as `result`
+or `wait_outcome: "timed_out"`.
 
 ### Push attempt tokens
 

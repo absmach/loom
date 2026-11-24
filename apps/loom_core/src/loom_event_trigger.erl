@@ -114,7 +114,11 @@ publish(Instance, Context, Event) ->
                     true ->
                         Registry = registry(Options),
                         Runs = [start(Registry, Options, T, Event) || T <- Matching],
-                        {ok, #{schema_version => 1, event_id => maps:get(event_id, Event), type => Type, runs => Runs}};
+                        %% Running workflows waiting for this event, or cancelled by it.
+                        #{resumed := Resumed, cancelled := Cancelled} =
+                            loom_event_wait:dispatch(Instance, Options, Scope, Event),
+                        {ok, #{schema_version => 1, event_id => maps:get(event_id, Event), type => Type, runs => Runs,
+                            resumed => Resumed, cancelled => Cancelled}};
                     false -> err(event_match_limit_exceeded)
                 end;
             Error -> Error
