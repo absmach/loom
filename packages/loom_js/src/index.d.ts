@@ -97,6 +97,9 @@ export class StepError extends Error {
   key: string;
   result: Json;
 }
+export class ContinueAsNew extends Error {
+  workflowId: string;
+}
 export class UnresolvedEffect extends Error {
   key: string;
 }
@@ -140,6 +143,8 @@ export class Context {
   sleep(key: string, durationMs: number): Promise<void>;
   wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;
   respond(key: string, value: Json): Promise<void>;
+  /** Start a run of the same definition with `input` and end this handler. Never returns. */
+  continueAsNew(input: Json, options?: { key?: string }): Promise<never>;
   waitForEvent(
     key: string,
     type: string,

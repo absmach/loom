@@ -93,6 +93,9 @@ normalize(#{kind := wait, signal_name := S, timeout_ms := T})
         true -> {ok, wait, read_only, #{<<"signal_name">> => S, <<"timeout_ms">> => T}, #{signal_name => S, timeout_ms => T}};
         false -> error
     end;
+%% Continue as a new run: the same definition with fresh input, deadline and journal.
+normalize(#{kind := continue} = R) ->
+    {ok, continue, idempotent_mutation, maps:get(input, R, null), #{continue => maps:get(input, R, null)}};
 %% Wait in code for the next published event of a type whose payload matches.
 normalize(#{kind := event, event_type := Type, timeout_ms := T} = R)
         when is_binary(Type), byte_size(Type) =< 200, is_integer(T), T >= 1, T =< ?MAX_PAUSE_MS ->
@@ -172,6 +175,7 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                     case Pause of
                         none -> put(Store, Id, Base#{status => open}), {ok, #{state => new}};
                         #{child := Name, input := Input} -> spawn_entry(Store, Envelope, E, Id, Base, Name, Input);
+                        #{continue := Input} -> continue_entry(Store, Envelope, E, Id, Base, Input);
                         #{keys := Keys} -> join_entry(Store, Envelope, Id, Base, Keys);
                         _ ->
                             Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)),
@@ -191,7 +195,8 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
         {ok, #journal_entry{data = #{status := waiting, kind := Kind, input_digest := Digest}}} ->
             {ok, #{state => yield}};
         %% Submission did not finish before a lost reply or worker: try again.
-        {ok, #journal_entry{data = #{status := spawning, kind := spawn, input_digest := Digest} = D}} ->
+        {ok, #journal_entry{data = #{status := spawning, kind := SpawnKind, input_digest := Digest} = D}}
+                when SpawnKind =:= spawn; SpawnKind =:= continue ->
             {submit, Id, D};
         {ok, #journal_entry{data = D = #{effect := Effect, input_digest := Digest}}} when map_get(kind, D) =:= Kind ->
             resolve(Store, Id, D, Attempt, E#execution.attempt, Policy);
@@ -218,6 +223,19 @@ spawn_entry(Store, Envelope, E, Id, Base, Name, Input) ->
             put(Store, Id, D),
             {submit, Id, D}
     end.
+
+%% The successor's identity derives from this run, step and key, so a lost reply
+%% or a repeated attempt never starts a second successor.
+continue_entry(Store, Envelope, E, Id, Base, Input) ->
+    {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
+    W = loom_workflow:metadata(P),
+    CommandId = <<"continue-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(
+        {P#project.id, maps:get(task_id, Envelope), maps:get(key, Base)}, [deterministic])), lowercase))/binary>>,
+    Next = loom_workflow:id(maps:get(instance_id, W), maps:get(scope, maps:get(context, W)), CommandId),
+    D = Base#{status => spawning, child_input => Input, command_id => CommandId,
+        child_workflow_id => Next, attempt_id => E#execution.id},
+    put(Store, Id, D),
+    {submit, Id, D}.
 
 join_entry(Store, Envelope, Id, Base, Keys) ->
     Spawned = maps:from_list([{K, C} || #journal_entry{data = #{key := K, kind := spawn, status := completed,
@@ -263,6 +281,28 @@ child_result(Store, P, Budget) ->
 spawned_children(Store, Envelope) ->
     [D || #journal_entry{data = D = #{kind := spawn}} <- entries(Store, Envelope)].
 
+%% Start the successor as this run's owner, under current submit authority.
+submit_child(Options, Envelope, Id, #{kind := continue, child_input := Input, command_id := CommandId}) ->
+    Store = loom_services:store(Options),
+    {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
+    W = loom_workflow:metadata(P),
+    Submission = maps:get(submission, W),
+    Command = (maps:with([priority], Submission))#{schema_version => 1, command_id => CommandId,
+        host_run_id => CommandId, definition => maps:get(definition, W), input => Input},
+    {loom_service, Registry, _} = maps:get(job_sup, Options),
+    Settle = fun(Status, Result) ->
+        loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, Status, Result) end) end,
+    case loom_control:submit_scheduled(Registry, Options#{continued_from => P#project.id},
+            maps:get(context, W), Command) of
+        {ok, #{workflow_id := Next}} ->
+            Settle(completed, #{workflow_id => Next}),
+            {ok, #{state => completed, result => #{workflow_id => Next}}};
+        {error, #{code := unavailable}} = Error -> Error;
+        {error, #{code := Code}} ->
+            Result = #{<<"reason">> => atom_to_binary(Code)},
+            Settle(failed, Result),
+            {ok, #{state => failed, result => Result}}
+    end;
 submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, command_id := CommandId} = D) ->
     Store = loom_services:store(Options),
     {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),

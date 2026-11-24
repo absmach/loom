@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   Client, Context, Failed, LoomError, Result, StepError, StepFailure, TransportError, UnresolvedEffect, Worker, Yield,
-  isYield, runHandler,
+  isYield, runHandler, ContinueAsNew,
 } from "../src/index.js";
 
 class FakeClient {
@@ -256,4 +256,15 @@ test("waitForEvent records an event wait and returns the matching event", async 
   assert.deepEqual(await done.waitForEvent("paid", "payment.completed", { timeoutMs: 1000 }), { received: true, event });
   const timed = new Context(new FakeClient([{ state: "completed", result: null, wait_outcome: "timed_out" }]), IDENTITY, {});
   assert.deepEqual(await timed.waitForEvent("paid", "payment.completed", { timeoutMs: 1000 }), { received: false, event: null });
+});
+
+test("continueAsNew starts the successor and completes the step with continued_as", async () => {
+  const client = new FakeClient([{ state: "completed", result: { workflow_id: "wf-next" } }]);
+  const ctx = new Context(client, IDENTITY, {});
+  const completion = await runHandler(async (c) => { await c.continueAsNew({ turn: 2 }); return "unreachable"; }, ctx, quiet);
+  assert.deepEqual([completion.outcome, completion.output], ["completed", { continued_as: "wf-next" }]);
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "loom:continue", kind: "continue", input: { turn: 2 } });
+  await assert.rejects(new Context(new FakeClient([{ state: "failed", result: { reason: "forbidden" } }]), IDENTITY, {})
+    .continueAsNew({}), StepError);
+  assert.ok(new ContinueAsNew("x") instanceof Error);
 });

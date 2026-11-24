@@ -31,7 +31,8 @@ build(Options, Context, Command) ->
             maps:get(parent_deadline, Options, 9007199254740991))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(W,
-            maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item], Options))}}.
+            maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
+                continued_from], Options))}}.
 
 hash(Value) ->
     {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
@@ -285,6 +286,7 @@ summary(Project) ->
         scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
         host_run_id => maps:get(host_run_id, maps:get(submission, W)), name => maps:get(name, Definition),
         session => maps:get(session, maps:get(submission, W), null),
+        continued_from => maps:get(continued_from, W, null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
         created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),

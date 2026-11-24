@@ -86,6 +86,7 @@ await worker.run({ signal: stop.signal });
 | `ctx.step(key, effect, fn, { input })` | Runs `fn` (sync or async) once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Throw `new StepFailure(result)` inside `fn` to record a failure (rejects with `StepError`). |
 | `ctx.sleep(key, durationMs)` | Pauses the step without holding the worker. |
 | `ctx.wait(key, signalName, timeoutMs)` | Pauses until a signal for this step arrives; resolves `{ signalled, value }`. |
+| `ctx.continueAsNew(input)` | Starts a run of the same definition with `input` (fresh deadline and journal) and ends the handler; the step completes with `{ continued_as }`. For sessions that would outgrow one run. |
 | `ctx.waitForEvent(key, type, { match, timeoutMs })` | Pauses until the next published event of `type` whose payload matches (`[{ path, equals }]` or `notEquals`, at most 8); resolves `{ received, event: { id, type, payload } }`. |
 | `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; resolves its workflow ID. |
 | `ctx.join(key, spawnKeys)` | Pauses until those children finish; resolves `{ [key]: { status, workflow_id, output } }`. |

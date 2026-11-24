@@ -38,6 +38,15 @@ class UnresolvedEffect(BaseException):
         self.key = key
 
 
+class ContinueAsNew(BaseException):
+    """Raised by ``continue_as_new`` to end the handler; the step completes with
+    ``{"continued_as": workflow_id}``. Like ``Yield`` it is a BaseException."""
+
+    def __init__(self, workflow_id: str):
+        super().__init__(workflow_id)
+        self.workflow_id = workflow_id
+
+
 class Failed(Exception):
     """Raise from a handler to report a definite failure.
 
@@ -185,6 +194,18 @@ class Context:
         if reply.get("wait_outcome") == "timed_out":
             return False, None
         return True, reply.get("result")
+
+    def continue_as_new(self, input: Any = None, key: str = "loom:continue") -> None:
+        """Start a run of the same definition with ``input`` and end this handler.
+
+        The successor gets a fresh deadline, journal and limits in the same scope, with
+        the same owner and priority; this step completes with ``{"continued_as": id}``.
+        Never returns on success.
+        """
+        reply = self._begin({"key": key, "kind": "continue", "input": input})
+        if reply["state"] == "completed":
+            raise ContinueAsNew(reply["result"]["workflow_id"])
+        raise StepError(key, reply.get("result"))
 
     def respond(self, key: str, value: Any) -> None:
         """Answer the request that resumed the wait recorded under ``key``.

@@ -48,6 +48,11 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
                     throw:{submission_error, SubmissionError} -> {submission_error, SubmissionError};
                     %% A journaled sleep or wait ends the attempt; the step waits.
                     throw:{loom_journal_yield, _} when Dispatch =:= execute -> yielded(Envelope, Registration);
+                    %% The run continues as a new run: this step completes.
+                    throw:{loom_journal_continue, Next} when Dispatch =:= execute ->
+                        (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+                            operation_id, generation, input_digest], Envelope))#{outcome => completed,
+                            output => #{<<"continued_as">> => Next}, receipt_ref => <<"loom:continue:", Next/binary>>};
                     %% A reconcile check could not settle an uncertain effect.
                     throw:{loom_journal_unresolved, _} when Dispatch =:= execute ->
                         (failed(Envelope, <<"unresolved_effect">>))#{outcome => uncertain};

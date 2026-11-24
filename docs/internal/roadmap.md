@@ -90,7 +90,8 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 5. Execution | Push-based HTTP/serverless workers: Loom invokes a signed HTTPS endpoint per attempt, reusing claims, leases and the journal; JavaScript `createPushHandler` | Shipped on main: [design](design/push-workers.md), [guide](../push-endpoints.md); JavaScript and Python handlers, pausing before the deadline, 202 completion, address pinning, attempt evidence, inventory and metrics |
 | 5. Execution | Qualified Airlock sandbox runner | Planned |
 | 7. Parity | Event correlation: steps wait in code for a matching published event (`waitForEvent`), and definitions `cancel_on` matching events | Shipped on main |
-| 7. Parity | Continue-as-new; on-failure handlers; per-step timeouts and run TTL; run tags and metadata; waitpoint tokens; run replay; event batching; `sleepUntil`; payload encryption; SDK logs and lifecycle hooks; agent sessions; OpenAI Agents SDK, MCP and Go SDK | Planned |
+| 7. Parity | Continue-as-new: a journaled step starts a successor run of the same definition with fresh journal and deadline (`continueAsNew`), linked by `continued_from` | Shipped on main |
+| 7. Parity | On-failure handlers; per-step timeouts and run TTL; run tags and metadata; waitpoint tokens; run replay; event batching; `sleepUntil`; payload encryption; SDK logs and lifecycle hooks; agent sessions; OpenAI Agents SDK, MCP and Go SDK | Planned |
 | 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | Shipped on main |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would

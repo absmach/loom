@@ -563,6 +563,11 @@ and tracing are implemented; the [original fleet design](../../docs/archive/desi
 records the initial recovery rationale.
 
 
+`journal_begin` with `kind: "continue"` and `input` starts a run of the same
+definition (continue-as-new); the reply's `result.workflow_id` is the successor, and
+the worker then completes the attempt with `{"continued_as": id}`. Run projections
+report `continued_from`.
+
 A journaled step waits for an event with `journal_begin` `kind: "event"`,
 `event_type`, `timeout_ms` and an optional `filter` (≤8 `{path, equals | not_equals}`);
 the reply is `yield`, and the resumed attempt's begin returns the event as `result`

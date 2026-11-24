@@ -42,6 +42,33 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Continue as a new run: start a run of the same definition with `input` (fresh
+  deadline, journal and limits, same scope, owner and priority) and complete this
+  step with `%{"continued_as" => workflow_id}`. Use it for long agents and sessions
+  that would otherwise reach the journal's limits. The successor's identity derives
+  from this run and step, so a lost reply or repeated attempt never starts two. It
+  does not return on success; a refused submission returns `{:error, result}`.
+  """
+  def continue_as_new(options, input, key \\ "loom:continue") do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(%{action: :begin_entry, key: key, kind: :continue, input: input}) do
+          {:ok, %{state: :completed, result: %{workflow_id: next}}} ->
+            throw({:loom_journal_continue, next})
+
+          {:ok, %{state: :failed, result: result}} ->
+            {:error, result}
+
+          error ->
+            error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
+  @doc """
   Wait in code for the next event of `type` published in this run's scope whose
   payload matches every condition in `filter` (`%{path: [...], equals: value}` or
   `not_equals:`, at most 8). Like `wait/4` it ends the attempt until the event

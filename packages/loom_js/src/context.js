@@ -57,6 +57,15 @@ export class UnresolvedEffect extends Error {
   }
 }
 
+/** Thrown by continueAsNew to end the handler; the step completes with `continued_as`. */
+export class ContinueAsNew extends Error {
+  constructor(workflowId) {
+    super(`continued as ${workflowId}`);
+    this.name = "ContinueAsNew";
+    this.workflowId = workflowId;
+  }
+}
+
 /** Throw inside a step function to record a definite failure with `result`. */
 export class StepFailure extends Error {
   constructor(result = null) {
@@ -179,6 +188,18 @@ export class Context {
     const reply = await this.#pause({ key, kind: "wait", signal_name: signalName, timeout_ms: timeoutMs });
     if (reply.wait_outcome === "timed_out") return { signalled: false, value: null };
     return { signalled: true, value: reply.result ?? null };
+  }
+
+  /**
+   * Continue as a new run: start a run of the same definition with `input` (fresh
+   * deadline, journal and limits; same scope, owner and priority) and end this
+   * handler, completing the step with { continued_as: workflowId }. Use it for long
+   * agents and sessions that would reach the journal's limits. Never returns.
+   */
+  async continueAsNew(input, { key = "loom:continue" } = {}) {
+    const reply = await this.#begin({ key, kind: "continue", input: input ?? null });
+    if (reply.state === "completed") throw new ContinueAsNew(reply.result.workflow_id);
+    throw new StepError(key, reply.result ?? null);
   }
 
   /**

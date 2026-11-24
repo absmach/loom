@@ -739,6 +739,15 @@ payloads are at most 64 KiB. `Loom.set_event_trigger/3` enables or disables a
 trigger at its revision; `Loom.event_triggers/2` and `Loom.event_trigger/3` read
 them. A host's webhook endpoint verifies the sender and calls `publish_event/3`.
 
+A long agent or chat session can outgrow one run's journal (256 entries, 64 pauses,
+1 MiB of results per step) or deadline. `Loom.Journal.continue_as_new(options, input)`
+starts a run of the same definition with fresh input, deadline and journal, in the
+same scope with the same owner and priority, and completes the current step with
+`%{"continued_as" => workflow_id}`; the successor's projection shows `continued_from`.
+Carry forward only what the next run needs (a summary, not the whole history). The
+successor's identity derives from the run, step and key, so a lost reply never starts
+two; it is admitted under current submit authority like any submission.
+
 Events also reach running workflows. A journaled step can wait in code for the next
 matching event in its scope, and a definition can cancel its runs when one arrives:
 

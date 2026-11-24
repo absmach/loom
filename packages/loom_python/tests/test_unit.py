@@ -91,6 +91,15 @@ class ContextTest(unittest.TestCase):
                        IDENTITY, {})
         self.assertEqual(done.wait_for_event("paid", "payment.completed", 1000), (True, event))
 
+    def test_continue_as_new_completes_the_step_with_the_successor(self):
+        from loom_worker import run_handler
+        client = FakeClient([{"state": "completed", "result": {"workflow_id": "wf-next"}}])
+        completion = run_handler(lambda c: c.continue_as_new({"turn": 2}), Context(client, IDENTITY, {}))
+        self.assertEqual((completion["outcome"], completion["output"]), ("completed", {"continued_as": "wf-next"}))
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "loom:continue", "kind": "continue", "input": {"turn": 2}})
+        with self.assertRaises(StepError):
+            Context(FakeClient([{"state": "failed", "result": {}}]), IDENTITY, {}).continue_as_new({})
+
     def test_unknown_effect_is_rejected_locally(self):
         with self.assertRaises(ValueError):
             Context(FakeClient([]), IDENTITY, {}).step("k", "magic", lambda: 1)
