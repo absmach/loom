@@ -417,6 +417,11 @@
                       "max_children"
                     ],
                     "type": "object"
+                  },
+                  "timeout_ms": {
+                    "maximum": 86400000,
+                    "minimum": 1,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -1380,6 +1385,11 @@
                   "max_children"
                 ],
                 "type": "object"
+              },
+              "timeout_ms": {
+                "maximum": 86400000,
+                "minimum": 1,
+                "type": "integer"
               }
             },
             "required": [

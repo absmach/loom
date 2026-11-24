@@ -224,6 +224,8 @@ await(O, I) ->
     case {unstarted_cancellation(E), observable(P, E, R), maps:find(reported_result, R)} of
         {{ok, Proof}, _, _} -> Proof;
         {_, true, {ok, Result}} when not CleanupPending -> Result;
+        %% Never claimed before its deadline: nothing can have run.
+        {_, false, error} when map_get(state, R) =:= queued -> not_started(I);
         {_, false, _} -> uncertain(I);
         _ -> receive after 100 -> await(O, I) end
     end.
@@ -242,6 +244,7 @@ runtime_stopped(R) ->
     end.
 identity(I) -> maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id, operation_id, generation, input_digest], I).
 uncertain(I) -> (identity(I))#{outcome => uncertain, output => null}.
+not_started(I) -> (identity(I))#{outcome => failed, output => #{<<"reason">> => <<"not_started">>}}.
 request_cancel(O, Id) ->
     Store = loom_services:store(O),
     loom_store:transaction(Store, fun() -> case loom_store:get(Store, executions, Id) of

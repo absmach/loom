@@ -83,8 +83,12 @@ accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
                         false -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"invalid_result">>)}}
                     end;
                 {{ok, Valid}, ok} ->
-                    Final = case erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope) of
-                        true -> Valid; false -> ambiguous_dispatch(Dispatch, Envelope, <<"deadline_exceeded">>) end,
+                    Final = case {erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope), Valid} of
+                        {true, _} -> Valid;
+                        %% The watcher's proof that no worker ever claimed the attempt.
+                        {false, #{outcome := failed, output := #{<<"reason">> := <<"not_started">>}}}
+                            when Dispatch =:= remote -> Valid;
+                        {false, _} -> ambiguous_dispatch(Dispatch, Envelope, <<"deadline_exceeded">>) end,
                     {ok, maps:merge(#{operation_result => Final, execution_id => ExecutionId},
                         maps:merge(acknowledged(Dispatch, Valid, acknowledged),
                             loom_budget:verified(Envelope, Final, Options, Context)))};

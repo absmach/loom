@@ -36,6 +36,7 @@ handle_info({capacity_denied, Ref, Id, _}, S) ->
     end;
 handle_info({worker_completed, Pid, Result}, S) -> {noreply, completed(Pid, Result, S)};
 handle_info({'DOWN', _, process, Pid, Reason}, S) -> {noreply, completed(Pid, {error, Reason}, S)};
+handle_info({step_timeout, Pid}, S) -> {noreply, timed_out(Pid, S)};
 handle_info(_, S) -> {noreply, S}.
 request(Id, S) ->
     Busy = maps:is_key(Id, S#state.pending) orelse lists:any(fun(E) -> maps:get(task_id, E) =:= Id end, maps:values(S#state.workers)),
@@ -148,6 +149,12 @@ dispatch(Id, Entry, S) ->
                     case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
                         {ok, Worker} ->
                             Monitor = monitor(process, Worker),
+                            Remaining = maps:get(deadline_unix_ms, Envelope) - erlang:system_time(millisecond),
+                            case {maps:is_key(timeout_ms, loom_workflow:step(S#state.project, T#task.id)),
+                                    maps:get(dispatch, Registration, execute)} of
+                                {true, execute} -> erlang:send_after(max(Remaining, 0), self(), {step_timeout, Worker});
+                                _ -> ok
+                            end,
                             Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope), dispatch => maps:get(dispatch, Registration, execute)}}};
                         {error, Reason} ->
                             settle(Entry, uncertain, #{}, {fail_running, Reason}, S),
@@ -168,6 +175,27 @@ completed(Pid, Result, S) ->
                 {error, Reason} -> settle(E, uncertain, #{}, {fail_running, Reason}, S)
             end,
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
+            capacity(S, release, [maps:get(ref, E)]), S#state{workers = Rest}
+    end.
+%% A local attempt that outlived its step timeout is stopped. An interrupted read
+%% fails definitely (step retry policies apply); anything else is a lost worker,
+%% recovered or escalated by the operation's journal and recovery policy.
+timed_out(Pid, S) ->
+    case maps:take(Pid, S#state.workers) of
+        error -> S;
+        {E, Rest} ->
+            demonitor(maps:get(monitor, E), [flush]),
+            _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
+            {ok, #execution{result = #{intent := Intent}}} = loom_store:get(store(S), executions, maps:get(execution_id, E)),
+            case maps:get(effect, E) of
+                read_only ->
+                    Result = (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+                        operation_id, generation, input_digest], Intent))#{outcome => failed,
+                        output => #{<<"reason">> => <<"step_timeout">>}},
+                    Details = #{operation_result => Result},
+                    settle(E, failed, Details, {complete_running, Details}, S);
+                _ -> settle(E, uncertain, #{}, {fail_running, step_timeout}, S)
+            end,
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = Rest}
     end.
 cancel_step(Id, S) ->
@@ -250,7 +278,13 @@ build_envelope(T, EId, S) ->
             Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, S#state.options)),
             {ok, E} = loom_store:get(store(S), executions, EId),
             Budget = maps:merge(loom_budget:envelope(E), loom_loop:envelope(P, T)),
-            Base = maps:merge((loom_workflow:envelope(P, T, EId))#{input => Input, input_digest => Digest,
+            Envelope0 = loom_workflow:envelope(P, T, EId),
+            %% A step timeout caps this attempt's deadline (never past the run's).
+            Deadline = case maps:find(timeout_ms, Step) of
+                {ok, Timeout} -> min(maps:get(deadline_unix_ms, Envelope0), erlang:system_time(millisecond) + Timeout);
+                error -> maps:get(deadline_unix_ms, Envelope0)
+            end,
+            Base = maps:merge(Envelope0#{input => Input, input_digest => Digest, deadline_unix_ms => Deadline,
                 effect => maps:get(effect, Entry), generation => E#execution.attempt}, Budget),
             case loom_progress_guard:envelope(P, E, Base, S#state.options) of
                 {ok, Guarded} -> loom_continuation:retry_envelope(P, E, Guarded, S#state.options);

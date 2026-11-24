@@ -54,6 +54,20 @@ separate and do not retroactively create a budget tree. Opt-in remote reattachme
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.
 
+## Step timeouts
+
+An operation step's `timeout_ms` (1 ms–24 h) bounds each attempt from dispatch. The
+attempt's deadline is the earlier of that and the run's deadline, so remote workers
+see it and their leases never outlive it.
+
+| When the timeout passes | Result |
+| --- | --- |
+| A remote attempt no worker has claimed | `failed` with reason `not_started`: nothing ran, so a step `retry` policy applies |
+| A local `read_only` attempt still running | Stopped; `failed` with reason `step_timeout` |
+| Any other running attempt | A lost worker: a journaled step is recovered by its next attempt under its recovery policy (an interrupted model call runs again), otherwise the run suspends or the step fails per `on_unresolved` |
+
+A replacement attempt counts toward `limits.max_steps` and `max_attempts` like any other.
+
 ## Failure handlers
 
 A definition's `on_failure` is a definition whose run Loom starts when a run of it

@@ -16,6 +16,9 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
         backoff_factor => {optional, {integer, 1, 10}},
         max_delay_ms => {optional, {integer, 0, 86400000}}})},
     run_if => {optional, run_if()},
+    %% Bound each attempt from dispatch: a remote attempt not claimed in time fails
+    %% as not started; a running one is handled as a lost worker.
+    timeout_ms => {optional, {integer, 1, 86400000}},
     %% Remote worker placement: labels a worker must have, and labels it should.
     placement => {optional, object(#{require => {optional, labels}, prefer => {optional, labels}})},
     %% Child definitions a journaled operation may start at runtime by name.
