@@ -14,8 +14,23 @@ types() -> [run_failed, run_suspended, run_completed, run_cancelled, run_rejecte
 
 %% Prior is the stored project before this save (or `none` on submission);
 %% Updated is the project being committed with its new statuses.
-derive(_, _, _, _, _, #{notification_types := []}) -> [];
-derive(Prior, Updated, Statuses, Type, Revision, #{notification_types := Wanted} = Options) ->
+%% A failed run whose definition declares `on_failure` records an internal
+%% `run_failure_handler` (whatever the host's types): its delivery starts the
+%% handler run and never reaches the host adapter.
+derive(Prior, Updated, Statuses, Type, Revision, Options) ->
+    Handler = case {Prior, Updated} of
+        {#project{status = failed}, _} -> [];
+        {_, #project{status = failed}} ->
+            case maps:is_key(on_failure, maps:get(definition, loom_workflow:metadata(Updated))) of
+                true -> [record(Updated, run_failure_handler, undefined, Revision, Options)];
+                false -> []
+            end;
+        _ -> []
+    end,
+    Handler ++ host(Prior, Updated, Statuses, Type, Revision, Options).
+
+host(_, _, _, _, _, #{notification_types := []}) -> [];
+host(Prior, Updated, Statuses, Type, Revision, #{notification_types := Wanted} = Options) ->
     PriorStatus = case Prior of #project{status = S} -> S; _ -> none end,
     PriorStatuses = case Prior of
         #project{} -> maps:get(statuses, loom_workflow:metadata(Prior), #{});
@@ -35,7 +50,7 @@ derive(Prior, Updated, Statuses, Type, Revision, #{notification_types := Wanted}
     Budget = case Type of operation_budget_denied -> [{budget_blocked, undefined}]; _ -> [] end,
     [record(Updated, Kind, Task, Revision, Options)
         || {Kind, Task} <- Run ++ Gates ++ Budget, lists:member(Kind, Wanted)];
-derive(_, _, _, _, _, _) -> [].
+host(_, _, _, _, _, _) -> [].
 
 record(P, Kind, Task, Revision, Options) ->
     W = loom_workflow:metadata(P),

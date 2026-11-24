@@ -680,6 +680,9 @@
                             "type": "string",
                             "x-max-utf8-bytes": 256
                           },
+                          "on_failure": {
+                            "$ref": "#/$defs/definition"
+                          },
                           "policy_version": {
                             "maxLength": 256,
                             "minLength": 1,
@@ -1639,6 +1642,9 @@
                         "minLength": 1,
                         "type": "string",
                         "x-max-utf8-bytes": 256
+                      },
+                      "on_failure": {
+                        "$ref": "#/$defs/definition"
                       },
                       "policy_version": {
                         "maxLength": 256,

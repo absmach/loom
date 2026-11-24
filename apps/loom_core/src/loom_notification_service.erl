@@ -48,9 +48,10 @@ schedule(Delay, State = #{timer := Timer}) ->
 
 run(State) ->
     Options = maps:get(options, State),
-    case maps:get(types, Options, []) of
-        [] -> {0, State};
-        _ ->
+    %% Failure handlers are delivered even when the host configured no types.
+    case maps:get(types, Options, []) =:= [] andalso not maps:is_key(project_options, Options) of
+        true -> {0, State};
+        false ->
             Store = loom_services:store(Options),
             Now = erlang:system_time(millisecond),
             Due = [N || N <- loom_store:pending_notifications(Store, ?BATCH),
@@ -58,6 +59,8 @@ run(State) ->
             {length(Due), lists:foldl(fun attempt/2, State, Due)}
     end.
 
+attempt(#notification{type = run_failure_handler} = N, State) ->
+    record(N, failure_handler(N, maps:get(project_options, maps:get(options, State))), State);
 attempt(N, State) ->
     Options = maps:get(options, State),
     Adapter = maps:get(adapter, Options, loom_notification_adapter_log),
@@ -82,6 +85,32 @@ call(Adapter, Package, AdapterOptions, Timeout) ->
         exit(Pid, kill),
         receive {'DOWN', Ref, process, Pid, _} -> ok end,
         {error, adapter_timeout}
+    end.
+
+%% Start the failed run's `on_failure` handler as its owner, with an identity
+%% derived from the failed run, so redelivery never starts a second handler.
+failure_handler(#notification{project_id = Id}, Options) ->
+    Store = loom_services:store(Options),
+    case loom_store:get(Store, projects, Id) of
+        {ok, P} ->
+            W = loom_workflow:metadata(P),
+            Statuses = maps:get(statuses, W),
+            Failed = [#{<<"step_id">> => T#task.title, <<"output">> => loom_workflow:output(T)}
+                || T = #task{} <- loom_store:workflow_records(Store, tasks, Id),
+                   maps:get(T#task.id, Statuses, none) =:= failed],
+            CommandId = <<"on-failure-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(Id)), lowercase))/binary>>,
+            Definition = maps:get(definition, W),
+            Command = #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
+                definition => maps:get(on_failure, Definition),
+                input => #{<<"failed_run">> => #{<<"workflow_id">> => Id, <<"name">> => maps:get(name, Definition),
+                    <<"host_run_id">> => maps:get(host_run_id, maps:get(submission, W)),
+                    <<"input">> => maps:get(input, maps:get(submission, W)), <<"failed_steps">> => Failed}}},
+            {loom_service, Registry, _} = maps:get(job_sup, Options),
+            case loom_control:submit_scheduled(Registry, Options#{handles_failure_of => Id}, maps:get(context, W), Command) of
+                {ok, #{workflow_id := Handler}} -> {ok, #{receipt_ref => Handler}};
+                {error, #{code := Code}} -> {error, Code}
+            end;
+        _ -> {error, run_not_found}
     end.
 
 %% Retain a bounded, printable reason only; adapter terms may hold secrets.

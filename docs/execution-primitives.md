@@ -54,6 +54,25 @@ separate and do not retroactively create a budget tree. Opt-in remote reattachme
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.
 
+## Failure handlers
+
+A definition's `on_failure` is a definition whose run Loom starts when a run of it
+fails, for compensation, refunds, cleanup or alerts:
+
+```elixir
+order = Loom.Workflow.new("order", ..., on_failure: refund_definition)
+  |> Loom.Workflow.operation("charge", "shop.charge", "1")
+```
+
+The handler run's input is `%{"failed_run" => %{"workflow_id", "name", "host_run_id",
+"input", "failed_steps" => [%{"step_id", "output"}]}}`, and its projection reports
+`handles_failure_of`. The intent to start it commits with the failure itself and is
+delivered at least once by the notification service, with an identity derived from
+the failed run, so a crash never loses it and redelivery never starts a second
+handler. It starts as the failed run's owner under current submit authority, whether
+or not the host configured notifications. Handlers cannot declare their own
+`on_failure`; cancelled and suspended runs do not start one.
+
 ## Fan-out over a list
 
 A `map` step starts one child run of a declared definition per item of a list and

@@ -390,6 +390,8 @@ schema(definition) -> object(#{schema_version => version, name => id,
     admission_policy => {optional, {enum, [fail, suspend]}},
     flow => {optional, flow()},
     sticky => {optional, {enum, [soft, hard]}},
+    %% A definition whose run starts when a run of this definition fails.
+    on_failure => {optional, definition},
     %% Cancel a run when an event whose payload matches values from its input is published.
     cancel_on => {optional, {list, object(#{event_type => id,
         match => {optional, {list, object(#{event => {list, {text, 256}, 1, 16},
@@ -546,6 +548,12 @@ check(_, _, Path) -> invalid(Path, invalid_type).
 
 topology(Definition) ->
     flow_policy(maps:get(flow, Definition, none)),
+    case maps:find(on_failure, Definition) of
+        {ok, Handler} ->
+            require(not maps:is_key(on_failure, Handler), [on_failure], nested_failure_handler),
+            topology(Handler);
+        error -> ok
+    end,
     {Total, Children, Depth} = loom_children:size(Definition),
     require(Total =< 1024 andalso Children =< 64 andalso Depth =< 8, [steps], child_graph_limit_exceeded),
     {Expanded, _} = loom_loop:expand(Definition),

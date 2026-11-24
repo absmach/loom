@@ -65,7 +65,7 @@ init_store(Options) ->
             Children = [
                 child(Registry, loom_worker_presence, [], worker),
                 child(Registry, loom_notification_service, [unregistered,
-                    (maps:get(notification, Options, #{}))#{store => Store}], worker),
+                    (maps:get(notification, Options, #{}))#{store => Store, project_options => ProjectOptions}], worker),
                 child(Registry, loom_capacity_manager, [unregistered,
                     (maps:get(capacity, Options, #{}))#{store => Store, instance_id => maps:get(id, Options),
                         budget_microunits => maps:get(budget_microunits, Options, undefined),

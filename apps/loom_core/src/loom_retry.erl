@@ -31,6 +31,11 @@ eligible(_) -> false.
 %% Submission-time check against the trusted registry, including child trees.
 %% Retry intent on an ineligible operation is rejected rather than silently
 %% ignored, so authors learn the policy will never apply.
+check_definition(#{on_failure := Handler} = Definition, Registry) when is_map(Registry) ->
+    case check_definition(Handler, Registry) of
+        ok -> check_definition(maps:remove(on_failure, Definition), Registry);
+        Error -> Error
+    end;
 check_definition(Definition, Registry) when is_map(Registry) ->
     {#{steps := Steps}, _} = loom_loop:expand(Definition),
     lists:foldl(fun
