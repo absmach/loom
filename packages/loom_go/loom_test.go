@@ -1,0 +1,221 @@
+package loom
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeLoom serves the worker protocol with an in-memory journal: one attempt to
+// discover, scripted pause replies, and the completion it receives.
+type fakeLoom struct {
+	mu        sync.Mutex
+	entries   map[string]map[string]any
+	pauses    map[string]map[string]any // journal_begin replies for pause kinds, by key
+	envelope  map[string]any
+	completed map[string]any
+	discover  []Attempt
+}
+
+func newFake() *fakeLoom {
+	return &fakeLoom{entries: map[string]map[string]any{}, pauses: map[string]map[string]any{},
+		envelope: map[string]any{"operation": "calc", "operation_version": "1", "generation": 1,
+			"input": map[string]any{"workflow": map[string]any{"n": 20}}}}
+}
+
+func (f *fakeLoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var body map[string]any
+	raw, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(raw, &body)
+	reply := map[string]any{}
+	switch strings.TrimPrefix(r.URL.Path, "/v1/worker/") {
+	case "discover":
+		reply["attempts"] = f.discover
+		f.discover = nil
+	case "claim":
+		reply["envelope"] = f.envelope
+	case "complete":
+		f.completed = body
+	case "journal_begin":
+		key := body["key"].(string)
+		if p, ok := f.pauses[key]; ok {
+			reply = p
+			break
+		}
+		if e, ok := f.entries[key]; ok {
+			if !reflect.DeepEqual(e["input"], body["input"]) {
+				w.WriteHeader(409)
+				_, _ = w.Write([]byte(`{"error":{"code":"journal_divergence"}}`))
+				return
+			}
+			reply = map[string]any{"state": e["outcome"], "result": e["result"]}
+			break
+		}
+		f.entries[key] = map[string]any{"input": body["input"], "outcome": "open"}
+		reply = map[string]any{"state": "new", "idempotency_key": "loom_" + key}
+	case "journal_commit":
+		e := f.entries[body["key"].(string)]
+		e["outcome"], e["result"] = body["outcome"], body["result"]
+	}
+	_ = json.NewEncoder(w).Encode(reply)
+}
+
+func setup(t *testing.T) (*fakeLoom, *Client) {
+	f := newFake()
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	return f, NewClient(server.URL, "worker")
+}
+
+func attempt(t *testing.T, client *Client, id string) *Context {
+	raw, _ := json.Marshal(map[string]any{"operation": "calc", "operation_version": "1", "generation": 1,
+		"input": map[string]any{"workflow": map[string]any{"n": 20}}})
+	c, err := NewContext(context.Background(), client, map[string]string{"workflow_id": "w", "attempt_id": id,
+		"claim_id": "c-" + id}, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func TestStepRunsOnceAndReplaysItsResult(t *testing.T) {
+	_, client := setup(t)
+	calls := 0
+	double := func(c *Context) (int, error) {
+		return Step(c, "double", ReadOnly, func(s StepInfo) (int, error) {
+			calls++
+			if s.IdempotencyKey != "loom_double" {
+				t.Errorf("idempotency key %q", s.IdempotencyKey)
+			}
+			return 42, nil
+		}, StepOptions{Input: map[string]any{"n": 21}})
+	}
+	for _, id := range []string{"a1", "a2"} {
+		if v, err := double(attempt(t, client, id)); err != nil || v != 42 {
+			t.Fatalf("got %v, %v", v, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("step ran %d times", calls)
+	}
+}
+
+func TestStepFailureIsRecordedAndDivergenceRefused(t *testing.T) {
+	_, client := setup(t)
+	fail := func(c *Context) error {
+		_, err := Step(c, "charge", UncertainMutation, func(StepInfo) (any, error) {
+			return nil, &StepFailure{Result: map[string]any{"declined": true}}
+		})
+		return err
+	}
+	for _, id := range []string{"a1", "a2"} {
+		var se *StepError
+		if err := fail(attempt(t, client, id)); !errors.As(err, &se) || string(se.Result) != `{"declined":true}` {
+			t.Fatalf("got %v", err)
+		}
+	}
+	_, err := Step(attempt(t, client, "a3"), "charge", UncertainMutation, func(StepInfo) (any, error) {
+		return nil, nil
+	}, StepOptions{Input: "changed"})
+	if ErrorCode(err) != "journal_divergence" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestPausesYieldAndResume(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["nap"] = map[string]any{"state": "yield"}
+	f.pauses["m1"] = map[string]any{"state": "completed", "result": map[string]any{"message_id": "a",
+		"sequence": 1, "value": "hi", "sent_at_unix_ms": 5}}
+	f.pauses["m2"] = map[string]any{"state": "completed", "result": nil}
+
+	c := attempt(t, client, "a1")
+	// A handler that drops the Yield still ends the attempt as yielded.
+	completion := RunHandler(func(c *Context) (any, error) { _ = c.Sleep("nap", time.Second); return "x", nil },
+		c, Hooks{}, quiet)
+	if completion.Outcome() != "yielded" || completion["receipt_ref"] != "loom:yield:nap" {
+		t.Fatalf("got %v", completion)
+	}
+	c = attempt(t, client, "a2")
+	m, err := c.Receive("m1", time.Minute)
+	if err != nil || m.MessageID != "a" || string(m.Value) != `"hi"` {
+		t.Fatalf("got %+v, %v", m, err)
+	}
+	if m, err := c.Receive("m2", 0); m != nil || err != nil {
+		t.Fatalf("got %+v, %v", m, err)
+	}
+}
+
+func TestWorkerRunsAnAttemptWithHooks(t *testing.T) {
+	f, client := setup(t)
+	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a1", Operation: "calc", OperationVersion: "1"}}
+	var seen []string
+	w := &Worker{Client: client, Logger: quiet, Handlers: map[Operation]Handler{{"calc", "1"}: func(c *Context) (any, error) {
+		var input struct{ N int }
+		if err := c.WorkflowInput(&input); err != nil {
+			return nil, err
+		}
+		return Step(c, "add", ReadOnly, func(StepInfo) (int, error) { return input.N + 1, nil })
+	}}, Hooks: Hooks{
+		OnStart:   func(*Context) error { seen = append(seen, "start"); return nil },
+		OnSuccess: func(_ *Context, out any) { seen = append(seen, "success") },
+		OnComplete: func(*Context, Completion) {
+			seen = append(seen, "complete")
+			panic("ignored")
+		},
+		Middleware: []func(*Context, func() (any, error)) (any, error){
+			func(c *Context, next func() (any, error)) (any, error) {
+				seen = append(seen, "outer")
+				return next()
+			},
+		},
+	}}
+	n, err := w.RunOnce(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("ran %d, %v", n, err)
+	}
+	if f.completed["outcome"] != "completed" || f.completed["output"] != float64(21) || f.completed["claim_id"] != "go-a1" {
+		t.Fatalf("completion %v", f.completed)
+	}
+	if strings.Join(seen, ",") != "outer,start,success,complete" {
+		t.Fatalf("hooks %v", seen)
+	}
+}
+
+func TestOutcomesMapToCompletions(t *testing.T) {
+	_, client := setup(t)
+	no := false
+	cases := map[string]struct {
+		handler Handler
+		want    Completion
+	}{
+		"failed": {func(*Context) (any, error) { return nil, &Failed{Output: "bad", Retryable: &no} },
+			Completion{"outcome": "failed", "output": "bad", "receipt_ref": "loom-go:a", "retryable": false}},
+		"error": {func(*Context) (any, error) { return nil, errors.New("boom") },
+			Completion{"outcome": "uncertain", "output": map[string]any{"reason": "executor_failed"}, "receipt_ref": "loom-go:a"}},
+		"panic": {func(*Context) (any, error) { panic("boom") },
+			Completion{"outcome": "uncertain", "output": map[string]any{"reason": "executor_failed"}, "receipt_ref": "loom-go:a"}},
+		"result": {func(*Context) (any, error) { return Result{Output: 1, ReceiptRef: "r"}, nil },
+			Completion{"outcome": "completed", "output": 1, "receipt_ref": "r"}},
+		"continued": {func(*Context) (any, error) { return nil, &ContinueAsNew{WorkflowID: "w2"} },
+			Completion{"outcome": "completed", "output": map[string]any{"continued_as": "w2"}, "receipt_ref": "loom:continue:w2"}},
+	}
+	for name, tc := range cases {
+		if got := RunHandler(tc.handler, attempt(t, client, "a"), Hooks{}, quiet); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}

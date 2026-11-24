@@ -1,0 +1,89 @@
+# Loom Go SDK
+
+Run [Loom](../../README.md) remote operations from Go. A worker claims attempts,
+renews their leases and reports outcomes. Inside a handler, the journal (`Step`,
+`Sleep`, `Wait`, `Receive`, `Spawn`, `Join`) lets a later attempt reuse completed
+work instead of repeating it. Standard library only; Go 1.22+.
+
+## Install
+
+```sh
+go get github.com/absmach/loom/packages/loom_go
+```
+
+## Run a worker
+
+Register the operation in the host with `dispatch: :remote` and `journaled: true`,
+give the worker a worker credential, and run it:
+
+```go
+import loom "github.com/absmach/loom/packages/loom_go"
+
+worker := &loom.Worker{
+    Client:      loom.NewClient(os.Getenv("LOOM_URL"), os.Getenv("LOOM_WORKER_TOKEN")),
+    Concurrency: 4,
+    Handlers: map[loom.Operation]loom.Handler{
+        {Name: "agent.research", Version: "1"}: research,
+    },
+}
+log.Fatal(worker.Run(ctx, 500*time.Millisecond))
+```
+
+## Write a handler
+
+```go
+func research(c *loom.Context) (any, error) {
+    var input struct{ Topic string }
+    if err := c.WorkflowInput(&input); err != nil {
+        return nil, err
+    }
+    plan, err := loom.Step(c, "plan", loom.Billable, func(s loom.StepInfo) (Plan, error) {
+        return model.Plan(c.Context(), input.Topic, s.IdempotencyKey)
+    })
+    if err != nil {
+        return nil, err // a Yield, a StepError, or an error that leaves the entry open
+    }
+    if err := c.Sleep("cool-down", time.Minute); err != nil {
+        return nil, err // the first call yields: the step resumes on a new attempt
+    }
+    msg, err := c.Receive("feedback", time.Hour) // the next message sent to the run
+    if err != nil {
+        return nil, err
+    }
+    return map[string]any{"plan": plan, "feedback": msg}, nil
+}
+```
+
+| Call | Behavior |
+| --- | --- |
+| `loom.Step(c, key, effect, fn, loom.StepOptions{Input, Reconcile})` | Runs `fn` once and records its JSON result; later attempts get the record back. Return `&loom.StepFailure{Result}` to record a failure (`*loom.StepError` now and later). Any other error leaves the entry open, and Loom decides recovery from the effect (`ReadOnly`, `Billable`, `IdempotentMutation`, `UncertainMutation`). `Reconcile(idempotencyKey)` settles an uncertain effect a lost attempt left open. |
+| `c.Sleep(key, d)`, `c.SleepUntil(key, t)` | Pause without holding the worker. |
+| `c.Wait(key, signal, timeout)` | `(value, true)`, or `(nil, false)` on timeout. |
+| `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
+| `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
+| `c.CreateWaitpoint(key, signal)` | A token and URL that deliver `signal` once, without a credential. |
+| `c.Spawn(key, name, input)`, `c.Join(key, spawnKeys...)` | Child runs and their outcomes. |
+| `c.ContinueAs(input)` | Starts the successor run; return its error from the handler. |
+| `c.Emit(channel, data)`, `c.Log(level, msg, fields)` | Append to the run's output stream. |
+
+The pausing calls return a `*loom.Yield` the first time. Return it from the
+handler; the attempt ends as yielded and Loom resumes the step on a new attempt,
+which replays the journal up to that point. A handler that drops the error still
+ends the attempt as yielded.
+
+The handler returns a JSON value (or `loom.Result{Output, ReceiptRef}`) to
+complete, or a `*loom.Failed{Output, Retryable, RetryAfter}` for a definite
+failure. Any other error, or a panic, is reported as uncertain with reason
+`executor_failed`: for a journaled operation whose open entries are all safe to
+repeat, Loom then starts a new attempt at once. `c.Context()` is cancelled when Loom
+requests cancellation or the lease is lost.
+
+`Worker.Hooks` (`OnStart`, `OnSuccess`, `OnFailure`, `OnWait`, `OnComplete`,
+`Middleware`) run around every attempt, as in the JavaScript and Python SDKs.
+
+## Test
+
+```sh
+go test ./...                         # unit tests against a fake server
+python3 scripts/check_python_worker.py   # also runs them against a real Loom host
+```

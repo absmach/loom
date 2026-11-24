@@ -35,7 +35,7 @@ credentials, upgrades and shutdown. This local profile uses demo authentication.
 | Connect an agent or command-line client | [CLI and MCP tools](docs/tools.md) |
 | Understand scopes, attempts, effects and recovery | [Concepts](docs/concepts.md) |
 | Operate runs, approvals and settings | [Dashboard](docs/dashboard.md) |
-| Integrate the shared service and workers | [Server](packages/loom_server/README.md), [HTTP API](packages/loom_server/API.md), [client](packages/loom_client/README.md), [Python worker SDK](packages/loom_python/README.md) |
+| Integrate the shared service and workers | [Server](packages/loom_server/README.md), [HTTP API](packages/loom_server/API.md), [client](packages/loom_client/README.md), [Python worker SDK](packages/loom_python/README.md), [JavaScript SDK](packages/loom_js/README.md), [Go SDK](packages/loom_go/README.md) |
 | Embed the engine | [Embedding](docs/embedding.md) and [SDK reference](packages/loom_elixir/README.md) |
 | Integrate Airlock execution and verified usage | [Runtime admission](docs/runtime-admission.md), [accounting architecture](docs/internal/execution-accounting.md) |
 | Run coding agents in Git worktrees | [Loom Code and agent adapters](docs/coding-workflows.md) |
@@ -55,8 +55,9 @@ features from follow-up work. Historical plans are kept in the [archive](docs/ar
 | `apps/loom_trace` | Optional OpenTelemetry propagation and spans |
 | [Elixir SDK](packages/loom_elixir/README.md) | Public facades, builders, behaviours and host helpers |
 | [Server](packages/loom_server/README.md) / [Client](packages/loom_client/README.md) | Authenticated HTTP APIs and engine-independent applications/workers |
-| [Python worker SDK](packages/loom_python/README.md) | Standard-library Python workers with journaled steps, sleeps, waits, child runs and output streams |
+| [Python worker SDK](packages/loom_python/README.md) | Standard-library Python workers with journaled steps, sleeps, waits, child runs, output streams and an OpenAI Agents SDK adapter |
 | [JavaScript/TypeScript SDK](packages/loom_js/README.md) | Dependency-free run client, resumable stream reader (also in browsers), remote worker or push handler for HTTP functions with journaled steps, and a Vercel AI SDK adapter |
+| [Go SDK](packages/loom_go/README.md) | Standard-library Go workers with journaled steps, pauses, the run inbox, child runs, output streams and lifecycle hooks |
 | [Authoring](packages/loom_authoring/README.md) | Development commands, diagnostics and deterministic fixtures |
 | [Dashboard](packages/loom_dashboard/README.md) | Embeddable Phoenix LiveView interface |
 | [Airlock](packages/loom_airlock/README.md) | Optional execution/gateway adapter; needs a compatible Airlock checkout |

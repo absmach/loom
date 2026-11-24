@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Run the Python worker SDK and JavaScript SDK tests against a disposable Loom service.
+"""Run the Python, JavaScript and Go SDK tests against a disposable Loom service.
 
 Starts packages/loom_server/scripts/python_worker_host.exs (MIX_ENV=test, ETS storage),
 waits for its LOOM_READY line, runs the Python SDK's unit and integration tests and,
-when Node is installed, the JavaScript SDK's unit and integration tests with LOOM_URL set, and always
+when Node is installed, the JavaScript SDK's, and when Go is installed, the Go SDK's unit
+and integration tests, all with LOOM_URL set, and always
 stops the host. Exit status is non-zero if any suite fails.
 """
 
@@ -21,6 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SERVER = ROOT / "packages" / "loom_server"
 SDK = ROOT / "packages" / "loom_python"
 JS = ROOT / "packages" / "loom_js"
+GO = ROOT / "packages" / "loom_go"
 
 
 def main() -> int:
@@ -68,6 +70,13 @@ def main() -> int:
             status = status or javascript.returncode
         else:
             print("node not found: skipping the JavaScript SDK tests")
+        if shutil.which("go"):
+            # One build job and two threads keep the compile's memory bounded.
+            go_env = {**test_env, "GOFLAGS": "-p=1", "GOMAXPROCS": "2", "GOMEMLIMIT": "400MiB"}
+            golang = subprocess.run(["go", "test", "-count=1", "./..."], cwd=GO, env=go_env)
+            status = status or golang.returncode
+        else:
+            print("go not found: skipping the Go SDK tests")
         return status
     finally:
         host.terminate()

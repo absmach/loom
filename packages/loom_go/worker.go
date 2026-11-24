@@ -1,0 +1,372 @@
+package loom
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+	"time"
+)
+
+// Handler runs one attempt. Return a JSON-encodable value (or a Result) to
+// complete, a *Failed for a definite failure, and the error of Sleep, Wait,
+// Receive or Join as is so the attempt yields. Any other error or a panic is
+// reported as uncertain with reason executor_failed: for a journaled operation
+// whose open entries are all safe to repeat, Loom then starts a new attempt.
+type Handler func(c *Context) (any, error)
+
+// Result completes the attempt with an explicit receipt reference.
+type Result struct {
+	Output     any
+	ReceiptRef string
+}
+
+// Failed is a definite failure. Retryable false makes it final even under a step
+// retry policy; RetryAfter asks Loom to wait at least that long before a retry.
+type Failed struct {
+	Output     any
+	Retryable  *bool
+	RetryAfter time.Duration
+}
+
+func (f *Failed) Error() string { return fmt.Sprintf("loom: failed: %v", f.Output) }
+
+// Operation names a registered operation version.
+type Operation struct{ Name, Version string }
+
+// Completion is the body an attempt reports: outcome, output and receipt.
+type Completion map[string]any
+
+// Outcome is "completed", "failed", "uncertain" or "yielded".
+func (c Completion) Outcome() string { s, _ := c["outcome"].(string); return s }
+
+// Hooks run around every attempt. A step that pauses resumes on a new attempt
+// that starts with OnStart again. OnStart and Middleware fail the attempt like
+// the handler when they return an error; errors and panics in the later hooks are
+// logged only. OnFailure reports a failed or uncertain attempt, which may still
+// be retried; a definition's on_failure handler covers a run that finally fails.
+type Hooks struct {
+	OnStart    func(c *Context) error
+	OnSuccess  func(c *Context, output any)
+	OnFailure  func(c *Context, completion Completion)
+	OnWait     func(c *Context, completion Completion)
+	OnComplete func(c *Context, completion Completion)
+	// Middleware wraps OnStart and the handler, outermost first; call next.
+	Middleware []func(c *Context, next func() (any, error)) (any, error)
+}
+
+// Worker runs handlers for claimed attempts against one Loom service. Use a
+// worker credential.
+type Worker struct {
+	Client   *Client
+	Handlers map[Operation]Handler
+	// Name prefixes claim IDs (default "go"); Instance names this process for
+	// sticky definitions (default Name); Labels match a step's placement.
+	Name        string
+	Instance    string
+	Labels      map[string]string
+	Concurrency int           // attempts at once (default 1)
+	Heartbeat   time.Duration // lease renewal interval (default 10 s)
+	Hooks       Hooks
+	Logger      *slog.Logger
+}
+
+// Attempt is a discovered attempt.
+type Attempt struct {
+	WorkflowID       string `json:"workflow_id"`
+	AttemptID        string `json:"attempt_id"`
+	Operation        string `json:"operation"`
+	OperationVersion string `json:"operation_version"`
+}
+
+func (w *Worker) defaults() {
+	if w.Name == "" {
+		w.Name = "go"
+	}
+	if w.Instance == "" {
+		w.Instance = w.Name
+	}
+	if w.Concurrency < 1 {
+		w.Concurrency = 1
+	}
+	if w.Heartbeat <= 0 {
+		w.Heartbeat = 10 * time.Second
+	}
+	if w.Logger == nil {
+		w.Logger = slog.Default()
+	}
+	if w.Labels == nil {
+		w.Labels = map[string]string{}
+	}
+}
+
+func (w *Worker) operations() []map[string]string {
+	ops := make([]map[string]string, 0, len(w.Handlers))
+	for op := range w.Handlers {
+		ops = append(ops, map[string]string{"operation": op.Name, "version": op.Version})
+	}
+	sort.Slice(ops, func(i, j int) bool {
+		return ops[i]["operation"]+"\x00"+ops[i]["version"] < ops[j]["operation"]+"\x00"+ops[j]["version"]
+	})
+	return ops
+}
+
+// Discover lists the attempts currently waiting for this worker's operations.
+func (w *Worker) Discover(ctx context.Context) ([]Attempt, error) {
+	w.defaults()
+	var all []Attempt
+	after := ""
+	for {
+		body := map[string]any{"operations": w.operations(), "limit": 32, "labels": w.Labels,
+			"worker_instance": w.Instance}
+		if after != "" {
+			body["after_id"] = after
+		}
+		var page struct {
+			Attempts     []Attempt `json:"attempts"`
+			ScanComplete *bool     `json:"scan_complete"`
+			AfterID      string    `json:"after_id"`
+		}
+		if err := w.Client.Post(ctx, "/v1/worker/discover", body, &page); err != nil {
+			return all, err
+		}
+		all = append(all, page.Attempts...)
+		if page.ScanComplete == nil || *page.ScanComplete || page.AfterID == "" {
+			return all, nil
+		}
+		after = page.AfterID
+	}
+}
+
+// RunOnce handles every currently discoverable attempt, up to Concurrency at
+// once; it returns how many ran.
+func (w *Worker) RunOnce(ctx context.Context) (int, error) {
+	attempts, err := w.Discover(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		handled int
+		slots   = make(chan struct{}, w.Concurrency)
+	)
+	for _, a := range attempts {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func(a Attempt) {
+			defer func() { <-slots; wg.Done() }()
+			ok, err := w.Handle(ctx, a)
+			if err != nil {
+				w.Logger.Warn("loom attempt failed to report", "attempt_id", a.AttemptID, "error", err)
+			}
+			if ok {
+				mu.Lock()
+				handled++
+				mu.Unlock()
+			}
+		}(a)
+	}
+	wg.Wait()
+	return handled, nil
+}
+
+// Run polls until ctx is done. Errors are logged and polling continues.
+func (w *Worker) Run(ctx context.Context, poll time.Duration) error {
+	if poll <= 0 {
+		poll = 500 * time.Millisecond
+	}
+	for ctx.Err() == nil {
+		n, err := w.RunOnce(ctx)
+		if err != nil {
+			w.Logger.Warn("loom discovery failed", "error", err)
+		}
+		if n == 0 || err != nil {
+			select {
+			case <-ctx.Done():
+			case <-time.After(poll):
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+// Handle claims, runs and completes one attempt. It returns false when another
+// worker owns the attempt or no handler is registered for it.
+func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
+	w.defaults()
+	identity := map[string]string{"workflow_id": a.WorkflowID, "attempt_id": a.AttemptID,
+		"claim_id": w.Name + "-" + a.AttemptID}
+	claimBody := map[string]any{"labels": w.Labels, "worker_instance": w.Instance}
+	for k, v := range identity {
+		claimBody[k] = v
+	}
+	var claim struct {
+		Envelope rawJSON `json:"envelope"`
+	}
+	if err := w.Client.Post(ctx, "/v1/worker/claim", claimBody, &claim); err != nil {
+		if ErrorCode(err) != "" {
+			w.Logger.Info("loom skipping attempt", "attempt_id", a.AttemptID, "code", ErrorCode(err))
+			return false, nil
+		}
+		return false, err
+	}
+	if err := w.Client.Post(ctx, "/v1/worker/start", identity, nil); err != nil {
+		if ErrorCode(err) != "" {
+			return false, nil
+		}
+		return false, err
+	}
+	c, err := NewContext(ctx, w.Client, identity, []byte(claim.Envelope))
+	if err != nil {
+		return false, err
+	}
+	handler, ok := w.Handlers[Operation{c.Envelope.Operation, c.Envelope.OperationVersion}]
+	if !ok {
+		return false, nil
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { defer close(done); w.heartbeat(c, identity, stop) }()
+	completion := RunHandler(handler, c, w.Hooks, w.Logger)
+	close(stop)
+	<-done
+	body := map[string]any{}
+	for k, v := range identity {
+		body[k] = v
+	}
+	for k, v := range completion {
+		body[k] = v
+	}
+	return true, w.Client.Post(ctx, "/v1/worker/complete", body, nil)
+}
+
+func (w *Worker) heartbeat(c *Context, identity map[string]string, stop chan struct{}) {
+	for sequence := 1; ; sequence++ {
+		select {
+		case <-stop:
+			return
+		case <-time.After(w.Heartbeat):
+		}
+		body := map[string]any{"sequence": sequence}
+		for k, v := range identity {
+			body[k] = v
+		}
+		var r struct {
+			CancelRequested bool `json:"cancel_requested"`
+		}
+		if err := w.Client.Post(c.ctx, "/v1/worker/heartbeat", body, &r); err != nil {
+			w.Logger.Warn("loom heartbeat failed", "attempt_id", identity["attempt_id"], "error", err)
+			c.cancel(errors.New("lease_lost"))
+			return
+		}
+		if r.CancelRequested {
+			c.cancel(errors.New("cancel_requested"))
+		}
+	}
+}
+
+// RunHandler runs a handler for one attempt with hooks and maps its result to a
+// completion body. A nil logger uses slog.Default.
+func RunHandler(handler Handler, c *Context, hooks Hooks, logger *slog.Logger) Completion {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	run := func() (any, error) {
+		if hooks.OnStart != nil {
+			if err := hooks.OnStart(c); err != nil {
+				return nil, err
+			}
+		}
+		return handler(c)
+	}
+	for i := len(hooks.Middleware) - 1; i >= 0; i-- {
+		middleware, next := hooks.Middleware[i], run
+		run = func() (any, error) { return middleware(c, next) }
+	}
+	completion := settle(run, c, logger)
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				logger.Warn("loom lifecycle hook panicked", "attempt_id", c.AttemptID(), "panic", p)
+			}
+		}()
+		switch completion.Outcome() {
+		case "completed":
+			if hooks.OnSuccess != nil {
+				hooks.OnSuccess(c, completion["output"])
+			}
+		case "yielded":
+			if hooks.OnWait != nil {
+				hooks.OnWait(c, completion)
+			}
+		default:
+			if hooks.OnFailure != nil {
+				hooks.OnFailure(c, completion)
+			}
+		}
+		if hooks.OnComplete != nil {
+			hooks.OnComplete(c, completion)
+		}
+	}()
+	return completion
+}
+
+func settle(run func() (any, error), c *Context, logger *slog.Logger) (completion Completion) {
+	receipt := "loom-go:" + c.AttemptID()
+	defer func() {
+		if p := recover(); p != nil {
+			logger.Error("loom handler panicked", "attempt_id", c.AttemptID(), "panic", p)
+			completion = Completion{"outcome": "uncertain", "output": map[string]any{"reason": "executor_failed"},
+				"receipt_ref": receipt}
+		}
+	}()
+	value, err := run()
+	var (
+		yield      *Yield
+		continued  *ContinueAsNew
+		unresolved *UnresolvedEffect
+		failed     *Failed
+	)
+	switch {
+	case errors.As(err, &yield) || c.Yielded() != "":
+		key := c.Yielded()
+		if key == "" {
+			key = yield.Key
+		}
+		return Completion{"outcome": "yielded", "output": nil, "receipt_ref": "loom:yield:" + key}
+	case errors.As(err, &continued):
+		return Completion{"outcome": "completed", "output": map[string]any{"continued_as": continued.WorkflowID},
+			"receipt_ref": "loom:continue:" + continued.WorkflowID}
+	case errors.As(err, &unresolved):
+		return Completion{"outcome": "uncertain", "output": map[string]any{"reason": "unresolved_effect",
+			"key": unresolved.Key}, "receipt_ref": receipt}
+	case errors.As(err, &failed):
+		body := Completion{"outcome": "failed", "output": failed.Output, "receipt_ref": receipt}
+		if failed.Retryable != nil {
+			body["retryable"] = *failed.Retryable
+		}
+		if failed.RetryAfter > 0 {
+			body["retry_after_ms"] = failed.RetryAfter.Milliseconds()
+		}
+		return body
+	case err != nil:
+		logger.Error("loom handler failed", "attempt_id", c.AttemptID(), "error", err)
+		return Completion{"outcome": "uncertain", "output": map[string]any{"reason": "executor_failed"},
+			"receipt_ref": receipt}
+	}
+	if r, ok := value.(Result); ok {
+		if r.ReceiptRef != "" {
+			receipt = r.ReceiptRef
+		}
+		return Completion{"outcome": "completed", "output": r.Output, "receipt_ref": receipt}
+	}
+	return Completion{"outcome": "completed", "output": value, "receipt_ref": receipt}
+}
+
+// rawJSON keeps a JSON value undecoded.
+type rawJSON []byte
+
+func (r *rawJSON) UnmarshalJSON(b []byte) error { *r = append((*r)[:0], b...); return nil }

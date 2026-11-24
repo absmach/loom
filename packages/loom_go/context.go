@@ -1,0 +1,451 @@
+package loom
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"sync"
+	"time"
+)
+
+// Effect is a journal entry's effect; Loom decides recovery of an entry a lost
+// worker left open from it and the operation's recovery policy.
+type Effect string
+
+const (
+	// ReadOnly entries run again on a new attempt.
+	ReadOnly Effect = "read_only"
+	// Billable entries cost money; by default they run again within budget.
+	Billable Effect = "billable"
+	// IdempotentMutation entries are safe to repeat with the same idempotency key.
+	IdempotentMutation Effect = "idempotent_mutation"
+	// UncertainMutation entries suspend the run when left open, unless reconciled.
+	UncertainMutation Effect = "uncertain_mutation"
+)
+
+// Yield ends the attempt: Sleep, Wait, Receive and Join return it the first time.
+// Return it from the handler; Loom resumes the step with a new attempt later.
+type Yield struct{ Key string }
+
+func (y *Yield) Error() string { return "loom: attempt yields at " + y.Key }
+
+// IsYield reports whether err is (or wraps) a Yield.
+func IsYield(err error) bool {
+	var y *Yield
+	return errors.As(err, &y)
+}
+
+// UnresolvedEffect is an uncertain effect a lost attempt left open that the step's
+// reconcile check could not settle. The attempt ends uncertain.
+type UnresolvedEffect struct{ Key string }
+
+func (u *UnresolvedEffect) Error() string { return "loom: unresolved effect at " + u.Key }
+
+// ContinueAsNew ends the handler after ContinueAs started the successor run.
+type ContinueAsNew struct{ WorkflowID string }
+
+func (c *ContinueAsNew) Error() string { return "loom: continued as " + c.WorkflowID }
+
+// StepFailure, returned from a Step function, records a definite failure: the
+// step then returns a *StepError now and on every later attempt.
+type StepFailure struct{ Result any }
+
+func (f *StepFailure) Error() string { return fmt.Sprintf("loom: step failure %v", f.Result) }
+
+// StepError is a journaled step that recorded a failure.
+type StepError struct {
+	Key    string
+	Result json.RawMessage
+}
+
+func (e *StepError) Error() string { return fmt.Sprintf("loom: step %s failed: %s", e.Key, e.Result) }
+
+// Context is one claimed attempt, passed to the handler.
+type Context struct {
+	client   *Client
+	identity map[string]string
+	Envelope Envelope
+
+	ctx     context.Context
+	cancel  context.CancelCauseFunc
+	mu      sync.Mutex
+	yielded string
+}
+
+// Envelope is the claimed attempt's work: operation, generation and input.
+type Envelope struct {
+	Operation        string          `json:"operation"`
+	OperationVersion string          `json:"operation_version"`
+	Generation       int             `json:"generation"`
+	Input            json.RawMessage `json:"input"`
+	Raw              json.RawMessage `json:"-"`
+}
+
+// NewContext builds a context for one attempt (the Worker does this).
+func NewContext(parent context.Context, client *Client, identity map[string]string, envelope json.RawMessage) (*Context, error) {
+	var env Envelope
+	if err := json.Unmarshal(envelope, &env); err != nil {
+		return nil, err
+	}
+	env.Raw = envelope
+	ctx, cancel := context.WithCancelCause(parent)
+	return &Context{client: client, identity: identity, Envelope: env, ctx: ctx, cancel: cancel}, nil
+}
+
+// Context is cancelled when Loom requests cancellation or the lease is lost;
+// pass it to calls that should stop then.
+func (c *Context) Context() context.Context { return c.ctx }
+
+// AttemptID is this attempt's ID; WorkflowID its run.
+func (c *Context) AttemptID() string  { return c.identity["attempt_id"] }
+func (c *Context) WorkflowID() string { return c.identity["workflow_id"] }
+
+// Generation counts attempts of this step, from 1.
+func (c *Context) Generation() int { return c.Envelope.Generation }
+
+// WorkflowInput decodes the run input into out.
+func (c *Context) WorkflowInput(out any) error {
+	var input struct {
+		Workflow json.RawMessage `json:"workflow"`
+	}
+	if err := json.Unmarshal(c.Envelope.Input, &input); err != nil {
+		return err
+	}
+	if len(input.Workflow) == 0 {
+		return nil
+	}
+	return json.Unmarshal(input.Workflow, out)
+}
+
+// Yielded is the key the attempt paused at, or "".
+func (c *Context) Yielded() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.yielded
+}
+
+type reply struct {
+	State          string          `json:"state"`
+	Result         json.RawMessage `json:"result"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	WaitOutcome    string          `json:"wait_outcome"`
+}
+
+func (c *Context) begin(fields map[string]any) (*reply, error) {
+	if key := c.Yielded(); key != "" {
+		return nil, &Yield{Key: key}
+	}
+	body := map[string]any{}
+	for k, v := range c.identity {
+		body[k] = v
+	}
+	for k, v := range fields {
+		body[k] = v
+	}
+	var r reply
+	if err := c.client.Post(c.ctx, "/v1/worker/journal_begin", body, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (c *Context) commit(key, outcome string, result any) error {
+	body := map[string]any{"key": key, "outcome": outcome, "result": result}
+	for k, v := range c.identity {
+		body[k] = v
+	}
+	return c.client.Post(c.ctx, "/v1/worker/journal_commit", body, nil)
+}
+
+func (c *Context) pause(fields map[string]any) (*reply, error) {
+	r, err := c.begin(fields)
+	if err != nil {
+		return nil, err
+	}
+	if r.State == "yield" {
+		key := fields["key"].(string)
+		c.mu.Lock()
+		c.yielded = key
+		c.mu.Unlock()
+		return nil, &Yield{Key: key}
+	}
+	return r, nil
+}
+
+// StepInfo is passed to a Step function.
+type StepInfo struct {
+	// IdempotencyKey is the same on every attempt of this entry; pass it to APIs
+	// that deduplicate.
+	IdempotencyKey string
+}
+
+// Settlement is a reconcile check's answer for an effect a lost attempt left open:
+// Outcome "completed" or "failed" with Result, or "not_started" to run it now.
+type Settlement struct {
+	Outcome string
+	Result  any
+}
+
+// StepOptions are optional Step settings.
+type StepOptions struct {
+	// Input is recorded with the entry; a later attempt with different input under
+	// the same key fails with journal_divergence.
+	Input any
+	// Reconcile settles an uncertain effect a lost attempt left open (with recovery
+	// uncertain: reconcile); nil means it cannot tell.
+	Reconcile func(idempotencyKey string) (*Settlement, error)
+}
+
+// Step runs fn once for this step under key, or returns its recorded result.
+// Return a *StepFailure from fn to record a failure; any other error leaves the
+// entry open and is returned, and Loom decides recovery from effect.
+func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, error), opts ...StepOptions) (T, error) {
+	var zero T
+	var o StepOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	r, err := c.begin(map[string]any{"key": key, "effect": string(effect), "input": o.Input})
+	if err != nil {
+		return zero, err
+	}
+	switch r.State {
+	case "completed":
+		return decode[T](r.Result)
+	case "failed":
+		return zero, &StepError{Key: key, Result: r.Result}
+	case "unknown":
+		var s *Settlement
+		if o.Reconcile != nil {
+			if s, err = o.Reconcile(r.IdempotencyKey); err != nil {
+				return zero, err
+			}
+		}
+		switch {
+		case s != nil && s.Outcome == "completed":
+			if err := c.commit(key, "completed", s.Result); err != nil {
+				return zero, err
+			}
+			return roundTrip[T](s.Result)
+		case s != nil && s.Outcome == "failed":
+			if err := c.commit(key, "failed", s.Result); err != nil {
+				return zero, err
+			}
+			raw, _ := json.Marshal(s.Result)
+			return zero, &StepError{Key: key, Result: raw}
+		case s == nil || s.Outcome != "not_started":
+			return zero, &UnresolvedEffect{Key: key}
+		}
+	}
+	value, err := fn(StepInfo{IdempotencyKey: r.IdempotencyKey})
+	var failure *StepFailure
+	if errors.As(err, &failure) {
+		if err := c.commit(key, "failed", failure.Result); err != nil {
+			return zero, err
+		}
+		raw, _ := json.Marshal(failure.Result)
+		return zero, &StepError{Key: key, Result: raw}
+	}
+	if err != nil {
+		return zero, err
+	}
+	if err := c.commit(key, "completed", value); err != nil {
+		return zero, err
+	}
+	return value, nil
+}
+
+func decode[T any](raw json.RawMessage) (T, error) {
+	var v T
+	if len(raw) == 0 || string(raw) == "null" {
+		return v, nil
+	}
+	err := json.Unmarshal(raw, &v)
+	return v, err
+}
+
+func roundTrip[T any](value any) (T, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return decode[T](raw)
+}
+
+// Sleep pauses the step for d without holding this worker.
+func (c *Context) Sleep(key string, d time.Duration) error {
+	_, err := c.pause(map[string]any{"key": key, "kind": "sleep", "duration_ms": max(1, d.Milliseconds())})
+	return err
+}
+
+// SleepUntil pauses the step until t; the time is recorded, so replays match.
+func (c *Context) SleepUntil(key string, t time.Time) error {
+	_, err := c.pause(map[string]any{"key": key, "kind": "sleep", "until_unix_ms": t.UnixMilli()})
+	return err
+}
+
+// Wait waits up to timeout for the named signal: (value, true) or (nil, false) on timeout.
+func (c *Context) Wait(key, signal string, timeout time.Duration) (json.RawMessage, bool, error) {
+	r, err := c.pause(map[string]any{"key": key, "kind": "wait", "signal_name": signal, "timeout_ms": timeout.Milliseconds()})
+	if err != nil {
+		return nil, false, err
+	}
+	if r.WaitOutcome == "timed_out" {
+		return nil, false, nil
+	}
+	return r.Result, true, nil
+}
+
+// Condition matches an event payload path; build it with Equals or NotEquals.
+type Condition map[string]any
+
+// Equals matches a payload whose value at path equals value.
+func Equals(path []string, value any) Condition { return Condition{"path": path, "equals": value} }
+
+// NotEquals matches a payload whose value at path differs from value.
+func NotEquals(path []string, value any) Condition {
+	return Condition{"path": path, "not_equals": value}
+}
+
+// Event is a published event a step received.
+type Event struct {
+	ID      string          `json:"id"`
+	Type    string          `json:"type"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+// WaitForEvent waits up to timeout for the next event of eventType published in
+// this run's scope whose payload matches every condition (at most 8). It returns
+// nil on timeout. Only events published after the wait was recorded count.
+func (c *Context) WaitForEvent(key, eventType string, timeout time.Duration, match ...Condition) (*Event, error) {
+	if match == nil {
+		match = []Condition{}
+	}
+	r, err := c.pause(map[string]any{"key": key, "kind": "event", "event_type": eventType, "filter": match,
+		"timeout_ms": timeout.Milliseconds()})
+	if err != nil || r.WaitOutcome == "timed_out" {
+		return nil, err
+	}
+	var e Event
+	return &e, json.Unmarshal(r.Result, &e)
+}
+
+// Message is one message sent to the run's inbox.
+type Message struct {
+	MessageID    string          `json:"message_id"`
+	Sequence     int64           `json:"sequence"`
+	Value        json.RawMessage `json:"value"`
+	SentAtUnixMs int64           `json:"sent_at_unix_ms"`
+}
+
+// Receive takes the next message sent to this run, in send order. If none is
+// queued it waits up to timeout without holding this worker and returns nil on
+// timeout; a zero timeout never waits. Use a new key for each receive.
+func (c *Context) Receive(key string, timeout time.Duration) (*Message, error) {
+	r, err := c.pause(map[string]any{"key": key, "kind": "receive", "timeout_ms": timeout.Milliseconds()})
+	if err != nil || len(r.Result) == 0 || string(r.Result) == "null" {
+		return nil, err
+	}
+	var m Message
+	return &m, json.Unmarshal(r.Result, &m)
+}
+
+// Waitpoint is a token whose URL delivers one signal to this step without a credential.
+type Waitpoint struct {
+	Token string
+	URL   string
+}
+
+// CreateWaitpoint creates (or returns the recorded) token for signal; a POST of
+// {"value": ...} to its URL delivers that signal once. Keep it secret.
+func (c *Context) CreateWaitpoint(key, signal string) (Waitpoint, error) {
+	r, err := c.begin(map[string]any{"key": key, "kind": "token", "signal_name": signal})
+	if err != nil {
+		return Waitpoint{}, err
+	}
+	var result struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(r.Result, &result); err != nil {
+		return Waitpoint{}, err
+	}
+	return Waitpoint{Token: result.Token, URL: c.client.URL + "/v1/waitpoints/" + url.PathEscape(result.Token)}, nil
+}
+
+// ContinueAs starts a run of the same definition with input (fresh deadline,
+// journal and limits) and returns a *ContinueAsNew to return from the handler;
+// the step completes with {"continued_as": id}.
+func (c *Context) ContinueAs(input any) error {
+	const key = "loom:continue"
+	r, err := c.begin(map[string]any{"key": key, "kind": "continue", "input": input})
+	if err != nil {
+		return err
+	}
+	if r.State != "completed" {
+		return &StepError{Key: key, Result: r.Result}
+	}
+	var result struct {
+		WorkflowID string `json:"workflow_id"`
+	}
+	if err := json.Unmarshal(r.Result, &result); err != nil {
+		return err
+	}
+	return &ContinueAsNew{WorkflowID: result.WorkflowID}
+}
+
+// Spawn starts a child run of the definition declared as name; returns its ID.
+func (c *Context) Spawn(key, name string, input any) (string, error) {
+	r, err := c.begin(map[string]any{"key": key, "kind": "spawn", "child": name, "input": input})
+	if err != nil {
+		return "", err
+	}
+	if r.State != "completed" {
+		return "", &StepError{Key: key, Result: r.Result}
+	}
+	var result struct {
+		WorkflowID string `json:"workflow_id"`
+	}
+	return result.WorkflowID, json.Unmarshal(r.Result, &result)
+}
+
+// Child is a joined child run's outcome.
+type Child struct {
+	Status     string          `json:"status"`
+	WorkflowID string          `json:"workflow_id"`
+	Output     json.RawMessage `json:"output"`
+}
+
+// Join waits for spawned children (by spawn key) without holding this worker.
+func (c *Context) Join(key string, spawnKeys ...string) (map[string]Child, error) {
+	r, err := c.pause(map[string]any{"key": key, "kind": "join", "keys": spawnKeys})
+	if err != nil {
+		return nil, err
+	}
+	children := map[string]Child{}
+	return children, json.Unmarshal(r.Result, &children)
+}
+
+// Emit appends data (JSON) to the run's output stream; returns its sequence.
+func (c *Context) Emit(channel string, data any) (int64, error) {
+	body := map[string]any{"channel": channel, "data": data}
+	for k, v := range c.identity {
+		body[k] = v
+	}
+	var r struct {
+		Sequence int64 `json:"sequence"`
+	}
+	err := c.client.Post(c.ctx, "/v1/worker/stream_emit", body, &r)
+	return r.Sequence, err
+}
+
+// Log records a structured log line in the run's output stream (channel "log").
+func (c *Context) Log(level, message string, fields map[string]any) (int64, error) {
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	return c.Emit("log", map[string]any{"level": level, "message": message, "fields": fields,
+		"at_unix_ms": time.Now().UnixMilli()})
+}
