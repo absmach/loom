@@ -155,7 +155,8 @@ creation_key(S) -> {maps:get(created_at_unix_ms, S), maps:get(workflow_id, S)}.
 cursor_binding(Instance, Context, Query) ->
     Filters = #{from => maps:get(created_from_unix_ms, Query, 0),
         before => maps:get(created_before_unix_ms, Query, 9007199254740991),
-        status => maps:get(status, Query, all), search => maps:get(search, Query, <<>>)},
+        status => maps:get(status, Query, all), search => maps:get(search, Query, <<>>),
+        tag => maps:get(tag, Query, none)},
     binary:encode_hex(crypto:hash(sha256, term_to_binary({maps:get(instance_id, loom_instance:options(Instance)),
         maps:get(scope, Context), Filters}, [deterministic])), lowercase).
 encode_cursor({Created, Id}, Binding) ->
@@ -319,7 +320,10 @@ matches(Summary, Query) ->
     Created = maps:get(created_at_unix_ms, Summary),
     InRange = Created >= maps:get(created_from_unix_ms, Query, 0) andalso
         Created < maps:get(created_before_unix_ms, Query, 9007199254740991),
-    InRange andalso Status =:= maps:get(status, Summary) andalso matches_search(Summary, maps:get(search, Query, <<>>)).
+    InRange andalso Status =:= maps:get(status, Summary) andalso matches_search(Summary, maps:get(search, Query, <<>>))
+        andalso matches_tag(Summary, maps:get(tag, Query, none)).
+matches_tag(_, none) -> true;
+matches_tag(Summary, Tag) -> lists:member(Tag, maps:get(tags, Summary, [])).
 matches_search(_, <<>>) -> true;
 matches_search(Summary, Search) ->
     Text = string:casefold(iolist_to_binary(lists:join(<<" ">>,

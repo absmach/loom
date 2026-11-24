@@ -286,6 +286,7 @@ summary(Project) ->
         scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
         host_run_id => maps:get(host_run_id, maps:get(submission, W)), name => maps:get(name, Definition),
         session => maps:get(session, maps:get(submission, W), null),
+        tags => maps:get(tags, maps:get(submission, W), []),
         continued_from => maps:get(continued_from, W, null),
         handles_failure_of => maps:get(handles_failure_of, W, null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),

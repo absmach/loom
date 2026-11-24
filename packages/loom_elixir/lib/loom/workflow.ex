@@ -206,7 +206,7 @@ defmodule Loom.Workflow do
       host_run_id: host_run_id,
       input: input
     }
-    |> Map.merge(Map.new(Keyword.take(options, [:priority])))
+    |> Map.merge(Map.new(Keyword.take(options, [:priority, :tags])))
   end
 
   @doc """

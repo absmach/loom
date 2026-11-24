@@ -51,10 +51,11 @@ for evidence_schema, collection in [(MEASUREMENTS, "counters"), (ATTRIBUTION, "i
                                  "else": {"properties": {collection: {"maxItems": 0}}}}]
 SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID,
               "input": JSON_VALUE, "session": SESSION, "expected_definition_digest": string(64, 64),
-              "priority": enum("low", "normal", "high", "critical")}, ["session", "expected_definition_digest", "priority"])
+              "priority": enum("low", "normal", "high", "critical"),
+              "tags": array(string(64), 1, 16)}, ["session", "expected_definition_digest", "priority", "tags"])
 STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
-LIST = {**PAGE, "after_id": string(), "order": enum("workflow_id", "created_desc"),
+LIST = {**PAGE, "tag": string(64), "after_id": string(), "order": enum("workflow_id", "created_desc"),
         "search": string(), "status": STATUS, "created_from_unix_ms": integer(),
         "created_before_unix_ms": integer(), "scan_limit": integer(1, 200000),
         "include_execution": BOOL, "execution_scan_limit": integer(1, 200000),

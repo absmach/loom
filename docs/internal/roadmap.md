@@ -94,7 +94,8 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 7. Parity | On-failure handlers: a definition's `on_failure` definition runs once, durably, when a run fails, with the failed run's details | Shipped on main |
 | 7. Parity | Per-step `timeout_ms` from dispatch: unclaimed remote attempts fail as `not_started`, running ones are stopped (reads fail) or recovered as lost workers | Shipped on main |
 | 7. Parity | `sleepUntil` (absolute time recorded in the journal) and `ctx.log` structured logs in the run stream | Shipped on main |
-| 7. Parity | Run TTL; run tags and metadata; waitpoint tokens; run replay; event batching; payload encryption; SDK lifecycle hooks; agent sessions; OpenAI Agents SDK, MCP and Go SDK | Planned |
+| 7. Parity | Run tags: up to 16 per submission, in projections and as a list filter | Shipped on main |
+| 7. Parity | Run TTL; mutable run metadata; waitpoint tokens; run replay; event batching; payload encryption; SDK lifecycle hooks; agent sessions; OpenAI Agents SDK, MCP and Go SDK | Planned |
 | 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | Shipped on main |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would

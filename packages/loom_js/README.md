@@ -23,6 +23,7 @@ const loom = new Client({ url: "https://loom.example", token: () => readAppToken
 const { workflow_id } = await loom.submit({
   command_id: "order-42", workflow: "research", version: "1",
   host_run_id: "order-42", input: { question: "..." }, priority: "high",
+  tags: ["customer:acme"],          // filter later with listRuns({ tag: "customer:acme" })
 });
 
 // Up to 100 runs in one call; each item is accepted or rejected on its own, in order.

@@ -734,7 +734,8 @@ defmodule Loom.Server.Router do
            keys(body, ~w(command_id workflow version host_run_id input), [
              "session",
              "expected_definition_digest",
-             "priority"
+             "priority",
+             "tags"
            ]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
@@ -742,14 +743,15 @@ defmodule Loom.Server.Router do
          :ok <- definition_digest(body, definition),
          {:ok, input} <- Command.input(body["input"]),
          {:ok, session} <- session(body),
-         {:ok, priority} <- priority(body) do
+         {:ok, priority} <- priority(body),
+         {:ok, tags} <- tags(body) do
       command =
         Loom.Workflow.submission(
           definition,
           body["command_id"],
           body["host_run_id"],
           input,
-          priority
+          priority ++ tags
         )
 
       command = if session, do: Map.put(command, :session, session), else: command
@@ -767,6 +769,15 @@ defmodule Loom.Server.Router do
 
   defp priority(%{"priority" => _}), do: {:error, :invalid_request}
   defp priority(_), do: {:ok, []}
+
+  defp tags(%{"tags" => tags}) when is_list(tags) and length(tags) in 1..16 do
+    if Enum.all?(tags, &(is_binary(&1) and byte_size(&1) <= 64 and String.valid?(&1))),
+      do: {:ok, [tags: tags]},
+      else: {:error, :invalid_request}
+  end
+
+  defp tags(%{"tags" => _}), do: {:error, :invalid_request}
+  defp tags(_), do: {:ok, []}
 
   defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])
   defp session(_), do: {:ok, nil}

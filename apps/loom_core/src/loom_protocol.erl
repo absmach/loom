@@ -302,7 +302,7 @@ schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
 schema(activity) -> object(#{schema_version => version, kind => {enum, [log, event]},
     level => {enum, [debug, info, warning, error]}, text => {text, 2048},
     metadata => {optional, json}});
-schema(workflow_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100},
+schema(workflow_list) -> object(#{schema_version => version, tag => {optional, {text, 64}}, after_id => {text, 256}, limit => {integer, 1, 100},
     include_execution => {optional, {enum, [true, false]}},
     execution_scan_limit => {optional, {integer, 1, 200000}},
     include_usage => {optional, {enum, [true, false]}},
@@ -405,6 +405,8 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
     host_run_id => id, definition => schema(definition), input => json,
     session => {optional, session_schema()},
     priority => {optional, {enum, [low, normal, high, critical]}},
+    %% Labels for finding runs: at most 16, filterable when listing.
+    tags => {optional, {list, {text, 64}, 1, 16}},
     parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
         span_id => {optional, id}})}});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,

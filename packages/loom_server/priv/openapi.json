@@ -2616,6 +2616,17 @@
                       "high",
                       "critical"
                     ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 0,
+                      "maxLength": 64,
+                      "x-max-utf8-bytes": 64
+                    },
+                    "minItems": 1,
+                    "maxItems": 16
                   }
                 },
                 "required": [
@@ -2655,6 +2666,17 @@
               "minLength": 0,
               "maxLength": 1024,
               "x-max-utf8-bytes": 1024
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 64,
+              "x-max-utf8-bytes": 64
             }
           },
           {
@@ -3098,6 +3120,17 @@
                             "high",
                             "critical"
                           ]
+                        },
+                        "tags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 0,
+                            "maxLength": 64,
+                            "x-max-utf8-bytes": 64
+                          },
+                          "minItems": 1,
+                          "maxItems": 16
                         }
                       },
                       "required": [
@@ -4744,6 +4777,17 @@
                       "critical"
                     ]
                   },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 0,
+                      "maxLength": 64,
+                      "x-max-utf8-bytes": 64
+                    },
+                    "minItems": 1,
+                    "maxItems": 16
+                  },
                   "span_id": {
                     "type": "string",
                     "minLength": 1,
@@ -6289,6 +6333,17 @@
         "operationId": "aggregate",
         "summary": "Aggregate",
         "parameters": [
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 64,
+              "x-max-utf8-bytes": 64
+            }
+          },
           {
             "name": "search",
             "in": "query",

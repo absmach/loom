@@ -108,6 +108,18 @@ defmodule Loom.Server.FlowHttpTest do
     assert {:error, %{status: 422}} = Loom.Client.submit_many(c.app, [])
   end
 
+  test "runs submitted with tags are listed by tag", c do
+    tagged = Map.put(body("remote", "t1", %{}), "tags", ["customer:acme"])
+    {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, tagged)
+    {:ok, run} = Loom.Client.get(c.app, id)
+    assert run["tags"] == ["customer:acme"]
+    {:ok, %{"workflows" => [listed]}} = Loom.Client.list(c.app, tag: "customer:acme")
+    assert listed["workflow_id"] == id
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.submit(c.app, Map.put(body("remote", "t2", %{}), "tags", [1]))
+  end
+
   defp body(workflow, command, input),
     do: %{
       "command_id" => command,

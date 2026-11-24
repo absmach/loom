@@ -14,6 +14,7 @@ defmodule Loom.Server.Query do
       contributor_limit: {:integer, 1, 100}
     ],
     list: [
+      tag: {:text, 64},
       after_id: {:text, 256},
       limit: {:integer, 1, 100},
       order: {:enum, [:workflow_id, :created_desc]},

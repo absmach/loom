@@ -73,6 +73,10 @@ worker execution remain separate work.
 
 ### Run listing
 
+Submissions may carry `tags`: 1–16 strings of at most 64 bytes, such as
+`"customer:acme"`. Run projections report them, and `GET /v1/runs?tag=customer:acme`
+lists only runs with that tag (combined with the other filters, before paging).
+
 | Option | Type/bound | Default or behavior |
 | --- | --- | --- |
 | `limit` | Integer 1–100 | 50 |
