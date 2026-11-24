@@ -25,6 +25,19 @@ class Yield(BaseException):
         self.key = key
 
 
+class UnresolvedEffect(BaseException):
+    """An uncertain effect a lost attempt left open that ``reconcile`` could not settle.
+
+    The attempt ends ``uncertain`` with reason ``unresolved_effect`` and the
+    operation's recovery policy decides: suspend for a person or fail the step. Like
+    ``Yield`` it derives from BaseException, so ``except Exception`` does not catch it.
+    """
+
+    def __init__(self, key: str):
+        super().__init__(key)
+        self.key = key
+
+
 class Failed(Exception):
     """Raise from a handler to report a definite failure.
 
@@ -89,7 +102,8 @@ class Context:
     def _begin(self, fields: Dict[str, Any]) -> Dict[str, Any]:
         return self._client.post("/v1/worker/journal_begin", {**self.identity, **fields})
 
-    def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None) -> Any:
+    def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
+             reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None) -> Any:
         """Run ``fn`` once for this step, or return its recorded result.
 
         ``fn`` returns the JSON result; a one-argument ``fn`` receives the entry's
@@ -98,7 +112,10 @@ class Context:
         Any other exception leaves the entry open and propagates; Loom decides recovery
         from ``effect`` and the operation's recovery policy (read_only,
         idempotent_mutation and, by default, billable entries run again on a new
-        attempt; uncertain_mutation entries suspend the run for inspection).
+        attempt; uncertain_mutation entries suspend the run for inspection, or are settled
+        by ``reconcile`` when the operation registered ``recovery: %{uncertain: :reconcile}``).
+        ``reconcile(idempotency_key)`` returns ``{"completed": result}``, ``{"failed": result}``,
+        ``{"not_started": True}`` (the call runs now) or None when it cannot tell.
         """
         if effect not in EFFECTS:
             raise ValueError(f"unknown effect {effect!r}")
@@ -110,6 +127,16 @@ class Context:
             return reply.get("result")
         if state == "failed":
             raise StepError(key, reply.get("result"))
+        if state == "unknown":
+            answer = reconcile(reply.get("idempotency_key")) if reconcile else None
+            if answer and "completed" in answer:
+                self._commit(key, "completed", answer["completed"])
+                return answer["completed"]
+            if answer and "failed" in answer:
+                self._commit(key, "failed", answer["failed"])
+                raise StepError(key, answer["failed"])
+            if not (answer and answer.get("not_started")):
+                raise UnresolvedEffect(key)
         try:
             # A one-argument fn receives the entry's idempotency key, stable across
             # attempts, for APIs that deduplicate.

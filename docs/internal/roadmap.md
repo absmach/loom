@@ -89,7 +89,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 4. Flow control | Second SDK: [JavaScript/TypeScript](../../packages/loom_js/README.md) run client and remote worker with journaled steps, sleeps, waits, spawn/join, placement labels and bounded concurrency; same kill-a-worker demo as Python | Shipped on main |
 | 5. Execution | Push-based HTTP/serverless workers: Loom invokes a signed HTTPS endpoint per attempt, reusing claims, leases and the journal; JavaScript `createPushHandler` | Shipped on main: [design](design/push-workers.md), [guide](../push-endpoints.md); JavaScript and Python handlers, pausing before the deadline, 202 completion, address pinning, attempt evidence, inventory and metrics |
 | 5. Execution | Qualified Airlock sandbox runner | Planned |
-| 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | R1 shipped on main; R2 proposed |
+| 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | Shipped on main |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would
 contradict the no-replay effect rule), a Loom-operated compute cloud, batch tasks,

@@ -140,7 +140,7 @@ handle_event(info, retry_due, retry_waiting, D) ->
 handle_event(Type, {fail_running, Reason}, running, D = #{task := T}) ->
     {Status, Recorded, Next} = case worker_lost(D) of
         {retry, Lost} -> {retry_waiting, #{worker_lost => true, automatic_retry => recovery(Lost)}, Lost};
-        final -> {uncertain, {failed, Reason}, D}
+        final -> escalate(uncertain, {failed, Reason}, D)
     end,
     transition(Type, Status, Next#{task => T#task{execution_history = T#task.execution_history ++ [Recorded]}});
 handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:= approve; Decision =:= reject ->
@@ -180,13 +180,17 @@ automatic_retry(Status, not_applicable, #{output := #{<<"reason">> := <<"executo
         when Status =:= failed; Status =:= uncertain ->
     case worker_lost(D) of
         {retry, Next} -> {retry_waiting, Recorded#{worker_lost => true, automatic_retry => recovery(Next)}, Next};
+        final when Status =:= uncertain -> escalate(uncertain, Recorded, D);
         final -> automatic_retry(Status, plain, R, Recorded, D)
     end;
+%% A reconcile check could not settle an uncertain effect.
+automatic_retry(uncertain, not_applicable, #{output := #{<<"reason">> := <<"unresolved_effect">>}}, Recorded, D) ->
+    escalate(uncertain, Recorded, D);
 automatic_retry(uncertain, not_applicable, _, Recorded, D = #{execution := #execution{result = #{remote_worker := RW}}})
         when not is_map_key(reported_result, RW) ->
     case worker_lost(D) of
         {retry, Next} -> {retry_waiting, Recorded#{worker_lost => true, automatic_retry => recovery(Next)}, Next};
-        final -> {uncertain, Recorded, D}
+        final -> escalate(uncertain, Recorded, D)
     end;
 automatic_retry(failed, Loop, R, Recorded, D = #{task := T, options := O, execution := E})
         when Loop =:= not_applicable; Loop =:= plain ->
@@ -203,6 +207,17 @@ automatic_retry(failed, Loop, R, Recorded, D = #{task := T, options := O, execut
 automatic_retry(Status, _, _, Recorded, D) -> {Status, Recorded, D}.
 
 recovery(#{execution := #execution{result = #{automatic_retry := Info}}}) -> Info.
+
+%% Recovery policy `on_unresolved: fail`: an effect nothing could settle fails the
+%% step instead of suspending the run, so autonomous workflows never wait for a
+%% person. The open journal entry stays recorded as open.
+escalate(uncertain, Recorded, D = #{options := O, execution := #execution{result = #{intent := I}}}) ->
+    case loom_journal:journaled(O, I) andalso maps:get(on_unresolved, loom_journal:recovery(O, I)) =:= fail of
+        true when is_map(Recorded) -> {failed, Recorded#{unresolved_effect => escalated}, D};
+        true -> {failed, Recorded, D};
+        false -> {uncertain, Recorded, D}
+    end;
+escalate(Status, Recorded, D) -> {Status, Recorded, D}.
 
 %% A yielded attempt pauses the step on its pending journal entry. Yielding
 %% without a recorded sleep or wait is a protocol error and fails the step.

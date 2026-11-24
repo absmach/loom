@@ -104,10 +104,12 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
  * returning an async iterable is recorded with its final value.
  *
  * options:
- *   effect   Default journal effect of a tool call (default "uncertain_mutation").
- *   effects  Per-tool effects, such as { search: "read_only" }.
+ *   effect     Default journal effect of a tool call (default "uncertain_mutation").
+ *   effects    Per-tool effects, such as { search: "read_only" }.
+ *   reconcile  Per-tool checks that settle a call a lost attempt left open:
+ *              { sendEmail: (input, { idempotencyKey }) => ({ completed: result }) | null }.
  */
-export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effects = {} } = {}) {
+export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effects = {}, reconcile = {} } = {}) {
   return Object.fromEntries(Object.entries(tools).map(([name, tool]) => {
     if (typeof tool?.execute !== "function") return [name, tool];
     const execute = tool.execute;
@@ -123,7 +125,10 @@ export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effe
           value = last;
         }
         return encode(value);
-      }, { input: encode(input ?? null) }).then(decode),
+      }, {
+        input: encode(input ?? null),
+        ...(reconcile[name] ? { reconcile: async (call) => encode(await reconcile[name](input, call)) } : {}),
+      }).then(decode),
     }];
   }));
 }

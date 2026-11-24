@@ -48,6 +48,9 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
                     throw:{submission_error, SubmissionError} -> {submission_error, SubmissionError};
                     %% A journaled sleep or wait ends the attempt; the step waits.
                     throw:{loom_journal_yield, _} when Dispatch =:= execute -> yielded(Envelope, Registration);
+                    %% A reconcile check could not settle an uncertain effect.
+                    throw:{loom_journal_unresolved, _} when Dispatch =:= execute ->
+                        (failed(Envelope, <<"unresolved_effect">>))#{outcome => uncertain};
                     _:_ when Dispatch =:= submit -> {submission_error, <<"submission_failed">>};
                     _:_ -> ambiguous_dispatch(Dispatch, Envelope, <<"executor_failed">>)
                 end,

@@ -98,6 +98,14 @@ A one-argument step function receives the entry's idempotency key, the same on e
 attempt: pass it to APIs that deduplicate (`lambda key: stripe.charge(..., idempotency_key=key)`)
 and declare the step `idempotent_mutation`, so a lost worker never charges twice.
 
+With `recovery: %{uncertain: :reconcile}` registered, an uncertain call a lost attempt
+left open is settled by the step's check instead of a person:
+`ctx.step("send", "uncertain_mutation", send, reconcile=lambda key: {"completed": found} if (found := mail.find(id)) else None)`.
+It returns `{"completed": result}`, `{"failed": result}`, `{"not_started": True}` (the
+call runs now) or None; an unsettled effect raises `UnresolvedEffect`, which ends the
+attempt `uncertain`. With `on_unresolved: :fail` such an effect fails the step instead
+of suspending the run.
+
 The worker renews each claimed attempt's lease every 10 seconds and sets
 `ctx.cancelled` when Loom requests cancellation or renewal fails; long handlers should
 check it between steps. A request whose reply is lost is retried with the same body,

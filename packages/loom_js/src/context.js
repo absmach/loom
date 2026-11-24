@@ -44,6 +44,19 @@ export class StepError extends Error {
   }
 }
 
+/**
+ * An uncertain effect a lost attempt left open that the step's reconcile check could
+ * not settle. The attempt ends `uncertain` with reason `unresolved_effect`, and the
+ * operation's recovery policy decides: suspend for a person or fail the step.
+ */
+export class UnresolvedEffect extends Error {
+  constructor(key) {
+    super(`could not tell whether step ${key} took effect`);
+    this.name = "UnresolvedEffect";
+    this.key = key;
+  }
+}
+
 /** Throw inside a step function to record a definite failure with `result`. */
 export class StepFailure extends Error {
   constructor(result = null) {
@@ -109,14 +122,30 @@ export class Context {
    * error leaves the entry open and propagates; Loom decides recovery from `effect`
    * and the operation's recovery policy (read_only, idempotent_mutation and, by
    * default, billable entries run again on a new attempt; uncertain_mutation entries
-   * suspend the run for inspection).
+   * suspend the run for inspection, or are settled by `reconcile` when the operation
+   * registered `recovery: %{uncertain: :reconcile}`). `reconcile({ idempotencyKey })`
+   * answers `{ completed: result }`, `{ failed: result }`, `{ notStarted: true }`
+   * (the call runs now) or null when it cannot tell.
    */
-  async step(key, effect, fn, { input } = {}) {
+  async step(key, effect, fn, { input, reconcile } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
     if (this.beforeStep) await this.beforeStep(key);
     const reply = await this.#begin({ key, effect, input: input ?? null });
     if (reply.state === "completed") return reply.result ?? null;
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);
+    if (reply.state === "unknown") {
+      // A lost attempt left this uncertain effect open: ask the reconcile check.
+      const answer = reconcile ? await reconcile({ idempotencyKey: reply.idempotency_key ?? null }) : null;
+      if (answer && "completed" in answer) {
+        await this.#commit(key, "completed", answer.completed);
+        return answer.completed ?? null;
+      }
+      if (answer && "failed" in answer) {
+        await this.#commit(key, "failed", answer.failed);
+        throw new StepError(key, answer.failed ?? null);
+      }
+      if (!answer?.notStarted) throw new UnresolvedEffect(key);
+    }
     let result;
     try {
       // The key is the same for every attempt of this entry: pass it to APIs that

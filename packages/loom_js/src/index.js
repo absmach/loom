@@ -4,6 +4,6 @@
 export { LoomError, TransportError } from "./errors.js";
 export { Client } from "./client.js";
 export { followRun, streamRun, LoomStreamError } from "./stream.js";
-export { Context, EFFECTS, Failed, StepError, StepFailure, Yield, isYield } from "./context.js";
+export { Context, EFFECTS, Failed, StepError, StepFailure, UnresolvedEffect, Yield, isYield } from "./context.js";
 export { Result, Worker, runHandler } from "./worker.js";
 export { createPushHandler, toLambdaHandler, toNodeHandler } from "./push.js";

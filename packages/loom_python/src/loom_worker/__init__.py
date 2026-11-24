@@ -6,10 +6,10 @@ attempt reuses completed work instead of repeating it.
 """
 
 from .client import Client, LoomError, TransportError
-from .context import Context, Failed, StepError, StepFailure, Yield
+from .context import Context, Failed, StepError, StepFailure, UnresolvedEffect, Yield
 from .push import PushHandler
 from .worker import Result, Worker, run_handler
 
 __all__ = ["Client", "Context", "Failed", "LoomError", "PushHandler", "Result", "StepError", "StepFailure",
-           "TransportError", "Worker", "Yield", "run_handler"]
+           "TransportError", "UnresolvedEffect", "Worker", "Yield", "run_handler"]
 __version__ = "0.1.0"

@@ -14,6 +14,7 @@
 %% is the host's attestation that every external effect goes through entries.
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([recovery/2]).
 -export([begin_record/3, finish_begin/3]).
 -export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
     waiting_entry/2, resolve_waiting/4, join_results/2, spawned_children/2]).
@@ -123,6 +124,10 @@ recovery(_, _) -> #{billable => retry, uncertain => suspend, on_unresolved => su
 %% May the replacement attempt take over an entry its lost predecessor left open?
 takeover(Effect, Policy) ->
     safe(Effect) orelse (Effect =:= billable andalso maps:get(billable, Policy) =:= retry).
+
+%% An uncertain mutation the step's reconcile check may settle on the next attempt.
+reconcilable(Effect, Policy) ->
+    Effect =:= uncertain_mutation andalso maps:get(uncertain, Policy) =:= reconcile.
 
 begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
     Id = id(Envelope, Key), Now = erlang:system_time(millisecond),
@@ -297,13 +302,16 @@ resolve(Store, Id, #{status := Status} = D, Attempt, _, _) when Status =:= compl
     case Reused =:= D of true -> ok; false -> put(Store, Id, Reused) end,
     {ok, (maps:with([wait_outcome], D))#{state => Status, result => maps:get(result, D),
         reused => maps:get(attempt_id, D) =/= Attempt}};
+resolve(_, _, #{status := open, attempt_id := Attempt, unresolved := true}, Attempt, _, _) -> {ok, #{state => unknown}};
 resolve(_, _, #{status := open, attempt_id := Attempt}, Attempt, _, _) -> {ok, #{state => new}};
 resolve(Store, Id, #{status := open, effect := Effect} = D, Attempt, Generation, Policy) ->
-    case takeover(Effect, Policy) of
-        true -> put(Store, Id, D#{attempt_id => Attempt, generation => Generation,
-                    began_at_unix_ms => erlang:system_time(millisecond)}),
-                {ok, #{state => new, resumed => true}};
-        false -> err(journal_entry_unresolved)
+    Taken = D#{attempt_id => Attempt, generation => Generation, began_at_unix_ms => erlang:system_time(millisecond)},
+    case {takeover(Effect, Policy), reconcilable(Effect, Policy)} of
+        {true, _} -> put(Store, Id, Taken), {ok, #{state => new, resumed => true}};
+        %% The effect may or may not have happened: the step's reconcile check
+        %% decides, and commits the answer (or runs the call if it never started).
+        {_, true} -> put(Store, Id, Taken#{unresolved => true}), {ok, #{state => unknown}};
+        _ -> err(journal_entry_unresolved)
     end.
 
 commit(Options, Envelope, #{key := Key, outcome := Outcome} = Request)
@@ -331,7 +339,7 @@ commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
             Used = lists:sum([value_size(maps:get(result, Other)) || #journal_entry{id = OtherId, data = Other} <- entries(Store, Envelope), OtherId =/= Id]),
             case Used + Size =< ?MAX_STEP_BYTES of
                 true ->
-                    put(Store, Id, D#{status => Outcome, result => Result, receipt_ref => Receipt,
+                    put(Store, Id, (maps:remove(unresolved, D))#{status => Outcome, result => Result, receipt_ref => Receipt,
                         finished_at_unix_ms => erlang:system_time(millisecond)}),
                     {ok, #{state => Outcome}};
                 false -> err(journal_limit_reached)
@@ -351,7 +359,7 @@ recoverable(Options, T, #execution{result = #{intent := Intent}}) ->
         true ->
             Policy = recovery(Options, Intent),
             lists:all(fun(#journal_entry{data = #{status := S, effect := Effect}}) ->
-                    S =/= open orelse takeover(Effect, Policy)
+                    S =/= open orelse takeover(Effect, Policy) orelse reconcilable(Effect, Policy)
                 end, loom_store:journal_entries(loom_services:store(Options), T#task.project_id, T#task.id))
     end;
 recoverable(_, _, _) -> false.

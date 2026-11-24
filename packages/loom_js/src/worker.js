@@ -2,7 +2,7 @@
 
 import { LoomError, TransportError } from "./errors.js";
 import { sleep } from "./client.js";
-import { Context, Failed, Yield } from "./context.js";
+import { Context, Failed, UnresolvedEffect, Yield } from "./context.js";
 
 /** Return from a handler to attach a receipt to a completed result. */
 export class Result {
@@ -166,6 +166,9 @@ export async function runHandler(handler, ctx, logger = console) {
     value = await handler(ctx);
   } catch (error) {
     if (error instanceof Yield || ctx.yielded !== null) return yielded(ctx.yielded ?? error.key);
+    if (error instanceof UnresolvedEffect) {
+      return { outcome: "uncertain", output: { reason: "unresolved_effect", key: error.key }, receipt_ref: receipt };
+    }
     if (error instanceof Failed) {
       return {
         outcome: "failed",

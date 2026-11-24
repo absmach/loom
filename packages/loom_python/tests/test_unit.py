@@ -52,6 +52,32 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(ctx.step("charge", "idempotent_mutation", lambda key: key), "loom_abc")
         self.assertEqual(Context(FakeClient([{"state": "new"}, {}]), IDENTITY, {}).step("x", "read_only", lambda: 5), 5)
 
+    def test_reconcile_settles_an_entry_a_lost_attempt_left_open(self):
+        from loom_worker import UnresolvedEffect, run_handler
+        unknown = {"state": "unknown", "idempotency_key": "loom_k"}
+
+        def never():
+            raise AssertionError("re-sent")
+
+        found = FakeClient([unknown, {"state": "completed"}])
+        self.assertEqual(Context(found, IDENTITY, {}).step(
+            "send", "uncertain_mutation", never, reconcile=lambda key: {"completed": {"id": key}}), {"id": "loom_k"})
+        self.assertEqual(found.calls[1][1]["result"], {"id": "loom_k"})
+        fresh = FakeClient([unknown, {"state": "completed"}])
+        self.assertEqual(Context(fresh, IDENTITY, {}).step(
+            "send", "uncertain_mutation", lambda: 7, reconcile=lambda key: {"not_started": True}), 7)
+        with self.assertRaises(StepError):
+            Context(FakeClient([unknown, {"state": "failed"}]), IDENTITY, {}).step(
+                "send", "uncertain_mutation", lambda: 1, reconcile=lambda key: {"failed": {"bounced": True}})
+        for reconcile in (None, lambda key: None):
+            with self.assertRaises(UnresolvedEffect):
+                Context(FakeClient([unknown]), IDENTITY, {}).step("send", "uncertain_mutation", lambda: 1,
+                                                                  reconcile=reconcile)
+        ctx = Context(FakeClient([unknown]), IDENTITY, {})
+        completion = run_handler(lambda c: c.step("send", "uncertain_mutation", lambda: 1), ctx)
+        self.assertEqual((completion["outcome"], completion["output"]),
+                         ("uncertain", {"reason": "unresolved_effect", "key": "send"}))
+
     def test_unknown_effect_is_rejected_locally(self):
         with self.assertRaises(ValueError):
             Context(FakeClient([]), IDENTITY, {}).step("k", "magic", lambda: 1)

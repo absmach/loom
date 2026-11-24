@@ -11,12 +11,21 @@ defmodule LoomJournalTest do
   # first attempt dies. Each real provider call is counted in ETS and reported.
   defmodule Agent do
     @behaviour Loom.Operation
-    def execute(envelope, %{owner: owner, table: table} = options) do
+    def execute(envelope, options) do
+      run(envelope, options)
+    catch
+      {:send_only, result} -> result
+    end
+
+    defp run(envelope, %{owner: owner, table: table} = options) do
       mode = envelope.input["workflow"]["mode"]
       first? = envelope.generation == 1
       call = fn key -> provider(owner, table, key, envelope.generation) end
 
       plan_input = if mode == "diverge" and not first?, do: %{"v" => 2}, else: %{"v" => 1}
+
+      if mode in ~w(reconcile_done reconcile_fresh reconcile_unknown failfast),
+        do: throw({:send_only, send_only(envelope, options, mode, first?, call)})
 
       with {:ok, _} <-
              Loom.Journal.step(options, "plan", :billable, plan_input, fn -> call.("plan") end),
@@ -54,6 +63,33 @@ defmodule LoomJournalTest do
       end
     end
 
+    # One uncertain mutation (an email) whose first attempt dies mid-call. The
+    # reconcile check answers what the mode says.
+    defp send_only(envelope, options, mode, first?, call) do
+      reconcile = fn %{idempotency_key: "loom_" <> _} ->
+        case mode do
+          "reconcile_done" -> {:completed, %{"value" => "found"}}
+          "reconcile_fresh" -> :not_started
+          _ -> :unknown
+        end
+      end
+
+      {:ok, sent} =
+        Loom.Journal.step(
+          options,
+          "send",
+          :uncertain_mutation,
+          :null,
+          fn ->
+            if first?, do: raise("lost while sending")
+            call.("send")
+          end,
+          reconcile: reconcile
+        )
+
+      Loom.Operation.result(envelope, :completed, %{"sent" => sent})
+    end
+
     defp provider(owner, table, key, generation) do
       :ets.update_counter(table, key, 1, {key, 0})
       send(owner, {:provider_call, key, generation})
@@ -88,6 +124,8 @@ defmodule LoomJournalTest do
     plain = %{module: Plain, options: %{}, effect: :read_only}
     # The previous default: an open model call suspends for a person.
     strict = Map.put(agent, :recovery, %{billable: :suspend})
+    reconcile = Map.put(agent, :recovery, %{uncertain: :reconcile})
+    failfast = Map.put(agent, :recovery, %{on_unresolved: :fail})
 
     i =
       start_supervised!(
@@ -98,6 +136,8 @@ defmodule LoomJournalTest do
          operations: %{
            {"agent.research", "1"} => agent,
            {"agent.strict", "1"} => strict,
+           {"agent.reconcile", "1"} => reconcile,
+           {"agent.failfast", "1"} => failfast,
            {"plain.op", "1"} => plain
          }}
       )
@@ -225,5 +265,39 @@ defmodule LoomJournalTest do
                  operations: %{{"x", "1"} => bad}
                )
     end
+  end
+
+  test "a reconcile check that finds the effect records it without repeating the call", %{
+    i: i,
+    table: t
+  } do
+    id = run(i, "reconcile_done", "agent.reconcile")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :completed)
+    assert hd(snapshot.steps).output == %{"sent" => %{"value" => "found"}}
+    assert calls(t, "send") == 0
+    {:ok, %{entries: [entry]}} = Loom.journal(i, @context, id, "research")
+    assert %{key: "send", status: :completed, effect: :uncertain_mutation} = entry
+  end
+
+  test "a reconcile check that knows the effect never started runs the call", %{i: i, table: t} do
+    id = run(i, "reconcile_fresh", "agent.reconcile")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :completed)
+    assert hd(snapshot.steps).output == %{"sent" => %{"value" => "send"}}
+    assert calls(t, "send") == 1
+  end
+
+  test "an inconclusive reconcile check suspends by default", %{i: i, table: t} do
+    id = run(i, "reconcile_unknown", "agent.reconcile")
+    {:ok, _} = Loom.Testing.await_status(i, @context, id, :suspended)
+    assert calls(t, "send") == 0
+  end
+
+  test "on_unresolved: :fail fails the step instead of suspending the run", %{i: i, table: t} do
+    id = run(i, "failfast", "agent.failfast")
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :failed)
+    assert hd(snapshot.steps).status == :failed
+    assert calls(t, "send") == 0
+    {:ok, %{entries: [entry]}} = Loom.journal(i, @context, id, "research")
+    assert entry.status == :open
   end
 end

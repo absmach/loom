@@ -1,8 +1,10 @@
 # Proposal: autonomous recovery of journaled steps
 
-**Status:** R1 implemented on `main`, 24 November 2026 (billable retry by default,
-`recovery` registration policy, idempotency keys in the engine and all SDKs). R2
-(reconcile checks and escalation) is proposed.
+**Status:** implemented on `main`, 24 November 2026. R1: billable retry by default,
+the `recovery` registration policy, idempotency keys in the engine and all SDKs. R2:
+`uncertain: :reconcile` with the `unknown` begin state and reconcile checks in the
+Elixir, JavaScript and Python SDKs (and per-tool in the AI adapter), and
+`on_unresolved: :fail`.
 
 ## Problem
 

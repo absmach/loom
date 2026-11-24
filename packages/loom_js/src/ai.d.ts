@@ -38,7 +38,11 @@ export function journalMiddleware(
 export function journaledTools<T extends Record<string, any>>(
   ctx: Context,
   tools: T,
-  options?: { effect?: Effect; effects?: Partial<Record<keyof T, Effect>> },
+  options?: {
+    effect?: Effect;
+    effects?: Partial<Record<keyof T, Effect>>;
+    reconcile?: Partial<Record<keyof T, (input: any, call: { idempotencyKey: string | null }) => unknown>>;
+  },
 ): T;
 
 /** JSON-safe encoding used for records: Dates, bytes and URLs are tagged. */

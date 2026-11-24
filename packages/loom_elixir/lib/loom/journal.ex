@@ -141,18 +141,50 @@ defmodule Loom.Journal do
   so a call repeated after a lost worker has no second effect.
   """
   def step(options, key, effect, input \\ :null, fun)
-      when is_function(fun, 0) or is_function(fun, 1) do
+      when is_function(fun, 0) or is_function(fun, 1),
+      do: step(options, key, effect, input, fun, [])
+
+  @doc """
+  `step/5` with options. `reconcile:` settles an `:uncertain_mutation` call that a
+  lost attempt left open, when the operation registered
+  `recovery: %{uncertain: :reconcile}`. It receives `%{idempotency_key: key}` and
+  returns `{:completed, result}` or `{:failed, result}` (recorded without running
+  `fun`), `:not_started` (the effect did not happen: `fun` runs now), or anything
+  else when it cannot tell. Without an answer the attempt ends `:uncertain` with
+  reason `unresolved_effect`, and the registration's `on_unresolved` applies.
+  """
+  def step(options, key, effect, input, fun, opts)
+      when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->
         case journal.(%{action: :begin_entry, key: key, effect: effect, input: input}) do
           {:ok, %{state: :completed, result: result}} -> {:ok, result}
           {:ok, %{state: :failed, result: result}} -> {:error, result}
           {:ok, %{state: :new} = reply} -> run(journal, key, fun, reply)
+          {:ok, %{state: :unknown} = reply} -> settle(journal, key, fun, reply, opts[:reconcile])
           error -> error
         end
 
       _ ->
         {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
+  defp settle(journal, key, fun, reply, reconcile) when is_function(reconcile, 1) do
+    case reconcile.(%{idempotency_key: Map.get(reply, :idempotency_key)}) do
+      {:completed, result} -> record(journal, key, :completed, result)
+      {:failed, result} -> record(journal, key, :failed, result)
+      :not_started -> run(journal, key, fun, reply)
+      _ -> throw({:loom_journal_unresolved, key})
+    end
+  end
+
+  defp settle(_, key, _, _, _), do: throw({:loom_journal_unresolved, key})
+
+  defp record(journal, key, outcome, result) do
+    case journal.(%{action: :commit, key: key, outcome: outcome, result: result}) do
+      {:ok, _} -> if outcome == :completed, do: {:ok, result}, else: {:error, result}
+      error -> error
     end
   end
 

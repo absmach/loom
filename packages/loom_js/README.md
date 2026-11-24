@@ -125,6 +125,23 @@ interrupted model call runs again within the next attempt's budget admission. An
 unfinished `uncertain_mutation` call suspends the run for inspection instead, as does a
 `billable` one if the host registered `recovery: %{billable: :suspend}`.
 
+An uncertain call can be settled without a person: with
+`recovery: %{uncertain: :reconcile}` registered, the next attempt calls the step's
+`reconcile` check, and with `on_unresolved: :fail` an effect nothing settled fails the
+step instead of suspending the run:
+
+```js
+await ctx.step("send-invoice", "uncertain_mutation", () => mail.send(invoice), {
+  reconcile: async () => {
+    const sent = await mail.find(invoice.id);
+    return sent ? { completed: sent } : null;   // or { notStarted: true } to send now
+  },
+});
+```
+
+An unsettled effect throws `UnresolvedEffect`, which ends the attempt `uncertain` with
+reason `unresolved_effect`; rethrow it from your own `catch` blocks.
+
 Step functions receive `{ idempotencyKey }`, the same on every attempt of that entry.
 Pass it to APIs that deduplicate and declare the step `idempotent_mutation`, so a lost
 worker never repeats the effect:
@@ -224,7 +241,9 @@ async function research(ctx) {
   `billable` entries run again on a new attempt, and an open `uncertain_mutation`
   call suspends the run for inspection. Tools receive the entry's idempotency key as
   `options.loomIdempotencyKey`; forward it to APIs that deduplicate and declare the
-  tool `idempotent_mutation` in `effects`. An entry's recorded value is limited to 64 KiB,
+  tool `idempotent_mutation` in `effects`. Tools that stay `uncertain_mutation` can
+  take a check in `reconcile: { sendEmail: (input, { idempotencyKey }) => … }` that
+  settles a call a lost attempt left open. An entry's recorded value is limited to 64 KiB,
   and a step to 256 entries and 1 MiB.
 
 `journalMiddleware(ctx, options)` is the same journaling as middleware for

@@ -97,6 +97,10 @@ export class StepError extends Error {
   key: string;
   result: Json;
 }
+export class UnresolvedEffect extends Error {
+  key: string;
+}
+export type ReconcileAnswer = { completed: Json } | { failed: Json } | { notStarted: true } | null | undefined;
 export class StepFailure extends Error {
   constructor(result?: Json);
   result: Json;
@@ -127,7 +131,10 @@ export class Context {
     key: string,
     effect: Effect,
     fn: (call: { idempotencyKey: string | null }) => T | Promise<T>,
-    options?: { input?: Json },
+    options?: {
+      input?: Json;
+      reconcile?: (call: { idempotencyKey: string | null }) => ReconcileAnswer | Promise<ReconcileAnswer>;
+    },
   ): Promise<T>;
   emit(channel: string, data: Json): Promise<number>;
   sleep(key: string, durationMs: number): Promise<void>;

@@ -7,7 +7,7 @@ import threading
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from .client import Client, LoomError, TransportError
-from .context import Context, Failed, Yield
+from .context import Context, Failed, UnresolvedEffect, Yield
 
 log = logging.getLogger("loom_worker")
 
@@ -134,6 +134,9 @@ def run_handler(handler: Handler, ctx: Context, receipt_prefix: str = "loom-pyth
         value = handler(ctx)
     except Yield as y:
         return {"outcome": "yielded", "output": None, "receipt_ref": "loom:yield:" + y.key}
+    except UnresolvedEffect as u:
+        return {"outcome": "uncertain", "output": {"reason": "unresolved_effect", "key": u.key},
+                "receipt_ref": receipt}
     except Failed as f:
         body = {"outcome": "failed", "output": f.output, "receipt_ref": receipt}
         if f.retryable is not None:

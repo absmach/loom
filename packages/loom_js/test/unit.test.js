@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  Client, Context, Failed, LoomError, Result, StepError, StepFailure, TransportError, Worker, Yield, isYield,
+  Client, Context, Failed, LoomError, Result, StepError, StepFailure, TransportError, UnresolvedEffect, Worker, Yield,
+  isYield, runHandler,
 } from "../src/index.js";
 
 class FakeClient {
@@ -215,4 +216,31 @@ test("a step function receives the entry's idempotency key", async () => {
   let seen;
   await ctx.step("charge", "idempotent_mutation", ({ idempotencyKey }) => { seen = idempotencyKey; return 1; });
   assert.equal(seen, "loom_abc");
+});
+
+test("an entry left open by a lost attempt is settled by the reconcile check", async () => {
+  const unknown = { state: "unknown", idempotency_key: "loom_k" };
+  const found = new FakeClient([unknown, { state: "completed" }]);
+  assert.deepEqual(await new Context(found, IDENTITY, {}).step("send", "uncertain_mutation", () => assert.fail("re-sent"),
+    { reconcile: ({ idempotencyKey }) => ({ completed: { id: idempotencyKey } }) }), { id: "loom_k" });
+  assert.deepEqual(found.calls[1][1], { ...IDENTITY, key: "send", outcome: "completed", result: { id: "loom_k" } });
+
+  const fresh = new FakeClient([unknown, { state: "completed" }]);
+  assert.equal(await new Context(fresh, IDENTITY, {}).step("send", "uncertain_mutation", () => 7,
+    { reconcile: () => ({ notStarted: true }) }), 7);
+
+  const failed = new FakeClient([unknown, { state: "failed" }]);
+  await assert.rejects(new Context(failed, IDENTITY, {}).step("send", "uncertain_mutation", () => 1,
+    { reconcile: () => ({ failed: { bounced: true } }) }), StepError);
+
+  for (const reconcile of [undefined, () => null]) {
+    await assert.rejects(new Context(new FakeClient([unknown]), IDENTITY, {}).step("send", "uncertain_mutation", () => 1,
+      { reconcile }), UnresolvedEffect);
+  }
+});
+
+test("an unresolved effect ends the attempt uncertain with reason unresolved_effect", async () => {
+  const ctx = new Context(new FakeClient([{ state: "unknown" }]), IDENTITY, {});
+  const completion = await runHandler((c) => c.step("send", "uncertain_mutation", () => 1), ctx, quiet);
+  assert.deepEqual([completion.outcome, completion.output], ["uncertain", { reason: "unresolved_effect", key: "send" }]);
 });
