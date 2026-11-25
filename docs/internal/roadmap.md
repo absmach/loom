@@ -114,7 +114,9 @@ contradict the no-replay effect rule), a Loom-operated compute cloud, batch task
 middleware and a broad integration catalogue. Claims of leadership also need the
 open qualification gates above and one published comparison of the same agent
 workflow against Hatchet or Temporal covering worker loss, a lost reply after a
-committed effect and revoked authority.
+committed effect and revoked authority. A [draft](comparison-draft.md) has the Loom
+results and the documented competitor behaviour; the competitor runs are not yet
+reproduced.
 
 ## Future product work
 

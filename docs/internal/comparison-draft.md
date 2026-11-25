@@ -1,0 +1,136 @@
+# Draft: one agent workflow under failure, in Loom, Temporal and Hatchet
+
+**Status: draft, not for publication.** The Loom column comes from tests that pass on
+`main`. The Temporal and Hatchet columns state what their documentation says, with
+links. We have not reproduced them yet. The [reproduction plan](#reproduction-plan)
+lists what must be measured before any of this is published or used for a
+leadership claim (see the [roadmap](roadmap.md)).
+
+## The workflow
+
+One agent step, as a customer would write it:
+
+1. `plan`: a model call (billable, safe to repeat at a cost).
+2. `search`: two read-only tool calls.
+3. `charge`: an external mutation that must not happen twice (a payment, an email,
+   a merged pull request).
+4. `answer`: a model call that returns the result.
+
+We inject three failures:
+
+- **A. Worker loss.** The worker process is killed (`SIGKILL`) after `plan` and
+  both searches have returned.
+- **B. Lost reply after a committed effect.** `charge` succeeds at the provider, but
+  the worker dies before it records the result.
+- **C. Revoked authority.** While the run is in progress, the access of the user who
+  started it is revoked.
+
+For each failure we record four things: how often each provider call ran, the
+run's final state, what an operator had to do, and how long recovery took.
+
+## Results so far
+
+| Failure | Loom (measured, tests on `main`) | Temporal (documented) | Hatchet (documented) |
+| --- | --- | --- | --- |
+| A. Worker loss | A replacement attempt starts once the lease lapses (at most 30 s). Recorded calls are reused, not repeated: `plan`, `search/0` and `search/1` ran once each and `answer` once. The attempt records `worker_lost`. | Workflow code replays from history on another worker, and completed Activities are not re-run. An Activity in flight is retried after its Heartbeat or Start-To-Close timeout, because the service "can't tell when a Worker crashes". | Workers heartbeat every 4 s. After 30 s without one, in-flight tasks are re-queued for other workers. Durable tasks replay a checkpointed log. A plain task runs again from the start. |
+| B. Lost reply after a committed effect | The open journal entry reaches the next attempt as `unknown` and is never silently repeated. The host's reconcile check can find the effect and record it (0 repeated calls), or confirm it never started and run it. If neither, the run is **suspended** (or the step fails, with `on_unresolved: :fail`). An interrupted *model* call is repeated by default within budget, with the same idempotency key. | Activities are at-least-once: "always make your business logic Activities idempotent". Temporal suggests an idempotency key built from the Workflow Run ID and Activity ID. Without one, the retry repeats the side effect. Setting Maximum Attempts to 1 gives at-most-once instead. | At-least-once: "a task can run more than once, so your task code should be idempotent". Retries are advised "only for tasks that are idempotent". Idempotency keys deduplicate *runs* within a time window. |
+| C. Revoked authority | Every claim, start and heartbeat re-checks the run owner's current `execute` authority with the host. After revocation, the running attempt's next start and heartbeat return 403, and no new step starts. | An Authorizer plugin authorizes each API call against namespace-scoped roles (`read`, `write`, `worker`, `admin`). We found no documented mechanism that re-checks the authority of the principal who *started* a run while it executes. | API tokens are tenant-scoped, and roles (OWNER, ADMIN, MEMBER, VIEWER) govern the dashboard and API. We found no documented per-run re-check of the starter's authority. |
+
+The table holds facts from tests and documentation. What they mean for the
+comparison:
+
+- **A** is table stakes. All three resume without re-running completed work.
+  Loom's durable state is a journal of declared calls. Temporal and Hatchet durable
+  tasks use event replay, which requires deterministic workflow code; Loom does not
+  replay code. That is a design difference, not a claim that one is better.
+- **B** is where the designs differ. Temporal and Hatchet guarantee *at least once*
+  and leave safety to idempotent code. Loom records each external call's intent
+  before it runs and declares its effect. It refuses to repeat an uncertain mutation
+  without evidence, at the cost of suspending the run when the evidence cannot be
+  found.
+- **C** is a capability we could not find documented elsewhere. The claim must stay
+  "not documented", not "not possible", until it is measured: an application can
+  check authority inside its own Activities or tasks.
+
+## Evidence
+
+Loom tests that back the Loom column:
+
+- **A:** [journal_test.exs](../../packages/loom_elixir/test/journal_test.exs), "a lost
+  worker after three calls is replaced and the calls are not repeated" (embedded).
+  Remote workers: `test_killed_worker_is_replaced_and_no_call_is_repeated` in
+  [test_integration.py](../../packages/loom_python/tests/test_integration.py), which
+  kills a separate worker process. The same demo runs in JavaScript.
+- **B:** journal_test.exs, the reconcile tests: "finds the effect records it without
+  repeating the call", "knows the effect never started runs the call", "an
+  inconclusive reconcile check suspends by default" and "`on_unresolved: :fail`".
+  Remote workers:
+  [remote_recovery_test.exs](../../packages/loom_server/test/remote_recovery_test.exs).
+  Push functions:
+  `test_a_lost_invocation_is_replaced_without_repeating_the_paid_call`.
+- **C:** [worker_test.exs](../../packages/loom_server/test/worker_test.exs),
+  "revocation also rejects receipt replay and context injection". After the run
+  owner's `execute` is revoked, the running attempt's start and heartbeat return 403.
+
+Sources for the other columns (read 25 November 2026):
+
+- Temporal: [timeouts and retry policies](https://docs.temporal.io/evaluate/features/timeouts-and-retries),
+  [the four Activity timeouts](https://temporal.io/blog/activity-timeouts),
+  [Activity execution](https://docs.temporal.io/develop/typescript/activities/execution),
+  [error handling](https://docs.temporal.io/best-practices/error-handling),
+  [standalone Activities](https://docs.temporal.io/standalone-activity),
+  [security features](https://docs.temporal.io/self-hosted-guide/security),
+  [Namespaces](https://docs.temporal.io/namespaces).
+- Hatchet: [FAQ](https://docs.hatchet.run/v1/faq),
+  [architecture and guarantees](https://docs.hatchet.run/v1/architecture-and-guarantees),
+  [retry policies](https://docs.hatchet.run/v1/retry-policies),
+  [durable tasks](https://docs.hatchet.run/v1/durable-tasks),
+  [user roles](https://docs.hatchet.run/v1/user-roles),
+  [security](https://docs.hatchet.run/v1/security).
+
+## Where Loom costs more
+
+These belong in the published version, next to the results:
+
+- **Effect declarations:** every journaled call declares its effect (`read_only`,
+  `idempotent_mutation`, `billable`, …). Getting a declaration wrong defeats the
+  protection.
+- **Suspended runs:** suspension is a real outcome. An uncertain mutation with no
+  reconcile check waits for an operator. Temporal and Hatchet would have retried
+  it, which is correct when the code is idempotent.
+- **Detection time:** lease lapse takes up to 30 s, about the same as Hatchet's
+  heartbeat window. Temporal's depends on the timeouts you configure.
+- **Open qualification gates:** HA across separate hosts, scale and endurance are
+  not yet established for Loom. Temporal and Hatchet run large production fleets.
+
+## Reproduction plan
+
+What must exist before publication:
+
+1. **The same workflow in each system:**
+   - Loom: Python worker.
+   - Temporal: Python SDK, with the dev server.
+   - Hatchet: Python SDK, with `hatchet-lite`.
+
+   The provider is a local HTTP fixture that counts calls and can be told to commit
+   and then hang.
+2. **Fault injection by the harness, not the SDK:**
+   - A: `SIGKILL` the worker after the third provider call.
+   - B: the fixture commits `charge` and then closes the connection, and the worker
+     is killed.
+   - C: revoke the starter's credential through each system's own mechanism.
+
+   Each system runs with its documented defaults and, separately, with its
+   recommended idempotency practice applied.
+3. **What to record:**
+   - per-call counts at the provider;
+   - final run state;
+   - time from fault to resumed progress;
+   - operator actions;
+   - the exact versions used.
+4. **Publication:** keep the raw logs with the report, as the other qualification
+   reports do, and send the draft to each vendor's community channel for correction
+   before publishing.
+
+Memory note for this machine: run one system at a time. The Temporal dev server and
+`hatchet-lite` each need a few hundred MB to about 1 GB.
