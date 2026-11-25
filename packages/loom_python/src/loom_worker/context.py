@@ -106,6 +106,19 @@ class Context:
         # uses to pause before a new step when time runs short.
         self.deadline_unix_ms: Optional[int] = None
         self.before_step: Optional[Callable[[str], None]] = None
+        self.query_handlers: Dict[str, Callable[[Any], Any]] = {}
+        # Set by Worker: starts its query poll when a handler is registered.
+        self.on_query_handler: Optional[Callable[[], None]] = None
+
+    def on_query(self, name: str, fn: Callable[[Any], Any]) -> None:
+        """Answer queries named ``name`` while this attempt runs: ``fn(args)`` returns
+        JSON read from the step's live state, such as its progress. Callers ask with
+        ``client.query(run_id, name, args)``; nothing is recorded. The handler runs on
+        the worker's query thread, so read shared state safely. Only remote workers
+        answer queries (not push functions)."""
+        self.query_handlers[name] = fn
+        if self.on_query_handler is not None:
+            self.on_query_handler()
 
     @property
     def remaining_ms(self) -> float:

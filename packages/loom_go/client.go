@@ -35,6 +35,15 @@ func ErrorCode(err error) string {
 	return ""
 }
 
+// ErrorStatus returns the HTTP status if err is (or wraps) an *Error, else 0.
+func ErrorStatus(err error) int {
+	var le *Error
+	if errors.As(err, &le) {
+		return le.Status
+	}
+	return 0
+}
+
 // Client is an authenticated JSON client for one Loom service URL. Every worker
 // route replays exactly, so a request whose reply was lost is retried with the
 // same body up to Retries times.

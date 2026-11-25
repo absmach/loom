@@ -316,6 +316,28 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  # A query answered by the code of the run's running step; nothing is recorded.
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "queries"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    reply =
+      with {:ok, q} <- Command.decode(body, :run_query) do
+        Loom.query(
+          config.instance,
+          p.context,
+          id,
+          q.name,
+          Map.get(q, :args, :null),
+          Map.to_list(Map.take(q, [:timeout_ms]))
+        )
+      end
+
+    result(conn, reply)
+  end
+
   # A message for the run's inbox; queued until a journaled step receives it.
   defp dispatch(
          %{method: "POST", path_info: ["v1", "runs", id, "messages"]} = conn,
@@ -1015,7 +1037,7 @@ defmodule Loom.Server.Router do
   defp error(conn, code, detail \\ %{}) do
     status =
       case code do
-        :request_timeout ->
+        code when code in [:request_timeout, :query_timeout] ->
           504
 
         code
@@ -1032,6 +1054,9 @@ defmodule Loom.Server.Router do
           404
 
         :waitpoint_not_found ->
+          404
+
+        :unknown_query ->
           404
 
         :request_too_large ->
@@ -1078,6 +1103,8 @@ defmodule Loom.Server.Router do
                :inbox_full,
                :metadata_limit_reached,
                :inbox_in_use,
+               :query_unavailable,
+               :query_limit_reached,
                :definition_version_conflict,
                :command_conflict,
                :stale_revision,

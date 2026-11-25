@@ -37,6 +37,17 @@ async function research(ctx) {
     return { text: "Hello!" };
   }
   if (mode === "final") throw new Failed({ reason: "invalid request" }, { retryable: false });
+  if (mode === "progress") {
+    // Busy in-process (no pause), answering queries until told to stop.
+    let polls = 0;
+    ctx.onQuery("progress", (args) => ({ polls, echo: args }));
+    for (let n = 0; n < 150; n++) {
+      polls = n;
+      if (await ctx.receive(`stop-${n}`, { timeoutMs: 0 })) return { stoppedAfter: n };
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return { stoppedAfter: null };
+  }
   if (mode === "chat") {
     const first = await ctx.receive("m1", { timeoutMs: 60_000 });
     const second = await ctx.receive("m2", { timeoutMs: 60_000 });

@@ -137,6 +137,41 @@ reach one run, because each generation is submitted under a command ID derived
 from the scope, key and generation. Starting needs `submit` authority and messaging
 `signal` authority; a retried call with the same `message_id` is not queued twice.
 
+## Queries
+
+A query reads live state from the code of a running step, by name, without
+changing the run (Temporal's workflow queries). The step registers handlers; a
+caller asks; the worker holding the attempt answers:
+
+```js
+// In the step: answer from in-memory state while the agent works.
+ctx.onQuery("progress", () => ({ stage, toolsCalled, tokens }));   // Python ctx.on_query, Go c.OnQuery
+
+// The application:
+const progress = await client.query(runId, "progress", null, { timeoutMs: 2000 });
+```
+
+`POST /v1/runs/:run/queries` with `{"name", "args"?, "timeout_ms"?}` (100–30,000,
+default 5,000; `Loom.query/6`, Python `client.query`) needs `request` authority and
+returns `{"result"}`. Nothing is journaled: a query never changes the run, and
+asking twice runs the handler twice. Errors:
+
+- `query_unavailable` (409): no step of the run is running on a remote worker. A
+  paused, queued or finished run has no code to ask; read its
+  [metadata](#run-metadata), stream or projection instead.
+- `unknown_query` (404): the step registered no handler with that name.
+- `query_failed` (422): the handler raised.
+- `query_timeout` (504): no answer in time. Workers that do not poll for queries
+  (push functions, Elixir workers, older SDKs) let queries time out.
+
+A worker long-polls `POST /v1/worker/queries` for its running attempts only after
+a step registers a handler, and answers with `POST /v1/worker/query_answer`. A run
+holds at most 32 unanswered queries (`query_limit_reached`). Handlers run on the
+worker's query loop, concurrently with the step, so read shared state safely.
+
+Use queries for state that only the running code has, such as an agent's current
+plan or progress. Use metadata for state that should outlive the attempt.
+
 ## Run metadata
 
 A run carries a small mutable JSON object that its steps and the application update

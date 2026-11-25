@@ -83,7 +83,7 @@ defmodule Loom.Server.WorkerTest do
     assert {:ok, %{"methods" => [], "worker_methods" => methods}} =
              Loom.Client.capabilities(c.worker)
 
-    assert length(methods) == 19
+    assert length(methods) == 21
 
     assert {:error, %{status: 404}} =
              W.pending(%{c.worker | token: "other-scope"}, %{"workflow_id" => c.id})

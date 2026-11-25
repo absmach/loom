@@ -97,6 +97,13 @@ whether or not the step waits at the time, and wakes it if it does. It needs
 or `inbox_full` (1,000 messages per run), 422 `workflow_not_active` for a finished
 run. See [execution primitives](../../docs/execution-primitives.md#run-inbox-messages-for-agent-sessions).
 
+`POST /v1/runs/:run/queries` (`query(client, id, body)`) asks the code of the run's
+running step: `{"name", "args"?, "timeout_ms"?}` returns `{"result"}`, or 409
+`query_unavailable`, 404 `unknown_query`, 422 `query_failed`, 504 `query_timeout`.
+Workers poll `POST /v1/worker/queries` (`{"attempts": [identity…], "wait_ms"}`) and
+answer `POST /v1/worker/query_answer` (identity, `query_id`, `result` or `error`).
+See [queries](../../docs/execution-primitives.md#queries).
+
 `POST /v1/runs/message-with-start` (`message_with_start(client, body)`) takes the
 submit body without `command_id`, plus `key`, `message_id` and `value`. It messages
 the active run started under that key, or starts generation + 1 and queues the

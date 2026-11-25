@@ -1,6 +1,7 @@
 """Handlers shared by the integration tests and the crashing worker process."""
 
 import os
+import time
 
 from loom_worker import Failed
 
@@ -39,6 +40,16 @@ def research(ctx):
         return {"text": "Hello!"}
     if mode == "final":
         raise Failed({"reason": "invalid request"}, retryable=False)
+    if mode == "progress":
+        # Busy in-process (no pause), answering queries until told to stop.
+        state = {"polls": 0}
+        ctx.on_query("progress", lambda args: {"polls": state["polls"], "echo": args})
+        for n in range(150):
+            state["polls"] = n
+            if ctx.receive(f"stop-{n}", 0) is not None:
+                return {"stopped_after": n}
+            time.sleep(0.2)
+        return {"stopped_after": None}
     if mode == "chat":
         first, second = ctx.receive("m1", 60_000), ctx.receive("m2", 60_000)
         return {"heard": [first["value"], second["value"]]}

@@ -19,7 +19,9 @@ defmodule Loom.Server.Workers do
     "journal_begin" => :journal_begin,
     "journal_commit" => :journal_commit,
     "stream_emit" => :stream_emit,
-    "metadata" => :metadata
+    "metadata" => :metadata,
+    "queries" => :queries,
+    "query_answer" => :query_answer
   }
   @fields %{
     "call_id" => :call_id,
@@ -63,7 +65,11 @@ defmodule Loom.Server.Workers do
     "event_type" => :event_type,
     "until_unix_ms" => :until_unix_ms,
     "filter" => :filter,
-    "updates" => :updates
+    "updates" => :updates,
+    "attempts" => :attempts,
+    "wait_ms" => :wait_ms,
+    "query_id" => :query_id,
+    "error" => :error
   }
   @outcomes %{
     "completed" => :completed,

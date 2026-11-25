@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from agent_handlers import CRASH_EXIT, HANDLERS  # noqa: E402
-from loom_worker import Client, Worker  # noqa: E402
+from loom_worker import Client, LoomError, Worker  # noqa: E402
 
 URL = os.environ.get("LOOM_URL")
 
@@ -138,6 +138,33 @@ class IntegrationTest(unittest.TestCase):
                          (True, False, first["workflow_id"], 2))
         run = self.run_until(first["workflow_id"], "completed")
         self.assertEqual(run["steps"][0]["output"], {"heard": ["hello", "again"]})
+
+    def test_a_query_is_answered_by_the_running_step(self):
+        run_id = self.submit("progress")
+        def work():  # until the attempt is claimed and handled
+            for _ in range(100):
+                if self.worker.run_once() > 0:
+                    return
+                time.sleep(0.1)
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        deadline, answer = time.time() + 30, None
+        while time.time() < deadline and answer is None:
+            try:
+                answer = self.app.query(run_id, "progress", {"q": 1}, timeout_ms=3000)
+            except LoomError as err:
+                if err.code != "query_unavailable":
+                    raise
+                time.sleep(0.2)
+        self.assertEqual(answer["echo"], {"q": 1})
+        with self.assertRaises(LoomError) as unknown:
+            self.app.query(run_id, "nope", timeout_ms=3000)
+        self.assertEqual(unknown.exception.code, "unknown_query")
+        self.app.send_message(run_id, "stop", True)
+        worker.join(timeout=30)
+        run = self.app.get(f"/v1/runs/{run_id}")
+        self.assertEqual(run["status"], "completed")
 
     def test_non_retryable_failure_is_final(self):
         run_id = self.submit("final")

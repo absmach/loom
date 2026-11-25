@@ -347,6 +347,17 @@ def generate():
     add("worker_stream_emit", "post", "/v1/worker/stream_emit",
         body=obj({**worker_identity, "channel": string(64, 1), "data": JSON_VALUE}, ["data"]), role="worker")
     paths["/v1/worker/stream_emit"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    # Queries: a worker long-polls for queries to its running attempts and answers them.
+    add("worker_queries", "post", "/v1/worker/queries",
+        body=obj({"attempts": array(obj(worker_identity), 1, 64), "wait_ms": integer(0, 20000)}, ["wait_ms"]),
+        role="worker")
+    paths["/v1/worker/queries"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    add("worker_query_answer", "post", "/v1/worker/query_answer",
+        body=obj({**worker_identity, "query_id": ID, "result": JSON_VALUE,
+                  "error": enum("unknown_query", "query_failed")}, ["result", "error"]), role="worker")
+    paths["/v1/worker/query_answer"]["post"]["x-client-module"] = "Loom.Client.Worker"
+    add("query", "post", "/v1/runs/{id}/queries",
+        body=obj({"name": ID, "args": JSON_VALUE, "timeout_ms": integer(100, 30000)}, ["args", "timeout_ms"]))
     UPDATES = array(obj({"op": enum("set", "delete"), "key": string(128, 1), "value": JSON_VALUE}, ["value"]), 1, 32)
     add("worker_metadata", "post", "/v1/worker/metadata", body=obj({**worker_identity, "updates": UPDATES}), role="worker")
     paths["/v1/worker/metadata"]["post"]["x-client-module"] = "Loom.Client.Worker"

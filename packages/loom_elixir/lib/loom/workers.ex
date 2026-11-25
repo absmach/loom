@@ -46,6 +46,22 @@ defmodule Loom.Workers do
     end
   end
 
+  @doc false
+  def queries(instance, context, command),
+    do: guarded(fn -> :loom_run_query.poll(instance, context, command) end)
+
+  @doc false
+  def query_answer(instance, context, command),
+    do: guarded(fn -> :loom_run_query.answer(instance, context, command) end)
+
+  defp guarded(fun) do
+    fun.()
+  rescue
+    _ -> {:error, %{schema_version: 1, code: :unavailable}}
+  catch
+    :exit, _ -> {:error, %{schema_version: 1, code: :unavailable}}
+  end
+
   for action <- [:reserve_usage, :capture_usage, :usage_status] do
     def unquote(action)(instance, context, command),
       do: :loom_call_usage.request(instance, unquote(action), context, command)

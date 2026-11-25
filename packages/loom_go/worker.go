@@ -78,6 +78,10 @@ type Worker struct {
 	// Codec encrypts step values, outputs, child inputs and stream data sent to
 	// Loom and decrypts what the handler reads (NewAESGCM).
 	Codec Codec
+
+	mu       sync.Mutex
+	active   map[string]running
+	querying bool
 }
 
 // Attempt is a discovered attempt.
@@ -244,6 +248,8 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	if !ok {
 		return false, nil
 	}
+	w.track(a.AttemptID, identity, c)
+	defer w.untrack(a.AttemptID)
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	every := renewEvery(w.Heartbeat, claim.LeaseMs)
@@ -259,6 +265,123 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 		body[k] = v
 	}
 	return true, w.Client.Post(ctx, "/v1/worker/complete", body, nil)
+}
+
+type running struct {
+	identity map[string]string
+	ctx      *Context
+}
+
+// track registers a running attempt for queries and starts the query poller.
+func (w *Worker) track(id string, identity map[string]string, c *Context) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.active == nil {
+		w.active = map[string]running{}
+	}
+	w.active[id] = running{identity, c}
+	// Poll for queries only once the step registers a handler (OnQuery).
+	c.mu.Lock()
+	c.onQuery = w.startQueries
+	c.mu.Unlock()
+}
+
+func (w *Worker) startQueries() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.querying {
+		w.querying = true
+		go w.pollQueries()
+	}
+}
+
+func (w *Worker) untrack(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.active, id)
+}
+
+// pollQueries long-polls Loom for queries to the running attempts and answers each
+// with the handler its step registered (OnQuery), until none run.
+func (w *Worker) pollQueries() {
+	for {
+		w.mu.Lock()
+		attempts := make([]map[string]string, 0, len(w.active))
+		for _, r := range w.active {
+			if r.ctx.answersQueries() {
+				attempts = append(attempts, r.identity)
+			}
+		}
+		if len(attempts) == 0 {
+			w.querying = false
+			w.mu.Unlock()
+			return
+		}
+		w.mu.Unlock()
+		var reply struct {
+			Queries []struct {
+				QueryID   string          `json:"query_id"`
+				AttemptID string          `json:"attempt_id"`
+				Name      string          `json:"name"`
+				Args      json.RawMessage `json:"args"`
+			} `json:"queries"`
+		}
+		err := w.Client.Post(context.Background(), "/v1/worker/queries",
+			map[string]any{"attempts": attempts, "wait_ms": 5000}, &reply)
+		if err != nil {
+			if ErrorStatus(err) == 404 { // a server without queries
+				w.mu.Lock()
+				w.querying = false
+				w.mu.Unlock()
+				return
+			}
+			time.Sleep(time.Second)
+			continue
+		}
+		for _, q := range reply.Queries {
+			w.mu.Lock()
+			r, ok := w.active[q.AttemptID]
+			w.mu.Unlock()
+			if !ok {
+				continue
+			}
+			body := map[string]any{"query_id": q.QueryID}
+			for k, v := range r.identity {
+				body[k] = v
+			}
+			if h := r.ctx.queryHandler(q.Name); h == nil {
+				body["error"] = "unknown_query"
+			} else if result, err := answerQuery(r.ctx, h, q.Args); err != nil {
+				w.Logger.Warn("loom query failed", "query", q.Name, "error", err)
+				body["error"] = "query_failed"
+			} else {
+				body["result"] = result
+			}
+			if err := w.Client.Post(context.Background(), "/v1/worker/query_answer", body, nil); err != nil {
+				w.Logger.Warn("loom query answer failed", "error", err)
+			}
+		}
+	}
+}
+
+func answerQuery(c *Context, h QueryHandler, args json.RawMessage) (result any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("query handler panicked: %v", p)
+		}
+	}()
+	if c.codec != nil && len(args) > 0 {
+		if args, err = c.codec.Decode(args); err != nil {
+			return nil, err
+		}
+	}
+	if result, err = h(args); err != nil {
+		return nil, err
+	}
+	if c.codec != nil {
+		return c.codec.Encode(result)
+	}
+	return result, nil
 }
 
 // renewEvery is the configured interval, but at least three renewals per granted

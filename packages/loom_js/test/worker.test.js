@@ -143,6 +143,30 @@ test("message-with-start starts the key's run and then messages it", { skip }, a
   assert.deepEqual(run.steps[0].output, { heard: ["hello", "again"] });
 });
 
+test("a query is answered by the running step", { skip, timeout: 60_000 }, async () => {
+  const runId = await submit("progress");
+  const handled = (async () => {
+    for (let i = 0; i < 100; i++) {
+      if ((await worker.runOnce()) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  })();
+  let answer = null;
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline && answer === null;) {
+    try {
+      answer = await app.query(runId, "progress", { q: 1 }, { timeoutMs: 3000 });
+    } catch (error) {
+      if (error.code !== "query_unavailable") throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  assert.deepEqual(answer.echo, { q: 1 });
+  await assert.rejects(app.query(runId, "nope", null, { timeoutMs: 3000 }), (e) => e.code === "unknown_query");
+  await app.sendMessage(runId, { message_id: "stop", value: true });
+  await handled;
+  assert.equal((await runUntil(runId, "completed", 20_000)).status, "completed");
+});
+
 test("a non-retryable failure is final", { skip }, async () => {
   const run = await runUntil(await submit("final"), "failed", 20_000);
   assert.equal(run.steps[0].attempts.length, 1);

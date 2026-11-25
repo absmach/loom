@@ -137,6 +137,9 @@ export class Worker {
     const handler = this.handlers.get(key(envelope.operation, envelope.operation_version));
     if (!handler) return false;
     const ctx = await contextFor(this.client, identity, envelope, this.codec);
+    this.#active.set(identity.attempt_id, { identity, ctx });
+    // Poll for queries only once the step registers a handler (ctx.onQuery).
+    ctx.onQueryHandler = () => this.#pollQueries();
     const stop = new AbortController();
     const beat = this.#heartbeat(identity, ctx, stop.signal, renewEvery(this.heartbeatMs, claim.lease_ms));
     let completion;
@@ -144,10 +147,59 @@ export class Worker {
       completion = await runHandler(handler, ctx, this.logger, this.hooks);
     } finally {
       stop.abort();
+      this.#active.delete(identity.attempt_id);
       await beat;
     }
     await this.client.post("/v1/worker/complete", { ...identity, ...completion });
     return true;
+  }
+
+  #active = new Map();
+  #querying = false;
+
+  // While attempts run, long-poll Loom for queries to them and answer each with
+  // the handler the step registered (ctx.onQuery). Stops when none run.
+  async #pollQueries() {
+    if (this.#querying) return;
+    this.#querying = true;
+    try {
+      for (;;) {
+        const attempts = [...this.#active.values()].filter((a) => a.ctx.queryHandlers.size > 0).map((a) => a.identity);
+        if (attempts.length === 0) return;
+        let reply;
+        try {
+          reply = await this.client.post("/v1/worker/queries", { attempts, wait_ms: 5000 });
+        } catch (error) {
+          // A server without queries; otherwise retry shortly.
+          if (error instanceof LoomError && error.status === 404) return;
+          await sleep(1000);
+          continue;
+        }
+        for (const query of reply?.queries ?? []) this.#answer(query);
+      }
+    } finally {
+      this.#querying = false;
+    }
+  }
+
+  async #answer(query) {
+    const active = this.#active.get(query.attempt_id);
+    if (!active) return;
+    const { identity, ctx } = active;
+    const body = { ...identity, query_id: query.query_id };
+    const handler = ctx.queryHandlers.get(query.name);
+    try {
+      if (!handler) body.error = "unknown_query";
+      else body.result = await ctx.codec.encode((await handler(await ctx.codec.decode(query.args ?? null))) ?? null);
+    } catch (error) {
+      this.logger.warn?.(`query ${query.name} failed for ${identity.attempt_id}: ${error.message}`);
+      body.error = "query_failed";
+    }
+    try {
+      await this.client.post("/v1/worker/query_answer", body);
+    } catch (error) {
+      this.logger.warn?.(`query answer failed for ${identity.attempt_id}: ${error.message}`);
+    }
   }
 
   async #heartbeat(identity, ctx, stop, every) {

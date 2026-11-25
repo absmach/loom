@@ -69,6 +69,8 @@ export class Client {
   cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
   updateMetadata(runId: string, updates: MetadataUpdate[]): Promise<{ workflow_id: string; metadata: Record<string, Json> }>;
   sendMessage(runId: string, body: { message_id: string; value: Json }): Promise<{ workflow_id: string; message_id: string; sequence: number }>;
+  /** Ask the running step's code (ctx.onQuery) for live state; nothing is recorded. */
+  query(runId: string, name: string, args?: Json, options?: { timeoutMs?: number }): Promise<Json>;
   /** Message the key's active run, or start it with this submission (no command_id). */
   messageWithStart(body: {
     key: string; workflow: string; version: string; host_run_id: string; input: Json;
@@ -137,6 +139,8 @@ export interface Identity {
 }
 
 export class Context {
+  /** Answer queries named `name` from this attempt's live state while it runs. */
+  onQuery(name: string, fn: (args: Json) => Json | Promise<Json>): void;
   readonly identity: Identity;
   readonly envelope: any;
   /** Aborted when Loom requests cancellation or the lease can no longer be renewed. */

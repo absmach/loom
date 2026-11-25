@@ -109,6 +109,7 @@ automatically. Status is **shipped on main**, **proposed** (design exists) or
 | 7. Parity | [Inbound webhooks](../webhooks.md): Stripe, GitHub, Slack, Standard Webhooks and generic HMAC sources verified on the raw body (timestamp tolerance, secret rotation) and published as deduplicated events for triggers, waits and `cancel_on` | Shipped on main |
 | 7. Parity | [Conditions](../execution-primitives.md#conditions): `in`/`not_in`, `gt`/`gte`/`lt`/`lte` (numbers, strings and ISO times), `exists`, `contains` and `starts_with` alongside equality, shared by `run_if`, trigger filters, waits in code and the new `cancel_on` `filter` | Shipped on main |
 | 7. Parity | [Message-with-start](../execution-primitives.md#message-with-start): message the active run of a key or start it (signal-with-start on the inbox), with generations so concurrent first messages reach one run | Shipped on main |
+| 7. Parity | [Queries](../execution-primitives.md#queries): read live state from a running step's code by name (`ctx.onQuery`, `client.query`), answered by the worker through a long poll; nothing is journaled | Shipped on main |
 | 6. Autonomy | [Autonomous recovery](design/autonomous-recovery.md): interrupted model calls retried within budget by default, stable idempotency keys per journal entry (R1); reconcile checks and fail-instead-of-suspend escalation (R2) | Shipped on main |
 
 Deliberately excluded: transparent deterministic replay of arbitrary code (it would

@@ -128,6 +128,78 @@ defmodule Loom.Server.InboxHttpTest do
              Loom.Client.message_with_start(c.app, %{body | "workflow" => "unknown"})
   end
 
+  test "a query reaches the worker running the step and returns its answer", c do
+    {:ok, %{"workflow_id" => run}} =
+      Loom.Client.submit(c.app, %{
+        "command_id" => "q-run",
+        "host_run_id" => "q-run",
+        "workflow" => "chat",
+        "version" => "1",
+        "input" => %{}
+      })
+
+    # Not running anywhere yet: nothing to ask.
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "query_unavailable"}}}} =
+             Loom.Client.query(c.app, run, %{"name" => "progress"})
+
+    identity = attempt(c, run, 1)
+
+    asking =
+      Task.async(fn ->
+        Loom.Client.query(c.app, run, %{"name" => "progress", "args" => %{"detail" => true}})
+      end)
+
+    assert {:ok,
+            %{
+              "queries" => [
+                %{"query_id" => qid, "name" => "progress", "args" => %{"detail" => true}}
+              ]
+            }} =
+             eventually(fn ->
+               case W.queries(c.worker, %{"attempts" => [identity], "wait_ms" => 2_000}) do
+                 {:ok, %{"queries" => [_]}} = found -> found
+                 _ -> false
+               end
+             end)
+
+    assert {:ok, %{"answered" => true}} =
+             W.query_answer(
+               c.worker,
+               Map.merge(identity, %{"query_id" => qid, "result" => %{"turn" => 3}})
+             )
+
+    assert {:ok, %{"result" => %{"turn" => 3}}} = Task.await(asking, 10_000)
+    # Answered queries are gone from the poll.
+    assert {:ok, %{"queries" => []}} =
+             W.queries(c.worker, %{"attempts" => [identity], "wait_ms" => 0})
+
+    unknown = Task.async(fn -> Loom.Client.query(c.app, run, %{"name" => "nope"}) end)
+
+    {:ok, %{"queries" => [%{"query_id" => q2}]}} =
+      eventually(fn ->
+        case W.queries(c.worker, %{"attempts" => [identity], "wait_ms" => 2_000}) do
+          {:ok, %{"queries" => [_]}} = found -> found
+          _ -> false
+        end
+      end)
+
+    {:ok, _} =
+      W.query_answer(
+        c.worker,
+        Map.merge(identity, %{"query_id" => q2, "error" => "unknown_query"})
+      )
+
+    assert {:error, %{status: 404}} = Task.await(unknown, 10_000)
+
+    # A worker that never answers lets the query time out.
+    assert {:error, %{status: 504}} =
+             Loom.Client.query(c.app, run, %{"name" => "progress", "timeout_ms" => 300})
+
+    # Another worker cannot poll this attempt.
+    assert {:error, %{status: 403}} =
+             W.queries(%{c.worker | token: "other"}, %{"attempts" => [identity], "wait_ms" => 0})
+  end
+
   test "a remote step receives queued and later messages in order", c do
     {:ok, %{"workflow_id" => run}} =
       Loom.Client.submit(c.app, %{

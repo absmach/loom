@@ -137,6 +137,19 @@ export class Client {
     return this.post("/v1/runs/message-with-start", await this.#encodeValue(await this.#encodeInput(body)));
   }
 
+  /**
+   * Ask the code of the run's running step: the handler it registered with
+   * ctx.onQuery(name) answers with `args`. Resolves the answer; rejects with
+   * query_unavailable (nothing running on a worker), unknown_query, query_failed
+   * or query_timeout (default 5000 ms, at most 30000). Nothing is recorded.
+   */
+  async query(runId, name, args = null, { timeoutMs } = {}) {
+    const reply = await this.post(`/v1/runs/${encodeURIComponent(runId)}/queries`, {
+      name, args: await this.codec.encode(args), ...(timeoutMs ? { timeout_ms: timeoutMs } : {}),
+    });
+    return this.codec.decode(reply.result ?? null);
+  }
+
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
   async signal(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, await this.#encodeValue(body));

@@ -344,6 +344,9 @@ schema(definition_pause_query) -> object(#{schema_version => version, name => id
 schema(set_worker_build) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, current => build_id, reason => {text, 4096}});
 schema(worker_build_query) -> object(#{schema_version => version});
+%% A query answered by the code of a running step (loom_run_query).
+schema(run_query) -> object(#{schema_version => version, workflow_id => id, name => id,
+    args => {optional, json}, timeout_ms => {optional, {integer, 100, 30000}}});
 %% Message the active run of a key, or start it (loom_message_start). The
 %% submission is validated by the submit itself.
 schema(message_with_start) -> object(#{schema_version => version, key => id, message_id => id, value => json});

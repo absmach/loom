@@ -23,7 +23,7 @@ defmodule Loom.Client do
   def authoring_schema(client), do: request(client, :get, "/v1/authoring/schema")
 
   def authoring_catalogue(client, options \\ []),
-    do: query(client, "/v1/authoring/catalogue", options)
+    do: get_query(client, "/v1/authoring/catalogue", options)
 
   def validate_definition(client, definition),
     do: request(client, :post, "/v1/authoring/validate", %{"definition" => definition})
@@ -76,7 +76,8 @@ defmodule Loom.Client do
     do: request(client, :post, attempt_path(id, step, attempt) <> "/child-runs", command)
 
   def measurements(client, id, metrics, options \\ []),
-    do: query(client, path(id) <> "/measurements", [{:metrics, metrics} | Enum.to_list(options)])
+    do:
+      get_query(client, path(id) <> "/measurements", [{:metrics, metrics} | Enum.to_list(options)])
 
   def subscribe(client, id, options \\ []),
     do: Loom.Client.Subscription.start_link(client, path(id) <> "/events", :events, options)
@@ -91,7 +92,7 @@ defmodule Loom.Client do
       )
 
   def get(client, id), do: request(client, :get, path(id))
-  def list(client, options \\ []), do: query(client, "/v1/runs", options)
+  def list(client, options \\ []), do: get_query(client, "/v1/runs", options)
 
   def create_event_trigger(client, command),
     do: request(client, :post, "/v1/event-triggers", command)
@@ -116,6 +117,8 @@ defmodule Loom.Client do
   @doc "Send a message to a run's inbox: `%{\"message_id\" => id, \"value\" => json}`."
   def send_message(client, id, body), do: request(client, :post, path(id) <> "/messages", body)
 
+  def query(client, id, body), do: request(client, :post, path(id) <> "/queries", body)
+
   def message_with_start(client, body),
     do: request(client, :post, "/v1/runs/message-with-start", body)
 
@@ -128,40 +131,40 @@ defmodule Loom.Client do
       request(client, :post, "/v1/waitpoints/" <> URI.encode_www_form(token), %{"value" => value})
 
   def stream(client, id, options \\ []),
-    do: query(client, path(id) <> "/stream", options)
+    do: get_query(client, path(id) <> "/stream", options)
 
   def journal(client, id, step),
-    do: query(client, path(id) <> "/steps/" <> segment(step) <> "/journal", [])
+    do: get_query(client, path(id) <> "/steps/" <> segment(step) <> "/journal", [])
 
   def attempts(client, id, options \\ []),
-    do: query(client, path(id) <> "/attempts", options)
+    do: get_query(client, path(id) <> "/attempts", options)
 
   def attempt(client, id, step, attempt),
     do: request(client, :get, attempt_path(id, step, attempt))
 
   def activity(client, id, step, attempt, options \\ []),
-    do: query(client, attempt_path(id, step, attempt) <> "/activity", options)
+    do: get_query(client, attempt_path(id, step, attempt) <> "/activity", options)
 
   def spans(client, id, step, attempt, options \\ []),
-    do: query(client, attempt_path(id, step, attempt) <> "/spans", options)
+    do: get_query(client, attempt_path(id, step, attempt) <> "/spans", options)
 
   def child_runs(client, id, step, attempt, options \\ []),
-    do: query(client, attempt_path(id, step, attempt) <> "/child-runs", options)
+    do: get_query(client, attempt_path(id, step, attempt) <> "/child-runs", options)
 
   def cancel(client, id, command), do: request(client, :post, path(id) <> "/cancel", command)
 
   def decide_gate(client, id, command),
     do: request(client, :post, path(id) <> "/gate-decisions", command)
 
-  def events(client, id, options \\ []), do: query(client, path(id) <> "/events", options)
+  def events(client, id, options \\ []), do: get_query(client, path(id) <> "/events", options)
 
-  def sessions(client, options \\ []), do: query(client, "/v1/sessions", options)
-  def aggregate(client, options \\ []), do: query(client, "/v1/run-aggregates", options)
-  def history(client, options \\ []), do: query(client, "/v1/run-history", options)
-  def attention(client, options \\ []), do: query(client, "/v1/attention", options)
-  def event_feed(client, options \\ []), do: query(client, "/v1/events", options)
-  def scheduled_runs(client, options \\ []), do: query(client, "/v1/scheduled-runs", options)
-  def schedules(client, options \\ []), do: query(client, "/v1/schedules", options)
+  def sessions(client, options \\ []), do: get_query(client, "/v1/sessions", options)
+  def aggregate(client, options \\ []), do: get_query(client, "/v1/run-aggregates", options)
+  def history(client, options \\ []), do: get_query(client, "/v1/run-history", options)
+  def attention(client, options \\ []), do: get_query(client, "/v1/attention", options)
+  def event_feed(client, options \\ []), do: get_query(client, "/v1/events", options)
+  def scheduled_runs(client, options \\ []), do: get_query(client, "/v1/scheduled-runs", options)
+  def schedules(client, options \\ []), do: get_query(client, "/v1/schedules", options)
   def retry(client, id, command), do: request(client, :post, path(id) <> "/retry", command)
   def resume(client, id, command), do: request(client, :post, path(id) <> "/resume", command)
 
@@ -193,14 +196,14 @@ defmodule Loom.Client do
     do: request(client, :post, schedule_path(id) <> "/trigger", command)
 
   def schedule_history(client, id, options \\ []),
-    do: query(client, schedule_path(id) <> "/history", options)
+    do: get_query(client, schedule_path(id) <> "/history", options)
 
   def schedule_result(client, command_id),
     do: request(client, :get, "/v1/schedule-commands/" <> segment(command_id))
 
   defp schedule_path(id), do: "/v1/schedules/" <> segment(id)
 
-  defp query(client, path, options),
+  defp get_query(client, path, options),
     do:
       request(
         client,

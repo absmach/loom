@@ -61,6 +61,9 @@ class Worker:
         self.heartbeat_s = heartbeat_s
         self.hooks = hooks
         self.codec = codec
+        self._active: Dict[str, Any] = {}
+        self._active_lock = threading.Lock()
+        self._query_thread: Optional[threading.Thread] = None
         self.placement = {"labels": dict(labels or {}), "worker_instance": instance or name}
         if build_id:
             self.placement["build_id"] = build_id
@@ -113,6 +116,10 @@ class Worker:
         if handler is None:
             return False
         ctx = Context(self.client, identity, envelope, self.codec)
+        with self._active_lock:
+            self._active[identity["attempt_id"]] = (identity, ctx)
+        # Poll for queries only once the step registers a handler (ctx.on_query).
+        ctx.on_query_handler = self._start_queries
         stop = threading.Event()
         every = renew_every(self.heartbeat_s, claim.get("lease_ms"))
         beat = threading.Thread(target=self._heartbeat, args=(identity, ctx, stop, every), daemon=True)
@@ -121,12 +128,65 @@ class Worker:
             completion = self._run(handler, ctx)
         finally:
             stop.set()
+            with self._active_lock:
+                self._active.pop(identity["attempt_id"], None)
             beat.join(timeout=every + 1)
         self.client.post("/v1/worker/complete", {**identity, **completion})
         return True
 
     def _run(self, handler: Handler, ctx: Context) -> Dict[str, Any]:
         return run_handler(handler, ctx, hooks=self.hooks)
+
+    def _start_queries(self) -> None:
+        with self._active_lock:
+            if self._query_thread is None or not self._query_thread.is_alive():
+                self._query_thread = threading.Thread(target=self._poll_queries, daemon=True)
+                self._query_thread.start()
+
+    def _poll_queries(self) -> None:
+        """While attempts run, long-poll Loom for queries to them and answer each with
+        the handler the step registered (``ctx.on_query``)."""
+        while True:
+            with self._active_lock:
+                attempts = [identity for identity, ctx in self._active.values() if ctx.query_handlers]
+                if not attempts:
+                    self._query_thread = None
+                    return
+            try:
+                reply = self.client.post("/v1/worker/queries", {"attempts": attempts, "wait_ms": 5000})
+            except LoomError as err:
+                if err.status == 404:  # a server without queries
+                    with self._active_lock:
+                        self._query_thread = None
+                    return
+                threading.Event().wait(1.0)
+                continue
+            except TransportError:
+                threading.Event().wait(1.0)
+                continue
+            for query in reply.get("queries") or []:
+                self._answer(query)
+
+    def _answer(self, query: Dict[str, Any]) -> None:
+        with self._active_lock:
+            active = self._active.get(query["attempt_id"])
+        if active is None:
+            return
+        identity, ctx = active
+        body: Dict[str, Any] = {**identity, "query_id": query["query_id"]}
+        handler = ctx.query_handlers.get(query["name"])
+        try:
+            if handler is None:
+                body["error"] = "unknown_query"
+            else:
+                body["result"] = ctx.codec.encode(handler(ctx.codec.decode(query.get("args"))))
+        except Exception as err:  # noqa: BLE001 - reported as query_failed
+            log.warning("query %s failed for %s: %s", query["name"], identity["attempt_id"], err)
+            body["error"] = "query_failed"
+        try:
+            self.client.post("/v1/worker/query_answer", body)
+        except (LoomError, TransportError) as err:
+            log.warning("query answer failed for %s: %s", identity["attempt_id"], err)
 
     def _heartbeat(self, identity: Dict[str, str], ctx: Context, stop: threading.Event, every: float) -> None:
         sequence = 0

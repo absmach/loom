@@ -99,6 +99,40 @@ type Context struct {
 	mu      sync.Mutex
 	yielded string
 	codec   Codec
+	queries map[string]QueryHandler
+	// onQuery is set by the Worker: it starts the query poller.
+	onQuery func()
+}
+
+// QueryHandler answers a query from the step's live state; args is the caller's
+// JSON. It runs on the worker's query goroutine, so guard shared state.
+type QueryHandler func(args json.RawMessage) (any, error)
+
+// OnQuery answers queries named name while this attempt runs. Callers ask with
+// POST /v1/runs/{id}/queries; nothing is recorded. Only remote workers answer
+// queries (not push functions).
+func (c *Context) OnQuery(name string, fn QueryHandler) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.queries == nil {
+		c.queries = map[string]QueryHandler{}
+	}
+	c.queries[name] = fn
+	if c.onQuery != nil {
+		go c.onQuery()
+	}
+}
+
+func (c *Context) answersQueries() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.queries) > 0
+}
+
+func (c *Context) queryHandler(name string) QueryHandler {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.queries[name]
 }
 
 // UseCodec sets payload encryption for this attempt and decrypts its input (the

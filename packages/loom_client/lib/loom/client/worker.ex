@@ -38,6 +38,8 @@ defmodule Loom.Client.Worker do
         :status,
         :journal_begin,
         :journal_commit,
+        :queries,
+        :query_answer,
         :stream_emit,
         :metadata
       ] do

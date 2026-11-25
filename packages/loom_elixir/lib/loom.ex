@@ -62,6 +62,28 @@ defmodule Loom do
         :loom_message_start.send(instance, context, Map.put_new(command, :schema_version, 1))
       end)
 
+  @doc """
+  Query a running step: the code of the remote attempt the run is executing answers
+  `name` (registered with `ctx.onQuery` / `ctx.on_query` / `OnQuery`) with `args`,
+  without changing the run. `options`: `timeout_ms` (100..30_000, default 5_000).
+  Returns `%{result: value}`, or `:query_unavailable` when no step is running on a
+  remote worker, `:unknown_query`, `:query_failed` or `:query_timeout`. Needs
+  `request` authority. Nothing is recorded.
+  """
+  @spec query(instance(), context(), String.t(), String.t(), term(), keyword()) :: result()
+  def query(instance, context, workflow_id, name, args \\ :null, options \\ []),
+    do:
+      call(fn ->
+        :loom_run_query.ask(
+          instance,
+          context,
+          Map.merge(
+            %{schema_version: 1, workflow_id: workflow_id, name: name, args: args},
+            Map.new(options)
+          )
+        )
+      end)
+
   @doc "Discover authorized retained events across runs. Cursors expire when visible evidence changes; reads never dispatch work."
   def event_feed(instance, context, options \\ []),
     do:

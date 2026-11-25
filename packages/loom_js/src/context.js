@@ -118,6 +118,19 @@ export class Context {
     this.codec = plainCodec;
     // Set by createPushHandler: ends the attempt before a new step when time runs short.
     this.beforeStep = null;
+    this.queryHandlers = new Map();
+  }
+
+  /**
+   * Answer queries named `name` while this attempt runs: `fn(args)` returns JSON
+   * (or a promise of it) read from the step's live state, such as its progress.
+   * Callers ask with `client.query(runId, name, args)`; nothing is recorded. Only
+   * remote workers answer queries (not push functions).
+   */
+  onQuery(name, fn) {
+    if (typeof fn !== "function") throw new TypeError("onQuery needs a function");
+    this.queryHandlers.set(name, fn);
+    this.onQueryHandler?.();
   }
 
   /** Milliseconds left before this invocation's deadline (push), or Infinity. */

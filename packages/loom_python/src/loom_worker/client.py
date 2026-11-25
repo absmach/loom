@@ -101,6 +101,19 @@ class Client:
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/messages",
                          {"message_id": message_id, "value": value})
 
+    def query(self, run_id: str, name: str, args: Any = None, timeout_ms: Optional[int] = None) -> Any:
+        """Ask the code of the run's running step (``ctx.on_query(name)``); returns the
+        answer. Raises ``LoomError`` with ``query_unavailable``, ``unknown_query``,
+        ``query_failed`` or ``query_timeout``. Nothing is recorded."""
+        if self.codec is not None:
+            args = self.codec.encode(args)
+        body: dict = {"name": name, "args": args}
+        if timeout_ms:
+            body["timeout_ms"] = timeout_ms
+        reply = self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/queries", body)
+        result = reply.get("result")
+        return self.codec.decode(result) if self.codec is not None else result
+
     def message_with_start(self, key: str, workflow: str, version: str, input: Any, message_id: str,
                            value: Any, host_run_id: Optional[str] = None, **submit: Any) -> Any:
         """Message the active run started under ``key``, or start it (``workflow``,

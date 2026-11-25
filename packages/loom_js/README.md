@@ -43,6 +43,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |
 | `updateMetadata(id, updates)` | `POST /v1/runs/{id}/metadata`: set or delete the run's metadata keys |
 | `sendMessage(id, { message_id, value })` | `POST /v1/runs/{id}/messages`: queue a message for the run's inbox (`ctx.receive`) |
+| `query(id, name, args?, { timeoutMs })` | `POST /v1/runs/{id}/queries`: ask the running step's code (`ctx.onQuery`) for live state ([queries](../../docs/execution-primitives.md#queries)) |
 | `messageWithStart({ key, workflow, version, host_run_id, input, message_id, value })` | `POST /v1/runs/message-with-start`: message the key's active run, or start it first ([signal-with-start](../../docs/execution-primitives.md#message-with-start)) |
 | `replay(id, { command_id, input? })` | `POST /v1/runs/{id}/replay`: the same definition again as a new run |
 | `sendRequest(id, { requestId, stepId, name, value, timeoutMs })` | `POST /v1/runs/{id}/requests`; resolves with the step's response |
@@ -95,6 +96,7 @@ await worker.run({ signal: stop.signal });
 | `ctx.wait(key, signalName, timeoutMs)` | Pauses until a signal for this step arrives; resolves `{ signalled, value }`. |
 | `ctx.continueAsNew(input)` | Starts a run of the same definition with `input` (fresh deadline and journal) and ends the handler; the step completes with `{ continued_as }`. For sessions that would outgrow one run. |
 | `ctx.setMetadata(key, value)`, `ctx.updateMetadata(updates)` | Update the run's metadata (progress, phase) that clients read with the run; last write wins, not journaled. |
+| `ctx.onQuery(name, fn)` | Answers `client.query(runId, name, args)` with `fn(args)` while this attempt runs; nothing is recorded. |
 | `ctx.receive(key, { timeoutMs })` | Takes the next message sent to the run (`client.sendMessage`), in order and once: `{ message_id, sequence, value, sent_at_unix_ms }`. Pauses until one arrives, or resolves null after `timeoutMs`; with 0 it never waits. |
 | `ctx.waitForEvent(key, type, { match, timeoutMs })` | Pauses until the next published event of `type` whose payload matches every condition (at most 8, such as `{ path: ["total"], gte: 500 }`; operators are `equals`, `notEquals`, `in`, `notIn`, `gt`, `gte`, `lt`, `lte`, `exists`, `contains`, `startsWith`, see [conditions](../../docs/execution-primitives.md#conditions)); resolves `{ received, event: { id, type, payload } }`. |
 | `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; resolves its workflow ID. |

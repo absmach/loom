@@ -91,3 +91,63 @@ func TestIntegrationStepSleepReceive(t *testing.T) {
 		t.Fatalf("%d attempts", n)
 	}
 }
+
+// A query reaches the Go worker running the step and returns its handler's answer.
+func TestIntegrationQuery(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	release := make(chan struct{})
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("goq-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: func(c *Context) (any, error) {
+			c.OnQuery("progress", func(args json.RawMessage) (any, error) {
+				return map[string]any{"stage": "drafting", "args": args}, nil
+			})
+			<-release // busy in-process until the test has asked
+			return "done", nil
+		}}}
+	id := fmt.Sprintf("goq-%d", time.Now().UnixNano())
+	var submitted struct {
+		WorkflowID string `json:"workflow_id"`
+	}
+	if err := app.Post(ctx, "/v1/runs", map[string]any{"command_id": id, "workflow": "research", "version": "1",
+		"host_run_id": id, "input": map[string]any{"mode": "go"}}, &submitted); err != nil {
+		t.Fatal(err)
+	}
+	handled := make(chan struct{})
+	go func() {
+		defer close(handled)
+		for i := 0; i < 100; i++ {
+			if n, _ := worker.RunOnce(ctx); n > 0 {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+	var answer struct {
+		Result struct {
+			Stage string          `json:"stage"`
+			Args  json.RawMessage `json:"args"`
+		} `json:"result"`
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		err := app.Post(ctx, "/v1/runs/"+submitted.WorkflowID+"/queries",
+			map[string]any{"name": "progress", "args": map[string]any{"q": 1}, "timeout_ms": 3000}, &answer)
+		if err == nil {
+			break
+		}
+		if ErrorCode(err) != "query_unavailable" || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if answer.Result.Stage != "drafting" || string(answer.Result.Args) != `{"q":1}` {
+		t.Fatalf("answer %+v", answer)
+	}
+	close(release)
+	<-handled
+}

@@ -82,6 +82,9 @@ requests cancellation or the lease is lost.
 `Worker.Codec` (`loom.NewAESGCM(keys, current)`) encrypts what goes to Loom and
 decrypts what the handler reads; see [payload encryption](../../docs/payload-encryption.md).
 
+`c.OnQuery(name, func(args json.RawMessage) (any, error))` answers queries to the
+running step from its live state; see [queries](../../docs/execution-primitives.md#queries).
+
 `Worker.BuildID` reports this deployment's build. Runs pinned to a build are claimed
 only by its workers; see [worker versioning](../../docs/worker-versioning.md).
 
