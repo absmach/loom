@@ -104,8 +104,8 @@ defmodule Loom.Journal do
 
   @doc """
   Wait in code for the next event of `type` published in this run's scope whose
-  payload matches every condition in `filter` (`%{path: [...], equals: value}` or
-  `not_equals:`, at most 8). Like `wait/4` it ends the attempt until the event
+  payload matches every condition in `filter` (at most 8, such as
+  `%{path: ["amount"], gte: 100}`; build them with `Loom.EventTrigger.filter/3`). Like `wait/4` it ends the attempt until the event
   arrives or `timeout_ms` passes; returns `{:ok, %{"id", "type", "payload"}}` or
   `:timeout`. Only events published after the wait was recorded count.
   """

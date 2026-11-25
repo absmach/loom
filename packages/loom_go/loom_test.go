@@ -296,3 +296,10 @@ func TestTheWorkerRenewsAtLeastThreeTimesPerLease(t *testing.T) {
 		}
 	}
 }
+
+func TestWhereBuildsAnyOperator(t *testing.T) {
+	c := Where([]string{"total"}, "gte", 500)
+	if c["gte"] != 500 || len(c) != 2 {
+		t.Fatalf("condition %v", c)
+	}
+}

@@ -281,3 +281,30 @@ condition_matching_test() ->
     ?assertNot(loom_condition:matches(#{path => [], equals => null}, missing)),
     ?assert(loom_condition:matches(#{path => [<<"x">>], not_equals => 1}, missing)),
     ?assertEqual(missing, loom_condition:lookup([<<"review">>, <<"approved">>, <<"deeper">>], Output)).
+
+condition_operators_test() ->
+    P = #{<<"amount">> => 250, <<"status">> => <<"paid">>, <<"at">> => <<"2026-11-25T10:00:00Z">>,
+          <<"tags">> => [<<"vip">>, <<"eu">>], <<"note">> => null, <<"email">> => <<"ops@example.com">>},
+    M = fun(Path, Op, V) -> loom_condition:matches(#{path => [Path], Op => V}, P) end,
+    ?assert(M(<<"status">>, in, [<<"paid">>, <<"settled">>])),
+    ?assertNot(M(<<"status">>, not_in, [<<"paid">>])),
+    ?assert(M(<<"missing">>, not_in, [1])),
+    ?assertNot(M(<<"missing">>, in, [null])),
+    ?assert(M(<<"amount">>, gte, 250) andalso M(<<"amount">>, gt, 99.5) andalso M(<<"amount">>, lt, 1000)),
+    ?assertNot(M(<<"amount">>, gt, 250) orelse M(<<"amount">>, lte, 249)),
+    %% Strings compare in byte order (ISO times sort); mixed types never match.
+    ?assert(M(<<"at">>, gte, <<"2026-11-01">>) andalso M(<<"at">>, lt, <<"2026-12-01">>)),
+    ?assertNot(M(<<"amount">>, gt, <<"1">>) orelse M(<<"status">>, lt, 5) orelse M(<<"missing">>, lt, 5)),
+    ?assert(M(<<"note">>, exists, true) andalso M(<<"missing">>, exists, false)),
+    ?assertNot(M(<<"missing">>, exists, true)),
+    ?assert(M(<<"tags">>, contains, <<"vip">>) andalso M(<<"email">>, contains, <<"@example">>)),
+    ?assertNot(M(<<"tags">>, contains, <<"us">>) orelse M(<<"amount">>, contains, 2)),
+    ?assert(M(<<"email">>, starts_with, <<"ops@">>)),
+    ?assertNot(M(<<"email">>, starts_with, <<"ops@example.com.">>) orelse M(<<"amount">>, starts_with, <<"2">>)),
+    [?assertEqual(ok, loom_condition:valid(C)) || C <- [#{path => [], in => [1]}, #{path => [], gt => <<"a">>},
+        #{path => [], exists => false}, #{path => [], contains => #{}}, #{path => [], starts_with => <<>>}]],
+    [?assertEqual({error, invalid_comparison}, loom_condition:valid(C)) || C <- [#{path => [], in => []},
+        #{path => [], in => lists:seq(1, 33)}, #{path => [], gt => true}, #{path => [], exists => 1},
+        #{path => [], starts_with => 7}]],
+    ?assertEqual({error, choose_one_comparison}, loom_condition:valid(#{path => [], gt => 1, lt => 2})),
+    ?assertEqual({error, choose_one_comparison}, loom_condition:valid(#{path => []})).

@@ -78,7 +78,13 @@ defmodule Loom.Server.Command do
       {:filter,
        {:optional,
         {:objects,
-         [{:path, :json}, {:equals, {:optional, :json}}, {:not_equals, {:optional, :json}}], 0, 8}}},
+         [
+           {:path, :json}
+           | Enum.map(
+               ~w(equals not_equals in not_in gt gte lt lte exists contains starts_with)a,
+               &{&1, {:optional, :json}}
+             )
+         ], 0, 8}}},
       {:batch, {:optional, {:object, [:max_size, :timeout_ms, {:key, {:optional, :json}}]}}}
     ],
     set_event_trigger: @revision ++ [:enabled, :reason],

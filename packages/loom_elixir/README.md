@@ -727,7 +727,10 @@ gold = Loom.EventTrigger.filter(["customer", "tier"], "gold")
 ```
 
 Every enabled trigger in the scope whose `event_type` equals the event's `type` and
-whose filters all match the payload starts one run. Its input is
+whose filters all match the payload starts one run. Filters use the shared
+[conditions](../../docs/execution-primitives.md#conditions): `equals`, `in`, `gte`,
+`exists`, `contains`, `starts_with` and the rest, for example
+`Loom.EventTrigger.filter(["total"], 500, op: :gte)`. Its input is
 `%{"event" => %{"id", "type", "payload"}, "trigger_id" => id, "params" => input}`.
 Run identities derive from the event and trigger IDs, so publishing the same
 `event_id` again (for example a redelivered webhook) returns the same runs; the same
@@ -772,7 +775,9 @@ Loom.Workflow.new("onboarding", ...,
 
 The wait ends the attempt like `wait/4` and resumes the step with the event
 (`%{"id", "type", "payload"}`) or `:timeout`. `cancel_on` (at most 8) cancels a run
-when an event's payload paths equal the given paths of the run's input. Only events
+when an event's payload paths equal the given paths of the run's input and its
+optional `filter` [conditions](../../docs/execution-primitives.md#conditions) match
+the payload. Only events
 published after the wait or run was recorded count, and each event acts on a run at
 most once. `publish_event/3` reports the runs it resumed and cancelled in `resumed`
 and `cancelled`; delivery acts as the run's own context, under its current authority.
@@ -902,7 +907,8 @@ is recorded. See `Loom.Notifier` for the package fields and bounds.
 
 `Loom.Workflow.sleep/4` adds a durable pause, `Loom.Workflow.wait/6` accepts
 `on_timeout: :continue`, and `run_if: Loom.Workflow.run_if(step, path, value)`
-(optionally `negate: true`) makes any operation, gate, wait, sleep, child or map step
+(with `op:` for any [condition](../../docs/execution-primitives.md#conditions), such
+as `op: :gte`) makes any operation, gate, wait, sleep, child or map step
 conditional on a direct dependency's output. Unmet conditions produce `:skipped`
 steps that dependents treat as settled with `:null` output. Snapshots project
 `run_if`, `on_timeout`, `duration_ms` and `sleep_deadline_unix_ms`. See

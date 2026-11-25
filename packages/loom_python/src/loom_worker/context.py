@@ -280,8 +280,10 @@ class Context:
                        match: Optional[List[Dict[str, Any]]] = None) -> Tuple[bool, Any]:
         """Wait for the next event of ``event_type`` in this run's scope matching ``match``.
 
-        ``match`` is up to 8 ``{"path": [...], "equals": value}`` (or ``"not_equals"``)
-        conditions on the payload. Returns ``(True, {"id", "type", "payload"})`` or
+        ``match`` is up to 8 conditions on the payload, each a ``"path"`` and one
+        operator: ``equals``, ``not_equals``, ``in``, ``not_in`` (lists), ``gt``, ``gte``,
+        ``lt``, ``lte`` (numbers or strings), ``exists`` (bool), ``contains`` or
+        ``starts_with``, such as ``{"path": ["amount"], "gte": 100}``. Returns ``(True, {"id", "type", "payload"})`` or
         ``(False, None)`` on timeout. Only events published after the wait count.
         """
         reply = self._pause({"key": key, "kind": "event", "event_type": event_type,

@@ -118,7 +118,9 @@ operation. Missing receipts remain `unknown`. Follow the existing
 and recovery. Local fixture success alone is not proof an external effect happened.
 
 Branch with `"run_if": {"step": "review", "path": ["timed_out"], "equals": true}` on a
-step whose dependencies include `review`; use `"not_equals"` for the other branch.
+step whose dependencies include `review`; use `"not_equals"` for the other branch,
+or any other [condition](execution-primitives.md#conditions) operator (`"gte"`,
+`"in"`, …).
 A wait with `"on_timeout": "continue"` outputs `{"timed_out": true}` instead of
 failing, and `{"kind": "sleep", "duration_ms": 60000}` pauses without a worker.
 

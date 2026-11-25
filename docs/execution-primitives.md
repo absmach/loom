@@ -228,10 +228,10 @@ A `sleep` step pauses for `duration_ms` (1 ms–7 days) without a worker, attemp
 capacity. Its absolute wake time commits when it starts sleeping, clamped to the
 workflow deadline; it completes with `%{"woke_at_unix_ms" => ms}`.
 
-`run_if` on an operation, gate, wait, sleep, child or map step compares one **direct
-dependency's** output at a key path with a JSON value (`equals` or `not_equals`,
-exactly one). When the comparison is false the step becomes `skipped`: no effect,
-attempt or charge, and a `step_skipped` event. Dependents treat `skipped` like
+`run_if` on an operation, gate, wait, sleep, child or map step tests one **direct
+dependency's** output at a key path with one [condition](#conditions). When it is
+false the step becomes `skipped`: no effect, attempt or charge, and a
+`step_skipped` event. Dependents treat `skipped` like
 `completed` with `null` output, so branches can rejoin:
 
 ```elixir
@@ -244,13 +244,48 @@ base
 |> Loom.Workflow.sleep("cool-down", 60_000, dependencies: ["escalate", "publish"])
 ```
 
-Comparisons are exact (`3` does not equal `3.0`). A missing path, or a dependency
-that was itself skipped, never equals anything, so `not_equals` is then true. Keys
-are object keys only. A signal value is the wait's output, so avoid a `timed_out`
+Equality is exact (`3` does not equal `3.0`). A dependency that was itself skipped
+has no output, so every path is missing. Keys are object keys only. A signal value is the wait's output, so avoid a `timed_out`
 key in signal payloads you branch on. Conditions cannot be declared on loop steps.
 Restart follows the normal recovery mode: reattachment re-arms the recorded wake
 or timeout time; otherwise the run suspends for explicit continuation, which keeps
 completed and skipped steps.
+
+## Conditions
+
+`run_if`, event-trigger `filter`s, waits for events in code (`waitForEvent`
+`match`) and `cancel_on` `filter`s share one condition language. A condition is a
+`path` of object keys and exactly one operator:
+
+| Operator | Matches when the value at `path` |
+| --- | --- |
+| `equals`, `not_equals` | is (is not) exactly the JSON value |
+| `in`, `not_in` | is (is not) one of 1–32 JSON values |
+| `gt`, `gte`, `lt`, `lte` | compares with a number (numbers) or a string (strings, in byte order, so ISO 8601 times sort correctly); other types never match |
+| `exists` | is present (`true`) or missing (`false`); JSON `null` is present |
+| `contains` | is an array holding that element, or a string holding that substring |
+| `starts_with` | is a string with that prefix |
+
+A missing path matches only `not_equals`, `not_in` and `exists: false`. Lists of
+conditions (at most 8) must all match; use `in` where you would write "or" over
+one path.
+
+```elixir
+Loom.EventTrigger.filter(["total"], 500, op: :gte)
+Loom.EventTrigger.filter(["region"], ["eu", "uk"], op: :in)
+Loom.Workflow.run_if("score", ["value"], 0.8, op: :gte)
+```
+
+JavaScript takes the camel-case names (`notIn`, `startsWith`), Python and HTTP
+the snake-case ones, and Go `loom.Where(path, "gte", 500)`. `cancel_on` entries
+combine `match` (event paths equal to paths of the run's input) with `filter`
+(conditions on the event alone):
+
+```elixir
+cancel_on: [%{event_type: "subscription.changed",
+  match: [%{event: ["user_id"], input: ["user_id"]}],
+  filter: [Loom.EventTrigger.filter(["status"], ["cancelled", "refunded"], op: :in)]}]
+```
 
 ## Stable provider-call accounting
 

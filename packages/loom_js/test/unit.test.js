@@ -394,3 +394,17 @@ test("the worker renews at least three times per granted lease", async () => {
   assert.equal(renewEvery(10000, undefined), 10000);
   assert.equal(renewEvery(5000, 600000), 5000);
 });
+
+test("waitForEvent sends every operator in wire form and needs exactly one per condition", async () => {
+  const client = new FakeClient([{ state: "yield" }]);
+  await assert.rejects(new Context(client, IDENTITY, {}).waitForEvent("big", "order.paid", {
+    match: [{ path: ["total"], gte: 500 }, { path: ["region"], in: ["eu"] }, { path: ["sku"], startsWith: "PRO-" },
+      { path: ["coupon"], exists: false }, { path: ["state"], notIn: ["void"] }],
+    timeoutMs: 1000,
+  }), isYield);
+  assert.deepEqual(client.calls[0][1].filter, [{ path: ["total"], gte: 500 }, { path: ["region"], in: ["eu"] },
+    { path: ["sku"], starts_with: "PRO-" }, { path: ["coupon"], exists: false }, { path: ["state"], not_in: ["void"] }]);
+  await assert.rejects(new Context(new FakeClient([]), IDENTITY, {}).waitForEvent("x", "t", {
+    match: [{ path: ["a"], gt: 1, lt: 2 }], timeoutMs: 1000,
+  }), TypeError);
+});

@@ -205,5 +205,40 @@ defmodule LoomEventTriggerTest do
 
     assert {:error, %{reason: :choose_one_comparison}} =
              trigger(i, "bad", "ping", "bad", filter: [bad])
+
+    assert {:error, %{reason: :invalid_comparison}} =
+             trigger(i, "bad2", "ping", "bad2", filter: [%{path: ["a"], gt: [1]}])
   end
+
+  test "filters compare, test membership, presence, substrings and prefixes", %{i: i} do
+    f = &Loom.EventTrigger.filter/3
+
+    {:ok, _} =
+      trigger(i, "big-eu", "order.paid", "big-eu",
+        filter: [
+          f.(["total"], 1000, op: :gte),
+          f.(["country"], ["DE", "FR", "IT"], op: :in),
+          f.(["email"], "@corp.example", op: :contains),
+          f.(["sku"], "PRO-", op: :starts_with),
+          f.(["test"], false, op: :exists)
+        ]
+      )
+
+    order = %{"total" => 1200, "country" => "FR", "email" => "a@corp.example", "sku" => "PRO-7"}
+
+    assert [%{trigger_id: "big-eu", status: :accepted}] =
+             publish(i, "b1", "order.paid", order) |> runs()
+
+    for {id, change} <- [
+          {"b2", %{"total" => 999}},
+          {"b3", %{"country" => "US"}},
+          {"b4", %{"email" => "a@home.example"}},
+          {"b5", %{"sku" => "LITE-7"}},
+          {"b6", %{"test" => true}}
+        ] do
+      assert [] = publish(i, id, "order.paid", Map.merge(order, change)) |> runs()
+    end
+  end
+
+  defp runs({:ok, %{runs: runs}}), do: runs
 end

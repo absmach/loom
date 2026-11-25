@@ -51,10 +51,9 @@ step_descriptor(loop) ->
         dependencies => {list, id, 0, 256}, generate => Op, verify => Op,
         max_iterations => {integer, 1, 32}, max_no_progress => {integer, 1, 32}}).
 
-%% A step runs only when one direct dependency's output, at a key path, equals
-%% (or does not equal) a JSON value. Otherwise it is skipped without any effect.
-run_if() -> object(#{step => id, path => {list, {text, 256}, 0, 16},
-    equals => {optional, json}, not_equals => {optional, json}}).
+%% A step runs only when one direct dependency's output, at a key path, satisfies
+%% a condition (loom_condition). Otherwise it is skipped without any effect.
+run_if() -> object(maps:merge(#{step => id}, condition_fields())).
 
 %% Run flow control: per-key concurrency, throttling and debounce (loom_flow).
 flow() -> object(#{key => {optional, {list, {text, 256}, 0, 16}},
@@ -65,8 +64,24 @@ flow() -> object(#{key => {optional, {list, {text, 256}, 0, 16}},
         max_wait_ms => {optional, {integer, 1, 604800000}}})},
     max_queued => {optional, {integer, 1, 1000}}}).
 
-event_filter() -> object(#{path => {list, {text, 256}, 0, 16},
-    equals => {optional, json}, not_equals => {optional, json}}).
+event_filter() -> object(condition_fields()).
+
+%% A key path and exactly one operator (see loom_condition for their meaning).
+condition_fields() -> #{path => {list, {text, 256}, 0, 16},
+    equals => {optional, json}, not_equals => {optional, json},
+    in => {optional, {list, json, 1, 32}}, not_in => {optional, {list, json, 1, 32}},
+    gt => {optional, json}, gte => {optional, json}, lt => {optional, json}, lte => {optional, json},
+    exists => {optional, json}, contains => {optional, json},
+    starts_with => {optional, {text, 1024}}}.
+
+%% Each condition of a list names exactly one operator with a fitting operand.
+conditions_valid(Conditions, Path) ->
+    lists:foreach(fun({N, C}) ->
+        case loom_condition:valid(C) of
+            ok -> ok;
+            {error, Reason} -> invalid(Path ++ [N - 1], Reason)
+        end
+    end, lists:enumerate(Conditions)).
 
 -define(MAX_BYTES, 1048576).
 -define(MAX_NODES, 16384).
@@ -91,9 +106,7 @@ validate(Type, Value) ->
             Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_event_trigger ->
                 topology(maps:get(definition, Value)),
-                lists:foreach(fun(F) ->
-                    require(maps:is_key(equals, F) xor maps:is_key(not_equals, F), [filter], choose_one_comparison)
-                end, maps:get(filter, Value, [])),
+                conditions_valid(maps:get(filter, Value, []), [filter]),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             set_event_trigger -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             publish_event -> require(iolist_size(json:encode(maps:get(payload, Value))) =< 65536, [payload], payload_limit_exceeded);
@@ -407,9 +420,11 @@ schema(definition) -> object(#{schema_version => version, name => id,
     %% A definition whose run starts when a run of this definition fails.
     on_failure => {optional, definition},
     %% Cancel a run when an event whose payload matches values from its input is published.
+    %% `filter` adds conditions on the event payload alone, such as a status `in` a list.
     cancel_on => {optional, {list, object(#{event_type => id,
         match => {optional, {list, object(#{event => {list, {text, 256}, 1, 16},
-            input => {list, {text, 256}, 1, 16}}), 1, 8}}}), 1, 8}},
+            input => {list, {text, 256}, 1, 16}}), 1, 8}},
+        filter => {optional, {list, event_filter(), 1, 8}}}), 1, 8}},
     definition_version => id, policy_version => id,
     limits => limits_schema(), steps => {list, step, 1, 256}});
 schema(submission) -> object(#{schema_version => version, command_id => id,
@@ -574,6 +589,8 @@ check(_, _, Path) -> invalid(Path, invalid_type).
 
 topology(Definition) ->
     flow_policy(maps:get(flow, Definition, none)),
+    lists:foreach(fun({N, C}) -> conditions_valid(maps:get(filter, C, []), [cancel_on, N - 1, filter]) end,
+        lists:enumerate(maps:get(cancel_on, Definition, []))),
     case maps:find(on_failure, Definition) of
         {ok, Handler} ->
             require(not maps:is_key(on_failure, Handler), [on_failure], nested_failure_handler),
@@ -658,7 +675,10 @@ conditions(Steps) ->
     lists:foreach(fun
         (#{id := Id, run_if := C, dependencies := Deps}) ->
             require(lists:member(maps:get(step, C), Deps), [steps, Id, run_if, step], condition_dependency_required),
-            require(maps:is_key(equals, C) xor maps:is_key(not_equals, C), [steps, Id, run_if], choose_one_comparison);
+            case loom_condition:valid(C) of
+                ok -> ok;
+                {error, Reason} -> invalid([steps, Id, run_if], Reason)
+            end;
         (_) -> ok
     end, Steps).
 

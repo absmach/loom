@@ -137,18 +137,17 @@ defmodule Loom.Workflow do
 
   @doc """
   Builds a `run_if` condition on one direct dependency's output. The step runs only
-  when the value at `path` (a list of object keys) equals `value`, or with
-  `negate: true` does not equal it. Otherwise the step is `:skipped`: it runs no
-  effect, and its dependents treat it as settled with `nil` output. A skipped or
-  missing value never equals anything.
+  when the value at `path` (a list of object keys) satisfies the condition, by
+  default equality: `run_if("score", ["value"], 0.8, op: :gte)`. Otherwise the step
+  is `:skipped`: it runs no effect, and its dependents treat it as settled with `nil`
+  output. A skipped dependency's paths are all missing. Operators are those of
+  `Loom.EventTrigger.filter/3`.
 
       Loom.Workflow.operation(wf, "escalate", "notify.manager", "1",
         dependencies: ["review"], run_if: Loom.Workflow.run_if("review", ["timed_out"], true))
   """
-  def run_if(step, path, value, options \\ []) do
-    key = if Keyword.get(options, :negate, false), do: :not_equals, else: :equals
-    %{step: step, path: path} |> Map.put(key, value)
-  end
+  def run_if(step, path, value, options \\ []),
+    do: Map.put(%{step: step, path: path}, Loom.EventTrigger.operator(options), value)
 
   @doc """
   Adds an operation step. Options include `dependencies`, `input`, `repair`,

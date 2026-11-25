@@ -303,7 +303,7 @@ Replay of create/set/trigger still requires the command's current permission.
 
 | Client function | Route | Body |
 | --- | --- | --- |
-| `create_event_trigger(client, command)` | `POST /v1/event-triggers` | `command_id`, `trigger_id`, `event_type`, `workflow`, `version` (from the credential's registered workflows), `input`, `enabled`, `reason`, optional `filter` (≤8 `{path, equals \| not_equals}`) and `batch` (`{max_size` 1–100, `timeout_ms` 1,000–3,600,000, optional `key` path`}`) |
+| `create_event_trigger(client, command)` | `POST /v1/event-triggers` | `command_id`, `trigger_id`, `event_type`, `workflow`, `version` (from the credential's registered workflows), `input`, `enabled`, `reason`, optional `filter` (≤8 conditions, each `path` and one [operator](../../docs/execution-primitives.md#conditions): `equals`, `not_equals`, `in`, `not_in`, `gt`, `gte`, `lt`, `lte`, `exists`, `contains`, `starts_with`) and `batch` (`{max_size` 1–100, `timeout_ms` 1,000–3,600,000, optional `key` path`}`) |
 | `event_triggers(client)` / `event_trigger(client, id)` | `GET /v1/event-triggers[/:id]` | none |
 | `set_event_trigger(client, id, command)` | `POST /v1/event-triggers/:id/set` | `command_id`, `expected_revision`, `enabled`, `reason` |
 | `publish_event(client, event)` | `POST /v1/events` | `event_id`, `type`, JSON `payload` (≤64 KiB); returns `runs` with `trigger_id`, `status` (`accepted`/`rejected`, `reason`, or `batched` while the event waits in a batch; `batch_size`) and `workflow_id`, plus `resumed` (runs whose steps were waiting for this event) and `cancelled` (runs whose definition's `cancel_on` matched) |
@@ -649,7 +649,7 @@ the worker then completes the attempt with `{"continued_as": id}`. Run projectio
 report `continued_from`.
 
 A journaled step waits for an event with `journal_begin` `kind: "event"`,
-`event_type`, `timeout_ms` and an optional `filter` (≤8 `{path, equals | not_equals}`);
+`event_type`, `timeout_ms` and an optional `filter` (≤8 conditions, each `path` and one [operator](../../docs/execution-primitives.md#conditions));
 the reply is `yield`, and the resumed attempt's begin returns the event as `result`
 or `wait_outcome: "timed_out"`.
 

@@ -1,10 +1,25 @@
-%% Declarative step conditions. A condition compares one direct dependency's
-%% retained output at a key path with a JSON value; it never calls host code.
-%% A dependency that was itself skipped has no output, so every path is missing:
-%% `equals` is then false and `not_equals` is true.
+%% Declarative conditions, shared by step `run_if`, event-trigger filters, waits for
+%% events in code and `cancel_on` filters. A condition reads one key path of a JSON
+%% value and applies exactly one operator; it never calls host code.
+%%
+%% | Operator | Matches when the value at `path` |
+%% | `equals`, `not_equals` | is (not) exactly the JSON value |
+%% | `in`, `not_in` | is (not) one of 1..32 JSON values |
+%% | `gt`, `gte`, `lt`, `lte` | compares with a number (numbers) or a string (strings, byte order: ISO 8601 times sort correctly); other types never match |
+%% | `exists` | is present (`true`) or missing (`false`); JSON null is present |
+%% | `contains` | is an array with that element, or a string with that substring |
+%% | `starts_with` | is a string with that prefix |
+%%
+%% A missing path matches only `not_equals`, `not_in` and `exists: false`. For
+%% `run_if`, a dependency that was itself skipped has no output, so every path is
+%% missing.
 -module(loom_condition).
 -include_lib("loom_store/include/loom_store.hrl").
--export([evaluate/3, matches/2, lookup/2]).
+-export([evaluate/3, matches/2, lookup/2, valid/1, operators/0]).
+
+-define(OPERATORS, [equals, not_equals, in, not_in, gt, gte, lt, lte, exists, contains, starts_with]).
+
+operators() -> ?OPERATORS.
 
 evaluate(P, Step, Options) ->
     case maps:find(run_if, Step) of
@@ -22,12 +37,56 @@ evaluate(P, Step, Options) ->
             end
     end.
 
+%% `ok`, or the reason a condition is malformed: it needs exactly one operator,
+%% with an operand of the operator's type.
+valid(C) when is_map(C) ->
+    case [Op || Op <- ?OPERATORS, maps:is_key(Op, C)] of
+        [Op] ->
+            case operand(Op, maps:get(Op, C)) of
+                true -> ok;
+                false -> {error, invalid_comparison}
+            end;
+        _ -> {error, choose_one_comparison}
+    end;
+valid(_) -> {error, choose_one_comparison}.
+
+operand(Op, L) when Op =:= in; Op =:= not_in -> is_list(L) andalso length(L) >= 1 andalso length(L) =< 32;
+operand(Op, V) when Op =:= gt; Op =:= gte; Op =:= lt; Op =:= lte -> is_number(V) orelse is_binary(V);
+operand(exists, B) -> is_boolean(B);
+operand(starts_with, B) -> is_binary(B);
+operand(_, _) -> true.
+
 matches(#{path := Path} = Condition, Output) ->
     Value = lookup(Path, Output),
-    case Condition of
-        #{equals := Expected} -> Value =/= missing andalso Value =:= Expected;
-        #{not_equals := Expected} -> Value =:= missing orelse Value =/= Expected
-    end.
+    [Op | _] = [K || K <- ?OPERATORS, maps:is_key(K, Condition)],
+    test(Op, Value, maps:get(Op, Condition)).
+
+test(not_equals, missing, _) -> true;
+test(not_in, missing, _) -> true;
+test(exists, Value, Expected) -> (Value =/= missing) =:= Expected;
+test(_, missing, _) -> false;
+test(equals, Value, Expected) -> Value =:= Expected;
+test(not_equals, Value, Expected) -> Value =/= Expected;
+test(in, Value, Values) -> lists:member(Value, Values);
+test(not_in, Value, Values) -> not lists:member(Value, Values);
+test(Op, Value, Bound) when Op =:= gt; Op =:= gte; Op =:= lt; Op =:= lte ->
+    case comparable(Value, Bound) of
+        true -> compare(Op, Value, Bound);
+        false -> false
+    end;
+test(contains, Value, Element) when is_list(Value) -> lists:member(Element, Value);
+test(contains, Value, <<>>) when is_binary(Value) -> true;
+test(contains, Value, Part) when is_binary(Value), is_binary(Part) -> binary:match(Value, Part) =/= nomatch;
+test(starts_with, Value, Prefix) when is_binary(Value) ->
+    byte_size(Value) >= byte_size(Prefix) andalso binary:part(Value, 0, byte_size(Prefix)) =:= Prefix;
+test(_, _, _) -> false.
+
+comparable(A, B) -> (is_number(A) andalso is_number(B)) orelse (is_binary(A) andalso is_binary(B)).
+
+compare(gt, A, B) -> A > B;
+compare(gte, A, B) -> A >= B;
+compare(lt, A, B) -> A < B;
+compare(lte, A, B) -> A =< B.
 
 lookup(_, missing) -> missing;
 lookup([], Value) -> Value;

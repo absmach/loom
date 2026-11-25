@@ -33,12 +33,35 @@ defmodule Loom.EventTrigger do
   end
 
   @doc """
-  A payload condition: the value at `path` (object keys) equals `value`, or with
-  `negate: true` does not. A missing path never equals anything.
+  A payload condition on the value at `path` (object keys), such as
+  `filter(["amount"], 100, op: :gte)` or `filter(["status"], ["paid", "settled"], op: :in)`.
+
+  `op:` picks the operator (default `:equals`):
+
+    * `:equals`, `:not_equals`: exactly the JSON value (or not).
+    * `:in`, `:not_in`: one of a list of 1..32 values (or none of them).
+    * `:gt`, `:gte`, `:lt`, `:lte`: compares with a number or a string. Strings
+      compare in byte order, so ISO 8601 times sort correctly; other types never match.
+    * `:exists`: `value` true or false.
+    * `:contains`: an array with that element, or a string with that substring.
+    * `:starts_with`: a string with that prefix.
+
+  A missing path matches only `:not_equals`, `:not_in` and `exists: false`.
+  `negate: true` is the same as `op: :not_equals`.
   """
-  def filter(path, value, options \\ []) do
-    key = if Keyword.get(options, :negate, false), do: :not_equals, else: :equals
-    Map.put(%{path: path}, key, value)
+  def filter(path, value, options \\ []), do: Map.put(%{path: path}, operator(options), value)
+
+  @operators ~w(equals not_equals in not_in gt gte lt lte exists contains starts_with)a
+
+  @doc false
+  def operator(options) do
+    op =
+      if Keyword.get(options, :negate, false),
+        do: :not_equals,
+        else: Keyword.get(options, :op, :equals)
+
+    true = op in @operators
+    op
   end
 
   @doc "Build a command that enables or disables a trigger at its current revision."

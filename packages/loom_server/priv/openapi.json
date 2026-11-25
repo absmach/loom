@@ -11656,12 +11656,121 @@
                         },
                         "not_equals": {
                           "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
+                        },
+                        "in": {
+                          "type": "array",
+                          "items": {
+                            "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
+                          },
+                          "minItems": 1,
+                          "maxItems": 32
+                        },
+                        "not_in": {
+                          "type": "array",
+                          "items": {
+                            "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
+                          },
+                          "minItems": 1,
+                          "maxItems": 32
+                        },
+                        "gt": {
+                          "type": [
+                            "number",
+                            "string"
+                          ]
+                        },
+                        "gte": {
+                          "type": [
+                            "number",
+                            "string"
+                          ]
+                        },
+                        "lt": {
+                          "type": [
+                            "number",
+                            "string"
+                          ]
+                        },
+                        "lte": {
+                          "type": [
+                            "number",
+                            "string"
+                          ]
+                        },
+                        "exists": {
+                          "type": "boolean"
+                        },
+                        "contains": {
+                          "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
+                        },
+                        "starts_with": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1024,
+                          "x-max-utf8-bytes": 1024
                         }
                       },
                       "required": [
                         "path"
                       ],
-                      "additionalProperties": false
+                      "additionalProperties": false,
+                      "oneOf": [
+                        {
+                          "required": [
+                            "equals"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "not_equals"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "in"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "not_in"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "gt"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "gte"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "lt"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "lte"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "exists"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "contains"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "starts_with"
+                          ]
+                        }
+                      ]
                     },
                     "minItems": 0,
                     "maxItems": 8

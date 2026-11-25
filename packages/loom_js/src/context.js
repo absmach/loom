@@ -35,6 +35,17 @@ export class Failed extends Error {
   }
 }
 
+const OPERATORS = { equals: "equals", notEquals: "not_equals", in: "in", notIn: "not_in", gt: "gt", gte: "gte",
+  lt: "lt", lte: "lte", exists: "exists", contains: "contains", startsWith: "starts_with" };
+
+// A payload condition in the wire form: the path and its one operator.
+function condition({ path, ...rest }) {
+  const ops = Object.keys(rest).filter((k) => k in OPERATORS || Object.values(OPERATORS).includes(k));
+  if (ops.length !== 1) throw new TypeError(`a condition needs exactly one operator, got ${JSON.stringify(Object.keys(rest))}`);
+  const op = OPERATORS[ops[0]] ?? ops[0];
+  return { path, [op]: rest[ops[0]] ?? null };
+}
+
 /** A journaled step recorded a failure; `result` is what the step recorded. */
 export class StepError extends Error {
   constructor(key, result) {
@@ -296,14 +307,15 @@ export class Context {
 
   /**
    * Wait for the next event of `type` published in this run's scope whose payload
-   * matches every condition in `match` ([{ path: [...], equals: value }] or
-   * `notEquals`, at most 8). Resolves { received: true, event: { id, type, payload } }
+   * matches every condition in `match` (at most 8), each a `path` and one operator:
+   * `equals`, `notEquals`, `in`, `notIn` (lists), `gt`, `gte`, `lt`, `lte` (numbers
+   * or strings), `exists` (boolean), `contains` or `startsWith`, such as
+   * `{ path: ["amount"], gte: 100 }`. Resolves { received: true, event: { id, type, payload } }
    * or { received: false, event: null } after `timeoutMs`. Only events published
    * after the wait was recorded count.
    */
   async waitForEvent(key, type, { match = [], timeoutMs }) {
-    const filter = match.map(({ path, equals, notEquals }) =>
-      (notEquals !== undefined ? { path, not_equals: notEquals } : { path, equals: equals ?? null }));
+    const filter = match.map(condition);
     const reply = await this.#pause({ key, kind: "event", event_type: type, filter, timeout_ms: timeoutMs });
     if (reply.wait_outcome === "timed_out") return { received: false, event: null };
     return { received: true, event: reply.result ?? null };

@@ -377,8 +377,16 @@ func (c *Context) Wait(key, signal string, timeout time.Duration) (json.RawMessa
 	return r.Result, true, nil
 }
 
-// Condition matches an event payload path; build it with Equals or NotEquals.
+// Condition matches an event payload path with one operator; build it with
+// Equals, NotEquals or Where.
 type Condition map[string]any
+
+// Where matches a payload whose value at path satisfies op: "equals",
+// "not_equals", "in", "not_in" (value a list), "gt", "gte", "lt", "lte" (a number
+// or string), "exists" (a bool), "contains" or "starts_with".
+func Where(path []string, op string, value any) Condition {
+	return Condition{"path": path, op: value}
+}
 
 // Equals matches a payload whose value at path equals value.
 func Equals(path []string, value any) Condition { return Condition{"path": path, "equals": value} }

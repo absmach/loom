@@ -102,6 +102,45 @@ defmodule Loom.Server.EventTriggerTest do
                Map.put(batched, "batch", %{"max_size" => 2, "timeout_ms" => 60_000})
              )
 
+    # Operators beyond equality arrive over HTTP like any filter.
+    large = %{
+      batched
+      | "command_id" => "create-large",
+        "trigger_id" => "large",
+        "event_type" => "order.placed",
+        "filter" => [
+          %{"path" => ["total"], "gte" => 500},
+          %{"path" => ["region"], "in" => ["eu", "uk"]},
+          %{"path" => ["coupon"], "exists" => false}
+        ]
+    }
+
+    assert {:ok, _} = Loom.Client.create_event_trigger(c.app, large)
+
+    placed = %{
+      "event_id" => "pl-1",
+      "type" => "order.placed",
+      "payload" => %{"total" => 750, "region" => "uk"}
+    }
+
+    assert {:ok, %{"runs" => [%{"trigger_id" => "large"}]}} =
+             Loom.Client.publish_event(c.app, placed)
+
+    assert {:ok, %{"runs" => []}} =
+             Loom.Client.publish_event(c.app, %{
+               placed
+               | "event_id" => "pl-2",
+                 "payload" => %{"total" => 750, "region" => "us"}
+             })
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.create_event_trigger(c.app, %{
+               large
+               | "command_id" => "bad-op",
+                 "trigger_id" => "bad-op",
+                 "filter" => [%{"path" => ["total"], "gte" => 1, "lt" => 2}]
+             })
+
     comment = %{"event_id" => "cm-1", "type" => "comment.added", "payload" => %{}}
 
     assert {:ok, %{"runs" => [%{"status" => "batched", "batch_size" => 1}]}} =
@@ -123,6 +162,7 @@ defmodule Loom.Server.EventTriggerTest do
             %{
               "event_triggers" => [
                 %{"trigger_id" => "digest"},
+                %{"trigger_id" => "large"},
                 %{"trigger_id" => "paid", "enabled" => true}
               ]
             }} =

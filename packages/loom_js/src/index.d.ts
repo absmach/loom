@@ -98,6 +98,12 @@ export class Failed extends Error {
   retryable?: boolean;
   retryAfterMs?: number;
 }
+/** A payload condition: a key path and exactly one operator. */
+export type Condition = { path: string[] } & (
+  | { equals: Json } | { notEquals: Json } | { in: Json[] } | { notIn: Json[] }
+  | { gt: number | string } | { gte: number | string } | { lt: number | string } | { lte: number | string }
+  | { exists: boolean } | { contains: Json } | { startsWith: string }
+);
 export class StepError extends Error {
   key: string;
   result: Json;
@@ -164,7 +170,7 @@ export class Context {
   waitForEvent(
     key: string,
     type: string,
-    options: { match?: Array<{ path: string[]; equals?: Json; notEquals?: Json }>; timeoutMs: number },
+    options: { match?: Condition[]; timeoutMs: number },
   ): Promise<{ received: boolean; event: { id: string; type: string; payload: Json } | null }>;
   spawn(key: string, name: string, input?: Json): Promise<string>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;

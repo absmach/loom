@@ -139,22 +139,30 @@ normalize(#{effect := Effect} = R) ->
     end;
 normalize(_) -> error.
 
-%% Up to 8 conditions, each a key path and exactly one of equals / not_equals.
+%% Up to 8 conditions, each a key path and exactly one operator (loom_condition).
 event_filter(Filter) when is_list(Filter), length(Filter) =< 8 ->
     Converted = [condition(C) || C <- Filter],
     case lists:member(error, Converted) of true -> error; false -> {ok, Converted} end;
 event_filter(_) -> error.
+%% Embedded callers pass atom keys, remote workers binary keys.
 condition(C) when is_map(C) ->
-    Get = fun(K) -> maps:get(K, C, maps:get(atom_to_binary(K), C, undefined)) end,
-    Path = Get(path),
-    Known = lists:all(fun(K) -> lists:member(K, [path, equals, not_equals, <<"path">>, <<"equals">>, <<"not_equals">>]) end, maps:keys(C)),
-    case {Known, is_list(Path) andalso length(Path) =< 16 andalso lists:all(fun is_binary/1, Path), Get(equals), Get(not_equals)} of
-        {true, true, undefined, undefined} -> error;
-        {true, true, Eq, undefined} -> #{path => Path, equals => Eq};
-        {true, true, undefined, Ne} -> #{path => Path, not_equals => Ne};
-        _ -> error
+    Names = [path | loom_condition:operators()],
+    Keyed = [{key(K, Names), V} || {K, V} <- maps:to_list(C)],
+    case lists:keymember(error, 1, Keyed) of
+        true -> error;
+        false ->
+            Native = maps:from_list(Keyed),
+            Path = maps:get(path, Native, undefined),
+            case is_list(Path) andalso length(Path) =< 16 andalso lists:all(fun is_binary/1, Path)
+                    andalso loom_condition:valid(Native) =:= ok of
+                true -> Native;
+                false -> error
+            end
     end;
 condition(_) -> error.
+key(K, Names) when is_atom(K) -> case lists:member(K, Names) of true -> K; false -> error end;
+key(K, Names) when is_binary(K) -> case [N || N <- Names, atom_to_binary(N) =:= K] of [N] -> N; [] -> error end;
+key(_, _) -> error.
 
 %% A call's stable idempotency key: the same for every attempt of this entry, so
 %% tools can pass it to APIs that deduplicate.

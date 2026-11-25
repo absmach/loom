@@ -21,14 +21,16 @@ watch_wait(Store, Envelope, Key, Type, Filter) ->
         #{kind => wait, workflow_id => W, task_id => T, step_id => Step, filter => Filter}).
 
 %% Record a new run's `cancel_on` watches (inside its submission transaction).
-%% Each compares event payload paths with values taken from the run input.
+%% Each compares event payload paths with values taken from the run input, and
+%% applies the entry's `filter` conditions to the payload.
 watch_cancel(Store, #project{id = Id} = P) ->
     W = loom_workflow:metadata(P),
     Input = maps:get(input, maps:get(submission, W), #{}),
     Scope = maps:get(scope, maps:get(context, W)),
     lists:foreach(fun({N, #{event_type := Type} = C}) ->
         Match = [{Event, loom_condition:lookup(In, Input)} || #{event := Event, input := In} <- maps:get(match, C, [])],
-        put_watch(Store, Scope, Type, {cancel, Id, N}, #{kind => cancel, workflow_id => Id, match => Match})
+        put_watch(Store, Scope, Type, {cancel, Id, N},
+            #{kind => cancel, workflow_id => Id, match => Match, filter => maps:get(filter, C, [])})
     end, lists:enumerate(maps:get(cancel_on, maps:get(definition, W), []))).
 
 %% Deliver a published event to every matching watch in its scope. Returns the
@@ -48,8 +50,9 @@ dispatch(Instance, Options, Scope, #{event_id := EventId, type := Type, payload 
 
 matches(#{kind := wait, filter := Filter}, Payload) ->
     lists:all(fun(F) -> loom_condition:matches(F, Payload) end, Filter);
-matches(#{kind := cancel, match := Match}, Payload) ->
-    lists:all(fun({Path, Value}) -> Value =/= missing andalso loom_condition:lookup(Path, Payload) =:= Value end, Match).
+matches(#{kind := cancel, match := Match} = Watch, Payload) ->
+    lists:all(fun({Path, Value}) -> Value =/= missing andalso loom_condition:lookup(Path, Payload) =:= Value end, Match)
+        andalso lists:all(fun(F) -> loom_condition:matches(F, Payload) end, maps:get(filter, Watch, [])).
 
 %% Act as the run's own context, with a command ID derived from the event, so a
 %% republished event or a lost reply never acts twice.

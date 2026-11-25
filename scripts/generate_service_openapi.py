@@ -195,8 +195,13 @@ def generate():
                          {"required": ["cron"], "not": {"anyOf": [{"required": ["interval_ms"]}, {"required": ["once"]}]}},
                          {"required": ["once"], "properties": {"timezone": {"const": "UTC"}}, "not": {"anyOf": [{"required": ["interval_ms"]}, {"required": ["cron"]}]}}]
     add("create_schedule", "post", "/v1/schedules", body=schedule)
-    event_filter = obj({"path": array(string(256), 0, 16), "equals": JSON_VALUE, "not_equals": JSON_VALUE},
-                       ["equals", "not_equals"])
+    # A key path and exactly one operator (loom_condition).
+    bound = {"type": ["number", "string"]}
+    operators = {"equals": JSON_VALUE, "not_equals": JSON_VALUE, "in": array(JSON_VALUE, 1, 32),
+                 "not_in": array(JSON_VALUE, 1, 32), "gt": bound, "gte": bound, "lt": bound, "lte": bound,
+                 "exists": BOOL, "contains": JSON_VALUE, "starts_with": string(1024)}
+    event_filter = obj({"path": array(string(256), 0, 16), **operators}, list(operators))
+    event_filter["oneOf"] = [{"required": [op]} for op in operators]
     add("create_event_trigger", "post", "/v1/event-triggers", body=obj({
         "command_id": ID, "trigger_id": ID, "event_type": ID, "workflow": ID, "version": ID, "input": JSON_VALUE,
         "enabled": BOOL, "reason": string(4096), "filter": array(event_filter, 0, 8),
