@@ -10,6 +10,7 @@ defmodule Loom.Server.Push do
         %{name: "agents", url: "https://agents.example.com/api/loom",
           secret: {:env, "LOOM_PUSH_SECRET"}, context: worker_context,
           operations: [{"agent.research", "1"}], labels: %{"runtime" => "vercel"},
+          build_id: "2026-11-25.1",
           max_concurrency: 16, timeout_ms: 300_000}
       ],
       callback_url: "https://loom.example.com"
@@ -49,6 +50,8 @@ defmodule Loom.Server.Push do
     true = Enum.all?(ops, &match?({op, v} when is_binary(op) and is_binary(v), &1))
     labels = Map.get(e, :labels, %{})
     true = labels?(labels)
+    build = Map.get(e, :build_id)
+    true = is_nil(build) or (is_binary(build) and byte_size(build) in 1..256)
     max = Map.get(e, :max_concurrency, 8)
     true = is_integer(max) and max in 1..1024
     timeout = Map.get(e, :timeout_ms, 300_000)
@@ -69,6 +72,7 @@ defmodule Loom.Server.Push do
       context: context,
       operations: ops,
       labels: labels,
+      build_id: build,
       max_concurrency: max,
       timeout_ms: timeout,
       allow_private: allow_private,

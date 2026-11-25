@@ -231,7 +231,7 @@ act(P, T, #{command := Command}, N, missing, false, O) ->
     {loom_service, Registry, _} = maps:get(job_sup, O),
     Item = case N of none -> #{}; _ -> #{orchestrated_item => N} end,
     Options = maps:merge(O#{orchestrated_parent => P#project.id, orchestrated_step => T#task.title,
-        parent_deadline => maps:get(deadline, W)}, maps:merge(Item, maps:with([traceparent], W))),
+        parent_deadline => maps:get(deadline, W)}, maps:merge(Item, maps:with([traceparent, worker_build], W))),
     case loom_authorization:check(O, child_start, C, #{workflow_id => P#project.id,
             step => loom_workflow:step(P, T#task.id)}) of
         ok -> case loom_control:submit_scheduled(Registry, Options, C, Command) of
@@ -276,7 +276,7 @@ submit_runtime(O, P, TaskId, Key, Command) ->
     case loom_authorization:check(O, child_start, C, #{workflow_id => P#project.id, step => Step}) of
         ok ->
             Options = maps:merge(O#{orchestrated_parent => P#project.id, orchestrated_step => Title,
-                orchestrated_entry => Key, parent_deadline => maps:get(deadline, W)}, maps:with([traceparent], W)),
+                orchestrated_entry => Key, parent_deadline => maps:get(deadline, W)}, maps:with([traceparent, worker_build], W)),
             loom_control:submit_scheduled(Registry, Options, C, Command);
         Error -> Error
     end.

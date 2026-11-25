@@ -30,9 +30,10 @@ build(Options, Context, Command) ->
         deadline => min(Now + maps:get(max_duration_ms, maps:get(limits, Definition)),
             maps:get(parent_deadline, Options, 9007199254740991))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
-        created_at = Now div 1000, planning_context = #{workflow => maps:merge(W,
+        created_at = Now div 1000, planning_context = #{workflow => maps:merge(maps:merge(W,
             maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
-                continued_from, handles_failure_of, replayed_from], Options))}}.
+                continued_from, handles_failure_of, replayed_from], Options)),
+            loom_worker_build:pin(Options, Definition))}}.
 
 hash(Value) ->
     {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
@@ -296,6 +297,7 @@ summary(Project) ->
         host_run_id => maps:get(host_run_id, maps:get(submission, W)), name => maps:get(name, Definition),
         session => maps:get(session, maps:get(submission, W), null),
         tags => maps:get(tags, maps:get(submission, W), []),
+        worker_build => maps:get(worker_build, W, null),
         expires_at_unix_ms => expires_at(Project),
         expired => maps:get(status, maps:get(hold, W, #{}), null) =:= expired,
         continued_from => maps:get(continued_from, W, null),

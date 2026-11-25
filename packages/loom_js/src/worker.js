@@ -28,6 +28,8 @@ export class Result {
  *   labels       Up to 16 string pairs, such as { gpu: "a100" }, matched against a
  *                step's placement.
  *   instance     Names this process for sticky definitions (default: name).
+ *   buildId      This deployment's build (worker versioning): runs pinned to a build
+ *                are claimed only by workers reporting it.
  *   concurrency  Attempts run at once (default 1).
  *   heartbeatMs  Lease renewal interval (default 10000).
  *   logger       { info, warn, error } (default console).
@@ -40,7 +42,7 @@ export class Result {
  *                  middleware: [async (ctx, next) => next()] }.
  */
 export class Worker {
-  constructor(client, handlers, { name = "js", labels = {}, instance, concurrency = 1, heartbeatMs = 10000, logger = console, hooks = {}, codec } = {}) {
+  constructor(client, handlers, { name = "js", labels = {}, instance, buildId, concurrency = 1, heartbeatMs = 10000, logger = console, hooks = {}, codec } = {}) {
     this.client = client;
     this.handlers = new Map();
     for (const [operation, versions] of Object.entries(handlers ?? {})) {
@@ -60,6 +62,7 @@ export class Worker {
     this.placement = {
       labels: Object.fromEntries(Object.entries(labels).map(([k, v]) => [String(k), String(v)])),
       worker_instance: instance ?? name,
+      ...(buildId ? { build_id: String(buildId) } : {}),
     };
   }
 

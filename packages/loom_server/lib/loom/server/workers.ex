@@ -58,6 +58,7 @@ defmodule Loom.Server.Workers do
     "retry_after_ms" => :retry_after_ms,
     "labels" => :labels,
     "worker_instance" => :worker_instance,
+    "build_id" => :build_id,
     "push" => :push,
     "event_type" => :event_type,
     "until_unix_ms" => :until_unix_ms,

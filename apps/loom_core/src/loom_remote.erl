@@ -81,14 +81,14 @@ update(A, O, C, Cmd, P, E) ->
     Actor = maps:get(id, maps:get(actor, C)), Claim = maps:get(claim_id, Cmd),
     Owned = maps:get(worker_id, R, none) =:= Actor andalso maps:get(claim_id, R, none) =:= Claim,
     case {A, maps:get(state, R), Owned} of
-        {claim, queued, _} -> case live(P, E, R) andalso placed(E, Cmd, Actor) of
+        {claim, queued, _} -> case live(P, E, R) andalso placed(O, P, E, Cmd, Actor) of
             false -> case live(P, E, R) of true -> err(placement_mismatch); false -> err(lease_expired) end;
             true -> case loom_pool:claim(O,E) of
                 ok ->
                 Expiry = expiry(E),
                 Reply = #{schema_version => 1, claim_id => Claim, lease_until_unix_ms => Expiry, envelope => maps:get(intent, E#execution.result)},
                 save(O, E, R#{pool_granted => loom_pool:name(E) =/= null, state => claimed, worker_id => Actor,
-                    worker_instance => instance(Cmd, Actor), claim_id => Claim, lease_until => Expiry, sequence => 0, claim_reply => Reply}), {ok, Reply};
+                    worker_instance => instance(Cmd, Actor), worker_build => maps:get(build_id, Cmd, null), claim_id => Claim, lease_until => Expiry, sequence => 0, claim_reply => Reply}), {ok, Reply};
                 Wait -> Wait end
             end;
         {claim, _, true} -> {ok, maps:get(claim_reply, R)};
@@ -287,11 +287,12 @@ projection(#execution{result = Result}) ->
     #{state => maps:get(state, R, not_applicable), cancel_requested => maps:get(cancel_requested, R, false),
         runtime_session => maps:get(runtime_session,R,null), pool => maps:get(pool,Result,null),
         lease_until_unix_ms => maps:get(lease_until, R, null), sequence => maps:get(sequence, R, 0), completion_recorded => maps:is_key(reported_result, R),
-        worker_instance => maps:get(worker_instance, R, null), push => maps:get(push, R, null)}.
+        worker_instance => maps:get(worker_instance, R, null), worker_build => maps:get(worker_build, R, null),
+        push => maps:get(push, R, null)}.
 valid(discover, C, Cmd) when is_map(Cmd) ->
     Ops=maps:get(operations,Cmd,[]),After=maps:get(after_id,Cmd,<<>>),Limit=maps:get(limit,Cmd,32),
     element(1,loom_protocol:validate(context,C))=:=ok andalso
-    lists:all(fun(K)->lists:member(K,[operations,after_id,limit,labels,worker_instance]) end,maps:keys(Cmd)) andalso
+    lists:all(fun(K)->lists:member(K,[operations,after_id,limit,labels,worker_instance,build_id]) end,maps:keys(Cmd)) andalso
     worker_placement(Cmd) andalso
     is_binary(After) andalso byte_size(After)=<256 andalso
     is_integer(Limit) andalso Limit>=1 andalso Limit=<64 andalso
@@ -310,7 +311,7 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms, push];
         journal_begin -> [effect, input, kind, duration_ms, until_unix_ms, signal_name, timeout_ms, child, keys, event_type, filter];
-        journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance]; _ -> [] end,
+        journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance, build_id]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit, stream_emit, metadata]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso
@@ -337,7 +338,8 @@ push_evidence(#{<<"endpoint">> := Endpoint, <<"invocations">> := N, <<"result">>
 push_evidence(_) -> false.
 worker_placement(Cmd) ->
     loom_protocol:labels(maps:get(labels, Cmd, #{})) andalso
-        (not maps:is_key(worker_instance, Cmd) orelse id(maps:get(worker_instance, Cmd))).
+        (not maps:is_key(worker_instance, Cmd) orelse id(maps:get(worker_instance, Cmd))) andalso
+        (not maps:is_key(build_id, Cmd) orelse id(maps:get(build_id, Cmd))).
 err(Code) -> loom_workflow:error_result(Code).
 
 %% A timely recorded result survives watcher delay; a late report cannot revive it.
@@ -360,9 +362,11 @@ admit(O,Registration,Admission) ->
     end.
 %% Placement of a remote attempt, fixed when it is queued: labels a worker must
 %% (and should) have from its step, and, for a sticky definition, the worker
-%% instance that claimed the run's latest remote attempt.
-placement(Store,P,T,#{dispatch:=remote},R) ->
+%% instance that claimed the run's latest remote attempt; for a pinned run, its
+%% worker build (loom_worker_build).
+placement(Store,P,T,#{dispatch:=remote},R0) ->
     W=loom_workflow:metadata(P),
+    R=case maps:find(worker_build,W) of {ok,Build}->R0#{worker_build=>Build}; error->R0 end,
     Step=case [S || S <- maps:get(steps,maps:get(definition,W)),
             maps:get(maps:get(id,S),maps:get(task_ids,W),none)=:=T#task.id] of [S0|_]->S0; []->#{} end,
     Placed=case maps:find(placement,Step) of {ok,Pl}->R#{placement=>Pl}; error->R end,
@@ -380,9 +384,10 @@ placement(_,_,_,_,R) -> R.
 
 %% A soft binding lets any matching worker claim after this long.
 -define(SOFT_STICKY_MS, 5000).
-eligible(#execution{result=R},Labels,Instance,Now) ->
+eligible(E=#execution{result=R},Labels,Instance,Build,Current,Now) ->
     Require=maps:get(require,maps:get(placement,R,#{}),#{}),
     maps:with(maps:keys(Require),Labels)=:=Require andalso
+    lists:member(loom_worker_build:required(E,Current),[none,Build]) andalso
     case maps:get(sticky,R,none) of
         none->true;
         #{worker_instance:=Instance}->true;
@@ -393,7 +398,9 @@ score(#execution{result=R},Labels,Instance) ->
     Prefer=maps:get(prefer,maps:get(placement,R,#{}),#{}),
     Bound=case maps:get(sticky,R,none) of #{worker_instance:=Instance}->100; _->0 end,
     Bound+length([K || {K,V} <- maps:to_list(Prefer), maps:get(K,Labels,none)=:=V]).
-placed(E,Cmd,Actor) -> eligible(E,maps:get(labels,Cmd,#{}),instance(Cmd,Actor),now_ms()).
+placed(O,P,E,Cmd,Actor) ->
+    Current=loom_worker_build:current(O,maps:get(scope,maps:get(context,loom_workflow:metadata(P)))),
+    eligible(E,maps:get(labels,Cmd,#{}),instance(Cmd,Actor),maps:get(build_id,Cmd,null),Current,now_ms()).
 instance(Cmd,Actor) -> maps:get(worker_instance,Cmd,Actor).
 
 rank(#execution{result=R}) ->
@@ -405,12 +412,13 @@ discover(O,C,Cmd) ->
             Rows=loom_store:remote_page(loom_services:store(O),maps:get(scope,C),After,Limit),
             Operations=maps:get(operations,Cmd),
             Labels=maps:get(labels,Cmd,#{}), Instance=instance(Cmd,maps:get(id,maps:get(actor,C))), Now=now_ms(),
+            Build=maps:get(build_id,Cmd,null), Current=loom_worker_build:current(O,maps:get(scope,C)),
             Ranked=[{-rank(E),-score(E,Labels,Instance),N,#{workflow_id=>E#execution.project_id,attempt_id=>E#execution.id,
                 operation=>maps:get(operation,I),operation_version=>maps:get(operation_version,I)}} ||
                 {N,E=#execution{result=#{intent:=I,remote_worker:=#{state:=queued}}}} <- lists:enumerate(Rows),
                 lists:member(#{operation=>maps:get(operation,I),version=>maps:get(operation_version,I)},Operations),
                 now_ms()<maps:get(deadline_unix_ms,I),
-                eligible(E,Labels,Instance,Now),
+                eligible(E,Labels,Instance,Build,Current,Now),
                 loom_authorization:check(O,worker_pending,C,I)=:=ok],
             %% Higher submission priority first within the page, then attempts that
             %% prefer this worker's labels or are bound to it; otherwise page order.

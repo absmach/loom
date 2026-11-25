@@ -4,7 +4,9 @@ defmodule Loom.Workflow do
 
   Pass explicit versions, finite limits and command IDs. Definitions may choose
   `admission_policy: :suspend` to hold denied admission for explicit continuation;
-  omitted or `:fail` keeps terminal denial. `validate/1` uses the
+  omitted or `:fail` keeps terminal denial. `versioning: :auto_upgrade` lets runs
+  follow the current worker build instead of staying on the one current at their
+  submission (`Loom.set_worker_build/3`). `validate/1` uses the
   engine's graph validator; submission also checks the instance operation registry.
   """
 

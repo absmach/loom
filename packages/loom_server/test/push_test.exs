@@ -340,10 +340,16 @@ defmodule Loom.Server.PushTest do
 
     assert [_] = Loom.Server.Push.endpoints!([Map.put(base, :url, "https://fn.example.com/loom")])
 
+    assert [%{build_id: "v7"}] =
+             Loom.Server.Push.endpoints!([
+               Map.merge(base, %{url: "https://fn.example.com/loom", build_id: "v7"})
+             ])
+
     for bad <- [
           Map.put(base, :url, "http://fn.example.com/loom"),
           Map.merge(base, %{url: "https://fn.example.com", secret: "short"}),
-          Map.merge(base, %{url: "https://fn.example.com", labels: %{"gpu" => 1}})
+          Map.merge(base, %{url: "https://fn.example.com", labels: %{"gpu" => 1}}),
+          Map.merge(base, %{url: "https://fn.example.com", build_id: ""})
         ] do
       assert (try do
                 Loom.Server.Push.endpoints!([bad])

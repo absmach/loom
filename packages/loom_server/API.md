@@ -396,6 +396,24 @@ return 409 `definition_paused`. Admitted runs and children of running parents
 continue in both modes. Policy fields persist until changed; replay returns the
 original receipt.
 
+### Worker build
+
+The current worker build is also **scoped** (see
+[worker versioning](../../docs/worker-versioning.md)). The routes need the
+`:operator` service role and native `observe_worker_build` / `manage_worker_build`.
+
+| Client function | Route | Body |
+| --- | --- | --- |
+| `worker_build(client)` | `GET /v1/admin/worker-build` | none; returns `current` (null when unset), `revision`, `reason`, `actor_id`, `changed_at_unix_ms` |
+| `set_worker_build(client, command)` | `POST /v1/admin/worker-build` | `command_id`, `expected_revision`, `current` (a build ID or null), nonblank `reason`; returns a receipt with `previous` and `current` |
+| `worker_build_result(client, id)` | `GET /v1/admin/worker-build/commands/:id` | none; the creating actor's receipt |
+
+Runs submitted while a build is current are pinned to it (`worker_build` in their
+summary, and `?worker_build=` filters `GET /v1/runs`). Workers send `build_id`
+with `discover` and `claim`; a pinned run's attempts are offered to, and claimable
+by, only workers of its build (otherwise 409 `placement_mismatch`). Unpinned runs,
+and definitions with `versioning: auto_upgrade`, follow the current build.
+
 ## Reported evidence, accounting corrections and visibility
 
 `report_attempt(client, run, step, attempt, command)` POSTs to the attempt path plus

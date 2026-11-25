@@ -139,6 +139,8 @@ worker without the required labels neither sees the attempt nor can claim it
 (`placement_mismatch`). A definition marked `sticky` keeps each later remote step on
 the worker instance that claimed the run's previous one: `hard` waits for that
 instance, `soft` lets any matching worker take the step after a short grace period.
+[Worker versioning](worker-versioning.md) pins each run to the worker build that
+was current when it was submitted, so deployments do not move running runs.
 
 A budget reservation bounds admitted work. Missing settlement evidence means
 unknown usage, not zero. Host-verified receipts settle or correct accounting.

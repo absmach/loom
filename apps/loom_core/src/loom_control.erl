@@ -145,8 +145,13 @@ authorize_submission(Options, Context, Command) ->
 start_with(Options, Context, Command, Start) ->
     %% Pin the current accounting mode, while keeping the data builder pure for
     %% offline legacy import. Coordinators still read the durable limit at admission.
-    BuildOptions = loom_trace:attach(Options#{budget_microunits => loom_budget_control:limit(Options)},
-        maps:get(tracing, Options, false)),
+    %% A child arrives with its parent's worker build; others take the current one.
+    Build = case maps:find(worker_build, Options) of
+        {ok, B} -> B;
+        error -> loom_worker_build:current(Options, maps:get(scope, Context))
+    end,
+    BuildOptions = loom_trace:attach(Options#{budget_microunits => loom_budget_control:limit(Options),
+        worker_build => Build}, maps:get(tracing, Options, false)),
     Project = loom_workflow:build(BuildOptions, Context, Command),
     Store = loom_services:store(Options),
     case loom_store:get(Store, projects, Project#project.id) of

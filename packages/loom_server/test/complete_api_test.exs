@@ -100,7 +100,7 @@ defmodule Loom.Server.CompleteAPITest do
     %{client: %{url: "http://127.0.0.1:#{port}", token: "app"}, table: table, options: opts}
   end
 
-  test "capabilities describe all 62 methods and sensitive roles cannot be inherited", t do
+  test "capabilities describe all 70 methods and sensitive roles cannot be inherited", t do
     {:ok, app} = Loom.Client.capabilities(t.client)
     refute "capacity" in app["methods"]
     refute "budget" in app["methods"]
@@ -117,7 +117,7 @@ defmodule Loom.Server.CompleteAPITest do
       |> Enum.sort()
 
     assert all["methods"] == methods
-    assert length(methods) == 62
+    assert length(methods) == 70
 
     for method <- [:capacity, :outstanding_capacity, :budget, :telemetry] do
       assert {:error, %{status: 403}} = apply(Loom.Client, method, [t.client])

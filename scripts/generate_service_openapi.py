@@ -56,7 +56,7 @@ SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID
              ["session", "expected_definition_digest", "priority", "tags", "ttl_ms"])
 STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
-LIST = {**PAGE, "tag": string(64), "after_id": string(), "order": enum("workflow_id", "created_desc"),
+LIST = {**PAGE, "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"),
         "search": string(), "status": STATUS, "created_from_unix_ms": integer(),
         "created_before_unix_ms": integer(), "scan_limit": integer(1, 200000),
         "include_execution": BOOL, "execution_scan_limit": integer(1, 200000),
@@ -168,7 +168,8 @@ def generate():
     for name, path, key, value, role in [
         ("capacity", "capacity", "max_workers", integer(0, 1024), "operator"),
         ("outstanding_capacity", "outstanding-capacity", "max_outstanding", {**integer(0, 1000000), "type": ["integer", "null"]}, "operator"),
-        ("budget", "budget", "budget_microunits", {**integer(), "type": ["integer", "null"]}, "accounting")]:
+        ("budget", "budget", "budget_microunits", {**integer(), "type": ["integer", "null"]}, "accounting"),
+        ("worker_build", "worker-build", "current", {**ID, "type": ["string", "null"]}, "operator")]:
         add(name, "get", "/v1/admin/" + path, role=role)
         add("set_" + name, "post", "/v1/admin/" + path, body=obj({**REV, key: value, "reason": string(4096)}), role=role)
         add(name + "_result", "get", "/v1/admin/" + path + "/commands/{command}", role=role)
@@ -294,14 +295,14 @@ def generate():
                       "max_concurrency": integer(1, 1024), "active": integer(0, 1024)}
         placement = {"labels": {"type": "object", "maxProperties": 16,
                                 "additionalProperties": string(128, 1)},
-                     "worker_instance": ID}
+                     "worker_instance": ID, "build_id": ID}
         if action == "discover":
             fields = {"operations": array(obj({"operation": ID, "version": ID}), 1, 32),
                       "after_id": string(), "limit": integer(1, 64), **placement}
-            optional = ["after_id", "limit", "labels", "worker_instance"]
+            optional = ["after_id", "limit", "labels", "worker_instance", "build_id"]
         if action == "claim":
             fields.update(placement)
-            optional = ["labels", "worker_instance"]
+            optional = ["labels", "worker_instance", "build_id"]
         if action == "heartbeat":
             fields["sequence"] = integer(1)
         if action == "complete":

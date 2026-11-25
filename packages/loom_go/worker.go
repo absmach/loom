@@ -64,9 +64,12 @@ type Worker struct {
 	Handlers map[Operation]Handler
 	// Name prefixes claim IDs (default "go"); Instance names this process for
 	// sticky definitions (default Name); Labels match a step's placement.
+	// BuildID names this deployment's build: runs pinned to a build are claimed
+	// only by workers reporting it (worker versioning).
 	Name        string
 	Instance    string
 	Labels      map[string]string
+	BuildID     string
 	Concurrency int           // attempts at once (default 1)
 	Heartbeat   time.Duration // lease renewal interval (default 10 s)
 	Hooks       Hooks
@@ -124,6 +127,9 @@ func (w *Worker) Discover(ctx context.Context) ([]Attempt, error) {
 	for {
 		body := map[string]any{"operations": w.operations(), "limit": 32, "labels": w.Labels,
 			"worker_instance": w.Instance}
+		if w.BuildID != "" {
+			body["build_id"] = w.BuildID
+		}
 		if after != "" {
 			body["after_id"] = after
 		}
@@ -203,6 +209,9 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	identity := map[string]string{"workflow_id": a.WorkflowID, "attempt_id": a.AttemptID,
 		"claim_id": w.Name + "-" + a.AttemptID}
 	claimBody := map[string]any{"labels": w.Labels, "worker_instance": w.Instance}
+	if w.BuildID != "" {
+		claimBody["build_id"] = w.BuildID
+	}
 	for k, v := range identity {
 		claimBody[k] = v
 	}

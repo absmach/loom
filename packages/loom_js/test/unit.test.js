@@ -111,13 +111,16 @@ test("labels and the instance go with discovery and claims; a refused claim is s
     new LoomError(409, "placement_mismatch"),
     new LoomError(409, "claim_conflict"),
   ]);
-  const worker = new Worker(client, { op: { 1: () => null } }, { name: "w-1", labels: { gpu: "a100" }, logger: quiet });
+  const worker = new Worker(client, { op: { 1: () => null } }, { name: "w-1", labels: { gpu: "a100" }, buildId: "v7", logger: quiet });
   assert.equal(await worker.runOnce(), 0);
   const [discover, page2, claim] = client.calls.map(([path, body]) => ({ path, ...body }));
   assert.deepEqual([discover.path, discover.labels, discover.worker_instance, discover.operations],
     ["/v1/worker/discover", { gpu: "a100" }, "w-1", [{ operation: "op", version: "1" }]]);
   assert.equal(page2.after_id, "a");
   assert.deepEqual([claim.path, claim.labels, claim.worker_instance], ["/v1/worker/claim", { gpu: "a100" }, "w-1"]);
+  assert.deepEqual([discover.build_id, claim.build_id], ["v7", "v7"]);
+  const unversioned = new Worker(client, { op: { 1: () => null } }, { logger: quiet });
+  assert.equal("build_id" in unversioned.placement, false);
 });
 
 test("concurrency bounds how many attempts run at once", async () => {

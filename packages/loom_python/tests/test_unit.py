@@ -257,7 +257,7 @@ class PlacementTest(unittest.TestCase):
             {"attempts": [{"workflow_id": "w", "attempt_id": "a"}], "scan_complete": True},
             {"error": "taken"},
         ])
-        worker = Worker(client, {("op", "1"): lambda c: None}, name="w-1", labels={"gpu": "a100"})
+        worker = Worker(client, {("op", "1"): lambda c: None}, name="w-1", labels={"gpu": "a100"}, build_id="v7")
         attempts = list(worker.discover())
         self.assertEqual(attempts, [{"workflow_id": "w", "attempt_id": "a"}])
         path, body = client.calls[0]
@@ -268,6 +268,8 @@ class PlacementTest(unittest.TestCase):
             pass
         path, body = client.calls[1]
         self.assertEqual((path, body["labels"], body["worker_instance"]), ("/v1/worker/claim", {"gpu": "a100"}, "w-1"))
+        self.assertEqual([b.get("build_id") for _, b in client.calls[:2]], ["v7", "v7"])
+        self.assertNotIn("build_id", Worker(client, {("op", "1"): lambda c: None}).placement)
 
 
 

@@ -48,6 +48,14 @@ defmodule Loom.Client do
   def set_definition_pause(client, name, command),
     do: request(client, :post, "/v1/definitions/" <> segment(name) <> "/pause", command)
 
+  def worker_build(client), do: request(client, :get, "/v1/admin/worker-build")
+
+  def set_worker_build(client, command),
+    do: request(client, :post, "/v1/admin/worker-build", command)
+
+  def worker_build_result(client, id),
+    do: request(client, :get, "/v1/admin/worker-build/commands/" <> segment(id))
+
   def budget(client), do: request(client, :get, "/v1/admin/budget")
   def set_budget(client, command), do: request(client, :post, "/v1/admin/budget", command)
 
@@ -113,7 +121,8 @@ defmodule Loom.Client do
 
   @doc "Complete a waitpoint token with a JSON `value`; the token itself is the authority."
   def complete_waitpoint(client, token, value),
-    do: request(client, :post, "/v1/waitpoints/" <> URI.encode_www_form(token), %{"value" => value})
+    do:
+      request(client, :post, "/v1/waitpoints/" <> URI.encode_www_form(token), %{"value" => value})
 
   def stream(client, id, options \\ []),
     do: query(client, path(id) <> "/stream", options)

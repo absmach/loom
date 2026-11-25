@@ -24,10 +24,11 @@ type fakeLoom struct {
 	envelope  map[string]any
 	completed map[string]any
 	discover  []Attempt
+	bodies    map[string]map[string]any // the last request body per worker action
 }
 
 func newFake() *fakeLoom {
-	return &fakeLoom{entries: map[string]map[string]any{}, pauses: map[string]map[string]any{},
+	return &fakeLoom{entries: map[string]map[string]any{}, pauses: map[string]map[string]any{}, bodies: map[string]map[string]any{},
 		envelope: map[string]any{"operation": "calc", "operation_version": "1", "generation": 1,
 			"input": map[string]any{"workflow": map[string]any{"n": 20}}}}
 }
@@ -39,6 +40,7 @@ func (f *fakeLoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	_ = json.Unmarshal(raw, &body)
 	reply := map[string]any{}
+	f.bodies[strings.TrimPrefix(r.URL.Path, "/v1/worker/")] = body
 	switch strings.TrimPrefix(r.URL.Path, "/v1/worker/") {
 	case "discover":
 		reply["attempts"] = f.discover
@@ -194,6 +196,27 @@ func TestWorkerRunsAnAttemptWithHooks(t *testing.T) {
 	}
 	if strings.Join(seen, ",") != "outer,start,success,complete" {
 		t.Fatalf("hooks %v", seen)
+	}
+}
+
+func TestBuildIDGoesWithDiscoveryAndClaims(t *testing.T) {
+	f, client := setup(t)
+	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a1", Operation: "calc", OperationVersion: "1"}}
+	w := &Worker{Client: client, Logger: quiet, BuildID: "v7", Handlers: map[Operation]Handler{
+		{"calc", "1"}: func(*Context) (any, error) { return nil, nil }}}
+	if n, err := w.RunOnce(context.Background()); err != nil || n != 1 {
+		t.Fatalf("ran %d, %v", n, err)
+	}
+	if f.bodies["discover"]["build_id"] != "v7" || f.bodies["claim"]["build_id"] != "v7" {
+		t.Fatalf("bodies %v", f.bodies)
+	}
+	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a2", Operation: "calc", OperationVersion: "1"}}
+	w.BuildID = ""
+	if _, err := w.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.bodies["claim"]["build_id"]; ok {
+		t.Fatalf("unversioned claim %v", f.bodies["claim"])
 	}
 }
 

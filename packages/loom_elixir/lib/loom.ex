@@ -285,6 +285,42 @@ defmodule Loom do
         :loom_definition_pause.set(instance, context, Map.put(command, :schema_version, 1))
       end)
 
+  @doc """
+  Read the caller's scope worker build setting with `:observe_worker_build`
+  authority: the `current` build new runs are pinned to (nil when unset) and its
+  `revision`. See `set_worker_build/3`.
+  """
+  @spec worker_build(instance(), context()) :: result()
+  def worker_build(instance, context),
+    do: call(fn -> :loom_worker_build.get(instance, context, %{schema_version: 1}) end)
+
+  @doc """
+  Set the scope's current worker build with `:manage_worker_build` authority. The
+  command has `command_id`, `expected_revision` (from `worker_build/2`), `current`
+  (a build ID, or nil to stop pinning) and a nonempty `reason`.
+
+  Remote workers report a `build_id` with discovery and claims. A run submitted
+  while a build is current is pinned to it, with its children: each of its remote
+  attempts is claimable only by workers of that build, so deploying new code never
+  moves a running or paused run. Runs with no pin, and definitions with
+  `versioning: :auto_upgrade`, follow the current build attempt by attempt. List
+  runs with `worker_build:` to see what an old build still has to finish.
+  """
+  @spec set_worker_build(instance(), context(), map()) :: result()
+  def set_worker_build(instance, context, command),
+    do:
+      call(fn ->
+        :loom_worker_build.set(instance, context, Map.put(command, :schema_version, 1))
+      end)
+
+  @doc "Read the creating actor's worker build change receipt."
+  @spec worker_build_result(instance(), context(), binary()) :: result()
+  def worker_build_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_worker_build.result(instance, context, %{schema_version: 1, command_id: command_id})
+      end)
+
   @doc "Read the persisted instance budget setting with :observe_budget permission."
   @spec budget(instance(), context()) :: result()
   def budget(instance, context),

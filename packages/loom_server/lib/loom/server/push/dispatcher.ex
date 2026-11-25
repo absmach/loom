@@ -133,6 +133,7 @@ defmodule Loom.Server.Push.Dispatcher do
         "labels" => s.endpoint.labels,
         "worker_instance" => s.instance_name
       }
+      |> with_build(s)
 
     case worker(s, "discover", body) do
       {:ok, %{attempts: attempts}} ->
@@ -148,6 +149,12 @@ defmodule Loom.Server.Push.Dispatcher do
     end
   end
 
+  # A versioned endpoint reports its build (worker versioning).
+  defp with_build(body, %{endpoint: %{build_id: build}}) when is_binary(build),
+    do: Map.put(body, "build_id", build)
+
+  defp with_build(body, _), do: body
+
   defp claim(s, item) do
     identity = %{
       "workflow_id" => item.workflow_id,
@@ -155,7 +162,8 @@ defmodule Loom.Server.Push.Dispatcher do
       "claim_id" => "push-" <> item.attempt_id
     }
 
-    placement = %{"labels" => s.endpoint.labels, "worker_instance" => s.instance_name}
+    placement =
+      with_build(%{"labels" => s.endpoint.labels, "worker_instance" => s.instance_name}, s)
 
     with {:ok, %{envelope: envelope, lease_until_unix_ms: lease}} <-
            worker(s, "claim", Map.merge(identity, placement)),

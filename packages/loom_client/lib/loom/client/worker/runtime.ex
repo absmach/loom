@@ -14,7 +14,9 @@ defmodule Loom.Client.Worker.Runtime do
 
   :labels (a map of up to 16 string pairs, such as %{"gpu" => "a100"}) are matched
   against an operation step's `placement`; :instance names this worker for sticky
-  definitions (default "node/name"). Both are sent with discovery and claims.
+  definitions (default "node/name"); :build_id names this deployment's build, so
+  runs pinned to a build are claimed only by its workers (worker versioning). All
+  are sent with discovery and claims.
 
   :cleanup_timeout_ms bounds cooperative cleanup before killing an adapter task
   (1..30000, default 1000). It must fit within the server cancellation grace.
@@ -29,10 +31,12 @@ defmodule Loom.Client.Worker.Runtime do
   @doc false
   # Worker labels and instance name sent with discovery and claims.
   def placement(opts) do
-    %{
+    base = %{
       "labels" => Map.new(opts[:labels] || %{}, fn {k, v} -> {to_string(k), to_string(v)} end),
       "worker_instance" => opts[:instance] || "#{node()}/#{opts[:name]}"
     }
+
+    if opts[:build_id], do: Map.put(base, "build_id", opts[:build_id]), else: base
   end
 
   def start_link(opts),

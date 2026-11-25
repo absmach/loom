@@ -8,7 +8,8 @@ defmodule Loom.Server.Router do
     "capacity" => {:capacity, :set_capacity, :capacity_result},
     "outstanding-capacity" =>
       {:outstanding_capacity, :set_outstanding_capacity, :outstanding_capacity_result},
-    "budget" => {:budget, :set_budget, :budget_result}
+    "budget" => {:budget, :set_budget, :budget_result},
+    "worker-build" => {:worker_build, :set_worker_build, :worker_build_result}
   }
 
   @body_limit 131_072

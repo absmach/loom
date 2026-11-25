@@ -94,6 +94,7 @@ defmodule Loom.Server.Command do
           {:max_hold_ms, :optional},
           {:release_per_second, :optional}
         ],
+    set_worker_build: @revision ++ [{:current, :json}, :reason],
     trigger_schedule: @revision ++ [:reason]
   }
 

@@ -124,6 +124,12 @@ because every worker route replays exactly.
 it needs `pip install "loom-worker[encryption]"`. See
 [payload encryption](../../docs/payload-encryption.md).
 
+### Worker versioning
+
+`build_id="v42"` on `Worker` reports this deployment's build. Runs pinned to a
+build are claimed only by its workers; see
+[worker versioning](../../docs/worker-versioning.md).
+
 ### Lifecycle hooks
 
 `hooks=Hooks(...)` (on `Worker` and `PushHandler`) runs code around every attempt:

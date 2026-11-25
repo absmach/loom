@@ -88,7 +88,7 @@ validate(Type, Value) ->
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
-            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_event_trigger ->
                 topology(maps:get(definition, Value)),
                 lists:foreach(fun(F) ->
@@ -302,7 +302,7 @@ schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
 schema(activity) -> object(#{schema_version => version, kind => {enum, [log, event]},
     level => {enum, [debug, info, warning, error]}, text => {text, 2048},
     metadata => {optional, json}});
-schema(workflow_list) -> object(#{schema_version => version, tag => {optional, {text, 64}}, after_id => {text, 256}, limit => {integer, 1, 100},
+schema(workflow_list) -> object(#{schema_version => version, tag => {optional, {text, 64}}, worker_build => {optional, id}, after_id => {text, 256}, limit => {integer, 1, 100},
     include_execution => {optional, {enum, [true, false]}},
     execution_scan_limit => {optional, {integer, 1, 200000}},
     include_usage => {optional, {enum, [true, false]}},
@@ -327,6 +327,11 @@ schema(set_definition_pause) -> object(#{schema_version => version, command_id =
     max_hold_ms => {optional, {integer, 1000, 604800000}},
     release_per_second => {optional, {integer, 1, 1000}}});
 schema(definition_pause_query) -> object(#{schema_version => version, name => id});
+%% The worker build new runs of the caller's scope are pinned to (null: none).
+schema(set_worker_build) -> object(#{schema_version => version, command_id => id,
+    expected_revision => revision, current => build_id, reason => {text, 4096}});
+schema(worker_build_query) -> object(#{schema_version => version});
+schema(worker_build_result) -> object(#{schema_version => version, command_id => id});
 %% Event triggers: publishing an event starts one run per enabled matching trigger.
 schema(create_event_trigger) -> object(#{schema_version => version, command_id => id, trigger_id => id,
     event_type => id, definition => schema(definition), input => json,
@@ -396,6 +401,9 @@ schema(definition) -> object(#{schema_version => version, name => id,
     admission_policy => {optional, {enum, [fail, suspend]}},
     flow => {optional, flow()},
     sticky => {optional, {enum, [soft, hard]}},
+    %% Worker versioning: `pinned` (default) keeps a run on the worker build that
+    %% was current at its submission; `auto_upgrade` follows the current build.
+    versioning => {optional, {enum, [pinned, auto_upgrade]}},
     %% A definition whose run starts when a run of this definition fails.
     on_failure => {optional, definition},
     %% Cancel a run when an event whose payload matches values from its input is published.
@@ -522,6 +530,8 @@ check(digest, Value, Path) ->
 check({text, Max}, Value, Path) ->
     require(is_binary(Value) andalso byte_size(Value) =< Max, Path, invalid_text),
     require(unicode:characters_to_binary(Value, utf8, utf8) =:= Value, Path, invalid_utf8);
+check(build_id, null, _) -> ok;
+check(build_id, Value, Path) -> check(id, Value, Path);
 check(budget_limit, null, _) -> ok;
 check(budget_limit, Value, Path) -> check({integer, 0, ?MAX_INTEGER}, Value, Path);
 check(outstanding_limit, null, _) -> ok;

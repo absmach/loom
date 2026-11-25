@@ -36,10 +36,13 @@ class Worker:
     def __init__(self, client: Client, handlers: Dict[Tuple[str, str], Handler],
                  name: str = "python", heartbeat_s: float = 10.0,
                  labels: Optional[Dict[str, str]] = None, instance: Optional[str] = None,
-                 hooks: Optional["Hooks"] = None, codec: Any = None):
+                 hooks: Optional["Hooks"] = None, codec: Any = None,
+                 build_id: Optional[str] = None):
         """``labels`` (up to 16 string pairs, e.g. ``{"gpu": "a100"}``) are matched against a
         step's ``placement``; ``instance`` names this process for sticky definitions
-        (default: ``name``). Both are sent with discovery and claims. ``hooks`` are
+        (default: ``name``). ``build_id`` names this deployment's build: runs pinned
+        to a build are claimed only by workers reporting it (worker versioning). All
+        three are sent with discovery and claims. ``hooks`` are
         lifecycle hooks for every attempt (``Hooks``). ``codec`` (``AesGcmCodec``)
         encrypts step values, outputs, child inputs and stream data sent to Loom and
         decrypts what the handler reads."""
@@ -52,6 +55,8 @@ class Worker:
         self.hooks = hooks
         self.codec = codec
         self.placement = {"labels": dict(labels or {}), "worker_instance": instance or name}
+        if build_id:
+            self.placement["build_id"] = build_id
 
     def operations(self) -> list:
         return [{"operation": n, "version": v} for (n, v) in sorted(self.handlers)]
