@@ -817,13 +817,17 @@ attempt as `failed` with `retry.reason: :worker_lost` and starts the next attemp
 immediately, within `limits.max_attempts`. By default an open `:billable` entry (an
 interrupted model call) is taken over and run again by that attempt, which needs
 budget admission like any other; register `recovery: %{billable: :suspend}` to
-suspend instead. An open `:uncertain_mutation` entry suspends the run unless the
-operation registers `recovery: %{uncertain: :reconcile}`: the next attempt then gets
-the entry back and `Loom.Journal.step/6` asks its `reconcile:` function whether the
-effect happened (`{:completed, result}`, `{:failed, result}`, `:not_started` to run
-the call now, or anything else when it cannot tell). With `recovery: %{on_unresolved: :fail}`
-an effect nothing settled fails the step instead of suspending the run, so autonomous
-workflows never wait for a person; the entry stays recorded as open. A `fun` of one
+suspend instead. An open `:uncertain_mutation` entry is never run again on its own:
+the next attempt gets it back and `Loom.Journal.step/6` asks its `reconcile:`
+function whether the effect happened (`{:completed, result}`, `{:failed, result}`,
+`:not_started` to run the call now, or anything else when it cannot tell). If
+nothing can tell, the call is recorded as uncertain and `step` returns
+`{:error, %{"reason" => "outcome_unknown", "idempotency_key" => key}}` now and on
+every later attempt, so the code (or the model) decides: check, ask the user, or
+call again under a new key. Register `recovery: %{on_unresolved: :suspend}` (for
+payments and other effects a person must settle) to suspend the run instead,
+`%{on_unresolved: :fail}` to fail the step, or `%{uncertain: :suspend}` to suspend
+as soon as the worker is lost. A `fun` of one
 argument receives `%{idempotency_key: key}`, the same on every attempt, for APIs that
 deduplicate; with it, declare the call `:idempotent_mutation`. See
 [autonomous recovery](../../docs/internal/design/autonomous-recovery.md). Reusing a key with a

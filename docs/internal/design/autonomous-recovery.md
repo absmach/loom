@@ -4,7 +4,9 @@
 the `recovery` registration policy, idempotency keys in the engine and all SDKs. R2:
 `uncertain: :reconcile` with the `unknown` begin state and reconcile checks in the
 Elixir, JavaScript and Python SDKs (and per-tool in the AI adapter), and
-`on_unresolved: :fail`.
+`on_unresolved: :fail`. R3 (25 November 2026): `on_unresolved: :surface`, now the
+default with `uncertain: :reconcile`: an effect nothing settles is recorded
+`uncertain` and returned to the code and, through the agent adapters, to the model.
 
 ## Problem
 
@@ -37,8 +39,8 @@ pinned into the run's contract when declared, like `automatic_retry`:
 | Key | Values | Default | Meaning |
 | --- | --- | --- | --- |
 | `billable` | `:retry`, `:suspend` | `:retry` | An open billable entry after a lost worker is taken over and run again by the replacement attempt |
-| `uncertain` | `:suspend`, `:reconcile` | `:suspend` | An open uncertain mutation is handed to the replacement attempt as `unknown`, for the step's reconcile check to settle |
-| `on_unresolved` | `:suspend`, `:fail` | `:suspend` | What happens when nothing settled it: suspend for a person, or fail the step so the workflow's own failure handling takes over |
+| `uncertain` | `:suspend`, `:reconcile` | `:reconcile` (R3; was `:suspend`) | An open uncertain mutation is handed to the replacement attempt as `unknown`, for the step's reconcile check to settle |
+| `on_unresolved` | `:surface`, `:suspend`, `:fail` | `:surface` (R3; was `:suspend`) | What happens when nothing settled it: give the code the uncertainty, suspend for a person, or fail the step so the workflow's own failure handling takes over |
 
 A replacement attempt still needs budget admission, the step's `max_attempts`, the
 workflow deadline and an active run, so retried model calls are bounded by the same
@@ -80,6 +82,40 @@ unsettleable entry, an inconclusive reconcile, or exhausted attempts) into a fai
 step with reason `unresolved_effect`, so fully autonomous workflows never block on a
 person. The open entry stays recorded as open for audit.
 
+### Uncertainty for the code (R3)
+
+Suspending for a person is right for a payment, but most agents run unattended, and
+the agent itself is usually best placed to decide what an uncertain action means:
+check the mailbox, tell the user "I may have sent this already", or send again. At
+the same time, repeating the call, which is what at-least-once systems do, is the
+classic agent failure (the email sent twice).
+
+With `on_unresolved: :surface`:
+
+1. The replacement attempt gets the open entry as `unknown`, with
+   `on_unresolved: "surface"` in the reply, and runs the step's reconcile check.
+2. If the check cannot tell (or there is none), the SDK commits the entry with
+   outcome `uncertain` and result `{"reason": "outcome_unknown", "idempotency_key"}`
+   (only an entry handed over as `unknown` may be committed so), and raises
+   `EffectUncertain`, a `StepError`, in the code. Elixir returns
+   `{:error, result}`.
+3. Every later attempt gets the same recorded uncertainty back; the call is never
+   run again by Loom.
+4. Unhandled, `EffectUncertain` completes the attempt `failed` and non-retryable:
+   another attempt would meet the same uncertainty.
+5. The agent adapters (`journaledTools`, `journaled_tools`, `JournaledMCPServer`)
+   catch it and return a tool result that tells the model the action may already
+   have happened (`onUncertain` / `on_uncertain` override it).
+
+Where the uncertainty cannot reach the code (attempts or deadline exhausted, an old
+SDK reporting `unresolved_effect`), `surface` fails the step, unless the
+registration asks to suspend an effect class (`billable: :suspend` or
+`uncertain: :suspend`), which wins.
+
+Hosts keep the stricter behaviour per operation: `on_unresolved: :suspend` for
+effects a person must settle, `uncertain: :suspend` to suspend as soon as a worker is
+lost, `on_unresolved: :fail` to fail without involving the code.
+
 ## Delivery slices
 
 1. **R1:** `recovery.billable` (default `:retry`), registration validation and
@@ -88,6 +124,9 @@ person. The open entry stays recorded as open for audit.
    completes on the next attempt; `billable: :suspend` keeps the old behaviour.
 2. **R2:** `uncertain: :reconcile`, the `unknown` begin state and SDK reconcile
    functions, and `on_unresolved: :fail`.
+3. **R3:** `on_unresolved: :surface` and the new defaults, the `uncertain` journal
+   outcome, `EffectUncertain` in every SDK, and uncertain tool results in the agent
+   adapters.
 
 ## Compatibility
 
@@ -96,3 +135,10 @@ instead of suspending. Hosts that want the old behaviour declare
 `recovery: %{billable: :suspend}`. Runs submitted before the change keep their pinned
 contract only if their registration declared `recovery`; otherwise the new default
 applies to them on recovery, which can only replace a suspension with a retry.
+
+R3 changes two more defaults: an open uncertain mutation now goes to the next
+attempt, and what nothing settles is returned to the code, or fails the step,
+instead of suspending the run. Operations that must wait for a person register
+`recovery: %{on_unresolved: :suspend}` (or `uncertain: :suspend` to keep the R2
+behaviour exactly). Undeclared registrations get the new defaults on recovery,
+including runs submitted before the change.

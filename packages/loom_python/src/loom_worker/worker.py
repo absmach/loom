@@ -7,7 +7,7 @@ import threading
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from .client import Client, LoomError, TransportError
-from .context import ContinueAsNew, Context, Failed, UnresolvedEffect, Yield
+from .context import ContinueAsNew, Context, EffectUncertain, Failed, UnresolvedEffect, Yield
 
 log = logging.getLogger("loom_worker")
 
@@ -204,6 +204,11 @@ def _settle(run: Callable[[], Any], ctx: Context, receipt_prefix: str) -> Tuple[
     except ContinueAsNew as c:
         return {"outcome": "completed", "output": {"continued_as": c.workflow_id},
                 "receipt_ref": f"loom:continue:{c.workflow_id}"}, False
+    except EffectUncertain as e:
+        # The code did not handle a call that may have taken effect: a definite,
+        # non-retryable failure; another attempt would meet the same uncertainty.
+        output = {**(e.result if isinstance(e.result, dict) else {}), "key": e.key}
+        return {"outcome": "failed", "output": output, "receipt_ref": receipt, "retryable": False}, False
     except UnresolvedEffect as u:
         return {"outcome": "uncertain", "output": {"reason": "unresolved_effect", "key": u.key},
                 "receipt_ref": receipt}, False

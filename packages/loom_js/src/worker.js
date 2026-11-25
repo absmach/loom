@@ -2,7 +2,7 @@
 
 import { LoomError, TransportError } from "./errors.js";
 import { sleep } from "./client.js";
-import { ContinueAsNew, Context, Failed, UnresolvedEffect, Yield } from "./context.js";
+import { ContinueAsNew, Context, EffectUncertain, Failed, UnresolvedEffect, Yield } from "./context.js";
 import { plainCodec } from "./codec.js";
 
 /** Return from a handler to attach a receipt to a completed result. */
@@ -224,6 +224,11 @@ async function settle(run, ctx, logger) {
     if (error instanceof Yield || ctx.yielded !== null) return yielded(ctx.yielded ?? error.key);
     if (error instanceof ContinueAsNew) {
       return { outcome: "completed", output: { continued_as: error.workflowId }, receipt_ref: `loom:continue:${error.workflowId}` };
+    }
+    // The code did not handle a call that may have taken effect: a definite,
+    // non-retryable failure; another attempt would meet the same uncertainty.
+    if (error instanceof EffectUncertain) {
+      return { outcome: "failed", output: { ...error.result, key: error.key }, receipt_ref: receipt, retryable: false };
     }
     if (error instanceof UnresolvedEffect) {
       return { outcome: "uncertain", output: { reason: "unresolved_effect", key: error.key }, receipt_ref: receipt };

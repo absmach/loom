@@ -62,6 +62,32 @@ type StepError struct {
 
 func (e *StepError) Error() string { return fmt.Sprintf("loom: step %s failed: %s", e.Key, e.Result) }
 
+// EffectUncertain is a call that may or may not have taken effect: a lost attempt
+// left it open and its reconcile check could not tell. Loom never repeats it on
+// its own; it records the call as uncertain and returns this now and on every
+// later attempt, so the code decides: look the effect up, ask the user, or repeat
+// it under a new key. Result is {"reason": "outcome_unknown", "idempotency_key"}.
+// Unhandled, it fails the step (not retryable). Returned when the operation's
+// on_unresolved is surface, the default. errors.As also matches it as *StepError.
+type EffectUncertain struct {
+	StepError
+	IdempotencyKey string
+}
+
+func (e *EffectUncertain) Error() string {
+	return "loom: step " + e.Key + " may or may not have taken effect"
+}
+
+func (e *EffectUncertain) Unwrap() error { return &e.StepError }
+
+func uncertain(key string, result json.RawMessage) *EffectUncertain {
+	var body struct {
+		IdempotencyKey string `json:"idempotency_key"`
+	}
+	_ = json.Unmarshal(result, &body)
+	return &EffectUncertain{StepError: StepError{Key: key, Result: result}, IdempotencyKey: body.IdempotencyKey}
+}
+
 // Context is one claimed attempt, passed to the handler.
 type Context struct {
 	client   *Client
@@ -160,6 +186,7 @@ type reply struct {
 	Result         json.RawMessage `json:"result"`
 	IdempotencyKey string          `json:"idempotency_key"`
 	WaitOutcome    string          `json:"wait_outcome"`
+	OnUnresolved   string          `json:"on_unresolved"`
 }
 
 func (c *Context) begin(fields map[string]any) (*reply, error) {
@@ -258,6 +285,8 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 		return decode[T](r.Result)
 	case "failed":
 		return zero, &StepError{Key: key, Result: r.Result}
+	case "uncertain":
+		return zero, uncertain(key, r.Result)
 	case "unknown":
 		var s *Settlement
 		if o.Reconcile != nil {
@@ -277,6 +306,13 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 			}
 			raw, _ := json.Marshal(s.Result)
 			return zero, &StepError{Key: key, Result: raw}
+		case (s == nil || s.Outcome != "not_started") && r.OnUnresolved == "surface":
+			unknown := map[string]any{"reason": "outcome_unknown", "idempotency_key": r.IdempotencyKey}
+			if err := c.commit(key, "uncertain", unknown); err != nil {
+				return zero, err
+			}
+			raw, _ := json.Marshal(unknown)
+			return zero, uncertain(key, raw)
 		case s == nil || s.Outcome != "not_started":
 			return zero, &UnresolvedEffect{Key: key}
 		}

@@ -51,7 +51,7 @@ from openai.types.responses import (
 )
 from pydantic import BaseModel, TypeAdapter
 
-from .context import Context
+from .context import Context, EffectUncertain
 
 __all__ = ["JournaledModel", "JournaledModelProvider", "JournaledMCPServer", "journaled_tools"]
 
@@ -218,17 +218,32 @@ def _output(value: Any) -> Any:
         return _jsonable(value) if isinstance(value, (BaseModel, list, tuple, dict)) else str(value)
 
 
+UNCERTAIN_MESSAGE = ("This tool call was interrupted and may or may not have taken effect. It was not "
+                     "repeated. Check whether it happened before calling the tool again.")
+
+
+def uncertain_tool_result(error: EffectUncertain) -> str:
+    """What a tool call that may or may not have taken effect returns to the model by
+    default, so the agent decides (check, ask, or call again) instead of the run
+    stopping or the call repeating."""
+    return json.dumps({"loom_outcome": "unknown", "message": UNCERTAIN_MESSAGE,
+                       "idempotency_key": error.idempotency_key})
+
+
 def journaled_tools(ctx: Context, tools: List[Any], *, effect: str = "uncertain_mutation",
                     effects: Optional[Dict[str, str]] = None,
-                    reconcile: Optional[Dict[str, Callable[[str, Optional[str]], Optional[Dict[str, Any]]]]] = None
+                    reconcile: Optional[Dict[str, Callable[[str, Optional[str]], Optional[Dict[str, Any]]]]] = None,
+                    on_uncertain: Callable[[EffectUncertain, str, str], Any] = lambda e, name, args: uncertain_tool_result(e),
                     ) -> List[Any]:
     """Journal each function tool's call under ``tool/<name>/<call_id>``.
 
     ``effect`` is the default effect (``uncertain_mutation``: a call a lost worker left
-    open suspends the run, or is settled by ``reconcile``); ``effects`` sets it per
-    tool, such as ``{"search": "read_only"}``. ``reconcile[name](arguments_json,
-    idempotency_key)`` returns ``{"completed": result}``, ``{"failed": result}``,
-    ``{"not_started": True}`` or None. Hosted tools (web search, code interpreter) run
+    open is never repeated on its own); ``effects`` sets it per tool, such as
+    ``{"search": "read_only"}``. ``reconcile[name](arguments_json, idempotency_key)``
+    returns ``{"completed": result}``, ``{"failed": result}``, ``{"not_started": True}``
+    or None. A call nothing could settle returns ``on_uncertain(error, name,
+    arguments)`` to the model (default ``uncertain_tool_result``: it may have
+    happened); raise from it to fail the step instead. Hosted tools (web search, code interpreter) run
     inside the model call and are recorded with its response; other tools are
     returned unchanged. A result that is not JSON is recorded as its text.
     """
@@ -246,8 +261,15 @@ def journaled_tools(ctx: Context, tools: List[Any], *, effect: str = "uncertain_
                 return _output(await _original(tool_ctx, arguments))
 
             settle = (lambda k: _check(arguments, k)) if _check else None
-            return ctx.step_async(f"tool/{_name}/{tool_ctx.tool_call_id}", effects.get(_name, effect), run,
-                                  input={"tool": _name, "arguments": arguments}, reconcile=settle)
+
+            async def journaled_call():
+                try:
+                    return await ctx.step_async(f"tool/{_name}/{tool_ctx.tool_call_id}", effects.get(_name, effect),
+                                                run, input={"tool": _name, "arguments": arguments}, reconcile=settle)
+                except EffectUncertain as error:
+                    return on_uncertain(error, _name, arguments)
+
+            return journaled_call()
 
         journaled = copy.copy(tool)
         journaled.on_invoke_tool = invoke
@@ -327,7 +349,12 @@ class JournaledMCPServer(MCPServer):
 
         if call_id is None:  # Called outside an agent run: nothing stable to key on.
             return CallToolResult.model_validate(await call())
-        recorded = await self._loom_ctx.step_async(
-            f"mcp/{self.name}/{call_id}", self._loom_effects.get(tool_name, self._loom_effect), call,
-            input={"server": self.name, "tool": tool_name, "arguments": arguments})
+        try:
+            recorded = await self._loom_ctx.step_async(
+                f"mcp/{self.name}/{call_id}", self._loom_effects.get(tool_name, self._loom_effect), call,
+                input={"server": self.name, "tool": tool_name, "arguments": arguments})
+        except EffectUncertain as error:
+            # Tell the model the call may have happened, as for function tools.
+            return CallToolResult.model_validate(
+                {"isError": True, "content": [{"type": "text", "text": uncertain_tool_result(error)}]})
         return CallToolResult.model_validate(recorded)

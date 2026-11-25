@@ -199,6 +199,33 @@ func TestWorkerRunsAnAttemptWithHooks(t *testing.T) {
 	}
 }
 
+func TestAnUnsettledEffectIsRecordedUncertainAndReturned(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["send"] = map[string]any{"state": "unknown", "idempotency_key": "loom_k", "on_unresolved": "surface"}
+	f.entries["send"] = map[string]any{"input": nil}
+	c := attempt(t, client, "a1")
+	ran := false
+	_, err := Step(c, "send", UncertainMutation, func(StepInfo) (int, error) { ran = true; return 1, nil },
+		StepOptions{Reconcile: func(string) (*Settlement, error) { return nil, nil }})
+	var unsure *EffectUncertain
+	var stepErr *StepError
+	if !errors.As(err, &unsure) || !errors.As(err, &stepErr) || ran || unsure.IdempotencyKey != "loom_k" {
+		t.Fatalf("err %v ran %v", err, ran)
+	}
+	if f.entries["send"]["outcome"] != "uncertain" {
+		t.Fatalf("recorded %v", f.entries["send"])
+	}
+	// A later attempt gets it back; unhandled, it fails the step for good.
+	delete(f.pauses, "send")
+	completion := RunHandler(func(c *Context) (any, error) {
+		return Step(c, "send", UncertainMutation, func(StepInfo) (int, error) { return 1, nil })
+	}, attempt(t, client, "a2"), Hooks{}, quiet)
+	output, _ := completion["output"].(map[string]any)
+	if completion["outcome"] != "failed" || completion["retryable"] != false || output["reason"] != "outcome_unknown" {
+		t.Fatalf("completion %v", completion)
+	}
+}
+
 func TestBuildIDGoesWithDiscoveryAndClaims(t *testing.T) {
 	f, client := setup(t)
 	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a1", Operation: "calc", OperationVersion: "1"}}

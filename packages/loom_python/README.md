@@ -97,20 +97,23 @@ as a lost worker. If every unfinished entry is `read_only`, `idempotent_mutation
 (by default) `billable`, Loom starts a new attempt (at once for an exception, after
 the 30-second lease for a killed process): completed calls are not repeated, and an
 interrupted model call runs again within the next attempt's budget admission. An
-unfinished `uncertain_mutation` call suspends the run for inspection instead, as does
-a `billable` one if the host registered `recovery: %{billable: :suspend}`.
+unfinished `uncertain_mutation` call is never run again on its own (see below), and a
+`billable` one suspends the run if the host registered `recovery: %{billable: :suspend}`.
 
 A one-argument step function receives the entry's idempotency key, the same on every
 attempt: pass it to APIs that deduplicate (`lambda key: stripe.charge(..., idempotency_key=key)`)
 and declare the step `idempotent_mutation`, so a lost worker never charges twice.
 
-With `recovery: %{uncertain: :reconcile}` registered, an uncertain call a lost attempt
-left open is settled by the step's check instead of a person:
+An uncertain call a lost attempt left open is settled by the step's check:
 `ctx.step("send", "uncertain_mutation", send, reconcile=lambda key: {"completed": found} if (found := mail.find(id)) else None)`.
 It returns `{"completed": result}`, `{"failed": result}`, `{"not_started": True}` (the
-call runs now) or None; an unsettled effect raises `UnresolvedEffect`, which ends the
-attempt `uncertain`. With `on_unresolved: :fail` such an effect fails the step instead
-of suspending the run.
+call runs now) or None. If nothing can tell, the call is recorded as uncertain and
+`step` raises `EffectUncertain` (a `StepError` with `result` `{"reason":
+"outcome_unknown", "idempotency_key": ...}`) now and on every later attempt: catch it
+to decide, or leave it to fail the step. `journaled_tools` and `JournaledMCPServer`
+return it to the model as a tool result instead, so the agent knows the action may
+have happened. The host can register `recovery: %{on_unresolved: :suspend}` to
+suspend the run for a person (payments) or `%{on_unresolved: :fail}` to fail the step.
 
 The worker renews each claimed attempt's lease every 10 seconds and sets
 `ctx.cancelled` when Loom requests cancellation or renewal fails; long handlers should

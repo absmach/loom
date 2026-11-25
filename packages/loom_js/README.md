@@ -133,13 +133,15 @@ lost worker. If every unfinished entry is `read_only`, `idempotent_mutation` or 
 default) `billable`, Loom starts a new attempt (at once for an error, after the
 30-second lease for a killed process): completed calls are not repeated, and an
 interrupted model call runs again within the next attempt's budget admission. An
-unfinished `uncertain_mutation` call suspends the run for inspection instead, as does a
-`billable` one if the host registered `recovery: %{billable: :suspend}`.
-
-An uncertain call can be settled without a person: with
-`recovery: %{uncertain: :reconcile}` registered, the next attempt calls the step's
-`reconcile` check, and with `on_unresolved: :fail` an effect nothing settled fails the
-step instead of suspending the run:
+unfinished `uncertain_mutation` call is never run again on its own: the next
+attempt calls the step's `reconcile` check, and if nothing can tell whether it took
+effect, the call is recorded as uncertain and `step` rejects with `EffectUncertain`
+(a `StepError` whose `result` is `{ reason: "outcome_unknown", idempotency_key }`),
+now and on every later attempt. Catch it to decide (check, ask the user, or call
+again under a new key); unhandled, it fails the step. The host can register
+`recovery: %{on_unresolved: :suspend}` to suspend the run for a person instead (for
+payments), `%{on_unresolved: :fail}` to fail the step, or `%{billable: :suspend}`
+for model calls:
 
 ```js
 await ctx.step("send-invoice", "uncertain_mutation", () => mail.send(invoice), {
@@ -280,7 +282,10 @@ async function research(ctx) {
 - **Failures.** A model or tool error leaves its entry open and propagates. Loom
   then decides by effect: open `read_only`, `idempotent_mutation` and (by default)
   `billable` entries run again on a new attempt, and an open `uncertain_mutation`
-  call suspends the run for inspection. Tools receive the entry's idempotency key as
+  call is settled by its `reconcile` check or, when nothing can tell, returned to the
+  model as `{ loom_outcome: "unknown", message, idempotency_key }`: the model learns
+  the action may already have happened instead of the run stopping or the tool running
+  twice (`onUncertain` replaces that result). Tools receive the entry's idempotency key as
   `options.loomIdempotencyKey`; forward it to APIs that deduplicate and declare the
   tool `idempotent_mutation` in `effects`. Tools that stay `uncertain_mutation` can
   take a check in `reconcile: { sendEmail: (input, { idempotencyKey }) => … }` that

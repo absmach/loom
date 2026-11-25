@@ -163,11 +163,14 @@ idempotency({ok, Reply}, call, #{workflow_id := W, task_id := T}, Key) ->
     {ok, Reply#{idempotency_key => <<"loom_", (binary:part(Hash, 0, 40))/binary>>}};
 idempotency(Reply, _, _, _) -> Reply.
 
-%% The registration's recovery policy, with the defaults of autonomous recovery.
+%% The registration's recovery policy, with the defaults of autonomous recovery:
+%% an uncertain effect goes to the replacement attempt, and what nothing settles
+%% is surfaced to the code as `uncertain` (R3) instead of waiting for a person.
+-define(RECOVERY_DEFAULTS, #{billable => retry, uncertain => reconcile, on_unresolved => surface}).
 recovery(Options, #{operation := Name, operation_version := Version}) ->
     Declared = maps:get(recovery, maps:get({Name, Version}, maps:get(operations, Options, #{}), #{}), #{}),
-    maps:merge(#{billable => retry, uncertain => suspend, on_unresolved => suspend}, Declared);
-recovery(_, _) -> #{billable => retry, uncertain => suspend, on_unresolved => suspend}.
+    maps:merge(?RECOVERY_DEFAULTS, Declared);
+recovery(_, _) -> ?RECOVERY_DEFAULTS.
 
 %% May the replacement attempt take over an entry its lost predecessor left open?
 takeover(Effect, Policy) ->
@@ -396,7 +399,7 @@ workflow_deadline(Store, #{workflow_id := W}) ->
     {ok, P} = loom_store:get(Store, projects, W),
     maps:get(deadline, loom_workflow:metadata(P)).
 
-resolve(Store, Id, #{status := Status} = D, Attempt, _, _) when Status =:= completed; Status =:= failed ->
+resolve(Store, Id, #{status := Status} = D, Attempt, _, _) when Status =:= completed; Status =:= failed; Status =:= uncertain ->
     %% Count each later attempt's reuse once; the recorded result never changes.
     Reused = case maps:get(attempt_id, D) =:= Attempt orelse maps:get(last_reused_by, D, none) =:= Attempt of
         true -> D;
@@ -405,7 +408,7 @@ resolve(Store, Id, #{status := Status} = D, Attempt, _, _) when Status =:= compl
     case Reused =:= D of true -> ok; false -> put(Store, Id, Reused) end,
     {ok, (maps:with([wait_outcome], D))#{state => Status, result => maps:get(result, D),
         reused => maps:get(attempt_id, D) =/= Attempt}};
-resolve(_, _, #{status := open, attempt_id := Attempt, unresolved := true}, Attempt, _, _) -> {ok, #{state => unknown}};
+resolve(_, _, #{status := open, attempt_id := Attempt, unresolved := true}, Attempt, _, Policy) -> unknown(Policy);
 resolve(_, _, #{status := open, attempt_id := Attempt}, Attempt, _, _) -> {ok, #{state => new}};
 resolve(Store, Id, #{status := open, effect := Effect} = D, Attempt, Generation, Policy) ->
     Taken = D#{attempt_id => Attempt, generation => Generation, began_at_unix_ms => erlang:system_time(millisecond)},
@@ -413,12 +416,17 @@ resolve(Store, Id, #{status := open, effect := Effect} = D, Attempt, Generation,
         {true, _} -> put(Store, Id, Taken), {ok, #{state => new, resumed => true}};
         %% The effect may or may not have happened: the step's reconcile check
         %% decides, and commits the answer (or runs the call if it never started).
-        {_, true} -> put(Store, Id, Taken#{unresolved => true}), {ok, #{state => unknown}};
+        {_, true} -> put(Store, Id, Taken#{unresolved => true}), unknown(Policy);
         _ -> err(journal_entry_unresolved)
     end.
 
+%% An open uncertain effect handed to this attempt. `on_unresolved` tells the SDK
+%% what to do when its reconcile check cannot settle it: with `surface` it records
+%% the entry `uncertain` and raises it to the code.
+unknown(Policy) -> {ok, #{state => unknown, on_unresolved => maps:get(on_unresolved, Policy)}}.
+
 commit(Options, Envelope, #{key := Key, outcome := Outcome} = Request)
-        when Outcome =:= completed; Outcome =:= failed ->
+        when Outcome =:= completed; Outcome =:= failed; Outcome =:= uncertain ->
     Result = maps:get(result, Request, null),
     Receipt = maps:get(receipt_ref, Request, null),
     case {valid_key(Key), bounded(Result), Receipt =:= null orelse valid_key(Receipt)} of
@@ -438,6 +446,9 @@ commit(_, _, _) -> err(invalid_request).
 commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
     Id = id(Envelope, Key), Attempt = E#execution.id,
     case loom_store:get(Store, journal_entries, Id) of
+        %% Only an effect handed to this attempt as unknown can be recorded uncertain.
+        {ok, #journal_entry{data = #{status := open} = D}} when Outcome =:= uncertain, not is_map_key(unresolved, D) ->
+            err(invalid_request);
         {ok, #journal_entry{data = #{status := open, attempt_id := Attempt} = D}} ->
             Used = lists:sum([value_size(maps:get(result, Other)) || #journal_entry{id = OtherId, data = Other} <- entries(Store, Envelope), OtherId =/= Id]),
             case Used + Size =< ?MAX_STEP_BYTES of

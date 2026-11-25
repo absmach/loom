@@ -330,7 +330,7 @@ def generate():
                  ["kind", "effect", "input", "duration_ms", "signal_name", "timeout_ms", "child", "keys"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",
-        body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed"), "result": JSON_VALUE,
+        body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed", "uncertain"), "result": JSON_VALUE,
                   "receipt_ref": ID}, ["result", "receipt_ref"]), role="worker")
     paths["/v1/worker/journal_commit"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_stream_emit", "post", "/v1/worker/stream_emit",

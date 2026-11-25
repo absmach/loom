@@ -21271,7 +21271,8 @@
                     "type": "string",
                     "enum": [
                       "completed",
-                      "failed"
+                      "failed",
+                      "uncertain"
                     ]
                   },
                   "result": {

@@ -56,7 +56,7 @@ func research(c *loom.Context) (any, error) {
 
 | Call | Behavior |
 | --- | --- |
-| `loom.Step(c, key, effect, fn, loom.StepOptions{Input, Reconcile})` | Runs `fn` once and records its JSON result; later attempts get the record back. Return `&loom.StepFailure{Result}` to record a failure (`*loom.StepError` now and later). Any other error leaves the entry open, and Loom decides recovery from the effect (`ReadOnly`, `Billable`, `IdempotentMutation`, `UncertainMutation`). `Reconcile(idempotencyKey)` settles an uncertain effect a lost attempt left open. |
+| `loom.Step(c, key, effect, fn, loom.StepOptions{Input, Reconcile})` | Runs `fn` once and records its JSON result; later attempts get the record back. Return `&loom.StepFailure{Result}` to record a failure (`*loom.StepError` now and later). Any other error leaves the entry open, and Loom decides recovery from the effect (`ReadOnly`, `Billable`, `IdempotentMutation`, `UncertainMutation`). `Reconcile(idempotencyKey)` settles an uncertain effect a lost attempt left open; if nothing can tell, the call is recorded uncertain and `Step` returns `*loom.EffectUncertain` (also a `*loom.StepError`) now and later, never running it again. Unhandled, it fails the step. |
 | `c.Sleep(key, d)`, `c.SleepUntil(key, t)` | Pause without holding the worker. |
 | `c.Wait(key, signal, timeout)` | `(value, true)`, or `(nil, false)` on timeout. |
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |

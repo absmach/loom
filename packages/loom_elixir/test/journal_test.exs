@@ -74,7 +74,7 @@ defmodule LoomJournalTest do
         end
       end
 
-      {:ok, sent} =
+      reply =
         Loom.Journal.step(
           options,
           "send",
@@ -87,7 +87,14 @@ defmodule LoomJournalTest do
           reconcile: reconcile
         )
 
-      Loom.Operation.result(envelope, :completed, %{"sent" => sent})
+      case reply do
+        {:ok, sent} ->
+          Loom.Operation.result(envelope, :completed, %{"sent" => sent})
+
+        # The agent learns the email may have been sent, and decides.
+        {:error, %{"reason" => "outcome_unknown"} = unknown} ->
+          Loom.Operation.result(envelope, :completed, %{"uncertain" => unknown})
+      end
     end
 
     defp provider(owner, table, key, generation) do
@@ -126,6 +133,7 @@ defmodule LoomJournalTest do
     strict = Map.put(agent, :recovery, %{billable: :suspend})
     reconcile = Map.put(agent, :recovery, %{uncertain: :reconcile})
     failfast = Map.put(agent, :recovery, %{on_unresolved: :fail})
+    suspending = Map.put(agent, :recovery, %{on_unresolved: :suspend})
 
     i =
       start_supervised!(
@@ -138,6 +146,7 @@ defmodule LoomJournalTest do
            {"agent.strict", "1"} => strict,
            {"agent.reconcile", "1"} => reconcile,
            {"agent.failfast", "1"} => failfast,
+           {"agent.suspending", "1"} => suspending,
            {"plain.op", "1"} => plain
          }}
       )
@@ -160,8 +169,10 @@ defmodule LoomJournalTest do
     |> Loom.Workflow.operation("research", operation, "1")
   end
 
-  defp run(i, mode, operation \\ "agent.research") do
-    command = Loom.Workflow.submission(definition(operation), mode, mode, %{"mode" => mode})
+  defp run(i, mode, operation \\ "agent.research", id \\ nil) do
+    command =
+      Loom.Workflow.submission(definition(operation), id || mode, id || mode, %{"mode" => mode})
+
     {:ok, %{workflow_id: id}} = Loom.submit(i, @context, command)
     id
   end
@@ -286,8 +297,31 @@ defmodule LoomJournalTest do
     assert calls(t, "send") == 1
   end
 
-  test "an inconclusive reconcile check suspends by default", %{i: i, table: t} do
-    id = run(i, "reconcile_unknown", "agent.reconcile")
+  test "an effect nothing can settle is returned to the code by default, never repeated", %{
+    i: i,
+    table: t
+  } do
+    # Default recovery: the open entry goes to the replacement attempt, the
+    # inconclusive check leaves it unknown, and the code receives that.
+    for {mode, op} <- [
+          {"reconcile_unknown", "agent.research"},
+          {"reconcile_unknown", "agent.reconcile"}
+        ] do
+      id = run(i, mode, op, mode <> "-" <> op)
+      {:ok, snapshot} = Loom.Testing.await_status(i, @context, id, :completed)
+
+      assert %{"uncertain" => %{"reason" => "outcome_unknown", "idempotency_key" => "loom_" <> _}} =
+               hd(snapshot.steps).output
+
+      {:ok, %{entries: [entry]}} = Loom.journal(i, @context, id, "research")
+      assert %{key: "send", status: :uncertain, effect: :uncertain_mutation} = entry
+    end
+
+    assert calls(t, "send") == 0
+  end
+
+  test "on_unresolved: :suspend keeps the run for a person", %{i: i, table: t} do
+    id = run(i, "reconcile_unknown", "agent.suspending")
     {:ok, _} = Loom.Testing.await_status(i, @context, id, :suspended)
     assert calls(t, "send") == 0
   end

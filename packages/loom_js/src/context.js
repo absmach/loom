@@ -46,6 +46,25 @@ export class StepError extends Error {
 }
 
 /**
+ * A call that may or may not have taken effect: a lost attempt left it open and its
+ * reconcile check could not tell. Loom never repeats it on its own; it records the
+ * call as `uncertain` and raises this now and on every later attempt, so the code
+ * (or, through the AI adapters, the model) decides: look the effect up, ask the user,
+ * or repeat it under a new key. `result` is
+ * `{ reason: "outcome_unknown", idempotency_key }`. Uncaught, it fails the step
+ * (not retryable). Raised when the operation's `on_unresolved` is `surface`, the
+ * default.
+ */
+export class EffectUncertain extends StepError {
+  constructor(key, result) {
+    super(key, result);
+    this.message = `step ${key} may or may not have taken effect`;
+    this.name = "EffectUncertain";
+    this.idempotencyKey = result?.idempotency_key ?? null;
+  }
+}
+
+/**
  * An uncertain effect a lost attempt left open that the step's reconcile check could
  * not settle. The attempt ends `uncertain` with reason `unresolved_effect`, and the
  * operation's recovery policy decides: suspend for a person or fail the step.
@@ -139,11 +158,11 @@ export class Context {
    * failure; step then rejects with StepError now and on later attempts. Any other
    * error leaves the entry open and propagates; Loom decides recovery from `effect`
    * and the operation's recovery policy (read_only, idempotent_mutation and, by
-   * default, billable entries run again on a new attempt; uncertain_mutation entries
-   * suspend the run for inspection, or are settled by `reconcile` when the operation
-   * registered `recovery: %{uncertain: :reconcile}`). `reconcile({ idempotencyKey })`
-   * answers `{ completed: result }`, `{ failed: result }`, `{ notStarted: true }`
-   * (the call runs now) or null when it cannot tell.
+   * default, billable entries run again on a new attempt; an open uncertain_mutation
+   * entry goes to the next attempt, whose `reconcile` settles it). `reconcile({
+   * idempotencyKey })` answers `{ completed: result }`, `{ failed: result }`,
+   * `{ notStarted: true }` (the call runs now) or null when it cannot tell; then step
+   * rejects with EffectUncertain (by default) instead of repeating the call.
    */
   async step(key, effect, fn, { input, reconcile } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
@@ -151,6 +170,7 @@ export class Context {
     const reply = await this.#begin({ key, effect, input: input ?? null });
     if (reply.state === "completed") return reply.result ?? null;
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);
+    if (reply.state === "uncertain") throw new EffectUncertain(key, reply.result ?? null);
     if (reply.state === "unknown") {
       // A lost attempt left this uncertain effect open: ask the reconcile check.
       const answer = reconcile ? await reconcile({ idempotencyKey: reply.idempotency_key ?? null }) : null;
@@ -162,7 +182,12 @@ export class Context {
         await this.#commit(key, "failed", answer.failed);
         throw new StepError(key, answer.failed ?? null);
       }
-      if (!answer?.notStarted) throw new UnresolvedEffect(key);
+      if (!answer?.notStarted) {
+        if (reply.on_unresolved !== "surface") throw new UnresolvedEffect(key);
+        const unknown = { reason: "outcome_unknown", idempotency_key: reply.idempotency_key ?? null };
+        await this.#commit(key, "uncertain", unknown);
+        throw new EffectUncertain(key, unknown);
+      }
     }
     let result;
     try {

@@ -149,7 +149,7 @@ see it and their leases never outlive it.
 | --- | --- |
 | A remote attempt no worker has claimed | `failed` with reason `not_started`: nothing ran, so a step `retry` policy applies |
 | A local `read_only` attempt still running | Stopped; `failed` with reason `step_timeout` |
-| Any other running attempt | A lost worker: a journaled step is recovered by its next attempt under its recovery policy (an interrupted model call runs again), otherwise the run suspends or the step fails per `on_unresolved` |
+| Any other running attempt | A lost worker: a journaled step is recovered by its next attempt under its recovery policy (an interrupted model call runs again), an uncertain effect nothing settles is returned to the code as `EffectUncertain`, or suspends the run or fails the step per `on_unresolved` |
 
 A replacement attempt counts toward `limits.max_steps` and `max_attempts` like any other.
 

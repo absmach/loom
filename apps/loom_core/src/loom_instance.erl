@@ -203,7 +203,7 @@ valid_operations(_) -> false.
 valid_recovery(R) when is_map(R) ->
     lists:all(fun({billable, V}) -> lists:member(V, [retry, suspend]);
                  ({uncertain, V}) -> lists:member(V, [suspend, reconcile]);
-                 ({on_unresolved, V}) -> lists:member(V, [suspend, fail]);
+                 ({on_unresolved, V}) -> lists:member(V, [suspend, fail, surface]);
                  (_) -> false end, maps:to_list(R));
 valid_recovery(_) -> false.
 valid_authorization(undefined) -> true;

@@ -213,11 +213,20 @@ automatic_retry(Status, _, _, Recorded, D) -> {Status, Recorded, D}.
 
 recovery(#{execution := #execution{result = #{automatic_retry := Info}}}) -> Info.
 
-%% Recovery policy `on_unresolved: fail`: an effect nothing could settle fails the
+%% Recovery policy `on_unresolved: fail` (and `surface`, the default, when the
+%% uncertainty did not reach the code): an effect nothing could settle fails the
 %% step instead of suspending the run, so autonomous workflows never wait for a
 %% person. The open journal entry stays recorded as open.
 escalate(uncertain, Recorded, D = #{options := O, execution := #execution{result = #{intent := I}}}) ->
-    case loom_journal:journaled(O, I) andalso maps:get(on_unresolved, loom_journal:recovery(O, I)) =:= fail of
+    Policy = loom_journal:recovery(O, I),
+    %% `surface` fails what could not reach the code, unless the registration asks
+    %% to suspend an effect class (`billable: :suspend`, `uncertain: :suspend`).
+    Fail = case maps:get(on_unresolved, Policy) of
+        fail -> true;
+        surface -> not lists:member(suspend, [maps:get(billable, Policy), maps:get(uncertain, Policy)]);
+        suspend -> false
+    end,
+    case loom_journal:journaled(O, I) andalso Fail of
         true when is_map(Recorded) -> {failed, Recorded#{unresolved_effect => escalated}, D};
         true -> {failed, Recorded, D};
         false -> {uncertain, Recorded, D}

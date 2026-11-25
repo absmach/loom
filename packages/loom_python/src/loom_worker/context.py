@@ -73,6 +73,24 @@ class StepError(Exception):
         self.result = result
 
 
+class EffectUncertain(StepError):
+    """A call that may or may not have taken effect: a lost attempt left it open and
+    its reconcile check could not tell. Loom never repeats it on its own; it records
+    the call as ``uncertain`` and raises this now and on every later attempt, so the
+    code (or, through the agent adapters, the model) decides: look the effect up, ask
+    the user, or repeat it under a new key. ``result`` is ``{"reason":
+    "outcome_unknown", "idempotency_key": ...}``. Uncaught, it fails the step (not
+    retryable). Raised when the operation's ``on_unresolved`` is ``surface``, the
+    default."""
+
+    def __init__(self, key: str, result: Any):
+        super().__init__(key, result)
+        self.idempotency_key = (result or {}).get("idempotency_key") if isinstance(result, dict) else None
+
+    def __str__(self) -> str:
+        return f"step {self.key} may or may not have taken effect"
+
+
 class Context:
     """One claimed attempt. Created by the worker; passed to the handler."""
 
@@ -131,10 +149,11 @@ class Context:
         Any other exception leaves the entry open and propagates; Loom decides recovery
         from ``effect`` and the operation's recovery policy (read_only,
         idempotent_mutation and, by default, billable entries run again on a new
-        attempt; uncertain_mutation entries suspend the run for inspection, or are settled
-        by ``reconcile`` when the operation registered ``recovery: %{uncertain: :reconcile}``).
-        ``reconcile(idempotency_key)`` returns ``{"completed": result}``, ``{"failed": result}``,
-        ``{"not_started": True}`` (the call runs now) or None when it cannot tell.
+        attempt; an open uncertain_mutation entry goes to the next attempt, whose
+        ``reconcile`` settles it). ``reconcile(idempotency_key)`` returns ``{"completed":
+        result}``, ``{"failed": result}``, ``{"not_started": True}`` (the call runs now) or
+        None when it cannot tell; then ``EffectUncertain`` is raised (by default) instead
+        of repeating the call.
         """
         state, value = self._open(key, effect, input, reconcile)
         if state == "done":
@@ -179,6 +198,8 @@ class Context:
             return "done", reply.get("result")
         if state == "failed":
             raise StepError(key, reply.get("result"))
+        if state == "uncertain":
+            raise EffectUncertain(key, reply.get("result"))
         if state == "unknown":
             answer = reconcile(reply.get("idempotency_key")) if reconcile else None
             if answer and "completed" in answer:
@@ -188,7 +209,11 @@ class Context:
                 self._commit(key, "failed", answer["failed"])
                 raise StepError(key, answer["failed"])
             if not (answer and answer.get("not_started")):
-                raise UnresolvedEffect(key)
+                if reply.get("on_unresolved") != "surface":
+                    raise UnresolvedEffect(key)
+                unknown = {"reason": "outcome_unknown", "idempotency_key": reply.get("idempotency_key")}
+                self._commit(key, "uncertain", unknown)
+                raise EffectUncertain(key, unknown)
         return "run", reply.get("idempotency_key")
 
     def _commit(self, key: str, outcome: str, result: Any) -> None:

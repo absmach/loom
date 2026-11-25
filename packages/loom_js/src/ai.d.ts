@@ -1,6 +1,6 @@
 // Type declarations for loom-sdk/ai. Model and tool types are structural, so this
 // adapter needs no dependency on the `ai` package.
-import type { Context, Effect, Json } from "./index.js";
+import type { Context, Effect, EffectUncertain, Json } from "./index.js";
 
 export interface JournalModelOptions {
   /** Journal effect of a model call (default "billable"). */
@@ -42,8 +42,16 @@ export function journaledTools<T extends Record<string, any>>(
     effect?: Effect;
     effects?: Partial<Record<keyof T, Effect>>;
     reconcile?: Partial<Record<keyof T, (input: any, call: { idempotencyKey: string | null }) => unknown>>;
+    onUncertain?: (error: EffectUncertain, name: keyof T, input: any) => unknown;
   },
 ): T;
+
+/** The default tool result for a call that may or may not have taken effect. */
+export function uncertainToolResult(error: EffectUncertain): {
+  loom_outcome: "unknown";
+  message: string;
+  idempotency_key: string | null;
+};
 
 /** JSON-safe encoding used for records: Dates, bytes and URLs are tagged. */
 export function encode(value: unknown): Json;

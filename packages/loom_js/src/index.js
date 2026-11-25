@@ -6,7 +6,7 @@ export { Client } from "./client.js";
 export { aesGcmCodec, isEncrypted, plainCodec } from "./codec.js";
 export { followRun, streamRun, LoomStreamError } from "./stream.js";
 export {
-  ContinueAsNew, Context, EFFECTS, Failed, StepError, StepFailure, UnresolvedEffect, Yield, isYield,
+  ContinueAsNew, Context, EFFECTS, EffectUncertain, Failed, StepError, StepFailure, UnresolvedEffect, Yield, isYield,
 } from "./context.js";
 export { Result, Worker, runHandler } from "./worker.js";
 export { createPushHandler, toLambdaHandler, toNodeHandler } from "./push.js";

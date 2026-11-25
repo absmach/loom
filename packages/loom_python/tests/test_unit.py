@@ -79,6 +79,27 @@ class ContextTest(unittest.TestCase):
         self.assertEqual((completion["outcome"], completion["output"]),
                          ("uncertain", {"reason": "unresolved_effect", "key": "send"}))
 
+    def test_by_default_an_unsettled_effect_is_recorded_uncertain_and_raised(self):
+        from loom_worker import EffectUncertain
+        unknown = {"state": "unknown", "idempotency_key": "loom_k", "on_unresolved": "surface"}
+        client = FakeClient([unknown, {"state": "uncertain"}])
+        with self.assertRaises(EffectUncertain) as raised:
+            Context(client, IDENTITY, {}).step("send", "uncertain_mutation", lambda: self.fail("re-sent"),
+                                               reconcile=lambda key: None)
+        recorded = {"reason": "outcome_unknown", "idempotency_key": "loom_k"}
+        self.assertIsInstance(raised.exception, StepError)
+        self.assertEqual((raised.exception.result, raised.exception.idempotency_key), (recorded, "loom_k"))
+        self.assertEqual(client.calls[1], ("/v1/worker/journal_commit", {**IDENTITY, "key": "send",
+                                                                        "outcome": "uncertain", "result": recorded}))
+        # Later attempts get it back; unhandled, it is a final failure.
+        later = {"state": "uncertain", "result": recorded}
+        with self.assertRaises(EffectUncertain):
+            Context(FakeClient([later]), IDENTITY, {}).step("send", "uncertain_mutation", lambda: 1)
+        completion = run_handler(lambda c: c.step("send", "uncertain_mutation", lambda: 1),
+                                 Context(FakeClient([later]), IDENTITY, {}))
+        self.assertEqual((completion["outcome"], completion["retryable"], completion["output"]),
+                         ("failed", False, {**recorded, "key": "send"}))
+
     def test_wait_for_event_records_the_filter_and_returns_the_event(self):
         client = FakeClient([{"state": "yield"}])
         with self.assertRaises(Yield):

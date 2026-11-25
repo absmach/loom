@@ -3,7 +3,23 @@
 // (and paying for) them. No dependency on `ai`: the wrapped model implements the
 // language model interface by delegation, and the middleware is a plain object.
 
+import { EffectUncertain } from "./context.js";
+
 const COUNTERS = new WeakMap();
+
+/**
+ * What a tool call that may or may not have taken effect returns to the model by
+ * default, so the agent can decide (check, ask, or call again) instead of the run
+ * stopping or the call repeating.
+ */
+export function uncertainToolResult(error) {
+  return {
+    loom_outcome: "unknown",
+    message: "This tool call was interrupted and may or may not have taken effect. It was not repeated. "
+      + "Check whether it happened before calling the tool again.",
+    idempotency_key: error.idempotencyKey,
+  };
+}
 
 /**
  * Wrap a language model so each doGenerate/doStream call is one journaled step.
@@ -108,8 +124,11 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
  *   effects    Per-tool effects, such as { search: "read_only" }.
  *   reconcile  Per-tool checks that settle a call a lost attempt left open:
  *              { sendEmail: (input, { idempotencyKey }) => ({ completed: result }) | null }.
+ *   onUncertain (error, name, input) => tool result, for a call no check could settle
+ *              (default uncertainToolResult: the model is told it may have happened).
+ *              Throw from it to fail the step instead.
  */
-export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effects = {}, reconcile = {} } = {}) {
+export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effects = {}, reconcile = {}, onUncertain = uncertainToolResult } = {}) {
   return Object.fromEntries(Object.entries(tools).map(([name, tool]) => {
     if (typeof tool?.execute !== "function") return [name, tool];
     const execute = tool.execute;
@@ -128,7 +147,10 @@ export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effe
       }, {
         input: encode(input ?? null),
         ...(reconcile[name] ? { reconcile: async (call) => encode(await reconcile[name](input, call)) } : {}),
-      }).then(decode),
+      }).then(decode, (error) => {
+        if (error instanceof EffectUncertain) return onUncertain(error, name, input);
+        throw error;
+      }),
     }];
   }));
 }

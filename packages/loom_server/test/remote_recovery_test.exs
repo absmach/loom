@@ -41,7 +41,9 @@ defmodule Loom.Server.RemoteRecoveryTest do
        authorization: %{module: Policy, options: %{}},
        operations: %{
          {"fixture.send", "1"} => entry.(%{uncertain: :reconcile}),
-         {"fixture.failfast", "1"} => entry.(%{on_unresolved: :fail})
+         {"fixture.failfast", "1"} => entry.(%{uncertain: :suspend, on_unresolved: :fail}),
+         {"fixture.hold", "1"} => entry.(%{on_unresolved: :suspend}),
+         {"fixture.default", "1"} => entry.(%{})
        }}
     )
 
@@ -52,7 +54,9 @@ defmodule Loom.Server.RemoteRecoveryTest do
 
     workflows = %{
       {"reconcile", "1"} => workflow.("reconcile", "fixture.send"),
-      {"failfast", "1"} => workflow.("failfast", "fixture.failfast")
+      {"failfast", "1"} => workflow.("failfast", "fixture.failfast"),
+      {"hold", "1"} => workflow.("hold", "fixture.hold"),
+      {"default", "1"} => workflow.("default", "fixture.default")
     }
 
     server =
@@ -123,6 +127,35 @@ defmodule Loom.Server.RemoteRecoveryTest do
     {identity, state}
   end
 
+  # Claim and start the next attempt without beginning; returns its identity.
+  defp begin_send_identity(c, id, generation) do
+    attempt =
+      eventually(fn ->
+        case W.pending(c.worker, %{"workflow_id" => id}) do
+          {:ok, %{"attempts" => [a | _]}} -> a
+          _ -> false
+        end
+      end)
+
+    identity = %{
+      "workflow_id" => id,
+      "attempt_id" => attempt["attempt_id"],
+      "claim_id" => "claim-" <> attempt["attempt_id"]
+    }
+
+    assert {:ok, %{"envelope" => %{"generation" => ^generation}}} = W.claim(c.worker, identity)
+    assert {:ok, _} = W.start(c.worker, identity)
+    Process.put(:identity, identity)
+    identity
+  end
+
+  defp begin(c, identity),
+    do:
+      W.journal_begin(
+        c.worker,
+        Map.merge(identity, %{"key" => "send", "effect" => "uncertain_mutation"})
+      )
+
   # The worker crashed mid-call: its runtime reports the handler failure.
   defp crash(c, identity),
     do:
@@ -174,8 +207,54 @@ defmodule Loom.Server.RemoteRecoveryTest do
     assert lost["retry"]["reason"] == "worker_lost"
   end
 
-  test "an effect the reconcile check cannot settle suspends the run by default", c do
-    id = submit(c, "reconcile")
+  test "by default the code records an unsettled effect as uncertain and gets it back", c do
+    id = submit(c, "default")
+    {first, "new"} = begin_send(c, id, 1)
+    {:ok, _} = crash(c, first)
+
+    {:ok, %{"state" => "unknown", "on_unresolved" => "surface", "idempotency_key" => key}} =
+      begin(c, begin_send_identity(c, id, 2))
+
+    unknown = %{"reason" => "outcome_unknown", "idempotency_key" => key}
+    second = Process.get(:identity)
+
+    assert {:ok, %{"state" => "uncertain"}} =
+             W.journal_commit(
+               c.worker,
+               Map.merge(second, %{"key" => "send", "outcome" => "uncertain", "result" => unknown})
+             )
+
+    # The recorded uncertainty is what every later begin returns; it is never rerun.
+    assert {:ok, %{"state" => "uncertain", "result" => ^unknown}} = begin(c, second)
+
+    {:ok, _} =
+      W.complete(
+        c.worker,
+        Map.merge(second, %{
+          "outcome" => "completed",
+          "output" => %{"told_user" => true},
+          "receipt_ref" => "r"
+        })
+      )
+
+    status(c, id, "completed")
+    {:ok, %{"entries" => [entry]}} = Loom.Client.journal(c.app, id, "send")
+    assert entry["status"] == "uncertain"
+  end
+
+  test "only an effect handed over as unknown can be recorded uncertain", c do
+    id = submit(c, "default")
+    {first, "new"} = begin_send(c, id, 1)
+
+    assert {:error, %{status: 422}} =
+             W.journal_commit(
+               c.worker,
+               Map.merge(first, %{"key" => "send", "outcome" => "uncertain", "result" => %{}})
+             )
+  end
+
+  test "on_unresolved: :suspend keeps an unsettled effect for a person", c do
+    id = submit(c, "hold")
     {first, "new"} = begin_send(c, id, 1)
     {:ok, _} = crash(c, first)
     {second, "unknown"} = begin_send(c, id, 2)

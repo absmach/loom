@@ -199,6 +199,28 @@ class OpenAIAgentsTest(unittest.TestCase):
         self.assertEqual(self.journal.entries["mcp/orders/call_m"]["result"]["content"][0]["text"],
                          "order A-1 shipped")
 
+    def test_a_call_that_may_have_happened_is_reported_to_the_model_not_repeated(self):
+        unsure = {"reason": "outcome_unknown", "idempotency_key": "loom_k"}
+        self.journal.entries["tool/add/call_1"] = {"input": {"tool": "add", "arguments": json.dumps({"a": 1, "b": 2})},
+                                                   "outcome": "uncertain", "result": unsure}
+        ctx = Context(self.journal, IDENTITY, {})
+        model = Scripted([call("add", {"a": 1, "b": 2}, "call_1"), say("It may already be done.")])
+        result = Runner.run_sync(self.agent(ctx), "1+2?", run_config=self.config(ctx, model))
+        self.assertEqual((result.final_output, self.added), ("It may already be done.", 0))
+        outputs = [item.output for item in result.new_items if getattr(item, "type", "") == "tool_call_output_item"]
+        self.assertEqual(json.loads(outputs[0])["loom_outcome"], "unknown")
+
+        server, journal = FakeServer(), Journal()
+        ctx = Context(journal, IDENTITY, {})
+        journal.entries["mcp/orders/call_m"] = {
+            "input": {"server": "orders", "tool": "lookup", "arguments": {"id": "A-1"}},
+            "outcome": "uncertain", "result": unsure}
+        wrapped = JournaledMCPServer(ctx, server)
+        agent = Agent(name="support", instructions="Help.", model="fake", mcp_servers=[wrapped])
+        model = Scripted([call("lookup", {"id": "A-1"}, "call_m"), say("Unsure.")])
+        Runner.run_sync(agent, "Where is A-1?", run_config=self.config(ctx, model))
+        self.assertEqual(server.calls, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

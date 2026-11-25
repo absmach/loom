@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  Client, Context, Failed, LoomError, Result, StepError, StepFailure, TransportError, UnresolvedEffect, Worker, Yield,
+  Client, Context, EffectUncertain, Failed, LoomError, Result, StepError, StepFailure, TransportError, UnresolvedEffect, Worker, Yield,
   isYield, runHandler, ContinueAsNew,
 } from "../src/index.js";
 
@@ -240,6 +240,31 @@ test("an entry left open by a lost attempt is settled by the reconcile check", a
     await assert.rejects(new Context(new FakeClient([unknown]), IDENTITY, {}).step("send", "uncertain_mutation", () => 1,
       { reconcile }), UnresolvedEffect);
   }
+});
+
+test("by default an effect nothing settles is recorded uncertain and raised, never rerun", async () => {
+  const unknown = { state: "unknown", idempotency_key: "loom_k", on_unresolved: "surface" };
+  const client = new FakeClient([unknown, { state: "uncertain" }]);
+  let ran = false;
+  const error = await new Context(client, IDENTITY, {}).step("send", "uncertain_mutation", () => { ran = true; }, {
+    reconcile: () => null,
+  }).catch((e) => e);
+  assert.ok(error instanceof EffectUncertain && error instanceof StepError);
+  assert.equal(ran, false);
+  assert.deepEqual([error.key, error.idempotencyKey, error.result], ["send", "loom_k",
+    { reason: "outcome_unknown", idempotency_key: "loom_k" }]);
+  assert.deepEqual(client.calls[1], ["/v1/worker/journal_commit", { ...IDENTITY, key: "send", outcome: "uncertain",
+    result: { reason: "outcome_unknown", idempotency_key: "loom_k" } }]);
+
+  // Later attempts get the recorded uncertainty back.
+  const later = new Context(new FakeClient([{ state: "uncertain", result: error.result }]), IDENTITY, {});
+  await assert.rejects(later.step("send", "uncertain_mutation", () => assert.fail("ran")), EffectUncertain);
+
+  // Unhandled, it is a definite failure that another attempt would not change.
+  const completion = await runHandler((c) => c.step("send", "uncertain_mutation", () => 1),
+    new Context(new FakeClient([{ state: "uncertain", result: error.result }]), IDENTITY, {}), quiet);
+  assert.deepEqual([completion.outcome, completion.retryable, completion.output],
+    ["failed", false, { reason: "outcome_unknown", idempotency_key: "loom_k", key: "send" }]);
 });
 
 test("an unresolved effect ends the attempt uncertain with reason unresolved_effect", async () => {

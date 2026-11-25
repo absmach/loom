@@ -3,7 +3,8 @@
 // error inside the step leaves the entry open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { journaledModel, journalMiddleware, journaledTools } from "../src/ai.js";
+import { journaledModel, journalMiddleware, journaledTools, uncertainToolResult } from "../src/ai.js";
+import { EffectUncertain } from "../src/context.js";
 import { FakeContext, Journal } from "./fake_context.js";
 
 const usage = { inputTokens: { total: 3 }, outputTokens: { total: 2 } };
@@ -162,4 +163,17 @@ test("journaled tools receive the entry's idempotency key", async () => {
   const tools = journaledTools(ctx, { pay: { execute: async (input, options) => { seen = options.loomIdempotencyKey; return 1; } } });
   await tools.pay.execute({}, { toolCallId: "c9", messages: [] });
   assert.equal(seen, "idem-tool/pay/c9");
+});
+
+test("a tool call that may have taken effect tells the model instead of failing", async () => {
+  const unsure = new EffectUncertain("tool/email/c1", { reason: "outcome_unknown", idempotency_key: "loom_k" });
+  const ctx = { step: async () => { throw unsure; }, signal: undefined };
+  const tools = journaledTools(ctx, { email: { execute: async () => assert.fail("sent again") } });
+  assert.deepEqual(await tools.email.execute({ to: "a" }, { toolCallId: "c1" }), uncertainToolResult(unsure));
+  assert.equal(uncertainToolResult(unsure).loom_outcome, "unknown");
+
+  const strict = journaledTools(ctx, { email: { execute: async () => 1 } }, {
+    onUncertain: (error) => { throw error; },
+  });
+  await assert.rejects(strict.email.execute({}, { toolCallId: "c1" }), EffectUncertain);
 });

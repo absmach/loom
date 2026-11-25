@@ -2,6 +2,7 @@ package loom
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -358,6 +359,7 @@ func settle(run func() (any, error), c *Context, logger *slog.Logger) (completio
 		yield      *Yield
 		continued  *ContinueAsNew
 		unresolved *UnresolvedEffect
+		unsure     *EffectUncertain
 		failed     *Failed
 	)
 	switch {
@@ -370,6 +372,13 @@ func settle(run func() (any, error), c *Context, logger *slog.Logger) (completio
 	case errors.As(err, &continued):
 		return Completion{"outcome": "completed", "output": map[string]any{"continued_as": continued.WorkflowID},
 			"receipt_ref": "loom:continue:" + continued.WorkflowID}
+	case errors.As(err, &unsure):
+		// The code did not handle a call that may have taken effect: a definite,
+		// non-retryable failure; another attempt would meet the same uncertainty.
+		output := map[string]any{}
+		_ = json.Unmarshal(unsure.Result, &output)
+		output["key"] = unsure.Key
+		return Completion{"outcome": "failed", "output": output, "receipt_ref": receipt, "retryable": false}
 	case errors.As(err, &unresolved):
 		return Completion{"outcome": "uncertain", "output": map[string]any{"reason": "unresolved_effect",
 			"key": unresolved.Key}, "receipt_ref": receipt}

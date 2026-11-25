@@ -105,6 +105,11 @@ export class StepError extends Error {
 export class ContinueAsNew extends Error {
   workflowId: string;
 }
+/** A call that may or may not have taken effect; never repeated by Loom on its own. */
+export class EffectUncertain extends StepError {
+  result: { reason: "outcome_unknown"; idempotency_key: string | null };
+  idempotencyKey: string | null;
+}
 export class UnresolvedEffect extends Error {
   key: string;
 }

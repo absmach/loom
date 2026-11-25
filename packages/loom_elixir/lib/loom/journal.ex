@@ -257,12 +257,16 @@ defmodule Loom.Journal do
 
   @doc """
   `step/5` with options. `reconcile:` settles an `:uncertain_mutation` call that a
-  lost attempt left open, when the operation registered
-  `recovery: %{uncertain: :reconcile}`. It receives `%{idempotency_key: key}` and
+  lost attempt left open (unless the operation registered
+  `recovery: %{uncertain: :suspend}`). It receives `%{idempotency_key: key}` and
   returns `{:completed, result}` or `{:failed, result}` (recorded without running
   `fun`), `:not_started` (the effect did not happen: `fun` runs now), or anything
-  else when it cannot tell. Without an answer the attempt ends `:uncertain` with
-  reason `unresolved_effect`, and the registration's `on_unresolved` applies.
+  else when it cannot tell. Without an answer, by default (`on_unresolved:
+  :surface`), the call is recorded as uncertain and `step` returns
+  `{:error, %{"reason" => "outcome_unknown", "idempotency_key" => key}}`, now and on
+  every later attempt: Loom never repeats it on its own, and the code decides. With
+  `on_unresolved: :suspend` or `:fail`, the attempt ends `:uncertain` with reason
+  `unresolved_effect` and the run suspends or the step fails.
   """
   def step(options, key, effect, input, fun, opts)
       when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
@@ -271,6 +275,7 @@ defmodule Loom.Journal do
         case journal.(%{action: :begin_entry, key: key, effect: effect, input: input}) do
           {:ok, %{state: :completed, result: result}} -> {:ok, result}
           {:ok, %{state: :failed, result: result}} -> {:error, result}
+          {:ok, %{state: :uncertain, result: result}} -> {:error, result}
           {:ok, %{state: :new} = reply} -> run(journal, key, fun, reply)
           {:ok, %{state: :unknown} = reply} -> settle(journal, key, fun, reply, opts[:reconcile])
           error -> error
@@ -286,11 +291,28 @@ defmodule Loom.Journal do
       {:completed, result} -> record(journal, key, :completed, result)
       {:failed, result} -> record(journal, key, :failed, result)
       :not_started -> run(journal, key, fun, reply)
-      _ -> throw({:loom_journal_unresolved, key})
+      _ -> unresolved(journal, key, reply)
     end
   end
 
-  defp settle(_, key, _, _, _), do: throw({:loom_journal_unresolved, key})
+  defp settle(journal, key, _, reply, _), do: unresolved(journal, key, reply)
+
+  # With `on_unresolved: :surface` (the default) the call is recorded as uncertain
+  # and returned to the code, now and on every later attempt, as
+  # `{:error, %{"reason" => "outcome_unknown", "idempotency_key" => key}}`.
+  defp unresolved(journal, key, %{on_unresolved: :surface} = reply) do
+    unknown = %{
+      "reason" => "outcome_unknown",
+      "idempotency_key" => Map.get(reply, :idempotency_key)
+    }
+
+    case journal.(%{action: :commit, key: key, outcome: :uncertain, result: unknown}) do
+      {:ok, _} -> {:error, unknown}
+      error -> error
+    end
+  end
+
+  defp unresolved(_, key, _), do: throw({:loom_journal_unresolved, key})
 
   defp record(journal, key, outcome, result) do
     case journal.(%{action: :commit, key: key, outcome: outcome, result: result}) do
