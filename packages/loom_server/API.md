@@ -79,6 +79,18 @@ as a new run, with the original input unless one is given; priority, tags and se
 carry over and the new run reports `replayed_from`. It needs read access to the
 original and submit authority; the same `command_id` returns the same run.
 
+### Run rewind
+
+`POST /v1/runs/:run/rewind` with `command_id`, `step_id` and optional `host_run_id`
+(`Loom.Client.rewind/3`, `Loom.rewind/3`) runs a finished run again from one step, as
+a new run: the step and every step after it run again, and every other step that
+completed or was skipped keeps its recorded result without executing. The reply
+lists `reused_steps` and `rerun_steps`; the new run reports `rewound_from` and marks
+reused steps `reused: true`. See
+[Rewind](../../docs/execution-primitives.md#rewind-from-a-step). Errors:
+`run_not_finished` (409) for an active or suspended run, `unknown_step` (422), and
+`idempotency_conflict` (409) when the `command_id` was used with another step.
+
 ### Waitpoint tokens
 
 `POST /v1/waitpoints/:token` with `{"value": <JSON>}` completes a waitpoint token

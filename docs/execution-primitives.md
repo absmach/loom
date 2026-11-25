@@ -137,6 +137,42 @@ reach one run, because each generation is submitted under a command ID derived
 from the scope, key and generation. Starting needs `submit` authority and messaging
 `signal` authority; a retried call with the same `message_id` is not queued twice.
 
+## Rewind from a step
+
+Rewind runs a finished run again from one step, for example after fixing the bug
+that failed it. The chosen step and every step after it run again; every other step
+that completed or was skipped keeps its recorded output and does not execute, so its
+model calls, charges and other effects are not repeated. The result is a new run
+(the original and its history are unchanged) that reports `rewound_from` and marks
+each reused step `reused: true`:
+
+```js
+const { workflow_id, reused_steps, rerun_steps } =
+  await client.rewind(failedRunId, { command_id: "rewind-42", step_id: "summarize" });
+```
+
+Python `client.rewind(run_id, step_id, command_id)`, Elixir `Loom.rewind/3`, and
+`POST /v1/runs/:run/rewind` do the same.
+
+- **What is reused:** a step outside the rewound part depends only on steps that are
+  also outside it, so its recorded output is exactly what it would compute again.
+  Steps that run again receive those outputs as their dependencies.
+- **Gates ask again** when any step after them runs again: an approval covers the
+  work it was given for, not a second execution of it.
+- **Steps that did not finish** (failed, cancelled, never started) outside the
+  rewound part run again. Loom never finishes a run while an effect is unsettled, so
+  a rewind cannot repeat an uncertain effect unseen; a suspended run must be
+  reconciled first (`run_not_finished`).
+- **Loops** rewind as one step: rewinding from a loop runs all its iterations again.
+- The new run keeps the input, priority, tags and session, and takes the scope's
+  current worker build, so a fixed worker runs the rewound steps. Within a rewound
+  journaled step, recorded calls are not reused: the step starts fresh.
+- It needs read access to the original and submit authority. The same `command_id`
+  returns the same run; reusing it with another step is an `idempotency_conflict`.
+
+Replay runs the whole definition again, optionally with a new input; rewind keeps
+the input and reuses everything before the chosen step.
+
 ## Queries
 
 A query reads live state from the code of a running step, by name, without

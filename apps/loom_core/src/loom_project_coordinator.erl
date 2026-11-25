@@ -21,16 +21,18 @@ init({Sup, P, Tasks, O}) ->
         %% A run released from a definition hold is stored but never started;
         %% its first start creates its tasks, also when it resumes after a crash.
         {ok, Stored = #project{status = active, planning_context = #{workflow := #{hold := #{status := released, started := false} = Hold} = SW}}} ->
-            Fresh = [T#task{status = waiting_dependencies} || T <- loom_workflow:tasks(Stored)],
+            Fresh = [admitted(T) || T <- loom_workflow:tasks(Stored)],
             FreshStatuses = maps:from_list([{T#task.id, T#task.status} || T <- Fresh]),
-            Started = Stored#project{planning_context = #{workflow => SW#{hold => Hold#{started => true}}}},
+            Started = Stored#project{planning_context = #{workflow => maps:remove(rewind_seed, SW#{hold => Hold#{started => true}})}},
             {loom_workflow:save(Started, FreshStatuses, O, workflow_started, #{}, [{tasks, T} || T <- Fresh]),
                 [{resume, T} || T <- Fresh], none};
         {ok, Stored} -> loom_continuation:bootstrap(Stored, O);
         _ ->
-            Admitted = [T#task{status = waiting_dependencies} || T <- Tasks],
+            Admitted = [admitted(T) || T <- Tasks],
             Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Admitted]),
-            {loom_workflow:save(P, Statuses, O, workflow_submitted, #{}, [{tasks, T} || T <- Admitted]),
+            #{workflow := PW} = P#project.planning_context,
+            Unseeded = P#project{planning_context = #{workflow => maps:remove(rewind_seed, PW)}},
+            {loom_workflow:save(Unseeded, Statuses, O, workflow_submitted, #{}, [{tasks, T} || T <- Admitted]),
                 [{resume, T} || T <- Admitted], none}
     end,
     W = loom_workflow:metadata(Project),
@@ -171,6 +173,9 @@ handle_info({task_status, Id, Status}, S) ->
     end;
 handle_info({'DOWN', _, process, P, _}, S) -> {noreply, S#state{subscribers = lists:delete(P, S#state.subscribers)}};
 handle_info(_, S) -> {noreply, S}.
+%% A rewound run's reused step starts settled; every other step starts waiting.
+admitted(T = #task{status = Status}) when Status =:= completed; Status =:= skipped -> T;
+admitted(T) -> T#task{status = waiting_dependencies}.
 unwrap({resume, T}) -> T;
 unwrap(T) -> T.
 find_sibling(Sup, Id) ->

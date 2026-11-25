@@ -16,7 +16,15 @@ build(Options, Context, Command) ->
     Id = id(InstanceId, Scope, maps:get(command_id, Command)),
     SourceDefinition = maps:get(definition, Command),
     {Definition, LoopSteps} = loom_loop:expand(SourceDefinition),
-    {ok, Digest} = loom_protocol:digest(submission, Command),
+    {ok, Digest0} = loom_protocol:digest(submission, Command),
+    %% A rewind's identity includes where it starts, so the same command ID with
+    %% another step is a conflict rather than the earlier run.
+    {Digest, Rewind} = case maps:find(rewind, Options) of
+        {ok, #{workflow_id := From, step_id := Step, reused := Reused, seed := Seed}} ->
+            {hash([Digest0, From, Step]), #{rewound_from => #{workflow_id => From, step_id => Step},
+                rewind_reused => Reused, rewind_seed => Seed}};
+        error -> {Digest0, #{}}
+    end,
     Now = erlang:system_time(millisecond),
     TaskIds = maps:from_list([{maps:get(id, S), <<"task-", (hash([Id, maps:get(id, S)]))/binary>>}
         || S <- maps:get(steps, Definition)]),
@@ -30,7 +38,7 @@ build(Options, Context, Command) ->
         deadline => min(Now + maps:get(max_duration_ms, maps:get(limits, Definition)),
             maps:get(parent_deadline, Options, 9007199254740991))},
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
-        created_at = Now div 1000, planning_context = #{workflow => maps:merge(maps:merge(W,
+        created_at = Now div 1000, planning_context = #{workflow => maps:merge(maps:merge(maps:merge(W, Rewind),
             maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
                 continued_from, handles_failure_of, replayed_from], Options)),
             loom_worker_build:pin(Options, Definition))}}.
@@ -38,14 +46,15 @@ build(Options, Context, Command) ->
 hash(Value) ->
     {ok, Hash} = loom_protocol:digest(payload, #{schema_version => 1, value => Value}), Hash.
 
+%% A rewound run's reused steps start with their recorded status and history.
 tasks(Project) ->
     W = metadata(Project), Ids = maps:get(task_ids, W),
-    [#task{id = maps:get(maps:get(id, S), Ids), project_id = Project#project.id,
+    loom_rewind:seed([#task{id = maps:get(maps:get(id, S), Ids), project_id = Project#project.id,
         title = maps:get(id, S), worker_type = maps:get(kind, S),
         dependencies = [maps:get(D, Ids) || D <- maps:get(dependencies, S)],
         retry_policy = #{max_attempts => 1, attempts => 0}, requested_by = Project#project.requested_by,
         priority = maps:get(priority, maps:get(submission, W), normal)}
-        || S <- maps:get(steps, maps:get(definition, W))].
+        || S <- maps:get(steps, maps:get(definition, W))], maps:get(rewind_seed, W, #{})).
 
 step(Project, TaskId) ->
     W = metadata(Project), Ids = maps:get(task_ids, W),
@@ -233,9 +242,15 @@ snapshot(Project, Options) ->
         Base0 = #{id => maps:get(id, S), task_id => Id, kind => maps:get(kind, S),
             dependencies => maps:get(dependencies, S), status => Status,
             attempt_count => length(Attempts), attempts => [attempt(E, OutputBudget) || E <- Latest]},
-        Base = case maps:find(maps:get(id, S), maps:get(loop_steps, W, #{})) of
+        Base1 = case maps:find(maps:get(id, S), maps:get(loop_steps, W, #{})) of
             {ok, Loop} -> Base0#{loop => Loop};
             error -> Base0
+        end,
+        %% A rewound run's reused step kept the original run's result.
+        Base = case lists:member(maps:get(loop_id, maps:get(maps:get(id, S), maps:get(loop_steps, W, #{}), #{}), maps:get(id, S)),
+                maps:get(rewind_reused, W, [])) of
+            true -> Base1#{reused => true};
+            false -> Base1
         end,
         Identified = case maps:get(kind, S) of
             gate -> Base#{gate_id => gate_id(Project, Id)};
@@ -303,6 +318,7 @@ summary(Project) ->
         continued_from => maps:get(continued_from, W, null),
         handles_failure_of => maps:get(handles_failure_of, W, null),
         replayed_from => maps:get(replayed_from, W, null),
+        rewound_from => maps:get(rewound_from, W, null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
         created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),

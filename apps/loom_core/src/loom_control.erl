@@ -1,6 +1,6 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
--export([signal/3, replay/3]).
+-export([signal/3, replay/3, rewind/3]).
 -export([cancel_child/4]).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([report_attempt/3]).
@@ -284,9 +284,45 @@ replay_call(Instance, Context, Command) ->
                             CommandId = maps:get(command_id, Command),
                             Replay = (maps:with([priority, tags, session], Original))#{schema_version => 1,
                                 command_id => CommandId, host_run_id => maps:get(host_run_id, Command, CommandId),
-                                definition => maps:get(definition, W),
+                                definition => maps:get(definition, Original),
                                 input => maps:get(input, Command, maps:get(input, Original))},
                             submit_call_with(Instance, Options#{replayed_from => Id}, Context, Replay);
+                        Error -> Error
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+
+%% Run a finished run again from one step: that step and every step after it run
+%% again, the others keep their recorded results (loom_rewind). Same authority as
+%% replay; the new run reports rewound_from and which steps it reused.
+rewind(Instance, Context, Value) ->
+    loom_api:command(fun() -> rewind_call(Instance, Context, Value) end).
+
+rewind_call(Instance, Context, Command) ->
+    case loom_workflow:boundary(rewind, Context, Command) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            Id = maps:get(workflow_id, Command),
+            case loom_workflow:lookup(Options, Context, Id) of
+                {ok, P} ->
+                    case loom_authorization:check(Options, read, Context, #{workflow_id => Id}) of
+                        ok ->
+                            case loom_rewind:plan(P, maps:get(step_id, Command), loom_services:store(Options)) of
+                                {ok, Plan} ->
+                                    W = loom_workflow:metadata(P), Original = maps:get(submission, W),
+                                    CommandId = maps:get(command_id, Command),
+                                    Rewind = (maps:with([priority, tags, session], Original))#{schema_version => 1,
+                                        command_id => CommandId, host_run_id => maps:get(host_run_id, Command, CommandId),
+                                        definition => maps:get(definition, Original), input => maps:get(input, Original)},
+                                    case submit_call_with(Instance, Options#{rewind => Plan#{workflow_id => Id}}, Context, Rewind) of
+                                        {ok, Reply} -> {ok, Reply#{reused_steps => maps:get(reused, Plan),
+                                            rerun_steps => maps:get(rerun, Plan)}};
+                                        Error -> Error
+                                    end;
+                                Error -> Error
+                            end;
                         Error -> Error
                     end;
                 Error -> Error

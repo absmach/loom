@@ -77,6 +77,7 @@ export class Client {
     message_id: string; value: Json; tags?: string[]; priority?: string; ttl_ms?: number;
   }): Promise<{ workflow_id: string; generation: number; started: boolean; sequence: number }>;
   replay(runId: string, body: { command_id: string; input?: Json; host_run_id?: string }): Promise<{ workflow_id: string }>;
+  rewind(runId: string, body: { command_id: string; step_id: string; host_run_id?: string }): Promise<{ workflow_id: string; reused_steps: string[]; rerun_steps: string[] }>;
   sendRequest(runId: string, request: { requestId: string; stepId: string; name: string; value: Json; timeoutMs?: number }): Promise<Json>;
   follow(runId: string, options?: FollowOptions): AsyncGenerator<StreamEntry, void>;
 }

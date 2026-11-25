@@ -125,6 +125,12 @@ defmodule Loom.Client do
   @doc "Run a recorded run's definition again: `%{\"command_id\" => id}` with optional `input`."
   def replay(client, id, body), do: request(client, :post, path(id) <> "/replay", body)
 
+  @doc """
+  Run a finished run again from one step, reusing the other steps' recorded
+  results: `%{"command_id" => id, "step_id" => step}` with optional `host_run_id`.
+  """
+  def rewind(client, id, body), do: request(client, :post, path(id) <> "/rewind", body)
+
   @doc "Complete a waitpoint token with a JSON `value`; the token itself is the authority."
   def complete_waitpoint(client, token, value),
     do:

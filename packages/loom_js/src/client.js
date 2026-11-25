@@ -150,6 +150,14 @@ export class Client {
     return this.codec.decode(reply.result ?? null);
   }
 
+  /**
+   * Run a finished run again from one step: { command_id, step_id, host_run_id? }.
+   * That step and every step after it run again; the others keep their results.
+   */
+  rewind(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/rewind`, body);
+  }
+
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
   async signal(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, await this.#encodeValue(body));

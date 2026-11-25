@@ -435,6 +435,26 @@ defmodule Loom do
     do: call(fn -> :loom_control.replay(instance, context, command) end)
 
   @doc """
+  Runs a finished run again from one step, for example after fixing that step's
+  worker: `%{schema_version: 1, command_id: id, workflow_id: original, step_id: step}`
+  with optional `host_run_id`. The new run runs the step and every step after it
+  again; every other step that completed or was skipped keeps its recorded result
+  and is not executed. A gate after which a step runs again asks for a new
+  decision. If a step that would run again outside that part has an uncertain
+  effect, the rewind is refused with `rewind_repeats_uncertain_effect` and the
+  `steps`; rewind from such a step to repeat it deliberately.
+
+  The original must be completed, failed, rejected or cancelled
+  (`run_not_finished`), and `step_id` one of its definition's steps
+  (`unknown_step`). Same authority as `replay/3`. The new run reports
+  `rewound_from` (`%{workflow_id, step_id}`), its reused steps carry
+  `reused: true`, and it uses the current worker build. Returns
+  `{:ok, %{workflow_id: new, reused_steps: [...], rerun_steps: [...]}}`.
+  """
+  def rewind(instance, context, command),
+    do: call(fn -> :loom_control.rewind(instance, context, command) end)
+
+  @doc """
   Completes a waitpoint token created by a journaled step
   (`Loom.Journal.create_waitpoint/3`), delivering `value` as that step's signal.
   Possession of the token is the authority, so the token must stay secret. A

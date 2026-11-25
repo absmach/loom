@@ -493,6 +493,38 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "rewind"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    reply =
+      case keys(body, ~w(command_id step_id), ~w(host_run_id)) do
+        :ok ->
+          command =
+            %{
+              schema_version: 1,
+              command_id: body["command_id"],
+              workflow_id: id,
+              step_id: body["step_id"]
+            }
+            |> then(
+              &if(body["host_run_id"],
+                do: Map.put(&1, :host_run_id, body["host_run_id"]),
+                else: &1
+              )
+            )
+
+          Loom.rewind(config.instance, p.context, command)
+
+        {:error, code} ->
+          {:error, %{code: code}}
+      end
+
+    result(conn, reply)
+  end
+
   # Each item is a full submission body; items fail independently.
   # Message the key's active run, or start it with this submission (no command_id).
   defp dispatch(
@@ -1104,6 +1136,8 @@ defmodule Loom.Server.Router do
                :metadata_limit_reached,
                :inbox_in_use,
                :query_unavailable,
+               :run_not_finished,
+               :rewind_repeats_uncertain_effect,
                :query_limit_reached,
                :definition_version_conflict,
                :command_conflict,
@@ -1125,7 +1159,7 @@ defmodule Loom.Server.Router do
 
     # These public cursor bounds let clients recover a snapshot after retention.
     # Do not serialize arbitrary exception terms or host policy details.
-    public = Map.take(detail, [:oldest_cursor, :latest_cursor]) |> Map.put(:code, code)
+    public = Map.take(detail, [:oldest_cursor, :latest_cursor, :steps]) |> Map.put(:code, code)
     public = validation_detail(public, detail)
     json(conn, status, %{schema_version: 1, error: public})
   end

@@ -126,6 +126,15 @@ class Client:
             **submit, "key": key, "workflow": workflow, "version": version, "input": input,
             "host_run_id": host_run_id or key, "message_id": message_id, "value": value})
 
+    def rewind(self, run_id: str, step_id: str, command_id: str, host_run_id: Optional[str] = None) -> Any:
+        """Run a finished run again from ``step_id``: that step and every step after
+        it run again, the others keep their recorded results. Returns the new
+        ``workflow_id`` with ``reused_steps`` and ``rerun_steps``."""
+        body = {"command_id": command_id, "step_id": step_id}
+        if host_run_id is not None:
+            body["host_run_id"] = host_run_id
+        return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/rewind", body)
+
     def send_request(self, run_id: str, step_id: str, name: str, value: Any, request_id: str,
                      timeout_ms: int = 30000) -> Any:
         """Send a synchronous request to a step waiting in code; returns its response.

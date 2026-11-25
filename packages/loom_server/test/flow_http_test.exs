@@ -118,6 +118,16 @@ defmodule Loom.Server.FlowHttpTest do
              Loom.Client.replay(c.app, id, %{"command_id" => "rp3", "x" => 1})
   end
 
+  test "rewind is checked over HTTP", c do
+    {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, body("remote", "rw1", %{}))
+
+    # The run is still active, so there is nothing to rewind yet.
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "run_not_finished"}}}} =
+             Loom.Client.rewind(c.app, id, %{"command_id" => "rw2", "step_id" => "draft"})
+
+    assert {:error, %{status: 422}} = Loom.Client.rewind(c.app, id, %{"command_id" => "rw3"})
+  end
+
   test "runs submitted with tags are listed by tag", c do
     tagged = Map.put(body("remote", "t1", %{}), "tags", ["customer:acme"])
     {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, tagged)
