@@ -1514,7 +1514,14 @@ defmodule Loom.Dashboard.Live do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="loom-dashboard" id="loom-dashboard" phx-hook="LoomShell" data-theme="dark">
+    <div
+      class="loom-dashboard"
+      id="loom-dashboard"
+      phx-hook="LoomShell"
+      data-theme="dark"
+      data-codec-endpoint={assigns[:codec] && @codec.endpoint}
+      data-codec-credentials={assigns[:codec] && @codec.credentials}
+    >
       <a href="#loom-content" class="loom-skip">Skip to content</a>
       <button class="loom-nav-overlay" data-sidebar-close aria-label="Close navigation" tabindex="-1"></button>
       <aside class="loom-sidebar" id="loom-sidebar" aria-label="Workspace navigation">

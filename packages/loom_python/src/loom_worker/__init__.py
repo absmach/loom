@@ -9,8 +9,9 @@ from .client import Client, LoomError, TransportError
 from .codec import AesGcmCodec, PlainCodec, is_encrypted
 from .context import ContinueAsNew, Context, EffectUncertain, Failed, StepError, StepFailure, UnresolvedEffect, Yield
 from .push import PushHandler
+from .codec_server import CodecServer
 from .worker import Hooks, Result, Worker, run_handler
 
-__all__ = ["AesGcmCodec", "Client", "ContinueAsNew", "Context", "EffectUncertain", "Failed", "Hooks", "LoomError", "PlainCodec", "PushHandler", "Result", "StepError", "StepFailure",
+__all__ = ["AesGcmCodec", "Client", "CodecServer", "ContinueAsNew", "Context", "EffectUncertain", "Failed", "Hooks", "LoomError", "PlainCodec", "PushHandler", "Result", "StepError", "StepFailure",
            "TransportError", "UnresolvedEffect", "Worker", "Yield", "is_encrypted", "run_handler"]
 __version__ = "0.1.0"

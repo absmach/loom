@@ -6,10 +6,12 @@ defmodule Loom.Dashboard.Router do
       session_name = Keyword.get(options, :as, :loom_dashboard)
       prefix = Phoenix.Router.scoped_path(__MODULE__, path)
       runs_actions = Keyword.get(options, :runs_actions)
+      # A codec endpoint the browser asks to decode encrypted payloads.
+      codec = Loom.Dashboard.Access.codec!(Keyword.get(options, :codec))
 
       hooks =
         Keyword.get(options, :on_mount, []) ++
-          [{Loom.Dashboard.Access, {resolver, prefix, runs_actions}}]
+          [{Loom.Dashboard.Access, {resolver, prefix, runs_actions, codec}}]
 
       scope path, alias: false, as: false do
         import Phoenix.LiveView.Router

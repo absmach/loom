@@ -1,5 +1,6 @@
 """Journal and completion semantics against a fake transport (no server needed)."""
 
+import json
 import logging
 import os
 import sys
@@ -149,6 +150,34 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(Context(client, IDENTITY, {}).set_metadata("phase", "indexing"), {"phase": "indexing"})
         self.assertEqual(client.calls[0], ("/v1/worker/metadata", {**IDENTITY, "updates": [
             {"op": "set", "key": "phase", "value": "indexing"}]}))
+
+    def test_the_codec_server_decodes_values_for_the_dashboard_origin_only(self):
+        try:
+            from loom_worker import AesGcmCodec
+            codec = AesGcmCodec({"k1": bytes(range(32))}, "k1")
+        except ImportError:
+            self.skipTest("cryptography is not installed")
+        from loom_worker import CodecServer
+        sealed = codec.encode({"a": 1, "s": "héllo"})
+        origin = "https://loom.example.com"
+        signed_in = [True]
+        server = CodecServer(codec, origin, authorize=lambda method, headers: signed_in[0])
+        post = lambda body, headers={"Origin": origin}, path="/codec/decode": server.handle(
+            "POST", path, headers, json.dumps(body).encode())
+        status, headers, payload = post({"values": [sealed, "plain"]})
+        self.assertEqual((status, headers["access-control-allow-origin"]), (200, origin))
+        self.assertEqual(json.loads(payload), {"values": [{"a": 1, "s": "héllo"}, "plain"]})
+        self.assertEqual(server.handle("OPTIONS", "/codec/decode", {"origin": origin}, b"")[0], 204)
+        self.assertEqual(server.handle("OPTIONS", "/codec/decode", {"origin": "https://evil"}, b"")[0], 403)
+        self.assertEqual(post({"values": [sealed]}, {"origin": "https://evil"})[0], 403)
+        self.assertEqual(post({"values": []})[0], 400)
+        self.assertEqual(post({"values": [sealed]}, path="/codec/encode")[0], 404)
+        tampered = {"loom:encrypted": {**sealed["loom:encrypted"], "kid": "k9"}}
+        self.assertEqual(json.loads(post({"values": [tampered]})[2]), {"error": "decode_failed"})
+        signed_in[0] = False
+        self.assertEqual(post({"values": [sealed]})[0], 401)
+        with self.assertRaises(TypeError):
+            CodecServer(codec, [])
 
     def test_an_encrypting_codec_keeps_payloads_from_loom(self):
         try:

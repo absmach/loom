@@ -406,6 +406,128 @@ export const LoomRuns = {
 // Live navigation remounts the shell; retain its menu position for this page session.
 const sidebarScrollPositions = new Map();
 
+// Encrypted payloads: JSON blocks the server marks data-loom-encrypted contain
+// {"loom:encrypted": ...} values. The browser sends just those values to the
+// codec endpoint (the host's, or one set in Settings and kept in this browser),
+// which holds the keys, and shows the decoded JSON in place. Loom never sees keys
+// or plaintext. Decoded values are cached for the page, so LiveView re-renders do
+// not ask again.
+const ENCRYPTED = "loom:encrypted";
+const sealedValue = v => v !== null && typeof v === "object" && !Array.isArray(v) &&
+  Object.keys(v).length === 1 && v[ENCRYPTED] !== null && typeof v[ENCRYPTED] === "object";
+const sealedValues = (v, out = []) => {
+  if (sealedValue(v)) out.push(v);
+  else if (Array.isArray(v)) v.forEach(x => sealedValues(x, out));
+  else if (v !== null && typeof v === "object") Object.values(v).forEach(x => sealedValues(x, out));
+  return out;
+};
+const unsealed = (v, cache) => {
+  if (sealedValue(v)) return cache.get(JSON.stringify(v));
+  if (Array.isArray(v)) return v.map(x => unsealed(x, cache));
+  if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unsealed(x, cache)]));
+  return v;
+};
+const codecUrlAllowed = value => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  } catch (_) { return false; }
+};
+
+export function startCodec(root) {
+  const cache = new Map();
+  let failedUntil = 0, timer = null, stopped = false;
+  const local = () => { try { return localStorage.getItem("loom:codec:endpoint") || ""; } catch (_) { return ""; } };
+  const endpoint = () => (local() || root.dataset.codecEndpoint || "").replace(/\/+$/, "");
+  const status = text => { const el = root.querySelector("#settings-codec-status"); if (el) el.textContent = text; };
+  const observer = new MutationObserver(() => schedule());
+  const observe = () => { if (!stopped) observer.observe(root, {childList: true, subtree: true, characterData: true}); };
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(scan, 50); };
+
+  async function scan() {
+    const input = root.querySelector("[data-codec-setting]");
+    if (input && document.activeElement !== input) input.value = local();
+    const url = endpoint();
+    if (!url || stopped) return;
+    const blocks = [...root.querySelectorAll("pre.loom-json[data-loom-encrypted]:not([data-loom-decrypted])")]
+      .map(pre => { try { return [pre, JSON.parse(pre.textContent)]; } catch (_) { return null; } })
+      .filter(Boolean);
+    if (!blocks.length) return;
+    const missing = new Map();
+    blocks.forEach(([, value]) => sealedValues(value).forEach(v => {
+      const key = JSON.stringify(v);
+      if (!cache.has(key)) missing.set(key, v);
+    }));
+    let failure = null;
+    if (missing.size && Date.now() < failedUntil) failure = "the codec endpoint failed recently";
+    const keys = [...missing.keys()];
+    for (let i = 0; i < keys.length && !failure; i += 64) {
+      const chunk = keys.slice(i, i + 64);
+      try {
+        const response = await fetch(url + "/decode", {
+          method: "POST", headers: {"content-type": "application/json"},
+          credentials: root.dataset.codecCredentials === "include" ? "include" : "omit",
+          body: JSON.stringify({values: chunk.map(k => missing.get(k))}),
+        });
+        if (!response.ok) throw new Error(`the codec endpoint answered ${response.status}`);
+        const {values} = await response.json();
+        if (!Array.isArray(values) || values.length !== chunk.length) throw new Error("the codec endpoint answered an unexpected shape");
+        chunk.forEach((k, j) => cache.set(k, values[j]));
+      } catch (error) {
+        failedUntil = Date.now() + 30000;
+        failure = error.message || "the codec endpoint could not be reached";
+      }
+    }
+    status(failure ? `Encrypted payloads stay encrypted: ${failure}.` : "");
+    observer.disconnect();
+    for (const [pre, value] of blocks) {
+      if (!pre.isConnected) continue;
+      const found = sealedValues(value);
+      if (found.every(v => cache.has(JSON.stringify(v)))) {
+        const code = document.createElement("code");
+        code.textContent = JSON.stringify(unsealed(value, cache), null, 2);
+        pre.replaceChildren(code);
+        pre.dataset.loomDecrypted = "true";
+        pre.title = "Decrypted in this browser by your codec endpoint";
+        delete pre.dataset.loomDecodeFailed;
+      } else if (failure) {
+        pre.dataset.loomDecodeFailed = "true";
+        pre.title = `Not decrypted: ${failure}`;
+      }
+    }
+    observe();
+  }
+
+  const onChange = event => {
+    if (!event.target.matches("[data-codec-setting]")) return;
+    const value = event.target.value.trim();
+    if (value && !codecUrlAllowed(value)) {
+      status("Use an https endpoint (or http on localhost).");
+      return;
+    }
+    try {
+      if (value) localStorage.setItem("loom:codec:endpoint", value); else localStorage.removeItem("loom:codec:endpoint");
+      status(value ? "Codec endpoint saved in this browser." : "Using the host's codec endpoint, if any.");
+    } catch (_) {
+      status("Browser storage is unavailable.");
+    }
+    cache.clear();
+    failedUntil = 0;
+    schedule();
+  };
+  root.addEventListener("change", onChange);
+  observe();
+  schedule();
+  return {
+    stop() {
+      stopped = true;
+      observer.disconnect();
+      clearTimeout(timer);
+      root.removeEventListener("change", onChange);
+    },
+  };
+}
+
 export const LoomShell = {
   mounted() {
     this.sidebarScroll = this.el.querySelector(".loom-sidebar-scroll");
@@ -629,9 +751,11 @@ export const LoomShell = {
     this.mobile.addEventListener("change", this.onResize);
     this.sync();
     this.sidebarScroll.scrollTop = sidebarScrollPositions.get(this.sidebarScrollKey) || 0;
+    this.codec = startCodec(this.el);
   },
   updated() { this.sync(); if (this.command.open) this.searchPages(); },
   destroyed() {
+    this.codec?.stop();
     this.sidebarScroll.removeEventListener("scroll", this.rememberSidebarScroll);
     document.removeEventListener("keydown", this.commandKey);
     this.el.removeEventListener("change", this.onWorkspaceChange);

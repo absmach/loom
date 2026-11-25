@@ -303,6 +303,8 @@ assuming data was lost. For an unavailable panel, inspect the host/database logs
 
 Developers mount the views and enable individual controls using the
 [dashboard integration reference](../packages/loom_dashboard/README.md).
+To read [encrypted payloads](payload-encryption.md#viewing-encrypted-data-in-the-dashboard),
+set a codec endpoint on the mount or under Settings › Appearance.
 
 Declared child runs appear beneath the selected timeline attempt with their own
 status and an **Open child run** link. Each child header links back to the exact

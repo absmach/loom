@@ -421,3 +421,36 @@ test("waitForEvent sends anyOf and allOf groups in wire form, mapping their memb
     match: [{ anyOf: { path: ["a"], equals: 1 } }], timeoutMs: 1000,
   }), TypeError);
 });
+
+test("the codec server decodes values for the dashboard's origin only", async () => {
+  const { aesGcmCodec } = await import("../src/codec.js");
+  const { createCodecServer } = await import("../src/index.js");
+  const codec = aesGcmCodec({ keys: { k1: new Uint8Array(32).map((_, i) => i) }, current: "k1" });
+  const sealed = { "loom:encrypted": { v: 1, alg: "A256GCM", kid: "k1", iv: "SOA3gpswRfuVYk5L",
+    data: "Ra9Ddbdc0SoDDzU_D5XUtfi2NcnPNV-pC3PysRfzAcexSKKb" } };
+  const origin = "https://loom.example.com";
+  let signedIn = true;
+  const handle = createCodecServer({ codec, allowOrigin: origin, authorize: async () => signedIn });
+  const post = (body, headers = { origin }, path = "/codec/decode") =>
+    handle(new Request(`https://codec.example.com${path}`, { method: "POST", headers, body: JSON.stringify(body) }));
+
+  const ok = await post({ values: [sealed, "plain"] });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("access-control-allow-origin"), origin);
+  assert.equal(ok.headers.get("access-control-allow-credentials"), "true");
+  assert.deepEqual(await ok.json(), { values: [{ a: 1, s: "héllo" }, "plain"] });
+
+  const preflight = await handle(new Request("https://codec.example.com/codec/decode", { method: "OPTIONS", headers: { origin } }));
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-methods"), "POST");
+  const foreign = { origin: "https://evil.example" };
+  assert.equal((await handle(new Request("https://codec.example.com/codec/decode", { method: "OPTIONS", headers: foreign }))).status, 403);
+  assert.equal((await post({ values: [sealed] }, foreign)).status, 403);
+  assert.equal((await post({ values: [] })).status, 400);
+  assert.equal((await post({ values: [sealed] }, { origin }, "/codec/encode")).status, 404);
+  const tampered = { "loom:encrypted": { ...sealed["loom:encrypted"], data: "Sa9Ddbdc0SoDDzU_D5XUtfi2NcnPNV-pC3PysRfzAcexSKKb" } };
+  assert.deepEqual(await (await post({ values: [tampered] })).json(), { error: "decode_failed" });
+  signedIn = false;
+  assert.equal((await post({ values: [sealed] })).status, 401);
+  assert.throws(() => createCodecServer({ codec }), TypeError);
+});

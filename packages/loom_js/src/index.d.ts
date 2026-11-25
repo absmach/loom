@@ -299,6 +299,16 @@ export function toLambdaHandler(
 ): (event: any) => Promise<{ statusCode: number; headers: Record<string, string>; body: string }>;
 
 /** Adapt a Fetch API handler to Node's `(req, res)`. */
+/**
+ * A codec endpoint for the dashboard: `POST .../decode` with `{ values }` returns the
+ * decoded values, so the browser shows plaintext while keys stay with you.
+ */
+export function createCodecServer(options: {
+  codec: Pick<Codec, "decode">;
+  allowOrigin: string | string[];
+  authorize?: (request: Request) => boolean | Promise<boolean>;
+  maxValues?: number;
+}): (request: Request) => Promise<Response>;
 export function toNodeHandler(
   handle: (request: Request) => Promise<Response>,
 ): (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<void>;

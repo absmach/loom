@@ -82,6 +82,23 @@ defmodule Loom.Dashboard.Settings do
         Timestamps are displayed in UTC throughout the dashboard.
       </p>
       <p id="settings-preference-status" role="status" class="loom-muted"></p>
+      <h3>Encrypted payloads</h3>
+      <p class="loom-settings-description">
+        This browser · Values your workers encrypt are shown decrypted when a codec endpoint is set. The browser sends them to that endpoint, which holds your keys; Loom never sees keys or plaintext. Leave it empty to use the host's endpoint, if any.
+      </p>
+      <div class="loom-settings-fields">
+        <label for="settings-codec-endpoint">
+          Codec endpoint
+          <input
+            id="settings-codec-endpoint"
+            type="url"
+            placeholder="https://codec.example.com"
+            data-codec-setting
+            autocomplete="off"
+          />
+        </label>
+      </div>
+      <p id="settings-codec-status" role="status" class="loom-muted"></p>
     </section>
     <section :if={@tab == "access"} id="settings-access" class="loom-panel loom-admin-card">
       <h2>Members &amp; access</h2>

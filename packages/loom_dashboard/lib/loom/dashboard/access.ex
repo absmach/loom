@@ -5,14 +5,40 @@ defmodule Loom.Dashboard.Access do
     on_mount({resolver, prefix, nil}, %{}, session, socket)
   end
 
-  def on_mount({resolver, prefix, runs_actions}, _params, session, socket) do
+  def on_mount({resolver, prefix, runs_actions}, params, session, socket),
+    do: on_mount({resolver, prefix, runs_actions, nil}, params, session, socket)
+
+  def on_mount({resolver, prefix, runs_actions, codec}, _params, session, socket) do
     {:cont,
      assign(socket,
        resolver: resolver,
        host_session: session,
        base_path: prefix,
-       runs_actions: runs_actions
+       runs_actions: runs_actions,
+       codec: codec
      )}
+  end
+
+  @doc """
+  Validate the dashboard's `codec:` option: `[endpoint: url, credentials: :include]`.
+  The browser posts encrypted values to `<endpoint>/decode`, so the endpoint must
+  be HTTPS (or loopback HTTP for development). `credentials: :include` sends the
+  browser's cookies for that endpoint, for a codec behind your sign-in.
+  """
+  def codec!(nil), do: nil
+
+  def codec!(options) when is_list(options) do
+    endpoint = Keyword.fetch!(options, :endpoint)
+    uri = URI.parse(endpoint)
+
+    loopback = uri.host in ["localhost", "127.0.0.1", "[::1]", "::1"]
+
+    unless uri.scheme == "https" or (uri.scheme == "http" and loopback),
+      do: raise(ArgumentError, "the dashboard codec endpoint must be https (or loopback http)")
+
+    credentials = Keyword.get(options, :credentials, :omit)
+    true = credentials in [:omit, :include]
+    %{endpoint: String.trim_trailing(endpoint, "/"), credentials: Atom.to_string(credentials)}
   end
 
   def resolve(socket), do: elem(load(socket), 1)

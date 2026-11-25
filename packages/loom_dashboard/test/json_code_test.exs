@@ -37,3 +37,38 @@ defmodule Loom.Dashboard.JsonCodeTest do
     end
   end
 end
+
+defmodule Loom.Dashboard.CodecMarkingTest do
+  use ExUnit.Case, async: true
+  import Phoenix.LiveViewTest
+  alias Loom.Dashboard.{Access, Components}
+
+  @sealed %{
+    "loom:encrypted" => %{"v" => 1, "alg" => "A256GCM", "kid" => "k1", "iv" => "x", "data" => "y"}
+  }
+
+  test "JSON holding encrypted values is marked for the browser's codec, plaintext is not" do
+    marked = fn value ->
+      render_component(&Components.json_code/1, value: value)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("pre[data-loom-encrypted]")
+      |> Enum.count()
+    end
+
+    assert marked.(@sealed) == 1
+    assert marked.(%{"result" => [1, %{"answer" => @sealed}]}) == 1
+    assert marked.(%{"result" => "loom:encrypted", "n" => 1}) == 0
+    assert marked.([]) == 0
+  end
+
+  test "the codec option takes https (or loopback http) and a credentials mode" do
+    assert Access.codec!(nil) == nil
+
+    assert Access.codec!(endpoint: "https://codec.example.com/", credentials: :include) ==
+             %{endpoint: "https://codec.example.com", credentials: "include"}
+
+    assert %{credentials: "omit"} = Access.codec!(endpoint: "http://localhost:8787")
+    assert_raise ArgumentError, fn -> Access.codec!(endpoint: "http://codec.example.com") end
+    assert_raise MatchError, fn -> Access.codec!(endpoint: "https://c", credentials: :always) end
+  end
+end

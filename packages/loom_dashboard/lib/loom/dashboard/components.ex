@@ -3026,12 +3026,20 @@ defmodule Loom.Dashboard.Components do
         %{kind: kind, text: text}
       end)
 
-    assigns = assign(assigns, :tokens, tokens)
+    assigns = assign(assigns, tokens: tokens, encrypted: encrypted?(assigns.value))
 
+    # Encrypted values are marked, so the browser can ask the host's codec endpoint
+    # to decode them in place; Loom itself never sees keys or plaintext.
     ~H"""
-    <pre class="loom-json" tabindex="0" aria-label="JSON"><code><span :for={token <- @tokens} class={"loom-json-#{token.kind}"}>{token.text}</span></code></pre>
+    <pre class="loom-json" tabindex="0" aria-label="JSON" data-loom-encrypted={@encrypted}><code><span :for={token <- @tokens} class={"loom-json-#{token.kind}"}>{token.text}</span></code></pre>
     """
   end
+
+  @doc false
+  def encrypted?(%{"loom:encrypted" => _}), do: true
+  def encrypted?(value) when is_map(value), do: Enum.any?(Map.values(value), &encrypted?/1)
+  def encrypted?(value) when is_list(value), do: Enum.any?(value, &encrypted?/1)
+  def encrypted?(_), do: false
 
   def json(value),
     do:

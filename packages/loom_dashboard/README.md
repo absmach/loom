@@ -158,6 +158,14 @@ submission endpoint belong to the host; use a CSRF-protected form and recheck
 authorization at the endpoint. Without this option the dashboard adds no creation
 action. The example host uses it for **Start a sample run** in Studio.
 
+To show [encrypted payloads](../../docs/payload-encryption.md#viewing-encrypted-data-in-the-dashboard)
+decrypted, add `codec: [endpoint: "https://codec.example.com", credentials: :include]`:
+the browser posts encrypted values to `<endpoint>/decode` and shows the answers;
+Loom never sees keys or plaintext. The endpoint must be HTTPS (or loopback HTTP);
+`credentials: :include` sends the browser's cookies to it. If the host sets a
+Content-Security-Policy, allow the endpoint's origin in `connect-src`. Users can
+also set their own endpoint under Settings › Appearance, kept in their browser.
+
 ## 3. Serve the packaged assets
 
 Add before your router in the host endpoint:

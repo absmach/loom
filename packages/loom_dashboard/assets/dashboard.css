@@ -2055,6 +2055,9 @@
 
 /* JSON evidence uses the preview palette in both dashboard themes. */
 .loom-dashboard .loom-json > code { font: inherit; color: inherit; background: none; padding: 0; }
+.loom-dashboard .loom-json[data-loom-decrypted] { box-shadow: inset 3px 0 0 var(--loom-green); }
+.loom-dashboard .loom-json[data-loom-decrypted]::before { content: "Decrypted in this browser"; display: block; margin-bottom: .4em; font-size: .75em; opacity: .7; }
+.loom-dashboard .loom-json[data-loom-decode-failed] { box-shadow: inset 3px 0 0 var(--loom-amber); }
 .loom-dashboard .loom-json-key { color: var(--loom-accent); }
 .loom-dashboard .loom-json-string { color: var(--loom-green); }
 .loom-dashboard .loom-json-number { color: var(--loom-amber); }
