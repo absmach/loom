@@ -2,7 +2,8 @@ defmodule Loom.Notifier do
   @moduledoc """
   Host adapter for durable workflow notifications.
 
-  Configure an instance with
+  For Slack, PagerDuty, signed webhooks or email with routing, use the built-in
+  `Loom.Alerts` adapter. Otherwise configure an instance with
   `notification: %{types: [...], adapter: MyApp.Notifier, adapter_options: %{}}`.
   Types are `:run_failed`, `:run_suspended`, `:run_completed`, `:run_cancelled`,
   `:run_rejected`, `:approval_needed` and `:budget_blocked`. Each notification is
@@ -11,8 +12,9 @@ defmodule Loom.Notifier do
 
   `notify/2` receives a package with `notification_id`, `type`, `instance_id`,
   `scope`, `workflow_id`, `host_run_id`, `name`, `definition_version`,
-  `workflow_status`, `workflow_revision`, `step_id`, `actor_id`, `at_unix_ms` and
-  the delivery `attempt` number. It carries no inputs, outputs or receipts; read
+  `workflow_status`, `workflow_revision`, `step_id` (the waiting gate, or for a
+  failed or suspended run the step that failed or is uncertain), `tags`, `actor_id`,
+  `at_unix_ms` and the delivery `attempt` number. It carries no inputs, outputs or receipts; read
   them through authorized queries if needed. Deduplicate on `notification_id`.
 
   Return `:ok`, `{:ok, %{receipt_ref: ref}}`, or `{:error, reason}` to retry with

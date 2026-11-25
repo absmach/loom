@@ -149,7 +149,10 @@ adapter, which forwards it to chat, email or paging and deduplicates on
 `notification_id`. `Loom.Notifier.status/1` reports delivered, retried and failed
 counts since the owner started; a failed record is kept after `max_attempts`.
 Pending notifications hold back workflow archival until they settle. See
-[`Loom.Notifier`](../packages/loom_elixir/lib/loom/notifier.ex).
+[`Loom.Notifier`](../packages/loom_elixir/lib/loom/notifier.ex). For Slack,
+PagerDuty, signed webhooks or email without writing an adapter, use
+[`Loom.Alerts`](../packages/loom_elixir/README.md#built-in-alert-channels), which
+routes by type, definition name and run tags and links each alert to the dashboard.
 
 Unknown executor health, missing measurements and unavailable query panels should
 remain unknown. Local slots do not measure remote worker utilization. Event-window

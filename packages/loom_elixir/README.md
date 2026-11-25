@@ -903,6 +903,53 @@ receipts. Errors, crashes and timeouts retry with exponential backoff up to
 `max_attempts`; delivery never changes workflow state. Without `types`, nothing
 is recorded. See `Loom.Notifier` for the package fields and bounds.
 
+### Built-in alert channels
+
+`Loom.Alerts` is a ready-made adapter that sends notifications to Slack,
+PagerDuty, signed webhooks and email, routed by type, definition name and run tags:
+
+```elixir
+notification:
+  Loom.Alerts.notification(
+    types: [:run_failed, :run_suspended, :approval_needed, :run_completed],
+    dashboard_url: "https://ops.example.com/loom",
+    channels: %{
+      "oncall" => %{kind: :pagerduty, routing_key: System.fetch_env!("PD_ROUTING_KEY")},
+      "team" => %{kind: :slack, webhook_url: System.fetch_env!("SLACK_WEBHOOK_URL")},
+      "audit" => %{kind: :webhook, url: "https://audit.example.com/loom", secret: "whsec_..."},
+      "mail" => %{kind: :email, to: ["ops@example.com"], deliver: {MyApp.Mailer, :deliver_alert}}
+    },
+    routes: [
+      %{types: [:run_failed, :run_suspended], names: ["billing-*"], channels: ["oncall", "team"]},
+      %{types: [:approval_needed], tags: ["customer:acme"], channels: ["team", "mail"]},
+      %{channels: ["audit"]}
+    ]
+  )
+```
+
+- **Routes:** a route matches on `types` (default all), `names` (exact or a
+  `prefix*`, default all) and `tags` (any of them, default any); each channel of
+  every matching route receives the notification once. Without `routes`, every
+  channel gets every type.
+- **Messages:** a title such as "Run failed: billing-report (invoice-42)", the
+  failing or waiting step, the definition, tags and a link to `dashboard_url`;
+  never inputs, outputs or receipts.
+- **PagerDuty** (Events v2) opens an incident keyed by the run for failed or
+  suspended runs (severity error), approvals and budget blocks (warning), and
+  resolves it when a completion, cancellation or rejection of that run is routed
+  to the same channel.
+- **Webhooks** are signed as [Standard Webhooks](https://www.standardwebhooks.com)
+  (`webhook-id` is the notification ID), so receivers verify them with any
+  Standard Webhooks library and deduplicate on the ID.
+- **Email** goes through your mailer: `deliver` is called with
+  `%{to:, subject:, text:}` and returns `:ok` or `{:error, reason}`.
+- **Delivery:** channels are sent in parallel within `timeout_ms` (default 5 s).
+  If one fails, the notification is retried and the channels that already have
+  it are skipped (on the same node; after a restart one may repeat). Failures
+  are logged with the channel and reason only. URLs must be HTTPS.
+- Configuration is checked when the instance starts: an unknown channel in a
+  route, a non-HTTPS URL or a malformed secret fails at boot.
+
 ## Sleeps, wait timeouts and conditions
 
 `Loom.Workflow.sleep/4` adds a durable pause, `Loom.Workflow.wait/6` accepts

@@ -33,6 +33,6 @@ init([]) ->
     },
     %% Discovery wake-ups for long-polling remote workers (loom_remote_wake).
     %% The engine clock's virtual-time timers (loom_clock; idle on real time).
-    {ok, {SupFlags, [loom_clock:child_spec(), loom_remote_wake:child_spec()]}}.
+    {ok, {SupFlags, [loom_clock:child_spec(), loom_remote_wake:child_spec(), loom_alert_ledger:child_spec()]}}.
 
 %% internal functions

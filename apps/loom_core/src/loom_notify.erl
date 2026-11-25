@@ -36,10 +36,17 @@ host(Prior, Updated, Statuses, Type, Revision, #{notification_types := Wanted} =
         #project{} -> maps:get(statuses, loom_workflow:metadata(Prior), #{});
         _ -> #{}
     end,
+    %% A failed or suspended run names the step that failed or is uncertain.
+    Stuck = fun(Wanted0) ->
+        case [Task || {Task, S} <- lists:sort(maps:to_list(Statuses)), lists:member(S, Wanted0)] of
+            [First | _] -> First;
+            [] -> undefined
+        end
+    end,
     Run = case {PriorStatus, Updated#project.status} of
         {Same, Same} -> [];
-        {_, failed} -> [{run_failed, undefined}];
-        {_, suspended} -> [{run_suspended, undefined}];
+        {_, failed} -> [{run_failed, Stuck([failed, uncertain])}];
+        {_, suspended} -> [{run_suspended, Stuck([uncertain, failed])}];
         {_, completed} -> [{run_completed, undefined}];
         {_, cancelled} -> [{run_cancelled, undefined}];
         {_, rejected} -> [{run_rejected, undefined}];
@@ -68,6 +75,7 @@ record(P, Kind, Task, Revision, Options) ->
         workflow_id => P#project.id, host_run_id => maps:get(host_run_id, maps:get(submission, W)),
         name => maps:get(name, Definition), definition_version => maps:get(definition_version, Definition),
         workflow_status => P#project.status, workflow_revision => Revision, step_id => Step,
+        tags => maps:get(tags, maps:get(submission, W), []),
         actor_id => P#project.requested_by, at_unix_ms => Now},
     #notification{id = Id, project_id = P#project.id, task_id = Task, type = Kind,
         recipient = P#project.requested_by, status = pending, content = Content,

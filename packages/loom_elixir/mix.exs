@@ -12,5 +12,6 @@ defmodule LoomElixir.MixProject do
     ]
   end
 
-  def application, do: [extra_applications: [:logger]]
+  # inets and ssl carry Loom.Alerts' HTTPS requests.
+  def application, do: [extra_applications: [:logger, :inets, :ssl, :public_key]]
 end
