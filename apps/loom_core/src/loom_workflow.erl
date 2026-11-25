@@ -26,7 +26,7 @@ build(Options, Context, Command) ->
                 rewind_reused => Reused, rewind_seed => Seed, rewind_journal => JournalFrom}};
         error -> {Digest0, #{}}
     end,
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     TaskIds = maps:from_list([{maps:get(id, S), <<"task-", (hash([Id, maps:get(id, S)]))/binary>>}
         || S <- maps:get(steps, Definition)]),
     W = #{instance_id => InstanceId, context => Context, definition => Definition,
@@ -91,7 +91,7 @@ save(Project, Statuses, Options, Type, Data, Writes) ->
 
 save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     W = metadata(Project), Revision = maps:get(revision, W) + 1,
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     Timed = case lists:member(Project#project.status, [completed, failed, cancelled, rejected, suspended]) of
         true -> W#{finished_at => maps:get(finished_at, W, Now)};
         false -> W
@@ -327,8 +327,8 @@ summary(Project) ->
         finished_at_unix_ms => maps:get(finished_at, W, null),
         duration_ms => case {Project#project.status, maps:find(finished_at, W)} of
             {_, {ok, Finished}} -> max(0, Finished - maps:get(created_at, W));
-            {active, error} -> max(0, erlang:system_time(millisecond) - maps:get(created_at, W));
-            {cancelling, error} -> max(0, erlang:system_time(millisecond) - maps:get(created_at, W));
+            {active, error} -> max(0, loom_clock:now_ms() - maps:get(created_at, W));
+            {cancelling, error} -> max(0, loom_clock:now_ms() - maps:get(created_at, W));
             _ -> null
         end}.
 

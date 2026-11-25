@@ -101,7 +101,7 @@ commit(Store, Options, Context, Command, Key, Digest) ->
     #{revision := Revision, current := Previous} = Current = setting(Store, Scope),
     case {maps:get(expected_revision, Command), Revision < ?MAX} of
         {Revision, true} ->
-            Now = erlang:system_time(millisecond),
+            Now = loom_clock:now_ms(),
             Next = Current#{revision => Revision + 1, current => maps:get(current, Command),
                 reason => maps:get(reason, Command), actor_id => actor(Context), changed_at_unix_ms => Now},
             Receipt = #{schema_version => 1, command_id => maps:get(command_id, Command),

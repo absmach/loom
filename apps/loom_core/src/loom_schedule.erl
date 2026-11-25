@@ -321,4 +321,4 @@ store(Options) -> loom_services:store(Options).
 put_schedule(Store, Key, S) -> loom_store:put(Store, workflow_schedules, #workflow_schedule{id = Key, data = S}).
 authorize(Options, Action, Context, Resource) -> loom_authorization:check(Options, Action, Context, Resource).
 err(Code) -> loom_workflow:error_result(Code).
-utc_ms() -> erlang:system_time(millisecond).
+utc_ms() -> loom_clock:now_ms().

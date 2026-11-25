@@ -33,7 +33,7 @@ page(Project, Records, Query) ->
             PageRows = lists:sublist(lists:nthtail(Offset, Rows), Limit),
             PageSteps = maps:from_list([{maps:get(step, R), true} || R <- PageRows]),
             #{schema_version => 1, workflow_id => Project#project.id, include_waits => IncludeWaits,
-                workflow_revision => maps:get(revision, W), as_of_unix_ms => erlang:system_time(millisecond),
+                workflow_revision => maps:get(revision, W), as_of_unix_ms => loom_clock:now_ms(),
                 rows => PageRows, total_rows => Total,
                 step_timings => [T || T <- StepTimings, maps:is_key(maps:get(step, T), PageSteps)],
                 total_attempts => length([ok || R <- Rows, maps:get(attempt, R) =/= null]),

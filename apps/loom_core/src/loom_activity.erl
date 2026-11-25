@@ -76,7 +76,7 @@ save(Envelope, Safe, Redaction, Options, _) ->
         case Sequence > ?MAX_RECORDS of
             true -> loom_workflow:error_result(capture_limit_reached);
             false ->
-                At = erlang:system_time(millisecond),
+                At = loom_clock:now_ms(),
                 case loom_spans:record(History, Safe, At) of
                     {ok, WithSpans} ->
                         Event = Safe#{sequence => Sequence, at_unix_ms => At, redaction => Redaction},

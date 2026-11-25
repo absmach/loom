@@ -11,7 +11,7 @@ project(Projects, Candidates, Options, Context, Query) ->
             {ok, Attempts} ->
                 case unchanged(Store, Candidates, Context, Query) andalso
                         loom_store:workflow_scope_matches(Store, maps:get(scope, Context), Ids) of
-                    true -> {ok, Attempts, erlang:system_time(millisecond)};
+                    true -> {ok, Attempts, loom_clock:now_ms()};
                     false -> {error, cohort_changed}
                 end;
             Error -> Error

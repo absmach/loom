@@ -229,6 +229,10 @@ conversation to the next run (`result.to_input_list()`).
 
 ## Test
 
+Against a local [dev server](../../docs/getting-started.md#local-development-server)
+(`mix loom.serve --skip-time`), workflows that sleep or back off finish at once;
+`client.advance_time(ms)` and `client.skip_time()` move its virtual clock by hand.
+
 ```sh
 python3 scripts/check_python_worker.py
 ```

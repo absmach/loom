@@ -64,10 +64,9 @@ flow(Registry, Options) ->
     case loom_flow:release_due(Registry, Options) of
         none -> ok;
         At ->
-            Delay = max(0, At - erlang:system_time(millisecond)),
             case erlang:get(flow_timer) of
                 undefined -> ok;
-                Old -> erlang:cancel_timer(Old)
+                Old -> loom_clock:cancel(Old)
             end,
-            erlang:put(flow_timer, erlang:send_after(Delay, self(), flow_due))
+            erlang:put(flow_timer, loom_clock:send_at(At, self(), flow_due))
     end.

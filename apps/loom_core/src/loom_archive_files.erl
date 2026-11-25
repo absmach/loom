@@ -56,7 +56,7 @@ gc_preview(#{directory:=Dir,instance_id:=Id},Live,#{after_id:=After,limit:=Limit
             {ok,Names}=file:list_dir(Dir),
             case length(Names)=<10000 of true->ok;false->error({loom_store,query_limit_exceeded}) end,
             Page=lists:sublist(lists:sort([list_to_binary(N)||N<-Names,list_to_binary(N)>After,N=/=".loom-owner"]),Limit),
-            Now=erlang:system_time(millisecond),
+            Now=loom_clock:now_ms(),
             Candidates=[#{object=>N,size=>Size,modified=>M} || N<-Page,valid_object(N),not lists:member(N,Live),
                 {ok,#file_info{type=regular,size=Size,mtime=M}}<-[file:read_link_info(filename:join(Dir,N),[{time,posix}])],
                 M*1000+Age=<Now],

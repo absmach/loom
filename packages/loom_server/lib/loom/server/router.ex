@@ -237,6 +237,38 @@ defmodule Loom.Server.Router do
     result(conn, Loom.Server.Authoring.validate(config, p, body))
   end
 
+  # Virtual time, only on a development server (Loom.Server.Dev).
+  defp dispatch(
+         %{path_info: ["v1", "dev", "time" | rest], method: method} = conn,
+         %{dev: true},
+         _,
+         body
+       ) do
+    reply =
+      case {method, rest, body} do
+        {"GET", [], _} ->
+          {:ok, Loom.Clock.status()}
+
+        {"POST", ["advance"], %{"ms" => ms}} when is_integer(ms) and map_size(body) == 1 ->
+          case Loom.Clock.advance(ms) do
+            {:ok, _} -> {:ok, Loom.Clock.status()}
+            {:error, code} -> {:error, %{code: code}}
+          end
+
+        {"POST", ["skip"], body} when map_size(body) == 0 ->
+          case Loom.Clock.skip() do
+            {:ok, :none} -> {:ok, Map.put(Loom.Clock.status(), :skipped, false)}
+            {:ok, _} -> {:ok, Map.put(Loom.Clock.status(), :skipped, true)}
+            {:error, code} -> {:error, %{code: code}}
+          end
+
+        _ ->
+          {:error, %{code: :invalid_request}}
+      end
+
+    result(conn, reply)
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "worker", action]} = conn, config, p, body) do
     reply =
       with :ok <- Loom.Server.Push.permit(p, action, body),

@@ -345,6 +345,10 @@ authenticates the user and forwards it, or issue a short-lived scoped token.
 
 ## Test
 
+Against a local [dev server](../../docs/getting-started.md#local-development-server)
+(`mix loom.serve --skip-time`), workflows that sleep or back off finish at once;
+`client.advanceTime(ms)` and `client.skipTime()` move its virtual clock by hand.
+
 ```sh
 npm test                                # unit tests; integration tests skip without LOOM_URL
 python3 scripts/check_python_worker.py  # both SDKs against a disposable Loom host

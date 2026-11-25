@@ -43,7 +43,7 @@ commit(get, _, _, _, Lease, _) -> {ok, project(Lease)};
 commit(A, _, _, Cmd, _, {ok, #lease_command{data = #{action := A, command := Cmd, reply := Reply}}}) -> {ok, Reply};
 commit(_, _, _, _, _, {ok, _}) -> err(idempotency_conflict);
 commit(A, Store, {Scope, _} = Key, Cmd, Lease, _) ->
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     case transition(A, Cmd, Lease, Now) of
         {ok, Next} ->
             Reply = (project(Next))#{command_id => maps:get(command_id, Cmd)},
@@ -69,7 +69,7 @@ transition(_, _, _, _) -> err(stale_lease).
 
 project(Lease) ->
     Expires = maps:get(expires_at_unix_ms, Lease, 0),
-    Active = maps:get(state, Lease) =:= active andalso erlang:system_time(millisecond) < Expires,
+    Active = maps:get(state, Lease) =:= active andalso loom_clock:now_ms() < Expires,
     (maps:with([fence, holder_id, state, expires_at_unix_ms], Lease))#{schema_version => 1,
         active => Active, receiver_enforcement_required => true}.
 

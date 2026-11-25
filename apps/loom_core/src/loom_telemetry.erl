@@ -7,7 +7,7 @@ new(false) -> undefined;
 new(true) ->
     Table = ets:new(loom_api_metrics, [public, set, {write_concurrency, true}]),
     true = ets:insert(Table, [list_to_tuple([Key | lists:duplicate(15, 0)]) || Key <- keys()]),
-    #{table => Table, started_at_unix_ms => erlang:system_time(millisecond)}.
+    #{table => Table, started_at_unix_ms => loom_clock:now_ms()}.
 
 keys() -> [submission, gate_decision, cancel, reconcile, cancel_effect, resume, retry,
     schedule_retry, cancel_retry, correct_usage, workflow_get, attempt_get, activity_query, span_query, child_run_query,
@@ -61,14 +61,14 @@ snapshot(#{table := Table, started_at_unix_ms := Started}) ->
         Safe = lists:all(fun(N) -> is_integer(N) andalso N >= 0 andalso N =< 9007199254740991 end, Values),
         case Safe of
             true -> #{schema_version => 1, status => available, started_at_unix_ms => Started,
-                as_of_unix_ms => erlang:system_time(millisecond),
+                as_of_unix_ms => loom_clock:now_ms(),
                 series => [project(Row) || Row <- Rows]};
             false -> empty(counter_limit_exceeded)
         end
     catch _:_ -> empty(unavailable) end.
 
 empty(Status) -> #{schema_version => 1, status => Status, started_at_unix_ms => null,
-    as_of_unix_ms => erlang:system_time(millisecond), series => []}.
+    as_of_unix_ms => loom_clock:now_ms(), series => []}.
 
 project(Row) ->
     [Key, Count, Errors, Exceptions, Sum | Counts] = tuple_to_list(Row),

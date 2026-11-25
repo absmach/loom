@@ -56,7 +56,7 @@ record(P, Kind, Task, Revision, Options) ->
     W = loom_workflow:metadata(P),
     Id = <<"ntf-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(
         {maps:get(instance_id, Options), P#project.id, Revision, Kind, Task}, [deterministic])), lowercase))/binary>>,
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     Step = case Task of
         undefined -> null;
         _ -> hd([maps:get(id, S) || S <- maps:get(steps, maps:get(definition, W)),

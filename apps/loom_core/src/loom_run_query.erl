@@ -200,5 +200,5 @@ get(Store, Id) ->
 
 put(Store, Id, Data) -> ok = loom_store:put(Store, capacity_controls, #capacity_control{id = Id, data = Data}).
 
-now_ms() -> erlang:system_time(millisecond).
+now_ms() -> loom_clock:now_ms().
 err(Code) -> loom_workflow:error_result(Code).

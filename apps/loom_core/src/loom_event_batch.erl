@@ -21,7 +21,7 @@
 
 %% Add a published event to the trigger's batch. Returns the publish reply entry.
 add(Registry, Options, Scope, #{trigger_id := Id, batch := B} = T, #{event_id := EventId, type := Type, payload := Payload}) ->
-    Store = loom_services:store(Options), Now = erlang:system_time(millisecond),
+    Store = loom_services:store(Options), Now = loom_clock:now_ms(),
     Key = case maps:find(key, B) of
         {ok, Path} -> case loom_condition:lookup(Path, Payload) of missing -> null; V -> V end;
         error -> null
@@ -75,7 +75,7 @@ add(Registry, Options, Scope, #{trigger_id := Id, batch := B} = T, #{event_id :=
 %% Called once a second: seal batches whose timeout passed and submit every sealed
 %% batch that is not submitted yet.
 flush_due(Registry, Options) ->
-    Store = loom_services:store(Options), Now = erlang:system_time(millisecond),
+    Store = loom_services:store(Options), Now = loom_clock:now_ms(),
     Sealed = loom_store:transaction(Store, fun() ->
         Index = get(Store, ?INDEX, #{open => [], sealed => []}),
         Due = [B || B <- maps:get(open, Index),

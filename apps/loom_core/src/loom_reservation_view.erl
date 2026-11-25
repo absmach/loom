@@ -14,7 +14,7 @@ project(Projects, Options, Context, Query, CanSeeLimit) ->
                 case loom_store:workflow_scope_matches(Store, maps:get(scope, Context), Ids) of
                     true ->
                         Limit = case CanSeeLimit of true -> loom_outstanding_control:limit(Options); false -> infinity end,
-                        {ok, Attempts, Limit, erlang:system_time(millisecond)};
+                        {ok, Attempts, Limit, loom_clock:now_ms()};
                     false -> {error, cohort_changed}
                 end;
             Error -> Error

@@ -79,6 +79,6 @@ log_reconciliation_failure(ProjectOptions, Project, Reason) ->
         project_id = Project#project.id,
         type = project_reconciliation_failed,
         payload = #{reason => Reason},
-        at = erlang:system_time(second)
+        at = (loom_clock:now_ms() div 1000)
     }),
     ok.

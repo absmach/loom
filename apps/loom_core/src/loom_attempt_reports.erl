@@ -70,7 +70,7 @@ save(Store, Context, C = #{attempt_id := Id, command_id := CommandId, expected_r
         [] when Expected =/= Revision -> loom_workflow:error_result(stale_revision);
         [] when Revision >= 32 -> loom_workflow:error_result(report_limit_exceeded);
         [] ->
-            At = erlang:system_time(millisecond), Next = Revision + 1,
+            At = loom_clock:now_ms(), Next = Revision + 1,
             Changes = maps:with([measurements, attribution], C),
             Effective = maps:merge(R, Changes),
             Entry0 = Changes#{revision => Next, command_id => CommandId, digest => Digest,

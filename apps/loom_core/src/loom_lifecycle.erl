@@ -118,7 +118,7 @@ local(status,O,C,_)->
 local(retention_candidates,O,C,Cmd)->
     S=loom_services:store(O),Sc=maps:get(scope,C),
     Rows=candidates(S,Sc,maps:get(after_id,Cmd),maps:get(limit,Cmd)),
-    Age=maps:get(min_age_ms,policy(S,Sc)),Now=erlang:system_time(millisecond),
+    Age=maps:get(min_age_ms,policy(S,Sc)),Now=loom_clock:now_ms(),
     Eligible=[#{workflow_id=>P#project.id,revision=>maps:get(revision,W)}||P<-Rows,
         W<-[loom_workflow:metadata(P)],not maps:is_key(archive_digest,W),
         lists:member(P#project.status,[completed,failed,cancelled,rejected]),

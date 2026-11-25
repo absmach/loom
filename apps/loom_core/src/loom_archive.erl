@@ -116,7 +116,7 @@ eligible(P,S,Sc,Cmd)->
     W=loom_workflow:metadata(P),Age=maps:get(min_age_ms,loom_lifecycle:policy(S,Sc)),
     case lists:member(P#project.status,[completed,failed,cancelled,rejected]) andalso
             not maps:is_key(archive_digest,W) andalso maps:get(revision,W)=:=maps:get(expected_revision,Cmd) andalso
-            maps:get(finished_at,W,9007199254740991)+Age=<erlang:system_time(millisecond) of
+            maps:get(finished_at,W,9007199254740991)+Age=<loom_clock:now_ms() of
         false->err(archive_ineligible);
         true->
             Es=loom_store:workflow_records(S,executions,P#project.id),

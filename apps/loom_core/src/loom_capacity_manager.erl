@@ -234,7 +234,7 @@ handle_call({observe, Tasks}, _From, State) when map_size(Tasks) =< 10000 ->
         {_, Queued} = lists:foldl(fun(P, {Budget, Counts}) ->
             count_queue(maps:get(P, State#state.queues, []), Tasks, Budget, Counts)
         end, {10000, #{}}, Projects),
-        #{status => available, as_of_unix_ms => erlang:system_time(millisecond),
+        #{status => available, as_of_unix_ms => loom_clock:now_ms(),
             max_workers => State#state.max_workers, active => Active, queued => Queued}
     catch throw:query_limit_exceeded -> #{status => query_limit_exceeded} end,
     {reply, Reply, State};
@@ -377,12 +377,12 @@ log_event(Store, Request, Type) ->
         task_id = maps:get(task_id, Request),
         type = Type,
         payload = #{requester => maps:get(requester, Request)},
-        at = erlang:system_time(second)
+        at = (loom_clock:now_ms() div 1000)
     }),
     ok.
 
 record_cost(Store, ProjectId, Amount) ->
     ok = loom_store:put(Store, cost_ledger, #cost_ledger_entry{
         id = loom_store:next_id(Store, "cost"),
-        data = #{project_id => ProjectId, amount => Amount, at => erlang:system_time(second)}
+        data = #{project_id => ProjectId, amount => Amount, at => (loom_clock:now_ms() div 1000)}
     }).

@@ -28,7 +28,7 @@ create(Instance, Context, Command) ->
                                 {{ok, _}, _} -> err(event_trigger_exists);
                                 {_, Ids} when length(Ids) >= ?MAX_TRIGGERS -> err(event_trigger_limit_reached);
                                 {_, Ids} ->
-                                    Now = erlang:system_time(millisecond),
+                                    Now = loom_clock:now_ms(),
                                     T = #{version => 1, revision => 1, trigger_id => Id,
                                         event_type => maps:get(event_type, Command), definition => maps:get(definition, Command),
                                         input => maps:get(input, Command), filter => maps:get(filter, Command, []),

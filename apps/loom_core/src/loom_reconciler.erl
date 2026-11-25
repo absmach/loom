@@ -111,7 +111,7 @@ admit_attempt(Action, Options, Context, P, Command, Digest, Capacity, E) ->
         {_, _, false, _} -> err(reconciliation_busy);
         {_, _, _, {error, Code}} -> err(Code);
         {_, _, _, {ok, Entry}} ->
-            Id = maps:get(command_id, Command), Now = erlang:system_time(millisecond),
+            Id = maps:get(command_id, Command), Now = loom_clock:now_ms(),
             Reply = #{schema_version => 1, workflow_id => P#project.id, command_id => Id, accepted => true},
             Commands = (maps:get(commands, W))#{Id => #{digest => Digest, reply => Reply}},
             Started = (maps:without([error], Check))#{status => checking, action => Action, command_id => Id,
@@ -229,7 +229,7 @@ record(Options, AttemptId, CommandId, Result, Usage) ->
         case loom_store:get(Store, executions, AttemptId) of
             {ok, E = #execution{result = #{reconciliation := #{status := checking, command_id := CommandId} = Check}}} ->
                 {ok, P} = loom_store:get(Store, projects, E#execution.project_id),
-                W = loom_workflow:metadata(P), Now = erlang:system_time(millisecond),
+                W = loom_workflow:metadata(P), Now = loom_clock:now_ms(),
                 {ObservedStatus, NextCheck, ObservedExtra, Data} = observation(Result, Check, Now),
                 UsageOnly = maps:get(usage_only, Check, false),
                 Status = case UsageOnly of true -> E#execution.status; false -> ObservedStatus end,

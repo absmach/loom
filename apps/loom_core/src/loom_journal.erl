@@ -88,7 +88,7 @@ begin_record(_, _, _) -> err(invalid_request).
 %% Sleep until an absolute time: the digest holds the time, so every attempt
 %% matches the recorded entry; the duration is fixed when it is first recorded.
 normalize(#{kind := sleep, until_unix_ms := U}) when is_integer(U), U >= 0, U =< 9007199254740991 ->
-    D = min(?MAX_PAUSE_MS, max(1, U - erlang:system_time(millisecond))),
+    D = min(?MAX_PAUSE_MS, max(1, U - loom_clock:now_ms())),
     {ok, sleep, read_only, #{<<"until_unix_ms">> => U}, #{duration_ms => D}};
 normalize(#{kind := sleep, duration_ms := D}) when is_integer(D), D >= 1, D =< ?MAX_PAUSE_MS ->
     {ok, sleep, read_only, #{<<"duration_ms">> => D}, #{duration_ms => D}};
@@ -206,7 +206,7 @@ reconcilable(Effect, Policy) ->
     Effect =:= uncertain_mutation andalso maps:get(uncertain, Policy) =:= reconcile.
 
 begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
-    Id = id(Envelope, Key), Now = erlang:system_time(millisecond),
+    Id = id(Envelope, Key), Now = loom_clock:now_ms(),
     Attempt = E#execution.id,
     case rewound(loom_store:get(Store, journal_entries, Id), Kind, Effect, Digest) of
         {error, not_found} ->
@@ -256,7 +256,7 @@ rewound({ok, #journal_entry{data = #{rewound := true} = D} = J}, Kind, Effect, D
 rewound(Found, _, _, _) -> Found.
 
 completed_entry(Store, Id, Base, Result) ->
-    put(Store, Id, Base#{status => completed, result => Result, finished_at_unix_ms => erlang:system_time(millisecond)}),
+    put(Store, Id, Base#{status => completed, result => Result, finished_at_unix_ms => loom_clock:now_ms()}),
     {ok, #{state => completed, result => Result}}.
 
 wait_entry(Store, Envelope, Id, Base, Pause, Now) ->
@@ -313,7 +313,7 @@ join_entry(Store, Envelope, Id, Base, Keys) ->
             case join_results(Store, D) of
                 {ready, Results} ->
                     put(Store, Id, D#{status => completed, result => Results,
-                        finished_at_unix_ms => erlang:system_time(millisecond)}),
+                        finished_at_unix_ms => loom_clock:now_ms()}),
                     {ok, #{state => completed, result => Results}};
                 pending ->
                     put(Store, Id, D#{status => waiting}),
@@ -390,7 +390,7 @@ submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, comma
 settle_spawn(Store, Id, Status, Result) ->
     case loom_store:get(Store, journal_entries, Id) of
         {ok, #journal_entry{data = D = #{status := spawning}}} ->
-            put(Store, Id, D#{status => Status, result => Result, finished_at_unix_ms => erlang:system_time(millisecond)});
+            put(Store, Id, D#{status => Status, result => Result, finished_at_unix_ms => loom_clock:now_ms()});
         _ -> ok
     end.
 
@@ -399,7 +399,7 @@ respond_entry(Store, Id, Value) ->
         {ok, #journal_entry{data = #{kind := wait, status := completed, wait_outcome := signalled} = D}} ->
             case maps:find(response, D) of
                 error ->
-                    put(Store, Id, D#{response => Value, responded_at_unix_ms => erlang:system_time(millisecond)}),
+                    put(Store, Id, D#{response => Value, responded_at_unix_ms => loom_clock:now_ms()}),
                     {ok, #{state => completed}};
                 {ok, Value} -> {ok, #{state => completed}};
                 {ok, _} -> err(journal_conflict)
@@ -422,7 +422,7 @@ resolve_waiting(Store, T, Result, Extra) ->
         none -> none;
         R = #journal_entry{data = D} ->
             {ok, R#journal_entry{data = maps:merge(D#{status => completed, result => Result,
-                finished_at_unix_ms => erlang:system_time(millisecond)}, Extra)}}
+                finished_at_unix_ms => loom_clock:now_ms()}, Extra)}}
     end.
 
 yields(Store, #{workflow_id := W, task_id := T}) ->
@@ -445,7 +445,7 @@ resolve(Store, Id, #{status := Status} = D, Attempt, _, _) when Status =:= compl
 resolve(_, _, #{status := open, attempt_id := Attempt, unresolved := true}, Attempt, _, Policy) -> unknown(Policy);
 resolve(_, _, #{status := open, attempt_id := Attempt}, Attempt, _, _) -> {ok, #{state => new}};
 resolve(Store, Id, #{status := open, effect := Effect} = D, Attempt, Generation, Policy) ->
-    Taken = D#{attempt_id => Attempt, generation => Generation, began_at_unix_ms => erlang:system_time(millisecond)},
+    Taken = D#{attempt_id => Attempt, generation => Generation, began_at_unix_ms => loom_clock:now_ms()},
     case {takeover(Effect, Policy), reconcilable(Effect, Policy)} of
         {true, _} -> put(Store, Id, Taken), {ok, #{state => new, resumed => true}};
         %% The effect may or may not have happened: the step's reconcile check
@@ -488,7 +488,7 @@ commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
             case Used + Size =< ?MAX_STEP_BYTES of
                 true ->
                     put(Store, Id, (maps:remove(unresolved, D))#{status => Outcome, result => Result, receipt_ref => Receipt,
-                        finished_at_unix_ms => erlang:system_time(millisecond)}),
+                        finished_at_unix_ms => loom_clock:now_ms()}),
                     {ok, #{state => Outcome}};
                 false -> err(journal_limit_reached)
             end;

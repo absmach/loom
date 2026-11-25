@@ -22,7 +22,7 @@ collect(Options, Context, Query) ->
                 maps:get(scan_limit, Query, 10000)) of
             {ok, Projects} -> {ok, [loom_workflow:summary(P) || P <- Projects,
                 maps:get(scope, maps:get(context, loom_workflow:metadata(P))) =:= Scope],
-                erlang:system_time(millisecond)};
+                loom_clock:now_ms()};
             Error -> Error
         end
     end),

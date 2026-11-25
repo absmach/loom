@@ -62,7 +62,7 @@ check_and_commit(Store, P, E, Options, Context, Command, Digest) ->
 
 commit(P, E, History, Options, Context, Command, Digest) ->
     W = loom_workflow:metadata(P), Id = maps:get(command_id, Command),
-    Actor = maps:get(id, maps:get(actor, Context)), Now = erlang:system_time(millisecond),
+    Actor = maps:get(id, maps:get(actor, Context)), Now = loom_clock:now_ms(),
     Correction = Command#{actor_id => Actor, corrected_at => Now},
     Reply = #{schema_version => 1, workflow_id => P#project.id, command_id => Id, accepted => true,
         attempt_id => E#execution.id, usage_microunits => maps:get(usage_microunits, Command),

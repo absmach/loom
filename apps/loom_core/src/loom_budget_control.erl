@@ -90,7 +90,7 @@ commit(Store, Options, Context, Command, Key, Digest) ->
                         actor_id => actor(Context), expected_revision => Revision, revision => Revision + 1,
                         previous_budget_microunits => public_limit(maps:get(budget_microunits, Current)),
                         budget_microunits => N, reason => maps:get(reason, Command),
-                        accepted_at_unix_ms => erlang:system_time(millisecond)},
+                        accepted_at_unix_ms => loom_clock:now_ms()},
                     ok = loom_store:put(Store, capacity_controls,
                         #capacity_control{id = operation_budget, data = Next}),
                     ok = loom_store:put(Store, capacity_controls, #capacity_control{id = Key, data = #{

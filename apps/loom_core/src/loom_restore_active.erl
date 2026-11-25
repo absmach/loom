@@ -83,7 +83,7 @@ settle_attempt(S,C,E,Report,Ref)->
     end,
     Status=case lists:member(E#execution.status,[completed,failed,cancelled,superseded,yielded]) of
         true->E#execution.status;false->case maps:get(outcome,Report) of completed->completed;not_executed->cancelled end end,
-    E#execution{status=Status,finished_at=erlang:system_time(millisecond),result=(maps:merge(R,Remote))#{
+    E#execution{status=Status,finished_at=loom_clock:now_ms(),result=(maps:merge(R,Remote))#{
         recovery_settled=>#{receipt_ref=>Ref,actor_id=>maps:get(id,maps:get(actor,C))},
         budget_usage=>maps:get(budget_usage,R,maps:get(microunits,Report)),budget_receipt=>maps:get(budget_receipt,R,Ref)}}.
 target(S,#{scope:=Sc},#{workflow_id:=Id})->case loom_store:get(S,projects,Id) of

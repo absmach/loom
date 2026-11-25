@@ -59,7 +59,7 @@ bind(Store, Context, Operation, Command) ->
                     _ -> loom_workflow:error_result(idempotency_conflict)
                 end;
             {error, not_found} ->
-                At = erlang:system_time(millisecond),
+                At = loom_clock:now_ms(),
                 B = #bulk_command{id = Id, data = (format(Operation))#{digest => Digest,
                     scope => maps:get(scope, Context), actor_id => Actor, command => Command,
                     created_at => At, updated_at => At, outcomes => #{}}},
@@ -116,7 +116,7 @@ save(Store, Id, Workflow, Outcome) ->
         {ok, B = #bulk_command{data = D}} = loom_store:get(Store, bulk_commands, Id),
         Outcomes = maps:get(outcomes, D),
         ok = loom_store:put(Store, bulk_commands, B#bulk_command{data = D#{
-            outcomes => Outcomes#{Workflow => Outcome}, updated_at => erlang:system_time(millisecond)}})
+            outcomes => Outcomes#{Workflow => Outcome}, updated_at => loom_clock:now_ms()}})
     end).
 
 current_view(Options, Context, Id) ->

@@ -49,7 +49,7 @@ handle_call({Action, C, Cmd}, _, State) ->
         inventory ->
             Rows = [project(Id, R, Now) || {{S, Id}, R} <- maps:to_list(Live), S =:= Scope],
             {reply, {ok, #{schema_version => 1, workers => lists:sort(Rows),
-                as_of_unix_ms => erlang:system_time(millisecond),
+                as_of_unix_ms => loom_clock:now_ms(),
                 ttl_ms => ?TTL, retention_ms => ?RETENTION,
                 scope_limit => ?SCOPE_MAX, instance_limit => ?MAX,
                 authority => observation_only}}, Live}
@@ -77,7 +77,7 @@ announce({Scope, _} = Key, Cmd, Now, Rows) ->
 save(Key, Cmd, Now, Rows) ->
     Reply = #{schema_version => 1, session_id => maps:get(session_id, Cmd),
         sequence => maps:get(sequence, Cmd), ttl_ms => ?TTL,
-        observed_at_unix_ms => erlang:system_time(millisecond)},
+        observed_at_unix_ms => loom_clock:now_ms()},
     {{ok, Reply}, Rows#{Key => #{command => Cmd, seen => Now, reply => Reply}}}.
 
 project(Id, #{command := Cmd, seen := Seen, reply := Reply}, Now) ->

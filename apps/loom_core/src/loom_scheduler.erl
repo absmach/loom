@@ -95,7 +95,7 @@ enqueue(T, Plan, S) ->
     end).
 enqueue_admitted(P, T, Number, Repair, S) ->
     EId = loom_store:next_id(store(S), "execution"),
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     Registration=registration(T,S),
     Admission = loom_remote:admit(S#state.options,Registration,
         loom_operation_capacity:admit(store(S), loom_outstanding_control:limit(S#state.options))),
@@ -141,7 +141,7 @@ dispatch(Id, Entry, S) ->
                         maps:get(operations, S#state.options)),
                     _ = code:ensure_loaded(Module),
                     ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
-                        started_at = erlang:system_time(millisecond), result = (loom_remote:initialize(Registration, Intent#execution.result))#{intent => Envelope,
+                        started_at = loom_clock:now_ms(), result = (loom_remote:initialize(Registration, Intent#execution.result))#{intent => Envelope,
                             adapter => #{module => Module, protocol_version => 1, dispatch => maps:get(dispatch, Registration, execute),
                                 inspection_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, inspect, 2),
                                 cancellation_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, cancel, 3)}}}),
@@ -154,10 +154,9 @@ dispatch(Id, Entry, S) ->
                     case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
                         {ok, Worker} ->
                             Monitor = monitor(process, Worker),
-                            Remaining = maps:get(deadline_unix_ms, Envelope) - erlang:system_time(millisecond),
                             case {maps:is_key(timeout_ms, loom_workflow:step(S#state.project, T#task.id)),
                                     maps:get(dispatch, Registration, execute)} of
-                                {true, execute} -> erlang:send_after(max(Remaining, 0), self(), {step_timeout, Worker});
+                                {true, execute} -> loom_clock:send_at(maps:get(deadline_unix_ms, Envelope), self(), {step_timeout, Worker});
                                 _ -> ok
                             end,
                             Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope), dispatch => maps:get(dispatch, Registration, execute)}}};
@@ -260,7 +259,7 @@ settle(Entry, Status, Result, Action, S) ->
     loom_task:with_execution(maps:get(task_pid, Entry), Action, finished(Entry, Status, Result, S)).
 finished(Entry, Status, Result, S) ->
     {ok, E} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     Duration = case E#execution.started_at of undefined -> undefined; Started -> max(0, Now - Started) end,
     E#execution{status = Status, finished_at = Now,
         heartbeat_at = Now, duration_ms = Duration, result = maps:merge(E#execution.result, Result)}.
@@ -286,7 +285,7 @@ build_envelope(T, EId, S) ->
             Envelope0 = loom_workflow:envelope(P, T, EId),
             %% A step timeout caps this attempt's deadline (never past the run's).
             Deadline = case maps:find(timeout_ms, Step) of
-                {ok, Timeout} -> min(maps:get(deadline_unix_ms, Envelope0), erlang:system_time(millisecond) + Timeout);
+                {ok, Timeout} -> min(maps:get(deadline_unix_ms, Envelope0), loom_clock:now_ms() + Timeout);
                 error -> maps:get(deadline_unix_ms, Envelope0)
             end,
             Base = maps:merge(Envelope0#{input => Input, input_digest => Digest, deadline_unix_ms => Deadline,

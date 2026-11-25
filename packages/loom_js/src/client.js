@@ -166,6 +166,21 @@ export class Client {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/rewind`, body);
   }
 
+  /** Development server only (`mix loom.serve`): the virtual clock. */
+  devTime() {
+    return this.get("/v1/dev/time");
+  }
+
+  /** Development server only: move the virtual clock forward by `ms`, firing what becomes due. */
+  advanceTime(ms) {
+    return this.post("/v1/dev/time/advance", { ms });
+  }
+
+  /** Development server only: jump the virtual clock to the next timer. */
+  skipTime() {
+    return this.post("/v1/dev/time/skip", {});
+  }
+
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
   async signal(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, await this.#encodeValue(body));

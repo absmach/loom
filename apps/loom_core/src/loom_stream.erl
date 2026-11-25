@@ -35,7 +35,7 @@ append(Options, #{workflow_id := W, task_id := T, attempt_id := A} = Envelope, #
                                 Step = step_id(P, T),
                                 ok = loom_store:put(Store, stream_entries, #stream_entry{id = {W, Seq}, data = #{
                                     version => 1, sequence => Seq, channel => Channel, data => Data,
-                                    step_id => Step, attempt_id => A, at_unix_ms => erlang:system_time(millisecond)}}),
+                                    step_id => Step, attempt_id => A, at_unix_ms => loom_clock:now_ms()}}),
                                 {ok, #{sequence => Seq}};
                             false -> err(stream_limit_reached)
                         end;

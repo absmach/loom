@@ -69,7 +69,7 @@ check_definition(_, _) -> ok.
 decide(P, T, E, Result, Options) ->
     Step = loom_workflow:step(P, T#task.id),
     W = loom_workflow:metadata(P),
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)},
         maps:get(operations, Options, #{}), #{}),
     case {maps:find(retry, Step), maps:get(intent, E#execution.result, undefined)} of
@@ -107,10 +107,10 @@ recover_lost(P, T, E, Options) ->
     Attempt = loom_continuation:attempts_used(P, T, loom_services:store(Options)),
     Checks = [loom_journal:recoverable(Options, T, E),
         Attempt < maps:get(max_attempts, Limits),
-        erlang:system_time(millisecond) < maps:get(deadline, W),
+        loom_clock:now_ms() < maps:get(deadline, W),
         P#project.status =:= active, not maps:is_key(stop_target, W)],
     case lists:all(fun(C) -> C end, Checks) of
-        true -> {retry, #{not_before_unix_ms => erlang:system_time(millisecond), delay_ms => 0,
+        true -> {retry, #{not_before_unix_ms => loom_clock:now_ms(), delay_ms => 0,
             attempt => Attempt, next_attempt => Attempt + 1, max_attempts => maps:get(max_attempts, Limits),
             reason => worker_lost}};
         false -> final
@@ -149,7 +149,7 @@ pow(Factor, N, Cap) ->
 arm(#task{status = retry_waiting} = T, _Options) ->
     case not_before(T) of
         undefined -> self() ! retry_due;
-        NotBefore -> erlang:send_after(max(0, NotBefore - erlang:system_time(millisecond)), self(), retry_due)
+        NotBefore -> loom_clock:send_at(NotBefore, self(), retry_due)
     end,
     ok;
 arm(_, _) -> ok.

@@ -187,7 +187,7 @@ history_call(Instance, Context, Query) ->
                                 loom_history:statuses(Query), maps:get(from_unix_ms, Query), maps:get(before_unix_ms, Query),
                                 maps:get(scan_limit, Query, 10000)) of
                                 {ok, Projects} -> {ok, [loom_history:summary(P) || P <- Projects, in_scope(P, Context)],
-                                    erlang:system_time(millisecond)};
+                                    loom_clock:now_ms()};
                                 Error -> Error
                             end
                         end),
@@ -218,7 +218,7 @@ collection(Type, Instance, Context, Query, Fun) ->
                                 maps:get(created_before_unix_ms, Query, 9007199254740991),
                                 maps:get(scan_limit, Query, 10000)) of
                                 {ok, Projects} -> {ok, [{loom_workflow:summary(P), P} || P <- Projects, in_scope(P, Context)],
-                                    erlang:system_time(millisecond)};
+                                    loom_clock:now_ms()};
                                 Error -> Error
                             end
                         end),

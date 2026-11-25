@@ -60,7 +60,7 @@ append(Instance, Options, W, MsgId, Value) ->
                     {error, false} ->
                         Seq = Last + 1,
                         ok = put(Store, {inbox_message, W, Seq}, #{version => 1, message_id => MsgId,
-                            value => Value, sent_at_unix_ms => erlang:system_time(millisecond)}),
+                            value => Value, sent_at_unix_ms => loom_clock:now_ms()}),
                         ok = put(Store, {inbox, W}, Inbox#{next => Seq, ids => Ids#{MsgId => {Seq, Digest}}}),
                         {ok, Seq}
                 end

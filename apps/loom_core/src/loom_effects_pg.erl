@@ -162,4 +162,4 @@ result(Envelope, Outcome, Output, Receipt) ->
         operation_id, generation, input_digest], Envelope))#{outcome => Outcome, output => Output, receipt_ref => Receipt}.
 
 deadline(#{deadline_unix_ms := Deadline}) ->
-    case erlang:system_time(millisecond) < Deadline of true -> ok; false -> abort(deadline_exceeded) end.
+    case loom_clock:now_ms() < Deadline of true -> ok; false -> abort(deadline_exceeded) end.

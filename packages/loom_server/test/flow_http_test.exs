@@ -141,6 +141,11 @@ defmodule Loom.Server.FlowHttpTest do
     assert {:error, %{status: 422}} = W.discover(c.worker, Map.put(filters, "wait_ms", 25_001))
   end
 
+  test "virtual-time routes exist only on a development server", c do
+    assert {:error, %{status: 404}} = Loom.Client.Dev.time(c.app)
+    assert {:error, %{status: 404}} = Loom.Client.Dev.advance_time(c.app, 1)
+  end
+
   test "rewind is checked over HTTP", c do
     {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, body("remote", "rw1", %{}))
 

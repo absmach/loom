@@ -62,7 +62,7 @@ hold(Options, Context, Name, Project) ->
             reject -> loom_workflow:error_result(definition_paused);
             hold when length(Held) >= map_get(max_held, S) -> loom_workflow:error_result(definition_hold_full);
             hold ->
-                Now = erlang:system_time(millisecond),
+                Now = loom_clock:now_ms(),
                 W = loom_workflow:metadata(Project),
                 HeldProject = Project#project{status = held, planning_context = #{workflow =>
                     W#{hold => #{status => held, definition => Name, held_at_unix_ms => Now}}}},
@@ -88,7 +88,7 @@ release_due(Registry, Options) ->
     end, index(Store)).
 
 expire(Store, Options, Scope, Name) ->
-    S = setting(Store, Scope, Name), Now = erlang:system_time(millisecond),
+    S = setting(Store, Scope, Name), Now = loom_clock:now_ms(),
     case maps:get(max_hold_ms, S) of
         null -> ok;
         Limit ->
@@ -137,7 +137,7 @@ release(Registry, Store, Options, Scope, Name, Id) ->
     end.
 
 activate(Store, Options, Scope, Name, Id, P) ->
-    W = loom_workflow:metadata(P), Now = erlang:system_time(millisecond),
+    W = loom_workflow:metadata(P), Now = loom_clock:now_ms(),
     Limit = maps:get(max_duration_ms, maps:get(limits, maps:get(definition, W))),
     Next = P#project{status = active, planning_context = #{workflow => W#{deadline => Now + Limit,
         hold => (maps:get(hold, W))#{status => released, released_at_unix_ms => Now, started => false}}}},
@@ -196,7 +196,7 @@ commit(Store, Options, Context, Command, Key, Digest) ->
     #{revision := Revision} = Current = setting(Store, Scope, Name),
     case {maps:get(expected_revision, Command), Revision < ?MAX} of
         {Revision, true} ->
-            Now = erlang:system_time(millisecond),
+            Now = loom_clock:now_ms(),
             Policy = maps:with([mode, max_held, max_hold_ms, release_per_second], Command),
             Next = maps:merge(Current, Policy#{revision => Revision + 1, paused => maps:get(paused, Command),
                 reason => maps:get(reason, Command), actor_id => actor(Context), changed_at_unix_ms => Now}),

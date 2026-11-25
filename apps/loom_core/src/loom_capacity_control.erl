@@ -68,7 +68,7 @@ commit(Store, Options, Context, Command, Current, Key, Digest) ->
                 actor_id => actor(Context), expected_revision => Revision, revision => Revision + 1,
                 previous_max_workers => maps:get(max_workers, Current),
                 max_workers => maps:get(max_workers, Command), reason => maps:get(reason, Command),
-                accepted_at_unix_ms => erlang:system_time(millisecond)},
+                accepted_at_unix_ms => loom_clock:now_ms()},
             ok = loom_store:put(Store, capacity_controls, #capacity_control{id = local_workers, data = Next}),
             ok = loom_store:put(Store, capacity_controls, #capacity_control{id = Key, data = #{
                 version => 1, actor_id => actor(Context), digest => Digest, receipt => Receipt}}),

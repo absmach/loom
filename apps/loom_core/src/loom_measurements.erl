@@ -60,7 +60,7 @@ save_legacy(Store, Id, Report, History, Digest) ->
         #{status := conflict} -> loom_workflow:error_result(measurement_conflict);
         #{digest := Digest} -> {ok, #{schema_version => 1, digest => Digest, duplicate => true}};
         undefined ->
-            Measurement = Report#{digest => Digest, reported_at_unix_ms => erlang:system_time(millisecond)},
+            Measurement = Report#{digest => Digest, reported_at_unix_ms => loom_clock:now_ms()},
             ok = loom_store:put(Store, activity, #activity{id = Id, data = History#{measurement => Measurement}}),
             {ok, #{schema_version => 1, digest => Digest, duplicate => false}};
         Existing ->
@@ -102,7 +102,7 @@ aggregate(Store, Project, Attempts, Options, Context, Query) ->
         true -> #{schema_version => 1, status => amount_limit_exceeded};
         false ->
             Aggregate = #{schema_version => 1, status => available, total_attempts => length(Attempts),
-                as_of_unix_ms => erlang:system_time(millisecond), metrics => Rows},
+                as_of_unix_ms => loom_clock:now_ms(), metrics => Rows},
             case maps:get(include_contributors, Query, false) of
                 false -> Aggregate;
                 true -> contributors(Project, Reports, Options, Context, Query, Aggregate)

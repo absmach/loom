@@ -69,7 +69,7 @@ reserve_native(Store, Key, Cmd, P, E, Existing) ->
     R = maps:get(remote_worker, E#execution.result),
     Live = P#project.status =:= active andalso E#execution.status =:= running andalso
         maps:get(state, R) =:= started andalso not maps:get(cancel_requested, R) andalso
-        erlang:system_time(millisecond) < maps:get(lease_until, R),
+        loom_clock:now_ms() < maps:get(lease_until, R),
     case {Live, Existing} of
         {false, _} -> err(lease_expired);
         {true, {ok, #usage_call{data = #{reservation := Cmd} = D}}} -> {ok, maps:get(reply, D)};

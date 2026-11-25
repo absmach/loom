@@ -36,7 +36,7 @@ authority(cancel_retry, P, Options, Context, Command) ->
 
 check(schedule_retry, P, Options, Command) ->
     W = loom_workflow:metadata(P), Due = maps:get(not_before_unix_ms, Command),
-    case {Due > erlang:system_time(millisecond) andalso Due < maps:get(deadline, W),
+    case {Due > loom_clock:now_ms() andalso Due < maps:get(deadline, W),
             maps:get(count, maps:get(retry_schedule, W, #{}), 0) < 32} of
         {false, _} -> err(invalid_retry_time);
         {_, false} -> err(retry_schedule_limit_reached);
@@ -79,7 +79,7 @@ commit(Action, P, Options, Context, Command, Digest) ->
 %% by due time and workflow ID; the serialized recovery owner also handles cancel.
 %% PostgreSQL uses its instance-scoped due index; candidates grant no authority.
 run_due(Registry, Options) ->
-    Store = loom_services:store(Options), Now = erlang:system_time(millisecond),
+    Store = loom_services:store(Options), Now = loom_clock:now_ms(),
     Due = loom_store:due_retries(Store, Now, 16),
     lists:foreach(fun(P) ->
         #{command := C, context := Context} = maps:get(retry_schedule, loom_workflow:metadata(P)),

@@ -21,12 +21,12 @@ query(Options, Context) ->
     end.
 
 empty(Status) -> #{schema_version => 1, status => Status, freshness => unknown,
-    as_of_unix_ms => erlang:system_time(millisecond), observed_at_unix_ms => null,
+    as_of_unix_ms => loom_clock:now_ms(), observed_at_unix_ms => null,
     stale_after_ms => null, executors => []}.
 
 project({error, Status}, _, _, _) -> empty(Status);
 project({ok, Snapshot}, Config, Options, Context) ->
-    Now = erlang:system_time(millisecond), Age = maps:get(stale_after_ms, Config, 30000),
+    Now = loom_clock:now_ms(), Age = maps:get(stale_after_ms, Config, 30000),
     At = maps:get(observed_at_unix_ms, Snapshot), Fresh = freshness(At, Now, Age),
     Scope = maps:get(scope, Context),
     Rows = [row(E, Now, Age, Fresh) || E <- maps:get(executors, Snapshot), maps:get(scope, E) =:= Scope,

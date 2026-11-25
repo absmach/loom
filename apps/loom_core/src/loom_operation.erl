@@ -16,7 +16,7 @@ run(Envelope, WorkerOptions) ->
 run_operation(Envelope, WorkerOptions) ->
     case loom_protocol:validate(operation, Envelope) of
         {ok, _} ->
-            case erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope) of
+            case loom_clock:now_ms() < maps:get(deadline_unix_ms, Envelope) of
                 true -> execute(Envelope, WorkerOptions);
                 false -> {ok, #{operation_result => failed(Envelope, <<"deadline_exceeded">>)}}
             end;
@@ -84,7 +84,7 @@ accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
                         false -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"invalid_result">>)}}
                     end;
                 {{ok, Valid}, ok} ->
-                    Final = case {erlang:system_time(millisecond) < maps:get(deadline_unix_ms, Envelope), Valid} of
+                    Final = case {loom_clock:now_ms() < maps:get(deadline_unix_ms, Envelope), Valid} of
                         {true, _} -> Valid;
                         %% The watcher's proof that no worker ever claimed the attempt.
                         {false, #{outcome := failed, output := #{<<"reason">> := <<"not_started">>}}}
@@ -121,7 +121,7 @@ invoke(submit, Module, Envelope, OperationOptions, Options, Context) ->
         Owner ! {Ref, Result}
     end),
     Monitor = monitor(process, Pid),
-    Timeout = max(0, min(5000, maps:get(deadline_unix_ms, Envelope) - erlang:system_time(millisecond))),
+    Timeout = max(0, min(5000, maps:get(deadline_unix_ms, Envelope) - loom_clock:now_ms())),
     try receive
         {Ref, {submitted, Result}} -> Result;
         {Ref, {submission_error, Code}} -> throw({submission_error, Code});
@@ -159,7 +159,7 @@ ambiguous_dispatch(submit, Envelope, Reason) -> (failed(Envelope, Reason))#{outc
 
 acknowledged(submit, #{remote_ref := Ref, receipt_ref := _, outcome := Outcome}, Source) ->
     #{remote_submission => #{remote_ref => Ref, status => case Outcome of uncertain -> unconfirmed; _ -> Source end, outcome => Outcome,
-        observed_at => erlang:system_time(millisecond)}};
+        observed_at => loom_clock:now_ms()}};
 acknowledged(_, _, _) -> #{}.
 
 recovered_submission(#execution{result = Stored}, Result) ->

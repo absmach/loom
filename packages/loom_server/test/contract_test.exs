@@ -18,6 +18,7 @@ defmodule Loom.Server.ContractTest do
             "Loom.Client.Pools",
             "Loom.Client.Lifecycle",
             "Loom.Client.Service",
+            "Loom.Client.Dev",
             # Inbound webhooks are called by third-party providers, not Loom clients.
             "external"
           ],
@@ -71,6 +72,17 @@ defmodule Loom.Server.ContractTest do
     assert Enum.sort(lifecycle_operations) == Enum.sort(lifecycle_client)
     assert length(lifecycle_operations) == 27
 
+    dev_operations =
+      for {_, path} <- spec["paths"],
+          {_, op} <- path,
+          op["x-client-module"] == "Loom.Client.Dev",
+          do: op["operationId"]
+
+    assert Enum.sort(dev_operations) ==
+             Enum.sort(
+               for {f, _} <- Loom.Client.Dev.__info__(:functions), do: "dev_" <> to_string(f)
+             )
+
     service_operations =
       for {_, path} <- spec["paths"],
           {_, op} <- path,
@@ -121,8 +133,13 @@ defmodule Loom.Server.ContractTest do
         # send_request is keyed by its request_id, which returns the same response;
         # send_message is keyed by its message_id, which returns the same sequence;
         # update_metadata only sets and deletes keys, so a repeated request is harmless;
-        # submit_many carries a command_id in every item.
-        unless operation["x-client-module"] in ["Loom.Client.Worker", "Loom.Client.Lifecycle"] or
+        # submit_many carries a command_id in every item;
+        # dev time controls move a local virtual clock and deduplicate nothing.
+        unless operation["x-client-module"] in [
+                 "Loom.Client.Worker",
+                 "Loom.Client.Lifecycle",
+                 "Loom.Client.Dev"
+               ] or
                  operation["operationId"] in [
                    "lease_get",
                    "pool_get",

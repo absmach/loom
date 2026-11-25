@@ -30,15 +30,15 @@ deadline(P, TaskId) -> maps:get(TaskId, maps:get(wait_deadlines, loom_workflow:m
 %% A yielded operation keeps its absolute deadline in its own history, so a
 %% restarted owner re-arms the same instant.
 arm(#task{status = waiting_signal, worker_type = operation} = T, _) ->
-    erlang:send_after(max(0, yield_deadline(T) - erlang:system_time(millisecond)), self(), signal_timeout), ok;
+    loom_clock:send_at(yield_deadline(T), self(), signal_timeout), ok;
 arm(#task{status = sleeping, worker_type = operation} = T, _) ->
-    erlang:send_after(max(0, yield_deadline(T) - erlang:system_time(millisecond)), self(), sleep_due), ok;
+    loom_clock:send_at(yield_deadline(T), self(), sleep_due), ok;
 arm(#task{status = waiting_signal, project_id = Id, id = TaskId}, O) ->
     {ok, P} = loom_store:get(loom_services:store(O), projects, Id),
-    erlang:send_after(max(0, deadline(P, TaskId) - erlang:system_time(millisecond)), self(), signal_timeout), ok;
+    loom_clock:send_at(deadline(P, TaskId), self(), signal_timeout), ok;
 arm(#task{status = sleeping, project_id = Id, id = TaskId}, O) ->
     {ok, P} = loom_store:get(loom_services:store(O), projects, Id),
-    erlang:send_after(max(0, deadline(P, TaskId) - erlang:system_time(millisecond)), self(), sleep_due), ok;
+    loom_clock:send_at(deadline(P, TaskId), self(), sleep_due), ok;
 arm(_, _) -> ok.
 
 yield_deadline(#task{execution_history = History}) ->
@@ -75,7 +75,7 @@ operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Op
     Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
     case loom_store:get(loom_services:store(Options), tasks, TaskId) of
         {ok, T = #task{status = waiting_signal}} ->
-            case {yield_signal(T) =:= Name, erlang:system_time(millisecond) < yield_deadline(T),
+            case {yield_signal(T) =:= Name, loom_clock:now_ms() < yield_deadline(T),
                     iolist_size(json:encode(Value)) =< Limit} of
                 {true, true, true} -> {ok, {signal, TaskId, Value}};
                 {_, _, false} -> loom_workflow:error_result(output_limit_exceeded);
@@ -91,7 +91,7 @@ step_action(P, W, Matches, Id, Value) ->
             TaskId = maps:get(Id, maps:get(task_ids, W)),
             Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
             case {maps:get(TaskId, maps:get(statuses, W)) =:= waiting_signal,
-                    erlang:system_time(millisecond) < deadline(P, TaskId),
+                    loom_clock:now_ms() < deadline(P, TaskId),
                     iolist_size(json:encode(Value)) =< Limit} of
                 {true, true, true} -> {ok, {signal, TaskId, Value}};
                 {_, _, false} -> loom_workflow:error_result(output_limit_exceeded);

@@ -72,7 +72,7 @@ page(Kind, Rows, _Expired, Options, Context, Query) ->
         {ok, N} when N =< length(Sorted) ->
             Entries = lists:sublist(lists:nthtail(N, Sorted), maps:get(limit, Query)), Next = N + length(Entries),
             Response = #{schema_version => 1, entries => Entries, total => length(Sorted),
-                as_of_unix_ms => erlang:system_time(millisecond), expired_workflows => length(lists:usort([maps:get(workflow_id, R) || R <- Rows, maps:get(history_truncated, R, false)])),
+                as_of_unix_ms => loom_clock:now_ms(), expired_workflows => length(lists:usort([maps:get(workflow_id, R) || R <- Rows, maps:get(history_truncated, R, false)])),
                 has_more => Next < length(Sorted), next_cursor => cursor(Next, Digest)},
             case iolist_size(json:encode(Response)) =< 1048576 of
                 true -> {ok, Response}; false -> loom_workflow:error_result(output_limit_exceeded)

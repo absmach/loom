@@ -54,7 +54,7 @@ claim(O,E) ->
 choose(S,E,C,Rows)->
     N=maps:get(pool,C), Key={pool_state,N},
     State=case get(S,Key) of none->#{credits=>#{},window=>0,admissions=>#{}};V->V end,
-    Now=erlang:system_time(millisecond),
+    Now=loom_clock:now_ms(),
     WindowMs=maps:get(window_ms,C),
     %% A backwards wall-clock adjustment must not replenish a used window.
     Window=max((Now div WindowMs)*WindowMs,maps:get(window,State)),

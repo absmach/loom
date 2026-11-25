@@ -313,6 +313,13 @@ def generate():
     add("signal", "post", "/v1/runs/{id}/signals", body=obj({**REV, "step_id": ID,
         "signal_name": ID, "value": JSON_VALUE}))
     add("send_message", "post", "/v1/runs/{id}/messages", body=obj({"message_id": ID, "value": JSON_VALUE}))
+    # Virtual time on a development server (Loom.Server.Dev); 404 elsewhere.
+    add("dev_time", "get", "/v1/dev/time")
+    add("dev_advance_time", "post", "/v1/dev/time/advance", body=obj({"ms": integer(0, 31536000000)}))
+    add("dev_skip_time", "post", "/v1/dev/time/skip", body=obj({}))
+    for path in ["/v1/dev/time", "/v1/dev/time/advance", "/v1/dev/time/skip"]:
+        for operation in paths[path].values():
+            operation["x-client-module"] = "Loom.Client.Dev"
     add("worker_inventory", "get", "/v1/workers")
     paths["/v1/workers"]["get"]["x-client-module"] = "Loom.Client.Worker"
     for action in ["presence", "discover", "pending", "claim", "start", "heartbeat", "complete", "status"]:

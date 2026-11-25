@@ -25,12 +25,12 @@ allowed(Options, Context, Action, Resource) ->
         Resource#{instance_id => maps:get(instance_id, Options), scope => maps:get(scope, Context)}).
 
 empty(Status) -> #{schema_version => 1, status => Status, freshness => unknown,
-    as_of_unix_ms => erlang:system_time(millisecond), observed_at_unix_ms => null,
+    as_of_unix_ms => loom_clock:now_ms(), observed_at_unix_ms => null,
     stale_after_ms => null, services => [], workflows => [], sandboxes => []}.
 
 project({error, Status}, _, _, _, _) -> empty(Status);
 project({ok, Snapshot}, Config, Instance, Options, Context) ->
-    Now = erlang:system_time(millisecond), Age = maps:get(stale_after_ms, Config, 30000),
+    Now = loom_clock:now_ms(), Age = maps:get(stale_after_ms, Config, 30000),
     At = maps:get(observed_at_unix_ms, Snapshot),
     Fresh = loom_executor_view:freshness(At, Now, Age), Scope = maps:get(scope, Context),
     Scoped = fun(Key) -> [R || R <- maps:get(Key, Snapshot), maps:get(scope, R) =:= Scope] end,

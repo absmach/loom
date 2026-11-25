@@ -144,6 +144,36 @@ Credential initialization can be checked without Docker with
 `python3 scripts/test_compose.py`. It verifies repeated initialization, preservation
 of retained secrets, and TLS certificate hostname validation.
 
+## Local development server
+
+To build workers against Loom without Docker, PostgreSQL or credentials, run the
+dev server from a directory of workflow definitions:
+
+```sh
+cd packages/loom_server
+mix loom.serve --workflows ../../my-app/workflows --skip-time
+# Loom dev server at http://127.0.0.1:7070
+#   tokens: dev (application), dev-worker (workers)
+```
+
+- **Workflows:** every `*.json` in the directory is a workflow-v1 definition (the
+  format `scripts/loom_dev.py validate` checks), served under its `name` and
+  `definition_version`. Every operation the definitions name is registered for
+  remote workers as a journaled operation; an optional `operations.json` sets
+  effects, e.g. `{"agent.research@1": {"effect": "billable"}}` (default
+  `idempotent_mutation`).
+- **Workers and apps:** point the JavaScript, Python or Go worker at the URL with
+  token `dev-worker`, and the application client with token `dev`.
+- **Virtual time:** sleeps, wait timeouts, retry backoffs and deadlines follow a
+  virtual clock. `client.advanceTime(ms)` / `client.skipTime()` (Python
+  `advance_time` / `skip_time`; HTTP `POST /v1/dev/time/advance` with `{"ms"}` and
+  `POST /v1/dev/time/skip`; `GET /v1/dev/time`) move it. With `--skip-time` the
+  clock jumps to the next timer by itself while every active run waits on a sleep
+  or backoff alone, so a workflow that sleeps for days finishes in a moment. A run
+  waiting for a signal, event or approval pauses skipping until you act.
+- State is in memory and lost when the server stops; it listens on loopback only.
+  Inside an Elixir test, `Loom.Clock` gives the same control.
+
 ## Authoring development workflows
 
 The Compose host and independent worker include the six deterministic `authoring.*`

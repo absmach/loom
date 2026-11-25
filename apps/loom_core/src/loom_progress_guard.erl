@@ -24,7 +24,7 @@ prepare(P, T, Options) ->
 admit(_, _, _, none) -> {ok, #{}};
 admit(P, T, Store, Plan = #{policy := Policy}) ->
     History = history(P, Policy, Store),
-    case {erlang:system_time(millisecond) < maps:get(deadline, loom_workflow:metadata(P)), source(P, Policy, Store)} of
+    case {loom_clock:now_ms() < maps:get(deadline, loom_workflow:metadata(P)), source(P, Policy, Store)} of
         {false, _} -> {repair_blocked, blocked(Plan, deadline_exceeded, History)};
         {true, {ok, Plan, #{output := Output}}} -> decide(T, Plan, History, Output);
         _ -> {repair_blocked, blocked(Plan, repair_evidence_changed, History)}

@@ -91,6 +91,15 @@ class Client:
             if page["complete"]:
                 return
 
+    def advance_time(self, ms: int) -> Any:
+        """Development server only (``mix loom.serve``): move the virtual clock
+        forward by ``ms``; every sleep, timeout and deadline that becomes due fires."""
+        return self.post("/v1/dev/time/advance", {"ms": ms})
+
+    def skip_time(self) -> Any:
+        """Development server only: jump the virtual clock to the next timer."""
+        return self.post("/v1/dev/time/skip", {})
+
     def get_run(self, run_id: str) -> Any:
         """The run's projection: status, steps, outputs and metadata."""
         return self.get(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}")

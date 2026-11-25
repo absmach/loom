@@ -38,7 +38,7 @@ init({Sup, P, Tasks, O}) ->
                 [{resume, T} || T <- Admitted], none}
     end,
     W = loom_workflow:metadata(Project),
-    erlang:send_after(max(0, maps:get(deadline, W) - erlang:system_time(millisecond)), self(), workflow_deadline),
+    loom_clock:send_at(maps:get(deadline, W), self(), workflow_deadline),
     self() ! {bootstrap, Bootstrap},
     %% Declared child steps, or a restored step waiting on runtime children, poll.
     Polling = lists:any(fun(#{kind := Kind}) -> Kind =:= child orelse Kind =:= map end, maps:get(steps, maps:get(definition, W)))

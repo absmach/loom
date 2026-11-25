@@ -25,7 +25,7 @@ check_submission(P, Store) ->
                 loom_store:get(Store, journal_entries, {ParentId, Task, maps:get(orchestrated_entry, W)}),
             true = ChildId =:= P#project.id andalso CommandId =:= maps:get(command_id, maps:get(submission, W)),
             true = maps:get(scope, maps:get(context, PW)) =:= maps:get(scope, maps:get(context, W)),
-            true = Parent#project.status =:= active andalso erlang:system_time(millisecond) < maps:get(deadline, PW),
+            true = Parent#project.status =:= active andalso loom_clock:now_ms() < maps:get(deadline, PW),
             ok;
         {ok, ParentId} ->
             {ok, Parent} = loom_store:get(Store, projects, ParentId),
@@ -37,7 +37,7 @@ check_submission(P, Store) ->
             true = maps:get(scope, maps:get(context, PW)) =:= maps:get(scope, maps:get(context, W)),
             true = Parent#project.status =:= active andalso
                 maps:get(Task, maps:get(statuses, PW)) =:= waiting_child andalso
-                erlang:system_time(millisecond) < maps:get(deadline, PW),
+                loom_clock:now_ms() < maps:get(deadline, PW),
             ok
     end.
 
@@ -63,7 +63,7 @@ size(Definition, Depth) ->
 authority(P, O) ->
     Ancestors = tl(loom_call_usage:ancestors(loom_services:store(O), P)),
     case lists:all(fun(A) -> open_ancestor(A) andalso
-        erlang:system_time(millisecond) < maps:get(deadline, loom_workflow:metadata(A)) end, Ancestors) of
+        loom_clock:now_ms() < maps:get(deadline, loom_workflow:metadata(A)) end, Ancestors) of
         true -> ok;
         false -> loom_workflow:error_result(parent_not_active)
     end.

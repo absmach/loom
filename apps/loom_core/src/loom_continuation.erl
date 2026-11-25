@@ -142,7 +142,7 @@ bootstrap(P, Options) ->
             Action = maps:get(action, C, resume),
             case maps:get(continuation_command, Options, undefined) =:= Id andalso
                     P#project.status =:= active andalso compatible(W, Options) andalso
-                    erlang:system_time(millisecond) < maps:get(deadline, W) of
+                    loom_clock:now_ms() < maps:get(deadline, W) of
                 true -> case authority(Action, Options, Context, Command, P) of
                     ok -> activate(P, Options, Id);
                     _ -> loom_workflow:recover(P, Options)
@@ -159,7 +159,7 @@ activate(P, Options, Id) ->
         W = loom_workflow:metadata(Current), C = maps:get(continuation, W, #{}),
         case maps:get(status, C, none) =:= requested andalso maps:get(command_id, C, none) =:= Id
                 andalso Current#project.status =:= active
-                andalso erlang:system_time(millisecond) < maps:get(deadline, W) of
+                andalso loom_clock:now_ms() < maps:get(deadline, W) of
             true ->
                 Next = Current#project{planning_context = #{workflow => W#{continuation => C#{status => activated}}}},
                 Saved = loom_workflow:save(Next, maps:get(statuses, W), Options, workflow_resumed,
@@ -196,7 +196,7 @@ projection_for(P, Options, Target, Attempts, Tasks) ->
         {maps:is_key(resume_contract, W), resume_contract_unavailable},
         {compatible(W, Options), incompatible_resume_contract},
         {AdmissionCheck =:= ready, AdmissionCheck},
-        {erlang:system_time(millisecond) < maps:get(deadline, W), deadline_exceeded},
+        {loom_clock:now_ms() < maps:get(deadline, W), deadline_exceeded},
         {maps:get(count, C, 0) < 32, resume_limit_reached},
         {not lists:any(fun(E) -> maps:get(status, maps:get(reconciliation, E#execution.result, #{}), none) =:= checking end, Attempts), reconciliation_in_progress},
         {lists:all(fun(E) -> safe_attempt(E, Target) end, Attempts), incomplete_operation},
@@ -306,7 +306,7 @@ retry_commit(retry, P, Options, Context, Command) ->
     E = target(retry, P, Options, Command), W = loom_workflow:metadata(P),
     Id = maps:get(command_id, Command),
     Proof = #{certificate => certificate(E), command_id => Id,
-        requested_at => erlang:system_time(millisecond)},
+        requested_at => loom_clock:now_ms()},
     %% A repeated authorization after interrupted activation keeps the first
     %% supersession receipt, while the workflow command log retains every request.
     Frozen = maps:get(retry, E#execution.result, Proof),
@@ -376,7 +376,7 @@ scheduled_due(W, Options, Command) ->
     case maps:get(retry_schedule, W, #{}) of
         #{status := scheduled, command := Command, command_id := Id, not_before_unix_ms := Due} ->
             maps:get(due_retry_schedule, Options, undefined) =:= Id andalso
-                erlang:system_time(millisecond) >= Due;
+                loom_clock:now_ms() >= Due;
         _ -> false
     end.
 schedule_started(W, Options) ->

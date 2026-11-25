@@ -53,7 +53,7 @@ run(State) ->
         true -> {0, State};
         false ->
             Store = loom_services:store(Options),
-            Now = erlang:system_time(millisecond),
+            Now = loom_clock:now_ms(),
             Due = [N || N <- loom_store:pending_notifications(Store, ?BATCH),
                 maps:get(next_attempt_unix_ms, N#notification.delivery, 0) =< Now],
             {length(Due), lists:foldl(fun attempt/2, State, Due)}
@@ -122,7 +122,7 @@ record(N, Result, State) ->
     Options = maps:get(options, State),
     Store = loom_services:store(Options),
     Max = maps:get(max_attempts, Options, 8),
-    Now = erlang:system_time(millisecond),
+    Now = loom_clock:now_ms(),
     Attempts = maps:get(attempts, N#notification.delivery, 0) + 1,
     {Next, Counter} = case Result of
         {ok, Delivery} ->

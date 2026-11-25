@@ -32,7 +32,7 @@ discover(Options, Context, Query) ->
                         ByRun = lists:foldl(fun(E, Acc) -> maps:update_with(E#execution.project_id,
                             fun(Rows) -> [E | Rows] end, [E], Acc) end, #{}, Attempts),
                         {ok, [{P#project.id, issues(P, maps:get(P#project.id, ByRun, []), Options)} || P <- Projects],
-                            erlang:system_time(millisecond)};
+                            loom_clock:now_ms()};
                     Error -> Error
                 end
             end),

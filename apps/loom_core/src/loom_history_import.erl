@@ -71,7 +71,7 @@ run(history_correct,S,Sc,Cmd,C) ->
                 false->err(stale_revision);
                 true->Correction=(maps:with([command_id,microunits,tokens,receipt_ref],Cmd))#{
                     previous_microunits=>maps:get(microunits,D),previous_tokens=>maps:get(tokens,D),
-                    actor_id=>maps:get(id,maps:get(actor,C)),at_unix_ms=>erlang:system_time(millisecond)},
+                    actor_id=>maps:get(id,maps:get(actor,C)),at_unix_ms=>loom_clock:now_ms()},
                     Next=D#{revision=>Rev+1,microunits=>maps:get(microunits,Cmd),tokens=>maps:get(tokens,Cmd),
                         corrections=>History++[Correction]},put(S,Sc,history,Id,Next),{ok,history_public(Next)}
             end;

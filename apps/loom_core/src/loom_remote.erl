@@ -223,7 +223,7 @@ expiry(O, E) -> min(now_ms() + lease_ms(O, E), maps:get(deadline_unix_ms, maps:g
 lease_ms(O, #execution{result = #{intent := #{operation := Name, operation_version := Version}}}) ->
     Default = maps:get(lease_ms, maps:get(remote, O, #{}), 30000),
     maps:get(lease_ms, maps:get({Name, Version}, maps:get(operations, O, #{}), #{}), Default).
-now_ms() -> erlang:system_time(millisecond).
+now_ms() -> loom_clock:now_ms().
 await(O, I) ->
     Store = loom_services:store(O),
     {E, P} = loom_store:read_transaction(Store, fun() ->

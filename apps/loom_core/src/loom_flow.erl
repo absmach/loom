@@ -50,7 +50,7 @@ admit(Options, Context, Flow, Project, Start) ->
         case loom_store:get(Store, projects, Project#project.id) of
             {ok, _} -> {error, {already_started, Project#project.id}};
             {error, not_found} ->
-                Now = erlang:system_time(millisecond),
+                Now = loom_clock:now_ms(),
                 R0 = (prune(Store, record(Store, Id), Now))#{flow => Flow, key => Key},
                 decide(Store, Options, Id, R0, Project, Cap, Now)
         end
@@ -282,7 +282,7 @@ release_due(Registry, Options) ->
     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
     lists:foldl(fun(Id, Wake) ->
         {Started, Next} = loom_store:transaction(Store, fun() ->
-            Now = erlang:system_time(millisecond),
+            Now = loom_clock:now_ms(),
             Stored = record(Store, Id),
             {R1, S} = release(Store, Options, expire(Store, Options, prune(Store, Stored, Now), Now), Now, {none, none}),
             case R1 =:= Stored of
@@ -327,7 +327,7 @@ adopt(Options, Project) ->
     case maps:find(flow, Definition) of
         error -> no_flow;
         {ok, Flow} ->
-            Store = loom_services:store(Options), Now = erlang:system_time(millisecond),
+            Store = loom_services:store(Options), Now = loom_clock:now_ms(),
             Key = key_value(Flow, maps:get(input, maps:get(submission, W))),
             Name = maps:get(name, Definition),
             Id = {maps:get(scope, maps:get(context, W)), Name, digest(Key)},

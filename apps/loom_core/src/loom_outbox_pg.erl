@@ -322,5 +322,5 @@ save(Table = {Tx, Namespace}, Key, R) ->
         [Namespace, Key, maps:get(binding, R), atom_to_binary(maps:get(state, R)), Due, Expires, encode(R)]), ok.
 encode(Value) -> case loom_pg_codec:encode(Value) of {ok, Bytes} -> Bytes; _ -> abort(invalid_record) end.
 q(Tx, SQL, Params) -> loom_pg_host_tx:query(Tx, SQL, Params).
-now_ms() -> erlang:system_time(millisecond).
+now_ms() -> loom_clock:now_ms().
 abort(Code) -> loom_pg_host_tx:abort(Code).

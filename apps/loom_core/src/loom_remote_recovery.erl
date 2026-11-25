@@ -35,7 +35,7 @@ eligible(P,Tasks,Es,O,Budget)->
     maps:get(loop_version,W,1)=:=1 andalso
     P#project.status=:=active andalso maps:get(remote_recovery,W,explicit)=:=reattach andalso
     maps:get(recovery,maps:get(remote,O,#{}),explicit)=:=reattach andalso
-    not maps:is_key(stop_target,W) andalso erlang:system_time(millisecond)<maps:get(deadline,W) andalso
+    not maps:is_key(stop_target,W) andalso loom_clock:now_ms()<maps:get(deadline,W) andalso
     maps:get(resume_contract,W,none)=:=loom_continuation:contract(D,O#{budget_microunits=>Budget}) andalso
     lists:all(fun
         (#{kind:=gate})->true;

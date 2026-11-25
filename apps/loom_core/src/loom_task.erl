@@ -54,7 +54,7 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses0, Audit}, wa
     Store = loom_services:store(O),
     Result = try loom_store:transaction(Store, fun() ->
         %% A message wait takes the run's next queued message instead of `Value`.
-        case {erlang:system_time(millisecond) < loom_signal:yield_deadline(T),
+        case {loom_clock:now_ms() < loom_signal:yield_deadline(T),
                 loom_inbox:resolve_waiting(Store, T, Value)} of
             {true, {ok, Entry, Extra}} ->
                 Next = T#task{status = ready, execution_history = T#task.execution_history ++ [#{signal_received => true}]},
@@ -75,7 +75,7 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses, Audit}, wai
         D = #{task := T, options := O}) ->
     Store = loom_services:store(O),
     Result = try loom_store:transaction(Store, fun() ->
-        case erlang:system_time(millisecond) < loom_signal:deadline(Project, T#task.id) of
+        case loom_clock:now_ms() < loom_signal:deadline(Project, T#task.id) of
             true ->
                 Next = T#task{status = completed, execution_history = T#task.execution_history ++
                     [#{signal_received => true, operation_result => #{outcome => completed, output => Value}}]},
@@ -99,7 +99,7 @@ handle_event({call, From}, {join_ready, Results}, waiting_children, D = #{task :
         none -> {keep_state, D, [{reply, From, {error, join_not_waiting}}]}
     end;
 handle_event(info, sleep_due, sleeping, D = #{task := #task{worker_type = operation}}) ->
-    resume(#{<<"woke_at_unix_ms">> => erlang:system_time(millisecond)}, #{}, sleep_completed, D);
+    resume(#{<<"woke_at_unix_ms">> => loom_clock:now_ms()}, #{}, sleep_completed, D);
 handle_event(info, signal_timeout, waiting_signal, D = #{task := #task{worker_type = operation}}) ->
     resume(null, #{wait_outcome => timed_out}, wait_timed_out, D);
 handle_event(info, signal_timeout, waiting_signal, D = #{task := T, options := O}) ->
@@ -114,7 +114,7 @@ handle_event(info, signal_timeout, waiting_signal, D = #{task := T, options := O
     end;
 handle_event(info, sleep_due, sleeping, D = #{task := T}) ->
     Result = #{sleep_completed => true,
-        operation_result => #{outcome => completed, output => #{<<"woke_at_unix_ms">> => erlang:system_time(millisecond)}}},
+        operation_result => #{outcome => completed, output => #{<<"woke_at_unix_ms">> => loom_clock:now_ms()}}},
     transition(cast, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
 handle_event(Type, {skip, Condition}, waiting_dependencies, D = #{task := T}) ->
     transition(Type, skipped, D#{task => T#task{execution_history = T#task.execution_history ++ [#{skipped => Condition}]}});
@@ -336,5 +336,5 @@ persist(T, #{options := O} = D) ->
                 Audit#{<<"task_id">> => T#task.id, <<"status">> => atom_to_binary(T#task.status)}, Writes), ok;
         _ -> loom_store:commit(Store, [], Writes, [#event{project_id = T#task.project_id,
             task_id = T#task.id, type = task_status_changed, payload = #{status => T#task.status},
-            at = erlang:system_time(millisecond)}])
+            at = loom_clock:now_ms()}])
     end.

@@ -13,7 +13,8 @@ defmodule LoomServer.MixProject do
       {:bandit, "~> 1.12"},
       {:jason, "~> 1.4"},
       {:opentelemetry, "~> 1.7.0", only: :test, runtime: false},
-      {:opentelemetry_api, "~> 1.5.0", only: :test},
+      # loom_trace needs the API in every environment; the SDK stays test-only.
+      {:opentelemetry_api, "~> 1.5.0"},
       {:loom_client, path: Path.expand("../loom_client", __DIR__), only: :test}
     ]
   end
