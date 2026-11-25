@@ -99,6 +99,35 @@ defmodule Loom.Server.InboxHttpTest do
     reply
   end
 
+  test "message-with-start starts the key's run once and then messages it", c do
+    body = %{
+      "key" => "conv-1",
+      "workflow" => "chat",
+      "version" => "1",
+      "host_run_id" => "conv-1",
+      "input" => %{},
+      "message_id" => "w1",
+      "value" => %{"text" => "hi"}
+    }
+
+    assert {:ok, %{"workflow_id" => run, "started" => true, "generation" => 1, "sequence" => 1}} =
+             Loom.Client.message_with_start(c.app, body)
+
+    assert {:ok, %{"workflow_id" => ^run, "started" => false, "sequence" => 2}} =
+             Loom.Client.message_with_start(c.app, %{body | "message_id" => "w2"})
+
+    identity = attempt(c, run, 1)
+
+    assert %{"state" => "completed", "result" => %{"value" => %{"text" => "hi"}}} =
+             receive_message(c, identity, "m1")
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.message_with_start(c.app, Map.delete(body, "key"))
+
+    assert {:error, %{status: 403}} =
+             Loom.Client.message_with_start(c.app, %{body | "workflow" => "unknown"})
+  end
+
   test "a remote step receives queued and later messages in order", c do
     {:ok, %{"workflow_id" => run}} =
       Loom.Client.submit(c.app, %{

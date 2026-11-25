@@ -101,6 +101,18 @@ class Client:
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/messages",
                          {"message_id": message_id, "value": value})
 
+    def message_with_start(self, key: str, workflow: str, version: str, input: Any, message_id: str,
+                           value: Any, host_run_id: Optional[str] = None, **submit: Any) -> Any:
+        """Message the active run started under ``key``, or start it (``workflow``,
+        ``version``, ``input`` and optional submit fields such as ``tags``) and queue
+        the message (signal-with-start on the inbox). Returns ``workflow_id``,
+        ``generation``, ``started`` and ``sequence``."""
+        if self.codec is not None:
+            input, value = self.codec.encode(input), self.codec.encode(value)
+        return self.post("/v1/runs/message-with-start", {
+            **submit, "key": key, "workflow": workflow, "version": version, "input": input,
+            "host_run_id": host_run_id or key, "message_id": message_id, "value": value})
+
     def send_request(self, run_id: str, step_id: str, name: str, value: Any, request_id: str,
                      timeout_ms: int = 30000) -> Any:
         """Send a synchronous request to a step waiting in code; returns its response.

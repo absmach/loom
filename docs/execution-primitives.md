@@ -117,6 +117,26 @@ every few dozen turns for open-ended sessions. Replies go out through the run's
 [output stream](../packages/loom_server/API.md); approvals use signals or
 [waitpoint tokens](#waitpoint-tokens).
 
+### Message-with-start
+
+When a conversation, ticket or user should have one live session, send each message
+with a `key` instead of a run ID. Loom delivers it to the active run started under
+that key, or starts that run first (Temporal's signal-with-start, on the inbox):
+
+```js
+await client.messageWithStart({ key: `ticket-${id}`, workflow: "support", version: "1",
+  host_run_id: `ticket-${id}`, input: { ticket: id }, message_id: eventId, value: { text } });
+// → { workflow_id, generation, started, sequence }
+```
+
+`POST /v1/runs/message-with-start` takes the submit body without `command_id`, plus
+`key`, `message_id` and `value` (`Loom.message_with_start/3`, Python
+`client.message_with_start`). The key's runs are generations: when the current run
+has finished, the next message starts generation + 1. Concurrent first messages
+reach one run, because each generation is submitted under a command ID derived
+from the scope, key and generation. Starting needs `submit` authority and messaging
+`signal` authority; a retried call with the same `message_id` is not queued twice.
+
 ## Run metadata
 
 A run carries a small mutable JSON object that its steps and the application update

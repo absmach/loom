@@ -128,6 +128,15 @@ export class Client {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/messages`, await this.#encodeValue(body));
   }
 
+  /**
+   * Message the active run started under `key`, or start it and queue the message
+   * (signal-with-start on the inbox): the submit body without command_id, plus
+   * { key, message_id, value }. Resolves { workflow_id, generation, started, sequence }.
+   */
+  async messageWithStart(body) {
+    return this.post("/v1/runs/message-with-start", await this.#encodeValue(await this.#encodeInput(body)));
+  }
+
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
   async signal(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, await this.#encodeValue(body));

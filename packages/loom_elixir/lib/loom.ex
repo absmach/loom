@@ -46,6 +46,22 @@ defmodule Loom do
         :loom_inbox.send(instance, context, Map.put_new(command, :schema_version, 1))
       end)
 
+  @doc """
+  Message-with-start: send a message to the active run started under `key`, or start
+  that run and queue the message for it. `command` has `key`, `message_id`, `value`
+  and `submission` (a submission from `Loom.Workflow.submission/5`; its
+  `command_id` is replaced). Returns `workflow_id`, `generation` (the key's run
+  count), `started` and the message `sequence`. Concurrent calls for a key reach the
+  same run; once it finishes, the next call starts generation + 1. Needs `submit`
+  authority to start and `signal` authority to message.
+  """
+  @spec message_with_start(instance(), context(), map()) :: result()
+  def message_with_start(instance, context, command),
+    do:
+      call(fn ->
+        :loom_message_start.send(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
+
   @doc "Discover authorized retained events across runs. Cursors expire when visible evidence changes; reads never dispatch work."
   def event_feed(instance, context, options \\ []),
     do:

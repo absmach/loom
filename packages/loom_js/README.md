@@ -43,6 +43,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |
 | `updateMetadata(id, updates)` | `POST /v1/runs/{id}/metadata`: set or delete the run's metadata keys |
 | `sendMessage(id, { message_id, value })` | `POST /v1/runs/{id}/messages`: queue a message for the run's inbox (`ctx.receive`) |
+| `messageWithStart({ key, workflow, version, host_run_id, input, message_id, value })` | `POST /v1/runs/message-with-start`: message the key's active run, or start it first ([signal-with-start](../../docs/execution-primitives.md#message-with-start)) |
 | `replay(id, { command_id, input? })` | `POST /v1/runs/{id}/replay`: the same definition again as a new run |
 | `sendRequest(id, { requestId, stepId, name, value, timeoutMs })` | `POST /v1/runs/{id}/requests`; resolves with the step's response |
 | `follow(id, { after, waitMs })` | The run's output stream (see below) |

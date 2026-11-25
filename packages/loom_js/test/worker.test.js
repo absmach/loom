@@ -133,6 +133,16 @@ test("a request gets the step's response, and the same request ID gets it again"
   }
 });
 
+test("message-with-start starts the key's run and then messages it", { skip }, async () => {
+  const key = `js-chat-${rand()}`;
+  const body = { key, workflow: "research", version: "1", host_run_id: key, input: { mode: "chat", log } };
+  const first = await app.messageWithStart({ ...body, message_id: "a", value: "hello" });
+  const again = await app.messageWithStart({ ...body, message_id: "b", value: "again" });
+  assert.deepEqual([first.started, again.started, again.workflow_id, again.sequence], [true, false, first.workflow_id, 2]);
+  const run = await runUntil(first.workflow_id, "completed", 30_000);
+  assert.deepEqual(run.steps[0].output, { heard: ["hello", "again"] });
+});
+
 test("a non-retryable failure is final", { skip }, async () => {
   const run = await runUntil(await submit("final"), "failed", 20_000);
   assert.equal(run.steps[0].attempts.length, 1);

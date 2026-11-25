@@ -472,6 +472,31 @@ defmodule Loom.Server.Router do
   end
 
   # Each item is a full submission body; items fail independently.
+  # Message the key's active run, or start it with this submission (no command_id).
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", "message-with-start"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    {message, rest} = Map.split(body, ~w(key message_id value))
+
+    reply =
+      with true <- Map.has_key?(message, "value") or {:error, %{code: :invalid_request}},
+           {:ok, value} <- Command.input(message["value"]),
+           {:ok, native} <-
+             submission(config, p, Map.put(rest, "command_id", "message-with-start")) do
+        Loom.message_with_start(config.instance, p.context, %{
+          key: message["key"],
+          message_id: message["message_id"],
+          value: value,
+          submission: native
+        })
+      end
+
+    result(conn, reply)
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "runs", "bulk"]} = conn, config, p, body) do
     reply =
       case body do

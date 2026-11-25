@@ -37,6 +37,11 @@ async function research(ctx) {
     return { text: "Hello!" };
   }
   if (mode === "final") throw new Failed({ reason: "invalid request" }, { retryable: false });
+  if (mode === "chat") {
+    const first = await ctx.receive("m1", { timeoutMs: 60_000 });
+    const second = await ctx.receive("m2", { timeoutMs: 60_000 });
+    return { heard: [first.value, second.value] };
+  }
 
   const plan = await ctx.step("plan", "billable", () => provider(ctx, "plan"), { input: { q: "loom" } });
   await ctx.step("search/0", "read_only", () => provider(ctx, "search/0"));

@@ -69,6 +69,11 @@ export class Client {
   cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
   updateMetadata(runId: string, updates: MetadataUpdate[]): Promise<{ workflow_id: string; metadata: Record<string, Json> }>;
   sendMessage(runId: string, body: { message_id: string; value: Json }): Promise<{ workflow_id: string; message_id: string; sequence: number }>;
+  /** Message the key's active run, or start it with this submission (no command_id). */
+  messageWithStart(body: {
+    key: string; workflow: string; version: string; host_run_id: string; input: Json;
+    message_id: string; value: Json; tags?: string[]; priority?: string; ttl_ms?: number;
+  }): Promise<{ workflow_id: string; generation: number; started: boolean; sequence: number }>;
   replay(runId: string, body: { command_id: string; input?: Json; host_run_id?: string }): Promise<{ workflow_id: string }>;
   sendRequest(runId: string, request: { requestId: string; stepId: string; name: string; value: Json; timeoutMs?: number }): Promise<Json>;
   follow(runId: string, options?: FollowOptions): AsyncGenerator<StreamEntry, void>;

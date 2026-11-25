@@ -97,6 +97,12 @@ whether or not the step waits at the time, and wakes it if it does. It needs
 or `inbox_full` (1,000 messages per run), 422 `workflow_not_active` for a finished
 run. See [execution primitives](../../docs/execution-primitives.md#run-inbox-messages-for-agent-sessions).
 
+`POST /v1/runs/message-with-start` (`message_with_start(client, body)`) takes the
+submit body without `command_id`, plus `key`, `message_id` and `value`. It messages
+the active run started under that key, or starts generation + 1 and queues the
+message for it, and returns `workflow_id`, `generation`, `started` and `sequence`.
+See [message-with-start](../../docs/execution-primitives.md#message-with-start).
+
 ### Run metadata
 
 `POST /v1/runs/:run/metadata` with `{"updates": [{"op": "set", "key": k, "value": v} |

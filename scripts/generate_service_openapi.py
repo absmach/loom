@@ -131,6 +131,12 @@ def generate():
     add("validate_definition", "post", "/v1/authoring/validate", body=obj({"definition": AUTHORING_DEFINITION}), schema="AuthoringValidation")
     add("submit", "post", "/v1/runs", body=SUBMIT)
     add("submit_many", "post", "/v1/runs/bulk", body=obj({"runs": array(SUBMIT, 1, 100)}))
+    # Message the key's active run or start it: a submission without command_id.
+    with_start = copy.deepcopy(SUBMIT)
+    del with_start["properties"]["command_id"]
+    with_start["required"] = [k for k in with_start["required"] if k != "command_id"] + ["key", "message_id", "value"]
+    with_start["properties"].update({"key": ID, "message_id": ID, "value": JSON_VALUE})
+    add("message_with_start", "post", "/v1/runs/message-with-start", body=with_start)
     add("get", "get", run)
     add("replay", "post", run + "/replay",
         body=obj({"command_id": ID, "input": JSON_VALUE, "host_run_id": ID}, ["input", "host_run_id"]))

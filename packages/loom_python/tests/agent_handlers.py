@@ -39,6 +39,9 @@ def research(ctx):
         return {"text": "Hello!"}
     if mode == "final":
         raise Failed({"reason": "invalid request"}, retryable=False)
+    if mode == "chat":
+        first, second = ctx.receive("m1", 60_000), ctx.receive("m2", 60_000)
+        return {"heard": [first["value"], second["value"]]}
 
     plan = ctx.step("plan", "billable", lambda: provider(ctx, "plan"), input={"q": "loom"})
     ctx.step("search/0", "read_only", lambda: provider(ctx, "search/0"))

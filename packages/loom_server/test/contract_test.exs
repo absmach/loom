@@ -130,6 +130,7 @@ defmodule Loom.Server.ContractTest do
                    "publish_event",
                    "send_request",
                    "send_message",
+                   "message_with_start",
                    "update_metadata",
                    "complete_waitpoint",
                    "submit_many"

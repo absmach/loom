@@ -344,6 +344,9 @@ schema(definition_pause_query) -> object(#{schema_version => version, name => id
 schema(set_worker_build) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, current => build_id, reason => {text, 4096}});
 schema(worker_build_query) -> object(#{schema_version => version});
+%% Message the active run of a key, or start it (loom_message_start). The
+%% submission is validated by the submit itself.
+schema(message_with_start) -> object(#{schema_version => version, key => id, message_id => id, value => json});
 schema(worker_build_result) -> object(#{schema_version => version, command_id => id});
 %% Event triggers: publishing an event starts one run per enabled matching trigger.
 schema(create_event_trigger) -> object(#{schema_version => version, command_id => id, trigger_id => id,

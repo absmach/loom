@@ -130,6 +130,15 @@ class IntegrationTest(unittest.TestCase):
             stop.set()
             background.join(timeout=5)
 
+    def test_message_with_start_starts_the_keys_run_and_then_messages_it(self):
+        key = f"py-chat-{uuid.uuid4().hex[:8]}"
+        first = self.app.message_with_start(key, "research", "1", {"mode": "chat", "log": self.log}, "a", "hello")
+        again = self.app.message_with_start(key, "research", "1", {"mode": "chat", "log": self.log}, "b", "again")
+        self.assertEqual((first["started"], again["started"], again["workflow_id"], again["sequence"]),
+                         (True, False, first["workflow_id"], 2))
+        run = self.run_until(first["workflow_id"], "completed")
+        self.assertEqual(run["steps"][0]["output"], {"heard": ["hello", "again"]})
+
     def test_non_retryable_failure_is_final(self):
         run_id = self.submit("final")
         run = self.run_until(run_id, "failed", timeout=20)

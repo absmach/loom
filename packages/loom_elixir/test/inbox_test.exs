@@ -147,4 +147,53 @@ defmodule LoomInboxTest do
     assert {:error, %{code: _}} =
              Loom.send_message(nil, @context, %{workflow_id: "w", message_id: "", value: 1})
   end
+
+  describe "message_with_start" do
+    defp with_start(i, key, message_id, value) do
+      definition =
+        Loom.Workflow.new("chat", definition_version: "1", policy_version: "1", limits: @limits)
+        |> Loom.Workflow.operation("agent", "agent.chat", "1")
+
+      Loom.message_with_start(i, @context, %{
+        key: key,
+        message_id: message_id,
+        value: value,
+        submission: Loom.Workflow.submission(definition, "ignored", key, %{})
+      })
+    end
+
+    test "starts the key's run, messages it while active, and starts the next after it ends",
+         %{i: i} do
+      assert {:ok, %{workflow_id: run, generation: 1, started: true, sequence: 1}} =
+               with_start(i, "ticket-7", "m1", "hello")
+
+      assert {:ok, %{workflow_id: ^run, started: false, sequence: 2}} =
+               with_start(i, "ticket-7", "m2", "more")
+
+      # A retried call returns the same sequence; it never queues twice.
+      assert {:ok, %{workflow_id: ^run, sequence: 2}} = with_start(i, "ticket-7", "m2", "more")
+      assert {:ok, %{sequence: 3}} = with_start(i, "ticket-7", "m3", "bye")
+
+      {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+      assert hd(done.steps).output == %{"heard" => ["hello", "more"]}
+
+      assert {:ok, %{workflow_id: next, generation: 2, started: true, sequence: 1}} =
+               with_start(i, "ticket-7", "m4", "again")
+
+      assert next != run
+      assert {:ok, %{workflow_id: other, generation: 1}} = with_start(i, "ticket-8", "x", "hi")
+      assert other not in [run, next]
+    end
+
+    test "concurrent first calls reach one run", %{i: i} do
+      replies =
+        1..4
+        |> Enum.map(fn n -> Task.async(fn -> with_start(i, "race", "r#{n}", "v#{n}") end) end)
+        |> Enum.map(&Task.await(&1, 10_000))
+
+      assert [_] = replies |> Enum.map(fn {:ok, %{workflow_id: w}} -> w end) |> Enum.uniq()
+
+      assert Enum.map(replies, fn {:ok, %{sequence: s}} -> s end) |> Enum.sort() == [1, 2, 3, 4]
+    end
+  end
 end

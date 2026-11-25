@@ -116,6 +116,9 @@ defmodule Loom.Client do
   @doc "Send a message to a run's inbox: `%{\"message_id\" => id, \"value\" => json}`."
   def send_message(client, id, body), do: request(client, :post, path(id) <> "/messages", body)
 
+  def message_with_start(client, body),
+    do: request(client, :post, "/v1/runs/message-with-start", body)
+
   @doc "Run a recorded run's definition again: `%{\"command_id\" => id}` with optional `input`."
   def replay(client, id, body), do: request(client, :post, path(id) <> "/replay", body)
 
