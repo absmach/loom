@@ -156,7 +156,8 @@ cursor_binding(Instance, Context, Query) ->
     Filters = #{from => maps:get(created_from_unix_ms, Query, 0),
         before => maps:get(created_before_unix_ms, Query, 9007199254740991),
         status => maps:get(status, Query, all), search => maps:get(search, Query, <<>>),
-        tag => maps:get(tag, Query, none), worker_build => maps:get(worker_build, Query, none)},
+        tag => maps:get(tag, Query, none), worker_build => maps:get(worker_build, Query, none),
+        where => maps:get(where, Query, [])},
     binary:encode_hex(crypto:hash(sha256, term_to_binary({maps:get(instance_id, loom_instance:options(Instance)),
         maps:get(scope, Context), Filters}, [deterministic])), lowercase).
 encode_cursor({Created, Id}, Binding) ->
@@ -225,7 +226,8 @@ collection(Type, Instance, Context, Query, Fun) ->
                             {ok, Candidates, AsOf} ->
                                 Visible = [{S, P} || {S, P} <- Candidates, matches(S, Query),
                                     ok =:= loom_authorization:check(Options, read, Context,
-                                        #{workflow_id => maps:get(workflow_id, S)})],
+                                        #{workflow_id => maps:get(workflow_id, S)}),
+                                    matches_where(P, maps:get(where, Query, []), Options)],
                                 Execution = case maps:get(include_execution, Query, false) of
                                     true -> loom_execution_view:project([P || {_, P} <- Visible], Options, Context, Query, AsOf);
                                     false -> undefined
@@ -323,6 +325,18 @@ matches(Summary, Query) ->
     InRange andalso Status =:= maps:get(status, Summary) andalso matches_search(Summary, maps:get(search, Query, <<>>))
         andalso matches_tag(Summary, maps:get(tag, Query, none))
         andalso (not maps:is_key(worker_build, Query) orelse maps:get(worker_build, Summary, null) =:= maps:get(worker_build, Query)).
+%% Search attributes: every condition matches the run's metadata (set by its steps
+%% or the application) or its input, as `{"metadata": ..., "input": ...}`.
+%% Metadata is read only when a condition needs it. Encrypted values cannot match.
+matches_where(_, [], _) -> true;
+matches_where(P, Where, Options) ->
+    Metadata = case lists:any(fun(#{path := [Root | _]}) -> Root =:= <<"metadata">> end, Where) of
+        true -> loom_run_metadata:get(Options, P#project.id);
+        false -> #{}
+    end,
+    Value = #{<<"metadata">> => Metadata,
+        <<"input">> => maps:get(input, maps:get(submission, loom_workflow:metadata(P)))},
+    lists:all(fun(C) -> loom_condition:matches(C, Value) end, Where).
 matches_tag(_, none) -> true;
 matches_tag(Summary, Tag) -> lists:member(Tag, maps:get(tags, Summary, [])).
 matches_search(_, <<>>) -> true;

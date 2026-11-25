@@ -103,6 +103,11 @@ export class Client {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null) continue;
+      // Search conditions travel as one JSON parameter.
+      if (key === "where") {
+        params.append(key, JSON.stringify(value));
+        continue;
+      }
       for (const v of Array.isArray(value) ? value : [value]) params.append(key, String(v));
     }
     const qs = params.toString();

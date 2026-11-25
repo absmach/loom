@@ -239,6 +239,37 @@ step outputs and the journal; use metadata for what a person watching the run wa
 to see now. A run holds at most 64 keys of at most 128 bytes and 64 KiB in all
 (`metadata_limit_reached`); a finished run refuses updates (`workflow_not_active`).
 
+### Searching runs by metadata and input
+
+Metadata doubles as search attributes (Temporal's search attributes). Run listing
+and counts take `where`: up to 8 [conditions](#conditions) that must all match,
+each on a path rooted at `metadata` or `input`:
+
+```js
+await ctx.setMetadata("stage", "needs_review");   // in the step
+const page = await client.listRuns({
+  status: "running",
+  where: [
+    { path: ["metadata", "stage"], equals: "needs_review" },
+    { path: ["input", "customer", "tier"], in: ["gold", "platinum"] },
+    { path: ["metadata", "confidence"], lt: 0.6 },
+  ],
+});
+```
+
+Python `client.list_runs(where=[...], status="running")`, Elixir
+`Loom.list(i, ctx, where: [%{path: ["metadata", "stage"], equals: "needs_review"}])`
+and `Loom.aggregate/3`, and HTTP `GET /v1/runs?where=<JSON array>` (also
+`/v1/run-aggregates`) do the same. A metadata update is searchable at once, so an
+agent can publish its state ("waiting on legal", a confidence score, the tool it is
+stuck on) and an operator or another agent finds every run in that state. Paths
+rooted elsewhere fail with `invalid_search_path`.
+
+Conditions apply with the other filters before paging, over the same bounded
+creation-range scan (`scan_limit`, default 10,000). Values encrypted by a
+[payload codec](payload-encryption.md) cannot match; put what should be searchable
+in metadata in plain form.
+
 ## Step timeouts
 
 An operation step's `timeout_ms` (1 ms–24 h) bounds each attempt from dispatch. The

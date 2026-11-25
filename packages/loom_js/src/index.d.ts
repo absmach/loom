@@ -55,6 +55,9 @@ export interface FollowOptions {
   signal?: AbortSignal;
 }
 
+/** A path and exactly one operator: equals, not_equals, in, not_in, gt, gte, lt, lte, exists, contains or starts_with. */
+export type SearchCondition = { path: string[] } & { [operator: string]: Json };
+
 export class Client {
   constructor(options: ClientOptions);
   url: string;
@@ -64,7 +67,8 @@ export class Client {
   submit(body: Submission): Promise<{ workflow_id: string; [key: string]: unknown }>;
   submitMany(runs: Submission[]): Promise<{ schema_version: number; runs: BulkItem[] }>;
   getRun(runId: string): Promise<any>;
-  listRuns(query?: Record<string, string | number | boolean | Array<string | number> | undefined>): Promise<any>;
+  /** `where`: up to 8 conditions on paths rooted at "metadata" or "input", e.g. { path: ["metadata", "stage"], equals: "review" }. */
+  listRuns(query?: { where?: SearchCondition[] } & Record<string, string | number | boolean | Array<string | number> | SearchCondition[] | undefined>): Promise<any>;
   signal(runId: string, body: { command_id: string; expected_revision: number; step_id: string; signal_name: string; value: Json }): Promise<any>;
   cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
   updateMetadata(runId: string, updates: MetadataUpdate[]): Promise<{ workflow_id: string; metadata: Record<string, Json> }>;

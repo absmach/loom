@@ -148,6 +148,11 @@ bound a step waiting for a worker with its `timeout_ms` instead.
 Submissions may carry `tags`: 1–16 strings of at most 64 bytes, such as
 `"customer:acme"`. Run projections report them, and `GET /v1/runs?tag=customer:acme`
 lists only runs with that tag (combined with the other filters, before paging).
+`where`, a JSON array of up to 8 conditions on paths rooted at `metadata` or
+`input` (for example `where=[{"path":["metadata","stage"],"equals":"review"}]`,
+URL-encoded), keeps only runs matching all of them, on `/v1/runs` and
+`/v1/run-aggregates`; see
+[searching runs](../../docs/execution-primitives.md#searching-runs-by-metadata-and-input).
 
 | Option | Type/bound | Default or behavior |
 | --- | --- | --- |

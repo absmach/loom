@@ -90,6 +90,21 @@ class Client:
             if page["complete"]:
                 return
 
+    def get_run(self, run_id: str) -> Any:
+        """The run's projection: status, steps, outputs and metadata."""
+        return self.get(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}")
+
+    def list_runs(self, where: Optional[list] = None, **query: Any) -> Any:
+        """One page of runs. ``where`` holds up to 8 search conditions on the run's
+        ``metadata`` or ``input``, e.g. ``[{"path": ["metadata", "customer"],
+        "equals": "acme"}]``; other filters (``status``, ``tag``, ``limit``,
+        ``order``, ``cursor``...) pass through as query parameters."""
+        params = [(k, str(v).lower() if isinstance(v, bool) else str(v)) for k, v in query.items() if v is not None]
+        if where is not None:
+            params.append(("where", json.dumps(where, separators=(",", ":"))))
+        qs = urllib.parse.urlencode(params)
+        return self.get("/v1/runs" + (f"?{qs}" if qs else ""))
+
     def update_metadata(self, run_id: str, updates: list) -> Any:
         """Set or delete a run's metadata keys (``[{"op": "set", "key": k, "value": v}]``)."""
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/metadata", {"updates": updates})

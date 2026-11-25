@@ -56,7 +56,10 @@ SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID
              ["session", "expected_definition_digest", "priority", "tags", "ttl_ms"])
 STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
-LIST = {**PAGE, "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"),
+CONDITION = obj({"path": array(string(), 0, 16), **{op: JSON_VALUE for op in (
+    "equals", "not_equals", "in", "not_in", "gt", "gte", "lt", "lte", "exists", "contains", "starts_with")}},
+    ["equals", "not_equals", "in", "not_in", "gt", "gte", "lt", "lte", "exists", "contains", "starts_with"])
+LIST = {**PAGE, "where": array(CONDITION, 1, 8), "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"),
         "search": string(), "status": STATUS, "created_from_unix_ms": integer(),
         "created_before_unix_ms": integer(), "scan_limit": integer(1, 200000),
         "include_execution": BOOL, "execution_scan_limit": integer(1, 200000),

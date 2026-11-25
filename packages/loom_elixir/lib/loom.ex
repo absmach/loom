@@ -616,6 +616,9 @@ defmodule Loom do
   Use `order: :created_desc` with `cursor: page.next_cursor` for newest-first
   pagination. Cursors bind the instance, scope, time range and filters; they do
   not grant authority. The default keeps the original `after_id` ordering.
+  `where:` takes up to 8 conditions (`%{path: ["metadata" | "input", ...], equals: v}`
+  or another operator, see the conditions in `docs/execution-primitives.md`) that
+  must all match the run's metadata or input; `aggregate/3` takes it too.
   `scan_limit` (1..200_000, default 10_000) bounds creation-range candidates before
   search/status/read filtering. Oversized cohorts return `:query_limit_exceeded`.
   `include_execution: true` adds operation step states and local worker counts

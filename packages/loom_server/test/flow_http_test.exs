@@ -135,6 +135,29 @@ defmodule Loom.Server.FlowHttpTest do
              })
   end
 
+  test "runs are searched by input and metadata over HTTP", c do
+    {:ok, %{"workflow_id" => a}} = Loom.Client.submit(c.app, body("remote", "sa1", %{"x" => 1}))
+    {:ok, %{"workflow_id" => b}} = Loom.Client.submit(c.app, body("remote", "sa2", %{"x" => 2}))
+
+    {:ok, _} =
+      Loom.Client.update_metadata(c.app, b, [
+        %{"op" => "set", "key" => "stage", "value" => "review"}
+      ])
+
+    ids = fn where ->
+      {:ok, %{"workflows" => runs}} = Loom.Client.list(c.app, where: where, limit: 100)
+      Enum.map(runs, & &1["workflow_id"])
+    end
+
+    assert ids.([%{"path" => ["input", "x"], "equals" => 1}]) == [a]
+    assert ids.([%{"path" => ["metadata", "stage"], "in" => ["review", "done"]}]) == [b]
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.list(c.app, where: [%{"path" => ["name"], "equals" => "x"}])
+
+    assert {:error, %{status: 422}} = Loom.Client.list(c.app, where: [%{"field" => "x"}])
+  end
+
   test "runs submitted with tags are listed by tag", c do
     tagged = Map.put(body("remote", "t1", %{}), "tags", ["customer:acme"])
     {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, tagged)

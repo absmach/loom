@@ -74,6 +74,15 @@ condition_fields() -> #{path => {list, {text, 256}, 0, 16},
     exists => {optional, json}, contains => {optional, json},
     starts_with => {optional, {text, 1024}}}.
 
+%% Run search conditions read a run's metadata or input (loom_query).
+search_valid(Value) ->
+    Where = maps:get(where, Value, []),
+    conditions_valid(Where, [where]),
+    lists:foreach(fun({N, #{path := Path}}) ->
+        require(length(Path) >= 2 andalso lists:member(hd(Path), [<<"metadata">>, <<"input">>]),
+            [where, N - 1, path], invalid_search_path)
+    end, lists:enumerate(Where)).
+
 %% Each condition of a list names exactly one operator with a fitting operand.
 conditions_valid(Conditions, Path) ->
     lists:foreach(fun({N, C}) ->
@@ -157,8 +166,8 @@ validate(Type, Value) ->
             measurement_query -> unique_metric_names(maps:get(metrics, Value));
             definition -> topology(Value);
             submission -> topology(maps:get(definition, Value));
-            workflow_list -> time_range(Value), list_cursor(Value);
-            workflow_aggregate -> time_range(Value);
+            workflow_list -> time_range(Value), list_cursor(Value), search_valid(Value);
+            workflow_aggregate -> time_range(Value), search_valid(Value);
             workflow_history ->
                 From = maps:get(from_unix_ms, Value), Before = maps:get(before_unix_ms, Value),
                 Width = maps:get(bucket_ms, Value),
@@ -315,7 +324,9 @@ schema(activity_query) -> object(#{schema_version => version, workflow_id => id,
 schema(activity) -> object(#{schema_version => version, kind => {enum, [log, event]},
     level => {enum, [debug, info, warning, error]}, text => {text, 2048},
     metadata => {optional, json}});
+%% `where`: up to 8 conditions on a run's metadata or input (loom_query).
 schema(workflow_list) -> object(#{schema_version => version, tag => {optional, {text, 64}}, worker_build => {optional, id}, after_id => {text, 256}, limit => {integer, 1, 100},
+    where => {optional, {list, event_filter(), 1, 8}},
     include_execution => {optional, {enum, [true, false]}},
     execution_scan_limit => {optional, {integer, 1, 200000}},
     include_usage => {optional, {enum, [true, false]}},
